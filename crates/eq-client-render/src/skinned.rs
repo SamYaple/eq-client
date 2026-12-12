@@ -1003,9 +1003,16 @@ pub(crate) struct TabWords {
 /// The page each tab box of a tabbed window shows, by the tab box's name:
 /// its first until another is chosen.
 #[derive(Resource, Default)]
-pub(crate) struct Tabs(std::collections::BTreeMap<(WindowId, std::sync::Arc<str>), usize>);
+pub(crate) struct Tabs(
+    std::collections::BTreeMap<(WindowId, std::sync::Arc<str>), usize>,
+    Option<crate::help::TicketTab>,
+);
 
 impl Tabs {
+    pub(crate) fn request_ticket_page(&mut self, page: crate::help::TicketTab) {
+        self.1 = Some(page);
+    }
+
     /// Selects a page by the identity attached while the actual skin was built.
     pub(crate) fn choose_page(&mut self, page: &SkinPage) {
         self.choose(&page.0, page.0.index);
@@ -1079,7 +1086,15 @@ pub(crate) fn tabs(
     mut pages: Query<(&SkinPage, &mut Node), Without<TabFace>>,
     mut faces: Query<(&TabFace, &mut Node), Without<SkinPage>>,
     mut words: Query<(&TabWords, &mut TextColor)>,
+    tickets: Query<(&crate::help::TicketTab, &SkinPage)>,
 ) {
+    // Resolve once against this frame. Missing custom pages leave the
+    // selection alone, and a later manual click always wins.
+    if let Some(wanted) = chosen.1.take()
+        && let Some((_, page)) = tickets.iter().find(|(kind, _)| **kind == wanted)
+    {
+        chosen.choose_page(page);
+    }
     for tab in clicks.iter() {
         chosen
             .0
