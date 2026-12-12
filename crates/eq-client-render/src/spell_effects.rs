@@ -978,7 +978,13 @@ mod tests {
         let mut running = Running::default();
         let point_scene = points::Scene::default();
         let mut follow = |online: &OnlineState| {
-            running.follow(online.world(), (7, 1), (&effects, &spells), 0.0, &point_scene)
+            running.follow(
+                online.world(),
+                (7, 1),
+                (&effects, &spells),
+                0.0,
+                &point_scene,
+            )
         };
         assert_eq!(follow(&online), Vec::<u32>::new());
         testing::spell(

@@ -6,7 +6,7 @@
 //!
 //! Origin and point selectors use Titanium's native dispatch rules. Model
 //! coordinates come from the selected installed skeleton, never body-height
-//! fractions. [I] Emitter simulation fields below still include approximations;
+//! fractions. \[I\] Emitter simulation fields below still include approximations;
 //! decoding an image or point does not establish all particle motion semantics.
 use std::{io, path::Path, path::PathBuf};
 use thiserror::Error;

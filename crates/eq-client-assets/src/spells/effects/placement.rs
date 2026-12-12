@@ -100,7 +100,7 @@ impl Placement {
     /// `point` uses [`crate::characters::CharacterAsset::spell_point`] order.
     /// `actor` is absent when no drawable actor exists; `supplied` is the
     /// selected initial position. The ground adapter owns its query policy.
-    /// [I] Missing model data is not reconstructed from body bounds or height.
+    /// \[I\] Missing model data is not reconstructed from body bounds or height.
     pub fn resolve<T: Copy>(
         self,
         supplied: T,
