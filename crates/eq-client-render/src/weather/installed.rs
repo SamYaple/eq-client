@@ -1,11 +1,12 @@
 //! Installed precipitation, scoped to the current scene/admission.
-use super::{COVER_REACH, FADE_SECONDS, FALL_START, LOOK_AHEAD, Quads, RAIN, SNOW, VOLUME, sample};
+use super::emission::{Particles, Request};
+use super::{COLORS, Quads};
 use crate::{SceneInfo, ViewerSettings, background::Background};
 use bevy::{
     asset::RenderAssetUsages, camera::visibility::NoFrustumCulling, light::NotShadowCaster,
     mesh::PrimitiveTopology, picking::Pickable, prelude::*,
 };
-use eq_client_assets::precipitation::{self, Appearance, Definitions};
+use eq_client_assets::precipitation::{self, Appearance, Definitions, Falling, Kind};
 use eq_client_core::movement::CollisionWorld;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 struct Key {
     admission: (u64, u64),
     zone: String,
-    directory: PathBuf,
+    directory: Option<PathBuf>,
 }
 #[derive(Default)]
 pub(super) struct Runtime {
@@ -52,20 +53,26 @@ impl Runtime {
         &mut self,
         admission: (u64, u64),
         zone: &str,
-        directory: &Path,
+        directory: Option<&Path>,
         commands: &mut Commands,
     ) {
         let key = Key {
             admission,
             zone: zone.to_ascii_lowercase(),
-            directory: directory.to_owned(),
+            directory: directory.map(Path::to_owned),
         };
         if self.key.as_ref() != Some(&key) {
             self.clear(commands);
+            if key.directory.is_none() {
+                self.key = Some(key);
+                self.state = State::Ready(Box::new(fallback()));
+                return;
+            }
             let folder = key.directory.clone();
             let name = key.zone.clone();
-            self.read
-                .start(admission.0, move || precipitation::read(&folder, &name));
+            self.read.start(admission.0, move || {
+                folder.map_or(Ok(None), |folder| precipitation::read(&folder, &name))
+            });
             self.key = Some(key);
             self.state = State::Reading;
         }
@@ -77,7 +84,7 @@ impl Runtime {
                     }
                     State::Ready(Box::new(definitions))
                 }
-                Ok(None) => State::Unavailable,
+                Ok(None) => State::Ready(Box::new(fallback())),
                 Err(error) => {
                     warn!("Precipitation configuration unavailable: {error}");
                     State::Failed
@@ -85,15 +92,16 @@ impl Runtime {
             };
         }
     }
-    /// Returns true while the installation owns rendering, including a pending
-    /// or failed read. Only a genuinely absent folder uses the local fallback.
+    /// Draw installed definitions, or explicit local art when no directory exists.
+    /// Pending/failed reads do not become a successful fallback read.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn update(
         &mut self,
         admission: (u64, u64),
-        density: [f32; 2],
+        request: Request,
         dt: f32,
         camera: &Transform,
+        projection: &Projection,
         world: Option<&CollisionWorld>,
         settings: &ViewerSettings,
         scene: &SceneInfo,
@@ -101,14 +109,15 @@ impl Runtime {
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
         images: &mut Assets<Image>,
-    ) -> bool {
-        let Some(directory) = settings.0.eq_directory.as_deref() else {
-            self.clear(commands);
-            return false;
-        };
-        self.prepare(admission, &scene.zone_name, directory, commands);
+    ) {
+        self.prepare(
+            admission,
+            &scene.zone_name,
+            settings.0.eq_directory.as_deref(),
+            commands,
+        );
         let State::Ready(definitions) = &self.state else {
-            return !matches!(self.state, State::Unavailable);
+            return;
         };
         if self.materials.is_empty() {
             self.materials = definitions
@@ -126,8 +135,17 @@ impl Runtime {
                 })
                 .collect();
         }
-        self.particles.step(definitions, density, camera, world, dt);
-        let batches = self.particles.geometry(definitions, camera);
+        // [I] Native camera scalar accessor semantics remain unresolved. Use
+        // this camera's horizontal direction as the local scalar adapter.
+        let forward = camera.rotation * Vec3::NEG_Z;
+        let scalar = forward.x.atan2(-forward.z) * 512.0 / std::f32::consts::TAU;
+        self.particles
+            .step(definitions, request, camera.translation, scalar, world, dt);
+        if self.particles.active.is_empty() {
+            self.hide(commands);
+            return;
+        }
+        let batches = geometry(&self.particles, definitions, camera, projection);
         for (texture, quads) in batches.into_iter().enumerate() {
             let Some(material) = self.materials.get(texture) else {
                 continue;
@@ -163,7 +181,6 @@ impl Runtime {
                 });
             }
         }
-        true
     }
 }
 fn image(pixels: &eq_client_assets::ZoneTexture) -> Image {
@@ -181,194 +198,95 @@ fn image(pixels: &eq_client_assets::ZoneTexture) -> Image {
     )
 }
 
-#[derive(Default)]
-struct Particles {
-    drops: Vec<Drop>,
-    density: [f32; 2],
-    seed: u32,
-}
-struct Drop {
-    kind: usize,
-    variant: usize,
-    position: Vec3,
-    stop: f32,
-    speed: f32,
-    age: f32,
-    contact: Option<(usize, f32)>,
-}
-impl Particles {
-    fn step(
-        &mut self,
-        definitions: &Definitions,
-        target: [f32; 2],
-        camera: &Transform,
-        world: Option<&CollisionWorld>,
-        dt: f32,
-    ) {
-        if !dt.is_finite() || dt <= 0.0 {
-            return;
+fn geometry(
+    particles: &Particles,
+    definitions: &Definitions,
+    camera: &Transform,
+    projection: &Projection,
+) -> Vec<Quads> {
+    let mut batches: Vec<_> = (0..definitions.textures.len())
+        .map(|_| Quads::default())
+        .collect();
+    for drop in &particles.active {
+        // EQGraphicsDX9.dll 0x1006cc53-0x1006cc78. Depth rejection,
+        // not a radial distance fade or an alpha ramp on existing drops.
+        let depth = (drop.position - camera.translation).dot(camera.rotation * Vec3::NEG_Z);
+        let far = match projection {
+            Projection::Perspective(value) => value.far,
+            Projection::Orthographic(value) => value.far,
+            // [I] Custom projections do not expose a known weather far value.
+            Projection::Custom(_) => f32::INFINITY,
+        };
+        if depth < 2.5 || depth > far {
+            continue;
         }
-        // Existing local emission policy; density/spawn/pool behavior is a
-        // separate follow-up. Configured rate animates images, not births.
-        for (density, target) in self.density.iter_mut().zip(target) {
-            *density += (target - *density).clamp(-dt / FADE_SECONDS, dt / FADE_SECONDS);
-        }
-        self.drops.retain_mut(|drop| drop.advance(definitions, dt));
-        for (kind, limit) in [RAIN.limit, SNOW.limit].into_iter().enumerate() {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let desired = (self.density[kind] * f32::from(limit)).ceil() as usize;
-            let existing = self.drops.iter().filter(|drop| drop.kind == kind).count();
-            if existing > desired {
-                let mut kept = 0;
-                self.drops.retain(|drop| {
-                    if drop.kind != kind {
-                        return true;
-                    }
-                    kept += 1;
-                    kept <= desired
-                });
-            }
-            for _ in existing..desired {
-                if let Some(drop) = self.birth(definitions, kind, camera, world) {
-                    self.drops.push(drop);
-                }
-            }
-        }
-    }
-    fn birth(
-        &mut self,
-        definitions: &Definitions,
-        kind: usize,
-        camera: &Transform,
-        world: Option<&CollisionWorld>,
-    ) -> Option<Drop> {
-        let variants = &definitions.kinds.get(kind)?.falling;
-        if variants.is_empty() {
-            return None;
-        }
-        let variant = choose(&mut self.seed, variants.len());
-        let falling = variants.get(variant)?;
-        let center = camera.translation + camera.rotation * Vec3::NEG_Z * LOOK_AHEAD;
-        let radial_sample = sample(&mut self.seed);
-        let position = center
-            + (Vec3::new(
-                radial_sample,
-                sample(&mut self.seed),
-                sample(&mut self.seed),
-            ) - Vec3::splat(0.5))
-                * VOLUME;
-        // The inherited common upper bound is replaced by a per-spawn line
-        // in W2. Contact appearance and lifetime already use the selected INI.
-        let top = camera.translation.y + FALL_START + COVER_REACH;
-        let stop = world
-            .and_then(|world| {
-                world.ray_distance(
-                    Vec3::new(position.x, top, position.z),
-                    Vec3::NEG_Y,
-                    COVER_REACH * 2.0,
-                )
-            })
-            .map_or(camera.translation.y - VOLUME.y * 0.5, |distance| {
-                top - distance + 0.05
-            });
-        // EQGraphicsDX9.dll 0x1006deb7-0x1006dfa5.
-        let speed = (1.0 - radial_sample).powi(2) * falling.max_speed;
-        let splashes = &definitions.kinds.get(kind)?.splashing;
-        let contact = if splashes.is_empty() {
-            None
+        let Some(kind) = definitions.kinds.get(drop.kind) else {
+            continue;
+        };
+        let appearance = if drop.splashing {
+            drop.contact
+                .and_then(|(variant, _)| kind.splashing.get(variant))
+                .map(|splash| &splash.appearance)
         } else {
-            let variant = choose(&mut self.seed, splashes.len());
-            let splash = splashes.get(variant)?;
-            (sample(&mut self.seed) <= splash.chance).then_some((variant, splash.life))
+            kind.falling
+                .get(drop.variant)
+                .map(|falling| &falling.appearance)
         };
-        Some(Drop {
-            kind,
-            variant,
-            position,
-            stop,
-            speed,
-            age: 0.0,
-            contact,
-        })
-    }
-    fn geometry(&self, definitions: &Definitions, camera: &Transform) -> Vec<Quads> {
-        let mut batches: Vec<_> = (0..definitions.textures.len())
-            .map(|_| Quads::default())
-            .collect();
-        for drop in &self.drops {
-            let Some(kind) = definitions.kinds.get(drop.kind) else {
-                continue;
-            };
-            let appearance = if drop.position.y <= drop.stop {
-                drop.contact
-                    .and_then(|(variant, _)| kind.splashing.get(variant))
-                    .map(|splash| &splash.appearance)
-            } else {
-                kind.falling
-                    .get(drop.variant)
-                    .map(|falling| &falling.appearance)
-            };
-            let Some(appearance) = appearance else {
-                continue;
-            };
-            let Some(batch) = appearance
-                .texture
-                .and_then(|texture| batches.get_mut(texture))
-            else {
-                continue;
-            };
-            let (right, up) = axes(appearance, camera);
-            let color = if drop.kind == 0 {
-                RAIN.color
-            } else {
-                SNOW.color
-            };
-            // [I] Runtime color supplier endpoints remain unresolved; these
-            // are this renderer's existing colors, not installed/native RGB.
-            batch.push_uv(
-                drop.position - camera.translation,
-                right,
-                up,
-                color,
-                appearance.uv(drop.age),
-            );
-        }
-        batches
-    }
-}
-impl Drop {
-    fn advance(&mut self, definitions: &Definitions, dt: f32) -> bool {
-        self.age += dt;
-        if self.position.y <= self.stop {
-            let Some((_, life)) = &mut self.contact else {
-                return false;
-            };
-            *life -= dt;
-            return *life > 0.0;
-        }
-        let Some(falling) = definitions
-            .kinds
-            .get(self.kind)
-            .and_then(|kind| kind.falling.get(self.variant))
+        let Some(appearance) = appearance else {
+            continue;
+        };
+        let Some(batch) = appearance
+            .texture
+            .and_then(|texture| batches.get_mut(texture))
         else {
-            return false;
+            continue;
         };
-        // eqgame.exe 0x4c37c5; EQGraphicsDX9.dll 0x1006c6b0.
-        // Normalized native (0, 0, -1) maps to renderer -Y.
-        self.position.y -=
-            precipitation::advance(&mut self.speed, falling.acceleration, falling.max_speed, dt);
-        if self.position.y <= self.stop {
-            self.position.y = self.stop;
-            self.age = 0.0;
-            return self.contact.is_some_and(|(_, life)| life > 0.0);
-        }
-        true
+        let (right, up) = axes(appearance, camera);
+        let Some(color) = COLORS.get(drop.kind).copied() else {
+            continue;
+        };
+        batch.push_uv(
+            drop.position - camera.translation,
+            right,
+            up,
+            color,
+            appearance.uv(drop.age),
+        );
     }
+    batches
 }
-fn choose(seed: &mut u32, count: usize) -> usize {
-    // [I] The existing local random stream is not the native shared seed.
-    let _ = sample(seed);
-    (*seed >> 16) as usize % count
+fn fallback() -> Definitions {
+    // [I] Explicit local absent-install art/settings, never loader defaults or
+    // claims about the native runtime supplier. Same emission model as DDS.
+    let appearance = |width, height| Appearance {
+        width,
+        height,
+        rate: 1.0,
+        frames: 0,
+        orientation: 0,
+        texture: Some(0),
+    };
+    let kind = |width, height, speed| Kind {
+        falling: vec![Falling {
+            appearance: appearance(width, height),
+            max_speed: speed,
+            acceleration: 0.0,
+        }],
+        splashing: Vec::new(),
+    };
+    Definitions {
+        source: PathBuf::new(),
+        kinds: [kind(0.08, 1.8, 110.0), kind(0.26, 0.22, 12.0)],
+        textures: vec![eq_client_assets::ZoneTexture {
+            name: "local-weather-white".into(),
+            width: 1,
+            height: 1,
+            rgba8: vec![255; 4],
+            color_key: None,
+            compressed: None,
+        }],
+        diagnostics: Vec::new(),
+    }
 }
 fn axes(appearance: &Appearance, camera: &Transform) -> (Vec3, Vec3) {
     // EQGraphicsDX9.dll 0x1006cd5b-0x1006d003. [I] The world-quad projection

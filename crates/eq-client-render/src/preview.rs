@@ -284,9 +284,9 @@ fn weather(
         .elapsed()
         .saturating_sub(*start.get_or_insert(time.elapsed()));
     let phase = match elapsed.as_secs() {
-        0..4 => Weather::Rain { intensity: 2 },
-        4..8 => Weather::Rain { intensity: 9 },
-        8..12 => Weather::Snow { intensity: 7 },
+        0..4 => Weather::Rain { intensity: 20 },
+        4..8 => Weather::Rain { intensity: 90 },
+        8..12 => Weather::Snow { intensity: 70 },
         _ => Weather::Clear,
     };
     if *last != Some(phase) {

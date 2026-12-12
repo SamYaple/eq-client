@@ -189,7 +189,7 @@ teleport pads detected by the client remain incomplete. See
 [gameplay](gameplay.md) for action limitations and
 [support](../SUPPORT.md) for server-specific policy.
 
-Rain and snow use procedural particles and the zone's sky marker. The client
+Rain and snow use the zone's sky marker. The client
 waits for a sky report and skips precipitation in zones marked with no sky.
 With a local installation, weather reads its `Resources/Precipitation` zone INI
 when `Settings/Valid` is 1, otherwise `default.ini`, and decodes the referenced
@@ -197,11 +197,27 @@ DDS images at runtime. Rain and snow each retain up to three falling and three
 contact variants, with their authored dimensions, atlas animation, orientation,
 acceleration, terminal speed, contact lifetime and chance. No game data is
 bundled. Missing images remain unavailable; a malformed selected configuration
-is reported rather than replaced with invented art. A missing directory keeps
-the prior procedural presentation.
+is reported rather than replaced with invented art. A missing directory uses
+explicitly local untextured rain/snow art through the same emission and lifetime
+model.
 
 [I] Color endpoints still use this renderer's prior rain/snow colors because
 the original runtime supplier is unresolved. Centered world quads do not yet
 reproduce native screen anchoring or minimum pixel width. The absent-install
-presentation, emission density/spawn volume and random stream remain local
-choices; density, pool and spawn/shelter changes are a separate follow-up.
+appearance and camera-scalar adapter remain local choices. Shared CRT seed
+initialization is unresolved; the renderer uses its own stream with the read
+15-bit recurrence. The 512-entry interpolated trig table uses Rust initialization
+rather than claiming bit-identical x87 results. The SDK's clear report discards
+its original kind, so clearing retains the active type while emission ramps off.
+
+Weather strength uses signed hundredths. Current emission density moves by
+0.25 per second toward that target; a new report clamps the current value, not
+the target. Existing drops keep their opacity and finish their own fall/contact
+lifetime. One type is active: switching rain/snow clears the old lists. Births
+use the shared 7500-record pool's rounded per-tick budget; up to ten use normal
+allocation and the rest require available inactive cached records. This is not
+a promise of 7500 visible drops. New drops use angular placement around the
+camera, and each stores the stop from its own 1000-unit downward shelter query.
+Sprites are rejected below 2.5 view-depth units and past the camera far plane;
+box-edge and near-distance alpha ramps are removed. [I] Custom camera projections
+without a known far value omit that upper weather-depth bound.

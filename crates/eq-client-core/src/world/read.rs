@@ -198,6 +198,13 @@ impl ClientWorld {
         self.zone.weather
     }
 
+    /// Accepted weather-report count within the current zone, including equal
+    /// reports. Consumers scope this to their admission/zone lifecycle.
+    #[must_use]
+    pub const fn weather_revision(&self) -> u64 {
+        self.zone.weather_revision
+    }
+
     /// The world server's short name.
     #[must_use]
     pub fn world_name(&self) -> Option<&str> {

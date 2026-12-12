@@ -1,5 +1,6 @@
 use super::*;
-use eq_client_assets::precipitation::{Falling, Kind, Splash};
+use crate::weather::emission::Drop;
+use eq_client_assets::precipitation::Splash;
 fn definitions() -> Definitions {
     let appearance = Appearance {
         width: 2.0,
@@ -38,15 +39,11 @@ fn definitions() -> Definitions {
     }
 }
 fn particle() -> Drop {
-    Drop {
-        kind: 0,
-        variant: 0,
-        position: Vec3::new(0.0, 5.0, -20.0),
-        stop: 0.0,
-        speed: 1.0,
-        age: 0.0,
-        contact: Some((0, 0.5)),
-    }
+    Drop::fixture(
+        Vec3::new(0.0, 5.0, -20.0),
+        Vec3::new(0.0, 0.0, -20.0),
+        Some((0, 0.5)),
+    )
 }
 #[test]
 fn installed_motion_accelerates_downward_then_contacts_and_expires() {
@@ -81,28 +78,43 @@ fn installed_geometry_batches_by_texture_and_uses_animated_uvs_for_fall_and_spla
     let definitions = definitions();
     let mut drop = particle();
     drop.age = 0.5;
-    let mut particles = Particles {
-        drops: vec![drop],
-        ..default()
-    };
-    let batches = particles.geometry(&definitions, &Transform::IDENTITY);
+    let mut particles = Particles::default();
+    particles.active.push_back(drop);
+    let batches = geometry(
+        &particles,
+        &definitions,
+        &Transform::IDENTITY,
+        &Projection::default(),
+    );
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].positions.len(), 4);
     assert_eq!(
         batches[0].uvs,
         [[0.5, 0.5], [1.0, 0.5], [1.0, 0.0], [0.5, 0.0]]
     );
-    particles.drops[0].position.y = 0.0;
+    particles.active[0].position.y = 0.0;
+    particles.active[0].splashing = true;
     assert_eq!(
-        particles.geometry(&definitions, &Transform::IDENTITY)[0]
-            .positions
-            .len(),
+        geometry(
+            &particles,
+            &definitions,
+            &Transform::IDENTITY,
+            &Projection::default()
+        )[0]
+        .positions
+        .len(),
         4
     );
     let mut no_image = definitions.clone();
     no_image.kinds[0].splashing[0].appearance.texture = None;
     assert_eq!(
-        particles.geometry(&no_image, &Transform::IDENTITY)[0].positions,
+        geometry(
+            &particles,
+            &no_image,
+            &Transform::IDENTITY,
+            &Projection::default()
+        )[0]
+        .positions,
         Vec::<[f32; 3]>::new()
     );
 }
@@ -115,23 +127,46 @@ fn installed_read_is_scoped_to_both_admission_and_zone() {
     runtime.prepare(
         (3, 0),
         "example",
-        Path::new("missing-synthetic-install"),
+        Some(Path::new("missing-synthetic-install")),
         &mut commands,
     );
     for (admission, epoch, zone) in [(3, 1, "example"), (4, 1, "example"), (4, 1, "next")] {
         runtime.read.keep_pending(admission);
-        runtime.particles.drops.push(particle());
+        runtime.particles.active.push_back(particle());
         runtime.prepare(
             (admission, epoch),
             zone,
-            Path::new("missing-synthetic-install"),
+            Some(Path::new("missing-synthetic-install")),
             &mut commands,
         );
-        assert!(runtime.particles.drops.is_empty());
+        assert!(runtime.particles.active.is_empty());
         assert_eq!(runtime.key.as_ref().unwrap().admission, (admission, epoch));
         assert_eq!(runtime.key.as_ref().unwrap().zone, zone);
     }
     runtime.clear(&mut commands);
     assert!(runtime.key.is_none());
     assert!(!runtime.read.pending(Some(4)));
+}
+
+#[test]
+fn depth_boundaries_cull_without_distance_or_density_alpha_fades() {
+    let definitions = definitions();
+    let mut particles = Particles::default();
+    let projection = Projection::Perspective(PerspectiveProjection {
+        far: 50.0,
+        ..default()
+    });
+    for depth in [2.499, 2.5, 10.0, 50.0, 50.001] {
+        let mut drop = particle();
+        drop.position = Vec3::new(0.0, 5.0, -depth);
+        particles.active.clear();
+        particles.active.push_back(drop);
+        let batches = geometry(&particles, &definitions, &Transform::IDENTITY, &projection);
+        let visible = (2.5..=50.0).contains(&depth);
+        assert_eq!(batches[0].positions.len(), if visible { 4 } else { 0 });
+        assert_eq!(
+            batches[0].colors,
+            vec![COLORS[0]; if visible { 4 } else { 0 }]
+        );
+    }
 }

@@ -83,8 +83,8 @@ fn capture() {
     session::connect(&mut online, true);
     let fog = probe_fog();
     let weather = match std::env::var("EQ_PROBE_WEATHER").as_deref() {
-        Ok("rain") => Weather::Rain { intensity: 6 },
-        Ok("snow") => Weather::Snow { intensity: 6 },
+        Ok("rain") => Weather::Rain { intensity: 60 },
+        Ok("snow") => Weather::Snow { intensity: 60 },
         Ok("clear") | Err(_) => Weather::Clear,
         Ok(wrong) => panic!("unknown probe weather {wrong}"),
     };
