@@ -7,6 +7,8 @@ mod stamina;
 
 #[cfg(test)]
 mod level_tests;
+#[cfg(test)]
+mod load_tests;
 
 /// Whether a piece that shows only at times shows now; None for one that
 /// always shows.
@@ -136,7 +138,7 @@ fn show_labels(
     trade: &crate::trade::TradeState,
     book: &crate::spellbook::BookView,
 ) {
-    let load = crate::speed::load(world, names);
+    let load = crate::speed::display_load(world, names);
     for (shows, mut text, mut color) in texts {
         let (wanted, tint) = match *shows {
             Shows::GaugeText(kind) => gauge_text(world, kind),
@@ -573,7 +575,7 @@ pub(crate) fn target_name(world: &eq_client_core::world::ClientWorld) -> String 
 pub(super) fn label_text(
     world: &eq_client_core::world::ClientWorld,
     estimate: Option<(u32, u32)>,
-    load: Option<(u16, Option<u32>)>,
+    load: Option<crate::speed::DisplayLoad>,
     kind: u32,
     names: &crate::spellbook::SpellNames,
 ) -> String {
@@ -619,8 +621,14 @@ pub(super) fn label_text(
         11 => attribute(|attributes| attributes.charisma),
         // Titanium reads carried weight and strength for these labels.
         // An unavailable movement rate need not hide either number.
-        24 => number(load.map(|(weight, _)| u32::from(weight))),
-        25 => number(load.and_then(|(_, capacity)| capacity)),
+        24 => load.map_or_else(String::new, |load| {
+            if load.forecasted {
+                format!("~{}", load.weight)
+            } else {
+                load.weight.to_string()
+            }
+        }),
+        25 => number(load.and_then(|load| load.capacity)),
         // Titanium EQType 17 prints the signed HP getter, up to the maximum
         // (0x55a592 -> 0x417e07).
         17 => world.titanium_hit_points().map_or_else(

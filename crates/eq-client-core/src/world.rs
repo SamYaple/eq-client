@@ -1245,6 +1245,13 @@ impl ClientWorld {
                 let notice = self.raids.apply(update, self.player.as_ref());
                 news.notices.extend(notice.map(Notice::Raid));
             }
+            WorldEvent::FindGeometry(geometry) => {
+                if self.accepts_reply(geometry.session_id) {
+                    news.find_geometry = Some(geometry.clone());
+                } else {
+                    news.ignored = true;
+                }
+            }
             WorldEvent::RaidRefused(refused) => self.raid_refused(refused, news),
             // Dice nearby, the server's answer to an assist, and a roll,
             // emote or assist the session would not send.

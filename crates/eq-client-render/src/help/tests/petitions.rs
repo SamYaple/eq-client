@@ -41,7 +41,7 @@ impl Drop for Install {
     }
 }
 
-fn app(directory: &Path, skin: &str, on: bool) -> (App, mpsc::Receiver<ClientCommand>) {
+fn setup(directory: &Path, skin: &str, on: bool) -> (App, mpsc::Receiver<ClientCommand>) {
     let mut app = crate::testing::app();
     crate::online::testing::admit(
         &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
@@ -63,6 +63,11 @@ fn app(directory: &Path, skin: &str, on: bool) -> (App, mpsc::Receiver<ClientCom
     let (tx, rx) = mpsc::sync_channel(8);
     app.insert_resource(crate::outbox::Outbox::new(Some(tx)));
     install(&mut app);
+    (app, rx)
+}
+
+fn app(directory: &Path, skin: &str, on: bool) -> (App, mpsc::Receiver<ClientCommand>) {
+    let (mut app, rx) = setup(directory, skin, on);
     app.add_systems(Update, crate::skinned::apply.before(follow))
         .add_systems(Update, crate::skinned::tabs.after(follow));
     app.world_mut()
@@ -168,6 +173,61 @@ fn toggles(app: &mut App, rx: &mpsc::Receiver<ClientCommand>) {
             .len(),
         0
     );
+}
+
+fn lazy_cycle(directory: &Path, skin: &str) {
+    let (mut app, rx) = setup(directory, skin, true);
+    app.add_systems(
+        Update,
+        (
+            crate::skinned::frames,
+            crate::skinned::apply,
+            crate::skinned::tabs,
+        )
+            .chain()
+            .after(follow),
+    );
+    let count = |app: &mut App| {
+        app.world_mut()
+            .query::<&TicketTab>()
+            .iter(app.world())
+            .count()
+    };
+    app.update();
+    assert_eq!(count(&mut app), 0);
+    for (line, wanted) in [
+        ("/petition", TicketTab::KnowledgeBase),
+        ("/viewpetition", TicketTab::OpenTickets),
+        ("/petition ignored words", TicketTab::KnowledgeBase),
+        ("/deletepetition", TicketTab::NewTicket),
+    ] {
+        typed(&mut app, line);
+        assert!(selected(&mut app, wanted), "{skin}: {line}");
+        app.update();
+        assert!(selected(&mut app, wanted));
+        choose(&mut app, TicketTab::NewTicket);
+        assert!(selected(&mut app, TicketTab::NewTicket));
+        typed(&mut app, line);
+        assert_eq!(count(&mut app), 0);
+    }
+    app.world_mut().resource_mut::<Shown>().open(WINDOW);
+    app.update();
+    assert!(selected(&mut app, TicketTab::Help));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn ticket_commands_resolve_pages_after_frame_creation_and_recreation() {
+    let input = Install::new(
+        "lazy",
+        &[
+            "NewTicketPage",
+            "HelpPage",
+            "OpenTicketsPage",
+            "KnowledgeBasePage",
+        ],
+    );
+    lazy_cycle(&input.0, "default");
 }
 
 #[test]
@@ -309,6 +369,7 @@ fn installed_ticket_window_mode_on_reuses_both_skins_without_name_packets() {
     for skin in ["default", "velious"] {
         let (mut app, rx) = app(&root, skin, true);
         toggles(&mut app, &rx);
+        lazy_cycle(&root, skin);
     }
 }
 

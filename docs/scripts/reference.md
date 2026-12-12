@@ -600,5 +600,19 @@ A roster replacement, changed selected member, closed window or lost leadership
 invalidates an old editor. Received text remains separate from a queued update.
 The local server may ignore empty clears or omit their updates.
 
-These controls require the session to offer raids. P99 raid interaction stays
-held. This client does not infer server success from chat or queue acceptance.
+The authored Dump button uses the same local writer as `slash("outputfile raid")`:
+`click("button", "raid", "RAID_DumpButton")`. Its roster file includes received
+member notes; unknown notes stay blank. Queued editor drafts are not exported.
+
+Raid Options class colors use the normal color dialog. For example,
+`click("button", "raid-options", "RAIDOPTIONS_ClassColor13")` opens the Warrior
+swatch. Use its normal preset controls, such as
+`click("button", "color-picker", "CPW_TC0Button")`, then
+`click("button", "color-picker", "CPW_Accept_Button")` to save that class color.
+Closing the dialog cancels the draft. The sixteen swatches keep the skin's
+order; preferences are saved in this client's character profile and recolor
+only the roster's class column. No original game configuration is written.
+
+Raid changes and class editing require the session to offer raids. P99 raid
+interaction stays held. Local roster exports do not send a game request.
+This client does not infer server success from chat or queue acceptance.

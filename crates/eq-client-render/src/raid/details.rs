@@ -20,27 +20,45 @@ use eq_client_core::{
 pub(crate) enum Asked {
     Loot(LootType),
     Looter(bool),
+    InvalidLoot { single_digit: bool },
 }
 impl Asked {
     /// Native slash handlers use the Raid-window selection.
-    pub(crate) fn typed(input: &str) -> Option<Result<Self, String>> {
+    pub(crate) fn typed(input: &str) -> Option<Self> {
         let command = input.strip_prefix('/')?;
         let (name, words) = command
             .split_once(char::is_whitespace)
             .unwrap_or((command, ""));
         Some(match name.to_ascii_lowercase().as_str() {
             "setloottype" => match words.trim() {
-                "1" => Ok(Self::Loot(LootType::Leader)),
-                "2" => Ok(Self::Loot(LootType::GroupLeaders)),
-                "3" => Ok(Self::Loot(LootType::Selected)),
-                _ => Err("Use /setloottype 1, 2 or 3".into()),
+                "1" => Self::Loot(LootType::Leader),
+                "2" => Self::Loot(LootType::GroupLeaders),
+                "3" => Self::Loot(LootType::Selected),
+                word => Self::InvalidLoot {
+                    single_digit: matches!(word.as_bytes(), [b'0'..=b'9']),
+                },
             },
-            "addraidlooter" => Ok(Self::Looter(true)),
-            "removeraidlooter" => Ok(Self::Looter(false)),
+            "addraidlooter" => Self::Looter(true),
+            "removeraidlooter" => Self::Looter(false),
             _ => return None,
         })
     }
 }
+pub(super) fn loot_feedback(
+    world: &ClientWorld,
+    chat: &mut crate::chat::ChatState,
+    messages: Option<&super::Messages>,
+    id: u32,
+) {
+    if world.raid().is_some()
+        && world.can(Capability::Raiding)
+        && let Some(text) = messages.and_then(|m| m.argument_free(id))
+    {
+        chat.history
+            .push(crate::chat::system_line(crate::chat::Said::own(text)));
+    }
+}
+
 pub(crate) fn loot_choice(index: usize) -> Option<LootType> {
     [LootType::Leader, LootType::GroupLeaders, LootType::Selected]
         .get(index)
@@ -236,14 +254,31 @@ fn buttons(
     actions: crate::clicks::Clicks<EditAction>,
     editors: Query<(&Field, &Identity, &EditableText)>,
     mut chat: ResMut<crate::chat::ChatState>,
+    messages: Option<Res<super::Messages>>,
 ) {
     let world = online.world();
-    if let Some(asked) = chat.raid_asked.take() {
-        let command = match asked {
-            Asked::Loot(choice) => RaidCommand::SetLootType { choice },
-            Asked::Looter(allowed) => RaidAction::Looter(allowed).command(choice.0.as_deref()),
-        };
-        let _ = outbox.post(world, |stamp| ClientCommand::Raid(stamp.on(command)));
+    if let Some(asked) = chat.raid_asked.take()
+        && world.raid().is_some()
+    {
+        match asked {
+            Asked::Loot(choice) => {
+                let _ = outbox.post(world, |stamp| {
+                    ClientCommand::Raid(stamp.on(RaidCommand::SetLootType { choice }))
+                });
+            }
+            Asked::Looter(allowed) => RaidAction::Looter(allowed).submit(
+                choice.0.as_deref(),
+                world,
+                &outbox,
+                Some(&mut chat),
+                messages.as_deref(),
+            ),
+            Asked::InvalidLoot { single_digit } => {
+                if !single_digit || !world.leads_raid() {
+                    loot_feedback(world, &mut chat, messages.as_deref(), 5094);
+                }
+            }
+        }
     }
     for action in actions.iter() {
         let Some((_, identity, edit)) = editors.iter().find(|(field, _, _)| field.0 == *action)
@@ -253,10 +288,6 @@ fn buttons(
         if !current(identity, *action, &choice, world)
             || !available(*action, identity.member.as_deref(), world, &shown)
         {
-            chat.history
-                .push(crate::chat::system_line(crate::chat::Said::own(
-                    "The raid roster or selected member changed. Refill the current editor.",
-                )));
             continue;
         }
         let text = edit.value().to_string();
@@ -265,10 +296,6 @@ fn buttons(
             continue;
         }
         if !valid(*action, &text) {
-            chat.history
-                .push(crate::chat::system_line(crate::chat::Said::own(
-                    "Raid text exceeds its native byte limit or contains NUL.",
-                )));
             continue;
         }
         let command = match action {
@@ -441,7 +468,7 @@ mod tests {
     fn native_raid_loot_slash_commands_use_the_selected_row_not_arguments() {
         assert_eq!(
             Asked::typed("/setloottype 3"),
-            Some(Ok(Asked::Loot(LootType::Selected)))
+            Some(Asked::Loot(LootType::Selected))
         );
         for invalid in [
             "/setloottype",
@@ -449,7 +476,10 @@ mod tests {
             "/setloottype 03",
             "/setloottype 1 extra",
         ] {
-            assert!(Asked::typed(invalid).unwrap().is_err());
+            assert!(matches!(
+                Asked::typed(invalid),
+                Some(Asked::InvalidLoot { .. })
+            ));
         }
         let (mut app, recv, _) = setup();
         crate::chat::client_request(
@@ -466,6 +496,92 @@ mod tests {
         assert_eq!(loot_choice(2), Some(LootType::Selected));
         assert_eq!(loot_choice(3), None);
     }
+    #[test]
+    fn missing_looter_buttons_do_not_enqueue_an_empty_member_or_invent_words() {
+        use crate::chat::ChatState;
+        use eq_client_core::chat::ChatTab;
+        let (mut app, recv, _) = setup();
+        app.world_mut().resource_mut::<RaidChoice>().0 = None;
+        app.add_systems(Update, super::super::buttons.before(buttons));
+        let add = app
+            .world_mut()
+            .spawn((Button, Interaction::None, RaidAction::Looter(true)))
+            .id();
+        let remove = app
+            .world_mut()
+            .spawn((Button, Interaction::None, RaidAction::Looter(false)))
+            .id();
+        app.update();
+        crate::clicks::testing::click(&mut app, add);
+        app.insert_resource(super::super::Messages::parse(
+            "EQST0002\n0 2\n5095 add\n5096 remove\n",
+        ));
+        crate::clicks::testing::click(&mut app, add);
+        crate::clicks::testing::click(&mut app, remove);
+        let chat = app.world().resource::<ChatState>();
+        let lines = chat
+            .history
+            .lines(ChatTab::System)
+            .into_iter()
+            .map(|(_, line)| line.message.text.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(lines, ["add", "remove"]);
+        assert!(recv.try_recv().is_err());
+    }
+
+    #[test]
+    fn missing_looters_and_invalid_modes_give_only_the_installed_local_feedback() {
+        use crate::chat::ChatState;
+        use eq_client_core::chat::ChatTab;
+        let (mut app, recv, _) = setup();
+        app.insert_resource(super::super::Messages::parse(
+            "EQST0002\n0 3\n5094 mode\n5095 add\n5096 remove\n",
+        ));
+        app.world_mut().resource_mut::<RaidChoice>().0 = None;
+        let ask = |app: &mut App, line: &str| {
+            crate::chat::client_request(line, &mut app.world_mut().resource_mut::<ChatState>())
+                .unwrap()
+                .unwrap();
+            app.update();
+        };
+        for line in [
+            "/addraidlooter Friend",
+            "/removeraidlooter",
+            "/setloottype",
+            "/setloottype x",
+            "/setloottype 03",
+            "/setloottype 4",
+            "/setloottype 0",
+        ] {
+            ask(&mut app, line);
+        }
+        testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [WorldEvent::Raid(RaidUpdate::Leader {
+                name: "Friend".into(),
+            })],
+        );
+        ask(&mut app, "/setloottype 4");
+        testing::enter_with(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            2,
+            testing::player(7),
+            None,
+            Vec::new(),
+        );
+        ask(&mut app, "/setloottype x");
+        ask(&mut app, "/removeraidlooter");
+        assert!(recv.try_recv().is_err());
+        let chat = app.world().resource::<ChatState>();
+        let lines = chat
+            .history
+            .lines(ChatTab::System)
+            .into_iter()
+            .map(|(_, line)| line.message.text.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(lines, ["add", "remove", "mode", "mode", "mode", "mode"]);
+    }
+
     #[test]
     fn raid_editor_fill_is_a_draft_until_the_real_update_button_is_pressed() {
         let (mut app, recv, update) = setup();
@@ -514,6 +630,14 @@ mod tests {
         assert!(fill(&mut app, 1, Some("Friend"), "Stale").is_err());
         crate::clicks::testing::click(&mut app, update);
         assert!(recv.try_recv().is_err());
+        assert_eq!(
+            app.world()
+                .resource::<crate::chat::ChatState>()
+                .history
+                .lines(eq_client_core::chat::ChatTab::System)
+                .len(),
+            0
+        );
     }
     #[test]
     fn raid_editing_requires_current_leader_and_offered_raid_capability() {
@@ -539,6 +663,14 @@ mod tests {
         assert!(fill(&mut app, 2, None, "Held").is_err());
         crate::clicks::testing::click(&mut app, update);
         assert!(recv.try_recv().is_err());
+        assert_eq!(
+            app.world()
+                .resource::<crate::chat::ChatState>()
+                .history
+                .lines(eq_client_core::chat::ChatTab::System)
+                .len(),
+            0
+        );
         let typing = crate::keys::Typing {
             editing_raid: true,
             ..crate::keys::Typing::default()

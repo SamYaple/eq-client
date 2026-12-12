@@ -11,7 +11,11 @@ fn label_text(
     super::label_text(
         world,
         estimate,
-        load,
+        load.map(|(weight, capacity)| crate::speed::DisplayLoad {
+            weight,
+            capacity,
+            forecasted: false,
+        }),
         kind,
         &crate::spellbook::SpellNames::default(),
     )

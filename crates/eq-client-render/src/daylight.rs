@@ -153,6 +153,36 @@ fn closed_in(
     }
 }
 
+/// Current same-zone distance range before Clear View removes shader fog.
+/// Find Person uses it only when no active linear camera range is available.
+/// This reuses the client's clip approximation; it does not establish the
+/// original program's retained disabled-fog state. No range is remembered.
+pub(crate) fn find_path_fog_range(
+    world: &eq_client_core::world::ClientWorld,
+    admission: Option<u64>,
+    scene_zone: &str,
+    client: eq_client_assets::ui::InstalledClient,
+    options: &eq_client_core::options::Options,
+) -> Option<(f32, f32)> {
+    if admission.is_none()
+        || world.session_id() != admission
+        || scene_zone.is_empty()
+        || world.zone() != scene_zone
+    {
+        return None;
+    }
+    let fog = world.sky()?.fog[0];
+    let raw = (fog.near.is_finite() && fog.far.is_finite() && fog.far > fog.near && fog.far > 0.0)
+        .then_some(([0.0; 3], fog.near, fog.far));
+    let (_, start, end) = closed_in(
+        raw,
+        crate::camera::clip_distance(client, options, world),
+        world.far_clip(),
+        [0.0; 3],
+    )?;
+    (start.is_finite() && end.is_finite() && start < end).then_some((start, end))
+}
+
 /// The scene's camera, with the fog and grading the time of day sets.
 type Cameras<'w, 's> = Query<
     'w,

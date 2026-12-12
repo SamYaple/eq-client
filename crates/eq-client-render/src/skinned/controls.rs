@@ -815,10 +815,33 @@ fn choosing(id: Option<&str>, owner: WindowId) -> Option<Choosing> {
     }
 }
 
+fn raid_choices(authored: &[String]) -> Vec<String> {
+    ["1", "2", "3"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, number)| {
+            authored
+                .get(index)
+                .filter(|label| !label.trim().is_empty())
+                .cloned()
+                .unwrap_or_else(|| number.to_owned())
+        })
+        .collect()
+}
+
+fn raid_label(raid: &eq_client_core::world::Raid, choices: &[String]) -> Option<String> {
+    let mode = raid
+        .requested_loot_type
+        .map(eq_client_core::raid::LootType::value)
+        .or(raid.loot_type)?;
+    let index = usize::try_from(mode.checked_sub(1)?).ok()?;
+    choices.get(index).cloned()
+}
+
 fn stock_choices(choosing: Choosing, combobox: &Combobox) -> Vec<String> {
     match choosing {
         Choosing::KeyFilter | Choosing::OptionLevel(_) => combobox.choices.clone(),
-        Choosing::RaidLoot => ["1", "2", "3"].map(str::to_owned).into(),
+        Choosing::RaidLoot => raid_choices(&combobox.choices),
         Choosing::FilterMode(_)
         | Choosing::Font
         | Choosing::Track(_)
@@ -1342,8 +1365,7 @@ pub(crate) fn show_choices(
             Choosing::RaidLoot => online
                 .as_ref()
                 .and_then(|online| online.world().raid())
-                .and_then(|raid| raid.requested_loot_type)
-                .map(|choice| choice.value().to_string()),
+                .and_then(|raid| raid_label(raid, &drop_down.choices)),
             Choosing::KeyFilter => filter
                 .0
                 .clone()

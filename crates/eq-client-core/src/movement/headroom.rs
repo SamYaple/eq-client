@@ -87,6 +87,36 @@ pub struct HeadroomHit {
 }
 
 impl CollisionWorld {
+    /// Read-only Titanium Find Person floor probe, in renderer coordinates.
+    /// Starts two units above `position`, sweeps a radius-one sphere down to
+    /// -32767, keeps front-facing solid floors, and applies the graphics
+    /// contact retreat followed by the caller's floor bias, each 0.001 once.
+    /// The sphere helper already returns its bottom; no radius is subtracted
+    /// again. A miss or invalid query stays unavailable, with no clear-cast
+    /// sentinel or pad/footprint workaround. The caller retains received Z.
+    ///
+    /// Uses the scene's real floor meshes. Exact native door callback filtering
+    /// remains a separate evidence boundary; this changes no movement query.
+    #[must_use]
+    pub fn find_path_floor(&self, position: Vec3) -> Option<f32> {
+        if !position.is_finite() || position.y + 2.0 < -REACH {
+            return None;
+        }
+        let origin = position + Vec3::Y * 2.0;
+        if !origin.is_finite() {
+            return None;
+        }
+        let mut floor: Option<f32> = None;
+        for surface in self.floor_meshes() {
+            if let Some(bottom) = sphere_floor(surface, origin, 1.0, 0.001).ok()? {
+                floor = Some(floor.map_or(bottom, |old| old.max(bottom)));
+            }
+        }
+        floor
+            .map(|bottom| bottom + 0.001)
+            .filter(|height| height.is_finite())
+    }
+
     /// Native-shaped probes at an ordinary posture or lifted movement origin.
     #[must_use]
     pub fn probe_headroom(&self, origin: Vec3, probe: HeadroomProbe) -> HeadroomBounds {
@@ -364,6 +394,52 @@ mod tests {
             }
         }
         faces
+    }
+
+    #[test]
+    fn find_path_floor_keeps_sphere_bottom_retreat_and_caller_bias_separate() {
+        let world = CollisionWorld::new(plane(0.0, true)).unwrap();
+        let hit = world.find_path_floor(Vec3::new(0.0, 4.0, 0.0)).unwrap();
+        assert!((hit - 0.002).abs() < 0.00001, "{hit}");
+        assert_eq!(world.ground(Vec3::Y * 4.0, 0.0, 10.0), Some(0.0));
+        assert_eq!(world.find_path_floor(Vec3::splat(f32::NAN)), None);
+        assert_eq!(world.find_path_floor(Vec3::splat(f32::INFINITY)), None);
+        assert_eq!(world.find_path_floor(Vec3::Y * (-REACH - 3.0)), None);
+        let underside = CollisionWorld::new(plane(0.0, false)).unwrap();
+        assert_eq!(underside.find_path_floor(Vec3::Y * 4.0), None);
+    }
+
+    #[test]
+    fn find_path_floor_measures_the_sphere_on_a_slope_instead_of_a_point_ray() {
+        let mut faces = plane(0.0, true);
+        for triangle in &mut faces {
+            for point in triangle {
+                point[1] = point[0] * 0.5;
+            }
+        }
+        let world = CollisionWorld::new(faces).unwrap();
+        let at = Vec3::new(0.0, 4.0, 0.0);
+        let sphere = world.find_path_floor(at).unwrap();
+        let expected = 1.25_f32.sqrt() - 1.0 + 0.002;
+        assert!((sphere - expected).abs() < 0.0001, "{sphere} != {expected}");
+        assert!(sphere - world.ground(at, 0.0, 10.0).unwrap() > 0.1);
+    }
+
+    #[test]
+    fn find_path_floor_reaches_a_real_shelf_edge_without_a_pad_or_clear_sentinel() {
+        let mut faces = plane(0.0, true);
+        for triangle in &mut faces {
+            for point in triangle {
+                point[0] += 20.0;
+            }
+        }
+        let world = CollisionWorld::new(faces).unwrap();
+        let at = Vec3::new(-0.5, 4.0, 0.0);
+        assert_eq!(world.ground(at, 0.0, 10.0), None);
+        let sphere = world.find_path_floor(at).unwrap();
+        let expected = 0.75_f32.sqrt() - 1.0 + 0.002;
+        assert!((sphere - expected).abs() < 0.001, "{sphere} != {expected}");
+        assert_eq!(world.find_path_floor(Vec3::new(-2.0, 4.0, 0.0)), None);
     }
 
     #[test]

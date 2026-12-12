@@ -187,6 +187,33 @@ fn corpse_auto_consent_keeps_profile_and_submitted_preferences_separate() {
 }
 
 #[test]
+fn find_pc_geometry_belongs_only_to_the_active_admission() {
+    use crate::{raid::find_pc::Geometry, stamp::Admitted};
+    let mut world = admitted();
+    let reply = |session_id| {
+        WorldEvent::FindGeometry(Admitted {
+            session_id,
+            event: Geometry::NoPath,
+        })
+    };
+    let before = world.player().map(|player| player.position);
+    let current = game(&mut world, reply(1));
+    assert_eq!(
+        current.find_geometry,
+        Some(Admitted {
+            session_id: 1,
+            event: Geometry::NoPath
+        })
+    );
+    assert_eq!(world.player().map(|player| player.position), before);
+    let stale = game(&mut world, reply(2));
+    assert!(stale.ignored && stale.find_geometry.is_none());
+    connection(&mut world, false, true);
+    let late = game(&mut world, reply(1));
+    assert!(late.ignored && late.find_geometry.is_none());
+}
+
+#[test]
 fn a_same_zone_relocation_requires_the_current_character_and_admission() {
     let mut world = admitted();
     let destination = WorldPosition {
@@ -6225,6 +6252,98 @@ fn a_raid_formed_joined_and_left_says_what_happened() {
     assert!(leader.raid().is_none());
     assert_eq!(raid_news(&mut leader, created("Example")), []);
     assert_eq!(raid_news(&mut leader, listed("Friend")), []);
+}
+
+#[test]
+fn raid_invitation_reset_clears_pending_even_without_a_roster() {
+    use crate::raid::RaidUpdate;
+    for reset in [
+        RaidUpdate::Disbanded,
+        RaidUpdate::Removed {
+            member: "eXaMpLe".into(),
+        },
+    ] {
+        let mut world = admitted();
+        game(
+            &mut world,
+            WorldEvent::Raid(RaidUpdate::Invited {
+                inviter: "Old".into(),
+            }),
+        );
+        assert_eq!(world.raid_invitation(), Some("Old"));
+        let news = game(&mut world, WorldEvent::Raid(reset.clone()));
+        assert_eq!(world.raid_invitation(), None);
+        assert!(world.raid().is_none());
+        if matches!(reset, RaidUpdate::Disbanded) {
+            assert!(
+                news.notices.is_empty(),
+                "no invented raid-disband notice without a roster"
+            );
+        }
+        game(
+            &mut world,
+            WorldEvent::Raid(RaidUpdate::Invited {
+                inviter: "Fresh".into(),
+            }),
+        );
+        assert_eq!(world.raid_invitation(), Some("Fresh"));
+    }
+}
+
+#[test]
+fn raid_invitation_other_removal_and_admission_controls() {
+    use crate::raid::RaidUpdate;
+    let mut world = admitted();
+    game(
+        &mut world,
+        WorldEvent::Raid(RaidUpdate::Invited {
+            inviter: "Leader".into(),
+        }),
+    );
+    game(
+        &mut world,
+        WorldEvent::Raid(RaidUpdate::Removed {
+            member: "Other".into(),
+        }),
+    );
+    assert_eq!(world.raid_invitation(), Some("Leader"));
+    game(&mut world, entered(2));
+    assert_eq!(world.raid_invitation(), None);
+}
+
+#[test]
+fn raid_invitation_real_reset_drops_old_join_or_form_wording() {
+    use crate::raid::RaidUpdate;
+    for request in [
+        RaidUpdate::Inviting {
+            player: "Friend".into(),
+        },
+        RaidUpdate::Accepting {
+            inviter: "Old".into(),
+        },
+    ] {
+        for reset in [
+            RaidUpdate::Disbanded,
+            RaidUpdate::Removed {
+                member: "Example".into(),
+            },
+        ] {
+            let mut world = admitted();
+            game(&mut world, WorldEvent::Raid(request.clone()));
+            game(&mut world, WorldEvent::Raid(reset));
+            let news = game(
+                &mut world,
+                WorldEvent::Raid(RaidUpdate::Created {
+                    leader: "Example".into(),
+                }),
+            );
+            assert!(
+                news.notices.is_empty(),
+                "old request cannot describe this received roster"
+            );
+            assert!(world.leads_raid());
+        }
+    }
 }
 
 #[test]

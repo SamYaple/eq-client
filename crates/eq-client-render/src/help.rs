@@ -84,10 +84,9 @@ pub(crate) fn frame_mode(
     })
 }
 
-type TicketInputs<'w, 's> = (
+type TicketInputs<'w> = (
     Option<ResMut<'w, crate::chat::ChatState>>,
     ResMut<'w, crate::skinned::Tabs>,
-    Query<'w, 's, (&'static TicketTab, &'static crate::skinned::SkinPage)>,
 );
 
 /// Adds text to the last run when it has the same look, else as a run.
@@ -400,19 +399,15 @@ fn follow(
         Local<Option<String>>,
         Local<Option<bool>>,
     ),
-    (mut chat, mut chosen, pages): TicketInputs,
+    (mut chat, mut chosen): TicketInputs,
 ) {
     if online.world().player().is_none() && (help.page.is_some() || help.home.is_some()) {
         *help = Help::default();
     }
     let directory = settings.0.eq_directory.as_deref();
-    let mut choose = |wanted| {
-        for (kind, page) in &pages {
-            if *kind == wanted {
-                chosen.choose_page(page);
-            }
-        }
-    };
+    // Input precedes frame construction. Resolve the name when the skin
+    // has built the current frame, even on the first open after a close.
+    let mut choose = |wanted| chosen.request_ticket_page(wanted);
     let mode = online.world().petition_form() == eq_client_core::reports::PetitionForm::Window;
     if *ticket_mode != Some(mode) {
         choose(TicketTab::Help);

@@ -16,6 +16,7 @@ pub mod lighting;
 pub mod maps;
 pub mod merchants;
 pub mod names;
+pub mod path_style;
 mod pe;
 pub mod program;
 pub mod regions;

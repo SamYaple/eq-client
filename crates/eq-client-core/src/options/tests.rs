@@ -423,3 +423,20 @@ fn extra_bag_slot_warning_color_is_red_until_a_profile_changes_it() {
         [12, 34, 56]
     );
 }
+
+#[test]
+fn raid_class_colors_round_trip_and_bad_values_cannot_replace_known_preferences() {
+    let mut defaults = Options::default();
+    defaults.raid_class_colors[13] = [11, 22, 33];
+    let options = Options::read(
+        "raid_class_color_13 = 90 80 70\nraid_class_color_0 = 1 2 3\nraid_class_color_13 = 0 999 0\nraid_class_color_16 = 1 2 3\nraid_class_color_1 = 1 2 3 extra\n",
+        defaults,
+    );
+    assert_eq!(options.raid_class_colors[13], [90, 80, 70]);
+    assert_eq!(options.raid_class_colors[0], [1, 2, 3]);
+    assert_eq!(options.raid_class_colors[1], [255; 3]);
+    assert_eq!(
+        Options::read(&options.text(), Options::default()).raid_class_colors,
+        options.raid_class_colors
+    );
+}

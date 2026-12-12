@@ -1557,8 +1557,9 @@ fn preview_wheel_is_a_separate_bounded_target_from_world_wheel() {
 fn raid_editors_and_native_selected_looter_clicks_have_script_routes() {
     let steps = parse(
         concat!(
-            "raid_motd(7, \"Assemble\")\n",
-            "raid_note(7, \"Friend\", \"Healer\")\n",
+            "raid_motd(7, \"Assemble  here\")\n",
+            "raid_note(7, \"Friend\", \"Main healer\")\n",
+            "raid_motd(7, \"\")\n",
             "click(\"raid\", \"addlooter\")\n",
             "click(\"raid\", \"removelooter\")\n",
             "click(\"raid\", \"options\")\n",
@@ -1573,12 +1574,17 @@ fn raid_editors_and_native_selected_looter_clicks_have_script_routes() {
             Step::RaidText {
                 admission: 7,
                 member: None,
-                text: "Assemble".into()
+                text: "Assemble  here".into()
             },
             Step::RaidText {
                 admission: 7,
                 member: Some("Friend".into()),
-                text: "Healer".into()
+                text: "Main healer".into()
+            },
+            Step::RaidText {
+                admission: 7,
+                member: None,
+                text: String::new(),
             },
             Step::Click(ClickTarget::Raid(RaidClick::Looter(true))),
             Step::Click(ClickTarget::Raid(RaidClick::Looter(false))),
@@ -1589,6 +1595,8 @@ fn raid_editors_and_native_selected_looter_clicks_have_script_routes() {
     for bad in [
         "raid_motd(7)",
         "raid_note(7, \"Friend\")",
+        "raid_note(7, \"Two Names\", \"One draft\")",
+        "raid_motd(7, \"Two\", \"arguments\")",
         "raid_motd(\"old\", \"Text\")",
     ] {
         assert!(parse(bad, Path::new(".")).is_err(), "{bad}");

@@ -1083,3 +1083,248 @@ fn test_player() -> eq_client_core::PlayerState {
         posture: None,
     }
 }
+
+fn carried_merge_bench(reduction: u8) -> (Bench, Vec<InventoryItem>) {
+    let mut bench = Bench::demo(7);
+    bench.state.demo = false;
+    testing::generation(&mut bench.online, eq_client_core::GameDialect::Titanium);
+    let mut player = test_player();
+    player.base_attributes = Some(eq_client_core::BaseAttributes {
+        strength: 80,
+        ..eq_client_core::BaseAttributes::default()
+    });
+    testing::admit(&mut bench.online, 8, player);
+    testing::empty_carried_coins(&mut bench.online);
+    testing::news(
+        &mut bench.online,
+        [eq_client_core::WorldEvent::BuffSnapshot(Vec::new())],
+    );
+    let mut held = preview(1);
+    held.slot = InventorySlot::CURSOR;
+    held.details.id = 9901;
+    held.details.name = "Synthetic merge stack".into();
+    held.details.weight_tenths = 100;
+    held.details.slots = 0;
+    held.details.bonuses = Some(eq_client_core::ItemBonuses::default());
+    held.details.equipment = Some(eq_client_core::EquipmentRules::default());
+    held.stack_count = Some(2);
+    held.rules.stack_size = 20;
+    let mut bag = held.clone();
+    bag.slot = InventorySlot(22);
+    bag.details.id = 9902;
+    bag.details.name = "Synthetic reduction bag".into();
+    bag.details.weight_tenths = 10;
+    bag.stack_count = None;
+    bag.bag_slots = 2;
+    bag.rules.bag_size = 10;
+    bag.rules.bag_weight_reduction = reduction;
+    let mut stacked = held.clone();
+    stacked.slot = InventorySlot(251);
+    stacked.stack_count = Some(3);
+    let before = vec![bag, held, stacked];
+    bench.tell(InventoryUpdate::Snapshot(before.clone()));
+    (bench, before)
+}
+
+#[test]
+fn autoinventory_bag_stack_merge_keeps_display_load_through_submission_and_rollback() {
+    use eq_client_core::{SpeedInputUnavailable, WorldEvent};
+    for reduction in [0, 50, 100] {
+        let (mut bench, before) = carried_merge_bench(reduction);
+        let names = crate::spellbook::SpellNames::default();
+        let before_weight = u16::from(210 - reduction) / 10;
+        let after_weight = u16::from(110 - reduction) / 10;
+        assert_eq!(
+            crate::speed::load(bench.online.world(), &names),
+            Some((before_weight, Some(80)))
+        );
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        let sender = Outbox::new(Some(tx));
+        let original = bench.online.world().worker_inventory().clone();
+        assert!(
+            bench
+                .state
+                .auto_inventory(&mut bench.online, &sender)
+                .unwrap()
+        );
+        let ClientCommand::Inventory(sent) = rx.try_recv().unwrap() else {
+            panic!("expected inventory request")
+        };
+        let InventoryCommand::Move(request) = sent.command else {
+            panic!("expected move")
+        };
+        assert_eq!(
+            (request.from, request.to),
+            (InventorySlot::CURSOR, InventorySlot(251))
+        );
+        assert_eq!(bench.online.world().worker_inventory(), &original);
+        assert_eq!(
+            crate::speed::load(bench.online.world(), &names),
+            Some((after_weight, Some(80)))
+        );
+        let forecast = crate::speed::display_load(bench.online.world(), &names).unwrap();
+        assert!(forecast.forecasted);
+        assert_eq!(forecast.capacity, Some(80));
+        // Production queue result: only the worker prediction, not a receipt.
+        let update = InventoryUpdate::Prediction(
+            bench
+                .online
+                .world()
+                .inventory()
+                .items()
+                .values()
+                .cloned()
+                .collect(),
+        );
+        testing::news(
+            &mut bench.online,
+            [WorldEvent::InventoryAnswer(Admitted {
+                session_id: sent.stamp.session_id,
+                event: InventoryAnswer::Action {
+                    revision: request.revision,
+                    sequence: request.sequence,
+                    update: Some(update),
+                    error: None,
+                },
+            })],
+        );
+        assert_eq!(
+            bench.online.world().movement_weight(),
+            Err(SpeedInputUnavailable::Prediction)
+        );
+        assert_eq!(
+            crate::speed::load(bench.online.world(), &names),
+            Some((after_weight, Some(80)))
+        );
+        assert!(
+            crate::speed::display_load(bench.online.world(), &names)
+                .unwrap()
+                .forecasted
+        );
+        let received = bench.online.world().worker_inventory().items()[&InventorySlot(251)].clone();
+        bench.tell(InventoryUpdate::Set(vec![received]));
+        assert_eq!(
+            crate::speed::load(bench.online.world(), &names),
+            Some((after_weight, Some(80)))
+        );
+        bench.tell(InventoryUpdate::Snapshot(before));
+        assert_eq!(
+            crate::speed::load(bench.online.world(), &names),
+            Some((before_weight, Some(80)))
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "display reads do not send more moves"
+        );
+    }
+}
+
+#[test]
+fn failed_send_and_refused_bag_merge_do_not_create_a_display_forecast() {
+    for refused_after_queue in [false, true] {
+        let (mut bench, before) = carried_merge_bench(50);
+        let names = crate::spellbook::SpellNames::default();
+        if refused_after_queue {
+            let (tx, rx) = std::sync::mpsc::sync_channel(4);
+            assert!(
+                bench
+                    .state
+                    .auto_inventory(&mut bench.online, &Outbox::new(Some(tx)))
+                    .unwrap()
+            );
+            let ClientCommand::Inventory(sent) = rx.try_recv().unwrap() else {
+                panic!("expected inventory request")
+            };
+            let InventoryCommand::Move(request) = sent.command else {
+                panic!("expected move")
+            };
+            testing::news(
+                &mut bench.online,
+                [eq_client_core::WorldEvent::InventoryAnswer(Admitted {
+                    session_id: sent.stamp.session_id,
+                    event: InventoryAnswer::Action {
+                        revision: request.revision,
+                        sequence: request.sequence,
+                        update: None,
+                        error: Some("Synthetic refusal".into()),
+                    },
+                })],
+            );
+        } else {
+            assert!(
+                bench
+                    .state
+                    .auto_inventory(&mut bench.online, &Outbox::new(None))
+                    .is_err()
+            );
+        }
+        assert_eq!(
+            bench
+                .online
+                .world()
+                .inventory()
+                .items()
+                .values()
+                .cloned()
+                .collect::<Vec<_>>(),
+            {
+                let mut expected = before;
+                expected.sort_by_key(|item| item.slot);
+                expected
+            }
+        );
+        let load = crate::speed::display_load(bench.online.world(), &names).unwrap();
+        assert_eq!(
+            (load.weight, load.capacity, load.forecasted),
+            (16, Some(80), false)
+        );
+    }
+}
+
+#[test]
+fn load_forecast_keeps_admission_coin_stale_and_capacity_uncertainty_separate() {
+    let (mut bench, before) = carried_merge_bench(50);
+    let names = crate::spellbook::SpellNames::default();
+    let mut player = test_player();
+    // Fresh admission has no borrowed inventory or coin knowledge.
+    testing::admit(&mut bench.online, 9, player.clone());
+    assert_eq!(
+        crate::speed::display_load(bench.online.world(), &names),
+        None
+    );
+    bench.tell(InventoryUpdate::Snapshot(before.clone()));
+    assert_eq!(
+        crate::speed::display_load(bench.online.world(), &names),
+        None
+    );
+    testing::empty_carried_coins(&mut bench.online);
+    testing::news(
+        &mut bench.online,
+        [eq_client_core::WorldEvent::BuffSnapshot(Vec::new())],
+    );
+    let load = crate::speed::display_load(bench.online.world(), &names).unwrap();
+    assert_eq!(
+        (load.weight, load.capacity, load.forecasted),
+        (16, None, false)
+    );
+    bench.tell(InventoryUpdate::Invalidated);
+    assert_eq!(
+        crate::speed::display_load(bench.online.world(), &names),
+        None
+    );
+    player.base_attributes = Some(eq_client_core::BaseAttributes {
+        strength: 95,
+        ..eq_client_core::BaseAttributes::default()
+    });
+    testing::admit(&mut bench.online, 10, player);
+    testing::empty_carried_coins(&mut bench.online);
+    testing::news(
+        &mut bench.online,
+        [eq_client_core::WorldEvent::BuffSnapshot(Vec::new())],
+    );
+    bench.tell(InventoryUpdate::Snapshot(before));
+    assert_eq!(
+        crate::speed::load(bench.online.world(), &names),
+        Some((16, Some(95)))
+    );
+}

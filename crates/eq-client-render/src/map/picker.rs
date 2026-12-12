@@ -96,10 +96,23 @@ fn channel(name: &str) -> Option<usize> {
     }
 }
 
+/// The owner of an accept/cancel color draft.
+#[derive(Debug, Default)]
+enum Receiver {
+    #[default]
+    MapLabel,
+    RaidClass {
+        index: u8,
+        admission: u64,
+        profile: Option<crate::profile_files::CharacterProfile>,
+    },
+}
+
 /// The picker's colour, its boxes and which box has the keyboard.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct Picker {
-    /// Open for the label dialog.
+    receiver: Receiver,
+    /// Open for the current draft receiver.
     open: bool,
     /// The colour, as the sliders and swatch show it.
     pub(crate) rgb: [u8; 3],
@@ -114,10 +127,53 @@ pub(crate) struct Picker {
 impl Picker {
     /// Opens the picker with this colour.
     pub(crate) fn open(&mut self, rgb: [u8; 3]) {
+        self.receiver = Receiver::MapLabel;
         self.open = true;
         self.opening = true;
         self.focus = None;
         self.set(rgb);
+    }
+
+    /// Opens a separate Raid-class draft; no preference changes until Accept.
+    pub(crate) fn open_raid(
+        &mut self,
+        index: u8,
+        rgb: [u8; 3],
+        online: &crate::online::OnlineState,
+    ) {
+        let Some(admission) = online.world().session_id() else {
+            return;
+        };
+        if index >= 16 {
+            return;
+        }
+        self.open(rgb);
+        self.receiver = Receiver::RaidClass {
+            index,
+            admission,
+            profile: crate::profile_files::playing(online.world()),
+        };
+    }
+
+    fn current(
+        &self,
+        dialog: &Dialog,
+        shown: &Shown,
+        online: Option<&crate::online::OnlineState>,
+    ) -> bool {
+        match &self.receiver {
+            Receiver::MapLabel => dialog.draft.is_some(),
+            Receiver::RaidClass {
+                admission, profile, ..
+            } => {
+                shown.is_open(WindowId::RaidOptions)
+                    && online.is_some_and(|online| {
+                        online.world().session_id() == Some(*admission)
+                            && online.world().can(eq_client_core::Capability::Raiding)
+                            && crate::profile_files::playing(online.world()) == *profile
+                    })
+            }
+        }
     }
 
     /// Sets the colour, its sliders and its boxes.
@@ -188,6 +244,7 @@ enum Typed {
 fn follow(
     mut picker: ResMut<Picker>,
     dialog: Res<Dialog>,
+    online: Option<Res<crate::online::OnlineState>>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
 ) {
     if std::mem::take(&mut picker.opening) && picker.open {
@@ -196,7 +253,7 @@ fn follow(
     } else if !shown.is_open(WINDOW) {
         picker.open = false;
     }
-    if dialog.draft.is_none() {
+    if !picker.current(&dialog, &shown, online.as_deref()) {
         picker.open = false;
     }
     if !picker.open {
@@ -214,9 +271,16 @@ fn buttons(
     presets: Query<(&Control, &Preset)>,
     mut picker: ResMut<Picker>,
     mut dialog: ResMut<Dialog>,
+    shown: Res<Shown>,
+    online: Option<Res<crate::online::OnlineState>>,
+    mut options: Option<ResMut<crate::options::OptionsState>>,
 ) {
     for control in clicks.iter() {
-        if !picker.open {
+        if !picker.open
+            || !shown.is_open(WINDOW)
+            || !picker.current(&dialog, &shown, online.as_deref())
+        {
+            picker.open = false;
             return;
         }
         match *control {
@@ -230,8 +294,19 @@ fn buttons(
                 for channel in 0..3 {
                     picker.commit(channel);
                 }
-                if let Some(draft) = dialog.draft.as_mut() {
-                    draft.color = picker.rgb;
+                match &picker.receiver {
+                    Receiver::MapLabel => {
+                        if let Some(draft) = dialog.draft.as_mut() {
+                            draft.color = picker.rgb;
+                        }
+                    }
+                    Receiver::RaidClass { index, .. } => {
+                        if let Some(slot) = options.as_mut().and_then(|state| {
+                            state.options.raid_class_colors.get_mut(usize::from(*index))
+                        }) {
+                            *slot = picker.rgb;
+                        }
+                    }
                 }
                 picker.open = false;
             }
@@ -401,5 +476,138 @@ mod tests {
         picker.commit(1);
         assert_eq!(picker.rgb, [255, 25, 30]);
         assert!((picker.along(1) - 25.0 / 255.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod raid_tests {
+    use super::*;
+    use crate::{
+        clicks::testing::click,
+        online::{OnlineState, testing},
+        options::OptionsState,
+    };
+    fn setup() -> (App, Entity, Entity) {
+        let mut app = crate::testing::app();
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 1, testing::player(7));
+        app.insert_resource(online)
+            .init_resource::<Picker>()
+            .init_resource::<Dialog>()
+            .init_resource::<Shown>()
+            .init_resource::<Stack>()
+            .init_resource::<OptionsState>();
+        app.world_mut()
+            .resource_mut::<Shown>()
+            .open(WindowId::RaidOptions);
+        app.world_mut()
+            .resource_mut::<OptionsState>()
+            .options
+            .raid_class_colors[13] = [10, 20, 30];
+        let swatch = app
+            .world_mut()
+            .spawn((Button, Interaction::None, crate::raid::colors::Swatch(13)))
+            .id();
+        let accept = app
+            .world_mut()
+            .spawn((Button, Interaction::None, Control::Accept))
+            .id();
+        app.add_systems(
+            Update,
+            (crate::raid::colors::buttons, buttons, follow).chain(),
+        );
+        (app, swatch, accept)
+    }
+    fn saved(app: &App) -> [u8; 3] {
+        app.world()
+            .resource::<OptionsState>()
+            .options
+            .raid_class_colors[13]
+    }
+    #[test]
+    fn raid_swatch_actual_click_and_picker_accept_commit_only_the_chosen_class() {
+        let (mut app, swatch, accept) = setup();
+        click(&mut app, swatch);
+        assert!(app.world().resource::<Shown>().is_open(WINDOW));
+        assert_eq!(app.world().resource::<Picker>().rgb, [10, 20, 30]);
+        app.world_mut().resource_mut::<Picker>().slide(0, 1.0);
+        assert_eq!(saved(&app), [10, 20, 30]);
+        click(&mut app, accept);
+        assert_eq!(saved(&app), [255, 20, 30]);
+        assert_eq!(
+            app.world()
+                .resource::<OptionsState>()
+                .options
+                .raid_class_colors[0],
+            [255; 3]
+        );
+        assert!(!app.world().resource::<Shown>().is_open(WINDOW));
+        assert!(app.world().resource::<Dialog>().draft.is_none());
+    }
+    #[test]
+    fn closed_or_replaced_raid_picker_cannot_commit_a_late_accept() {
+        for replaced in [false, true] {
+            let (mut app, swatch, accept) = setup();
+            click(&mut app, swatch);
+            app.world_mut().resource_mut::<Picker>().slide(1, 1.0);
+            if replaced {
+                testing::admit(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    2,
+                    testing::player(8),
+                );
+            } else {
+                app.world_mut().resource_mut::<Shown>().close(WINDOW);
+            }
+            click(&mut app, accept);
+            assert_eq!(saved(&app), [10, 20, 30]);
+            assert!(!app.world().resource::<Shown>().is_open(WINDOW));
+        }
+    }
+    #[test]
+    fn raid_picker_never_changes_a_map_label_and_map_accept_keeps_its_receiver() {
+        let (mut app, swatch, accept) = setup();
+        let mut draft = super::super::labels::Draft::add();
+        draft.color = [1, 2, 3];
+        app.world_mut().resource_mut::<Dialog>().open(draft);
+        click(&mut app, swatch);
+        app.world_mut().resource_mut::<Picker>().slide(2, 1.0);
+        click(&mut app, accept);
+        assert_eq!(
+            app.world()
+                .resource::<Dialog>()
+                .draft
+                .as_ref()
+                .unwrap()
+                .color,
+            [1, 2, 3]
+        );
+        app.world_mut().resource_mut::<Picker>().open([44, 55, 66]);
+        app.update();
+        click(&mut app, accept);
+        assert_eq!(
+            app.world()
+                .resource::<Dialog>()
+                .draft
+                .as_ref()
+                .unwrap()
+                .color,
+            [44, 55, 66]
+        );
+        assert_eq!(saved(&app), [10, 20, 255]);
+    }
+    #[test]
+    fn held_raid_capability_cannot_open_the_class_picker() {
+        let (mut app, swatch, _) = setup();
+        testing::enter_with(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            1,
+            testing::player(7),
+            None,
+            Vec::new(),
+        );
+        click(&mut app, swatch);
+        assert!(!app.world().resource::<Shown>().is_open(WINDOW));
+        assert_eq!(saved(&app), [10, 20, 30]);
     }
 }

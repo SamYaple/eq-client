@@ -111,6 +111,8 @@ pub enum Reply {
     reason = "each flag names one independent thing to redo"
 )]
 pub struct Changes {
+    /// Unattributed route geometry, valid only in the admission that delivered it.
+    pub find_geometry: Option<crate::stamp::Admitted<crate::raid::find_pc::Geometry>>,
     /// Process-local swim continuity delivered after its reset/local result.
     /// Position and request stamp must match before the producer adopts it.
     pub swim: Option<(

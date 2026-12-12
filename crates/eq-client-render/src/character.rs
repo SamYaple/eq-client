@@ -1065,6 +1065,12 @@ pub(super) fn animate(
 }
 
 impl AnimatedCharacter {
+    /// Scale applied to this character under its root. The local player's
+    /// movement root itself is unscaled.
+    pub(super) const fn draw_scale(&self) -> f32 {
+        self.scale
+    }
+
     pub(super) fn effect_pose(&self) -> (&'static str, f32, Option<f32>) {
         let (clip, held) = self.clip;
         let loop_length = (!held).then(|| self.asset.clip_seconds(clip)).flatten();

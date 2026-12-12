@@ -105,6 +105,12 @@ pub(super) enum Does {
     /// Does a Raid window button's work for the member chosen in it.
     RaidAction(crate::raid::RaidAction),
     RaidText(crate::raid::details::EditAction),
+    /// Opens the shared accept/cancel picker for one Raid class swatch.
+    RaidClass(u8),
+    /// Queues the existing local roster export, without a game command.
+    RaidDump,
+    /// Find the selected living player through the current server.
+    RaidFind,
     /// Something no server type offers yet, which the client has no command
     /// for: drawn under the veil of what the session does not offer.
     Unoffered(eq_client_core::Capability),
@@ -309,6 +315,11 @@ fn map_button(id: &str, owner: WindowId) -> Option<Does> {
 
 /// What the client does with a skin's button; None for one it leaves out.
 pub(super) fn does(id: &str, owner: WindowId) -> Option<Does> {
+    if owner == WindowId::RaidOptions
+        && let Some(index) = crate::raid::colors::swatch(id)
+    {
+        return Some(Does::RaidClass(index));
+    }
     if owner == WindowId::AlternateAdvancement {
         return Some(match id {
             "TrainButton" => Does::TrainAa,
@@ -719,10 +730,14 @@ pub(super) fn group_button(id: &str) -> Option<Does> {
 /// commands; Disband, Lock and Unlock, the twelve group buttons, No Group
 /// and Make Leader act for the member chosen. Taking a group leader's mark
 /// is offered by no server type. Loot, options and text controls use the
-/// native leader/selection paths; assist, mark, find and dump remain separate.
+/// native leader/selection paths. Dump uses the existing local roster writer;
+/// Assist and Mark depend on received effective raid ranks.
 pub(super) fn raid_button(id: &str) -> Does {
     use crate::raid::RaidAction;
+    use eq_client_core::raid::delegation::Role;
     match id {
+        "RAID_MainAssistButton" => Does::RaidAction(RaidAction::Delegate(Role::MainAssist)),
+        "RAID_MarkNPCButton" => Does::RaidAction(RaidAction::Delegate(Role::MarkNpc)),
         "RAID_InviteButton" => Does::Raid(RaidButton::Invite),
         "RAID_AcceptButton" => Does::Raid(RaidButton::Accept),
         "RAID_DeclineButton" => Does::Raid(RaidButton::Decline),
@@ -734,6 +749,8 @@ pub(super) fn raid_button(id: &str) -> Does {
         "RAID_AddLooterButton" => Does::RaidAction(RaidAction::Looter(true)),
         "RAID_RemoveLooterButton" => Does::RaidAction(RaidAction::Looter(false)),
         "RAID_OptionsButton" => Does::Toggles(WindowId::RaidOptions),
+        "RAID_FindPCButton" => Does::RaidFind,
+        "RAID_DumpButton" => Does::RaidDump,
         "RAID_UpdateMOTDButton" | "UpdateMOTDButton" => {
             Does::RaidText(crate::raid::details::EditAction::Motd)
         }

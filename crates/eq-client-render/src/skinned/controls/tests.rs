@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn raid_loot_menu_preserves_authored_labels_and_keeps_unknown_received_modes_unselected() {
+    let labels = raid_choices(&[
+        "First".into(),
+        "Second".into(),
+        "Third".into(),
+        "Extra".into(),
+    ]);
+    assert_eq!(labels, ["First", "Second", "Third"]);
+    assert_eq!(
+        raid_choices(&["Custom".into(), " ".into()]),
+        ["Custom", "2", "3"]
+    );
+    let mut raid = eq_client_core::world::Raid::default();
+    assert_eq!(raid_label(&raid, &labels), None);
+    for mode in [0, 4, u32::MAX] {
+        raid.loot_type = Some(mode);
+        assert_eq!(raid_label(&raid, &labels), None);
+    }
+    raid.loot_type = Some(2);
+    assert_eq!(raid_label(&raid, &labels).as_deref(), Some("Second"));
+    raid.requested_loot_type = Some(eq_client_core::raid::LootType::Selected);
+    assert_eq!(raid_label(&raid, &labels).as_deref(), Some("Third"));
+    assert_eq!(raid.loot_type, Some(2));
+}
+
+#[test]
 fn the_run_speed_slider_updates_the_setting_and_value_label() {
     let mut app = App::new();
     app.init_resource::<OptionsState>()

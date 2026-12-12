@@ -282,6 +282,7 @@ pub(super) fn state(
         inventory_origins = ?online.world().inventory().prediction_origins()
             .map(|(slot, item)| (slot.0, item.map(|item| item.details.id)))
             .collect::<Vec<_>>(),
+        load_forecasted = ?spells.and_then(|spells| crate::speed::display_load(online.world(), spells)).map(|load| load.forecasted),
         movement_weight = ?online.world().movement_weight(),
         movement_weight_conservative = online.world().worker_inventory().carried_weight_is_conservative(),
         worker_inventory_revision = online.world().worker_inventory().revision(),

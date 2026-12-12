@@ -12,6 +12,8 @@ mod filters;
 mod hotbar_drag_tests;
 pub(crate) mod option_lists;
 mod qol;
+#[cfg(test)]
+mod raid_window_tests;
 mod tree;
 #[cfg(test)]
 use qol::pages as with_qol_page;
@@ -958,12 +960,13 @@ pub(crate) struct ScrolledView;
 pub(crate) const WORD_TAB_HEIGHT: f32 = 18.0;
 
 /// Windows whose tab boxes show every page, a tab for each.
-const TABBED: [WindowId; 5] = [
+const TABBED: [WindowId; 6] = [
     WindowId::AlternateAdvancement,
     WindowId::ActionsWindow,
     WindowId::Options,
     WindowId::Friends,
     WindowId::Help,
+    WindowId::Raid,
 ];
 
 /// A tab of a skinned window's tab box: the page it shows. Each tab box
@@ -1000,9 +1003,16 @@ pub(crate) struct TabWords {
 /// The page each tab box of a tabbed window shows, by the tab box's name:
 /// its first until another is chosen.
 #[derive(Resource, Default)]
-pub(crate) struct Tabs(std::collections::BTreeMap<(WindowId, std::sync::Arc<str>), usize>);
+pub(crate) struct Tabs(
+    std::collections::BTreeMap<(WindowId, std::sync::Arc<str>), usize>,
+    Option<crate::help::TicketTab>,
+);
 
 impl Tabs {
+    pub(crate) fn request_ticket_page(&mut self, page: crate::help::TicketTab) {
+        self.1 = Some(page);
+    }
+
     /// Selects a page by the identity attached while the actual skin was built.
     pub(crate) fn choose_page(&mut self, page: &SkinPage) {
         self.choose(&page.0, page.0.index);
@@ -1076,7 +1086,15 @@ pub(crate) fn tabs(
     mut pages: Query<(&SkinPage, &mut Node), Without<TabFace>>,
     mut faces: Query<(&TabFace, &mut Node), Without<SkinPage>>,
     mut words: Query<(&TabWords, &mut TextColor)>,
+    tickets: Query<(&crate::help::TicketTab, &SkinPage)>,
 ) {
+    // Resolve once against this frame. Missing custom pages leave the
+    // selection alone, and a later manual click always wins.
+    if let Some(wanted) = chosen.1.take()
+        && let Some((_, page)) = tickets.iter().find(|(kind, _)| **kind == wanted)
+    {
+        chosen.choose_page(page);
+    }
     for tab in clicks.iter() {
         chosen
             .0
@@ -1486,6 +1504,19 @@ fn behave(
             skin(),
             crate::outbox::Needs::Capability(Capability::Raiding),
         )),
+        Does::RaidFind => drawn.insert((
+            Button,
+            crate::raid::find_pc::FindButton,
+            skin(),
+            crate::outbox::Needs::RaidFind,
+        )),
+        Does::RaidDump => drawn.insert((Button, crate::raid::DumpButton, skin())),
+        Does::RaidClass(index) => drawn.insert((
+            Button,
+            crate::raid::colors::Swatch(index),
+            skin(),
+            crate::outbox::Needs::Capability(Capability::Raiding),
+        )),
         Does::RaidText(action) => {
             drawn.insert((Button, action, skin(), crate::outbox::Needs::RaidLeader))
         }
@@ -1493,10 +1524,10 @@ fn behave(
             Button,
             action,
             skin(),
-            if matches!(action, crate::raid::RaidAction::Looter(_)) {
-                crate::outbox::Needs::RaidLooter
-            } else {
-                crate::outbox::Needs::Capability(Capability::Raiding)
+            match action {
+                crate::raid::RaidAction::Looter(_) => crate::outbox::Needs::RaidLooter,
+                crate::raid::RaidAction::Delegate(role) => crate::outbox::Needs::RaidDelegate(role),
+                _ => crate::outbox::Needs::Capability(Capability::Raiding),
             },
         )),
         Does::Unoffered(capability) => {
@@ -1868,6 +1899,19 @@ fn caption(
                 ),
             ));
         }
+        Does::RaidClass(index) => {
+            inner.spawn((
+                crate::raid::colors::PaintSwatch(index),
+                BackgroundColor(Color::WHITE),
+                bevy::ui::FocusPolicy::Pass,
+                at(
+                    2.0,
+                    2.0,
+                    (area.width - 4.0).max(0.0),
+                    (area.height - 4.0).max(0.0),
+                ),
+            ));
+        }
         Does::CharacterSlot(slot) => slot_name(inner, slot, (button, area), ink),
         Does::Nothing if button.decal.is_some() || button.decal_grid.is_some() => (),
         Does::Toggles(_)
@@ -1880,6 +1924,8 @@ fn caption(
         | Does::Group(_)
         | Does::Raid(_)
         | Does::RaidText(_)
+        | Does::RaidDump
+        | Does::RaidFind
         | Does::RaidAction(_)
         | Does::Unoffered(_)
         | Does::ChatColor(_)
