@@ -39,6 +39,12 @@ pub enum SurfaceRegion {
 
 /// The zone's liquids, by point in the renderer's frame.
 pub trait Liquids: Send + Sync {
+    /// Known native low-byte classification at the current actor origin.
+    /// Unknown providers supply no body-lift state `[I]`.
+    fn body_region(&self, _origin: Vec3) -> Option<u8> {
+        None
+    }
+
     /// Original provider's immutable water-region identity at this point.
     /// It is local to this provider; a water kind alone is not an identity.
     fn surface_water_identity(&self, _origin: Vec3) -> Option<usize> {

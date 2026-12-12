@@ -98,6 +98,13 @@ pub const PROVISIONAL_PHYSICS: VerticalPhysics = VerticalPhysics {
 /// changes, and the feet move by it, once a step (R-s).
 const STEP: f32 = super::PROGRAM_STEP_SECONDS;
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BodyFloor {
+    at: Vec3,
+    dimensions: (u32, u32),
+    value: Option<f32>,
+}
+
 /// One bounded local simulation step, using renderer Y-up coordinates.
 #[derive(Clone, Copy)]
 pub struct MotionStep {
@@ -198,9 +205,25 @@ pub struct AirborneController {
     rise: Option<f32>,
     peak: Option<f32>,
     landing: Option<Landing>,
+    pub(super) body_floor: Option<BodyFloor>,
+    body_refusal: Option<super::BodyRoomRefusal>,
 }
 
 impl AirborneController {
+    pub(super) fn using_body_floor(body_floor: Option<BodyFloor>) -> Self {
+        Self {
+            body_floor,
+            ..Self::default()
+        }
+    }
+
+    /// The last actual body's room refusal, cleared by every new step or reset.
+    /// It grants no displacement and does not publish a floor cache.
+    #[must_use]
+    pub const fn body_refusal(&self) -> Option<super::BodyRoomRefusal> {
+        self.body_refusal
+    }
+
     /// Whether the next valid step can launch a jump from its starting floor,
     /// including the ordinary raised-floor refresh. This queries the same
     /// start as [`Self::step`], without changing momentum or emitting an event.
@@ -240,6 +263,14 @@ impl AirborneController {
         climb: f32,
         height: f32,
     ) -> (Vec3, Option<f32>) {
+        if world.body_sphere.is_some() && world.body_room.is_some() {
+            let floor = self
+                .body_floor_at(world, feet)
+                .ok()
+                .flatten()
+                .filter(|floor| feet.y - floor <= super::SUPPORT_DOWN);
+            return (feet, floor);
+        }
         let feet =
             match risen_floor(world, feet, climb).or_else(|| buried_floor(world, feet, height)) {
                 Some(floor) if self.velocity <= 0.0 => Vec3::new(feet.x, floor, feet.z),
@@ -394,8 +425,12 @@ impl AirborneController {
         liquids: LiquidGuard,
     ) -> Vec3 {
         self.rise = None;
+        self.body_refusal = None;
         if !valid_step(feet, physics, &input) {
             return feet;
+        }
+        if world.body_sphere.is_some() && world.body_room.is_some() {
+            return self.body_step(world, feet, physics, input, liquids);
         }
         let dt = input.seconds.min(STEP);
         // The programs' floor sweep starts at the origin, the stand height
@@ -491,6 +526,131 @@ impl AirborneController {
         );
         self.rise = Some(end.y - position.y);
         end
+    }
+
+    fn body_floor_at(
+        &self,
+        world: &CollisionWorld,
+        feet: Vec3,
+    ) -> Result<Option<f32>, parry3d::query::Unsupported> {
+        let body = world.body_sphere.ok_or(parry3d::query::Unsupported)?;
+        let dimensions = (body.radius().to_bits(), body.origin_height().to_bits());
+        if let Some(cache) = self
+            .body_floor
+            .filter(|cache| cache.at == feet && cache.dimensions == dimensions)
+        {
+            return Ok(cache.value);
+        }
+        // eqgame.exe 0x478512-0x478553: cold actor initialization at unlifted P.
+        // [I] Other placement offsets/cache-counter optimizations stay separate.
+        world.body_floor_result(feet + Vec3::Y * body.origin_height(), body.origin_height())
+    }
+
+    // Keep the existing clock/velocity owner. Physics consumes its previous
+    // floor before one full three-dimensional body query refreshes the cache.
+    #[allow(clippy::too_many_lines)]
+    fn body_step(
+        &mut self,
+        world: &CollisionWorld,
+        feet: Vec3,
+        physics: VerticalPhysics,
+        input: MotionStep,
+        liquids: LiquidGuard,
+    ) -> Vec3 {
+        let Ok(floor) = self.body_floor_at(world, feet) else {
+            return feet;
+        };
+        let dt = input.seconds.min(STEP);
+        let guarded = !world.inside_guarded_liquid(feet, input.height, liquids);
+        let grounded = self.velocity <= 0.0
+            && floor.is_some_and(|floor| feet.y - floor <= super::SUPPORT_DOWN);
+        if grounded {
+            self.velocity = if input.jump { physics.jump_speed } else { 0.0 };
+            self.jump_started |= input.jump;
+        }
+        // eqgame.exe 0x48a2f4-0x48a323. Existing installed tolerance/units.
+        let alighting = !grounded
+            && self.velocity <= 0.0
+            && floor.is_some_and(|floor| {
+                feet.y + self.velocity * STEP <= floor + physics.ground_tolerance
+            });
+        let on_ground = grounded || alighting;
+        let stepped = (self.clock + dt + 1e-6) / STEP >= 1.0;
+        self.clock = if stepped {
+            (self.clock + dt - STEP).max(0.0)
+        } else {
+            self.clock + dt
+        };
+        let horizontal = if on_ground || physics.steers_in_air {
+            self.drift = input.horizontal / dt;
+            input.horizontal
+        } else {
+            if stepped {
+                self.drift *= physics
+                    .air_factor
+                    .powi(i32::try_from(physics.frames_per_step.max(1)).unwrap_or(1));
+            }
+            self.drift * dt
+        };
+        if liquids == LiquidGuard::Lava && world.in_swimmable_water(feet, input.height) {
+            return feet;
+        }
+        let mut vertical = 0.0;
+        if stepped {
+            let mut moved = self.velocity;
+            if !on_ground || input.jump {
+                let (velocity, travel) = frames(self.velocity, physics);
+                self.velocity = velocity.max(-physics.terminal_speed);
+                moved = travel.max(-physics.terminal_speed);
+            }
+            vertical = moved * STEP;
+        }
+        let impact = (-self.velocity).max(0.0);
+        let mut proposal = feet + horizontal + Vec3::Y * vertical;
+        // eqgame.exe 0x4c0acb ->0x48b6c5. Clamp from the PREVIOUS cache;
+        // include that displacement in the body segment from its original start.
+        let landing = floor.filter(|floor| proposal.y < *floor);
+        if let Some(floor) = landing {
+            proposal.y = floor;
+            self.velocity = 0.0;
+        }
+        let Ok(moved) = world.body_move(
+            feet,
+            proposal - feet,
+            input.height,
+            Support::Airborne { clear: 0.0 },
+            liquids,
+            guarded,
+        ) else {
+            world.observe_liquid_stop();
+            self.hold();
+            return feet;
+        };
+        if moved.refused {
+            self.body_refusal = moved.headroom;
+            self.velocity = 0.0;
+            return feet;
+        }
+        let position = moved.position;
+        self.rise = stepped.then_some(position.y - feet.y);
+        if moved.refreshed
+            && let Some(body) = world.body_sphere
+        {
+            self.body_floor = Some(BodyFloor {
+                at: position,
+                dimensions: (body.radius().to_bits(), body.origin_height().to_bits()),
+                value: moved.floor,
+            });
+        }
+        if moved.ceiling_blocked && self.velocity > 0.0 {
+            self.velocity = 0.0;
+        }
+        if let Some(floor) = landing {
+            self.finish_landing(floor, impact);
+        } else if !grounded || input.jump {
+            self.peak = Some(self.peak.unwrap_or(feet.y).max(feet.y).max(position.y));
+        }
+        position
     }
 
     /// A whole step's vertical move from `position`, where the call's move

@@ -23,6 +23,13 @@ impl DefinitionRadius {
         };
         valid(radius).then_some(Self(radius))
     }
+    /// Synthetic radius for engine-free consumers' fixtures, never an installed
+    /// actor or a production fallback.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn for_testing(radius: f32) -> Option<Self> {
+        valid(radius).then_some(Self(radius))
+    }
     /// The selected hierarchy's unscaled value.
     #[must_use]
     pub const fn unscaled(self) -> f32 {

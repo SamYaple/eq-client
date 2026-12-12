@@ -1,6 +1,8 @@
 //! Conservative ground locomotion and continuous collision queries.
 
 mod airborne;
+mod body_response;
+pub use body_response::BodyRoomRefusal;
 mod body_sphere;
 pub use body_sphere::BodySphere;
 mod carrier_filter;
@@ -317,6 +319,7 @@ pub struct CollisionWorld {
     /// body height and origin. Never part of the static navigation world.
     collision_height: Option<f32>,
     body_sphere: Option<BodySphere>,
+    body_room: Option<body_response::Room>,
     titanium_walking_origin: Option<f32>,
 }
 
@@ -336,6 +339,7 @@ impl CollisionWorld {
             swim_origin: None,
             collision_height: None,
             body_sphere: None,
+            body_room: None,
             titanium_walking_origin: None,
             observation: None,
             route_exit: None,
@@ -1111,6 +1115,12 @@ impl CollisionWorld {
         liquids: LiquidGuard,
     ) -> Vec3 {
         const STRIDE: f32 = 0.5;
+        if self.body_sphere.is_some() && self.body_room.is_some() {
+            let guarded = !self.inside_guarded_liquid(feet, height, liquids);
+            return self
+                .sphere_stride(feet, displacement, height, support, liquids, guarded)
+                .unwrap_or(feet);
+        }
         if !feet.is_finite() || !displacement.is_finite() || !height.is_finite() || height < 1.0 {
             return feet;
         }

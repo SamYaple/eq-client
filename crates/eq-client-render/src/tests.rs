@@ -421,6 +421,7 @@ fn the_camera_starts_behind_the_player_and_turns_behind_them_on_each_zone_entry(
                         size: 6.0,
                     },
                     native_head: None,
+                    native_body: None,
                     scale: 1.0,
                     zone_scale: eq_client_assets::scale::ZoneScale::default(),
                 }

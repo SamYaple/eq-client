@@ -407,6 +407,7 @@ pub(super) fn reconcile(
             (&mut nearby_state, directory, luclin),
             settings.0.installed_client,
             (&mut meshes, &mut materials),
+            rescaled,
         );
     }
     let reveal = options

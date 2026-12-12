@@ -239,6 +239,9 @@ pub(super) type ModelStores<'a> = (
 );
 
 impl PreparedCharacter {
+    pub(super) fn collision_definition(&self) -> Option<eq_client_assets::body::DefinitionRadius> {
+        self.asset.collision_definition()
+    }
     pub fn height(&self) -> f32 {
         self.asset.height()
     }

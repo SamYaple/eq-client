@@ -246,8 +246,13 @@ impl State {
             self.clear();
             return Ok(false);
         };
-        let stand = super::stance::stand_height(client, world, body);
-        let probe = super::stance::headroom_probe(client, world, stand);
+        let stand = collision.body_sphere().map_or_else(
+            || super::stance::stand_height(client, world, body),
+            |body| body.origin_height(),
+        );
+        let probe = collision
+            .body_probe()
+            .unwrap_or_else(|| super::stance::headroom_probe(client, world, stand));
         let requested = if posture == Some(PostureState::Ducking) {
             automatic.ducked = true;
             let Some(origin) = candidate else {
@@ -260,7 +265,11 @@ impl State {
                 InstalledClient::Titanium | InstalledClient::Rof2 => {
                     // Current ducked clearance is plain S here, not the
                     // movement test's S+1: 2S+r, then ordinary tested Stand.
-                    2.0 * stand + eq_client_assets::falls::sphere_radius(stand)
+                    2.0 * stand
+                        + collision.body_sphere().map_or_else(
+                            || eq_client_assets::falls::sphere_radius(stand),
+                            |body| body.radius(),
+                        )
                 }
             };
             let bounds = collision.probe_headroom(origin, probe);
@@ -387,14 +396,9 @@ pub(crate) fn duck_step_passes(
         return false;
     }
     let stand = super::stance::stand_height(client, state, body);
-    let ducked = world
-        .clone()
-        .with_collision_height(super::stance::movement_height(
-            client,
-            state,
-            body,
-            Some(PostureState::Ducking),
-        ));
+    let ducked = world.clone().with_body_posture(true).with_collision_height(
+        super::stance::movement_height(client, state, body, Some(PostureState::Ducking)),
+    );
     let candidate = if let Some(airborne) = airborne {
         let mut trial = airborne.clone();
         let physics = super::walking(
@@ -435,6 +439,26 @@ pub(crate) fn duck_step_passes(
         .is_none()
 }
 
+/// Carry the actual native candidate through the host posture controller.
+/// Re-probing its stopped output would lose the reason no move was accepted.
+pub(crate) fn body_refused(
+    client: InstalledClient,
+    world: &CollisionWorld,
+    refused: eq_client_core::movement::BodyRoomRefusal,
+    ducking: bool,
+    mounted: bool,
+) -> Option<Refused> {
+    let stand = world.body_sphere()?.origin_height();
+    Some(Refused {
+        floor: refused.hit.bounds.floor,
+        ceiling: refused.hit.bounds.ceiling,
+        stand,
+        room: client.headroom()?.room(stand, ducking, mounted),
+        origin: refused.hit.origin,
+        candidate: refused.candidate,
+    })
+}
+
 /// Test helper using the same active query, without the walking caller's lift.
 #[cfg(any(test, feature = "testing"))]
 pub fn refused(
@@ -468,6 +492,17 @@ pub fn refused_probe(
     (probe, lift, seconds): (eq_client_core::movement::HeadroomProbe, f32, f32),
 ) -> Option<Refused> {
     let rule = client.headroom()?;
+    let stand = world
+        .body_sphere()
+        .map_or(stand, |body| body.origin_height());
+    let probe = world.body_probe().unwrap_or(probe);
+    // A zero caller lift may be an explicitly unlifted/linked-carrier probe;
+    // preserve that existing policy. A named raised body uses its known basis.
+    let lift = if lift > 0.0 {
+        world.body_lift(ducking).unwrap_or(lift)
+    } else {
+        lift
+    };
     let room = rule.room(stand, ducking, mounted);
     let offset = Vec3::Y * (body.feet_offset + lift);
     let need = rule.needed(stand, ducking, mounted);

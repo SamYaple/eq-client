@@ -8,6 +8,7 @@
 mod belongings_tests;
 #[cfg(test)]
 mod boat_pace_tests;
+pub(crate) mod body_model;
 #[cfg(test)]
 mod carrier_floor_tests;
 #[cfg(test)]

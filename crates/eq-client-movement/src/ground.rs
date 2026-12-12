@@ -40,6 +40,8 @@ pub struct Frame {
     pub at: Instant,
     /// The ground simulation's state at the frame.
     pub motion: GroundMotion,
+    // The explicit basis used by this observation, retained through receipts.
+    feet_offset: f32,
     /// The body's world position and heading.
     pub position: WorldPosition,
     /// The ground state sent with the frame.
@@ -61,6 +63,21 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Engine-free resting fixture, without session or movement admission.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn resting_for_test(at: Instant, origin: Vec3, feet_offset: f32) -> Option<Self> {
+        Self::observed(
+            at,
+            GroundMotion::new(origin - Vec3::Y * feet_offset)?,
+            feet_offset,
+            (0.0, 0.0),
+            false,
+            HeadingUpdate::Rate,
+            false,
+        )
+    }
+
     pub(crate) fn observed(
         at: Instant,
         motion: GroundMotion,
@@ -76,6 +93,7 @@ impl Frame {
         Some(Self {
             at,
             motion,
+            feet_offset,
             position: world_position(origin.to_array(), heading),
             state,
             drawn: Drawn::from_translation(origin).with_rotation(Quat::from_rotation_y(
@@ -620,7 +638,10 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         controls.vertical.climb_sent = Some((session, per_step));
     }
     let current = controls.ground.current.expect("active ground frame");
+    // A new model/scale basis cannot reinterpret a completed old frame's
+    // soles or manufacture a vertical move. Settle and hand back normally.
     let eligible = eligible
+        && current.feet_offset.to_bits() == body.feet_offset.to_bits()
         && !(controls.ground.ordinary
             && controls.ground.settled()
             && current.motion.velocity() == Vec3::ZERO
@@ -839,7 +860,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     let paused = Frame::observed(
         now,
         current.motion,
-        body.feet_offset,
+        current.feet_offset,
         (current.position.heading, current.facing),
         forward,
         current.heading,

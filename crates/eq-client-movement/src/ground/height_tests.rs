@@ -177,3 +177,96 @@ fn a_real_floor_correction_reports_once_even_when_its_receipt_follows_the_next_f
         None
     );
 }
+
+#[test]
+fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover() {
+    struct Dry;
+    impl eq_client_core::movement::Liquids for Dry {
+        fn liquid_at(&self, _: Vec3) -> Option<eq_client_core::movement::Liquid> {
+            None
+        }
+        fn passes_through(&self, _: Vec3, _: Vec3, _: eq_client_core::movement::Liquid) -> bool {
+            false
+        }
+        fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+            true
+        }
+        fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn eq_client_core::movement::Liquids>> {
+            Some(Box::new(Self))
+        }
+    }
+    for offset in [3.0, 6.0] {
+        let mut bench = bench();
+        bench.collision = bench.collision.with_liquids(Dry);
+        let before = bench.now.checked_sub(Duration::from_millis(16)).unwrap();
+        let previous = Frame::observed(
+            before,
+            GroundMotion::new(Vec3::ZERO).unwrap(),
+            3.0,
+            (0.0, 0.0),
+            false,
+            HeadingUpdate::Rate,
+            false,
+        )
+        .unwrap();
+        let mut controls = Controls::default();
+        controls.ground.start(SESSION, &previous);
+        // A genuine recent observation keeps the existing handover interval.
+        // Changing shape cannot bypass that interval or restamp the frame.
+        controls.ground.last_posted = Some(before);
+        let body = PlayerBody {
+            feet_offset: offset,
+            height: 2.0 * offset,
+            size: 6.0,
+        };
+        assert!(input(
+            &mut controls,
+            Context {
+                client: bench.client,
+                online: crate::Online {
+                    world: &bench.world,
+                    regions: &bench.regions,
+                    enabled: true,
+                    server_placement: bench.placements.last(&bench.world),
+                    placement_revision: bench.placements.revision()
+                },
+                world: &bench.collision,
+                body: &body,
+                drawn: &bench.drawn,
+                outbox: bench.sender(),
+                now: bench.now,
+                first_span: Duration::from_millis(16),
+                physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
+                eligible: true,
+                mouse_heading: None,
+                headroom: Headroom::new(bench.client, &bench.world, &body, false, true),
+            },
+            MotionInput {
+                mode: MovementMode::Forward,
+                speed: 6.0,
+                direction: Vec3::X,
+                turn: 0.0,
+                preserve_facing: false,
+                diagonal: None
+            }
+        ));
+        let observed = controls.ground.current.unwrap();
+        assert!(
+            (observed.position.z - 3.0).abs() < 0.00001,
+            "new basis reinterpreted an old observation: {:?}",
+            observed.position
+        );
+        if offset > 3.0 {
+            assert!(
+                (observed.position.x, observed.position.y)
+                    == (previous.position.x, previous.position.y)
+            );
+            assert_eq!(observed.motion.velocity(), Vec3::ZERO);
+        } else {
+            assert!(
+                observed.motion.feet().x > 0.0,
+                "unchanged basis still moves"
+            );
+        }
+    }
+}

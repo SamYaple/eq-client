@@ -30,16 +30,18 @@ type Body<'a> = (
     Option<&'a OwnLook>,
     Option<&'a character::AnimatedCharacter>,
     Option<&'a character::Model>,
+    Option<&'a crate::motion::body_model::Selected>,
 );
 pub(crate) type OwnBody<'w, 's> = Query<'w, 's, Body<'static>, With<Player>>;
 
 pub(super) fn refresh(
     commands: &mut Commands,
     world: &ClientWorld,
-    (entity, body, seen, drawn, current): Body,
+    (entity, body, seen, drawn, current, native): Body,
     (nearby, directory, luclin): (&mut NearbyEntities, &Path, LuclinModels),
     client: InstalledClient,
     (meshes, materials): Stores,
+    rescaled: bool,
 ) {
     let Some(player) = world.player() else { return };
     let Some(form @ (race, gender, size)) = world.player_form() else {
@@ -49,11 +51,16 @@ pub(super) fn refresh(
     let before = seen.map_or((player.race, player.gender, player.size), |s| {
         (s.0, s.1, s.2)
     });
-    if form == before {
+    if form == before && !rescaled {
         return;
     }
     let resolved = if (before.0, before.1) == (race, gender) && current.is_some() {
-        Some((current.map(|m| m.0.clone()), race))
+        Some((
+            current.map(|m| m.0.clone()),
+            race,
+            None,
+            native.and_then(|source| source.resized(world)),
+        ))
     } else {
         nearby
             .resolve(
@@ -63,9 +70,9 @@ pub(super) fn refresh(
                 luclin,
                 false,
             )
-            .map(|r| (r.asset, r.race))
+            .map(|r| (r.asset, r.race, r.code, None))
     };
-    let Some((model, drawn_race)) = resolved else {
+    let Some((model, drawn_race, code, resized_body)) = resolved else {
         return;
     };
     if let Some(old) = drawn {
@@ -79,10 +86,23 @@ pub(super) fn refresh(
             Mesh3d,
             MeshMaterial3d<StandardMaterial>,
             Overhead,
+            crate::motion::body_model::Selected,
         )>()
         .insert(OwnLook(race, gender, size));
     if let Some(prepared) = model {
         let scale = super::Drawn::of(client, world, (drawn_race, gender, size)).scale;
+        let source = resized_body.or_else(|| {
+            crate::motion::body_model::load(
+                directory,
+                prepared.collision_definition(),
+                code,
+                crate::motion::body_model::identity(world)?,
+                (client, world.classic_model_scale_flag()),
+            )
+        });
+        if let Some(source) = source {
+            commands.entity(entity).insert(source);
+        }
         character::spawn(commands, entity, prepared, body.feet_offset, scale);
     } else if eq_client_core::races::drawn(race) {
         let height = eq_client_core::size_or_default(race, size).clamp(1.0, 6.0);

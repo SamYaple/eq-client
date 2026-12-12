@@ -473,36 +473,53 @@ fn probe(
     // held server placement also keep their existing paths.
     let refused = frame::probes_headroom(flying, swimming, placement_blocked)
         .then(|| {
-            headroom::refused_probe(
-                client,
-                world,
-                (
-                    body,
-                    super::stance::stand_height(client, online.world(), body),
-                ),
-                (feet, landing),
-                (
-                    posture == Some(eq_client_core::PostureState::Ducking)
-                        && jump_posture != JumpPosture::StandIfDucked,
-                    *mounted,
-                ),
-                {
-                    let stand = super::stance::stand_height(client, online.world(), body);
-                    // Native 0x489a32 leaves a linked boat's probe at the
-                    // ordinary origin. Native frames share these exact terms.
-                    let lift = headroom::walking_lift(
+            controls
+                .vertical
+                .airborne
+                .as_ref()
+                .and_then(AirborneController::body_refusal)
+                .and_then(|refused| {
+                    headroom::body_refused(
                         client,
-                        online.world(),
-                        body,
-                        raised && linked.is_none(),
-                    );
-                    (
-                        super::stance::headroom_probe(client, online.world(), stand),
-                        lift,
-                        span,
+                        world,
+                        refused,
+                        posture == Some(eq_client_core::PostureState::Ducking)
+                            && jump_posture != JumpPosture::StandIfDucked,
+                        *mounted,
                     )
-                },
-            )
+                })
+                .or_else(|| {
+                    headroom::refused_probe(
+                        client,
+                        world,
+                        (
+                            body,
+                            super::stance::stand_height(client, online.world(), body),
+                        ),
+                        (feet, landing),
+                        (
+                            posture == Some(eq_client_core::PostureState::Ducking)
+                                && jump_posture != JumpPosture::StandIfDucked,
+                            *mounted,
+                        ),
+                        {
+                            let stand = super::stance::stand_height(client, online.world(), body);
+                            // Native 0x489a32 leaves a linked boat's probe at the
+                            // ordinary origin. Native frames share these exact terms.
+                            let lift = headroom::walking_lift(
+                                client,
+                                online.world(),
+                                body,
+                                raised && linked.is_none(),
+                            );
+                            (
+                                super::stance::headroom_probe(client, online.world(), stand),
+                                lift,
+                                span,
+                            )
+                        },
+                    )
+                })
         })
         .flatten();
     controls.vertical.headroom_refused = refused.is_some();

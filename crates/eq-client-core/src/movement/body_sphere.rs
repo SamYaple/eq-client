@@ -91,6 +91,11 @@ impl BodySphere {
         Some(hit)
     }
 
+    /// Native actor-origin height over its soles, before the sweep lift.
+    #[must_use]
+    pub const fn origin_height(self) -> f32 {
+        self.origin_height
+    }
     pub(super) fn placed(self, feet: Vec3) -> (Pose, SharedShape) {
         // eqgame.exe 0x48ade8-0x48ae13; EQGraphicsDX9.dll 0x10036eb0.
         let center = feet + Vec3::Y * (self.origin_height + self.lift);
