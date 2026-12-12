@@ -64,6 +64,8 @@ pub struct CharacterAsset {
     spell_points: [Option<usize>; 10],
     cosmetics: [Option<usize>; 2],
     head: Option<usize>,
+    /// Collision input from this selected hierarchy, not its visible mesh.
+    collision_definition: Option<crate::body::DefinitionRadius>,
     eqg: Option<eqg_rig::Rig>,
 }
 
@@ -280,6 +282,14 @@ struct AnimationTrack {
 }
 
 impl CharacterAsset {
+    /// The body-radius definition from the same WLD hierarchy this model draws.
+    /// None for an unsupported format or unresolved collision-volume reference.
+    /// Instance scale and collision factor remain separate inputs.
+    #[must_use]
+    pub const fn collision_definition(&self) -> Option<crate::body::DefinitionRadius> {
+        self.collision_definition
+    }
+
     /// Whether the authored skeleton names a bone exactly `ROOT_BONE`.
     /// Titanium uses this flag to choose its newer animation controller
     /// (EQGraphicsDX9.dll 0x10047514, 0x10186fed; eqgame.exe 0x47c017).
@@ -872,6 +882,7 @@ impl CharacterAsset {
             ),
             cosmetics: [None; 2],
             head: None,
+            collision_definition: None,
             eqg: None,
         };
         let pose = asset.pose("", 0.0);
@@ -1117,6 +1128,7 @@ pub(super) fn load_with_source(
         spell_points,
         cosmetics,
         head,
+        collision_definition: crate::body::DefinitionRadius::of(skeleton),
         eqg: None,
     };
     let pose = asset.pose("", 0.0);

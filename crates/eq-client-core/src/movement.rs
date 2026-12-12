@@ -1,6 +1,8 @@
 //! Conservative ground locomotion and continuous collision queries.
 
 mod airborne;
+mod body_sphere;
+pub use body_sphere::BodySphere;
 mod carrier_filter;
 use carrier_filter::SweepPurpose;
 #[cfg(test)]
@@ -92,7 +94,7 @@ use glam::Vec3;
 use parry3d::{
     math::{Pose, Vector},
     query::{Ray, ShapeCastOptions, cast_shapes, contact, intersection_test},
-    shape::{Capsule, TriMesh},
+    shape::{Capsule, Shape, TriMesh},
 };
 use std::sync::Arc;
 
@@ -173,7 +175,7 @@ pub struct CollisionMesh {
 }
 
 impl CollisionMesh {
-    fn overlaps(&self, pose: &Pose, capsule: &Capsule) -> bool {
+    fn overlaps(&self, pose: &Pose, capsule: &dyn Shape) -> bool {
         contact(pose, capsule, &Pose::IDENTITY, &self.mesh, 0.0)
             .ok()
             .flatten()
@@ -252,8 +254,8 @@ impl LeafExit {
         }) {
             return false;
         }
-        let (pose, capsule) = body(feet, world.collision_height.unwrap_or(height));
-        self.mesh.overlaps(&pose, &capsule)
+        let (pose, shape) = world.query_body(feet, height);
+        self.mesh.overlaps(&pose, shape.as_ref())
     }
 
     fn released(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Option<CollisionWorld> {
@@ -314,6 +316,7 @@ pub struct CollisionWorld {
     /// A per-move shape override; liquid probes still receive their original
     /// body height and origin. Never part of the static navigation world.
     collision_height: Option<f32>,
+    body_sphere: Option<BodySphere>,
     titanium_walking_origin: Option<f32>,
 }
 
@@ -332,6 +335,7 @@ impl CollisionWorld {
             liquid_support: false,
             swim_origin: None,
             collision_height: None,
+            body_sphere: None,
             titanium_walking_origin: None,
             observation: None,
             route_exit: None,
@@ -632,7 +636,7 @@ impl CollisionWorld {
         if !feet.is_finite() || !height.is_finite() || height < 1.0 {
             return None;
         }
-        let (pose, capsule) = body(feet, self.collision_height.unwrap_or(height));
+        let (pose, shape) = self.query_body(feet, height);
         let mut released = false;
         let obstacles = self
             .obstacles
@@ -641,7 +645,7 @@ impl CollisionWorld {
                 let mut solidity = *solidity;
                 if door.is_some_and(|id| eligible(id, mesh))
                     && solidity.wall
-                    && mesh.overlaps(&pose, &capsule)
+                    && mesh.overlaps(&pose, shape.as_ref())
                 {
                     solidity.wall = false;
                     released = true;
@@ -976,7 +980,19 @@ impl CollisionWorld {
             self.observe_unknown();
             return None;
         }
-        self.capsule_clearance(feet, self.collision_height.unwrap_or(height), range)
+        if self.body_sphere.is_some() {
+            let (pose, shape) = self.query_body(feet, height);
+            self.wall_meshes()
+                .filter_map(|mesh| {
+                    let result = contact(&pose, shape.as_ref(), &mesh.pose, mesh.mesh, range);
+                    self.observe_sweep(&result);
+                    result.ok().flatten()
+                })
+                .map(|contact| contact.dist)
+                .min_by(f32::total_cmp)
+        } else {
+            self.capsule_clearance(feet, self.collision_height.unwrap_or(height), range)
+        }
     }
 
     /// Contact at the exact swimming/flight capsule, with no walk lift or
@@ -1375,7 +1391,10 @@ impl CollisionWorld {
             SweepPurpose::Body
         };
         let hit = self.sweep_for(feet, delta, height, purpose)?;
-        if drop >= 0.0 || hit.as_ref().is_none_or(|hit| hit.time_of_impact > 0.0) {
+        if self.body_sphere.is_some()
+            || drop >= 0.0
+            || hit.as_ref().is_none_or(|hit| hit.time_of_impact > 0.0)
+        {
             return Ok(hit);
         }
         let mut lower = height / 2.0;
@@ -1444,34 +1463,40 @@ impl CollisionWorld {
         // goes deeper; one that stops there would pin the character in every direction.
         let options = ShapeCastOptions {
             max_time_of_impact: 1.0,
-            target_distance: SKIN,
+            target_distance: if self.body_sphere.is_some() {
+                0.0
+            } else {
+                SKIN
+            },
             stop_at_penetration: false,
             compute_impact_geometry_on_penetration: true,
         };
-        let (pose, capsule) = body(feet, self.collision_height.unwrap_or(height));
+        let (pose, shape) = self.query_body(feet, height);
         let mut nearest: Option<(Obstacle, parry3d::query::ShapeCastHit)> = None;
         for (obstacle, mesh) in self.labelled_wall_meshes_for(purpose) {
             let velocity = Vector::from_array(delta.to_array());
-            let hit = if matches!(purpose, SweepPurpose::Descending) {
-                mesh.cast_descent(&pose, velocity, &capsule, options)?
-            } else {
-                cast_shapes(
-                    &pose,
-                    velocity,
-                    &capsule,
-                    &mesh.pose,
-                    Vector::ZERO,
-                    mesh.mesh,
-                    options,
-                )?
-            }
-            .map(|mut hit| {
-                // Keep the world-mesh witness/normal convention used before
-                // placements: Parry reports shape 2 in its own local frame.
-                hit.normal2 = mesh.pose.transform_vector(hit.normal2);
-                hit.witness2 = mesh.pose.transform_point(hit.witness2);
-                hit
-            });
+            let hit =
+                if matches!(purpose, SweepPurpose::Descending) && self.body_sphere.is_none() {
+                    let (_, capsule) = body(feet, self.collision_height.unwrap_or(height));
+                    mesh.cast_descent(&pose, velocity, &capsule, options)?
+                } else {
+                    cast_shapes(
+                        &pose,
+                        velocity,
+                        shape.as_ref(),
+                        &mesh.pose,
+                        Vector::ZERO,
+                        mesh.mesh,
+                        options,
+                    )?
+                }
+                .map(|mut hit| {
+                    // Keep the world-mesh witness/normal convention used before
+                    // placements: Parry reports shape 2 in its own local frame.
+                    hit.normal2 = mesh.pose.transform_vector(hit.normal2);
+                    hit.witness2 = mesh.pose.transform_point(hit.witness2);
+                    hit
+                });
             if let Some(hit) = hit
                 && nearest
                     .as_ref()

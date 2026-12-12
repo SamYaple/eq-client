@@ -3,6 +3,7 @@
 /// Model actors in character archives.
 pub mod actors;
 mod archives;
+pub mod body;
 pub mod camera;
 pub mod characters;
 pub mod clock;
