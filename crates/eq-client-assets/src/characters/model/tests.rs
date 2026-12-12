@@ -638,3 +638,15 @@ fn spell_points_resolve_named_and_classic_tracks_without_replacing_missing_limbs
         ]
     );
 }
+
+#[test]
+fn chest_point_uses_authored_alias_priority_independent_of_bone_order() {
+    // EQGraphicsDX9.dll 0x10046a41..0x10046bdd.
+    let names = ["HUMROOT_TRACK", "HUMCH_TRACK", "HUMCHEST_POINT_TRACK"];
+    let parents = [None, Some(0), Some(0)];
+    assert_eq!(spell_points(&names, "HUM", &parents)[1], Some(2));
+    assert_eq!(spell_points(&names[..2], "HUM", &parents[..2])[1], Some(1));
+    assert_eq!(spell_points(&names[..1], "HUM", &parents[..1])[1], None);
+    let names = ["HUMCH_TRACK", "HUMCHEST_POINT_TRACK", "SPELLPOINT_CHEST"];
+    assert_eq!(spell_points(&names, "HUM", &parents)[1], Some(2));
+}

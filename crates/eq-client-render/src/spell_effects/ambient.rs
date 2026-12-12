@@ -1,7 +1,7 @@
 //! Zone-placed environmental effects from the installed Titanium environment list.
 use super::{
-    Background, Drawing, ImageFamily, Particles, Placement, SpellEffects, SpellParticles, Spray,
-    TOTAL_CAP, draw, rate_scale,
+    Background, Drawing, ImageFamily, Particles, SpellEffects, SpellParticles, Spray, TOTAL_CAP,
+    draw, rate_scale,
 };
 use crate::{SceneInfo, ViewerSettings, options::OptionsState};
 use bevy::prelude::*;
@@ -49,7 +49,7 @@ fn placements(directory: &Path, zone: &str) -> std::io::Result<Vec<Placed>> {
             spray: Spray {
                 emitter: emitter.clone(),
                 family: ImageFamily::Environment,
-                placement: Placement::Feet,
+                anchor: None,
                 floor: None,
                 nimbus: None,
                 source: 0,

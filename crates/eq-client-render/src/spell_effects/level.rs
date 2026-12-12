@@ -7,7 +7,7 @@ use super::{
 use crate::{online::OnlineState, real_clock::RealClock, scene_collision::TerrainSurface};
 use bevy::{prelude::*, transform::helper::TransformHelper};
 use eq_client_assets::{
-    spells::effects::{ActorEffects, ActorEmission, Emitter, ImageFamily, Placement},
+    spells::effects::{ActorEffects, ActorEmission, Emitter, ImageFamily},
     ui::InstalledClient,
 };
 use eq_client_core::{effects::Particle, world::ClientWorld};
@@ -148,7 +148,7 @@ impl Running {
             spray: Spray {
                 emitter: emitter.clone(),
                 family: ImageFamily::Actor,
-                placement: Placement::Feet,
+                anchor: None,
                 floor: None,
                 nimbus: None,
                 source: 0,

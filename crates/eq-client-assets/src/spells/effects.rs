@@ -4,10 +4,10 @@
 //! `SpellEffects` folder. A spell names its effect in field 145 of
 //! `spells_us.txt`.
 //!
-//! Only the names, images and slot numbers are certain. What each emitter
-//! number means, where a placement sits on the body and what a slot's level
-//! gates were inferred by comparing records, so they are read here and
-//! nowhere else.
+//! Origin and point selectors use Titanium's native dispatch rules. Model
+//! coordinates come from the selected installed skeleton, never body-height
+//! fractions. \[I\] Emitter simulation fields below still include approximations;
+//! decoding an image or point does not establish all particle motion semantics.
 use std::{io, path::Path, path::PathBuf};
 use thiserror::Error;
 
@@ -51,42 +51,16 @@ pub enum EffectsError {
     },
 }
 
-/// Where on a body a slot's emitter sits (inferred from which slots pair up
-/// and from the emitters' names; a recording item).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placement {
-    /// The left hand.
-    LeftHand,
-    /// The right hand.
-    RightHand,
-    /// Over the head.
-    Head,
-    /// The middle of the body.
-    Chest,
-    /// The ground under the body.
-    Feet,
-}
-
-impl Placement {
-    /// The placement a slot's number names.
-    const fn from_number(number: u32) -> Self {
-        match number {
-            0 | 3 => Self::Feet,
-            1 => Self::Head,
-            4 => Self::LeftHand,
-            5 => Self::RightHand,
-            _ => Self::Chest,
-        }
-    }
-}
+mod placement;
+pub use placement::{Origin, Placement};
 
 /// One emitter an effect stage runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     /// The emitter, by its number in the emitter file.
     pub emitter: u32,
-    /// The lowest caster level the slot runs for (inferred).
-    pub from_level: u16,
+    /// Signed minimum level from the authored row, without narrowing.
+    pub from_level: i32,
     /// Where it sits.
     pub placement: Placement,
     /// Origin selector used by the installed spell-effect controller.
@@ -95,9 +69,8 @@ pub struct Slot {
     pub point: u32,
 }
 
-/// A spell effect: what runs on the caster while casting and on the target
-/// when the spell lands (the first and third stages; inferred from the
-/// emitters' names, the second stage is unread).
+/// An ordinary three-stage effect definition. The separate special caller's
+/// stage index is not interpreted as an extra file stage.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Effect {
     /// The record's name.
@@ -121,14 +94,28 @@ impl Effect {
     pub fn caster_slots(&self, level: u16) -> impl Iterator<Item = &Slot> {
         self.caster
             .iter()
-            .filter(move |slot| slot.from_level <= level)
+            .filter(move |slot| slot.from_level <= i32::from(level))
     }
 
     /// The target stage's slots a caster of `level` runs.
     pub fn target_slots(&self, level: u16) -> impl Iterator<Item = &Slot> {
         self.target
             .iter()
-            .filter(move |slot| slot.from_level <= level)
+            .filter(move |slot| slot.from_level <= i32::from(level))
+    }
+
+    /// Every eligible row of an ordinary stage, preserving authored order.
+    /// `level` is the caller's effective first-actor level, not a target level.
+    /// An unsupported stage has no rows.
+    pub fn stage_slots(&self, stage: usize, level: u8) -> impl Iterator<Item = &Slot> {
+        // eqgame.exe 0x49b290..0x49b29e, 0x495d09..0x495d3c,
+        // 0x495e6d..0x495e79.
+        [&self.caster, &self.middle, &self.target]
+            .get(stage)
+            .copied()
+            .into_iter()
+            .flatten()
+            .filter(move |slot| slot.from_level <= i32::from(level))
     }
 }
 
@@ -359,9 +346,9 @@ fn parse_effect(record: &[u8]) -> Effect {
             .filter_map(|slot| {
                 let at = start + 4 + slot * 16;
                 let emitter = word(record, at);
-                (emitter != 0).then(|| Slot {
+                (i32::from_le_bytes(emitter.to_le_bytes()) > 0).then(|| Slot {
                     emitter,
-                    from_level: u16::try_from(word(record, at + 4)).unwrap_or(u16::MAX),
+                    from_level: i32::from_le_bytes(word(record, at + 4).to_le_bytes()),
                     placement: Placement::from_number(word(record, at + 12)),
                     origin: word(record, at + 8),
                     point: word(record, at + 12),
@@ -606,6 +593,62 @@ mod tests {
         assert_eq!(effect.caster_slots(23).count(), 1);
         assert_eq!(effect.caster_slots(24).count(), 2);
         assert_eq!(effect.target_slots(1).count(), 1);
+    }
+
+    #[test]
+    fn every_eligible_signed_level_row_runs_in_authored_order_at_equality() {
+        let mut bytes = vec![0; EFFECT_RECORD * 2];
+        let record = &mut bytes[EFFECT_RECORD..];
+        for stage in 0..3 {
+            for (row, gate) in [24_i32, -1, 24, 25].into_iter().enumerate() {
+                let at = 68 + stage * 68 + row * 16;
+                put(record, at, u32::try_from(row + 1).unwrap());
+                put(record, at + 4, u32::from_le_bytes(gate.to_le_bytes()));
+            }
+        }
+        let effects = SpellEffects::parse(&bytes, &emitter_file()).unwrap();
+        let effect = effects.effect(1).unwrap();
+        for stage in 0..3 {
+            let ids = |level| {
+                effect
+                    .stage_slots(stage, level)
+                    .map(|slot| slot.emitter)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(ids(23), [2]);
+            assert_eq!(ids(24), [1, 2, 3]);
+            assert_eq!(ids(25), [1, 2, 3, 4]);
+        }
+        assert_eq!(effect.stage_slots(3, 255).count(), 0);
+        assert_eq!(effect.stage_slots(usize::MAX, 255).count(), 0);
+    }
+
+    #[test]
+    fn row_words_preserve_signed_width_and_only_positive_emitter_ids() {
+        let mut bytes = vec![0; EFFECT_RECORD * 2];
+        let record = &mut bytes[EFFECT_RECORD..];
+        for (row, emitter, gate) in [
+            (0, 1, i32::MIN),
+            (1, 2, 65536),
+            (2, u32::MAX, -1),
+            (3, 0x8000_0000, 0),
+        ] {
+            let at = 68 + row * 16;
+            put(record, at, emitter);
+            put(record, at + 4, u32::from_le_bytes(gate.to_le_bytes()));
+        }
+        let effects = SpellEffects::parse(&bytes, &emitter_file()).unwrap();
+        let effect = effects.effect(1).unwrap();
+        assert_eq!(effect.caster.len(), 2);
+        assert_eq!(effect.caster[0].from_level, i32::MIN);
+        assert_eq!(effect.caster[1].from_level, 65536);
+        assert_eq!(
+            effect
+                .stage_slots(0, 255)
+                .map(|slot| slot.emitter)
+                .collect::<Vec<_>>(),
+            [1]
+        );
     }
 
     #[test]

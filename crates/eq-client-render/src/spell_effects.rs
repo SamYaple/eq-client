@@ -16,6 +16,7 @@ pub(crate) mod level;
 #[cfg(test)]
 mod lifecycle;
 pub(crate) mod nimbus;
+mod points;
 
 pub(crate) mod trace;
 use trace::EffectReport;
@@ -27,8 +28,6 @@ const TARGET_SECONDS: f32 = 1.5;
 const EMITTER_CAP: usize = 256;
 /// The most particles kept alive in all; past it new ones are skipped.
 const TOTAL_CAP: usize = 4_096;
-/// Where the middle of a body sits, as a share of its height (inferred).
-const CHEST: f32 = 0.55;
 /// How much of a particle's start velocity is a random direction, so a
 /// spray spreads rather than moving as one (inferred).
 const SCATTER: f32 = 0.5;
@@ -119,9 +118,9 @@ pub(super) struct Running {
 struct Spray {
     emitter: Emitter,
     family: ImageFamily,
-    placement: Placement,
-    /// Floor-point emitters stay where first placed, rather than following
-    /// a corpse drag. Existing EFF placement decoding remains inferred.
+    anchor: Option<points::Anchor>,
+    /// Fixed-anchor storage for the independent actor-effect paths.
+    /// Ordinary spell rows keep their selected attachment in `anchor`.
     floor: Option<Vec3>,
     nimbus: Option<nimbus::Attachment>,
     /// Owner of the cast that created this spray (also on its target stage).
@@ -271,13 +270,26 @@ pub(super) fn update(
         state.layers = character.layers.clone();
         poses.insert(actor, (character, places.get(character.model).ok()));
     }
-    particles.nimbuses.advance(
+    let origin = |owner: Actor| poses.get(&owner)?.1.map(GlobalTransform::translation);
+    let point = |owner: Actor, slot: u8| {
+        let (character, _) = poses.get(&owner).filter(|(_, model)| model.is_some())?;
+        let bone = character.asset.spell_point(slot)?;
+        Some(places.get(character.bone_entity(bone)?).ok()?.translation())
+    };
+    let point_scene = points::Scene {
+        terrain: terrain.as_deref(),
+        origin: Some(&origin),
+        point: Some(&point),
+        ..default()
+    };
+    particles.nimbuses.advance_at(
         world,
         effects.as_deref(),
         &mut running,
         real.now(),
         now,
         drawn,
+        &point_scene,
     );
     let mut alive = 0;
     let mut room = TOTAL_CAP.saturating_sub(particles.alive);
@@ -290,14 +302,8 @@ pub(super) fn update(
         }
         let mut heard = Vec::new();
         if actor.current(world) {
-            let level = match actor.incarnation {
-                None => world.player().map_or(0, |p| u16::from(p.level)),
-                Some(_) => world
-                    .spawn(actor.id)
-                    .map_or(0, |s| u16::from(s.state.level)),
-            };
             if let Some(effects) = &effects {
-                heard = state.follow(world, (actor.id, level), (effects, &spells), now);
+                heard = state.follow(world, actor.id, (effects, &spells), now, &point_scene);
             }
         } else {
             // The graphics-DLL policy on actor destruction is unread. Our
@@ -310,39 +316,24 @@ pub(super) fn update(
         if !drawn {
             state.clear(&mut commands);
         }
-        // Idle models need no attachment calculation.
+        // Idle controllers need no per-spray work.
         if heard.is_empty() && state.sprays.is_empty() {
             return poses.contains_key(actor);
         }
-        let body = poses
-            .get(actor)
-            .and_then(|(character, model)| model.map(|model| Body::of(character, model)));
-        let place = actor
-            .incarnation
-            .and_then(|_| body.as_ref().map(|b| b.at(Placement::Chest)));
+        let place = if heard.is_empty() {
+            None
+        } else {
+            actor.incarnation.and_then(|_| {
+                point_scene.at(*actor, Placement::Chest, points::position(world, *actor)?)
+            })
+        };
         for number in heard {
             sounds.play_number(number, place);
         }
         for spray in &mut state.sprays {
-            let at = if let Some(attachment) = &spray.nimbus {
-                poses.get(actor).and_then(|(model, transform)| {
-                    attachment.position(
-                        &mut spray.floor,
-                        model,
-                        *transform,
-                        &places,
-                        terrain.as_deref(),
-                    )
-                })
-            } else {
-                body.as_ref().map(|body| {
-                    if spray.placement == Placement::Feet {
-                        *spray.floor.get_or_insert_with(|| body.at(Placement::Feet))
-                    } else {
-                        body.at(spray.placement)
-                    }
-                })
-            };
+            let at = spray
+                .anchor
+                .and_then(|anchor| anchor.position(&point_scene));
             // A missing model pauses new births, never the finite particle
             // clock. Its replacement may still attach during the same effect.
             let allowed =
@@ -404,9 +395,10 @@ impl Running {
     fn follow(
         &mut self,
         world: &eq_client_core::world::ClientWorld,
-        (id, level): (u16, u16),
+        id: u16,
         (effects, spells): (&SpellEffects, &super::spellbook::SpellNames),
         now: f32,
+        point_scene: &points::Scene<'_>,
     ) -> Vec<u32> {
         let mut heard = Vec::new();
         let effect_of = |spell: u16| {
@@ -420,7 +412,15 @@ impl Running {
                 spray.until.get_or_insert(now);
             }
             if let Some(effect) = casting.and_then(effect_of) {
-                let started = start(effects, effect.caster_slots(level), id, true, None);
+                let first = Actor::of(world, id, world.is_player(id));
+                let started = start(
+                    effects,
+                    effect.stage_slots(0, points::source_level(world, first)),
+                    (first, first),
+                    (id, true, None),
+                    world,
+                    point_scene,
+                );
                 self.sprays.extend(started);
                 heard.extend(effect.caster_sound);
             }
@@ -432,13 +432,15 @@ impl Running {
             if let Some(landing) = landing
                 && let Some(effect) = effect_of(landing.spell_id)
             {
-                let slots = effect.target_slots(landing.caster_level);
+                let first = Actor::of(world, landing.caster_id, world.is_player(landing.caster_id));
+                let slots = effect.stage_slots(2, points::source_level(world, first));
                 let started = start(
                     effects,
                     slots,
-                    landing.caster_id,
-                    false,
-                    Some(now + TARGET_SECONDS),
+                    (first, Actor::of(world, id, world.is_player(id))),
+                    (landing.caster_id, false, Some(now + TARGET_SECONDS)),
+                    world,
+                    point_scene,
                 );
                 self.sprays.extend(started);
                 heard.extend(effect.target_sound);
@@ -486,66 +488,38 @@ fn caster_visible(world: &eq_client_core::world::ClientWorld, source: u16, filte
             }))
 }
 
-/// Where the placements are on a drawn body this frame.
-struct Body {
-    feet: Vec3,
-    head: Vec3,
-    /// The left and right hands, at the middle of the body on a skeleton
-    /// without them.
-    hands: [Vec3; 2],
-}
-
-impl Body {
-    fn of(character: &super::character::AnimatedCharacter, model: &GlobalTransform) -> Self {
-        use eq_client_assets::characters::Attachment;
-        let (_, top) = character.asset.span().unwrap_or_default();
-        let feet = model.transform_point(Vec3::new(0.0, character.soles, 0.0));
-        let head = model.transform_point(Vec3::new(0.0, top, 0.0));
-        let hand = |attachment: Attachment| {
-            character.attachments[attachment.index()].map_or(feet.lerp(head, CHEST), |point| {
-                model.transform_point(point.w_axis.truncate())
-            })
-        };
-        Self {
-            feet,
-            head,
-            hands: [hand(Attachment::LeftHand), hand(Attachment::RightHand)],
-        }
-    }
-
-    fn at(&self, placement: Placement) -> Vec3 {
-        match placement {
-            Placement::LeftHand => self.hands[0],
-            Placement::RightHand => self.hands[1],
-            Placement::Head => self.head,
-            Placement::Chest => self.feet.lerp(self.head, CHEST),
-            Placement::Feet => self.feet,
-        }
-    }
-}
-
 /// The emitters a stage's slots start.
 fn start<'a>(
     effects: &'a SpellEffects,
     slots: impl Iterator<Item = &'a eq_client_assets::spells::effects::Slot> + 'a,
-    source: u16,
-    caster: bool,
-    until: Option<f32>,
-) -> impl Iterator<Item = Spray> + 'a {
-    slots.filter_map(move |slot| {
-        Some(Spray {
-            emitter: effects.emitter(slot.emitter)?.clone(),
-            family: ImageFamily::Spell,
-            placement: slot.placement,
-            floor: None,
-            nimbus: None,
-            source,
-            caster,
-            until,
-            particles: Particles::new(slot.emitter),
-            drawn: None,
+    (first, second): (Option<Actor>, Option<Actor>),
+    (source, caster, until): (u16, bool, Option<f32>),
+    world: &eq_client_core::world::ClientWorld,
+    point_scene: &points::Scene<'_>,
+) -> Vec<Spray> {
+    // eqgame.exe 0x49b263..0x49b269: ordinary entry needs its first actor.
+    if first.is_none() {
+        return Vec::new();
+    }
+    slots
+        .filter_map(|slot| {
+            // [I] No explicit position/object argument is available on this route.
+            // eqgame.exe 0x49b977..0x49b982, 0x47f581..0x47f5ed.
+            let (_, anchor) = point_scene.attach(world, slot, first, second, None)?;
+            Some(Spray {
+                emitter: effects.emitter(slot.emitter)?.clone(),
+                family: ImageFamily::Spell,
+                anchor: Some(anchor),
+                floor: None,
+                nimbus: None,
+                source,
+                caster,
+                until,
+                particles: Particles::new(slot.emitter),
+                drawn: None,
+            })
         })
-    })
+        .collect()
 }
 
 /// Rebuilds a spray's mesh, once its image is ready.
@@ -992,8 +966,10 @@ mod tests {
             }],
         );
         let mut running = Running::default();
-        let mut follow =
-            |online: &OnlineState| running.follow(online.world(), (7, 1), (&effects, &spells), 0.0);
+        let point_scene = points::Scene::default();
+        let mut follow = |online: &OnlineState| {
+            running.follow(online.world(), 7, (&effects, &spells), 0.0, &point_scene)
+        };
         assert_eq!(follow(&online), Vec::<u32>::new());
         testing::spell(
             &mut online,

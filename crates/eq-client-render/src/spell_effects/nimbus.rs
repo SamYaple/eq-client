@@ -1,9 +1,8 @@
 //! The server's spell-effect controller runs the three installed stages on a
 //! receipt clock. Each authored slot chooses the caster, target or a fixed point.
 use super::{Actor, HashMap, Running, SpellEffects, Spray};
-use crate::character::AnimatedCharacter;
 use bevy::prelude::*;
-use eq_client_assets::spells::effects::{ImageFamily, Placement, Slot};
+use eq_client_assets::spells::effects::{ImageFamily, Slot};
 use eq_client_core::{effects::Effect, world::ClientWorld};
 use std::time::{Duration, Instant};
 
@@ -14,17 +13,8 @@ struct Key {
     effect: u32,
 }
 
-#[derive(Clone, Copy)]
-enum Point {
-    Fixed(Vec3),
-    Actor,
-    Bone { slot: u8, default_if_missing: bool },
-    Ground,
-}
-
 pub(super) struct Attachment {
     key: Key,
-    point: Point,
     expires: Instant,
     report: super::EffectReport,
 }
@@ -33,37 +23,6 @@ impl Attachment {
     pub(super) fn rendered(&mut self, decision: &'static str) {
         self.report
             .record("nimbus", self.key.caster.id, self.key.effect, decision);
-    }
-
-    pub(super) fn position(
-        &self,
-        floor: &mut Option<Vec3>,
-        model: &AnimatedCharacter,
-        transform: Option<&GlobalTransform>,
-        poses: &Query<&GlobalTransform>,
-        terrain: Option<&crate::scene_collision::TerrainSurface>,
-    ) -> Option<Vec3> {
-        let joint = |slot| {
-            let bone = model.asset.spell_point(slot)?;
-            Some(poses.get(model.bone_entity(bone)?).ok()?.translation())
-        };
-        match self.point {
-            Point::Fixed(at) => Some(at),
-            Point::Actor => Some(transform?.translation()),
-            Point::Bone {
-                slot,
-                default_if_missing,
-            } => joint(slot).or_else(|| default_if_missing.then(|| joint(0)).flatten()),
-            Point::Ground => {
-                if let Some(point) = *floor {
-                    return Some(point);
-                }
-                let at = joint(1).or_else(|| transform.map(GlobalTransform::translation))?;
-                let hit = Vec3::new(at.x, terrain?.height_below(at.x, at.z, at.y + 0.1)?, at.z);
-                *floor = Some(hit);
-                Some(hit)
-            }
-        }
     }
 }
 
@@ -145,6 +104,7 @@ impl Nimbuses {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn advance(
         &mut self,
         world: &ClientWorld,
@@ -153,6 +113,31 @@ impl Nimbuses {
         now: Instant,
         scene_now: f32,
         drawn: bool,
+    ) {
+        self.advance_at(
+            world,
+            effects,
+            running,
+            now,
+            scene_now,
+            drawn,
+            &super::points::Scene::default(),
+        );
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "received stage clocks and one current point snapshot"
+    )]
+    pub(super) fn advance_at(
+        &mut self,
+        world: &ClientWorld,
+        effects: Option<&SpellEffects>,
+        running: &mut HashMap<Actor, Running>,
+        now: Instant,
+        scene_now: f32,
+        drawn: bool,
+        point_scene: &super::points::Scene<'_>,
     ) {
         for state in running.values_mut() {
             for spray in &mut state.sprays {
@@ -188,27 +173,17 @@ impl Nimbuses {
                 .filter(|_| drawn)
                 && let Some((origin, level)) = actor_origin(world, s.key.caster)
             {
-                let target_origin = s
-                    .target
-                    .and_then(|target| actor_origin(world, target).map(|(at, _)| at));
                 for (stage, deadline) in stages.into_iter().flatten() {
                     let left = deadline.saturating_sub(s.previous);
                     if left.is_zero() {
                         continue;
                     }
-                    let slots = [&effect.caster, &effect.middle, &effect.target];
-                    let Some(slots) = slots.get(stage) else {
-                        continue;
-                    };
-                    for slot in slots
-                        .iter()
-                        .filter(|slot| slot.from_level <= u16::from(level))
-                    {
+                    for slot in effect.stage_slots(stage, level) {
                         if let Some((owner, spray)) = make_spray(
                             s,
                             slot,
                             effects,
-                            (origin, target_origin),
+                            (world, point_scene, origin),
                             (
                                 scene_now + left.as_secs_f32(),
                                 s.started.checked_add(deadline),
@@ -237,26 +212,9 @@ impl Nimbuses {
 
 /// A player casts at their received level. NPC and corpse visuals use level one.
 fn actor_origin(world: &ClientWorld, actor: Actor) -> Option<(Vec3, u8)> {
-    if !actor.current(world) {
-        return None;
-    }
-    let (position, level) = if actor.incarnation.is_none() {
-        let player = world.player()?;
-        (player.position, player.level)
-    } else {
-        let spawn = &world.spawn(actor.id)?.state;
-        (
-            spawn.position,
-            if spawn.kind == eq_client_core::SpawnKind::Player {
-                spawn.level
-            } else {
-                1
-            },
-        )
-    };
     Some((
-        Vec3::from_array(eq_client_core::render_position(position)),
-        level,
+        super::points::position(world, actor)?,
+        super::points::source_level(world, Some(actor)),
     ))
 }
 
@@ -264,55 +222,21 @@ fn make_spray(
     s: &Sequence,
     slot: &Slot,
     effects: &SpellEffects,
-    (origin, target_origin): (Vec3, Option<Vec3>),
+    (world, point_scene, origin): (&ClientWorld, &super::points::Scene<'_>, Vec3),
     (until, expires): (f32, Option<Instant>),
 ) -> Option<(Actor, Spray)> {
-    let owner = match slot.origin {
-        0 | 1 => s.key.caster,
-        3 => s.target?,
-        _ => return None,
-    };
-    let point = if slot.origin == 0 {
-        Point::Fixed(origin)
-    } else {
-        match slot.point {
-            0 => Point::Fixed(if owner == s.key.caster {
-                origin
-            } else {
-                target_origin?
-            }),
-            1..=7 => Point::Bone {
-                slot: u8::try_from(slot.point - 1).ok()?,
-                default_if_missing: true,
-            },
-            8 => Point::Actor,
-            9 => Point::Bone {
-                slot: 7,
-                default_if_missing: false,
-            },
-            10 => Point::Bone {
-                slot: 8,
-                default_if_missing: false,
-            },
-            11 => Point::Bone {
-                slot: 9,
-                default_if_missing: false,
-            },
-            12 => Point::Ground,
-            _ => return None,
-        }
-    };
+    let (owner, anchor) =
+        point_scene.attach(world, slot, Some(s.key.caster), s.target, Some(origin))?;
     let key = s.key;
     Some((
         owner,
         Spray {
             emitter: effects.emitter(slot.emitter)?.clone(),
             family: ImageFamily::Spell,
-            placement: Placement::Chest,
+            anchor: Some(anchor),
             floor: None,
             nimbus: Some(Attachment {
                 key,
-                point,
                 expires: expires?,
                 report: super::EffectReport::default(),
             }),
@@ -384,8 +308,8 @@ mod tests {
         };
         advance(&mut n, &mut running, 0);
         assert!(matches!(
-            running[&caster].sprays[0].nimbus.as_ref().map(|r| r.point),
-            Some(Point::Bone { slot: 3, .. })
+            running[&caster].sprays[0].anchor,
+            Some(super::super::points::Anchor::Fixed(_))
         ));
         assert_eq!(running[&target].sprays.len(), 0);
         advance(&mut n, &mut running, 501);
@@ -393,8 +317,8 @@ mod tests {
         advance(&mut n, &mut running, 601);
         let spray = &running[&target].sprays[0];
         assert!(matches!(
-            spray.nimbus.as_ref().map(|r| r.point),
-            Some(Point::Actor)
+            spray.anchor,
+            Some(super::super::points::Anchor::Fixed(_))
         ));
         assert!((spray.until.unwrap() - 3.6).abs() < 0.00001);
         assert_eq!(n.sequences.len(), 0);

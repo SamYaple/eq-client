@@ -6,7 +6,7 @@ use super::{
 use bevy::{prelude::*, transform::helper::TransformHelper};
 use eq_client_assets::{
     items::{ActorTiming, ItemEmitter},
-    spells::effects::{ActorEmission, ImageFamily, Placement},
+    spells::effects::{ActorEmission, ImageFamily},
     ui::InstalledClient,
 };
 use std::{
@@ -200,7 +200,7 @@ impl ItemSpray {
             spray: Spray {
                 emitter: source.emitter.clone(),
                 family: ImageFamily::Actor,
-                placement: Placement::Feet,
+                anchor: None,
                 floor: None,
                 nimbus: None,
                 source: 0,
