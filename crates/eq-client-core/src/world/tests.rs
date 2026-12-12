@@ -6228,6 +6228,98 @@ fn a_raid_formed_joined_and_left_says_what_happened() {
 }
 
 #[test]
+fn raid_invitation_reset_clears_pending_even_without_a_roster() {
+    use crate::raid::RaidUpdate;
+    for reset in [
+        RaidUpdate::Disbanded,
+        RaidUpdate::Removed {
+            member: "eXaMpLe".into(),
+        },
+    ] {
+        let mut world = admitted();
+        game(
+            &mut world,
+            WorldEvent::Raid(RaidUpdate::Invited {
+                inviter: "Old".into(),
+            }),
+        );
+        assert_eq!(world.raid_invitation(), Some("Old"));
+        let news = game(&mut world, WorldEvent::Raid(reset.clone()));
+        assert_eq!(world.raid_invitation(), None);
+        assert!(world.raid().is_none());
+        if matches!(reset, RaidUpdate::Disbanded) {
+            assert!(
+                news.notices.is_empty(),
+                "no invented raid-disband notice without a roster"
+            );
+        }
+        game(
+            &mut world,
+            WorldEvent::Raid(RaidUpdate::Invited {
+                inviter: "Fresh".into(),
+            }),
+        );
+        assert_eq!(world.raid_invitation(), Some("Fresh"));
+    }
+}
+
+#[test]
+fn raid_invitation_other_removal_and_admission_controls() {
+    use crate::raid::RaidUpdate;
+    let mut world = admitted();
+    game(
+        &mut world,
+        WorldEvent::Raid(RaidUpdate::Invited {
+            inviter: "Leader".into(),
+        }),
+    );
+    game(
+        &mut world,
+        WorldEvent::Raid(RaidUpdate::Removed {
+            member: "Other".into(),
+        }),
+    );
+    assert_eq!(world.raid_invitation(), Some("Leader"));
+    game(&mut world, entered(2));
+    assert_eq!(world.raid_invitation(), None);
+}
+
+#[test]
+fn raid_invitation_real_reset_drops_old_join_or_form_wording() {
+    use crate::raid::RaidUpdate;
+    for request in [
+        RaidUpdate::Inviting {
+            player: "Friend".into(),
+        },
+        RaidUpdate::Accepting {
+            inviter: "Old".into(),
+        },
+    ] {
+        for reset in [
+            RaidUpdate::Disbanded,
+            RaidUpdate::Removed {
+                member: "Example".into(),
+            },
+        ] {
+            let mut world = admitted();
+            game(&mut world, WorldEvent::Raid(request.clone()));
+            game(&mut world, WorldEvent::Raid(reset));
+            let news = game(
+                &mut world,
+                WorldEvent::Raid(RaidUpdate::Created {
+                    leader: "Example".into(),
+                }),
+            );
+            assert!(
+                news.notices.is_empty(),
+                "old request cannot describe this received roster"
+            );
+            assert!(world.leads_raid());
+        }
+    }
+}
+
+#[test]
 fn entering_a_zone_lists_the_player_in_their_raid_group_and_ranks_everyone() {
     use crate::raid::{RaidMember, RaidUpdate};
     let member = |name: &str, group, level, group_leader| RaidMember {

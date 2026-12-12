@@ -1353,7 +1353,12 @@ fn arguments(command: &str, call: &str) -> Result<(Vec<Written>, Range<usize>), 
                 && written.len() == 1
                 && matches!(written.first(), Some(Written::Word(word)) if word == "training_skill");
             // Chat text to wait for is a phrase, such as "adheres to the ground".
-            let phrase = command == "wait_text" && written.is_empty();
+            // A raid editor takes one intact draft, including a possible empty clear.
+            // Keep the admission and selected member single words.
+            let phrase = matches!(
+                (command, written.len()),
+                ("wait_text", 0) | ("raid_motd", 1) | ("raid_note", 2)
+            );
             if !free
                 && !skill_name
                 && !phrase

@@ -237,3 +237,34 @@ fn a_default_name_from_the_server_stays_one_file_in_the_game_folder() {
         folder.join("..\\mine.txt")
     );
 }
+
+#[test]
+fn raid_dump_uses_received_notes_for_grouped_and_ungrouped_members_only() {
+    use eq_client_core::raid::RaidMember;
+    let member = |name: &str, group| RaidMember {
+        name: name.into(),
+        group,
+        class: 1,
+        level: 20,
+        group_leader: false,
+    };
+    let raid = Raid {
+        members: vec![
+            member("Loose", None),
+            member("Known", Some(0)),
+            member("Unknown", Some(1)),
+        ],
+        notes: vec![
+            ("Known".into(), "received group note".into()),
+            ("Loose".into(), "received loose note".into()),
+            ("Gone".into(), "old note".into()),
+        ],
+        ..Raid::default()
+    };
+    let text = raid_text(&raid, &|_| String::new());
+    assert_eq!(
+        text,
+        "1\tKnown\t20\tWarrior\t\treceived group note\n2\tUnknown\t20\tWarrior\t\t\n0\tLoose\t20\tWarrior\t\treceived loose note\n"
+    );
+    assert!(!text.contains("old note"));
+}

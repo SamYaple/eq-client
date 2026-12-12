@@ -21,8 +21,7 @@
 //!   guild window's tribute list has something to show. This client has no
 //!   tribute list, and Project 1999 has no tribute.
 //! - `raid` (0x54f8fa) writes the raid window's lists: the members in a raid
-//!   group, then the rest with group 0. Raid notes are blank: this client
-//!   has no raid notes yet.
+//!   group, then the rest with group 0, including their received raid notes.
 //!
 //! Not written: an item's augment rows. The program writes one for each
 //! augment socket its definition has, and this client doesn't keep the
@@ -355,7 +354,7 @@ fn zone_words(zone: u16) -> String {
 /// The raid file's text (0x54f8fa): a line for each member in a raid group,
 /// by group, then one for each member in none with group 0, with no
 /// heading: group counted from one, name, level, class, rank (the words
-/// `rank` gives) and raid note, here always blank.
+/// `rank` gives) and received raid note, blank when unknown.
 pub(crate) fn raid_text(raid: &Raid, rank: &dyn Fn(RaidRank) -> String) -> String {
     let mut text = String::new();
     for member in raid.grouped().into_iter().chain(raid.ungrouped()) {
@@ -364,10 +363,11 @@ pub(crate) fn raid_text(raid: &Raid, rank: &dyn Fn(RaidRank) -> String) -> Strin
             .map_or_else(|| member.class.to_string(), str::to_owned);
         let _ = writeln!(
             text,
-            "{group}\t{}\t{}\t{class}\t{}\t",
+            "{group}\t{}\t{}\t{class}\t{}\t{}",
             member.name,
             member.level,
-            rank(raid.rank(member))
+            rank(raid.rank(member)),
+            raid.note(&member.name).unwrap_or_default()
         );
     }
     text

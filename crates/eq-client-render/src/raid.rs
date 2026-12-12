@@ -9,6 +9,7 @@
 //! and `/raidwindow` open and close it, as those notes say, as the window
 //! stack toggles any window, and a raid invitation opens it (inferred: the
 //! installed line for one points the player to its Accept button).
+pub(crate) mod colors;
 pub(crate) mod details;
 
 use super::{
@@ -22,7 +23,7 @@ use super::{
 use bevy::prelude::*;
 use eq_client_core::{
     ClientCommand,
-    raid::{RaidCommand, RaidMember},
+    raid::{RaidCommand, RaidMember, delegation::Role},
     world::{ClientWorld, Raid, RaidRank},
 };
 
@@ -68,14 +69,33 @@ impl Plugin for RaidPlugin {
     fn build(&self, app: &mut App) {
         state(app);
         details::install(app);
+        colors::install(app);
         app.add_systems(
             Update,
             (
                 window.in_set(Slot::Answers),
                 buttons.in_set(Slot::Buttons),
+                dump.in_set(Slot::Buttons),
                 fill.in_set(Slot::Fill),
             ),
         );
+    }
+}
+
+/// The authored Dump button uses the same local request as `/outputfile raid`.
+#[derive(Component)]
+pub(crate) struct DumpButton;
+
+#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
+pub(crate) fn dump(
+    clicks: crate::clicks::Clicks<DumpButton>,
+    mut chat: ResMut<crate::chat::ChatState>,
+) {
+    if clicks.any() {
+        chat.output_file_asked = Some(crate::output_file::Asked::Write(
+            crate::output_file::Dump::Raid,
+            None,
+        ));
     }
 }
 
@@ -103,14 +123,15 @@ pub(crate) enum RaidAction {
     MakeLeader,
     /// Add or remove the current Raid-window selection.
     Looter(bool),
+    /// Toggle a delegation on the selected current raid member.
+    Delegate(Role),
 }
 
 impl RaidAction {
-    /// The command it sends, for the member chosen. With no member chosen,
-    /// a command that needs one names no one, and the session says so.
-    fn command(self, chosen: Option<&str>) -> RaidCommand {
+    /// Missing looter selections have their own local feedback.
+    fn command(self, chosen: Option<&str>) -> Result<RaidCommand, u32> {
         let name = || chosen.unwrap_or_default().to_owned();
-        match self {
+        Ok(match self {
             Self::Disband => match chosen {
                 Some(name) => RaidCommand::Remove {
                     name: name.to_owned(),
@@ -123,10 +144,48 @@ impl RaidAction {
                 group,
             },
             Self::MakeLeader => RaidCommand::MakeLeader { name: name() },
+            Self::Delegate(role) => RaidCommand::Delegate { role, name: name() },
             Self::Looter(allowed) => RaidCommand::SetLooter {
-                name: name(),
+                name: chosen
+                    .filter(|s| !s.is_empty())
+                    .ok_or(if allowed { 5095_u32 } else { 5096_u32 })?
+                    .to_owned(),
                 allowed,
             },
+        })
+    }
+
+    fn submit(
+        self,
+        chosen: Option<&str>,
+        world: &ClientWorld,
+        outbox: &Outbox,
+        chat: Option<&mut crate::chat::ChatState>,
+        messages: Option<&Messages>,
+    ) {
+        if matches!(self, Self::Looter(_)) && world.raid().is_none() {
+            return;
+        }
+        if let Self::Delegate(role) = self {
+            let selected = chosen.is_some_and(|name| {
+                !name.is_empty()
+                    && world
+                        .raid()
+                        .is_some_and(|raid| raid.members.iter().any(|member| member.name == name))
+            });
+            if !selected || !crate::outbox::Needs::RaidDelegate(role).offered(world) {
+                return;
+            }
+        }
+        match self.command(chosen) {
+            Ok(command) => {
+                let _ = outbox.post(world, |stamp| ClientCommand::Raid(stamp.on(command)));
+            }
+            Err(id) => {
+                if let Some(chat) = chat {
+                    details::loot_feedback(world, chat, messages, id);
+                }
+            }
         }
     }
 }
@@ -150,6 +209,7 @@ type Row = [String; 6];
 struct Line {
     name: String,
     row: Row,
+    class: Option<u8>,
     chosen: bool,
 }
 
@@ -160,8 +220,8 @@ const RAID_LEADER: (u32, &str) = (8657, "Leads raid");
 const GROUP_LEADER: (u32, &str) = (8656, "Leads group");
 
 /// A member's row: their raid group counted from one, as the window's group
-/// buttons count them (inferred), their name, level and class, a role left
-/// empty until the client follows who assists and marks, and their rank,
+/// buttons count them (inferred), their name, level and class, received
+/// roles using the letters from the skin tooltips, and their rank,
 /// left empty for a member without one.
 fn row(raid: &Raid, member: &RaidMember, messages: &Messages) -> Row {
     [
@@ -173,7 +233,10 @@ fn row(raid: &Raid, member: &RaidMember, messages: &Messages) -> Row {
         member.level.to_string(),
         eq_client_core::classes::class_name(u32::from(member.class))
             .map_or_else(|| member.class.to_string(), str::to_owned),
-        String::new(),
+        [(Role::MainAssist, 'A'), (Role::MarkNpc, 'M')]
+            .into_iter()
+            .filter_map(|(role, letter)| raid.roles.for_member(role, &member.name).map(|_| letter))
+            .collect(),
         rank_words(raid.rank(member), messages),
     ]
 }
@@ -218,6 +281,7 @@ fn lines(
                         String::new(),
                         String::new(),
                     ],
+                    class: None,
                     chosen: false,
                 })
                 .collect();
@@ -239,6 +303,7 @@ fn lines(
             } else {
                 row(raid, member, messages)
             },
+            class: matches!(list, RaidList::Grouped | RaidList::Ungrouped).then_some(member.class),
             chosen: chosen == Some(member.name.as_str()),
         })
         .collect()
@@ -300,8 +365,8 @@ pub(crate) fn fill(
                     ChildOf(entity),
                 ))
                 .id();
-            for (words, width) in wanted.row.iter().zip(&list.columns) {
-                commands.spawn((
+            for (column, (words, width)) in wanted.row.iter().zip(&list.columns).enumerate() {
+                let mut cell = commands.spawn((
                     theme::text(words.as_str(), Size::Small, theme::INK_BRIGHT),
                     TextLayout::new(Justify::Left, LineBreak::NoWrap),
                     Node {
@@ -312,6 +377,11 @@ pub(crate) fn fill(
                     },
                     ChildOf(line),
                 ));
+                if column == 3
+                    && let Some(class) = wanted.class
+                {
+                    cell.insert(colors::ClassText(class));
+                }
             }
         }
         list.drawn = Some(wanted);
@@ -326,6 +396,8 @@ pub(crate) fn buttons(
     mut choice: ResMut<RaidChoice>,
     rows: Query<(&Interaction, &RaidRow), Changed<Interaction>>,
     actions: crate::clicks::Clicks<RaidAction>,
+    mut chat: Option<ResMut<crate::chat::ChatState>>,
+    messages: Option<Res<Messages>>,
 ) {
     let world = online.world();
     let identity = (world.session_id(), world.raid_revision());
@@ -351,10 +423,13 @@ pub(crate) fn buttons(
         choice.0 = None;
     }
     for action in actions.iter() {
-        let chosen = choice.0.as_deref();
-        let _ = outbox.post(world, |stamp| {
-            ClientCommand::Raid(stamp.on(action.command(chosen)))
-        });
+        action.submit(
+            choice.0.as_deref(),
+            world,
+            &outbox,
+            chat.as_deref_mut(),
+            messages.as_deref(),
+        );
     }
 }
 
@@ -429,6 +504,89 @@ mod tests {
             text(rows(online.world(), RaidList::Ungrouped, &messages)),
             ["|Leader|20|Warrior||Raid chief"]
         );
+    }
+
+    #[test]
+    fn raid_delegation_rechecks_the_grant_and_selection_without_predicting_assignments() {
+        use eq_client_core::raid::delegation::{Ranks, Update as Assignment};
+        let (queue, received) = std::sync::mpsc::sync_channel(8);
+        let outbox = Outbox::new(Some(queue));
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 1, testing::player(7));
+        news(
+            &mut online,
+            [
+                RaidUpdate::DelegationExpansion {
+                    enabled: Some(true),
+                },
+                RaidUpdate::Created {
+                    leader: "Example".into(),
+                },
+                member("Example", None, 1, false),
+                member("Friend", None, 2, false),
+            ],
+        );
+        let press = |state: &OnlineState, role, chosen: Option<&str>| {
+            RaidAction::Delegate(role).submit(chosen, state.world(), &outbox, None, None);
+        };
+        let assist = Role::MainAssist;
+        let mark = Role::MarkNpc;
+        let friend = Some("Friend");
+        let grant = |mark_npc| RaidUpdate::Leadership {
+            ranks: Some(Ranks {
+                main_assist: 1,
+                mark_npc,
+            }),
+        };
+        news(
+            &mut online,
+            (0..15).map(|i| member(&format!("Other{i}"), None, 1, false)),
+        );
+        news(&mut online, [grant(0)]);
+        press(&online, assist, friend);
+        news(&mut online, [member("Eighteen", None, 1, false)]);
+        press(&online, mark, friend);
+        press(&online, assist, None);
+        press(&online, assist, Some("Gone"));
+        assert!(received.try_recv().is_err());
+        press(&online, assist, friend);
+        news(&mut online, [grant(1)]);
+        press(&online, mark, friend);
+        for role in [assist, mark] {
+            assert!(
+                matches!(received.try_recv(), Ok(ClientCommand::Raid(stamped))
+                if stamped.command == RaidCommand::Delegate { role, name: "Friend".into() })
+            );
+        }
+        let messages = Messages::parse("EQST0002\n0 1\n8657 Raid chief\n");
+        let displayed =
+            |state: &OnlineState| rows(state.world(), RaidList::Ungrouped, &messages)[1][4].clone();
+        assert_eq!(displayed(&online), "");
+        let update = |role: Role, action| {
+            RaidUpdate::Delegation(Assignment {
+                ability: role.ability(),
+                slot: 0,
+                action,
+                entity_id: 10,
+                name: "Friend".into(),
+                unknown: [0; 3],
+            })
+        };
+        news(&mut online, [update(assist, 0), update(mark, 0)]);
+        assert_eq!(displayed(&online), "AM");
+        news(&mut online, [update(assist, 1)]);
+        assert_eq!(displayed(&online), "M");
+        news(
+            &mut online,
+            [
+                RaidUpdate::Leader {
+                    name: "Friend".into(),
+                },
+                grant(1),
+            ],
+        );
+        press(&online, mark, friend);
+        assert!(received.try_recv().is_err());
     }
 
     #[test]

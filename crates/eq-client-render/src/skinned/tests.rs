@@ -3142,6 +3142,20 @@ fn group_buttons_run_the_group_commands_and_answer_in_their_places() {
 }
 
 #[test]
+fn raid_delegation_buttons_bind_their_own_roles() {
+    use crate::raid::RaidAction;
+    use eq_client_core::raid::delegation::Role;
+    for (id, role) in [
+        ("RAID_MainAssistButton", Role::MainAssist),
+        ("RAID_MarkNPCButton", Role::MarkNpc),
+    ] {
+        assert!(
+            matches!(does(id, WindowId::Raid), Some(Does::RaidAction(RaidAction::Delegate(bound))) if bound == role)
+        );
+    }
+}
+
+#[test]
 fn raid_buttons_run_the_raid_commands_and_the_labels_count_the_raid() {
     use crate::raid::RaidAction;
     use eq_client_core::raid::{RaidMember, RaidUpdate};
@@ -3308,4 +3322,44 @@ fn the_cursor_attachment_is_its_box_and_its_first_pictures_place() {
     // A screen without the picture's place draws no attachment.
     screen.pieces.truncate(1);
     assert_eq!(cursor_place(&screen, Default::default()), None);
+}
+
+#[test]
+fn authored_raid_dump_button_uses_the_existing_local_file_request() {
+    assert!(matches!(
+        does("RAID_DumpButton", WindowId::Raid),
+        Some(Does::RaidDump)
+    ));
+    let mut app = crate::testing::app();
+    let button = app
+        .world_mut()
+        .spawn((Button, Interaction::None, crate::raid::DumpButton))
+        .id();
+    app.add_systems(Update, crate::raid::dump);
+    crate::clicks::testing::click(&mut app, button);
+    assert_eq!(
+        app.world()
+            .resource::<crate::chat::ChatState>()
+            .output_file_asked,
+        Some(crate::output_file::Asked::Write(
+            crate::output_file::Dump::Raid,
+            None
+        ))
+    );
+}
+
+#[test]
+fn authored_raid_class_buttons_use_the_real_color_picker_and_remain_window_scoped() {
+    assert!(matches!(
+        does("RAIDOPTIONS_ClassColor13", WindowId::RaidOptions),
+        Some(Does::RaidClass(13))
+    ));
+    assert!(!matches!(
+        does("RAIDOPTIONS_ClassColor13", WindowId::Raid),
+        Some(Does::RaidClass(_))
+    ));
+    assert!(!matches!(
+        does("RAIDOPTIONS_ClassColor16", WindowId::RaidOptions),
+        Some(Does::RaidClass(_))
+    ));
 }

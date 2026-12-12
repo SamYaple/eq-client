@@ -12,6 +12,8 @@ mod filters;
 mod hotbar_drag_tests;
 pub(crate) mod option_lists;
 mod qol;
+#[cfg(test)]
+mod raid_window_tests;
 mod tree;
 #[cfg(test)]
 use qol::pages as with_qol_page;
@@ -958,12 +960,13 @@ pub(crate) struct ScrolledView;
 pub(crate) const WORD_TAB_HEIGHT: f32 = 18.0;
 
 /// Windows whose tab boxes show every page, a tab for each.
-const TABBED: [WindowId; 5] = [
+const TABBED: [WindowId; 6] = [
     WindowId::AlternateAdvancement,
     WindowId::ActionsWindow,
     WindowId::Options,
     WindowId::Friends,
     WindowId::Help,
+    WindowId::Raid,
 ];
 
 /// A tab of a skinned window's tab box: the page it shows. Each tab box
@@ -1486,6 +1489,13 @@ fn behave(
             skin(),
             crate::outbox::Needs::Capability(Capability::Raiding),
         )),
+        Does::RaidDump => drawn.insert((Button, crate::raid::DumpButton, skin())),
+        Does::RaidClass(index) => drawn.insert((
+            Button,
+            crate::raid::colors::Swatch(index),
+            skin(),
+            crate::outbox::Needs::Capability(Capability::Raiding),
+        )),
         Does::RaidText(action) => {
             drawn.insert((Button, action, skin(), crate::outbox::Needs::RaidLeader))
         }
@@ -1493,10 +1503,10 @@ fn behave(
             Button,
             action,
             skin(),
-            if matches!(action, crate::raid::RaidAction::Looter(_)) {
-                crate::outbox::Needs::RaidLooter
-            } else {
-                crate::outbox::Needs::Capability(Capability::Raiding)
+            match action {
+                crate::raid::RaidAction::Looter(_) => crate::outbox::Needs::RaidLooter,
+                crate::raid::RaidAction::Delegate(role) => crate::outbox::Needs::RaidDelegate(role),
+                _ => crate::outbox::Needs::Capability(Capability::Raiding),
             },
         )),
         Does::Unoffered(capability) => {
@@ -1868,6 +1878,19 @@ fn caption(
                 ),
             ));
         }
+        Does::RaidClass(index) => {
+            inner.spawn((
+                crate::raid::colors::PaintSwatch(index),
+                BackgroundColor(Color::WHITE),
+                bevy::ui::FocusPolicy::Pass,
+                at(
+                    2.0,
+                    2.0,
+                    (area.width - 4.0).max(0.0),
+                    (area.height - 4.0).max(0.0),
+                ),
+            ));
+        }
         Does::CharacterSlot(slot) => slot_name(inner, slot, (button, area), ink),
         Does::Nothing if button.decal.is_some() || button.decal_grid.is_some() => (),
         Does::Toggles(_)
@@ -1880,6 +1903,7 @@ fn caption(
         | Does::Group(_)
         | Does::Raid(_)
         | Does::RaidText(_)
+        | Does::RaidDump
         | Does::RaidAction(_)
         | Does::Unoffered(_)
         | Does::ChatColor(_)

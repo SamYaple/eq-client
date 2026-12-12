@@ -19,6 +19,7 @@ use super::{
     group::{named, party},
 };
 use crate::PlayerState;
+use crate::raid::delegation::{self, Ranks, Role, Roles};
 use crate::{
     raid::{LootType, RaidMember, RaidRefusal, RaidUpdate},
     stamp::Admitted,
@@ -45,6 +46,10 @@ pub struct Raid {
     pub motd: Option<String>,
     /// Received member notes, keyed by the current roster's canonical names.
     pub notes: Vec<(String, String)>,
+    /// Effective raid ranks from the current leader's bank, when received.
+    pub leadership: Option<Ranks>,
+    /// Server assignments only. A submitted command does not predict a role.
+    pub roles: Roles,
 }
 
 /// A member's rank in the raid, as the official client's notes on raids
@@ -73,6 +78,13 @@ impl Raid {
     /// Follows detail updates without treating a queued request as a server result.
     fn details(&mut self, update: &RaidUpdate) {
         match update {
+            RaidUpdate::Leadership { ranks } => {
+                self.leadership = *ranks;
+                if ranks.is_none() {
+                    self.roles.clear();
+                }
+            }
+            RaidUpdate::Delegation(update) => self.roles.receive(update),
             RaidUpdate::LootType { value } => {
                 self.loot_type = Some(*value);
                 self.requested_loot_type = None;
@@ -197,6 +209,8 @@ pub(super) struct Raids {
     /// The player's raid, while they are in one. The server lists it again
     /// after each admission.
     raid: Option<Raid>,
+    // Admission fact. It can arrive before a roster and survive disbanding.
+    delegation_expansion: Option<bool>,
     /// Who invited the player to their raid, until the player answers or is
     /// in one; the session forgets it with the admission.
     invitation: Option<String>,
@@ -208,6 +222,24 @@ pub(super) struct Raids {
 }
 
 impl ClientWorld {
+    /// Whether the current roster and received grants permit delegating this role.
+    /// The session independently validates the selection and command stamp.
+    #[must_use]
+    pub fn can_delegate_raid_role(&self, role: Role) -> bool {
+        let (Some(raid), Some(player)) = (self.raid(), self.player()) else {
+            return false;
+        };
+        delegation::eligibility(
+            role,
+            &player.name,
+            raid.leader.as_deref(),
+            raid.members.iter().map(|member| member.name.as_str()),
+            self.raids.delegation_expansion,
+            raid.leadership,
+        )
+        .is_ok()
+    }
+
     /// Local incarnation of the received raid roster, scoped to this admission.
     #[must_use]
     pub const fn raid_revision(&self) -> u64 {
@@ -284,7 +316,17 @@ impl Raids {
                 self.invitation = Some(inviter.clone());
                 Some(RaidNotice::Invited(inviter.clone()))
             }
-            RaidUpdate::LootType { .. }
+            RaidUpdate::DelegationExpansion { enabled } => {
+                self.delegation_expansion = *enabled;
+                if let Some(raid) = &mut self.raid {
+                    raid.leadership = None;
+                    raid.roles.clear();
+                }
+                None
+            }
+            RaidUpdate::Leadership { .. }
+            | RaidUpdate::Delegation(_)
+            | RaidUpdate::LootType { .. }
             | RaidUpdate::LootTypeRequested { .. }
             | RaidUpdate::Looter { .. }
             | RaidUpdate::LooterRequested { .. }
@@ -298,26 +340,18 @@ impl Raids {
             RaidUpdate::Created { leader } => self.created(leader, player),
             RaidUpdate::Added(member) => self.added(member, false, player),
             RaidUpdate::Listed(member) => self.added(member, true, player),
-            RaidUpdate::Removed { member } => {
-                let party = party(player, member);
-                if party == Party::Player {
-                    self.raid = None;
-                } else if let Some(raid) = self.raid.as_mut() {
-                    raid.members.retain(|known| known.name != *member);
-                    raid.looters
-                        .retain(|known| !known.eq_ignore_ascii_case(member));
-                    raid.notes
-                        .retain(|(known, _)| !known.eq_ignore_ascii_case(member));
-                }
-                Some(RaidNotice::Left(party))
-            }
+            RaidUpdate::Removed { member } => Some(self.removed(member, player)),
             // The end of a raid the player already left says nothing more.
-            RaidUpdate::Disbanded => self.raid.take().map(|_| RaidNotice::Disbanded),
+            RaidUpdate::Disbanded => {
+                self.invitation = None;
+                self.flow = RaidFlow::default();
+                self.raid.take().map(|_| RaidNotice::Disbanded)
+            }
             RaidUpdate::Leader { name } => {
-                let before = self
-                    .raid
-                    .as_mut()
-                    .and_then(|raid| raid.leader.replace(name.clone()));
+                let before = self.raid.as_mut().and_then(|raid| {
+                    raid.leadership = None;
+                    raid.leader.replace(name.clone())
+                });
                 // The leader named again, as every list names them, says
                 // nothing.
                 (before.as_ref() != Some(name)).then(|| RaidNotice::Leader(party(player, name)))
@@ -361,6 +395,23 @@ impl Raids {
     /// joined, or theirs again as they enter a zone or move, whose members
     /// follow. A raid listed again as the player moves stays as locked as it
     /// was.
+    fn removed(&mut self, member: &str, player: Option<&PlayerState>) -> RaidNotice {
+        let party = party(player, member);
+        if party == Party::Player {
+            self.raid = None;
+            self.invitation = None;
+            self.flow = RaidFlow::default();
+        } else if let Some(raid) = self.raid.as_mut() {
+            raid.members.retain(|known| known.name != member);
+            raid.roles.remove_member(member);
+            raid.looters
+                .retain(|known| !known.eq_ignore_ascii_case(member));
+            raid.notes
+                .retain(|(known, _)| !known.eq_ignore_ascii_case(member));
+        }
+        RaidNotice::Left(party)
+    }
+
     fn created(&mut self, leader: &str, player: Option<&PlayerState>) -> Option<RaidNotice> {
         self.revision = self.revision.wrapping_add(1);
         let locked = self.raid.as_ref().is_some_and(|raid| raid.locked);
@@ -422,6 +473,82 @@ mod tests {
             None,
         );
         raids
+    }
+
+    #[test]
+    fn raid_delegation_follows_received_assignments_and_grant_lifetimes() {
+        let mut raids = Raids::default();
+        let expansion = RaidUpdate::DelegationExpansion {
+            enabled: Some(true),
+        };
+        let bank = RaidUpdate::Leadership {
+            ranks: Some(Ranks {
+                main_assist: 1,
+                mark_npc: 1,
+            }),
+        };
+        let assignment = RaidUpdate::Delegation(delegation::Update {
+            ability: Role::MainAssist.ability(),
+            slot: 1,
+            action: 0,
+            entity_id: 7,
+            name: "Member".into(),
+            unknown: [0; 3],
+        });
+        let assigned = |state: &Raids| {
+            state
+                .raid
+                .as_ref()
+                .is_some_and(|raid| raid.roles.for_member(Role::MainAssist, "member").is_some())
+        };
+        let granted = |state: &Raids| {
+            state
+                .raid
+                .as_ref()
+                .is_some_and(|raid| raid.leadership.is_some())
+        };
+        raids.apply(&expansion, None);
+        raids.apply(&bank, None);
+        raids.apply(
+            &RaidUpdate::Created {
+                leader: "Leader".into(),
+            },
+            None,
+        );
+        assert_eq!(raids.delegation_expansion, Some(true));
+        assert!(!granted(&raids));
+        raids.apply(&bank, None);
+        assert!(granted(&raids));
+        assert!(!assigned(&raids));
+        raids.apply(&assignment, None);
+        assert!(assigned(&raids));
+        raids.apply(
+            &RaidUpdate::Leader {
+                name: "Next".into(),
+            },
+            None,
+        );
+        assert!(!granted(&raids));
+        assert!(assigned(&raids));
+        raids.apply(
+            &RaidUpdate::Removed {
+                member: "Member".into(),
+            },
+            None,
+        );
+        assert!(!assigned(&raids));
+        raids.apply(&assignment, None);
+        raids.apply(&RaidUpdate::Leadership { ranks: None }, None);
+        assert!(!assigned(&raids));
+        raids.apply(&bank, None);
+        raids.apply(&assignment, None);
+        raids.apply(&expansion, None);
+        assert!(!granted(&raids));
+        assert!(!assigned(&raids));
+        raids.apply(&RaidUpdate::Disbanded, None);
+        assert_eq!(raids.delegation_expansion, Some(true));
+        raids.forget();
+        assert_eq!(raids.delegation_expansion, None);
     }
 
     #[test]

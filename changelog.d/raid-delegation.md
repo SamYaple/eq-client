@@ -1,0 +1,1 @@
+- Raid leaders with the required effective leadership rank can use Main Assist and Mark NPC on a selected member. The roster shows A and M only for assignments received from the server.

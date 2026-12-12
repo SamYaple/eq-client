@@ -2858,7 +2858,8 @@ pub(super) fn client_request_in_scope(
         }));
     }
     if let Some(asked) = super::raid::details::Asked::typed(input) {
-        return Some(asked.map(|asked| state.queue_raid(asked, scope)));
+        state.queue_raid(asked, scope);
+        return Some(Ok(()));
     }
     if let Some(guild) = super::guild::Command::typed(input) {
         state.script_requests.guild = scope;

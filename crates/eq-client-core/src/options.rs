@@ -914,6 +914,9 @@ pub struct Options {
     pub user_colors: [Option<[u8; 3]>; USER_COLOR_KINDS],
     /// Background tint for bag cells beyond the received capacity.
     pub bag_warning_color: [u8; 3],
+    /// Raid Options class swatches, in the authored control order.
+    /// Stored only in this client's character profile; unknown classes stay white.
+    pub raid_class_colors: [[u8; 3]; 16],
     /// Opacity of spell particles, in percent.
     pub spell_particle_opacity: u16,
     /// Environment particle opacity.
@@ -1031,6 +1034,7 @@ impl Default for Options {
             mouse_pointer_speed: None,
             user_colors: [None; USER_COLOR_KINDS],
             bag_warning_color: [255, 0, 0],
+            raid_class_colors: [[255; 3]; 16],
             spell_particle_opacity: 100,
             environment_particle_opacity: 100,
             actor_particle_opacity: 100,
@@ -1462,6 +1466,20 @@ impl Options {
             {
                 self.bag_warning_color = [r, g, b];
             }
+        } else if let Some(index) = key.strip_prefix("raid_class_color_") {
+            let mut parts = value.split_whitespace().map(str::parse::<u8>);
+            if let (Some(slot), Some(Ok(r)), Some(Ok(g)), Some(Ok(b)), None) = (
+                index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|index| self.raid_class_colors.get_mut(index)),
+                parts.next(),
+                parts.next(),
+                parts.next(),
+                parts.next(),
+            ) {
+                *slot = [r, g, b];
+            }
         } else if let Some(kind) = key.strip_prefix(USER_COLOR) {
             let rgb: Vec<u8> = value
                 .split_whitespace()
@@ -1543,6 +1561,9 @@ impl Options {
         }
         let [r, g, b] = self.bag_warning_color;
         let _ = writeln!(text, "bag_warning_color = {r} {g} {b}");
+        for (index, [r, g, b]) in self.raid_class_colors.iter().enumerate() {
+            let _ = writeln!(text, "raid_class_color_{index} = {r} {g} {b}");
+        }
         for (kind, color) in self.user_colors.iter().enumerate() {
             if let Some([red, green, blue]) = color {
                 let _ = writeln!(text, "{USER_COLOR}{kind} = {red} {green} {blue}");

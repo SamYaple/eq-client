@@ -303,6 +303,7 @@ pub(crate) const fn framed_while_open(id: WindowId) -> bool {
             | WindowId::PetInfo
             | WindowId::Group
             | WindowId::Raid
+            | WindowId::RaidOptions
             | WindowId::ShortEffects
             | WindowId::CastBar
             | WindowId::Breath

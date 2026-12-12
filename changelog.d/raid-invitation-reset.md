@@ -1,0 +1,1 @@
+- A raid disband or the removal of your character now clears a pending invitation and old join notices even before a roster arrives. Removing another member preserves the invitation.
