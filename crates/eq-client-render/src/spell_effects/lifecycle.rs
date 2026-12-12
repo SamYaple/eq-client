@@ -15,13 +15,23 @@ use eq_client_core::{
 use std::time::Duration;
 
 fn effects(placement: u32) -> (SpellEffects, crate::spellbook::SpellNames) {
+    effects_with_levels(placement, &[0])
+}
+
+fn effects_with_levels(
+    placement: u32,
+    gates: &[i32],
+) -> (SpellEffects, crate::spellbook::SpellNames) {
     let mut eff = vec![0; 268 * 2];
-    eff[268 + 68..268 + 72].copy_from_slice(&1_u32.to_le_bytes());
-    eff[268 + 76..268 + 80].copy_from_slice(&1_u32.to_le_bytes());
-    eff[268 + 80..268 + 84].copy_from_slice(&placement.to_le_bytes());
-    eff[268 + 204..268 + 208].copy_from_slice(&1_u32.to_le_bytes());
-    eff[268 + 212..268 + 216].copy_from_slice(&3_u32.to_le_bytes());
-    eff[268 + 216..268 + 220].copy_from_slice(&placement.to_le_bytes());
+    for (stage, origin) in [(0, 1_u32), (2, 3)] {
+        for (row, gate) in gates.iter().enumerate() {
+            let at = 268 + 68 + stage * 68 + row * 16;
+            eff[at..at + 4].copy_from_slice(&1_u32.to_le_bytes());
+            eff[at + 4..at + 8].copy_from_slice(&gate.to_le_bytes());
+            eff[at + 8..at + 12].copy_from_slice(&origin.to_le_bytes());
+            eff[at + 12..at + 16].copy_from_slice(&placement.to_le_bytes());
+        }
+    }
     let mut edd = b"EDD\0".to_vec();
     edd.extend(b"110\0");
     edd.resize(8 + 416 * 2, 0);
@@ -98,6 +108,10 @@ fn model(world: &mut World) -> Entity {
     root
 }
 fn fixture_for(placement: u32) -> (World, Entity) {
+    fixture_for_level(placement, 1)
+}
+
+fn fixture_for_level(placement: u32, level: u8) -> (World, Entity) {
     let mut world = World::new();
     character::testing::stores(&mut world);
     world.init_resource::<Time>();
@@ -135,7 +149,10 @@ fn fixture_for(placement: u32) -> (World, Entity) {
                 session_id: 1,
                 zone: "synthetic".into(),
                 zone_id: 0,
-                player: Box::new(testing::player(7)),
+                player: Box::new(eq_client_core::PlayerState {
+                    level,
+                    ..testing::player(7)
+                }),
                 far_clip: None,
                 spell_landing_flag: Some(4),
             },
@@ -579,6 +596,65 @@ fn replacing_the_zone_within_one_admission_clears_the_prior_particles() {
             spell_landing_flag: Some(4),
         }],
     );
+    tick(&mut world);
+    assert_eq!(visuals(&mut world), Vec::<Entity>::new());
+}
+
+#[test]
+fn ordinary_landing_runs_all_rows_from_first_actor_level_not_reported_or_target_level() {
+    for (level, reported, expected) in [(24, 1, 2), (23, 99, 1)] {
+        let (mut world, _) = fixture_for_level(8, level);
+        let (catalog, names) = effects_with_levels(8, &[0, 24]);
+        world.resource_mut::<SpellParticles>().effects = Some(Arc::new(catalog));
+        world.insert_resource(names);
+        let WorldEvent::SpellEffect(mut effect) = impact() else {
+            unreachable!()
+        };
+        effect.caster_level = reported;
+        news(&mut world, [WorldEvent::SpellEffect(effect)]);
+        tick(&mut world);
+        let online = world.resource::<OnlineState>();
+        let target = Actor::of(online.world(), 9, false).unwrap();
+        assert_eq!(
+            world.resource::<SpellParticles>().running[&target]
+                .sprays
+                .len(),
+            expected
+        );
+        assert_eq!(visuals(&mut world).len(), expected);
+    }
+}
+
+#[test]
+fn ordinary_npc_cast_uses_level_one_and_keeps_each_eligible_row() {
+    let (mut world, _) = fixture_for(8);
+    let (catalog, names) = effects_with_levels(8, &[-1, 1, 24]);
+    world.resource_mut::<SpellParticles>().effects = Some(Arc::new(catalog));
+    world.insert_resource(names);
+    let mut npc = testing::pet(9, 0);
+    npc.level = 80;
+    news(&mut world, [WorldEvent::Spawns(vec![npc])]);
+    testing::spell(
+        &mut world.resource_mut::<OnlineState>(),
+        eq_client_core::SpellUpdate::Began {
+            caster_id: 9,
+            spell_id: 42,
+            duration_ms: 3000,
+        },
+    );
+    tick(&mut world);
+    assert_eq!(visuals(&mut world).len(), 2);
+}
+
+#[test]
+fn ordinary_entry_with_missing_first_actor_does_not_borrow_the_target() {
+    let (mut world, _) = fixture_for(8);
+    let WorldEvent::SpellEffect(mut effect) = impact() else {
+        unreachable!()
+    };
+    effect.caster_id = 88;
+    effect.caster_level = 99;
+    news(&mut world, [WorldEvent::SpellEffect(effect)]);
     tick(&mut world);
     assert_eq!(visuals(&mut world), Vec::<Entity>::new());
 }

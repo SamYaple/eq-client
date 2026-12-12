@@ -138,3 +138,23 @@ fn nondrawable_actor_has_only_its_supplied_origin_and_ground_miss_stays_unknown(
             .is_none()
     );
 }
+
+#[test]
+fn first_actor_level_requires_player_kind_and_never_substitutes_the_second_actor() {
+    let (mut online, first, second) = fixture();
+    assert_eq!(source_level(online.world(), None), 1);
+    let mut remote = testing::pet(9, 7);
+    remote.kind = eq_client_core::SpawnKind::Player;
+    remote.level = 99;
+    testing::spawns(&mut online, vec![remote]);
+    let second = Actor::of(online.world(), second.id, false).unwrap();
+    assert_eq!(source_level(online.world(), Some(first)), 1);
+    assert_eq!(source_level(online.world(), Some(second)), 99);
+    let mut remote = testing::pet(9, 7);
+    remote.level = 80;
+    testing::spawns(&mut online, vec![remote]);
+    let npc = Actor::of(online.world(), 9, false).unwrap();
+    assert_eq!(source_level(online.world(), Some(npc)), 1);
+    testing::admit(&mut online, 2, testing::player(7));
+    assert_eq!(source_level(online.world(), Some(second)), 1);
+}

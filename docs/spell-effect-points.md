@@ -37,3 +37,12 @@ authored chest alias precedence, moving named transforms and independent fixed
 anchors. Existing asset-free lifetime controls use actual spell-point entities
 to exercise body replacement and expiration. No gameplay or visual-equivalence
 result is implied by these tests.
+
+Stage iteration preserves the signed minimum-level word and checks every row
+in order. The current first actor supplies the effective level; a non-player
+kind or missing first actor uses one. A second actor's level and a landing's
+reported caster-level hint do not replace it. Ordinary stage indexes remain
+bounded to the three file stages; the ordinary entry and received controller
+also require their first actor before running a stage. The low-level level
+fallback does not bypass those caller guards. [I] Individual emitter IDs and thresholds
+come from the installed files, not a universal spell-to-level mapping.

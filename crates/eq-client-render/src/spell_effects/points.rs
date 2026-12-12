@@ -66,6 +66,21 @@ pub(super) fn position(world: &ClientWorld, actor: Actor) -> Option<Vec3> {
     Some(Vec3::from_array(eq_client_core::render_position(at)))
 }
 
+pub(super) fn source_level(world: &ClientWorld, first: Option<Actor>) -> u8 {
+    // eqgame.exe 0x495cc9..0x495cf9.
+    first
+        .filter(|actor| actor.current(world))
+        .and_then(|actor| {
+            if actor.incarnation.is_none() {
+                world.player().map(|player| player.level)
+            } else {
+                let state = &world.spawn(actor.id)?.state;
+                (state.kind == eq_client_core::SpawnKind::Player).then_some(state.level)
+            }
+        })
+        .unwrap_or(1)
+}
+
 impl Scene<'_> {
     fn origin(&self, owner: Actor) -> Option<Vec3> {
         self.bodies

@@ -178,14 +178,7 @@ impl Nimbuses {
                     if left.is_zero() {
                         continue;
                     }
-                    let slots = [&effect.caster, &effect.middle, &effect.target];
-                    let Some(slots) = slots.get(stage) else {
-                        continue;
-                    };
-                    for slot in slots
-                        .iter()
-                        .filter(|slot| slot.from_level <= u16::from(level))
-                    {
+                    for slot in effect.stage_slots(stage, level) {
                         if let Some((owner, spray)) = make_spray(
                             s,
                             slot,
@@ -219,26 +212,9 @@ impl Nimbuses {
 
 /// A player casts at their received level. NPC and corpse visuals use level one.
 fn actor_origin(world: &ClientWorld, actor: Actor) -> Option<(Vec3, u8)> {
-    if !actor.current(world) {
-        return None;
-    }
-    let (position, level) = if actor.incarnation.is_none() {
-        let player = world.player()?;
-        (player.position, player.level)
-    } else {
-        let spawn = &world.spawn(actor.id)?.state;
-        (
-            spawn.position,
-            if spawn.kind == eq_client_core::SpawnKind::Player {
-                spawn.level
-            } else {
-                1
-            },
-        )
-    };
     Some((
-        Vec3::from_array(eq_client_core::render_position(position)),
-        level,
+        super::points::position(world, actor)?,
+        super::points::source_level(world, Some(actor)),
     ))
 }
 

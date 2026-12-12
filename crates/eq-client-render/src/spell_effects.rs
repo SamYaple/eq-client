@@ -302,20 +302,8 @@ pub(super) fn update(
         }
         let mut heard = Vec::new();
         if actor.current(world) {
-            let level = match actor.incarnation {
-                None => world.player().map_or(0, |p| u16::from(p.level)),
-                Some(_) => world
-                    .spawn(actor.id)
-                    .map_or(0, |s| u16::from(s.state.level)),
-            };
             if let Some(effects) = &effects {
-                heard = state.follow(
-                    world,
-                    (actor.id, level),
-                    (effects, &spells),
-                    now,
-                    &point_scene,
-                );
+                heard = state.follow(world, actor.id, (effects, &spells), now, &point_scene);
             }
         } else {
             // The graphics-DLL policy on actor destruction is unread. Our
@@ -407,7 +395,7 @@ impl Running {
     fn follow(
         &mut self,
         world: &eq_client_core::world::ClientWorld,
-        (id, level): (u16, u16),
+        id: u16,
         (effects, spells): (&SpellEffects, &super::spellbook::SpellNames),
         now: f32,
         point_scene: &points::Scene<'_>,
@@ -427,7 +415,7 @@ impl Running {
                 let first = Actor::of(world, id, world.is_player(id));
                 let started = start(
                     effects,
-                    effect.caster_slots(level),
+                    effect.stage_slots(0, points::source_level(world, first)),
                     (first, first),
                     (id, true, None),
                     world,
@@ -444,14 +432,12 @@ impl Running {
             if let Some(landing) = landing
                 && let Some(effect) = effect_of(landing.spell_id)
             {
-                let slots = effect.target_slots(landing.caster_level);
+                let first = Actor::of(world, landing.caster_id, world.is_player(landing.caster_id));
+                let slots = effect.stage_slots(2, points::source_level(world, first));
                 let started = start(
                     effects,
                     slots,
-                    (
-                        Actor::of(world, landing.caster_id, world.is_player(landing.caster_id)),
-                        Actor::of(world, id, world.is_player(id)),
-                    ),
+                    (first, Actor::of(world, id, world.is_player(id))),
                     (landing.caster_id, false, Some(now + TARGET_SECONDS)),
                     world,
                     point_scene,
@@ -511,6 +497,10 @@ fn start<'a>(
     world: &eq_client_core::world::ClientWorld,
     point_scene: &points::Scene<'_>,
 ) -> Vec<Spray> {
+    // eqgame.exe 0x49b263..0x49b269: ordinary entry needs its first actor.
+    if first.is_none() {
+        return Vec::new();
+    }
     slots
         .filter_map(|slot| {
             // [I] No explicit position/object argument is available on this route.
@@ -978,13 +968,7 @@ mod tests {
         let mut running = Running::default();
         let point_scene = points::Scene::default();
         let mut follow = |online: &OnlineState| {
-            running.follow(
-                online.world(),
-                (7, 1),
-                (&effects, &spells),
-                0.0,
-                &point_scene,
-            )
+            running.follow(online.world(), 7, (&effects, &spells), 0.0, &point_scene)
         };
         assert_eq!(follow(&online), Vec::<u32>::new());
         testing::spell(
