@@ -213,14 +213,23 @@ fn calculate(
     world: &ClientWorld,
     effects: impl Fn(u32) -> Option<Vec<Effect>>,
 ) -> Result<Projected, Missing> {
+    world.player().ok_or(Missing::Attributes)?;
+    let tenths = world.movement_weight()?;
+    calculate_with_weight(world, effects, tenths)
+}
+
+/// Shared stat terms; only the display entry may supply provisional weight.
+fn calculate_with_weight(
+    world: &ClientWorld,
+    effects: impl Fn(u32) -> Option<Vec<Effect>>,
+    tenths: u64,
+) -> Result<Projected, Missing> {
     let mut exact = true;
     let player = world.player().ok_or(Missing::Attributes)?;
     let dialect = world.generation();
-    let weight = u16::try_from(
-        (world.movement_weight()? / 10)
-            .min(u64::from(eq_client_core::inventory::MAX_CARRIED_WEIGHT)),
-    )
-    .expect("bounded weight");
+    let weight =
+        u16::try_from((tenths / 10).min(u64::from(eq_client_core::inventory::MAX_CARRIED_WEIGHT)))
+            .expect("bounded weight");
     let base = player.base_attributes.ok_or(Missing::Attributes)?;
     let inventory = world.worker_inventory();
     let equipped = eq_client_core::resources::eqemu_equipped_modifiers(
@@ -617,21 +626,47 @@ fn readiness_reason(world: &ClientWorld, reason: Missing) -> &'static str {
     }
 }
 
-/// Inventory and script display only. Titanium shows load and strength
-/// independently of movement readiness. Use the current projection's known
-/// terms even if an effect could not be evaluated. Missing inventory, coins,
-/// buff membership or an unresolved move still fail the calculation.
+/// Display provenance travels with the value; it is never a speed report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DisplayLoad {
+    pub weight: u16,
+    pub capacity: Option<u32>,
+    pub forecasted: bool,
+}
+
+/// Numeric script compatibility. The report also exposes forecast provenance.
 pub(crate) fn load(
     world: &ClientWorld,
     spells: &crate::spellbook::SpellNames,
 ) -> Option<(u16, Option<u32>)> {
-    let projected = calculate(world, mechanics(spells, false)).ok()?;
-    let display = match world.generation() {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => projected.exact,
+    display_load(world, spells).map(|load| (load.weight, load.capacity))
+}
+
+/// Inventory and script presentation only. A pending carried-move endpoint is
+/// provisional. Movement still requires `movement_weight`.
+pub(crate) fn display_load(
+    world: &ClientWorld,
+    spells: &crate::spellbook::SpellNames,
+) -> Option<DisplayLoad> {
+    let weight = world.display_weight().ok()?;
+    let projected = calculate_with_weight(world, mechanics(spells, false), weight.tenths);
+    let capacity = match world.generation() {
+        GameDialect::Titanium => projected
+            .ok()
+            .map(|value| effective_capacity(world, value.inputs)),
+        GameDialect::EqMac | GameDialect::Rof2 => {
+            let value = projected.ok().filter(|value| value.exact)?;
+            Some(effective_capacity(world, value.inputs))
+        }
     };
-    let inputs = projected.inputs;
-    display.then(|| (inputs.weight, Some(effective_capacity(world, inputs))))
+    Some(DisplayLoad {
+        weight: u16::try_from(
+            (weight.tenths / 10).min(u64::from(eq_client_core::inventory::MAX_CARRIED_WEIGHT)),
+        )
+        .expect("bounded display weight"),
+        capacity,
+        forecasted: weight.forecasted,
+    })
 }
 
 /// Whether the session grants the player positive movement now, kept or

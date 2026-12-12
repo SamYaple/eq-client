@@ -99,6 +99,44 @@ impl ClientWorld {
             })
     }
 
+    /// Inventory presentation only, including an explicitly provisional
+    /// carried-move endpoint. Never use this result for movement or custody.
+    ///
+    /// # Errors
+    /// Keeps admission, missing coins, stale inventory and unsupported histories
+    /// unavailable instead of guessing their load.
+    pub fn display_weight(
+        &self,
+    ) -> Result<crate::inventory::DisplayWeight, eq_network_game::movement::SpeedInputUnavailable>
+    {
+        use eq_network_game::{
+            inventory::WeightUnavailable, movement::SpeedInputUnavailable as Missing,
+        };
+        if !self.in_world() || !self.inventory.received() || self.inventory.stale() {
+            return Err(Missing::Inventory);
+        }
+        match self.generation() {
+            crate::GameDialect::Titanium => {
+                let coins = self.carried_coin_count().ok_or(Missing::Coins)?;
+                self.inventory()
+                    .titanium_display_weight_tenths(coins)
+                    .map_err(|reason| match reason {
+                        WeightUnavailable::Prediction => Missing::Prediction,
+                        WeightUnavailable::Inventory
+                        | WeightUnavailable::Container
+                        | WeightUnavailable::Augments => Missing::Inventory,
+                    })
+            }
+            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => {
+                self.movement_weight()
+                    .map(|tenths| crate::inventory::DisplayWeight {
+                        tenths,
+                        forecasted: false,
+                    })
+            }
+        }
+    }
+
     pub(super) fn carried_coin_count(&self) -> Option<u64> {
         let purse = self.wallet.purse?;
         // CoinsElsewhere establishes the cursor. Its bank balance is irrelevant
