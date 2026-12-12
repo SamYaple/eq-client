@@ -544,6 +544,7 @@ pub(super) fn poll_memorization(
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Panels<'w> {
     lines: ResMut<'w, super::notices::Lines>,
+    find_pc: Option<ResMut<'w, crate::raid::find_pc::Inbox>>,
     motion: ResMut<'w, super::motion::Controls>,
     movement_sync: Option<ResMut<'w, super::options::MovementSync>>,
     inventory: ResMut<'w, super::inventory::InventoryState>,
@@ -1057,6 +1058,11 @@ pub(super) fn receive(
             let death_voice = super::sounds::Sounds::death_voice(&state.world, &update, now);
             let (mut changes, before, old_gems) =
                 apply(&mut state.world, &update, now, spells, outbox.as_deref());
+            if let (Some(inbox), Some(reply)) =
+                (panels.find_pc.as_deref_mut(), changes.find_geometry.take())
+            {
+                inbox.received(reply);
+            }
             state.observe_server_placement(&changes);
             trace(&update, &changes, &state.world);
             panels

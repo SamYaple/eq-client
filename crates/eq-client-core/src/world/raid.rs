@@ -48,6 +48,8 @@ pub struct Raid {
     pub notes: Vec<(String, String)>,
     /// Effective raid ranks from the current leader's bank, when received.
     pub leadership: Option<Ranks>,
+    /// Effective Find PC rank in the received raid leadership bank.
+    pub find_pc_rank: Option<u32>,
     /// Server assignments only. A submitted command does not predict a role.
     pub roles: Roles,
 }
@@ -78,7 +80,9 @@ impl Raid {
     /// Follows detail updates without treating a queued request as a server result.
     fn details(&mut self, update: &RaidUpdate) {
         match update {
+            RaidUpdate::FindPcRank { rank } => self.find_pc_rank = *rank,
             RaidUpdate::Leadership { ranks } => {
+                self.find_pc_rank = None;
                 self.leadership = *ranks;
                 if ranks.is_none() {
                     self.roles.clear();
@@ -240,6 +244,20 @@ impl ClientWorld {
         .is_ok()
     }
 
+    /// Effective raid Find PC is a member ability. The session checks the
+    /// selected player, admission and current entity again before sending.
+    #[must_use]
+    pub fn can_find_raid_member(&self) -> bool {
+        self.raid().is_some_and(|raid| {
+            crate::raid::find_pc::eligibility(
+                raid.members.iter().map(|member| member.name.as_str()),
+                self.raids.delegation_expansion,
+                raid.find_pc_rank,
+            )
+            .is_ok()
+        })
+    }
+
     /// Local incarnation of the received raid roster, scoped to this admission.
     #[must_use]
     pub const fn raid_revision(&self) -> u64 {
@@ -320,11 +338,13 @@ impl Raids {
                 self.delegation_expansion = *enabled;
                 if let Some(raid) = &mut self.raid {
                     raid.leadership = None;
+                    raid.find_pc_rank = None;
                     raid.roles.clear();
                 }
                 None
             }
-            RaidUpdate::Leadership { .. }
+            RaidUpdate::FindPcRank { .. }
+            | RaidUpdate::Leadership { .. }
             | RaidUpdate::Delegation(_)
             | RaidUpdate::LootType { .. }
             | RaidUpdate::LootTypeRequested { .. }
@@ -350,6 +370,7 @@ impl Raids {
             RaidUpdate::Leader { name } => {
                 let before = self.raid.as_mut().and_then(|raid| {
                     raid.leadership = None;
+                    raid.find_pc_rank = None;
                     raid.leader.replace(name.clone())
                 });
                 // The leader named again, as every list names them, says

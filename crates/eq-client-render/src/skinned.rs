@@ -1489,6 +1489,12 @@ fn behave(
             skin(),
             crate::outbox::Needs::Capability(Capability::Raiding),
         )),
+        Does::RaidFind => drawn.insert((
+            Button,
+            crate::raid::find_pc::FindButton,
+            skin(),
+            crate::outbox::Needs::RaidFind,
+        )),
         Does::RaidDump => drawn.insert((Button, crate::raid::DumpButton, skin())),
         Does::RaidClass(index) => drawn.insert((
             Button,
@@ -1904,6 +1910,7 @@ fn caption(
         | Does::Raid(_)
         | Does::RaidText(_)
         | Does::RaidDump
+        | Does::RaidFind
         | Does::RaidAction(_)
         | Does::Unoffered(_)
         | Does::ChatColor(_)

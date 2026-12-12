@@ -34,6 +34,8 @@ pub(crate) struct Request {
 
 #[derive(Resource, Default)]
 pub(crate) struct Guide {
+    remote: Option<u64>,
+    pub(crate) end_remote: Option<u64>,
     target: Option<Target>,
     job: Background<Option<Vec<Vec2>>>,
     cancel: Option<Arc<AtomicBool>>,
@@ -77,11 +79,22 @@ impl Guide {
     }
 
     pub(crate) fn active(&self) -> bool {
-        self.target.is_some()
+        self.target.is_some() || self.remote.is_some()
+    }
+
+    pub(crate) fn remote_status(&mut self, admission: Option<u64>) {
+        self.remote = admission;
     }
 
     pub(crate) fn end(&mut self, chat: &mut ChatState) {
-        if self.active() {
+        if let Some(admission) = self.remote.take() {
+            self.end_remote = Some(admission);
+        }
+        self.end_local(chat);
+    }
+
+    fn end_local(&mut self, chat: &mut ChatState) {
+        if self.target.is_some() {
             self.clear();
             chat.history.push(system_line("Route guide ended."));
         }
@@ -129,7 +142,7 @@ fn begin(guide: &mut Guide, world: &ClientWorld, chat: &mut ChatState, request: 
     }
     let words = request.words.trim();
     if words.eq_ignore_ascii_case("off") {
-        guide.end(chat);
+        guide.end_local(chat);
         return;
     }
     if words.is_empty() {

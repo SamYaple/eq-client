@@ -109,6 +109,8 @@ pub(super) enum Does {
     RaidClass(u8),
     /// Queues the existing local roster export, without a game command.
     RaidDump,
+    /// Find the selected living player through the current server.
+    RaidFind,
     /// Something no server type offers yet, which the client has no command
     /// for: drawn under the veil of what the session does not offer.
     Unoffered(eq_client_core::Capability),
@@ -747,6 +749,7 @@ pub(super) fn raid_button(id: &str) -> Does {
         "RAID_AddLooterButton" => Does::RaidAction(RaidAction::Looter(true)),
         "RAID_RemoveLooterButton" => Does::RaidAction(RaidAction::Looter(false)),
         "RAID_OptionsButton" => Does::Toggles(WindowId::RaidOptions),
+        "RAID_FindPCButton" => Does::RaidFind,
         "RAID_DumpButton" => Does::RaidDump,
         "RAID_UpdateMOTDButton" | "UpdateMOTDButton" => {
             Does::RaidText(crate::raid::details::EditAction::Motd)

@@ -11,6 +11,8 @@
 //! installed line for one points the player to its Accept button).
 pub(crate) mod colors;
 pub(crate) mod details;
+pub(crate) mod find_pc;
+mod find_player;
 
 use super::{
     Slot,
@@ -70,6 +72,14 @@ impl Plugin for RaidPlugin {
         state(app);
         details::install(app);
         colors::install(app);
+        crate::find_path::register(app);
+        find_pc::install(app);
+        app.add_systems(
+            Update,
+            find_player::snapshot
+                .in_set(crate::Stage::Present)
+                .before(crate::find_path::PresentationSet),
+        );
         app.add_systems(
             Update,
             (
@@ -396,6 +406,7 @@ pub(crate) fn buttons(
     mut choice: ResMut<RaidChoice>,
     rows: Query<(&Interaction, &RaidRow), Changed<Interaction>>,
     actions: crate::clicks::Clicks<RaidAction>,
+    mut find: Option<ResMut<find_pc::Inbox>>,
     mut chat: Option<ResMut<crate::chat::ChatState>>,
     messages: Option<Res<Messages>>,
 ) {
@@ -404,13 +415,18 @@ pub(crate) fn buttons(
     if choice.1 != Some(identity) {
         choice.0 = None;
         choice.1 = Some(identity);
+        if let Some(find) = find.as_deref_mut() {
+            find.clear_selection();
+        }
     }
     for (interaction, row) in &rows {
         if row.identity == identity
             && row.list != RaidList::Looters
             && *interaction == Interaction::Pressed
-            && choice.0.as_deref() != Some(row.name.as_str())
         {
+            if let Some(find) = find.as_deref_mut() {
+                find.select(world, &row.name);
+            }
             choice.0 = Some(row.name.clone());
         }
     }
@@ -420,6 +436,9 @@ pub(crate) fn buttons(
             .is_some_and(|raid| raid.members.iter().any(|member| member.name == *name))
     });
     if gone {
+        if let Some(find) = find.as_deref_mut() {
+            find.clear_selection();
+        }
         choice.0 = None;
     }
     for action in actions.iter() {

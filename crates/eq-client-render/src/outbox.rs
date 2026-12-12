@@ -683,6 +683,8 @@ pub(crate) enum Needs {
     RaidLeader,
     /// Early-looter controls also require the explicit selected-looters mode.
     RaidLooter,
+    /// Received raid-wide Find PC rank and expansion.
+    RaidFind,
     /// Received leadership and roster permit a specific role.
     RaidDelegate(eq_client_core::raid::delegation::Role),
     /// An installed selector button whose window is gated by the client.
@@ -729,6 +731,7 @@ impl Needs {
             Self::RaidDelegate(role) => {
                 offered(world, Capability::Raiding) && world.can_delegate_raid_role(role)
             }
+            Self::RaidFind => crate::raid::find_pc::eligible(world),
             Self::RaidLooter => {
                 Self::RaidLeader.offered(world)
                     && world.raid().is_some_and(|r| {
@@ -782,6 +785,7 @@ impl Needs {
             | Self::InteractiveAa
             | Self::RaidLeader
             | Self::RaidLooter
+            | Self::RaidFind
             | Self::RaidDelegate(_)
             | Self::Ability(_)
             | Self::KnightAbility(_)

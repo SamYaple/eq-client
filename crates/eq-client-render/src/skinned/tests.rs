@@ -3142,6 +3142,14 @@ fn group_buttons_run_the_group_commands_and_answer_in_their_places() {
 }
 
 #[test]
+fn raid_find_pc_uses_the_member_button() {
+    assert!(matches!(
+        does("RAID_FindPCButton", WindowId::Raid),
+        Some(Does::RaidFind)
+    ));
+}
+
+#[test]
 fn raid_delegation_buttons_bind_their_own_roles() {
     use crate::raid::RaidAction;
     use eq_client_core::raid::delegation::Role;

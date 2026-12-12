@@ -187,6 +187,33 @@ fn corpse_auto_consent_keeps_profile_and_submitted_preferences_separate() {
 }
 
 #[test]
+fn find_pc_geometry_belongs_only_to_the_active_admission() {
+    use crate::{raid::find_pc::Geometry, stamp::Admitted};
+    let mut world = admitted();
+    let reply = |session_id| {
+        WorldEvent::FindGeometry(Admitted {
+            session_id,
+            event: Geometry::NoPath,
+        })
+    };
+    let before = world.player().map(|player| player.position);
+    let current = game(&mut world, reply(1));
+    assert_eq!(
+        current.find_geometry,
+        Some(Admitted {
+            session_id: 1,
+            event: Geometry::NoPath
+        })
+    );
+    assert_eq!(world.player().map(|player| player.position), before);
+    let stale = game(&mut world, reply(2));
+    assert!(stale.ignored && stale.find_geometry.is_none());
+    connection(&mut world, false, true);
+    let late = game(&mut world, reply(1));
+    assert!(late.ignored && late.find_geometry.is_none());
+}
+
+#[test]
 fn a_same_zone_relocation_requires_the_current_character_and_admission() {
     let mut world = admitted();
     let destination = WorldPosition {
