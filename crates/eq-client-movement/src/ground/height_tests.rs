@@ -195,7 +195,9 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
             Some(Box::new(Self))
         }
     }
-    for offset in [3.0, 6.0] {
+    // Keep the change inside the independent two-unit admission budget, so
+    // this specifically tests basis freshness rather than that existing gate.
+    for offset in [3.0, 4.0] {
         let mut bench = bench();
         bench.collision = bench.collision.with_liquids(Dry);
         let before = bench.now.checked_sub(Duration::from_millis(16)).unwrap();
