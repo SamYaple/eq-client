@@ -368,3 +368,75 @@ fn rejected_transfer_in_one_receive_batch_discards_the_old_weather_layer() {
     assert!(field.rain.density <= 0.0);
     assert!(field.snow.density > 0.0);
 }
+
+#[test]
+fn installed_weather_routes_through_background_definitions_textures_and_scene_cleanup() {
+    let root = std::env::temp_dir().join(format!("weather-install-{}", std::process::id()));
+    let folder = root.join("Resources/Precipitation");
+    std::fs::create_dir_all(&folder).unwrap();
+    // Synthetic one-pixel DDS, not installed game data.
+    let mut pixels = vec![0_u8; 128];
+    pixels[..4].copy_from_slice(b"DDS ");
+    for (offset, word) in [
+        (4, 124_u32),
+        (12, 1),
+        (16, 1),
+        (76, 32),
+        (80, 0x41),
+        (88, 32),
+        (92, 0xff),
+        (96, 0xff00),
+        (100, 0x00ff_0000),
+        (104, 0xff00_0000),
+    ] {
+        pixels[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    pixels.extend([17, 31, 47, 255]);
+    std::fs::write(folder.join("one.dds"), &pixels).unwrap();
+    std::fs::write(folder.join("two.dds"), &pixels).unwrap();
+    std::fs::write(folder.join("default.ini"),"[Settings]\nRainFalling1=1\nRainFalling2=2\n[Falling1]\nFile=one\nMaxSpeed=1\nAcceleration=0\n[Falling2]\nFile=two\nMaxSpeed=1\nAcceleration=0\n").unwrap();
+    let mut app = weather_app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some(root.clone());
+    app.add_systems(Update, update);
+    sky(&mut app, 1);
+    news(
+        &mut app,
+        WorldEvent::Weather(Weather::Rain { intensity: 10 }),
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while meshes(&mut app).len() != 2 {
+        app.update();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "installed weather never produced both texture batches"
+        );
+        std::thread::yield_now();
+    }
+    let handles: Vec<_> = {
+        let world = app.world_mut();
+        world
+            .query::<&MeshMaterial3d<StandardMaterial>>()
+            .iter(world)
+            .map(|material| material.0.clone())
+            .collect()
+    };
+    assert_eq!(handles.len(), 2);
+    for handle in handles {
+        assert!(
+            app.world()
+                .resource::<Assets<StandardMaterial>>()
+                .get(&handle)
+                .unwrap()
+                .base_color_texture
+                .is_some()
+        );
+    }
+    app.world_mut().resource_mut::<SceneInfo>().zone_name = "other".into();
+    app.update();
+    assert_eq!(meshes(&mut app), Vec::<Handle<Mesh>>::new());
+    drop(app);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -191,5 +191,17 @@ teleport pads detected by the client remain incomplete. See
 
 Rain and snow use procedural particles and the zone's sky marker. The client
 waits for a sky report and skips precipitation in zones marked with no sky.
-Particle density, drift and fades are provisional. How shelter within a zone
-affects weather remains unresolved.
+With a local installation, weather reads its `Resources/Precipitation` zone INI
+when `Settings/Valid` is 1, otherwise `default.ini`, and decodes the referenced
+DDS images at runtime. Rain and snow each retain up to three falling and three
+contact variants, with their authored dimensions, atlas animation, orientation,
+acceleration, terminal speed, contact lifetime and chance. No game data is
+bundled. Missing images remain unavailable; a malformed selected configuration
+is reported rather than replaced with invented art. A missing directory keeps
+the prior procedural presentation.
+
+[I] Color endpoints still use this renderer's prior rain/snow colors because
+the original runtime supplier is unresolved. Centered world quads do not yet
+reproduce native screen anchoring or minimum pixel width. The absent-install
+presentation, emission density/spawn volume and random stream remain local
+choices; density, pool and spawn/shelter changes are a separate follow-up.

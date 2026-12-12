@@ -17,6 +17,7 @@ pub mod maps;
 pub mod merchants;
 pub mod names;
 mod pe;
+pub mod precipitation;
 pub mod program;
 pub mod regions;
 pub mod scale;

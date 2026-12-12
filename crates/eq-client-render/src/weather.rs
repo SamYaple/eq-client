@@ -10,6 +10,7 @@ use bevy::{
     prelude::*,
 };
 use eq_client_assets::{ZoneAsset, ZonePrimitive};
+mod installed;
 use eq_client_core::{clock::Weather, movement::CollisionWorld, qol::Fix, world::ClientWorld};
 
 const VOLUME: Vec3 = Vec3::new(96.0, 76.0, 96.0);
@@ -24,7 +25,7 @@ const FALL_START: f32 = VOLUME.y * 0.5 + LOOK_AHEAD;
 const COVER_REACH: f32 = 500.0;
 const FADE_SECONDS: f32 = 0.5;
 
-/// Presentation tuning in world units. Density uses `EQEmu`'s ordinary 1–10
+/// [I] Absent-install presentation tuning in world units. Density uses `EQEmu`'s ordinary 1–10
 /// intensity range; the speed, size, color and budget are inferred.
 struct Style {
     limit: u16,
@@ -97,11 +98,26 @@ impl Layer {
 }
 
 /// The two independently fading layers within the same bounded mesh.
-#[derive(Default, Resource)]
+#[derive(Resource)]
 pub(super) struct Field {
+    epoch: u64,
     admission: Option<u64>,
     rain: Layer,
     snow: Layer,
+}
+
+impl Default for Field {
+    fn default() -> Self {
+        // A reset remains observable even if zoning is rejected and the same
+        // admission receives new weather in this receive batch.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self {
+            epoch: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            admission: None,
+            rain: Layer::default(),
+            snow: Layer::default(),
+        }
+    }
 }
 
 impl Field {
@@ -138,6 +154,7 @@ impl Field {
             positions: Vec::with_capacity(capacity * 4),
             colors: Vec::with_capacity(capacity * 4),
             indices: Vec::with_capacity(capacity * 6),
+            uvs: Vec::with_capacity(capacity * 4),
         };
         let rain_axis = -RAIN.velocity.normalize();
         let rain_side = forward.cross(rain_axis).normalize_or(right);
@@ -232,10 +249,12 @@ impl Shelter<'_> {
     }
 }
 
+#[derive(Default)]
 struct Quads {
     positions: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
+    uvs: Vec<[f32; 2]>,
 }
 
 impl Quads {
@@ -276,6 +295,22 @@ impl Quads {
     }
 
     fn push(&mut self, center: Vec3, right: Vec3, up: Vec3, color: [f32; 4]) {
+        self.push_uv(center, right, up, color, [0.0, 0.0, 1.0, 1.0]);
+    }
+    fn push_uv(
+        &mut self,
+        center: Vec3,
+        right: Vec3,
+        up: Vec3,
+        color: [f32; 4],
+        [left, top, right_uv, bottom]: [f32; 4],
+    ) {
+        self.uvs.extend([
+            [left, bottom],
+            [right_uv, bottom],
+            [right_uv, top],
+            [left, top],
+        ]);
         let first = u32::try_from(self.positions.len()).expect("bounded weather mesh");
         self.positions.extend(
             [-right - up, right - up, right + up, -right + up]
@@ -289,6 +324,7 @@ impl Quads {
     fn write(self, mesh: &mut Mesh) {
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.colors);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
         mesh.insert_indices(Indices::U32(self.indices));
     }
 }
@@ -307,15 +343,19 @@ pub(super) struct Drawn {
 /// Draw in a single depth-tested mesh, using the scene camera's grading and
 /// distance fog. Release the mesh when there is no visible precipitation.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
-pub(super) fn update(
+fn update(
     mut commands: Commands,
     time: Res<Time>,
     online: Res<OnlineState>,
     scene: Res<SceneInfo>,
     options: Res<OptionsState>,
     cover: Res<Cover>,
+    settings: Res<crate::ViewerSettings>,
+    mut installed: Local<installed::Runtime>,
     cameras: Query<(&Camera, &Transform), With<OrbitCamera>>,
-    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     (mut field, mut drawn): (ResMut<Field>, Local<Option<Drawn>>),
 ) {
     let weather = visible_weather(
@@ -327,6 +367,26 @@ pub(super) fn update(
         camera.is_active && transform.translation.is_finite() && transform.rotation.is_finite()
     });
     if let (Some((admission, density)), Some((_, camera))) = (weather, camera) {
+        if installed.update(
+            (admission, field.epoch),
+            density,
+            time.delta_secs(),
+            camera,
+            cover.0.as_ref(),
+            &settings,
+            &scene,
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut images,
+        ) {
+            field.rain = Layer::default();
+            field.snow = Layer::default();
+            if let Some(old) = drawn.take() {
+                commands.entity(old.entity).despawn();
+            }
+            return;
+        }
         field.step(admission, density, time.delta_secs());
         if field.rain.density > 0.0 || field.snow.density > 0.0 {
             let (anchor, quads) = field.geometry(camera, cover.0.as_ref());
@@ -365,6 +425,7 @@ pub(super) fn update(
         }
     } else {
         *field = Field::default();
+        installed.clear(&mut commands);
     }
     if let Some(old) = drawn.take() {
         commands.entity(old.entity).despawn();

@@ -1,0 +1,200 @@
+use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+struct Fixture(PathBuf);
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "precipitation-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(path.join("rEsOuRcEs/pReCiPiTaTiOn")).unwrap();
+        Self(path)
+    }
+    fn file(&self, name: &str, bytes: impl AsRef<[u8]>) {
+        std::fs::write(self.0.join("rEsOuRcEs/pReCiPiTaTiOn").join(name), bytes).unwrap();
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+fn dds() -> Vec<u8> {
+    let mut bytes = vec![0_u8; 128];
+    bytes[..4].copy_from_slice(b"DDS ");
+    for (offset, word) in [
+        (4, 124_u32),
+        (12, 1),
+        (16, 1),
+        (76, 32),
+        (80, 0x41),
+        (88, 32),
+        (92, 0xff),
+        (96, 0xff00),
+        (100, 0x00ff_0000),
+        (104, 0xff00_0000),
+    ] {
+        bytes[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    bytes.extend([13, 27, 41, 255]);
+    bytes
+}
+#[test]
+fn zone_valid_one_selects_authored_variants_and_local_dds() {
+    let fixture = Fixture::new();
+    fixture.file("default.ini", "[Settings]\nRainFalling1=9\n");
+    fixture.file("ExAmPlE.InI", "[Settings]\nValid=1\nRainFalling1=7\nRainFalling2=4\nRainFalling3=7\nRainFalling4=8\nRainSplashing1=3\nSnowFalling1=6\n[Falling7]\nFile=TeSt\nWidth=2\nHeight=3\nMaxSpeed=9\nAcceleration=4\nFrames=4\nRate=2\nOrientation=1\n[Falling4]\nFile=test\n[Falling6]\nFile=test\nOrientation=87\n[Splashing3]\nFile=test\nLife=2\nChance=0.25\nOrientation=2\n");
+    fixture.file("TEST.DDS", dds());
+    let result = read(&fixture.0, "example").unwrap().unwrap();
+    assert!(
+        result
+            .source
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("ExAmPlE.InI"),
+        "selected zone file: {:?}",
+        result.source
+    );
+    assert_eq!(result.kinds[0].falling.len(), 3);
+    assert_eq!(result.kinds[1].falling.len(), 1);
+    let fall = &result.kinds[0].falling[0];
+    assert_eq!((fall.max_speed, fall.acceleration), (9.0, 4.0));
+    assert_eq!((fall.appearance.width, fall.appearance.height), (2.0, 3.0));
+    assert_eq!(fall.appearance.orientation, 1);
+    assert_eq!(result.kinds[1].falling[0].appearance.orientation, 87);
+    assert_eq!(
+        (
+            result.kinds[0].splashing[0].life,
+            result.kinds[0].splashing[0].chance
+        ),
+        (2.0, 0.25)
+    );
+    assert_eq!(result.textures.len(), 1);
+    assert_eq!(result.textures[0].rgba8, [13, 27, 41, 255]);
+    assert_eq!(result.diagnostics, Vec::<String>::new());
+}
+#[test]
+fn invalid_or_missing_zone_uses_default_and_missing_fields_use_loader_defaults() {
+    let fixture = Fixture::new();
+    fixture.file(
+        "default.ini",
+        "[Settings]\nRainFalling1=2\nRainSplashing1=3\n",
+    );
+    fixture.file("example.ini", "[Settings]\nValid=2\nSnowFalling1=1\n");
+    fixture.file("malformed.ini", "[Settings]\nValid=not-a-number\n");
+    for zone in ["example", "absent", "malformed"] {
+        let result = read(&fixture.0, zone).unwrap().unwrap();
+        assert_eq!(result.source.file_name().unwrap(), "default.ini");
+        let fall = &result.kinds[0].falling[0];
+        assert_eq!(
+            (fall.max_speed, fall.acceleration),
+            (FLOAT_DEFAULT, FLOAT_DEFAULT)
+        );
+        assert_eq!(
+            (
+                fall.appearance.width,
+                fall.appearance.height,
+                fall.appearance.rate
+            ),
+            (1.0, 1.0, 1.0)
+        );
+        assert_eq!(
+            (fall.appearance.frames, fall.appearance.orientation),
+            (0, 0)
+        );
+        assert_eq!(fall.appearance.texture, None);
+        assert_eq!(
+            (
+                result.kinds[0].splashing[0].life,
+                result.kinds[0].splashing[0].chance
+            ),
+            (FLOAT_DEFAULT, FLOAT_DEFAULT)
+        );
+        assert_eq!(result.kinds[1].falling, Vec::<Falling>::new());
+    }
+}
+#[test]
+fn missing_and_bad_images_remain_unavailable_without_replacing_authored_data() {
+    let fixture = Fixture::new();
+    fixture.file("default.ini","[Settings]\nRainFalling1=1\nRainFalling2=2\n[Falling1]\nFile=missing\n[Falling2]\nFile=bad\n");
+    fixture.file("bad.dds", b"not an image");
+    let result = read(&fixture.0, "example").unwrap().unwrap();
+    assert_eq!(result.diagnostics.len(), 2);
+    assert!(result.textures.is_empty());
+    assert!(
+        result.kinds[0]
+            .falling
+            .iter()
+            .all(|entry| entry.appearance.texture.is_none())
+    );
+    assert!(
+        read(&fixture.0.join("absent"), "example")
+            .unwrap()
+            .is_none()
+    );
+    assert!(read(&fixture.0, "../default").is_err());
+    fixture.file(
+        "default.ini",
+        "[Settings]\nRainFalling1=1\n[Falling1]\nMaxSpeed=NaN\n",
+    );
+    assert!(read(&fixture.0, "example").is_err());
+}
+#[test]
+#[allow(clippy::float_cmp, reason = "exact representable scalar fixture")]
+fn acceleration_precedes_displacement_and_caps_at_the_configured_speed() {
+    let mut speed = 1.0;
+    assert_eq!(advance(&mut speed, 4.0, 6.0, 0.5), 1.5);
+    assert_eq!(speed, 3.0);
+    assert_eq!(advance(&mut speed, 4.0, 6.0, 1.0), 6.0);
+    assert_eq!(advance(&mut speed, 4.0, 6.0, 0.0), 0.0);
+}
+#[test]
+fn atlas_selectors_animate_at_the_authored_rate_and_other_values_use_the_whole_image() {
+    let mut sprite = Appearance {
+        width: 1.0,
+        height: 1.0,
+        rate: 2.0,
+        frames: 4,
+        orientation: 0,
+        texture: None,
+    };
+    assert_eq!(sprite.uv(0.5), [0.5, 0.0, 1.0, 0.5]);
+    assert_eq!(sprite.uv(2.0), [0.0, 0.0, 0.5, 0.5]);
+    sprite.frames = 16;
+    assert_eq!(sprite.uv(2.5), [0.25, 0.25, 0.5, 0.5]);
+    for frames in [0, 1, 8, -1] {
+        sprite.frames = frames;
+        assert_eq!(sprite.uv(3.0), [0.0, 0.0, 1.0, 1.0]);
+    }
+}
+#[test]
+#[ignore = "reads only the explicitly supplied local installation"]
+fn installed_precipitation_definitions_decode_without_copying_assets() {
+    let path = std::env::var_os("EQ_PROBE_INSTALL").expect("EQ_PROBE_INSTALL");
+    let result = read(Path::new(&path), "ecommons")
+        .unwrap()
+        .expect("precipitation directory");
+    assert_eq!(result.diagnostics, Vec::<String>::new());
+    for kind in &result.kinds {
+        assert_ne!(kind.falling, Vec::<Falling>::new());
+        assert!(
+            kind.falling
+                .iter()
+                .all(|entry| entry.appearance.texture.is_some())
+        );
+        assert!(
+            kind.splashing
+                .iter()
+                .all(|entry| entry.appearance.texture.is_some())
+        );
+    }
+    assert!(
+        result
+            .textures
+            .iter()
+            .all(|image| image.width > 0 && image.height > 0 && !image.rgba8.is_empty())
+    );
+}
