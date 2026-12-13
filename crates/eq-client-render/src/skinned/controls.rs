@@ -1671,20 +1671,31 @@ pub(super) fn listbox(
             filled_by(&mut rows, listing, columns);
         }
         if let Some(look) = bar {
-            if owner == WindowId::BazaarSearch {
-                super::scrollbar::retained(
-                    frame,
-                    art,
-                    look,
-                    &client,
-                    (scrolled, Some(owner)),
-                    Vec2::new(area.width, area.height),
-                );
-            } else {
-                super::scrollbar::spawn(frame, art, look, &client, (scrolled, Some(owner)));
-            }
+            list_scrollbar(
+                frame,
+                art,
+                look,
+                &client,
+                (scrolled, owner),
+                Vec2::new(area.width, area.height),
+            );
         }
     });
+}
+
+fn list_scrollbar(
+    frame: &mut ChildSpawnerCommands,
+    art: &mut crate::sheets::Art,
+    look: &eq_client_assets::sidl::ScrollbarLook,
+    client: &Area,
+    (scrolled, owner): (Entity, WindowId),
+    size: Vec2,
+) {
+    if owner == WindowId::BazaarSearch {
+        super::scrollbar::retained(frame, art, look, client, (scrolled, Some(owner)), size);
+    } else {
+        super::scrollbar::spawn(frame, art, look, client, (scrolled, Some(owner)));
+    }
 }
 
 /// Marks a list's rows for what fills them, with each column's width, and

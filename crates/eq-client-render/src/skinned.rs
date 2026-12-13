@@ -618,24 +618,7 @@ pub(crate) fn apply(
         if *id == WindowId::Guild && !crate::guild::roster::adapt(&mut effective) {
             continue;
         }
-        // Keep the existing Query fit while resizing, including after a profile
-        // resets the frame to its authored size. This adds no width fit.
-        let query_minimum = (*id == WindowId::BazaarSearch)
-            .then(|| bazaar_fit::minimum_height(screen))
-            .flatten();
-        // Eligible frames retain authored widget relationships during resizing.
-        let sizing = reflow::eligible_scope(&from, *id, screen);
-        state.sizing(
-            sizing,
-            Vec2::new(
-                effective.area.width,
-                effective.area.height.max(query_minimum.unwrap_or(0.0)),
-            ),
-        );
-        if let Some(size) = state.preferred_size().filter(|_| *id != WindowId::Map) {
-            effective.area.width = size.x;
-            effective.area.height = size.y;
-        }
+        let (sizing, query_minimum) = prepare_size(&mut state, &from, *id, screen, &mut effective);
         let screen = &effective;
         let arranged =
             default_place(defaults.as_deref(), viewport.size(*id), *id, screen.area).or(arranged);
@@ -684,6 +667,32 @@ pub(crate) fn apply(
         art.draw_in(None);
         state.drawn_from_skin(&mut node, title_bottom);
     }
+}
+
+/// Retain the existing size preference and Query fit without adding a width fit.
+fn prepare_size(
+    state: &mut crate::windows::Frame,
+    skin: &str,
+    id: WindowId,
+    screen: &Screen,
+    effective: &mut Screen,
+) -> (Option<u64>, Option<f32>) {
+    let query_minimum = (id == WindowId::BazaarSearch)
+        .then(|| bazaar_fit::minimum_height(screen))
+        .flatten();
+    let sizing = reflow::eligible_scope(skin, id, screen);
+    state.sizing(
+        sizing,
+        Vec2::new(
+            effective.area.width,
+            effective.area.height.max(query_minimum.unwrap_or(0.0)),
+        ),
+    );
+    if let Some(size) = state.preferred_size().filter(|_| id != WindowId::Map) {
+        effective.area.width = size.x;
+        effective.area.height = size.y;
+    }
+    (sizing, query_minimum)
 }
 
 /// Keep local footer space separate from the skin's authored control area.
