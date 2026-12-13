@@ -1,7 +1,7 @@
 //! Opt-in single-line editing for Bazaar; other editors keep their input paths.
 //!
 //! The parent owns ordinary clicks and the script identity. The shaped child is
-//! never picked or focused by Bevy, so only Stage::Typing translates keyboard
+//! never picked or focused by Bevy, so only `Stage::Typing` translates keyboard
 //! messages. This also lets admission guards withdraw script input first.
 use super::{Field, Form};
 use crate::{
@@ -116,7 +116,7 @@ fn visible(mut entity: Entity, nodes: &Query<(Option<&Node>, Option<&ChildOf>)>)
     }
 }
 
-/// Runs before engine focused dispatch as well as after Receive. Acquiring a
+/// Runs before engine focused dispatch as well as after `Stage::Receive`. Acquiring a
 /// visible Bazaar field retires the old editor focus, never targets our child.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(super) fn focus(
@@ -156,7 +156,7 @@ pub(super) fn focus(
 }
 
 /// Native clicks must hand off before the workbench forwards Note input.
-/// Script clicks are rechecked by `focus` after Receive and guard_scope.
+/// Script clicks are rechecked by `focus` after `Stage::Receive` and `guard_scope`.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn native_focus(
     shown: Res<Shown>,
@@ -183,7 +183,7 @@ pub(crate) fn native_focus(
 }
 
 /// Translate snapshots, not final modifier state: scripted chords can arrive
-/// together after InputSystems. Released/withdrawn presses never become edits.
+/// together after `InputSystems`. Released/withdrawn presses never become edits.
 fn translate(event: &KeyboardInput, held: [bool; 4]) -> Option<TextEdit> {
     if !event.state.is_pressed() {
         return None;
@@ -360,6 +360,8 @@ fn present(
         let Some(cursor) = edit.editor().cursor_geometry(1.0) else {
             continue;
         };
+        // Match the engine's conversion from layout coordinates to UI pixels.
+        #[allow(clippy::cast_possible_truncation)]
         let cursor = Rect::from_corners(
             Vec2::new(cursor.x0 as f32, cursor.y0 as f32),
             Vec2::new(cursor.x1 as f32, cursor.y1 as f32),
