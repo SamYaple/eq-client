@@ -3,18 +3,16 @@
 use crate::{
     chat::ChatState,
     clicks::Clicks,
-    keys::{Typing, search},
+    keys::Typing,
     online::OnlineState,
     outbox::Outbox,
     real_clock::RealClock,
     skinned::{Greyed, SkinId},
     windows::{Shown, Stack, WindowId},
 };
-use bevy::{
-    clipboard::{Clipboard, ClipboardRead},
-    input::keyboard::{Key, KeyboardInput},
-    prelude::*,
-};
+#[cfg(test)]
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::prelude::*;
 #[cfg(test)]
 use eq_client_core::GameDialect;
 use eq_client_core::{
@@ -24,6 +22,9 @@ use eq_client_core::{
 use std::time::Instant;
 
 mod choices;
+mod editor;
+use editor::{edit, focus};
+pub(crate) use editor::{native_focus, spawn as editor_field};
 mod form;
 #[cfg(test)]
 mod tests;
@@ -113,9 +114,12 @@ impl Action {
 
     fn enabled(self, form: &Form, world: &ClientWorld, now: Instant) -> bool {
         match self {
-            Self::Query => form
-                .criteria()
-                .is_ok_and(|criteria| world.bazaar_search_ready(&criteria, now)),
+            Self::Query => {
+                form.ready
+                    && form
+                        .criteria()
+                        .is_ok_and(|criteria| world.bazaar_search_ready(&criteria, now))
+            }
             Self::Welcome => world.bazaar_ready(BazaarRequest::Welcome, now),
             Self::Reset | Self::RefreshTraders => world.bazaar_ui_supported(),
         }
@@ -147,67 +151,6 @@ fn open(mut chat: ResMut<ChatState>, mut shown: ResMut<Shown>, mut stack: ResMut
     if std::mem::take(&mut chat.bazaar.pending) && chat.bazaar.titanium {
         shown.open(WindowId::BazaarSearch);
         stack.raise(WindowId::BazaarSearch);
-    }
-}
-
-#[allow(clippy::needless_pass_by_value)]
-fn focus(
-    shown: Res<Shown>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    fields: Query<(&Interaction, &Field)>,
-    mut form: ResMut<Form>,
-    mut typing: ResMut<Typing>,
-) {
-    if !shown.displayed(WindowId::BazaarSearch) {
-        form.editing = None;
-        form.submit = false;
-    } else if mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
-        form.editing = fields
-            .iter()
-            .find_map(|(touch, field)| (*touch == Interaction::Pressed).then_some(*field));
-        if form.editing.is_some() {
-            typing.composing = false;
-            typing.counting = false;
-        }
-    }
-    typing.bazaar = form.editing.is_some();
-}
-
-#[allow(clippy::needless_pass_by_value)]
-fn edit(
-    mut events: MessageReader<KeyboardInput>,
-    keys: Res<ButtonInput<Key>>,
-    mut clipboard: Option<ResMut<Clipboard>>,
-    mut pending: Local<Option<ClipboardRead>>,
-    mut form: ResMut<Form>,
-    mut typing: ResMut<Typing>,
-) {
-    let Some(field) = form.editing else {
-        events.clear();
-        *pending = None;
-        return;
-    };
-    // Character repetition edits normally; holding Enter cannot submit another request.
-    let events: Vec<_> = events
-        .read()
-        .filter(|event| !event.repeat || !matches!(event.logical_key, Key::Enter | Key::Escape))
-        .cloned()
-        .collect();
-    match search::edit_up_to(
-        form.words_mut(field),
-        field.limit(),
-        &events,
-        &keys,
-        clipboard.as_deref_mut(),
-        &mut pending,
-    ) {
-        Some(search::Finish::Enter) => form.submit = true,
-        Some(search::Finish::Escape) => {
-            form.editing = None;
-            typing.escape_consumed = true;
-            typing.bazaar = false;
-        }
-        None => {}
     }
 }
 
@@ -270,6 +213,7 @@ fn availability(
 }
 
 pub(super) fn install(app: &mut App) {
+    editor::install(app);
     app.init_resource::<Form>()
         .add_systems(
             Update,
@@ -279,7 +223,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (focus, edit)
+            (focus, editor::synchronize, edit)
                 .chain()
                 .before(crate::chat::input)
                 .in_set(crate::Stage::Typing),
@@ -295,7 +239,12 @@ pub(super) fn install(app: &mut App) {
                 .before(crate::skinned::buttons)
                 .in_set(crate::Stage::Present),
         )
-        .add_systems(Update, view::fill.in_set(crate::Slot::Fill));
+        .add_systems(
+            Update,
+            (editor::synchronize, view::fill)
+                .chain()
+                .in_set(crate::Slot::Fill),
+        );
 }
 
 /// Bind an authored or fallback field to the ordinary input and script identity.

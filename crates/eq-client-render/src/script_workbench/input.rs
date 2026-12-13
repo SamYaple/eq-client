@@ -164,4 +164,89 @@ mod tests {
         let events = [event(Key::Character("v".into()), ButtonState::Pressed)];
         assert!(snapshots(&events, &keys)[0][0]);
     }
+
+    #[test]
+    fn bazaar_native_handoff_precedes_note_forward_and_default_raid_delivery() {
+        use crate::bazaar::{Field, Form};
+        use bevy::input_focus::{FocusCause, InputDispatchPlugin};
+        use bevy::text::{EditableText, TextEdit};
+        for note in [false, true] {
+            let mut app = crate::testing::app();
+            app.add_plugins((
+                bevy::input::InputPlugin,
+                InputDispatchPlugin,
+                bevy::input_focus::InputFocusPlugin,
+                bevy::ui_widgets::EditableTextInputPlugin,
+            ))
+            .add_message::<bevy::window::Ime>()
+            .init_resource::<UiScale>()
+            .insert_resource(crate::bazaar::test_online(std::time::Instant::now()));
+            crate::systems::configure_stages(&mut app);
+            crate::bazaar::install(&mut app);
+            app.add_systems(
+                PreUpdate,
+                forward
+                    .after(crate::bazaar::native_focus)
+                    .before(bevy::input_focus::InputFocusSystems::Dispatch)
+                    .before(crate::script::drive),
+            );
+            app.world_mut()
+                .resource_mut::<crate::windows::Shown>()
+                .open(crate::windows::WindowId::BazaarSearch);
+            app.update();
+            app.update();
+            let origin = if note {
+                app.world_mut()
+                    .spawn((crate::dialogs::note::Field(1), EditableText::new("Before")))
+                    .id()
+            } else {
+                app.world_mut()
+                    .spawn((
+                        crate::raid::details::Field(crate::raid::details::EditAction::Note),
+                        EditableText::new("Before"),
+                    ))
+                    .id()
+            };
+            app.world_mut()
+                .resource_mut::<InputFocus>()
+                .set(origin, FocusCause::Pressed);
+            let target = app
+                .world_mut()
+                .query::<(Entity, &Field)>()
+                .iter(app.world())
+                .find_map(|(entity, field)| (*field == Field::Name).then_some(entity))
+                .unwrap();
+            app.world_mut()
+                .entity_mut(target)
+                .insert(Interaction::Pressed);
+            let window = app
+                .world_mut()
+                .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+                .single(app.world())
+                .unwrap();
+            app.world_mut()
+                .write_message(bevy::input::mouse::MouseButtonInput {
+                    button: MouseButton::Left,
+                    state: ButtonState::Pressed,
+                    window,
+                });
+            app.world_mut().write_message(KeyboardInput {
+                window,
+                text: Some("7".into()),
+                ..event(Key::Character("7".into()), ButtonState::Pressed)
+            });
+            app.update();
+            assert_eq!(app.world().resource::<Form>().words(Field::Name), "7");
+            assert!(app.world().resource::<InputFocus>().get().is_none());
+            let old = app.world().get::<EditableText>(origin).unwrap();
+            assert_eq!(old.value().to_string(), "Before");
+            assert!(
+                !old.pending_edits
+                    .iter()
+                    .any(|edit| matches!(edit, TextEdit::Insert(_)))
+            );
+            app.update();
+            assert_eq!(app.world().resource::<Form>().words(Field::Name), "7");
+        }
+    }
 }

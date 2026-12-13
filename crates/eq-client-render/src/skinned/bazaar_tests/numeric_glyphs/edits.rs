@@ -30,8 +30,35 @@ fn replace(app: &mut App, field: Field, value: &str) {
     let control = named(app, field.id()).unwrap();
     click(app, control);
     assert!(app.world().resource::<crate::keys::Typing>().bazaar);
-    key(app, Key::Delete, None);
-    key(app, Key::Character("0".into()), Some(value));
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    for (logical_key, state) in [
+        (Key::Control, ButtonState::Pressed),
+        (Key::Character("a".into()), ButtonState::Pressed),
+        (Key::Control, ButtonState::Released),
+    ] {
+        app.world_mut().write_message(KeyboardInput {
+            logical_key,
+            key_code: KeyCode::KeyA,
+            state,
+            text: None,
+            repeat: false,
+            window,
+        });
+    }
+    key(app, Key::Backspace, None);
+    // Individual ordinary presses exercise the native accepted prefix limit.
+    // Bulk/paste rejection is independently tested without truncation.
+    for c in value.chars() {
+        key(
+            app,
+            Key::Character(c.to_string().into()),
+            Some(&c.to_string()),
+        );
+    }
 }
 
 pub(super) fn exercise(app: &mut App, received: &mpsc::Receiver<ClientCommand>, scale: f32) {
@@ -51,11 +78,11 @@ pub(super) fn exercise(app: &mut App, received: &mpsc::Receiver<ClientCommand>, 
         }
         if matches!(field, Field::MinPrice | Field::MaxPrice) {
             replace(app, field, "888888888888");
-            // Keep the ordinary ten-byte editor bound. Long values clip only
-            // horizontally, with every glyph on the same visible line.
-            assert_values_visible(app, scale, &[(field, "8888888888")], true);
+            // Ten-plus physical digits accept only the native seven-digit
+            // prefix. Every glyph remains vertically inside the final clip.
+            assert_values_visible(app, scale, &[(field, "8888888")], true);
             key(app, Key::Backspace, None);
-            assert_values_visible(app, scale, &[(field, "888888888")], true);
+            assert_values_visible(app, scale, &[(field, "888888")], true);
             assert!(received.try_recv().is_err());
         }
     }
@@ -71,15 +98,18 @@ fn numeric_layout(app: &mut App) {
         let layout = world.get::<TextLayout>(entity).unwrap();
         let parent = world.get::<ChildOf>(entity).unwrap().parent();
         let node = world.get::<Node>(parent).unwrap();
-        if words.0 == Field::Name {
-            assert_eq!(layout.linebreak, LineBreak::WordBoundary);
-            assert!(world.get::<ScrolledText>(parent).is_some());
-        } else {
-            assert_eq!(layout.linebreak, LineBreak::NoWrap);
-            assert_eq!(node.align_items, AlignItems::Center);
-            assert_eq!(node.overflow, Overflow::clip());
-            assert!(world.get::<ScrolledText>(parent).is_none());
-        }
+        assert_eq!(layout.linebreak, LineBreak::NoWrap);
+        assert_eq!(node.align_items, AlignItems::Center);
+        assert_eq!(node.overflow, Overflow::clip());
+        assert!(world.get::<ScrolledText>(parent).is_none());
+        assert_eq!(world.get::<Pickable>(entity), Some(&Pickable::IGNORE));
+        assert_eq!(
+            world
+                .get::<bevy::text::EditableText>(entity)
+                .unwrap()
+                .max_characters,
+            Some(words.0.limit())
+        );
     }
 }
 
@@ -97,6 +127,7 @@ fn bazaar_numeric_all_four_fields_keep_typed_ink_and_local_editing_at_both_scale
 #[test]
 fn bazaar_numeric_fallback_fields_keep_their_existing_layout_and_editing() {
     let (mut app, received) = fixture(Path::new("missing-numeric-skin"), "missing", None);
+    shaping(&mut app, 1.0);
     let fields: Vec<_> = app
         .world_mut()
         .query::<(Entity, &crate::bazaar::Words)>()
@@ -110,7 +141,104 @@ fn bazaar_numeric_fallback_fields_keep_their_existing_layout_and_editing() {
         replace(&mut app, field, "88");
         assert_eq!(app.world().get::<Node>(entity).unwrap(), &before);
         assert_eq!(app.world().get::<TextFont>(entity).unwrap(), &font);
-        assert_eq!(app.world().get::<Text>(entity).unwrap().0, "88");
+        assert_eq!(
+            app.world()
+                .get::<bevy::text::EditableText>(entity)
+                .unwrap()
+                .value()
+                .to_string(),
+            "88"
+        );
         assert!(received.try_recv().is_err());
     }
+}
+
+fn caret_visible(app: &mut App, field: Field) -> f32 {
+    app.update();
+    app.update();
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &crate::bazaar::Words)>()
+        .iter(app.world())
+        .find_map(|(entity, words)| (words.0 == field).then_some(entity))
+        .unwrap();
+    let world = app.world();
+    let node = world.get::<ComputedNode>(entity).unwrap();
+    let layout = world.get::<TextLayoutInfo>(entity).unwrap();
+    let (visible, caret) = layout.cursor.expect("Actual shaped caret geometry");
+    assert!(visible);
+    let scroll = world.get::<TextScroll>(entity).unwrap().0;
+    let global = Affine2::from(*world.get::<UiGlobalTransform>(entity).unwrap());
+    let transform = global * Affine2::from_translation(node.content_box().min - scroll);
+    let bounds = glyph_rect(transform, caret);
+    let viewport = glyph_rect(global, node.content_box());
+    let clip = world
+        .get::<CalculatedClip>(entity)
+        .unwrap()
+        .clip
+        .intersect(viewport);
+    assert!(
+        bounds.min.x >= clip.min.x - 0.01 && bounds.max.x <= clip.max.x + 0.01,
+        "Caret {bounds:?}, final clip {clip:?}"
+    );
+    assert_eq!(scroll.y, 0.0);
+    scroll.x
+}
+
+#[test]
+fn bazaar_single_line_middle_edits_keep_a_shaped_caret_visible_without_sending() {
+    for scale in [1.0, 1.5] {
+        let (mut app, received) = custom_width(20.0, scale, false, 32.0);
+        replace(&mut app, Field::MinPrice, "1234567890");
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::MinPrice),
+            "1234567"
+        );
+        assert!(caret_visible(&mut app, Field::MinPrice) > 0.0);
+        key(&mut app, Key::Home, None);
+        assert_eq!(caret_visible(&mut app, Field::MinPrice), 0.0);
+        key(&mut app, Key::ArrowRight, None);
+        key(&mut app, Key::ArrowRight, None);
+        key(&mut app, Key::Backspace, None);
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::MinPrice),
+            "134567"
+        );
+        caret_visible(&mut app, Field::MinPrice);
+        key(&mut app, Key::Delete, None);
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::MinPrice),
+            "14567"
+        );
+        key(&mut app, Key::Character("9".into()), Some("9"));
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::MinPrice),
+            "194567"
+        );
+        caret_visible(&mut app, Field::MinPrice);
+        key(&mut app, Key::End, None);
+        assert!(caret_visible(&mut app, Field::MinPrice) > 0.0);
+        key(&mut app, Key::Backspace, None);
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::MinPrice),
+            "19456"
+        );
+        key(&mut app, Key::Escape, None);
+        assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
+        assert!(received.try_recv().is_err());
+    }
+}
+
+#[test]
+fn bazaar_single_line_atomic_overlength_and_disallowed_input_never_become_a_shorter_query() {
+    let (mut app, received) = custom(44.0, 1.0, false);
+    replace(&mut app, Field::MaxPrice, "12");
+    // An atomic insertion is not a sequence of individual accepted presses.
+    key(&mut app, Key::Character("0".into()), Some("1234567890"));
+    assert_eq!(app.world().resource::<Form>().words(Field::MaxPrice), "12");
+    key(&mut app, Key::Character("a".into()), Some("a"));
+    assert_eq!(app.world().resource::<Form>().words(Field::MaxPrice), "12");
+    replace(&mut app, Field::MinLevel, "701234");
+    assert_eq!(app.world().resource::<Form>().words(Field::MinLevel), "70");
+    assert!(received.try_recv().is_err());
 }

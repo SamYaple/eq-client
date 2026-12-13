@@ -41,9 +41,13 @@ fn shaping(app: &mut App, scale: f32) {
         (
             propagate_ui_target_cameras,
             reflow::update,
+            bevy::ui::widget::update_editable_text_content_size,
+            bevy::ui::widget::update_editable_text_styles,
             measure_text_system.in_set(bevy::ui::UiSystems::Content),
             ui_layout_system,
             text_system,
+            bevy::ui::widget::update_editable_text_layout,
+            bevy::ui::widget::scroll_editable_text,
             pixel_edges::snap,
             update_clipping_system,
         )
@@ -271,8 +275,8 @@ fn assert_values_visible(
     let mut failures = Vec::new();
     for (entity, field, expected) in fields {
         let world = app.world();
-        let text = world.get::<Text>(entity).unwrap();
-        assert_eq!(text.0, expected);
+        let text = world.get::<bevy::text::EditableText>(entity).unwrap();
+        assert_eq!(text.value().to_string(), expected);
         let font = world.get::<TextFont>(entity).unwrap();
         let (regular_id, face) = verified_face(world, font);
         let layout = world.get::<TextLayoutInfo>(entity).unwrap();
@@ -331,13 +335,22 @@ fn assert_values_visible(
 }
 
 fn custom(height: f32, scale: f32, installed: bool) -> (App, mpsc::Receiver<ClientCommand>) {
+    custom_width(height, scale, installed, 62.0)
+}
+
+fn custom_width(
+    height: f32,
+    scale: f32,
+    installed: bool,
+    width: f32,
+) -> (App, mpsc::Receiver<ClientCommand>) {
     use eq_client_assets::sidl::{Border, Piece, WindowTemplate};
     let xml = format!(
         r#"<XML>
-<Editbox item="Min"><ScreenID>BZR_MinPriceInput</ScreenID><Location><X>10</X><Y>20</Y></Location><Size><CX>62</CX><CY>{height}</CY></Size></Editbox>
-<Editbox item="Max"><ScreenID>BZR_MaxLevelInput</ScreenID><Location><X>90</X><Y>20</Y></Location><Size><CX>62</CX><CY>{height}</CY></Size></Editbox>
-<Editbox item="MaxPrice"><ScreenID>BZR_MaxPriceInput</ScreenID><Location><X>10</X><Y>70</Y></Location><Size><CX>62</CX><CY>{height}</CY></Size></Editbox>
-<Editbox item="MinLevel"><ScreenID>BZR_MinLevelInput</ScreenID><Location><X>90</X><Y>70</Y></Location><Size><CX>62</CX><CY>{height}</CY></Size></Editbox>
+<Editbox item="Min"><ScreenID>BZR_MinPriceInput</ScreenID><Location><X>10</X><Y>20</Y></Location><Size><CX>{width}</CX><CY>{height}</CY></Size></Editbox>
+<Editbox item="Max"><ScreenID>BZR_MaxLevelInput</ScreenID><Location><X>90</X><Y>20</Y></Location><Size><CX>{width}</CX><CY>{height}</CY></Size></Editbox>
+<Editbox item="MaxPrice"><ScreenID>BZR_MaxPriceInput</ScreenID><Location><X>10</X><Y>70</Y></Location><Size><CX>{width}</CX><CY>{height}</CY></Size></Editbox>
+<Editbox item="MinLevel"><ScreenID>BZR_MinLevelInput</ScreenID><Location><X>90</X><Y>70</Y></Location><Size><CX>{width}</CX><CY>{height}</CY></Size></Editbox>
 <Editbox item="Name"><ScreenID>BZR_ItemNameInput</ScreenID><Location><X>10</X><Y>120</Y></Location><Size><CX>180</CX><CY>20</CY></Size></Editbox>
 <Screen item="BazaarSearchWnd"><Size><CX>200</CX><CY>150</CY></Size><Pieces>Min</Pieces><Pieces>Max</Pieces><Pieces>MaxPrice</Pieces><Pieces>MinLevel</Pieces><Pieces>Name</Pieces></Screen></XML>"#
     );

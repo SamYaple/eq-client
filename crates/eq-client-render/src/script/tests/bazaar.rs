@@ -12,6 +12,12 @@ use std::{path::Path, sync::mpsc, time::Instant};
 
 fn fixture(frame_layout: bool) -> (App, mpsc::Receiver<ClientCommand>) {
     let (mut app, _) = background(Vec::new());
+    app.add_plugins((
+        bevy::app::TaskPoolPlugin::default(),
+        bevy::asset::AssetPlugin::default(),
+        bevy::image::ImagePlugin::default(),
+        bevy::text::TextPlugin,
+    ));
     let (sender, received) = mpsc::sync_channel(8);
     app.insert_resource(crate::bazaar::test_online(Instant::now()))
         .insert_resource(Outbox::new(Some(sender)));
@@ -107,4 +113,42 @@ click("button", "bazaar", "BZR_QueryButton")
             "{status:?}: {sent:?}"
         );
     }
+}
+
+#[test]
+fn bazaar_script_caret_middle_deletion_and_escape_keep_the_normal_single_dispatch() {
+    let program = Program::parse(
+        r#"
+click("button", "bazaar", "BZR_ItemNameInput")
+press("a")
+press("b")
+press("c")
+press("left")
+press("backspace")
+press("x")
+press("enter")
+press("escape")
+"#,
+        Path::new("."),
+    )
+    .unwrap();
+    let (mut app, received) = fixture(true);
+    app.insert_resource(Script::from_program(program).input_mode(InputMode::Background));
+    for ms in (10..=3_000).step_by(10) {
+        frame_at(&mut app, ms);
+    }
+    let status = app.world().resource::<RunStatus>();
+    assert_eq!(status.phase(), Phase::Completed, "{status:?}");
+    let sent: Vec<_> = received.try_iter().collect();
+    assert!(
+        matches!(sent.as_slice(), [ClientCommand::Bazaar(request)] if matches!(&request.command, BazaarCommand::Search { criteria } if criteria.name == "axc")),
+        "{status:?}: {sent:?}"
+    );
+    assert_eq!(
+        app.world()
+            .resource::<crate::bazaar::Form>()
+            .words(crate::bazaar::Field::Name),
+        "axc"
+    );
+    assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
 }

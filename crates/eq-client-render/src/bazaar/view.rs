@@ -217,10 +217,15 @@ fn fallback_fields(window: &mut ChildSpawnerCommands) {
                 at(x, y, w, 22.0),
                 BackgroundColor(theme::INSET),
             ))
-            .with_child((
-                Words(field),
-                theme::text("", Size::Small, theme::INK_BRIGHT),
-            ));
+            .with_children(|parent| {
+                super::editor::spawn(
+                    parent,
+                    field,
+                    at(4.0, 0.0, w - 8.0, 22.0),
+                    theme::font(Size::Small),
+                    theme::INK_BRIGHT,
+                );
+            });
     }
 }
 

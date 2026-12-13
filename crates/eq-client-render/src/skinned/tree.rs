@@ -429,25 +429,15 @@ fn bazaar_number(
     id: Option<&str>,
     ink: Color,
 ) -> bool {
-    let Some(field) =
-        crate::bazaar::Field::of(owner, id).filter(|field| *field != crate::bazaar::Field::Name)
-    else {
+    let Some(field) = crate::bazaar::Field::of(owner, id) else {
         return false;
     };
-    aligned(
+    crate::bazaar::editor_field(
         parent,
+        field,
         at(client.x + 4.0, client.y, client.width - 8.0, client.height),
-        Align::Left,
-        (
-            crate::bazaar::Words(field),
-            theme::text("", Size::Body, ink),
-            Node {
-                width: percent(100),
-                min_width: px(0),
-                flex_shrink: 0.0,
-                ..default()
-            },
-        ),
+        theme::font(Size::Body),
+        ink,
     );
     true
 }
