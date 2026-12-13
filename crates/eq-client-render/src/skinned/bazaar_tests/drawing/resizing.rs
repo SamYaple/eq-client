@@ -2,6 +2,8 @@
 use super::*;
 use bevy::{ecs::system::RunSystemOnce, ui::ComputedStackIndex};
 
+mod first_scale;
+
 const FIND: &str = "BZR_FindTraderButton";
 const HIDE: &str = "BZR_HideTradersButton";
 
@@ -168,8 +170,20 @@ fn controls_inside_and_inert(app: &mut App, received: &mpsc::Receiver<ClientComm
         click(app, entity);
         assert!(received.try_recv().is_err());
     }
+    query_inside(app, scale, "after resize/control checks");
+}
+
+fn query_inside(app: &mut App, scale: f32, phase: &str) {
+    let root = frame(app);
     let query = named(app, "BZR_QueryButton").unwrap();
     let (full, visible) = clipped(app, query);
+    let node = app.world().get::<Node>(root).unwrap();
+    eprintln!(
+        "Query {phase} scale={scale} raw_height={:?} minimum={:?} full={full:?} visible={visible:?}",
+        node.height, node.min_height
+    );
+    assert!(full.size().cmpgt(Vec2::ZERO).all());
+    assert!((full.min - visible.min).length() < 0.05);
     assert!((full.max - visible.max).length() < 0.05);
 }
 
@@ -325,7 +339,9 @@ fn bazaar_installed_sizable_skins_reveal_full_find_and_hide_after_border_resize(
     for skin in ["default", "velious"] {
         for scale in [0.75, 1.0, 1.5] {
             let (mut app, received) = resize_app(&directory, skin, None, scale, None);
+            query_inside(&mut app, scale, "initial scale transition before press");
             initial_overflow(&mut app, scale);
+            first_scale::zero_delta_press(&mut app, scale);
             widen(&mut app, scale);
             controls_inside_and_inert(&mut app, &received, scale);
         }
