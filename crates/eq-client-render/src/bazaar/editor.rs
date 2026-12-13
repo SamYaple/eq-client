@@ -87,7 +87,7 @@ pub(super) fn synchronize(form: Res<Form>, mut lines: Query<(&mut Line, &mut Edi
             // criteria() independently rejects values beyond the UI limits.
             edit.clear();
             edit.editor_mut().set_text(value);
-            line.mirrored = value.to_owned();
+            value.clone_into(&mut line.mirrored);
             line.scope = form.scope();
         }
         let was_active = line.active;
@@ -130,7 +130,7 @@ pub(super) fn focus(
     windows: Query<&Window, With<PrimaryWindow>>,
     script: Option<Res<crate::script::Script>>,
 ) {
-    form.suppress_edges = false;
+    form.input.suppress_edges = false;
     if !shown.displayed(WindowId::BazaarSearch)
         || !crate::keys::window_owns_input(&windows, script.as_deref())
     {
@@ -145,7 +145,7 @@ pub(super) fn focus(
                 // Native acquisition runs before forwarding. A script click
                 // acquires here only after its guard; any same-frame chord
                 // while another editor owned focus is deliberately withheld.
-                form.suppress_edges = focus.get().is_some();
+                form.input.suppress_edges = focus.get().is_some();
                 focus.clear();
             }
             typing.composing = false;
@@ -267,7 +267,7 @@ pub(super) fn edit(
     (fonts, layout, clipboard): Shape,
 ) {
     let events: Vec<_> = messages.read().cloned().collect();
-    form.ready = true;
+    form.input.ready = true;
     for (_, mut line, mut edit) in &mut lines {
         line.active = form.editing == Some(line.field) && line.scope == form.scope();
         if !line.active {
@@ -276,7 +276,7 @@ pub(super) fn edit(
             edit.pending_paste = None;
         }
     }
-    if form.suppress_edges {
+    if form.input.suppress_edges {
         return;
     }
     let Some(field) = form.editing else { return };
@@ -331,9 +331,9 @@ pub(super) fn edit(
     edit.apply_pending_edits(&mut fonts, &mut layout.0, &mut clipboard, |c| {
         field.accepts(c)
     });
-    form.ready = edit.pending_paste.is_none();
+    form.input.ready = edit.pending_paste.is_none();
     let value = edit.value().to_string();
-    *form.words_mut(field) = value.clone();
+    form.words_mut(field).clone_from(&value);
     line.mirrored = value;
 }
 

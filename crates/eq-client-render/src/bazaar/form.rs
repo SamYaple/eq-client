@@ -59,6 +59,21 @@ impl Field {
     }
 }
 
+/// Editor-only handoff/readiness state; independent of trader/request state.
+pub(super) struct EditInput {
+    pub(super) ready: bool,
+    pub(super) suppress_edges: bool,
+}
+
+impl Default for EditInput {
+    fn default() -> Self {
+        Self {
+            ready: true,
+            suppress_edges: false,
+        }
+    }
+}
+
 /// The UI owns local input, never server membership or transaction state.
 #[derive(Resource)]
 pub(crate) struct Form {
@@ -68,8 +83,7 @@ pub(crate) struct Form {
     stale_trader: bool,
     pub(super) editing: Option<Field>,
     pub(super) submit: bool,
-    pub(super) ready: bool,
-    pub(super) suppress_edges: bool,
+    pub(super) input: EditInput,
     pub(super) feedback: Option<String>,
     scope: Option<(u64, Option<u64>)>,
     opened: Option<Opened>,
@@ -103,8 +117,7 @@ impl Default for Form {
             stale_trader: false,
             editing: None,
             submit: false,
-            ready: true,
-            suppress_edges: false,
+            input: EditInput::default(),
             feedback: None,
             scope: None,
             opened: None,

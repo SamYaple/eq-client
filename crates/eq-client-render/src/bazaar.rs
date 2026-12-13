@@ -115,7 +115,7 @@ impl Action {
     fn enabled(self, form: &Form, world: &ClientWorld, now: Instant) -> bool {
         match self {
             Self::Query => {
-                form.ready
+                form.input.ready
                     && form
                         .criteria()
                         .is_ok_and(|criteria| world.bazaar_search_ready(&criteria, now))
