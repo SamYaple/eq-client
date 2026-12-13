@@ -9399,21 +9399,32 @@ fn stalled_frames_are_capped_and_only_one_proposal_can_be_in_flight() {
 
 #[test]
 fn a_held_key_covers_the_grant_with_each_round_trip_included() {
-    // Each answer comes 40 ms after its sample, and the next sample goes
-    // when the 100 ms gate after it opens: 140 ms a cycle, which each
-    // sample covers whole, so a held key moves at the grant.
+    // Keep the production input/outbox/answer path, with one clock for the
+    // sampler and request stamps. CPU time spent in app.update is not a
+    // simulated part of the 40 ms round trip or 100 ms acceptance gate.
     let (mut app, receiver) = app();
-    let cycle = Duration::from_millis(140);
+    let clock = |app: &mut App, now| {
+        app.world_mut().resource_mut::<Controls>().test.now = Some(now);
+        app.world_mut()
+            .resource_mut::<crate::outbox::Outbox>()
+            .set_test_time(now);
+    };
+    let start = Instant::now();
+    let gate = Duration::from_millis(100);
+    let round_trip = Duration::from_millis(40);
+    let cycle = gate + round_trip;
+    clock(&mut app, start);
+    app.world_mut()
+        .resource_mut::<Controls>()
+        .sample
+        .last_accepted = start;
     let (mut held, mut moved, mut last_x) = (0.0_f32, 0.0_f32, 0.0_f32);
-    // The time the test itself takes between cycles, which the samples
-    // cover too.
-    let mut extra = 0.0_f32;
-    let mut set_at = Instant::now();
+    let mut previous_sample = start;
+    let mut sample_at = start + gate;
+    let mut elapsed = 0.0_f32;
     while held < 1.0 {
+        clock(&mut app, sample_at);
         app.update();
-        if moved > 0.0 {
-            extra += set_at.elapsed().as_secs_f32();
-        }
         let ClientCommand::Step(Stamped {
             stamp,
             command: StepCommand::Move(request),
@@ -9422,27 +9433,62 @@ fn a_held_key_covers_the_grant_with_each_round_trip_included() {
             panic!("expected movement")
         };
         let request = stamp.on(request);
-        // A fresh start covers a tenth of a second; then whole cycles.
-        held += if moved == 0.0 {
-            0.1
-        } else {
-            cycle.as_secs_f32()
-        };
-        moved += (request.command.position.x - last_x).abs();
+        assert_eq!(request.stamp.created, sample_at);
+        let span = sample_at.duration_since(previous_sample);
+        assert_eq!(span, if moved == 0.0 { gate } else { cycle });
+        held += span.as_secs_f32();
+        let distance = (request.command.position.x - last_x).abs();
+        assert!(distance <= 6.0 * span.as_secs_f32() + 0.0001);
+        moved += distance;
         last_x = request.command.position.x;
-        accept(&mut app, &request);
-        set_at = Instant::now();
-        app.world_mut().resource_mut::<Controls>().sample.last_sent = set_at.checked_sub(cycle);
+        elapsed = sample_at.duration_since(start).as_secs_f32();
+        assert!(moved <= 6.0 * elapsed + 0.0001);
+
+        // The outstanding request still owns the slot before its answer.
+        clock(
+            &mut app,
+            (sample_at + round_trip)
+                .checked_sub(Duration::from_millis(1))
+                .unwrap(),
+        );
+        app.update();
+        assert!(receiver.try_recv().is_err());
+        assert_eq!(
+            app.world().resource::<Controls>().sample.held,
+            Some(Held::Waiting)
+        );
+        let answered_at = sample_at + round_trip;
+        clock(&mut app, answered_at);
+        accept_now(&mut app, &request);
+        let controls = app.world().resource::<Controls>();
+        assert_eq!(controls.sample.last_accepted, answered_at);
+        assert_eq!(controls.sample.last_sent, Some(sample_at));
+        assert!(controls.sample.pending.is_none());
+        // The next sample is still gated one millisecond before 100 ms.
+        clock(
+            &mut app,
+            (answered_at + gate)
+                .checked_sub(Duration::from_millis(1))
+                .unwrap(),
+        );
+        app.update();
+        assert!(receiver.try_recv().is_err());
+        assert_eq!(
+            app.world().resource::<Controls>().sample.held,
+            Some(Held::Gate)
+        );
+        previous_sample = sample_at;
+        sample_at = answered_at + gate;
     }
     let granted = 6.0 * held;
     assert!(
         (moved - granted).abs() <= granted * 0.01,
         "moved {moved} in {held} s"
     );
-    // Never more than the grant over the time that passed.
+    // Never more than the grant over the time through the latest sample.
     assert!(
-        moved <= 6.0 * (held + extra) + 0.0001,
-        "moved {moved} in {held} s and {extra} s more"
+        moved <= 6.0 * elapsed + 0.0001,
+        "moved {moved} in {elapsed} s"
     );
 }
 
