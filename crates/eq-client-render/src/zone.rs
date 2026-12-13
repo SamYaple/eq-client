@@ -342,6 +342,22 @@ pub(super) struct Scene<'w, 's> {
     settings: Option<Res<'w, ViewerSettings>>,
 }
 
+fn install_native_bases(
+    commands: &mut Commands,
+    player: Entity,
+    (body, head): (
+        Option<super::motion::body_model::Selected>,
+        Option<super::breath::head::Basis>,
+    ),
+) {
+    if let Some(source) = body {
+        commands.entity(player).insert(source);
+    }
+    if let Some(basis) = head {
+        commands.entity(player).insert(basis);
+    }
+}
+
 impl Scene<'_, '_> {
     /// Forgets the spawns drawn for an admission the world forgot: a new one,
     /// a camp, or a session that ended.
@@ -492,12 +508,7 @@ impl Scene<'_, '_> {
         );
         if let Some(prepared) = character {
             character::spawn(commands, player, prepared, body.feet_offset, scale);
-            if let Some(source) = native_body {
-                commands.entity(player).insert(source);
-            }
-            if let Some(basis) = native_head {
-                commands.entity(player).insert(basis);
-            }
+            install_native_bases(commands, player, (native_body, native_head));
         }
         commands.entity(player).insert(placed);
         self.focus(placed.translation);
