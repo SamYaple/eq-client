@@ -207,12 +207,30 @@ pub struct AirborneController {
     landing: Option<Landing>,
     pub(super) body_floor: Option<BodyFloor>,
     body_refusal: Option<super::BodyRoomRefusal>,
+    /// How far above the origin the first floor probe after a server's
+    /// same-zone placement starts, until a step has used it.
+    placed: Option<f32>,
+    /// A placement's climb onto its floor is still under way.
+    settling: bool,
 }
 
 impl AirborneController {
     pub(super) fn using_body_floor(body_floor: Option<BodyFloor>) -> Self {
         Self {
             body_floor,
+            ..Self::default()
+        }
+    }
+
+    /// A body the server has just placed inside the zone: its first floor
+    /// probe starts `probe` above the origin, as the program's same-zone
+    /// placement probes (eqgame.exe 0x48ab46-0x48abaf), where a body at
+    /// rest probes from the origin itself. A floor found over the feet
+    /// stands them on it by the ordinary clamp (0x48b6c5-0x48b7aa).
+    #[must_use]
+    pub fn placed(probe: f32) -> Self {
+        Self {
+            placed: (probe.is_finite() && probe > 0.0).then_some(probe),
             ..Self::default()
         }
     }
@@ -544,7 +562,10 @@ impl AirborneController {
         }
         // eqgame.exe 0x478512-0x478553: cold actor initialization at unlifted P.
         // [I] Other placement offsets/cache-counter optimizations stay separate.
-        world.body_floor_result(feet + Vec3::Y * body.origin_height(), body.origin_height())
+        world.body_floor_result(
+            feet + Vec3::Y * (body.origin_height() + self.placed.unwrap_or(0.0)),
+            body.origin_height(),
+        )
     }
 
     // Keep the existing clock/velocity owner. Physics consumes its previous
@@ -614,8 +635,20 @@ impl AirborneController {
         // eqgame.exe 0x4c0acb ->0x48b6c5. Clamp from the PREVIOUS cache;
         // include that displacement in the body segment from its original start.
         let landing = floor.filter(|floor| proposal.y < *floor);
+        // A placement's floor over the feet by more than a step's reach is
+        // climbed a step's reach at a time: the session's guard counts a
+        // rise by that reach, and the next step's refreshed floor carries
+        // the rest. A floor a move latched keeps the program's one clamp.
+        self.settling |= self.placed.is_some();
+        let rising = landing.filter(|floor| self.settling && *floor - feet.y > physics.reach());
+        self.settling &= rising.is_some();
         if let Some(floor) = landing {
-            proposal.y = floor;
+            proposal.y = if rising.is_some() {
+                // Just inside the reach, so rounding never passes the guard.
+                feet.y + (physics.reach() - 0.001).max(0.0)
+            } else {
+                floor
+            };
             self.velocity = 0.0;
         }
         let Ok(moved) = world.body_move(
@@ -636,6 +669,8 @@ impl AirborneController {
             return feet;
         }
         let position = moved.position;
+        // The placement's probe is spent once a step has moved by it.
+        self.placed = None;
         self.rise = stepped.then_some(position.y - feet.y);
         if moved.refreshed
             && let Some(body) = world.body_sphere
@@ -649,9 +684,9 @@ impl AirborneController {
         if moved.ceiling_blocked && self.velocity > 0.0 {
             self.velocity = 0.0;
         }
-        if let Some(floor) = landing {
+        if let Some(floor) = landing.filter(|_| rising.is_none()) {
             self.finish_landing(floor, impact);
-        } else if !grounded || input.jump {
+        } else if rising.is_none() && (!grounded || input.jump) {
             self.peak = Some(self.peak.unwrap_or(feet.y).max(feet.y).max(position.y));
         }
         position

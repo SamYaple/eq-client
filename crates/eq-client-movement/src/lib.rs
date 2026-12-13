@@ -1329,6 +1329,13 @@ impl Controls {
         self.rebase();
         self.sample.pending = None;
         self.sample.placement = placement::Check::default();
+        // The program's same-zone placement probes for its floor from a
+        // unit above the received origin and stands a body left under that
+        // floor on it (eqgame.exe 0x48ab46-0x48abaf, 0x48b6c5-0x48b7aa).
+        // A body that does not fall here has no controller to probe with.
+        if let Some(airborne) = self.vertical.airborne.as_mut() {
+            *airborne = AirborneController::placed(placement::TITANIUM_PLACEMENT_PROBE);
+        }
     }
 
     /// The safe point keeps facing and discards momentum, including a turn

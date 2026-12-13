@@ -107,7 +107,7 @@ impl Placements {
 
 /// Titanium's explicit relocation floor probe starts one unit above the
 /// received origin. Ordinary fall and stair rules use their own probes.
-const TITANIUM_PLACEMENT_PROBE: f32 = 1.0;
+pub(crate) const TITANIUM_PLACEMENT_PROBE: f32 = 1.0;
 
 /// Doors can change collision within an admission. A held placement gets a
 /// new probe without making every frame pay for the footprint raycasts.

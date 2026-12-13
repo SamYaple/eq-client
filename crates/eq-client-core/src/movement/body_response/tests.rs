@@ -833,3 +833,43 @@ fn ordinary_ground_owner_keeps_the_refreshed_floor_for_its_next_frame() {
         second.feet()
     );
 }
+
+#[test]
+fn placed_body_under_the_floor_finds_it_at_once_and_rises_a_reach_at_a_time() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    // Origin height 3: at depth 3 the origin lies in the floor's plane,
+    // where the resting probe's own radius still meets it.
+    let world = body_world(plane_at(0.0, -20.0));
+    let physics = super::super::VerticalPhysics {
+        ground_tolerance: 0.501,
+        ..PROVISIONAL_PHYSICS
+    };
+    let input = MotionStep {
+        horizontal: Vec3::ZERO,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let run = |mut controller: AirborneController, depth: f32| {
+        let mut feet = Vec3::NEG_Y * depth;
+        let (mut first, mut most) = (None, 0.0_f32);
+        for _ in 0..6 {
+            let next = controller.step(&world, feet, physics, input);
+            first.get_or_insert(next.y - feet.y);
+            most = most.max(next.y - feet.y);
+            feet = next;
+        }
+        (feet, first.unwrap(), most, controller.velocity())
+    };
+    for depth in [3.0_f32, 3.5, 3.9] {
+        let (feet, first, most, velocity) = run(AirborneController::placed(1.0), depth);
+        assert!(first > 0.0, "{depth}: {first}");
+        assert!((feet.y - 0.001).abs() < 0.002, "{depth}: {feet:?}");
+        assert!(most <= physics.reach() + 0.001, "{depth}: {most}");
+        assert!(velocity.abs() < f32::EPSILON, "{depth}: {velocity}");
+        // A body at rest probes from its origin, finds no floor there and
+        // starts to fall.
+        let (_, first, _, _) = run(AirborneController::default(), depth);
+        assert!(first <= 0.0 || depth <= 3.3, "{depth}: {first}");
+    }
+}
