@@ -67,6 +67,23 @@ fn clipped(app: &App, entity: Entity) -> (Rect, Rect) {
     (full, full.intersect(clip))
 }
 
+fn initial_overflow(app: &mut App, scale: f32) {
+    let root = frame(app);
+    assert_eq!(app.world().get::<Node>(root).unwrap().width, px(515));
+    for id in [FIND, HIDE] {
+        let entity = named(app, id).unwrap();
+        let (full, visible) = clipped(app, entity);
+        eprintln!("initial {id} scale={scale} full={full:?} visible={visible:?}");
+        assert!((full.width() / scale - 90.0).abs() < 0.05);
+        assert!(visible.width() < full.width());
+        if id == HIDE {
+            assert!(visible.width() <= 0.0);
+        } else {
+            assert!(visible.width() > 0.0);
+        }
+    }
+}
+
 fn pointer(app: &mut App, at: Vec2) {
     let world = app.world_mut();
     world
@@ -105,6 +122,7 @@ fn controls_inside_and_inert(app: &mut App, received: &mpsc::Receiver<ClientComm
     for id in [FIND, HIDE] {
         let entity = named(app, id).unwrap();
         let (full, visible) = clipped(app, entity);
+        eprintln!("resized {id} scale={scale} full={full:?} visible={visible:?}");
         assert!(full.size().cmpgt(Vec2::ZERO).all(), "{id}: {full:?}");
         assert!(
             (full.min - visible.min).length() < 0.05 && (full.max - visible.max).length() < 0.05,
@@ -145,10 +163,7 @@ fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_
         let root = frame(&mut app);
         let node = app.world().get::<Node>(root).unwrap();
         assert_eq!((node.width, node.height), (px(515), px(410)));
-        let find = named(&mut app, FIND).unwrap();
-        let hide = named(&mut app, HIDE).unwrap();
-        assert!(clipped(&app, find).1.width() < clipped(&app, find).0.width());
-        assert!(clipped(&app, hide).1.width() <= 0.0);
+        initial_overflow(&mut app, scale);
         let rows = rows(&mut app);
         let listing = bounds(&app, rows);
         widen(&mut app, scale);
@@ -284,10 +299,7 @@ fn bazaar_installed_sizable_skins_reveal_full_find_and_hide_after_border_resize(
     for skin in ["default", "velious"] {
         for scale in [0.75, 1.0, 1.5] {
             let (mut app, received) = resize_app(&directory, skin, None, scale, None);
-            let root = frame(&mut app);
-            assert_eq!(app.world().get::<Node>(root).unwrap().width, px(515));
-            let find = named(&mut app, FIND).unwrap();
-            assert!(clipped(&app, find).1.width() < clipped(&app, find).0.width());
+            initial_overflow(&mut app, scale);
             widen(&mut app, scale);
             controls_inside_and_inert(&mut app, &received, scale);
         }
