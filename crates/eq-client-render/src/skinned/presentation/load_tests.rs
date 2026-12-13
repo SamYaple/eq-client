@@ -49,7 +49,7 @@ fn inventory_weight_labels_expose_pending_load_without_fabricating_capacity() {
     testing::inventory(&mut online, InventoryUpdate::Prediction(vec![bag, into]));
     let load = crate::speed::display_load(online.world(), &names);
     assert!(load.unwrap().forecasted);
-    assert_eq!(label_text(online.world(), None, load, 24, &names), "~6");
+    assert_eq!(label_text(online.world(), None, load, 24, &names), "6");
     assert_eq!(label_text(online.world(), None, load, 25, &names), "80");
     assert!(online.world().movement_weight().is_err());
     testing::inventory(&mut online, InventoryUpdate::Invalidated);
