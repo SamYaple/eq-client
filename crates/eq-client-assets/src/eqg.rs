@@ -122,17 +122,11 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
             continue;
         };
         let mesh = mesh::parse(&bytes).map_err(|error| unreadable(short_name, &error))?;
-        let staged = Staged::from(
-            &mesh,
-            MeshUse::Zone,
-            &mut archive,
-            &mut textures,
-            &mut texture_indices,
-        )
-        .map_err(|error| match error {
-            Failure::Load(error) => error,
-            Failure::Mesh(error) => unreadable(short_name, &error),
-        })?;
+        let staged = Staged::zone(&mesh, &mut archive, &mut textures, &mut texture_indices)
+            .map_err(|error| match error {
+                Failure::Load(error) => error,
+                Failure::Mesh(error) => unreadable(short_name, &error),
+            })?;
         match mesh.kind {
             MeshKind::Terrain => {
                 asset
@@ -308,6 +302,15 @@ struct Staged {
 }
 
 impl Staged {
+    fn zone(
+        mesh: &Mesh<'_>,
+        archive: &mut PfsReader<File>,
+        textures: &mut Vec<ZoneTexture>,
+        texture_indices: &mut HashMap<String, usize>,
+    ) -> Result<Self, Failure> {
+        Self::from(mesh, MeshUse::Zone, archive, textures, texture_indices)
+    }
+
     fn from(
         mesh: &Mesh<'_>,
         usage: MeshUse,
