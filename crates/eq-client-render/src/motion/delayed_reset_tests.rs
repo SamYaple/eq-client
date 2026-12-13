@@ -60,6 +60,7 @@ fn placed(f: &mut Native, admission: bool) -> (u64, eq_client_core::WorldPositio
             position,
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         }
     };
     receive(f, [event]);

@@ -337,6 +337,7 @@ fn stale_entry_refusal_cannot_restore_state_across_a_correction() {
                 position: request.command.position,
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             },
         );
         receive(

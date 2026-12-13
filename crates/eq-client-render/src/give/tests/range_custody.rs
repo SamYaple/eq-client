@@ -84,6 +84,7 @@ fn walking_or_roaming_closes_give_once_and_waits_for_the_returned_item() {
                     },
                     velocity: [0.0; 3],
                     forward: 0.0,
+                    turn: 0.0,
                 }],
             );
         };
@@ -95,6 +96,7 @@ fn walking_or_roaming_closes_give_once_and_waits_for_the_returned_item() {
                 position: WorldPosition::default(),
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             }],
         );
         let revision = online(&mut app).world().spawn(NPC).unwrap().revision;

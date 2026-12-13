@@ -186,6 +186,7 @@ mod tests {
                 },
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             }],
         );
         app.update();

@@ -101,7 +101,7 @@ impl Runtime {
         request: Request,
         dt: f32,
         camera: &Transform,
-        projection: &Projection,
+        (projection, pixels): (&Projection, Option<f32>),
         world: Option<&CollisionWorld>,
         settings: &ViewerSettings,
         scene: &SceneInfo,
@@ -145,7 +145,7 @@ impl Runtime {
             self.hide(commands);
             return;
         }
-        let batches = geometry(&self.particles, definitions, camera, projection);
+        let batches = geometry(&self.particles, definitions, camera, projection, pixels);
         for (texture, quads) in batches.into_iter().enumerate() {
             let Some(material) = self.materials.get(texture) else {
                 continue;
@@ -203,6 +203,7 @@ fn geometry(
     definitions: &Definitions,
     camera: &Transform,
     projection: &Projection,
+    pixels: Option<f32>,
 ) -> Vec<Quads> {
     let mut batches: Vec<_> = (0..definitions.textures.len())
         .map(|_| Quads::default())
@@ -241,14 +242,12 @@ fn geometry(
         else {
             continue;
         };
-        let (right, up) = axes(appearance, camera);
         let Some(color) = COLORS.get(drop.kind).copied() else {
             continue;
         };
-        batch.push_uv(
-            drop.position - camera.translation,
-            right,
-            up,
+        batch.push_corners(
+            corners(appearance, camera, drop.position, pixels)
+                .map(|corner| corner - camera.translation),
             color,
             appearance.uv(drop.age),
         );
@@ -288,21 +287,62 @@ fn fallback() -> Definitions {
         diagnostics: Vec::new(),
     }
 }
-fn axes(appearance: &Appearance, camera: &Transform) -> (Vec3, Vec3) {
-    // EQGraphicsDX9.dll 0x1006cd5b-0x1006d003. [I] The world-quad projection
-    // adapter uses centered quads and does not reproduce the native screen
-    // anchoring or minimum screen-pixel width.
-    let (right, up) = match appearance.orientation {
-        1 => (
-            (camera.rotation * Vec3::NEG_Z)
-                .cross(Vec3::Y)
-                .normalize_or(camera.rotation * Vec3::X),
-            Vec3::Y,
-        ),
-        2 => (Vec3::NEG_Z, Vec3::X),
-        _ => (camera.rotation * Vec3::X, camera.rotation * Vec3::Y),
-    };
-    (right * appearance.width * 0.5, up * appearance.height * 0.5)
+/// A sprite's world corners (top left, top right, bottom right, bottom
+/// left) from its particle's position, which is a corner or an end and never
+/// the centre (`EQGraphicsDX9.dll` 0x1006cd23-0x1006d003). `pixels` is the
+/// screen size of one world unit at depth one.
+fn corners(
+    appearance: &Appearance,
+    camera: &Transform,
+    position: Vec3,
+    pixels: Option<f32>,
+) -> [Vec3; 4] {
+    let right = camera.rotation * Vec3::X;
+    let depth = |point: Vec3| (point - camera.translation).dot(camera.rotation * Vec3::NEG_Z);
+    // A width that would draw under three quarters of a pixel draws one
+    // pixel wide. At exactly three quarters, and above, it is kept. The
+    // height is never changed.
+    let wide = pixels.map_or(appearance.width, |pixels| {
+        if appearance.width * pixels / depth(position) < 0.75 {
+            depth(position) / pixels
+        } else {
+            appearance.width
+        }
+    });
+    match appearance.orientation {
+        // A streak from the particle up against the fall, as wide on screen
+        // at both ends, to the screen's right of them.
+        1 => {
+            let top = position + Vec3::Y * appearance.height;
+            let across = pixels.map_or(wide, |_| wide * depth(top) / depth(position));
+            [top, top + right * across, position + right * wide, position]
+        }
+        // Flat on the world's plane, from a corner: the height along the
+        // world's X and the width against its Y. No least width.
+        // [I] Which corner carries which texture corner is unread.
+        2 => {
+            let along = Vec3::from_array(eq_client_core::render_vector([1.0, 0.0, 0.0]))
+                * appearance.height;
+            let across = Vec3::from_array(eq_client_core::render_vector([0.0, -1.0, 0.0]))
+                * appearance.width;
+            [
+                position + along,
+                position + along + across,
+                position + across,
+                position,
+            ]
+        }
+        // Facing the camera, right and down from the particle.
+        _ => {
+            let down = camera.rotation * Vec3::NEG_Y * appearance.height;
+            [
+                position,
+                position + right * wide,
+                position + right * wide + down,
+                position + down,
+            ]
+        }
+    }
 }
 #[cfg(test)]
 mod tests;

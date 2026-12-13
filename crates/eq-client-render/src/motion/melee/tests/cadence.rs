@@ -162,6 +162,7 @@ fn ten_seconds(assisted: bool, delays: &[u64]) -> Measurement {
             },
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         }))
         .unwrap();
         app.world_mut().resource_mut::<Time>().advance_by(step);

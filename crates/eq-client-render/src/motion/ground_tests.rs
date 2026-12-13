@@ -971,6 +971,7 @@ fn supported_carrier_handover_genuine_correction_retires_the_continuation() {
                 position: corrected,
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             },
         ))
         .unwrap();
@@ -2159,6 +2160,7 @@ fn native_ground_real_correction_rolls_back_in_receive_and_retires_the_simulatio
                 position: corrected,
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             },
         ))
         .unwrap();

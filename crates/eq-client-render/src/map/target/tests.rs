@@ -117,6 +117,7 @@ fn pin_and_track_are_local_and_target_posts_exactly_one_selection_command() {
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         }],
     );
     app.update();
@@ -231,6 +232,7 @@ fn full_outbox_keeps_the_old_target_and_self_target_needs_no_spawn_entry() {
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         }],
     );
     app.update();
@@ -270,6 +272,7 @@ fn map_target_uses_current_observer_sight_and_keeps_the_clip_limit() {
         position: WorldPosition { x, ..default() },
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     };
     session::news(
         &mut app.world_mut().resource_mut::<OnlineState>(),

@@ -286,6 +286,7 @@ pub(crate) fn place(state: &mut OnlineState, position: WorldPosition) {
             position,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         }],
     );
 }

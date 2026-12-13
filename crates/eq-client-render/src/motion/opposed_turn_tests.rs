@@ -99,6 +99,7 @@ fn scene_with_receipt(slope: bool, pitch: f32, receipt: bool) -> (Native, Motion
                 position: session.position(),
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             },
         );
     }

@@ -136,6 +136,7 @@ fn sample(ferry: &mut Ferry, index: u16, floor: bool, baseline: bool) {
         position: pose,
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     };
     let updates = ferry
         .reports
@@ -151,6 +152,7 @@ fn sample(ferry: &mut Ferry, index: u16, floor: bool, baseline: bool) {
                 position,
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             },
         ],
     );

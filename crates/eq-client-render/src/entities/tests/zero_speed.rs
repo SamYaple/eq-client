@@ -158,6 +158,7 @@ fn position(app: &mut App, x: f32, height: f32) {
             },
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         }],
     );
     frame(app);

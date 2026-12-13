@@ -131,6 +131,7 @@ impl Rig {
                 position,
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             }
         });
     }
@@ -248,6 +249,7 @@ fn unchanged_server_heading_and_remote_spawn_do_not_rotate_chase() {
         position: world_position([-20., 3., 40.], 300.),
         velocity: [0.; 3],
         forward: 0.,
+        turn: 0.0,
     });
     rig.tick();
     assert!(angle(rig.orbit().yaw - before).abs() < 0.000_01);

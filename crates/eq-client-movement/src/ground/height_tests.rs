@@ -107,6 +107,7 @@ fn gaining_and_leaving_support_at_the_same_pose_each_report() {
             position: WorldPosition::default(),
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         },
         GameDialect::Titanium,
         now,

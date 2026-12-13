@@ -62,16 +62,93 @@ fn installed_motion_accelerates_downward_then_contacts_and_expires() {
     assert!(!without_contact.advance(&definitions, 2.0));
 }
 #[test]
-fn configured_orientation_branches_use_authored_extents() {
+fn a_sprite_hangs_from_its_particle_by_orientation_never_from_its_centre() {
     let mut appearance = definitions().kinds[0].falling[0].appearance.clone();
     let camera = Transform::IDENTITY;
-    assert_eq!(axes(&appearance, &camera), (Vec3::X, Vec3::Y * 2.0));
-    appearance.orientation = 1;
-    assert_eq!(axes(&appearance, &camera), (Vec3::X, Vec3::Y * 2.0));
-    appearance.orientation = 2;
-    assert_eq!(axes(&appearance, &camera), (Vec3::NEG_Z, Vec3::X * 2.0));
+    let at = Vec3::new(1.0, 5.0, -20.0);
+    // Facing the camera: right and down from the particle.
+    assert_eq!(
+        corners(&appearance, &camera, at, None),
+        [
+            at,
+            at + Vec3::X * 2.0,
+            at + Vec3::new(2.0, -4.0, 0.0),
+            at - Vec3::Y * 4.0
+        ]
+    );
     appearance.orientation = 91;
-    assert_eq!(axes(&appearance, &camera), (Vec3::X, Vec3::Y * 2.0));
+    assert_eq!(
+        corners(&appearance, &camera, at, None)[2],
+        at + Vec3::new(2.0, -4.0, 0.0)
+    );
+    // A streak: the particle is its lower end, the width to the right.
+    appearance.orientation = 1;
+    assert_eq!(
+        corners(&appearance, &camera, at, None),
+        [
+            at + Vec3::Y * 4.0,
+            at + Vec3::new(2.0, 4.0, 0.0),
+            at + Vec3::X * 2.0,
+            at
+        ]
+    );
+    // Flat: from a corner, the height along the world's X (the renderer's
+    // -Z) and the width against its Y (the renderer's -X).
+    appearance.orientation = 2;
+    assert_eq!(
+        corners(&appearance, &camera, at, Some(1000.0)),
+        [
+            at - Vec3::Z * 4.0,
+            at + Vec3::new(-2.0, 0.0, -4.0),
+            at - Vec3::X * 2.0,
+            at
+        ]
+    );
+}
+#[test]
+fn a_width_under_three_quarters_of_a_pixel_draws_one_pixel_wide() {
+    let mut appearance = definitions().kinds[0].falling[0].appearance.clone();
+    let camera = Transform::IDENTITY;
+    let at = Vec3::new(0.0, 0.0, -100.0);
+    let width = |appearance: &Appearance, pixels| {
+        let [left, right, ..] = corners(appearance, &camera, at, Some(pixels));
+        right.x - left.x
+    };
+    // 1000 pixels a unit at depth one is 10 pixels a unit at depth 100.
+    appearance.width = 0.074;
+    assert!(
+        (width(&appearance, 1000.0) - 0.1).abs() < 1e-6,
+        "grown to a pixel"
+    );
+    appearance.width = 0.075;
+    assert!(
+        (width(&appearance, 1000.0) - 0.075).abs() < 1e-6,
+        "kept at 0.75"
+    );
+    appearance.width = 0.09;
+    assert!(
+        (width(&appearance, 1000.0) - 0.09).abs() < 1e-6,
+        "kept under one"
+    );
+    // The height is never grown, and a flat sprite has no least width.
+    appearance.width = 0.01;
+    appearance.height = 0.01;
+    let [top, .., bottom] = corners(&appearance, &camera, at, Some(1000.0));
+    assert!((top.y - bottom.y - 0.01).abs() < 1e-6);
+    appearance.orientation = 2;
+    let [.., across, corner] = corners(&appearance, &camera, at, Some(1000.0));
+    assert!((corner.x - across.x - 0.01).abs() < 1e-6);
+    // A streak keeps one screen width at both ends: wider in the world at
+    // its farther end.
+    appearance.orientation = 1;
+    appearance.width = 0.01;
+    appearance.height = 10.0;
+    let tilted = Transform::from_rotation(Quat::from_rotation_x(0.5));
+    let [top, top_right, bottom_right, bottom] = corners(&appearance, &tilted, at, Some(1000.0));
+    let depth = |point: Vec3| point.dot(tilted.rotation * Vec3::NEG_Z);
+    let low = (bottom_right - bottom).length() / depth(bottom);
+    let high = (top_right - top).length() / depth(top);
+    assert!((low - 0.001).abs() < 1e-7 && (high - low).abs() < 1e-7);
 }
 #[test]
 fn installed_geometry_batches_by_texture_and_uses_animated_uvs_for_fall_and_splash() {
@@ -85,12 +162,13 @@ fn installed_geometry_batches_by_texture_and_uses_animated_uvs_for_fall_and_spla
         &definitions,
         &Transform::IDENTITY,
         &Projection::default(),
+        None,
     );
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].positions.len(), 4);
     assert_eq!(
         batches[0].uvs,
-        [[0.5, 0.5], [1.0, 0.5], [1.0, 0.0], [0.5, 0.0]]
+        [[0.5, 0.0], [1.0, 0.0], [1.0, 0.5], [0.5, 0.5]]
     );
     particles.active[0].position.y = 0.0;
     particles.active[0].splashing = true;
@@ -99,7 +177,8 @@ fn installed_geometry_batches_by_texture_and_uses_animated_uvs_for_fall_and_spla
             &particles,
             &definitions,
             &Transform::IDENTITY,
-            &Projection::default()
+            &Projection::default(),
+            None,
         )[0]
         .positions
         .len(),
@@ -112,7 +191,8 @@ fn installed_geometry_batches_by_texture_and_uses_animated_uvs_for_fall_and_spla
             &particles,
             &no_image,
             &Transform::IDENTITY,
-            &Projection::default()
+            &Projection::default(),
+            None,
         )[0]
         .positions,
         Vec::<[f32; 3]>::new()
@@ -161,7 +241,13 @@ fn depth_boundaries_cull_without_distance_or_density_alpha_fades() {
         drop.position = Vec3::new(0.0, 5.0, -depth);
         particles.active.clear();
         particles.active.push_back(drop);
-        let batches = geometry(&particles, &definitions, &Transform::IDENTITY, &projection);
+        let batches = geometry(
+            &particles,
+            &definitions,
+            &Transform::IDENTITY,
+            &projection,
+            None,
+        );
         let visible = (2.5..=50.0).contains(&depth);
         assert_eq!(batches[0].positions.len(), if visible { 4 } else { 0 });
         assert_eq!(

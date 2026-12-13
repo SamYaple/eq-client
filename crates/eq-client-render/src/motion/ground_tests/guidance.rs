@@ -277,6 +277,7 @@ fn melee_and_orbit_facing_use_the_shared_ramp_while_locked_rmb_stays_independent
                     position: world_position([30., 3., 0.], 0.),
                     velocity: [0.; 3],
                     forward: 0.,
+                    turn: 0.0,
                 }],
             );
         }

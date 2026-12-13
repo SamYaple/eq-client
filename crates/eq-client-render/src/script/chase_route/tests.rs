@@ -72,6 +72,7 @@ fn ordinary_moving_targets_keep_direct_pursuit_without_a_search() {
                 position: point,
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             }],
         );
         assert_eq!(

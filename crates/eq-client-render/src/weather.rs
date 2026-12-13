@@ -123,25 +123,19 @@ struct Quads {
 }
 
 impl Quads {
-    fn push_uv(
+    /// One sprite from its corners: top left, top right, bottom right and
+    /// bottom left, as the texture sits on it.
+    fn push_corners(
         &mut self,
-        center: Vec3,
-        right: Vec3,
-        up: Vec3,
+        corners: [Vec3; 4],
         color: [f32; 4],
-        [left, top, right_uv, bottom]: [f32; 4],
+        [left, top, right, bottom]: [f32; 4],
     ) {
-        self.uvs.extend([
-            [left, bottom],
-            [right_uv, bottom],
-            [right_uv, top],
-            [left, top],
-        ]);
+        self.uvs
+            .extend([[left, top], [right, top], [right, bottom], [left, bottom]]);
         let first = u32::try_from(self.positions.len()).expect("bounded weather mesh");
-        self.positions.extend(
-            [-right - up, right - up, right + up, -right + up]
-                .map(|corner| (center + corner).to_array()),
-        );
+        self.positions
+            .extend(corners.map(|corner| corner.to_array()));
         self.colors.extend([color; 4]);
         self.indices
             .extend([0, 1, 2, 0, 2, 3].map(|index| first + index));
@@ -181,13 +175,13 @@ fn update(
     let camera = cameras.single().ok().filter(|(camera, transform, _)| {
         camera.is_active && transform.translation.is_finite() && transform.rotation.is_finite()
     });
-    if let (Some((admission, request)), Some((_, camera, projection))) = (weather, camera) {
+    if let (Some((admission, request)), Some((view, camera, projection))) = (weather, camera) {
         installed.update(
             (admission, field.epoch),
             request,
             time.delta_secs(),
             camera,
-            projection,
+            (projection, pixels(view, projection)),
             cover.0.as_ref(),
             &settings,
             &scene,
@@ -200,6 +194,19 @@ fn update(
         *field = Field::default();
         installed.clear(&mut commands);
     }
+}
+
+/// Screen pixels for one world unit at depth one: half the drawn height over
+/// the tangent of half the vertical view angle. None without a perspective
+/// view or a drawn size, and then no sprite is widened.
+#[allow(clippy::cast_precision_loss)]
+fn pixels(camera: &Camera, projection: &Projection) -> Option<f32> {
+    let Projection::Perspective(perspective) = projection else {
+        return None;
+    };
+    let height = camera.physical_viewport_size()?.y as f32;
+    let scale = height * 0.5 / (perspective.fov * 0.5).tan();
+    (scale.is_finite() && scale > 0.0).then_some(scale)
 }
 
 /// Registers the precipitation's update, after the orbit camera has moved and

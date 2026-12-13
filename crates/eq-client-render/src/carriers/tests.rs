@@ -318,6 +318,7 @@ fn moving_carriers_reuse_the_bvh_and_a_new_admission_clears_roots_and_instances(
         },
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     };
     let reports = carriers.observe(&changed, GameDialect::Titanium, Instant::now());
     testing::news(

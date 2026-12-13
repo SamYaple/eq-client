@@ -1134,6 +1134,9 @@ impl ClientWorld {
                 position,
                 velocity,
                 forward,
+                // A carrier's turn reaches its pose through the session's
+                // carrier report. [I] Other spawns keep the reported heading.
+                turn: _,
             } => self.position(*spawn_id, (*position, *velocity, *forward), now, news),
             WorldEvent::WearChange(change) => self.wear(change),
             WorldEvent::Doors(update) => self.zone.doors.apply_for(update, now, self.generation),

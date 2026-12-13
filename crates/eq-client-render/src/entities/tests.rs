@@ -353,6 +353,7 @@ fn a_spawn_drawn_late_is_carried_and_its_corpse_lies_still() {
             },
             velocity: [4.0, 0.0, 0.0],
             forward: 0.5,
+            turn: 0.0,
         }],
         reported,
     );
@@ -435,6 +436,7 @@ fn a_rider_is_carried_with_its_boat_between_reports() {
         position: at_report,
         velocity: [20.0, 0.0, 0.0],
         forward: 0.0,
+        turn: 0.0,
     };
     updates.extend(carriers.observe(&sailing, GameDialect::Titanium, reported));
     let standing = |spawn_id, x: f32| WorldEvent::Position {
@@ -447,6 +449,7 @@ fn a_rider_is_carried_with_its_boat_between_reports() {
         },
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     };
     testing::news_at(
         &mut online,
@@ -515,6 +518,7 @@ fn a_rider_is_carried_with_its_boat_between_reports() {
         },
         velocity: [20.0, 0.0, 0.0],
         forward: 0.0,
+        turn: 0.0,
     };
     let updates = carriers.observe(&sailed, GameDialect::Titanium, Instant::now());
     testing::news(
@@ -628,6 +632,7 @@ fn watched_jump(fly_mode: eq_client_core::outfit::FlyMode) -> Vec<f32> {
                     },
                     velocity: [0.0, 0.0, speed],
                     forward: 0.0,
+                    turn: 0.0,
                 }],
             );
         }

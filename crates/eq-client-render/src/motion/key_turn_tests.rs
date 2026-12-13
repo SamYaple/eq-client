@@ -455,6 +455,7 @@ fn turn_release_a_server_correction_replaces_the_frozen_keyboard_facing() {
                 position: correction,
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             }))
             .unwrap();
         let row = rig.tick();
@@ -491,6 +492,7 @@ fn turn_release_natural_carrier_yaw_is_not_a_continued_key_turn() {
         },
         velocity: [0.; 3],
         forward: 0.,
+        turn: 0.0,
     };
     let changes = rig
         .carriers

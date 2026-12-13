@@ -77,6 +77,7 @@ fn anchor(f: &Native, owner: &MotionSession) {
             position: owner.position(),
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         },
     );
     news(

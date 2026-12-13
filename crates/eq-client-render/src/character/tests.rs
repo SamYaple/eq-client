@@ -180,6 +180,7 @@ fn another_spawn_walks_by_its_report_and_the_player_by_its_drawn_motion() {
             position: eq_client_core::WorldPosition::default(),
             velocity: [0.0; 3],
             forward: 0.7,
+            turn: 0.0,
         }],
     );
     for _ in 0..3 {
@@ -575,6 +576,7 @@ fn boat_reports(
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
         eq_client_core::GameDialect::Titanium,
         start + std::time::Duration::from_millis(250),

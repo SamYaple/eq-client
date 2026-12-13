@@ -384,6 +384,7 @@ fn interrupt_accepted_release(
                     position: eq_client_core::world_position([4.0, 3.0, -2.0], 64.0),
                     velocity: [0.0; 3],
                     forward: 0.0,
+                    turn: 0.0,
                 },
             ))
             .unwrap();
@@ -609,6 +610,7 @@ fn release_rollback_preserves_a_fresh_legal_step_submitted_in_the_same_frame() {
             position,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         }],
     );
     let observed = Vec3::from_array(eq_client_core::render_position(position));

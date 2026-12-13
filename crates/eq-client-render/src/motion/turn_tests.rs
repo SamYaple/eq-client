@@ -313,6 +313,7 @@ fn newer_mouse_view_survives_an_older_acceptance_but_not_a_server_correction() {
                 position,
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             },
         ))
         .unwrap();

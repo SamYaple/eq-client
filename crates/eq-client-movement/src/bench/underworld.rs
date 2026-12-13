@@ -154,6 +154,7 @@ fn a_local_underworld_return_clears_momentum_keeps_heading_and_accepts_a_later_s
         position: correction,
         velocity: [0.; 3],
         forward: 0.,
+        turn: 0.0,
     }]);
     assert_eq!(bench.world.player().unwrap().position, correction);
     assert_eq!(

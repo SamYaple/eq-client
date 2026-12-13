@@ -99,6 +99,7 @@ fn move_target(online: &mut OnlineState, distance: f32) {
             },
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         }],
     );
 }

@@ -54,6 +54,7 @@ fn check_radius_recovery(mut scene: Scene, key: KeyCode, authored: bool, scale: 
                 },
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             }],
         );
         let mut previous = me;
@@ -441,6 +442,7 @@ fn melee_orbit_moving_target_recovers_radially_within_one_ordinary_component() {
                 },
                 velocity: [0.; 3],
                 forward: 0.,
+                turn: 0.0,
             }],
         );
         scene.step(false);

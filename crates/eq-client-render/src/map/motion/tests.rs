@@ -78,6 +78,7 @@ fn remote_travel_uses_velocity_on_both_clients_and_stops_or_expires() {
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         }],
     );
     assert_eq!(
@@ -143,6 +144,20 @@ fn local_pose_tracks_the_scene_each_frame_and_falls_back_while_loading() {
     drop(release);
 }
 
+/// Spawn 2's report at x 100 with this motion.
+fn reported_at_100(velocity: [f32; 3]) -> WorldEvent {
+    WorldEvent::Position {
+        spawn_id: 2,
+        position: WorldPosition {
+            x: 100.0,
+            ..default()
+        },
+        velocity,
+        forward: 0.0,
+        turn: 0.0,
+    }
+}
+
 #[test]
 fn markers_and_travel_indicators_refresh_from_events_and_search_without_node_replacement() {
     let mut app = crate::testing::app();
@@ -193,15 +208,7 @@ fn markers_and_travel_indicators_refresh_from_events_and_search_without_node_rep
     world.resource_mut::<super::super::MapView>().query = "different name".into();
     session::news(
         &mut world.resource_mut::<OnlineState>(),
-        [WorldEvent::Position {
-            spawn_id: 2,
-            position: WorldPosition {
-                x: 100.0,
-                ..default()
-            },
-            velocity: [4.0, 0.0, 0.0],
-            forward: 0.0,
-        }],
+        [reported_at_100([4.0, 0.0, 0.0])],
     );
     app.update();
     assert_ne!(app.world().get::<Node>(marker).unwrap().left, before);
@@ -221,15 +228,7 @@ fn markers_and_travel_indicators_refresh_from_events_and_search_without_node_rep
     assert!(app.world().get::<BackgroundColor>(dot).unwrap().0.alpha() > 0.9);
     session::news(
         &mut app.world_mut().resource_mut::<OnlineState>(),
-        [WorldEvent::Position {
-            spawn_id: 2,
-            position: WorldPosition {
-                x: 100.0,
-                ..default()
-            },
-            velocity: [0.0; 3],
-            forward: 0.0,
-        }],
+        [reported_at_100([0.0; 3])],
     );
     app.update();
     assert_eq!(

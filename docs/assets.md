@@ -206,8 +206,7 @@ explicitly local untextured rain/snow art through the same emission and lifetime
 model.
 
 [I] Color endpoints still use this renderer's prior rain/snow colors because
-the original runtime supplier is unresolved. Centered world quads do not yet
-reproduce native screen anchoring or minimum pixel width. The absent-install
+the original runtime supplier is unresolved. The absent-install
 appearance and camera-scalar adapter remain local choices. Shared CRT seed
 initialization is unresolved; the renderer uses its own stream with the read
 15-bit recurrence. The 512-entry interpolated trig table uses Rust initialization
@@ -222,6 +221,11 @@ use the shared 7500-record pool's rounded per-tick budget; up to ten use normal
 allocation and the rest require available inactive cached records. This is not
 a promise of 7500 visible drops. New drops use angular placement around the
 camera, and each stores the stop from its own 1000-unit downward shelter query.
+A sprite hangs from its particle and is never centred on it: a camera-facing
+one runs right and down from it, a streak runs up from it with its width to the
+screen's right, and a flat one lies on the ground plane from a corner. A
+camera-facing sprite or streak that would draw under three quarters of a pixel
+wide draws one pixel wide; heights and flat sprites are left alone.
 Sprites are rejected below 2.5 view-depth units and past the camera far plane;
 box-edge and near-distance alpha ramps are removed. [I] Custom camera projections
 without a known far value omit that upper weather-depth bound.

@@ -8625,6 +8625,7 @@ fn carried_diagonal_app() -> (
             position: pose,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
         GameDialect::Titanium,
         Instant::now(),
@@ -8823,6 +8824,7 @@ fn a_jump_on_a_moving_boat_stays_linked_and_gains_only_the_boats_motion() {
                 position: pose,
                 velocity: [0.0; 3],
                 forward: 0.0,
+                turn: 0.0,
             },
             GameDialect::Titanium,
             Instant::now(),
@@ -10799,6 +10801,7 @@ fn received_placement_and_death_clear_the_preserved_descent_and_cost() {
             position: world_position([4.0, 3.0, 0.0], 0.0),
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
         WorldEvent::Death(eq_client_core::Death {
             spawn_id: 7,

@@ -39,6 +39,7 @@ fn controller_floor_records_the_deep_sweep_at_carried_feet_and_clears_on_reset()
             position: pose,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
         GameDialect::Titanium,
         now,

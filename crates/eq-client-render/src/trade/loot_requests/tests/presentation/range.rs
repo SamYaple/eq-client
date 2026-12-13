@@ -99,6 +99,7 @@ fn position(host: &mut Host, x: f32, y: f32, z: f32) {
         },
         velocity: [0.0; 3],
         forward: 0.0,
+        turn: 0.0,
     });
 }
 

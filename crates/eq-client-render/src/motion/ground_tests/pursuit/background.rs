@@ -15,6 +15,7 @@ fn target_at(scene: &mut Scene, y: f32) {
             },
             velocity: [0.; 3],
             forward: 0.,
+            turn: 0.0,
         }],
     );
 }

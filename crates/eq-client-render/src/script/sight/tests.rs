@@ -641,6 +641,7 @@ fn target_distance_and_motion_read_its_last_reported_place() {
                 position,
                 velocity: [0.0; 3],
                 forward,
+                turn: 0.0,
             }],
         );
     };

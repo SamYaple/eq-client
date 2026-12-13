@@ -511,6 +511,7 @@ fn p99_swim_samples_the_native_head_after_the_worker_result() {
             position: surface,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
     );
     app.update();

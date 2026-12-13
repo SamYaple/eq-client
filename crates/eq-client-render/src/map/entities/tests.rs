@@ -160,6 +160,7 @@ fn npc_circles_and_stationary_player_arrows_keep_heading_and_search_opacity() {
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         }],
     );
     app.world_mut().resource_mut::<MapView>().query = "nonmatching".into();
@@ -228,6 +229,7 @@ fn hover_and_click_show_reported_details_and_follow_movement_without_targeting()
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         }],
     );
     app.update();

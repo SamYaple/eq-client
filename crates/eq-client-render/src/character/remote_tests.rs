@@ -60,6 +60,7 @@ fn update(app: &mut App, at: Instant, velocity: [f32; 3], forward: f32) {
             position: WorldPosition::default(),
             velocity,
             forward,
+            turn: 0.0,
         }],
         at,
     );

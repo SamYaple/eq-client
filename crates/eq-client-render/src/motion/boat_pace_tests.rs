@@ -146,6 +146,7 @@ fn carrier_pace_uses_world_endpoints_after_local_playback_and_carry() {
             position: changed_pose,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         };
         let reports = carriers.observe(&changed, GameDialect::Titanium, Instant::now());
         crate::online::testing::news(

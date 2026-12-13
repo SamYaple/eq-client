@@ -1241,6 +1241,7 @@ fn the_server_placing_the_player_says_where() {
             position: there,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
     );
     assert_eq!(changes.placed, Some(there));
@@ -1253,6 +1254,7 @@ fn the_server_placing_the_player_says_where() {
             position: there,
             velocity: [1.0, 0.0, 0.0],
             forward: 0.0,
+            turn: 0.0,
         },
     );
     assert_eq!(changes.placed, None);
@@ -3766,6 +3768,7 @@ fn abilities_are_the_skills_the_player_has_and_wait_on_the_sessions_timers() {
             position: facing,
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
     );
     let changes = game(
@@ -7442,6 +7445,7 @@ fn a_spawn_that_dies_moving_lies_where_it_was_carried_and_moves_no_more() {
             },
             velocity: [4.0, 0.0, 0.0],
             forward: 0.5,
+            turn: 0.0,
         },
         reported,
     );
@@ -7493,6 +7497,7 @@ fn a_spawn_that_dies_moving_lies_where_it_was_carried_and_moves_no_more() {
             position: dragged,
             velocity: [4.0, 0.0, 0.0],
             forward: 0.5,
+            turn: 0.0,
         },
         died,
     );

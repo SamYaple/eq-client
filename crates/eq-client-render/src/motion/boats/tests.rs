@@ -59,6 +59,7 @@ fn a_received_turn_carries_position_and_heading_and_despawn_ends_the_link() {
             },
             velocity: [0.0; 3],
             forward: 0.0,
+            turn: 0.0,
         },
         GameDialect::Titanium,
         later,
