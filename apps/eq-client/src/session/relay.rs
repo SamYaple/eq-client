@@ -148,13 +148,13 @@ impl Relay {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use eq_client_core::world::Link;
     use std::time::Duration;
 
     /// Uses the real sender and forwarder, with its start controlled by the test.
-    fn paused(
+    pub(in super::super) fn paused(
         window_queue: usize,
         ceiling: usize,
     ) -> (

@@ -950,7 +950,8 @@ pub(super) fn interpolate(
 /// below it, however far down, when it places and floor-snaps the spawn
 /// (0x48a0fc, 0x48c285, 0x479e37, read R49-27 (d)). Taken at every report
 /// here (inferred, 6.611), and only in a zone with a boat in it. The
-/// player's bound of 600 from the boat's origin holds here too (6.469).
+/// remote drawing path retains this client's 600-unit radius from the
+/// boat's origin, independently of the local player's floor-sweep link.
 /// The boat it was drawn on stays its boat while any part of its footprint
 /// is over that boat's deck, as the player's own link does
 /// ([`eq_client_core::movement::CollisionWorld::spawn_floor_keeping`]).

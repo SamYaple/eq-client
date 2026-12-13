@@ -6,37 +6,44 @@
 //! session hears the result once and takes it, or uses the zone's safe
 //! point when nothing was found.
 use bevy::prelude::*;
-use eq_client_core::ZoningCommand;
 use eq_client_core::{
     ClientCommand, WorldPosition,
     boats::riders::Arrival,
     movement::{CarrierSample, CollisionWorld, carrier_world},
 };
+use eq_client_core::{GameDialect, ZoningCommand};
 use std::time::{Duration, Instant};
 
 /// The program sweeps for the floor from one unit above the restored point.
 const SWEEP_LIFT: f32 = 1.0;
-/// How far below the restored point the sweep may find the deck (inferred,
-/// checklist 6.478): the session refuses anything lower.
-const SWEEP_DROP: f32 = 30.0;
+/// \[I] Preserve the existing drop policy where this arrival query is unread.
+const LEGACY_SWEEP_DROP: f32 = 30.0;
 /// The program's second try, in the boat's frame.
 const RETRY: [f32; 3] = [0.0, 0.0, 25.0];
 /// How long the host waits for the boat's collider to load before it
-/// sweeps anyway (inferred, 6.478). The program has its model at once.
+/// sweeps anyway. \[I] This is an asynchronous asset-load policy, separate
+/// from the native 60-second missing-vehicle network wait (eqgame.exe
+/// 0x4a8b78); the original has its model available synchronously.
 const COLLIDER_WAIT: Duration = Duration::from_secs(10);
 
 /// Where the sweep stands the player, from the restored point `at`: on a
 /// floor that links `carrier`, found from [`SWEEP_LIFT`] above the feet
-/// down to [`SWEEP_DROP`] below them. Only a floor that is the carrier's
+/// down to the ordinary floor sentinel (eqgame.exe 0x4abc5e, 0x48a231).
+/// Only a floor that is the carrier's
 /// counts, as the program keeps a placement only when it links the boat.
 fn sweep(
     collision: &CollisionWorld,
     at: WorldPosition,
     feet_offset: f32,
     carrier: u16,
+    dialect: GameDialect,
 ) -> Option<WorldPosition> {
     let feet = Vec3::from_array(eq_client_core::render_position(at)) - Vec3::Y * feet_offset;
-    let (floor, height) = collision.spawn_floor(feet, SWEEP_LIFT, SWEEP_DROP)?;
+    let depth = match dialect {
+        GameDialect::Titanium => eq_client_movement::boats::sweep_depth(feet),
+        GameDialect::EqMac | GameDialect::Rof2 => LEGACY_SWEEP_DROP,
+    };
+    let (floor, height) = collision.spawn_floor(feet, SWEEP_LIFT, depth)?;
     if floor != carrier {
         return None;
     }
@@ -55,6 +62,7 @@ fn placement(
     local: WorldPosition,
     feet_offset: f32,
     carrier: u16,
+    dialect: GameDialect,
 ) -> Option<WorldPosition> {
     let (collision, pose) = (collision?, pose?);
     let retry = WorldPosition {
@@ -63,9 +71,15 @@ fn placement(
         z: RETRY[2],
         heading: local.heading,
     };
-    [local, retry]
-        .into_iter()
-        .find_map(|point| sweep(collision, carrier_world(pose, point), feet_offset, carrier))
+    [local, retry].into_iter().find_map(|point| {
+        sweep(
+            collision,
+            carrier_world(pose, point),
+            feet_offset,
+            carrier,
+            dialect,
+        )
+    })
 }
 
 /// The arrival answered last, and when the current one was first seen.
@@ -128,6 +142,7 @@ pub(super) fn place(
         *local,
         body.feet_offset,
         sample.spawn_id,
+        world.generation(),
     );
     if position.is_none() {
         warn!(
@@ -203,7 +218,15 @@ mod tests {
     fn the_restored_point_lands_on_the_deck_below_it() {
         let collision = world(5.0);
         // Feet 3 below the center; the restored center 4 above the deck.
-        let placed = placement(Some(&collision), Some(AT), local(12.0), 3.0, 8).unwrap();
+        let placed = placement(
+            Some(&collision),
+            Some(AT),
+            local(12.0),
+            3.0,
+            8,
+            GameDialect::Titanium,
+        )
+        .unwrap();
         assert!((placed.x - 1.0).abs() < 0.001 && (placed.y - 2.0).abs() < 0.001);
         assert!((placed.z - 8.0).abs() < 0.001, "{placed:?}");
         assert!((placed.heading - 40.0).abs() < 0.001);
@@ -214,19 +237,91 @@ mod tests {
         let collision = world(5.0);
         // Far below the deck: the sweep from one above finds no floor within
         // its reach, so the retry at 25 up in the frame lands on the deck.
-        let placed = placement(Some(&collision), Some(AT), local(-150.0), 3.0, 8).unwrap();
+        let placed = placement(
+            Some(&collision),
+            Some(AT),
+            local(-150.0),
+            3.0,
+            8,
+            GameDialect::Titanium,
+        )
+        .unwrap();
         assert!(placed.x.abs() < 0.001 && placed.y.abs() < 0.001);
         assert!((placed.z - 8.0).abs() < 0.001, "{placed:?}");
+    }
+
+    #[test]
+    fn restored_floor_beyond_thirty_units_keeps_the_saved_horizontal_place() {
+        let collision = world(5.0);
+        let placed = placement(
+            Some(&collision),
+            Some(AT),
+            local(200.0),
+            3.0,
+            8,
+            GameDialect::Titanium,
+        )
+        .unwrap();
+        assert!((placed.x - 1.0).abs() < 0.001);
+        assert!((placed.y - 2.0).abs() < 0.001);
+        assert!((placed.z - 8.0).abs() < 0.001);
+        assert_eq!(placed.heading, 40.0);
+    }
+
+    #[test]
+    fn retry_floor_can_be_more_than_thirty_units_below_the_retry() {
+        let collision = world(-100.0);
+        let placed = placement(
+            Some(&collision),
+            Some(AT),
+            local(-150.0),
+            3.0,
+            8,
+            GameDialect::Titanium,
+        )
+        .unwrap();
+        assert!(placed.x.abs() < 0.001 && placed.y.abs() < 0.001);
+        assert!((placed.z + 97.0).abs() < 0.001);
+        assert_eq!(placed.heading, 40.0);
     }
 
     #[test]
     fn a_floor_that_is_not_the_named_carrier_is_no_placement() {
         let collision = world(5.0);
         assert_eq!(
-            placement(Some(&collision), Some(AT), local(12.0), 3.0, 9),
+            placement(
+                Some(&collision),
+                Some(AT),
+                local(12.0),
+                3.0,
+                9,
+                GameDialect::Titanium
+            ),
             None
         );
-        assert_eq!(placement(None, Some(AT), local(12.0), 3.0, 8), None);
-        assert_eq!(placement(Some(&collision), None, local(12.0), 3.0, 8), None);
+        assert_eq!(
+            placement(None, Some(AT), local(12.0), 3.0, 8, GameDialect::Titanium),
+            None
+        );
+        assert_eq!(
+            placement(
+                Some(&collision),
+                None,
+                local(12.0),
+                3.0,
+                8,
+                GameDialect::Titanium
+            ),
+            None
+        );
+    }
+    #[test]
+    fn unread_arrival_generations_keep_the_existing_drop_bound() {
+        let collision = world(-100.0);
+        for dialect in [GameDialect::EqMac, GameDialect::Rof2] {
+            assert!(
+                placement(Some(&collision), Some(AT), local(-150.0), 3.0, 8, dialect).is_none()
+            );
+        }
     }
 }

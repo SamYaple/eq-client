@@ -1274,3 +1274,22 @@ fn another_spawns_jump_clip_follows_the_speed_carried_since_its_report() {
     // A speed that is not a number leaves the report's.
     assert_eq!(super::reported(&standing, Some(f32::NAN)), Airborne("L04"));
 }
+
+#[test]
+fn carrier_world_travel_never_changes_a_reported_riders_own_speed() {
+    let mut rider = report([0.0; 3], 0.0);
+    for world_x in [0.0, 800.0, -800.0] {
+        rider.position.x = world_x;
+        assert_eq!(super::reported(&rider, None), Reported::Still);
+        // eqgame.exe 0x44faa3 reads this actor's velocity, not its carrier's.
+        for own_x in [-1.999, 1.999] {
+            rider.velocity[0] = own_x;
+            assert_eq!(super::reported(&rider, None), Reported::Still);
+        }
+        for own_x in [-2.0, 2.0, 20.0] {
+            rider.velocity[0] = own_x;
+            assert_eq!(super::reported(&rider, None), Reported::Moving);
+        }
+        rider.velocity = [0.0; 3];
+    }
+}

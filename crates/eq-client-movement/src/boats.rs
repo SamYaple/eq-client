@@ -1,8 +1,6 @@
 //! The rider's floor-sweep link to a received carrier.
 use super::Drawn;
-use eq_client_core::movement::{
-    CARRIER_REACH, CarrierSample, Carriers, carrier_local, carrier_world,
-};
+use eq_client_core::movement::{CarrierSample, Carriers, carrier_local, carrier_world};
 use eq_client_core::{WorldPosition, movement::CollisionWorld};
 use glam::{Quat, Vec3};
 use std::time::Instant;
@@ -28,9 +26,6 @@ impl Riding {
             return None;
         }
         let local = carrier_local(self.pose, self.position);
-        if local.x.hypot(local.y).hypot(local.z) > CARRIER_REACH {
-            return None;
-        }
         let pose = report.pose(now);
         Some(Self {
             sample,
@@ -92,11 +87,11 @@ pub fn sweep_depth(feet: Vec3) -> f32 {
 /// far down, links the rider when it is a carrier's (0x48a0fc, 0x42cf54,
 /// read R49-27 (d)). So a body in the air over the deck stays linked, and
 /// one over the water or the dock is not; walking off, despawn or
-/// unavailable geometry unlinks. The read gives the sweep no reach; the
-/// link's bound of [`CARRIER_REACH`] from the boat's origin is ours, the
-/// stricter side, and the session's guard holds the same (6.469, 6.611).
-/// The read is Titanium's; the Mac-era client takes the same sweep,
-/// inferred until its twin is read (6.611). The carrier `current` links
+/// unavailable geometry unlinks. eqgame.exe 0x48a252 clears the link for
+/// this probe; 0x42cf54 sets it from the contacted carrier. The 600-unit
+/// nearby update query at 0x445412 does not bound this floor contact.
+/// \[I] Other generations retain this sweep until their own path is read.
+/// The carrier `current` links
 /// stays the link while any part of the footprint is over it
 /// ([`CollisionWorld::spawn_floor_keeping`]).
 pub fn under(
@@ -109,7 +104,5 @@ pub fn under(
     let (id, _) = world.spawn_floor_keeping(feet, 0.01, sweep_depth(feet), current)?;
     let report = carriers.latest(id)?;
     let pose = report.pose(now);
-    let point = eq_client_core::world_position(feet.to_array(), pose.heading);
-    let local = carrier_local(pose, point);
-    (local.x.hypot(local.y).hypot(local.z) <= CARRIER_REACH).then_some((report.sample(), pose))
+    Some((report.sample(), pose))
 }

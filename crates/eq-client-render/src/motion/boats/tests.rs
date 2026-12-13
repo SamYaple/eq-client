@@ -196,9 +196,10 @@ fn the_first_floor_below_links_the_rider_however_far_down() {
     assert_eq!(linked(Vec3::new(20.0, 6.0, 0.0)), None);
     assert_eq!(linked(Vec3::new(20.0, 9.0, 0.0)), None);
     assert_eq!(linked(Vec3::new(0.0, 4.0, 0.0)), None);
-    // Past the guard's bound of 600 from the boat's origin, ours
-    // unlinks, the stricter side (6.469).
-    assert_eq!(linked(Vec3::new(0.0, 700.0, 0.0)), None);
+    // The nearby update radius does not bound the local floor link.
+    for height in [599.0, 600.0, 601.0, 700.0] {
+        assert_eq!(linked(Vec3::new(0.0, height, 0.0)), Some(8));
+    }
 }
 
 #[test]

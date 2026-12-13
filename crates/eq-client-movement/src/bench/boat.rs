@@ -148,3 +148,180 @@ fn a_walk_off_a_boat_starts_where_it_carried_the_rider_and_ends_the_ride_when_ta
     assert!(onward.normalize().dot(along.normalize()) > 0.999);
     assert!(up.abs() < 0.001, "{up}");
 }
+
+#[test]
+fn k2_idle_carrier_host_proposes_the_carried_world_point_without_walking_input() {
+    use eq_client_core::movement::{CollisionInstance, CollisionMesh};
+    use std::sync::Arc;
+    let mut collision = CollisionWorld::new(floor(-10.0)).unwrap();
+    let deck = Arc::new(CollisionMesh::new(floor(0.0)).unwrap());
+    collision.set_spawn_instances(vec![(
+        BOAT,
+        CollisionInstance::new(deck, Vec3::X * 100.0, glam::Quat::IDENTITY)
+            .unwrap()
+            .with_spawn_kind(SpawnKind::Npc),
+    )]);
+    let mut bench = Bench::new(collision, Vec3::new(0.0, 3.0, 0.0), 0.0);
+    let origin = bench.world.player().unwrap().position;
+    let start = bench.now.checked_sub(Duration::from_millis(100)).unwrap();
+    let mut carriers = Carriers::default();
+    let initial = carriers.observe(
+        &WorldEvent::Spawns(vec![boat()]),
+        GameDialect::Titanium,
+        start,
+    );
+    let riding = Riding {
+        sample: carriers.latest(BOAT).unwrap().sample(),
+        pose: WorldPosition::default(),
+        position: origin,
+    };
+    let pose = WorldPosition {
+        x: 100.0,
+        ..WorldPosition::default()
+    };
+    let moved = carriers.observe(
+        &WorldEvent::Position {
+            spawn_id: BOAT,
+            position: pose,
+            velocity: [0.0; 3],
+            forward: 0.0,
+        },
+        GameDialect::Titanium,
+        bench.now,
+    );
+    bench.news([WorldEvent::Carriers(initial), WorldEvent::Carriers(moved)]);
+    bench.controls.carrier.boat = Some(riding);
+    bench.controls.sample.last_sent = Some(start);
+    bench.controls.sample.last_accepted = start;
+    let proposal = bench.frames_to_move(Duration::from_micros(16_667), 30);
+    let carried = carrier_world(pose, origin);
+    assert_eq!(proposal.command.position, carried);
+    assert_eq!(proposal.command.mode, eq_client_core::MovementMode::Forward);
+    assert!(proposal.command.vertical_speed.is_none());
+    assert!(
+        matches!(proposal.command.support, Some(Support::Spawn(sample)) if sample.spawn_id == BOAT)
+    );
+    assert!(bench.controls.carrier.boat_pending.unwrap().1.is_some());
+}
+
+#[test]
+fn carrier_contact_and_carry_have_no_nearby_actor_query_radius() {
+    use eq_client_core::movement::{CollisionMesh, carrier_local};
+    use std::sync::Arc;
+
+    let now = std::time::Instant::now();
+    let mut carriers = Carriers::default();
+    carriers.observe(
+        &WorldEvent::Spawns(vec![boat()]),
+        GameDialect::Titanium,
+        now,
+    );
+    let point = WorldPosition {
+        x: 800.0,
+        z: 5.0,
+        heading: 500.0,
+        ..WorldPosition::default()
+    };
+    let riding = Riding {
+        sample: carriers.latest(BOAT).unwrap().sample(),
+        pose: WorldPosition::default(),
+        position: point,
+    };
+    let deck = Arc::new(
+        CollisionMesh::new([
+            [[790.0, 0.0, -10.0], [810.0, 0.0, 10.0], [810.0, 0.0, -10.0]],
+            [[790.0, 0.0, -10.0], [790.0, 0.0, 10.0], [810.0, 0.0, 10.0]],
+        ])
+        .unwrap(),
+    );
+    let mut world = CollisionWorld::new(floor(-10.0)).unwrap();
+    world.set_spawn_obstacles(vec![(BOAT, deck)]);
+    for current in [None, Some(BOAT)] {
+        assert_eq!(
+            crate::boats::under(&world, &carriers, Vec3::new(800.0, 0.1, 0.0), current, now)
+                .unwrap()
+                .0
+                .spawn_id,
+            BOAT
+        );
+    }
+    let pose = WorldPosition {
+        x: 100.0,
+        y: 30.0,
+        heading: 128.0,
+        ..WorldPosition::default()
+    };
+    carriers.observe(
+        &WorldEvent::Position {
+            spawn_id: BOAT,
+            position: pose,
+            velocity: [0.0; 3],
+            forward: 0.0,
+        },
+        GameDialect::Titanium,
+        now,
+    );
+    let moved = riding.carried(&carriers, now).unwrap();
+    let local = carrier_local(pose, moved.position);
+    assert!((local.x - point.x).abs() < 0.001);
+    assert!((local.z - point.z).abs() < 0.001);
+    assert!((local.heading - point.heading).abs() < 0.001);
+    // Distance alone never grants support: only an actual carrier floor does.
+    assert!(
+        crate::boats::under(
+            &world,
+            &carriers,
+            Vec3::new(830.0, 0.1, 0.0),
+            Some(BOAT),
+            now
+        )
+        .is_none()
+    );
+    world.set_spawn_obstacles(Vec::new());
+    assert!(
+        crate::boats::under(
+            &world,
+            &carriers,
+            Vec3::new(800.0, 0.1, 0.0),
+            Some(BOAT),
+            now
+        )
+        .is_none()
+    );
+    carriers.observe(&WorldEvent::Despawn(BOAT), GameDialect::Titanium, now);
+    assert!(moved.carried(&carriers, now).is_none());
+}
+
+#[test]
+fn a_still_rider_is_carried_each_step_between_received_reports() {
+    use eq_client_core::movement::carrier_local;
+    let now = std::time::Instant::now();
+    let mut ship = boat();
+    ship.velocity = [1.0, 2.0, 0.0];
+    let mut carriers = Carriers::default();
+    carriers.observe(&WorldEvent::Spawns(vec![ship]), GameDialect::Titanium, now);
+    let report = carriers.latest(BOAT).unwrap();
+    let local = WorldPosition {
+        x: 20.0,
+        y: 10.0,
+        z: 5.0,
+        heading: 500.0,
+    };
+    let mut rider = Riding {
+        sample: report.sample(),
+        pose: report.pose(now),
+        position: local,
+    };
+    for ms in [16, 33, 100, 200] {
+        let at = now + Duration::from_millis(ms);
+        let next = rider.carried(&carriers, at).unwrap();
+        assert_eq!(next.sample, report.sample(), "no fresh report was required");
+        let point = carrier_local(report.pose(at), next.position);
+        assert!((point.x - local.x).abs() < 0.001);
+        assert!((point.y - local.y).abs() < 0.001);
+        assert_eq!(point.z, local.z);
+        assert_eq!(point.heading, local.heading);
+        assert_ne!(next.position, rider.position);
+        rider = next;
+    }
+}

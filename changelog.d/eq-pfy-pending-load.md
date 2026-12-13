@@ -1,3 +1,3 @@
-- Keep inventory load visible through pending carried stack merges, marking
-  provisional weight with ~ while preserving independent capacity and the
-  existing movement and inventory confirmation checks.
+- Show numeric carried weight during pending stack merges. Keep provisional
+  status available in script reports and preserve the existing capacity,
+  movement and inventory confirmation checks.

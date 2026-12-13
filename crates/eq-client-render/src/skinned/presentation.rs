@@ -621,13 +621,7 @@ pub(super) fn label_text(
         11 => attribute(|attributes| attributes.charisma),
         // Titanium reads carried weight and strength for these labels.
         // An unavailable movement rate need not hide either number.
-        24 => load.map_or_else(String::new, |load| {
-            if load.forecasted {
-                format!("~{}", load.weight)
-            } else {
-                load.weight.to_string()
-            }
-        }),
+        24 => number(load.map(|load| u32::from(load.weight))),
         25 => number(load.and_then(|load| load.capacity)),
         // Titanium EQType 17 prints the signed HP getter, up to the maximum
         // (0x55a592 -> 0x417e07).
