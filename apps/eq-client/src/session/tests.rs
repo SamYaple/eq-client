@@ -110,7 +110,12 @@ fn spell_bridge_captures_creation_binding_and_actual_attempt_order_before_enqueu
 fn a_busy_window_keeps_every_spell_fact_in_order() {
     use eq_client_core::spell_tables::{Binding, Fact, Policy};
     let binding = Binding::new(Policy::Project1999);
-    let (sender, receiver) = relay::start_with(1, 1_000);
+    let (sender, receiver, forward) = relay::tests::paused(1, 1_000);
+    let (finished, completion) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        forward();
+        finished.send(()).unwrap();
+    });
     let cancel = CancellationToken::default();
     sender
         .send(&cancel, WorldUpdate::Connection(Link::LoggingIn))
@@ -135,15 +140,15 @@ fn a_busy_window_keeps_every_spell_fact_in_order() {
             if matches!(got.fact(), Fact::RunStarted { run_id: 7, attempt: 1 })
     ));
     drop(receiver);
-    // A window that let go of its queue stops the session.
-    let deadline = std::time::Instant::now() + wait;
-    while !cancel.is_cancelled() {
-        sender
-            .send(&cancel, WorldUpdate::SpellTable(fact.clone()))
-            .unwrap();
-        assert!(std::time::Instant::now() < deadline);
-        thread::yield_now();
-    }
+    // Let the forwarder observe the closed window before checking cancellation.
+    // Sending in a loop can hit the quota before the forwarder is scheduled.
+    sender
+        .send(&cancel, WorldUpdate::SpellTable(fact.clone()))
+        .unwrap();
+    completion.recv_timeout(wait).unwrap();
+    worker.join().unwrap();
+    sender.send(&cancel, WorldUpdate::SpellTable(fact)).unwrap();
+    assert!(cancel.is_cancelled());
 }
 
 #[test]
