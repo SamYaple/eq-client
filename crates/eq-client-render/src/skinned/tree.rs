@@ -255,7 +255,10 @@ fn tag_picture(picture: &mut EntityCommands, owner: WindowId, id: Option<&str>) 
     }
 }
 
-fn tag_input_box(boxed: &mut EntityCommands, owner: WindowId, id: Option<&str>) {
+fn tag_client_box(boxed: &mut EntityCommands, owner: WindowId, id: Option<&str>) {
+    if owner == WindowId::Raid && matches!(id, Some("MOTDViewer" | "RAID_MOTDViewer")) {
+        boxed.insert(crate::raid::details::MotdSurface::Viewer);
+    }
     if crate::map::label_box(owner, id) {
         boxed.insert((Button, crate::map::LabelBox));
     }
@@ -318,7 +321,7 @@ pub(super) fn text_box(
         boxed.insert((Button, report));
     }
     let contact = crate::contacts::window::bind_field(&mut boxed, owner, text.id.as_deref());
-    tag_input_box(&mut boxed, owner, text.id.as_deref());
+    tag_client_box(&mut boxed, owner, text.id.as_deref());
     boxed.with_children(|frame| {
         let mut client = Area {
             x: 0.0,

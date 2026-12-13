@@ -303,9 +303,12 @@ fn lines(
             name: member.name.clone(),
             row: if list == RaidList::Notes {
                 [
+                    member
+                        .group
+                        .map(|group| (u32::from(group) + 1).to_string())
+                        .unwrap_or_default(),
                     member.name.clone(),
                     raid.note(&member.name).unwrap_or_default().to_owned(),
-                    String::new(),
                     String::new(),
                     String::new(),
                     String::new(),

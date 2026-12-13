@@ -30,7 +30,16 @@ const XML: &str = r#"<XML>
 </XML>"#;
 
 fn fixture(directory: &Path, skin: &str, synthetic: bool) -> (App, mpsc::Receiver<ClientCommand>) {
+    fixture_xml(directory, skin, synthetic.then_some(XML))
+}
+
+fn fixture_xml(
+    directory: &Path,
+    skin: &str,
+    xml: Option<&str>,
+) -> (App, mpsc::Receiver<ClientCommand>) {
     let mut app = crate::testing::app();
+    crate::systems::configure_stages(&mut app);
     let mut online = OnlineState::new(true);
     testing::admit(&mut online, 1, testing::player(7));
     testing::news(
@@ -56,7 +65,7 @@ fn fixture(directory: &Path, skin: &str, synthetic: bool) -> (App, mpsc::Receive
     app.insert_resource(crate::skin::UiSkin(skin.into()))
         .insert_resource(online)
         .insert_resource(Outbox::new(Some(sender)));
-    if synthetic {
+    if let Some(xml) = xml {
         let library = Library::parse("<XML/>", "<XML/>").unwrap();
         let mut screens = Screens::default();
         let key = (directory.to_owned(), skin.to_owned());
@@ -64,7 +73,7 @@ fn fixture(directory: &Path, skin: &str, synthetic: bool) -> (App, mpsc::Receive
         for name in ["RaidWindow", "RaidOptionsWindow"] {
             screens.screens.insert(
                 (key.clone(), name),
-                Some(library.screen(XML, name).unwrap()),
+                Some(library.screen(xml, name).unwrap()),
             );
         }
         app.insert_resource(screens);
@@ -88,6 +97,8 @@ fn fixture(directory: &Path, skin: &str, synthetic: bool) -> (App, mpsc::Receive
     app.update();
     (app, receiver)
 }
+
+mod drawing;
 
 fn named(app: &mut App, owner: WindowId, name: &str) -> Entity {
     app.world_mut()

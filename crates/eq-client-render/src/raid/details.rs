@@ -81,6 +81,12 @@ pub(crate) struct Identity {
 }
 #[derive(Component)]
 pub(crate) struct Viewer;
+/// The whole authored MOTD control, including its border and scrollbar.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MotdSurface {
+    Editor,
+    Viewer,
+}
 #[derive(Component)]
 pub(crate) struct Mode;
 fn member<'a>(
@@ -129,7 +135,7 @@ fn valid(field: EditAction, text: &str) -> bool {
 }
 /// Use a real editable-text control in the authored field area.
 pub(crate) fn field(parent: &mut ChildSpawnerCommands, field: EditAction, area: Node, id: &str) {
-    parent.spawn((
+    let mut entity = parent.spawn((
         Field(field),
         Identity::default(),
         crate::skinned::SkinId {
@@ -150,6 +156,9 @@ pub(crate) fn field(parent: &mut ChildSpawnerCommands, field: EditAction, area: 
         BackgroundColor(crate::theme::WELL),
         area,
     ));
+    if field == EditAction::Motd {
+        entity.insert(MotdSurface::Editor);
+    }
 }
 pub(crate) fn of(owner: WindowId, id: Option<&str>) -> Option<EditAction> {
     if owner != WindowId::Raid {
@@ -327,6 +336,34 @@ fn show(online: Res<OnlineState>, mut words: RaidLabels) {
         }
     }
 }
+
+/// Titanium shows the leader's editor or the member's viewer, never both.
+#[allow(clippy::needless_pass_by_value)]
+fn motd_surface(online: Res<OnlineState>, mut surfaces: Query<(&MotdSurface, &mut Node)>) {
+    let editor = surfaces
+        .iter()
+        .any(|(surface, _)| *surface == MotdSurface::Editor);
+    let viewer = surfaces
+        .iter()
+        .any(|(surface, _)| *surface == MotdSurface::Viewer);
+    let leader = online.world().leads_raid();
+    for (surface, mut node) in &mut surfaces {
+        // A custom skin with only one control retains a readable MOTD. The
+        // existing authority checks still prevent a member editing or sending.
+        let visible = match surface {
+            MotdSurface::Editor => leader || !viewer,
+            MotdSurface::Viewer => !leader || !editor,
+        };
+        let display = if visible {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
 pub(crate) type Editors<'w, 's> = Query<
     'w,
     's,
@@ -383,7 +420,7 @@ pub(crate) fn install(app: &mut App) {
             .after(super::buttons)
             .in_set(crate::Slot::Buttons),
     )
-    .add_systems(Update, show.in_set(crate::Slot::Fill));
+    .add_systems(Update, (show, motd_surface).in_set(crate::Slot::Fill));
 }
 
 #[cfg(test)]
