@@ -125,6 +125,29 @@ fn zone_eqgm_native_plane_survives_the_actual_three_angle_placement() {
 }
 
 #[test]
+fn zone_eqgm_bone_metadata_keeps_the_unread_skeletal_order() {
+    let bytes = attributed_model();
+    let dir = install(&[("plane.mod", &bytes)]);
+    let mut archive = PfsReader::open(File::open(dir.path().join("example.eqg")).unwrap()).unwrap();
+    let mut mesh = mesh::parse(&bytes).unwrap();
+    // Bone suffixes are opaque to the raw reader. Exercise staging's metadata
+    // boundary without inventing a skeletal pose or a native bone record.
+    mesh.bone_count = Some(1);
+    let staged = Staged::from(
+        &mesh,
+        MeshUse::Zone,
+        &mut archive,
+        &mut Vec::new(),
+        &mut HashMap::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        staged.collision,
+        [[[2.0, 5.0, 3.0], [2.0, 6.0, -7.0], [11.0, 8.0, 3.0]]],
+    );
+}
+
+#[test]
 #[ignore = "requires EQ_PROBE_INSTALL with an installed EQGZ1 Bazaar"]
 fn installed_bazaar_placed_bench_keeps_native_plane_after_actual_pose() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
