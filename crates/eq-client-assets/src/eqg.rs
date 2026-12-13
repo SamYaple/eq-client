@@ -7,12 +7,17 @@
 //! reader: the ordinary scene, collision and region loaders still use S3D.
 //!
 //! EQGT root face orientation and EQGZ1 placed-model rotation follow the
-//! original terrain and actor paths. Other choices remain inferred (6.498),
-//! including model winding, EQGZ2 rotations, filename fallbacks and materials.
+//! original terrain and actor paths. Zone EQGM corner order follows the
+//! original static-model plane construction; native GPU culling is not
+//! established by that read. Other choices remain inferred (6.498), including
+//! attachment winding, EQGZ2 rotations, filename fallbacks and materials.
 //! EQGZ1 ATP boundary volumes are decoded; other region tags are rejected.
-//! Lights remain omitted. This explicit reader is still incomplete and does
-//! not change ordinary zone-format admission.
+//! Static EQGZ1 point lights are decoded; other light forms remain unsupported.
+//! This explicit reader does not change ordinary zone-format admission.
 
+#[cfg(test)]
+mod light_tests;
+mod lights;
 mod regions;
 
 use std::collections::HashMap;
@@ -94,7 +99,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         short_name: short_name.to_owned(),
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
-        point_lights: Vec::new(),
+        point_lights: lights::from_descriptor(&descriptor, short_name)?,
         day_ambient: crate::lighting::day_ambient(eq_directory),
         textures: Vec::new(),
         models: Vec::new(),
@@ -120,7 +125,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
             continue;
         };
         let mesh = mesh::parse(&bytes).map_err(|error| unreadable(short_name, &error))?;
-        let staged = Staged::from(&mesh, &mut archive, &mut textures, &mut texture_indices)
+        let staged = Staged::zone(&mesh, &mut archive, &mut textures, &mut texture_indices)
             .map_err(|error| match error {
                 Failure::Load(error) => error,
                 Failure::Mesh(error) => unreadable(short_name, &error),
@@ -211,13 +216,17 @@ pub(crate) fn rigid_item(
         return Ok(None);
     }
     let mut textures = Vec::new();
-    let staged =
-        Staged::from(&mesh, archive, &mut textures, &mut HashMap::new()).map_err(|error| {
-            match error {
-                Failure::Load(error) => error,
-                Failure::Mesh(error) => unreadable(stem, &error),
-            }
-        })?;
+    let staged = Staged::from(
+        &mesh,
+        MeshUse::Attachment,
+        archive,
+        &mut textures,
+        &mut HashMap::new(),
+    )
+    .map_err(|error| match error {
+        Failure::Load(error) => error,
+        Failure::Mesh(error) => unreadable(stem, &error),
+    })?;
     Ok((!staged.primitives.is_empty()).then_some((staged.primitives, textures)))
 }
 
@@ -231,11 +240,17 @@ pub(crate) fn rig_geometry(
     textures: &mut Vec<ZoneTexture>,
     texture_indices: &mut HashMap<String, usize>,
 ) -> Result<RigGeometry, LoadError> {
-    let staged =
-        Staged::from(mesh, archive, textures, texture_indices).map_err(|error| match error {
-            Failure::Load(error) => error,
-            Failure::Mesh(error) => unreadable("character geometry", &error),
-        })?;
+    let staged = Staged::from(
+        mesh,
+        MeshUse::Attachment,
+        archive,
+        textures,
+        texture_indices,
+    )
+    .map_err(|error| match error {
+        Failure::Load(error) => error,
+        Failure::Mesh(error) => unreadable("character geometry", &error),
+    })?;
     let mut vertices = vec![Vec::new(); mesh.materials.len()];
     for triangle in &mesh.triangles {
         if let Some(indices) = vertices.get_mut(triangle.material_index as usize) {
@@ -275,6 +290,13 @@ impl From<mesh::ParseError> for Failure {
     }
 }
 
+/// The zone's plane convention is read independently of item and rig geometry.
+#[derive(Clone, Copy)]
+enum MeshUse {
+    Zone,
+    Attachment,
+}
+
 /// One mesh's drawn primitives, one per material its triangles use, and its
 /// solids, in the renderer's frame.
 struct Staged {
@@ -283,8 +305,18 @@ struct Staged {
 }
 
 impl Staged {
+    fn zone(
+        mesh: &Mesh<'_>,
+        archive: &mut PfsReader<File>,
+        textures: &mut Vec<ZoneTexture>,
+        texture_indices: &mut HashMap<String, usize>,
+    ) -> Result<Self, Failure> {
+        Self::from(mesh, MeshUse::Zone, archive, textures, texture_indices)
+    }
+
     fn from(
         mesh: &Mesh<'_>,
+        usage: MeshUse,
         archive: &mut PfsReader<File>,
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut HashMap<String, usize>,
@@ -303,12 +335,14 @@ impl Staged {
             let [Some(a), Some(b), Some(c)] = corners else {
                 continue;
             };
-            // EQGraphicsDX9.dll 0x100213d8 imports [a,c,b], then 0x100045a0
-            // builds the opposite of the conventional cross-product normal.
-            // The renderer and collision library use conventional normals.
-            let corners = match mesh.kind {
-                MeshKind::Terrain => [a, b, c],
-                MeshKind::Model => eq_client_axes::wld_triangle([a, b, c]),
+            // EQGraphicsDX9.dll's terrain and static EQGM paths both store
+            // [a,c,b] and construct the opposite of a conventional plane normal.
+            // Source order supplies that plane to our conventional consumers.
+            // Keep item/rig ordering isolated from this zone-only plane read;
+            // it does not establish the original GPU culling convention.
+            let corners = match (mesh.kind, usage, mesh.bone_count) {
+                (MeshKind::Terrain, _, _) | (MeshKind::Model, MeshUse::Zone, Some(0)) => [a, b, c],
+                (MeshKind::Model, _, _) => eq_client_axes::wld_triangle([a, b, c]),
             };
             if triangle.flags & PASSABLE == 0 {
                 collision.push(corners.map(|vertex| render(vertex.position)));
@@ -391,6 +425,8 @@ mod tests {
     use super::*;
     use libeq::pfs::PfsWriter;
     use std::io::Cursor;
+
+    mod zone_models;
 
     /// A string table and the offset of each string in it.
     fn strings(names: &[&str]) -> (Vec<u8>, Vec<u32>) {
@@ -647,14 +683,15 @@ mod tests {
     }
 
     #[test]
-    fn eqgm_model_and_rig_winding_keep_their_existing_order() {
+    fn eqgm_zone_plane_keeps_item_and_rig_winding_isolated() {
         let dir = install(&[
             ("example.zon", &descriptor(&["surface.mod", "surface.mod"])),
             ("surface.mod", &surfaces(*b"EQGM")),
         ]);
         let zone = load_eqg_zone(dir.path(), "example").unwrap();
+        let zone_plane = [[11.0, 3.0, 9.0], [17.0, 3.0, 9.0], [11.0, 3.0, -1.0]];
+        assert_eq!(zone.models[0].collision[0], zone_plane);
         let expected = [[11.0, 3.0, 9.0], [11.0, 3.0, -1.0], [17.0, 3.0, 9.0]];
-        assert_eq!(zone.models[0].collision[0], expected);
         let mut archive =
             PfsReader::open(File::open(dir.path().join("example.eqg")).unwrap()).unwrap();
         let (primitives, _) = rigid_item(&mut archive, "surface").unwrap().unwrap();
