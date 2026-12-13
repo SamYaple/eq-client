@@ -207,8 +207,9 @@ fn installed_bazaar_placed_bench_keeps_native_plane_after_actual_pose() {
         .iter()
         .find(|object| {
             object.model == model_index
-                && object.translation == render(placement.position)
-                && object.scale == [placement.scale; 3]
+                && object.translation.map(f32::to_bits)
+                    == render(placement.position).map(f32::to_bits)
+                && object.scale.map(f32::to_bits) == [placement.scale.to_bits(); 3]
         })
         .unwrap();
     let local = raw.map(|point| graphics_basis(point).to_array());
