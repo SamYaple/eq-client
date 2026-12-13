@@ -14,6 +14,8 @@ use std::{
     time::Instant,
 };
 
+mod drawing;
+
 fn xml(reversed: bool, missing: bool) -> String {
     let mut pieces = vec![
         "Name",

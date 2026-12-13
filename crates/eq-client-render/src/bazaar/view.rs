@@ -1,4 +1,4 @@
-//! Common received rows and status for authored skins and the fallback frame.
+//! Received rows for all skins, with local status on the fallback frame.
 use super::{Action, Field, Filter, Form};
 use crate::{
     online::OnlineState,
@@ -17,7 +17,7 @@ use eq_client_core::{
 /// defensive receive bound separate and disclose any presentation truncation.
 const VISIBLE_ROWS: usize = 100;
 const WIDTHS: [f32; 4] = [210.0, 100.0, 120.0, 65.0];
-pub(crate) const FOOTER_HEIGHT: f32 = 76.0;
+const FOOTER_HEIGHT: f32 = 76.0;
 
 #[derive(Component)]
 pub(crate) struct Words(pub(crate) Field);
@@ -131,9 +131,8 @@ fn status(world: &ClientWorld, form: &Form) -> String {
     }
 }
 
-/// Additional local status is outside the authored control area, as a footer;
-/// it never replaces the skin's own labels or changes their coordinates.
-pub(crate) fn labels(parent: &mut ChildSpawnerCommands, width: f32, height: f32) {
+/// Additional local status belongs to the fallback frame's own footer.
+fn labels(parent: &mut ChildSpawnerCommands, width: f32, height: f32) {
     parent.spawn((
         Node { flex_direction:FlexDirection::Column, padding:UiRect::all(px(4)), ..at(0.0,height,width,FOOTER_HEIGHT) },
         BackgroundColor(theme::PANEL),

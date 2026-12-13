@@ -40,7 +40,6 @@ pub(crate) use form::{Field, Form};
 pub(crate) use tests::online as test_online;
 #[cfg(test)]
 pub(crate) use view::window;
-pub(crate) use view::{FOOTER_HEIGHT, labels};
 pub(crate) use view::{Rows, Words};
 
 /// Authored combo identities, independent of their order in a skin.
