@@ -18,6 +18,18 @@ fn fixture(frame_layout: bool) -> (App, mpsc::Receiver<ClientCommand>) {
         bevy::image::ImagePlugin::default(),
         bevy::text::TextPlugin,
     ));
+    // The hit fixture supplies bounds, but caret navigation still needs the
+    // same styles and shaped editor layout the UI builds in production.
+    app.add_systems(
+        PostUpdate,
+        (
+            bevy::ui::widget::update_editable_text_styles,
+            bevy::ui::widget::update_editable_text_layout,
+        )
+            .chain()
+            .after(bevy::text::EditableTextSystems)
+            .in_set(bevy::ui::UiSystems::PostLayout),
+    );
     let (sender, received) = mpsc::sync_channel(8);
     app.insert_resource(crate::bazaar::test_online(Instant::now()))
         .insert_resource(Outbox::new(Some(sender)));
@@ -149,6 +161,14 @@ press("escape")
             .resource::<crate::bazaar::Form>()
             .words(crate::bazaar::Field::Name),
         "axc"
+    );
+    assert!(
+        app.world_mut()
+            .query::<(&crate::bazaar::Words, &bevy::text::TextLayoutInfo)>()
+            .iter(app.world())
+            .any(|(words, layout)| words.0 == crate::bazaar::Field::Name
+                && !layout.glyphs.is_empty()),
+        "Caret control requires an actually shaped name"
     );
     assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
 }

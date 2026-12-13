@@ -179,6 +179,7 @@ mod tests {
                 bevy::ui_widgets::EditableTextInputPlugin,
             ))
             .add_message::<bevy::window::Ime>()
+            .add_message::<bevy::picking::events::Pointer<bevy::picking::events::Release>>()
             .init_resource::<UiScale>()
             .insert_resource(crate::bazaar::test_online(std::time::Instant::now()));
             crate::systems::configure_stages(&mut app);
@@ -280,6 +281,9 @@ mod tests {
             bevy::ui::UiPlugin,
             bevy::ui_widgets::EditableTextInputPlugin,
         ));
+        // Egui's real plugin loads its internal shader even without a GPU
+        // sub-app. AssetPlugin alone does not create this typed collection.
+        app.init_asset::<bevy::shader::Shader>();
         crate::systems::schedule(&mut app);
         crate::bazaar::install(&mut app);
         crate::script_workbench::install(&mut app);

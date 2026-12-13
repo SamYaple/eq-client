@@ -129,6 +129,22 @@ fn bazaar_single_line_external_overlength_drafts_remain_rejected_without_truncat
 
 fn editing_app(field: Field) -> (App, Entity) {
     let mut app = App::new();
+    app.add_plugins((
+        bevy::app::TaskPoolPlugin::default(),
+        bevy::asset::AssetPlugin::default(),
+        bevy::image::ImagePlugin::default(),
+        bevy::text::TextPlugin,
+    ))
+    .init_resource::<Time<Real>>()
+    .add_systems(
+        PostUpdate,
+        (
+            bevy::ui::widget::update_editable_text_styles,
+            bevy::ui::widget::update_editable_text_layout,
+        )
+            .chain()
+            .after(bevy::text::EditableTextSystems),
+    );
     let mut form = Form::default();
     *form.words_mut(field) = "12".into();
     form.editing = Some(field);
@@ -144,6 +160,12 @@ fn editing_app(field: Field) -> (App, Entity) {
     let entity = app
         .world_mut()
         .spawn((
+            Node::default(),
+            ComputedNode {
+                size: Vec2::new(240.0, 24.0),
+                ..default()
+            },
+            TextLayoutInfo::default(),
             Line {
                 field,
                 scope: None,
@@ -156,6 +178,30 @@ fn editing_app(field: Field) -> (App, Entity) {
             },
         ))
         .id();
+    // A carried-over clipboard read can only complete after the widget's
+    // constructor edits and real font/layout setup have had a frame to run.
+    for _ in 0..3 {
+        app.update();
+    }
+    app.world_mut()
+        .get_mut::<EditableText>(entity)
+        .unwrap()
+        .queue_edit(TextEdit::TextEnd(false));
+    app.update();
+    assert!(
+        !app.world()
+            .get::<TextLayoutInfo>(entity)
+            .unwrap()
+            .glyphs
+            .is_empty()
+    );
+    assert!(
+        app.world()
+            .get::<EditableText>(entity)
+            .unwrap()
+            .pending_edits
+            .is_empty()
+    );
     (app, entity)
 }
 
