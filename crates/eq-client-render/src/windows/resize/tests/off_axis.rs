@@ -83,3 +83,49 @@ fn vertical_capture_preserves_declared_width_and_selected_height_minimum() {
         );
     }
 }
+
+#[test]
+fn resize_start_uses_declared_pixels_only_on_unselected_axes() {
+    let node = Node {
+        width: px(515),
+        height: px(425),
+        ..default()
+    };
+    let measured = Vec2::new(514.6667, 424.0);
+    for x in -1..=1 {
+        for y in -1..=1 {
+            if x == 0 && y == 0 {
+                continue;
+            }
+            let start = Edges { x, y }.start_size(measured, &node);
+            assert_eq!(start.x, if x == 0 { 515.0 } else { measured.x });
+            assert_eq!(start.y, if y == 0 { 425.0 } else { measured.y });
+        }
+    }
+}
+
+#[test]
+fn resize_start_keeps_measured_fallback_for_unusable_or_nonpixel_dimensions() {
+    let measured = Vec2::new(514.6667, 424.0);
+    for invalid in [
+        Val::Auto,
+        Val::Percent(50.0),
+        px(0),
+        px(-1),
+        px(f32::NAN),
+        px(f32::INFINITY),
+    ] {
+        let node = Node {
+            width: invalid,
+            height: invalid,
+            ..default()
+        };
+        for edges in [
+            Edges { x: 0, y: 1 },
+            Edges { x: -1, y: 0 },
+            Edges { x: 1, y: 1 },
+        ] {
+            assert_eq!(edges.start_size(measured, &node), measured);
+        }
+    }
+}

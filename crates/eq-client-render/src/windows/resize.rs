@@ -28,6 +28,23 @@ pub(super) struct Edges {
 }
 
 impl Edges {
+    /// A selected axis starts at measured bounds. Preserve an untouched explicit
+    /// logical axis: rounded physical edges can normalize below its minimum,
+    /// and retained child layout consumes that explicit size, not the UI minimum.
+    pub(super) fn start_size(self, measured: Vec2, node: &Node) -> Vec2 {
+        let mut size = measured;
+        for (axis, side, declared) in [(0, self.x, node.width), (1, self.y, node.height)] {
+            if side == 0
+                && let Val::Px(value) = declared
+                && value.is_finite()
+                && value > 0.0
+            {
+                size[axis] = value;
+            }
+        }
+        size
+    }
+
     /// Corners select both axes. Points beyond the frame never start a resize.
     pub(super) fn at(point: Vec2, size: Vec2) -> Option<Self> {
         if !point.is_finite()
