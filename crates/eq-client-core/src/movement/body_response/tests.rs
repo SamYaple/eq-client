@@ -365,6 +365,7 @@ fn combined_controller_climbs_explicit_five_high_post_and_four_high_thin_rail() 
         let mut feet = Vec3::ZERO;
         let mut highest = feet.y;
         let mut highest_at = feet;
+        let mut highest_from = feet;
         let physics = super::super::VerticalPhysics {
             ground_tolerance: 0.501,
             climb: 0.0,
@@ -374,6 +375,7 @@ fn combined_controller_climbs_explicit_five_high_post_and_four_high_thin_rail() 
         };
         // Sixty strides reach the far landing while staying inside floor x<=30.
         for _ in 0..60 {
+            let from = feet;
             feet = controller.step_into_water(
                 &world,
                 feet,
@@ -388,11 +390,12 @@ fn combined_controller_climbs_explicit_five_high_post_and_four_high_thin_rail() 
             if feet.y > highest {
                 highest = feet.y;
                 highest_at = feet;
+                highest_from = from;
             }
         }
         assert!(
             highest >= height,
-            "height={height}, peak={highest}, at={highest_at:?}, end={feet:?}"
+            "height={height}, peak={highest}, at={highest_at:?}, from={highest_from:?}, end={feet:?}"
         );
         assert!(feet.x > 20.0, "height={height}, end={feet:?}");
         assert!(feet.y >= 0.0 && feet.y < 0.01, "{feet:?}");

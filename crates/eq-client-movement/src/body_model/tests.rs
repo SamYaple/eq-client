@@ -148,8 +148,10 @@ fn explicit_ordinary_mode_two_body_climbs_posts_and_rails_without_a_raw_hierarch
         let mut feet = Vec3::ZERO;
         let mut peak = 0.0_f32;
         let mut peak_at = feet;
+        let mut peak_from = feet;
         // Stop on the authored landing before the finite fixture floor ends.
         for _ in 0..60 {
+            let from = feet;
             feet = controller.step_into_water(
                 &world,
                 feet,
@@ -164,11 +166,12 @@ fn explicit_ordinary_mode_two_body_climbs_posts_and_rails_without_a_raw_hierarch
             if feet.y > peak {
                 peak = feet.y;
                 peak_at = feet;
+                peak_from = from;
             }
         }
         assert!(
             peak >= height && feet.x > 20.0,
-            "height={height}, peak={peak}, at={peak_at:?}, feet={feet:?}"
+            "height={height}, peak={peak}, at={peak_at:?}, from={peak_from:?}, feet={feet:?}"
         );
         assert!(feet.y >= 0.0 && feet.y < 0.01);
     }
