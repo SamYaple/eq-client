@@ -1,9 +1,8 @@
 //! Admission/form-bound model parameters, installed only with the drawn model.
-use bevy::prelude::Component;
+use bevy::prelude::{Component, Vec3};
 use eq_client_assets::{body::DefinitionRadius, regions::ZoneRegions, ui::InstalledClient};
 use eq_client_core::world::ClientWorld;
 use eq_client_movement::body_model::{Identity, NativeBody, Observation, Query};
-use glam::Vec3;
 use std::path::Path;
 
 #[derive(Clone, Copy, Component)]
