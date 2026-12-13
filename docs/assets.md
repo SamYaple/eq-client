@@ -196,8 +196,12 @@ when `Settings/Valid` is 1, otherwise `default.ini`, and decodes the referenced
 DDS images at runtime. Rain and snow each retain up to three falling and three
 contact variants, with their authored dimensions, atlas animation, orientation,
 acceleration, terminal speed, contact lifetime and chance. No game data is
-bundled. Missing images remain unavailable; a malformed selected configuration
-is reported rather than replaced with invented art. A missing directory uses
+bundled. Missing images remain unavailable. As in the Titanium program, a zone
+file that cannot be opened falls through to `default.ini`, a present integer is
+its signed decimal prefix (zero without digits), and numbers keep their sign.
+A number that does not scan, or is not finite, takes that field's default and
+leaves its sibling fields alone; the program's own result there is not
+established, so this is this client's choice. A missing directory uses
 explicitly local untextured rain/snow art through the same emission and lifetime
 model.
 

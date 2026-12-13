@@ -136,11 +136,66 @@ fn missing_and_bad_images_remain_unavailable_without_replacing_authored_data() {
             .is_none()
     );
     assert!(read(&fixture.0, "../default").is_err());
+}
+#[test]
+#[allow(clippy::float_cmp, reason = "exact authored and default scalars")]
+fn one_bad_number_keeps_its_file_and_its_sibling_fields() {
+    let fixture = Fixture::new();
     fixture.file(
         "default.ini",
-        "[Settings]\nRainFalling1=1\n[Falling1]\nMaxSpeed=NaN\n",
+        "[Settings]\nRainFalling1= 7up\nRainFalling2=-2\nRainFalling3=none\n\
+         SnowFalling1=-1\nRainSplashing1=+4\n\
+         [Falling7]\nMaxSpeed=NaN\nAcceleration=-3.5\nWidth=wide\nHeight=2.5\n\
+         Rate=inf\nFrames=16cells\nOrientation=-1\n\
+         [Falling-2]\nMaxSpeed=12\n[Falling0]\nMaxSpeed=9\n\
+         [Splashing4]\nLife=-0.25\nChance=often\n",
     );
-    assert!(read(&fixture.0, "example").is_err());
+    let result = read(&fixture.0, "example").unwrap().unwrap();
+    let rain = &result.kinds[0];
+    // A present integer keeps its signed decimal prefix, or zero without digits.
+    assert_eq!(
+        rain.falling
+            .iter()
+            .map(|fall| fall.max_speed)
+            .collect::<Vec<_>>(),
+        [FLOAT_DEFAULT, 12.0, 9.0]
+    );
+    let first = &rain.falling[0];
+    assert_eq!(first.acceleration, -3.5);
+    assert_eq!(
+        (
+            first.appearance.width,
+            first.appearance.height,
+            first.appearance.rate
+        ),
+        (1.0, 2.5, 1.0)
+    );
+    assert_eq!(
+        (first.appearance.frames, first.appearance.orientation),
+        (16, -1)
+    );
+    assert_eq!(
+        (rain.splashing[0].life, rain.splashing[0].chance),
+        (-0.25, FLOAT_DEFAULT)
+    );
+    assert_eq!(result.kinds[1].falling, Vec::<Falling>::new());
+}
+#[test]
+fn a_zone_file_that_cannot_be_opened_or_scanned_uses_the_default() {
+    let fixture = Fixture::new();
+    fixture.file("default.ini", "[Settings]\nRainFalling1=1\n");
+    // A directory in the zone file's place cannot be read as a file.
+    std::fs::create_dir(fixture.0.join("rEsOuRcEs/pReCiPiTaTiOn/blocked.ini")).unwrap();
+    fixture.file("signed.ini", "[Settings]\nValid=-1\nSnowFalling1=1\n");
+    fixture.file("prefix.ini", "[Settings]\nValid=1x\nSnowFalling1=1\n");
+    for (zone, source) in [
+        ("blocked", "default.ini"),
+        ("signed", "default.ini"),
+        ("prefix", "prefix.ini"),
+    ] {
+        let result = read(&fixture.0, zone).unwrap().unwrap();
+        assert_eq!(result.source.file_name().unwrap(), source, "{zone}");
+    }
 }
 #[test]
 #[allow(clippy::float_cmp, reason = "exact representable scalar fixture")]

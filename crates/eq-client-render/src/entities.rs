@@ -949,9 +949,10 @@ pub(super) fn interpolate(
 /// report: the program's floor sweep links a spawn to the first carrier
 /// below it, however far down, when it places and floor-snaps the spawn
 /// (0x48a0fc, 0x48c285, 0x479e37, read R49-27 (d)). Taken at every report
-/// here (inferred, 6.611), and only in a zone with a boat in it. The
-/// remote drawing path retains this client's 600-unit radius from the
-/// boat's origin, independently of the local player's floor-sweep link.
+/// here (inferred, 6.611), and only in a zone with a boat in it. As for
+/// the player's own link, no distance from the boat's origin bounds it: the
+/// 600-unit nearby update query does not clear a link (eqgame.exe 0x445412,
+/// 0x4bfa00, 0x4bfcc1).
 /// The boat it was drawn on stays its boat while any part of its footprint
 /// is over that boat's deck, as the player's own link does
 /// ([`eq_client_core::movement::CollisionWorld::spawn_floor_keeping`]).
@@ -966,15 +967,12 @@ fn ride(
     eq_client_core::movement::CarrierSample,
     eq_client_core::WorldPosition,
 )> {
-    use eq_client_core::movement::{CARRIER_REACH, carrier_local};
     carriers.reports().next()?;
     let soles = Vec3::from_array(render_position(spawn.position)) - Vec3::Y * feet;
     let (id, _) =
         world.spawn_floor_keeping(soles, 0.01, crate::motion::sweep_depth(soles), current)?;
     let report = carriers.latest(id)?;
-    let pose = report.pose(reported);
-    let local = carrier_local(pose, spawn.position);
-    (local.x.hypot(local.y).hypot(local.z) <= CARRIER_REACH).then_some((report.sample(), pose))
+    Some((report.sample(), report.pose(reported)))
 }
 
 /// `spawn`'s report in the frame of the boat at `pose`: its place, and its

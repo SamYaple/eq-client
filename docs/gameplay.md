@@ -1192,8 +1192,8 @@ left. Walking off its floor, despawn or unavailable geometry ends your
 link. The nearby update radius does not cap it. Other players and NPCs
 on a moving boat are drawn moving with its deck between their reports,
 by their own motion across it, and one moving only up or down plays its
-jump or fall. Remote riders retain this client's separate 600-unit drawing
-bound (read R49-27, recording checklist 6.611).
+jump or fall, with the same unbounded floor link (read R49-27, recording
+checklist 6.611).
 
 On EQEmu, take a race-141 boat you stand on by right-clicking it, as the
 Titanium program does; right-click it again to let it go. A right-click on a

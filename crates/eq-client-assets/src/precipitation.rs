@@ -101,12 +101,15 @@ impl Appearance {
 
 /// Read the zone's valid file, otherwise the default, and its local DDS images.
 /// A missing precipitation directory is unavailable, allowing an explicitly
-/// labelled presentation fallback. Malformed selected data is not a successful
-/// read. Only these local files are read; none is modified.
+/// labelled presentation fallback. A zone file that cannot be opened or is
+/// not valid falls through to the default, and one bad number never rejects
+/// its file (`EQGraphicsDX9.dll` 0x1006d9a0-0x1006da80, readers 0x101a78c0).
+/// Only these local files are read; none is modified.
 ///
 /// # Errors
-/// Returns inaccessible or malformed configuration errors. Individual missing
-/// textures are retained in `diagnostics` and leave that sprite unavailable.
+/// Returns an unsafe zone or texture name, or a missing or unreadable default
+/// configuration. Individual missing textures are retained in `diagnostics`
+/// and leave that sprite unavailable.
 pub fn read(install: &Path, zone: &str) -> io::Result<Option<Definitions>> {
     if zone.is_empty() || !zone.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
         return Err(io::Error::new(
@@ -120,12 +123,14 @@ pub fn read(install: &Path, zone: &str) -> io::Result<Option<Definitions>> {
     let Some(folder) = child(&resources, "Precipitation")? else {
         return Ok(None);
     };
-    let selected = child(&folder, &format!("{zone}.ini"))?
-        .map(|path| read_ini(&path).map(|ini| (path, ini)))
-        .transpose()?;
-    // EQGraphicsDX9.dll 0x1006d9a0-0x1006da80.
+    // EQGraphicsDX9.dll 0x1006d9a0-0x1006da80. A zone file which cannot be
+    // found or opened is the same as one without `Valid=1`.
+    let selected = child(&folder, &format!("{zone}.ini"))
+        .ok()
+        .flatten()
+        .and_then(|path| read_ini(&path).ok().map(|ini| (path, ini)));
     let (source, ini) = match selected {
-        Some((path, ini)) if ini.integer("Settings", "Valid", 0).unwrap_or(0) == 1 => (path, ini),
+        Some((path, ini)) if ini.integer("Settings", "Valid", 0) == 1 => (path, ini),
         _ => {
             let path = child(&folder, "default.ini")?.ok_or_else(|| {
                 io::Error::new(
@@ -146,23 +151,23 @@ pub fn read(install: &Path, zone: &str) -> io::Result<Option<Definitions>> {
     let mut cache = BTreeMap::new();
     for (kind, prefix) in ["Rain", "Snow"].into_iter().enumerate() {
         for slot in 1..=3 {
-            let falling = ini.integer("Settings", &format!("{prefix}Falling{slot}"), -1)?;
+            let falling = ini.integer("Settings", &format!("{prefix}Falling{slot}"), -1);
             if falling != -1 {
                 let section = format!("Falling{falling}");
                 let entry = Falling {
                     appearance: appearance(&ini, &section, &folder, &mut result, &mut cache)?,
-                    max_speed: ini.number(&section, "MaxSpeed", FLOAT_DEFAULT)?,
-                    acceleration: ini.number(&section, "Acceleration", FLOAT_DEFAULT)?,
+                    max_speed: ini.number(&section, "MaxSpeed", FLOAT_DEFAULT),
+                    acceleration: ini.number(&section, "Acceleration", FLOAT_DEFAULT),
                 };
                 result.kinds[kind].falling.push(entry);
             }
-            let splash = ini.integer("Settings", &format!("{prefix}Splashing{slot}"), -1)?;
+            let splash = ini.integer("Settings", &format!("{prefix}Splashing{slot}"), -1);
             if splash != -1 {
                 let section = format!("Splashing{splash}");
                 let entry = Splash {
                     appearance: appearance(&ini, &section, &folder, &mut result, &mut cache)?,
-                    life: ini.number(&section, "Life", FLOAT_DEFAULT)?,
-                    chance: ini.number(&section, "Chance", FLOAT_DEFAULT)?,
+                    life: ini.number(&section, "Life", FLOAT_DEFAULT),
+                    chance: ini.number(&section, "Chance", FLOAT_DEFAULT),
                 };
                 result.kinds[kind].splashing.push(entry);
             }
@@ -220,11 +225,11 @@ fn appearance(
         None
     };
     Ok(Appearance {
-        width: ini.number(section, "Width", 1.0)?,
-        height: ini.number(section, "Height", 1.0)?,
-        rate: ini.number(section, "Rate", 1.0)?,
-        frames: ini.integer(section, "Frames", 0)?,
-        orientation: ini.integer(section, "Orientation", 0)?,
+        width: ini.number(section, "Width", 1.0),
+        height: ini.number(section, "Height", 1.0),
+        rate: ini.number(section, "Rate", 1.0),
+        frames: ini.integer(section, "Frames", 0),
+        orientation: ini.integer(section, "Orientation", 0),
         texture,
     })
 }
@@ -283,32 +288,34 @@ impl Ini {
             .get(&(section.to_ascii_lowercase(), key.to_ascii_lowercase()))
             .map(String::as_str)
     }
-    fn integer(&self, section: &str, key: &str, fallback: i32) -> io::Result<i32> {
-        self.value(section, key).map_or(Ok(fallback), |value| {
-            value.parse().map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("invalid precipitation {key}"),
-                )
-            })
-        })
-    }
-    fn number(&self, section: &str, key: &str, fallback: f32) -> io::Result<f32> {
-        let value = self.value(section, key).map_or(Ok(fallback), |value| {
-            value.parse::<f32>().map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("invalid precipitation {key}"),
-                )
-            })
-        })?;
-        if !value.is_finite() || value < 0.0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unsupported precipitation {key}"),
-            ));
+    /// A present integer is its signed decimal prefix, or zero without
+    /// digits; only an absent key takes `fallback`.
+    /// \[I\] A value past the 32-bit range saturates here.
+    fn integer(&self, section: &str, key: &str, fallback: i32) -> i32 {
+        let Some(value) = self.value(section, key) else {
+            return fallback;
+        };
+        let text = value.trim_start();
+        let (negative, digits) = match text.as_bytes().first() {
+            Some(b'-') => (true, &text[1..]),
+            Some(b'+') => (false, &text[1..]),
+            _ => (false, text),
+        };
+        let mut total = 0_i64;
+        for digit in digits.bytes().take_while(u8::is_ascii_digit) {
+            total = (total * 10 + i64::from(digit - b'0')).min(i64::from(u32::MAX));
         }
-        Ok(value)
+        let signed = if negative { -total } else { total };
+        i32::try_from(signed).unwrap_or(if negative { i32::MIN } else { i32::MAX })
+    }
+    /// A present number keeps its sign. \[I\] The program's result for text
+    /// that does not scan as a number is not reliable, so that field alone
+    /// takes its authored default, as a non-finite value does.
+    fn number(&self, section: &str, key: &str, fallback: f32) -> f32 {
+        self.value(section, key)
+            .and_then(|value| value.trim().parse::<f32>().ok())
+            .filter(|value| value.is_finite())
+            .unwrap_or(fallback)
     }
 }
 
