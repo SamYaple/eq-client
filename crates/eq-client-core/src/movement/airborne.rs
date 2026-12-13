@@ -389,9 +389,10 @@ impl AirborneController {
     /// Each call adds its seconds to the step clock; the vertical motion
     /// moves once for each whole step, so a call shorter than a step may
     /// move only across. The programs' on-ground test is made where the
-    /// feet stand before the move: feet moved by the step's vertical speed
-    /// within the ground tolerance of a floor take no gravity that step
-    /// (0x48a2f4 / 0x50ba07).
+    /// feet stand before the move. The legacy split-axis fallback suppresses
+    /// gravity inside its ground tolerance (0x48a2f4 / 0x50ba07). The supported
+    /// combined body path keeps gravity until the previous cached floor clamps
+    /// the proposed position (Titanium 0x4c0391 / 0x48b78f).
     #[allow(clippy::too_many_lines)]
     pub fn step(
         &mut self,
