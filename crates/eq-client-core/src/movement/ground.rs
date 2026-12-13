@@ -24,6 +24,7 @@ pub struct GroundMotion {
     // drawn/network position still uses the same f32 scene coordinates.
     position: DVec3,
     velocity: Vec3,
+    body_floor: Option<super::airborne::BodyFloor>,
 }
 
 impl GroundMotion {
@@ -34,6 +35,7 @@ impl GroundMotion {
         feet.is_finite().then_some(Self {
             position: feet.as_dvec3(),
             velocity: Vec3::ZERO,
+            body_floor: None,
         })
     }
 
@@ -130,6 +132,32 @@ impl GroundMotion {
         )
     }
 
+    fn land_step(
+        self,
+        world: &CollisionWorld,
+        physics: Option<VerticalPhysics>,
+        step: MotionStep,
+    ) -> Option<(Vec3, Option<super::airborne::BodyFloor>)> {
+        let feet = self.feet();
+        let Some(physics) = physics else {
+            return Some((
+                world.step(feet, step.horizontal, step.height),
+                self.body_floor,
+            ));
+        };
+        let mut airborne = AirborneController::using_body_floor(self.body_floor);
+        let landed = airborne.step(world, feet, physics, step);
+        // A refusal hands back the unconsumed trial so the persistent ordinary
+        // controller exposes the actual candidate to automatic posture.
+        if airborne.body_refusal().is_some()
+            || airborne.velocity() != 0.0
+            || airborne.peak().is_some()
+        {
+            return None;
+        }
+        Some((landed, airborne.body_floor))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn frame_using(
         self,
@@ -199,30 +227,25 @@ impl GroundMotion {
         }
         // The existing ordinary sweep is the collision owner. Its diagnostic
         // first-contact query is deliberately not used as movement evidence.
-        let landed = if let Some(physics) = physics {
-            let mut airborne = AirborneController::default();
-            let landed = airborne.step(
-                world,
-                feet,
-                physics,
-                MotionStep {
-                    horizontal: target - feet,
-                    jump: false,
-                    seconds,
-                    height,
-                },
-            );
-            if airborne.velocity() != 0.0 || airborne.peak().is_some() {
-                return None;
-            }
-            landed
-        } else {
-            world.step(feet, target - feet, height)
-        };
+        let (landed, body_floor) = self.land_step(
+            world,
+            physics,
+            MotionStep {
+                horizontal: target - feet,
+                jump: false,
+                seconds,
+                height,
+            },
+        )?;
         // Only a stationary, genuinely dry body can anchor its resolved height
         // to the static face. Re-query support every frame, including real
         // height changes and handovers to the ordinary carrier owner.
-        let landed = if static_ground && !forward && velocity == Vec3::ZERO && seconds > 0. {
+        let landed = if world.body_probe().is_none()
+            && static_ground
+            && !forward
+            && velocity == Vec3::ZERO
+            && seconds > 0.
+        {
             landed.with_y(world.resting_support(landed)?)
         } else {
             world.support(landed)?;
@@ -238,7 +261,11 @@ impl GroundMotion {
         } else {
             landed.as_dvec3()
         };
-        Some(Self { position, velocity })
+        Some(Self {
+            position,
+            velocity,
+            body_floor,
+        })
     }
 }
 

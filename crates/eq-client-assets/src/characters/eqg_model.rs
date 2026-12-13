@@ -109,6 +109,8 @@ impl Model {
             spell_points,
             cosmetics: [None; 2],
             head: None,
+            // [I] EQG definition radius/actor class has not been established.
+            collision_definition: None,
             eqg: Some(rig),
         })
     }

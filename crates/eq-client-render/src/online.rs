@@ -1363,7 +1363,7 @@ fn start_entry(
         state.loading.start(id, move || {
             let loading = std::time::Instant::now();
             let entry =
-                super::zone::Entry::admission(&zone, &player, drawn_by, &directory, generation)
+                super::zone::Entry::admission(&zone, &player, drawn_by, &directory, generation, id)
                     .map(|entry| entry.prepare(navmesh, titanium_swimming));
             if entry.is_ok() {
                 // Read and prepared off the frame thread, behind the

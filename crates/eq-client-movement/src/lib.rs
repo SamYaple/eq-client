@@ -4,6 +4,7 @@ pub mod aim;
 mod bench;
 pub mod boats;
 pub mod body;
+pub mod body_model;
 pub mod drawn;
 pub mod drops;
 pub use drawn::Drawn;

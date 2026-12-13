@@ -277,8 +277,12 @@ fn stance(
     // standing shape now; a refused stand keeps the ducked shape and jump.
     // Passive motion, including a falling body's ineligible jump press,
     // cannot change the shape through this path.
-    let jumping_world = (jump_posture == JumpPosture::StandIfDucked)
-        .then(|| world.clone().with_collision_height(body.height));
+    let jumping_world = (jump_posture == JumpPosture::StandIfDucked).then(|| {
+        world
+            .clone()
+            .with_body_posture(false)
+            .with_collision_height(body.height)
+    });
     let world = jumping_world.as_ref().unwrap_or(world);
     let walking_world = carrier_walking_world(world, client, body.feet_offset, flying, swimming);
     (jump_posture, walking_world.or(jumping_world))

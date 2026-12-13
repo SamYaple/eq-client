@@ -457,13 +457,27 @@ impl EdgeLift {
         if !body.lifted || !body.stand_height.is_finite() {
             return 0.0;
         }
-        let radius = sphere_radius(body.stand_height);
+        self.lift_for_radius(body, sphere_radius(body.stand_height))
+            .unwrap_or(0.0)
+    }
+
+    /// The lift with a verified model/instance radius, without the inferred
+    /// standing-height radius. This does not apply the observed-climb clamp.
+    #[must_use]
+    pub fn lift_for_radius(&self, body: EdgeBody, radius: f32) -> Option<f32> {
+        // eqgame.exe 0x489a32-0x489b09.
+        if !body.stand_height.is_finite() || !radius.is_finite() || radius < 0.0 {
+            return None;
+        }
+        if !body.lifted {
+            return Some(0.0);
+        }
         let lift = self.floor.max(radius);
-        if self.tall_races.contains(&body.race) {
+        Some(if self.tall_races.contains(&body.race) {
             lift.max(body.stand_height * self.tall_share)
         } else {
             lift
-        }
+        })
     }
 
     /// How high over its origin `body` climbs an edge, in units: the lift

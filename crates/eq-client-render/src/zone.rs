@@ -24,6 +24,8 @@ pub(super) struct Entry {
     pub body: PlayerBody,
     /// The checked Titanium head basis, when the admitted model supplies it.
     pub native_head: Option<super::breath::head::Basis>,
+    /// Selected actual native body inputs; absent for unsupported/unknown sources.
+    pub native_body: Option<super::motion::body_model::Selected>,
     /// How many times its authored size the player's model is drawn.
     pub scale: f32,
     /// What the zone's header says about drawing models, which the mesh's
@@ -105,16 +107,16 @@ impl Entry {
     /// The player's own model is drawn by the installed client's rule, with
     /// the zone header's classic model scale flag, as every other spawn is
     /// ([`super::entities::Drawn`]).
-    /// `generation` is the look the player's model draws with
-    /// ([`eq_client_core::player_models::generation`]); only the drawing
-    /// takes it, as the body's height, feet, size and breath come from the
-    /// classic model however it is drawn ([`own_model`]).
+    /// The selected actual WLD model supplies native body metadata where the
+    /// complete ordinary-player path is supported. Other sources keep their
+    /// existing provisional dimensions `[I]`.
     pub(super) fn admission(
         zone_name: &str,
         player: &eq_client_core::PlayerState,
         (client, flag): (eq_client_assets::ui::InstalledClient, Option<u32>),
         directory: &std::path::Path,
         generation: eq_client_core::player_models::Generation,
+        session: u64,
     ) -> Result<Self, String> {
         let zone = eq_client_assets::load_zone(directory, zone_name)
             .map_err(|error| format!("Zone {zone_name} could not be loaded: {error}"))?;
@@ -164,8 +166,21 @@ impl Entry {
             }),
         };
         let (character, height) = own_model(character, luclin);
-        // Use the model's estimated standing offset to project feet.
-        // A fresh server placement can still need a collision step to stand.
+        let native_body = character.as_ref().and_then(|asset| {
+            super::motion::body_model::load(
+                directory,
+                asset.collision_definition(),
+                model,
+                eq_client_movement::body_model::Identity {
+                    session,
+                    class: player.class?,
+                    form: (player.race, player.gender, player.size),
+                },
+                (client, flag),
+            )
+        });
+        // Only the complete dry movement query consumes these new model
+        // dimensions. Keep the shared visual/swimming/carrier body unchanged.
         let feet_offset = eq_client_core::z_offset(player.race, player.size);
         // Lets a logged session be replayed offline with the same feet height.
         debug!(
@@ -182,6 +197,7 @@ impl Entry {
                 size: eq_client_core::size_or_default(player.race, player.size),
             },
             native_head,
+            native_body,
             scale: super::entities::Drawn::by(
                 client,
                 flag,
@@ -227,6 +243,7 @@ impl Entry {
                 size: eq_client_core::size_or_default(race, 0.0),
             },
             native_head: None,
+            native_body: None,
             // The preview stands the model at its mesh's own size.
             scale: 1.0,
             zone_scale: eq_client_assets::scale::ZoneScale::default(),
@@ -325,6 +342,22 @@ pub(super) struct Scene<'w, 's> {
     settings: Option<Res<'w, ViewerSettings>>,
 }
 
+fn install_native_bases(
+    commands: &mut Commands,
+    player: Entity,
+    (body, head): (
+        Option<super::motion::body_model::Selected>,
+        Option<super::breath::head::Basis>,
+    ),
+) {
+    if let Some(source) = body {
+        commands.entity(player).insert(source);
+    }
+    if let Some(basis) = head {
+        commands.entity(player).insert(basis);
+    }
+}
+
 impl Scene<'_, '_> {
     /// Forgets the spawns drawn for an admission the world forgot: a new one,
     /// a camp, or a session that ended.
@@ -399,6 +432,7 @@ impl Scene<'_, '_> {
             placed,
             body,
             native_head,
+            native_body,
             scale,
             zone_scale,
         } = entry;
@@ -474,9 +508,7 @@ impl Scene<'_, '_> {
         );
         if let Some(prepared) = character {
             character::spawn(commands, player, prepared, body.feet_offset, scale);
-            if let Some(basis) = native_head {
-                commands.entity(player).insert(basis);
-            }
+            install_native_bases(commands, player, (native_body, native_head));
         }
         commands.entity(player).insert(placed);
         self.focus(placed.translation);

@@ -1,0 +1,835 @@
+use super::*;
+
+fn close(actual: Vec3, expected: Vec3) {
+    assert!(
+        actual.distance(expected) < 0.00001,
+        "{actual:?} != {expected:?}"
+    );
+}
+
+#[test]
+fn walls_at_thirty_forty_five_and_sixty_degrees_keep_projected_remaining_length() {
+    for degrees in [30.0_f32, 45.0, 60.0] {
+        let angle = degrees.to_radians();
+        let delta = Vec3::new(angle.cos(), 0.0, angle.sin()) * 10.0;
+        let actual = tangent(
+            delta,
+            Hit {
+                fraction: 0.25,
+                outward: Vec3::NEG_X,
+            },
+        )
+        .unwrap();
+        assert!((actual.length() - angle.sin() * 7.5).abs() < 0.00001);
+        assert!(actual.x < 0.0 && actual.z > 0.0);
+        assert!(actual.y.abs() < f32::EPSILON);
+    }
+}
+
+#[test]
+fn vertical_edge_response_keeps_the_three_dimensional_tangent() {
+    let normal = Vec3::new(-0.6, 0.8, 0.0);
+    let result = tangent(
+        Vec3::X * 10.0,
+        Hit {
+            fraction: 0.5,
+            outward: normal,
+        },
+    )
+    .unwrap();
+    assert!(result.y > 0.0);
+    assert!((result.length() - 4.0).abs() < 0.00001);
+}
+
+#[test]
+fn exact_initial_contact_threshold_skips_the_direction_adjustment() {
+    let ordinary = tangent(
+        Vec3::new(1.0, 0.0, 1.0),
+        Hit {
+            fraction: 0.001,
+            outward: Vec3::NEG_X,
+        },
+    )
+    .unwrap()
+    .normalize();
+    let below = tangent(
+        Vec3::new(1.0, 0.0, 1.0),
+        Hit {
+            fraction: 0.001_f32.next_down(),
+            outward: Vec3::NEG_X,
+        },
+    )
+    .unwrap()
+    .normalize();
+    let above = tangent(
+        Vec3::new(1.0, 0.0, 1.0),
+        Hit {
+            fraction: 0.001_f32.next_up(),
+            outward: Vec3::NEG_X,
+        },
+    )
+    .unwrap()
+    .normalize();
+    close(ordinary, above);
+    assert!(ordinary.distance(below) > 0.5);
+}
+
+#[test]
+fn no_tangent_stops_and_a_positive_remainder_uses_its_own_minimum() {
+    assert!(
+        tangent(
+            Vec3::X,
+            Hit {
+                fraction: 0.5,
+                outward: Vec3::NEG_X
+            }
+        )
+        .is_none()
+    );
+    let result = tangent(
+        Vec3::new(1.0, 0.0, 1.0),
+        Hit {
+            fraction: 1.0,
+            outward: Vec3::NEG_X,
+        },
+    )
+    .unwrap();
+    assert!((result.length() - 0.0001).abs() < 1e-9);
+}
+
+#[test]
+fn second_block_stops_without_a_third_cast_and_retry_starts_at_original_origin() {
+    let start = Vec3::new(2.0, 3.0, 4.0);
+    let delta = Vec3::new(10.0, 0.0, 10.0);
+    let mut calls = Vec::new();
+    let result = resolve(start, delta, |from, step| {
+        calls.push((from, step));
+        Ok(Some(Hit {
+            fraction: if calls.len() == 1 { 0.4 } else { 0.5 },
+            outward: Vec3::NEG_X,
+        }))
+    })
+    .unwrap();
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|(from, _)| *from == start));
+    close(result, reached(start, calls[1].1, 0.5));
+    assert!(result.z < start.z + delta.z);
+}
+
+#[test]
+fn clear_and_tiny_segments_keep_the_distinct_position_retreat() {
+    close(
+        resolve(Vec3::ZERO, Vec3::X * 10.0, |_, _| Ok(None)).unwrap(),
+        Vec3::X * 9.999,
+    );
+    close(
+        resolve(Vec3::ZERO, Vec3::X * 0.0005, |_, _| Ok(None)).unwrap(),
+        Vec3::ZERO,
+    );
+    close(
+        resolve(Vec3::ZERO, Vec3::ZERO, |_, _| panic!("zero must not cast")).unwrap(),
+        Vec3::ZERO,
+    );
+    assert!(resolve(Vec3::ZERO, Vec3::X, |_, _| Err(())).is_none());
+}
+
+fn plane() -> CollisionWorld {
+    CollisionWorld::new([
+        [[-20.0, 0.0, -20.0], [-20.0, 0.0, 20.0], [20.0, 0.0, 20.0]],
+        [[-20.0, 0.0, -20.0], [20.0, 0.0, 20.0], [20.0, 0.0, -20.0]],
+    ])
+    .unwrap()
+}
+
+#[test]
+fn candidate_floor_uses_the_separate_small_sphere_and_distinct_bias() {
+    let world = plane();
+    for stand in [0.0, 1.0, 3.75, 12.0] {
+        let floor = world.body_candidate_floor(Vec3::Y * 10.0, stand).unwrap();
+        assert!((floor - 0.002).abs() < 0.00001, "{stand}: {floor}");
+    }
+    assert!(
+        world
+            .body_candidate_floor(Vec3::splat(f32::NAN), 3.0)
+            .is_none()
+    );
+    assert!(world.body_candidate_floor(Vec3::Y, -1.0).is_none());
+    assert!(world.body_segment(Vec3::ZERO, Vec3::X, 7.5).is_none());
+}
+
+#[test]
+fn floor_probe_width_scales_with_standing_reference_not_body_radius() {
+    let ledge = CollisionWorld::new([
+        [[0.0, 0.0, -20.0], [0.0, 0.0, 20.0], [20.0, 0.0, 20.0]],
+        [[0.0, 0.0, -20.0], [20.0, 0.0, 20.0], [20.0, 0.0, -20.0]],
+    ])
+    .unwrap();
+    let origin = Vec3::new(-0.25, 10.0, 0.0);
+    assert!(ledge.body_candidate_floor(origin, 1.0).is_none());
+    assert!(ledge.body_candidate_floor(origin, 10.0).is_some());
+    let huge_body = ledge
+        .clone()
+        .with_body_sphere(super::super::BodySphere::new(9.0, 3.75, 9.0));
+    assert_eq!(huge_body.body_candidate_floor(origin, 1.0), None);
+    assert_eq!(
+        huge_body.body_candidate_floor(origin, 10.0),
+        ledge.body_candidate_floor(origin, 10.0)
+    );
+    assert!(
+        ledge
+            .body_candidate_floor(Vec3::new(-100.0, 10.0, 0.0), 10.0)
+            .is_none()
+    );
+}
+
+fn body_world(triangles: Vec<[[f32; 3]; 3]>) -> CollisionWorld {
+    let radius = 2.0;
+    CollisionWorld::new(triangles)
+        .unwrap()
+        .with_body_sphere(super::super::BodySphere::new(radius, 3.0, 2.0))
+        .with_body_room(
+            HeadroomProbe {
+                floor_radius: 0.3,
+                ceiling_radius: radius,
+                floor_bias: 0.001,
+                floor_offset: 0.0,
+                retreat: 0.001,
+                permits_missing_floor: false,
+                permits_missing_ceiling: true,
+            },
+            6.0,
+            0.5,
+        )
+}
+
+fn plane_at(y: f32, start: f32) -> Vec<[[f32; 3]; 3]> {
+    vec![
+        [[start, y, -20.0], [start, y, 20.0], [30.0, y, 20.0]],
+        [[start, y, -20.0], [30.0, y, 20.0], [30.0, y, -20.0]],
+    ]
+}
+
+#[test]
+fn resolved_wall_contact_does_not_borrow_an_elevated_floor() {
+    let faces = plane_at(0.0, -20.0)
+        .into_iter()
+        .chain([
+            [[10.0, 0.0, -20.0], [10.0, 30.0, -20.0], [10.0, 30.0, 20.0]],
+            [[10.0, 0.0, -20.0], [10.0, 30.0, 20.0], [10.0, 0.0, 20.0]],
+        ])
+        .collect();
+    let world = body_world(faces);
+    let result = world.walk_with_guard(
+        Vec3::ZERO,
+        Vec3::X * 20.0,
+        6.0,
+        Support::Optional {
+            climb: 100.0,
+            drop: 0.0,
+        },
+        LiquidGuard::Lava,
+    );
+    assert!(result.x < 8.0 && result.x > 7.99, "{result:?}");
+    assert!(result.y.abs() < f32::EPSILON, "{result:?}");
+    let cached = world
+        .body_move(
+            Vec3::ZERO,
+            Vec3::X * 20.0,
+            6.0,
+            Support::Optional {
+                climb: 100.0,
+                drop: 0.0,
+            },
+            LiquidGuard::Lava,
+            false,
+        )
+        .unwrap_or_else(|_| panic!("dry fixture"));
+    assert!(cached.refreshed && !cached.refused);
+    assert!((cached.floor.unwrap() - 0.002).abs() < 0.00001);
+}
+
+#[test]
+fn clear_body_crossing_refreshes_the_candidate_floor_without_a_fixed_climb() {
+    let faces = plane_at(0.0, -20.0)
+        .into_iter()
+        .chain(plane_at(2.0, 10.0))
+        .chain([
+            [[10.0, 0.0, -20.0], [10.0, 2.0, -20.0], [10.0, 2.0, 20.0]],
+            [[10.0, 0.0, -20.0], [10.0, 2.0, 20.0], [10.0, 0.0, 20.0]],
+        ])
+        .collect();
+    let world = body_world(faces);
+    let result = world.walk_with_guard(
+        Vec3::X * 7.0,
+        Vec3::X * 5.0,
+        6.0,
+        Support::Optional {
+            climb: 0.0,
+            drop: 0.0,
+        },
+        LiquidGuard::Lava,
+    );
+    assert!(result.x > 11.99, "{result:?}");
+    assert!(
+        result.y.abs() < f32::EPSILON,
+        "body does not consume its new floor: {result:?}"
+    );
+    let cache = world
+        .body_move(
+            Vec3::X * 7.0,
+            Vec3::X * 5.0,
+            6.0,
+            Support::Optional {
+                climb: 0.0,
+                drop: 0.0,
+            },
+            LiquidGuard::Lava,
+            false,
+        )
+        .unwrap_or_else(|_| panic!("dry fixture"));
+    assert!((cache.floor.unwrap() - 2.002).abs() < 0.00001);
+}
+
+#[test]
+fn candidate_floor_and_ceiling_refusal_restores_the_whole_move() {
+    let mut roof = plane_at(7.5, -20.0);
+    for face in &mut roof {
+        face.swap(1, 2);
+    }
+    let faces = plane_at(0.0, -20.0)
+        .into_iter()
+        .chain(plane_at(2.0, 10.0))
+        .chain(roof)
+        .collect();
+    let world = body_world(faces);
+    let start = Vec3::X * 7.0;
+    let result = world.walk_with_guard(
+        start,
+        Vec3::X * 5.0,
+        6.0,
+        Support::Optional {
+            climb: 100.0,
+            drop: 100.0,
+        },
+        LiquidGuard::Lava,
+    );
+    assert_eq!(result, start);
+}
+
+fn raised_riser(height: f32, end: f32) -> CollisionWorld {
+    let mut faces = plane_at(0.0, -20.0);
+    faces.extend([
+        [
+            [10.0, height, -20.0],
+            [10.0, height, 20.0],
+            [end, height, 20.0],
+        ],
+        [
+            [10.0, height, -20.0],
+            [end, height, 20.0],
+            [end, height, -20.0],
+        ],
+        [
+            [10.0, 0.0, -20.0],
+            [10.0, height, -20.0],
+            [10.0, height, 20.0],
+        ],
+        [[10.0, 0.0, -20.0], [10.0, height, 20.0], [10.0, 0.0, 20.0]],
+        [[end, 0.0, -20.0], [end, height, 20.0], [end, height, -20.0]],
+        [[end, 0.0, -20.0], [end, 0.0, 20.0], [end, height, 20.0]],
+    ]);
+    CollisionWorld::new(faces)
+        .unwrap()
+        .with_body_sphere(super::super::BodySphere::new(6.0, 3.75, 6.0))
+        .with_body_room(
+            HeadroomProbe {
+                floor_radius: 0.375,
+                ceiling_radius: 6.0,
+                floor_bias: 0.001,
+                floor_offset: 0.0,
+                retreat: 0.001,
+                permits_missing_floor: false,
+                permits_missing_ceiling: true,
+            },
+            7.5,
+            0.5,
+        )
+}
+
+#[test]
+fn combined_controller_climbs_explicit_five_high_post_and_four_high_thin_rail() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    for (height, end, stride, steps, reaches_top) in [
+        (5.0, 16.0, 0.5, 60, true),
+        (4.0, 10.2, 0.5, 60, false),
+        (4.0, 10.2, 0.1, 300, true),
+    ] {
+        let world = raised_riser(height, end);
+        let mut controller = AirborneController::default();
+        let mut feet = Vec3::ZERO;
+        let mut highest = feet.y;
+        let mut highest_at = feet;
+        let mut highest_from = feet;
+        let physics = super::super::VerticalPhysics {
+            ground_tolerance: 0.501,
+            climb: 0.0,
+            edge_climb: None,
+            airborne_clear: 0.0,
+            ..PROVISIONAL_PHYSICS
+        };
+        // Each sampling phase stays inside the same authored landing floor.
+        for _ in 0..steps {
+            let from = feet;
+            feet = controller.step_into_water(
+                &world,
+                feet,
+                physics,
+                MotionStep {
+                    horizontal: Vec3::X * stride,
+                    jump: false,
+                    seconds: 0.05,
+                    height: 7.5,
+                },
+            );
+            if feet.y > highest {
+                highest = feet.y;
+                highest_at = feet;
+                highest_from = from;
+            }
+        }
+        if reaches_top {
+            assert!(
+                highest >= height,
+                "height={height}, stride={stride}, peak={highest}, at={highest_at:?}, from={highest_from:?}, end={feet:?}"
+            );
+        } else {
+            // The original half-unit strides skip the .2-wide top. Its previous
+            // floor probe meets the near edge, returning the small sphere's
+            // bottom below that top; the next frame consumes exactly that cache.
+            assert!(highest_from.x < 10.0 && highest_at.x > end);
+            let sphere = world.body_sphere().unwrap();
+            let floor = world
+                .body_candidate_floor(
+                    highest_from + Vec3::Y * (sphere.origin_height() + sphere.lift()),
+                    sphere.origin_height(),
+                )
+                .unwrap();
+            assert!(floor < height && floor > height - sphere.origin_height() * 0.1);
+            // .001 is the separate body distance retreat, not a fitted epsilon.
+            assert!(
+                highest <= floor && highest >= floor - 0.001,
+                "{highest} / {floor}"
+            );
+        }
+        assert!(feet.x > 20.0, "height={height}, end={feet:?}");
+        assert!(feet.y >= 0.0 && feet.y < 0.01, "{feet:?}");
+    }
+}
+
+#[test]
+fn high_face_remains_blocked_with_no_fixed_step_or_airborne_clearance() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = raised_riser(30.0, 16.0);
+    let mut controller = AirborneController::default();
+    let mut feet = Vec3::ZERO;
+    for _ in 0..50 {
+        feet = controller.step_into_water(
+            &world,
+            feet,
+            PROVISIONAL_PHYSICS,
+            MotionStep {
+                horizontal: Vec3::X * 0.5,
+                jump: false,
+                seconds: 0.05,
+                height: 7.5,
+            },
+        );
+    }
+    assert!(feet.x < 4.0 && feet.x > 3.9, "{feet:?}");
+    assert!(feet.y < 0.01 && feet.y >= 0.0, "{feet:?}");
+}
+
+#[test]
+fn falling_inside_support_band_keeps_descent_until_the_previous_floor_clamp() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = body_world(plane_at(0.0, -20.0));
+    let mut controller = AirborneController::default();
+    let physics = super::super::VerticalPhysics {
+        gravity: 20.0,
+        ground_tolerance: 0.0,
+        ..PROVISIONAL_PHYSICS
+    };
+    let input = MotionStep {
+        horizontal: Vec3::ZERO,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let approaching = controller.step_into_water(&world, Vec3::Y * 0.1, physics, input);
+    assert!((approaching.y - 0.051).abs() < 0.00001, "{approaching:?}");
+    assert_eq!(controller.velocity().to_bits(), (-1.0_f32).to_bits());
+    let landed = controller.step_into_water(&world, approaching, physics, input);
+    assert!(
+        (landed.y - 0.003).abs() < 0.00001,
+        "{approaching:?} -> {landed:?}"
+    );
+    assert!(controller.velocity().abs() < f32::EPSILON);
+    assert!(controller.take_landing().is_some());
+}
+
+#[test]
+fn near_floor_rest_still_receives_gravity_before_the_cached_floor_clamp() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = body_world(plane_at(0.0, -20.0));
+    let mut controller = AirborneController::default();
+    let physics = super::super::VerticalPhysics {
+        gravity: 20.0,
+        ground_tolerance: 0.501,
+        ..PROVISIONAL_PHYSICS
+    };
+    let input = MotionStep {
+        horizontal: Vec3::ZERO,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let mut feet = controller.step_into_water(&world, Vec3::Y * 0.2, physics, input);
+    assert!((feet.y - 0.151).abs() < 0.00001, "{feet:?}");
+    assert_eq!(controller.velocity().to_bits(), (-1.0_f32).to_bits());
+    for _ in 0..10 {
+        feet = controller.step_into_water(&world, feet, physics, input);
+    }
+    assert!((feet.y - 0.003).abs() < 0.00001, "{feet:?}");
+    assert!(controller.velocity().abs() < f32::EPSILON);
+}
+
+#[test]
+fn body_ceiling_contact_does_not_cancel_fall_in_the_near_floor_band() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let mut roof = plane_at(7.4, -20.0);
+    for face in &mut roof {
+        face.swap(1, 2);
+    }
+    let world = body_world(plane_at(0.0, -20.0).into_iter().chain(roof).collect());
+    let mut controller = AirborneController::default();
+    let physics = super::super::VerticalPhysics {
+        ground_tolerance: 0.501,
+        ..PROVISIONAL_PHYSICS
+    };
+    let input = MotionStep {
+        horizontal: Vec3::ZERO,
+        jump: true,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let mut feet = controller.step_into_water(&world, Vec3::ZERO, physics, input);
+    assert!(controller.take_jump());
+    // An unblocked first jump travels .42; this body's top meets the roof at .4.
+    assert!(feet.y > 0.0 && feet.y < 0.4, "{feet:?}");
+    assert!(controller.velocity().abs() < f32::EPSILON);
+    for _ in 0..30 {
+        feet = controller.step_into_water(
+            &world,
+            feet,
+            physics,
+            MotionStep {
+                jump: false,
+                ..input
+            },
+        );
+    }
+    assert!((feet.y - 0.003).abs() < 0.00001, "{feet:?}");
+    assert!(controller.take_landing().is_some());
+}
+
+#[test]
+fn combined_jump_hits_the_same_body_sphere_then_falls_and_lands() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let mut roof = plane_at(10.0, -20.0);
+    for face in &mut roof {
+        face.swap(1, 2);
+    }
+    let world = body_world(plane_at(0.0, -20.0).into_iter().chain(roof).collect());
+    let mut controller = AirborneController::default();
+    let mut feet = Vec3::ZERO;
+    let mut highest = feet.y;
+    let mut launched = false;
+    for index in 0..100 {
+        feet = controller.step_into_water(
+            &world,
+            feet,
+            PROVISIONAL_PHYSICS,
+            MotionStep {
+                horizontal: Vec3::ZERO,
+                jump: index == 0,
+                seconds: 0.05,
+                height: 6.0,
+            },
+        );
+        launched |= controller.take_jump();
+        highest = highest.max(feet.y);
+    }
+    assert!(launched);
+    assert!(highest > 0.2 && highest <= 3.01, "{highest}");
+    assert!(
+        (feet.y - 0.003).abs() < 0.00001,
+        "floor return plus distinct body position retreat: {feet:?}"
+    );
+    assert!(controller.velocity().abs() < f32::EPSILON);
+}
+
+struct OriginKind {
+    kind: Option<u8>,
+    observed: std::sync::Arc<std::sync::Mutex<Vec<Vec3>>>,
+}
+impl super::super::Liquids for OriginKind {
+    fn body_region(&self, origin: Vec3) -> Option<u8> {
+        self.observed.lock().unwrap().push(origin);
+        self.kind
+    }
+    fn liquid_at(&self, _: Vec3) -> Option<super::super::Liquid> {
+        None
+    }
+    fn passes_through(&self, _: Vec3, _: Vec3, _: super::super::Liquid) -> bool {
+        false
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn super::super::Liquids>> {
+        None
+    }
+}
+
+#[test]
+fn actual_segment_refreshes_region_at_the_unlifted_origin_and_unknown_does_not_move() {
+    use std::sync::{Arc, Mutex};
+    let sampled = Arc::new(Mutex::new(Vec::new()));
+    let world = body_world(plane_at(0.0, -20.0))
+        .with_liquids(OriginKind {
+            kind: Some(0),
+            observed: sampled.clone(),
+        })
+        .with_body_regions(2.0, false);
+    let moved = world.walk_with_guard(
+        Vec3::X * 4.0,
+        Vec3::X,
+        6.0,
+        Support::Optional {
+            climb: 0.0,
+            drop: 0.0,
+        },
+        LiquidGuard::Lava,
+    );
+    assert!(moved.x > 4.9);
+    assert_eq!(
+        sampled.lock().unwrap().as_slice(),
+        &[Vec3::new(4.0, 3.0, 0.0)]
+    );
+    let unknown = body_world(plane_at(0.0, -20.0))
+        .with_liquids(OriginKind {
+            kind: None,
+            observed: sampled,
+        })
+        .with_body_regions(2.0, false);
+    let start = Vec3::X * 4.0;
+    assert_eq!(
+        unknown.walk_with_guard(
+            start,
+            Vec3::X,
+            6.0,
+            Support::Optional {
+                climb: 100.0,
+                drop: 100.0
+            },
+            LiquidGuard::Lava
+        ),
+        start
+    );
+}
+
+#[test]
+fn deliberate_duck_and_stand_trials_preserve_radius_and_restore_standing_lift() {
+    let world = body_world(plane_at(0.0, -20.0));
+    let ducked = world.clone().with_body_posture(true);
+    assert!((ducked.body_sphere().unwrap().radius() - 2.0).abs() < f32::EPSILON);
+    assert!(ducked.body_sphere().unwrap().lift().abs() < f32::EPSILON);
+    assert!((ducked.body_room.unwrap().need - 4.0).abs() < f32::EPSILON);
+    let standing = ducked.with_body_posture(false);
+    assert!((standing.body_sphere().unwrap().lift() - 2.0).abs() < f32::EPSILON);
+    assert!((standing.body_room.unwrap().need - 6.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn raised_candidate_floor_is_latched_then_consumed_inside_the_next_body_segment() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = body_world(
+        plane_at(0.0, -20.0)
+            .into_iter()
+            .chain(plane_at(2.0, 10.0))
+            .collect(),
+    );
+    let mut controller = AirborneController::default();
+    let step = |horizontal| MotionStep {
+        horizontal,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let first = controller.step_into_water(
+        &world,
+        Vec3::X * 7.0,
+        PROVISIONAL_PHYSICS,
+        step(Vec3::X * 5.0),
+    );
+    assert!(
+        first.x > 11.99 && first.y < 0.01,
+        "new floor is not snapped early: {first:?}"
+    );
+    let second = controller.step_into_water(&world, first, PROVISIONAL_PHYSICS, step(Vec3::ZERO));
+    assert!(
+        second.y > 2.0 && second.y <= 2.002,
+        "cached floor is consumed next: {second:?}"
+    );
+    // Moving to a different actual position cannot reuse that elevated cache.
+    let corrected = controller.step_into_water(
+        &world,
+        Vec3::X * -10.0,
+        PROVISIONAL_PHYSICS,
+        step(Vec3::ZERO),
+    );
+    assert!(corrected.y >= 0.0 && corrected.y < 0.01, "{corrected:?}");
+}
+
+#[test]
+fn headroom_refusal_does_not_publish_the_unaccepted_candidates_floor_cache() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let mut roof = plane_at(7.5, -20.0);
+    for face in &mut roof {
+        face.swap(1, 2);
+    }
+    let world = body_world(
+        plane_at(0.0, -20.0)
+            .into_iter()
+            .chain(plane_at(2.0, 10.0))
+            .chain(roof)
+            .collect(),
+    );
+    let mut controller = AirborneController::default();
+    let step = |horizontal| MotionStep {
+        horizontal,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let start =
+        controller.step_into_water(&world, Vec3::X * 7.0, PROVISIONAL_PHYSICS, step(Vec3::ZERO));
+    let refused =
+        controller.step_into_water(&world, start, PROVISIONAL_PHYSICS, step(Vec3::X * 5.0));
+    assert_eq!(refused, start);
+    let after = controller.step_into_water(&world, refused, PROVISIONAL_PHYSICS, step(Vec3::ZERO));
+    assert!(
+        after.y < 0.01,
+        "refused floor leaked into the next physics step: {after:?}"
+    );
+}
+
+#[test]
+fn actual_room_refusal_survives_stopped_output_then_clears_on_next_step_and_reset() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let mut roof = plane_at(7.5, -20.0);
+    for face in &mut roof {
+        face.swap(1, 2);
+    }
+    let world = body_world(
+        plane_at(0.0, -20.0)
+            .into_iter()
+            .chain(plane_at(2.0, 10.0))
+            .chain(roof)
+            .collect(),
+    );
+    let mut controller = AirborneController::default();
+    let start = Vec3::X * 7.0;
+    let step = |horizontal| MotionStep {
+        horizontal,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let stopped =
+        controller.step_into_water(&world, start, PROVISIONAL_PHYSICS, step(Vec3::X * 5.0));
+    assert_eq!(stopped, start);
+    let refused = controller
+        .body_refusal()
+        .expect("actual raised candidate refused room");
+    assert!(refused.candidate.x > start.x + 4.99);
+    close(refused.hit.origin, refused.candidate + Vec3::Y * 5.0);
+    assert!(refused.hit.bounds.floor.unwrap() > 2.0);
+    controller.step_into_water(&world, start, PROVISIONAL_PHYSICS, step(Vec3::ZERO));
+    assert!(
+        controller.body_refusal().is_none(),
+        "clear current step cannot retain an old refusal"
+    );
+    controller.step_into_water(&world, start, PROVISIONAL_PHYSICS, step(Vec3::X * 5.0));
+    assert!(controller.body_refusal().is_some());
+    controller.reset();
+    assert!(controller.body_refusal().is_none());
+}
+
+#[test]
+fn ordinary_ground_owner_keeps_the_refreshed_floor_for_its_next_frame() {
+    struct Dry;
+    impl super::super::Liquids for Dry {
+        fn liquid_at(&self, _: Vec3) -> Option<super::super::Liquid> {
+            None
+        }
+        fn passes_through(&self, _: Vec3, _: Vec3, _: super::super::Liquid) -> bool {
+            false
+        }
+        fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+            true
+        }
+        fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn super::super::Liquids>> {
+            Some(Box::new(Self))
+        }
+    }
+    use super::super::{GroundMotion, PROVISIONAL_PHYSICS};
+    use std::time::Duration;
+    let world = body_world(
+        plane_at(0.0, -20.0)
+            .into_iter()
+            .chain(plane_at(4.0, 10.0))
+            .collect(),
+    )
+    // Deliberately synthetic separated query origins: the raised body clears
+    // this floor, while a fresh unlifted initializer is wholly below it. This
+    // isolates cache ownership, not any player's native lift/radius constants.
+    .with_body_sphere(super::super::BodySphere::new(2.0, 3.0, 5.0))
+    .with_liquids(Dry);
+    let before = GroundMotion::new(Vec3::X * 7.0).unwrap();
+    let first = before
+        .frame_with_physics(
+            &world,
+            6.0,
+            Vec3::X,
+            100.0,
+            true,
+            Duration::from_millis(150),
+            PROVISIONAL_PHYSICS,
+        )
+        .unwrap();
+    assert!(first.feet().x > 11.99 && first.feet().y < 0.01);
+    let second = first
+        .frame_with_physics(
+            &world,
+            6.0,
+            Vec3::ZERO,
+            100.0,
+            false,
+            Duration::from_millis(50),
+            PROVISIONAL_PHYSICS,
+        )
+        .unwrap();
+    assert!(
+        second.feet().y > 4.0,
+        "short-lived vertical adapter lost previous floor: {:?}",
+        second.feet()
+    );
+}

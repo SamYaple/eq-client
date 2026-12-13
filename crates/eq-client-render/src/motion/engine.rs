@@ -30,7 +30,16 @@ pub(crate) struct InputParams<'w, 's> {
     lifts: Option<Res<'w, crate::doors::LiftReach>>,
     combat: Option<Res<'w, crate::combat::CombatState>>,
     asked: Option<Res<'w, crate::confirm::Asked>>,
-    players: Query<'w, 's, (&'static PlayerBody, &'static Transform), With<Player>>,
+    players: Query<
+        'w,
+        's,
+        (
+            &'static PlayerBody,
+            &'static Transform,
+            Option<&'static super::body_model::Selected>,
+        ),
+        With<Player>,
+    >,
     cameras: Query<'w, 's, (&'static OrbitCamera, Has<crate::camera::FreeCamera>)>,
     settings: Res<'w, crate::ViewerSettings>,
     messages: Res<'w, crate::hud::messages::Messages>,
@@ -111,6 +120,17 @@ fn key_facts(keys: &crate::keys::Keys, navigation: &crate::navigation::Navigatio
     }
 }
 
+// Pure read of this frame's usable permission inputs. The selected body and
+// the ordinary controller use the same facts, before choices are updated.
+fn movement(params: &InputParams) -> Option<eq_client_core::movement::MovementOptions> {
+    let world = params.online.world();
+    let wanted = eq_client_core::movement::offered_options(&params.options.options.qol, world);
+    params
+        .movement_sync
+        .as_deref()
+        .map_or(Some(wanted), |sync| sync.usable(world.session_id(), wanted))
+}
+
 /// Reads the frame from the engine.
 fn reads<'a>(
     params: &'a InputParams,
@@ -129,13 +149,7 @@ fn reads<'a>(
         qol,
         auto_duck: params.options.options.allow_auto_duck,
         auto_stand: params.options.options.allow_auto_stand,
-        movement: {
-            let wanted = eq_client_core::movement::offered_options(qol, online.world());
-            params
-                .movement_sync
-                .as_deref()
-                .map_or(Some(wanted), |sync| sync.usable(session, wanted))
-        },
+        movement: movement(params),
         lifts: params.lifts.as_deref().map(|lifts| &lifts.0),
         attack: params.combat.as_deref().map(|combat| Attack {
             requested: combat.requested_in(session),
@@ -149,7 +163,7 @@ fn reads<'a>(
             .players
             .single()
             .ok()
-            .map(|(body, drawn)| (*body, drawn_of(drawn))),
+            .map(|(body, drawn, _)| (*body, drawn_of(drawn))),
         viewing: params.cameras.single().ok().map(viewing),
         client: params.settings.0.installed_client,
         resources: params.hud.as_deref().and_then(|hud| hud.resource_estimate),
@@ -227,11 +241,38 @@ pub(crate) fn input(params: InputParams, mut changes: InputChanges) {
         changes.controls.pause_prediction();
     }
     let collision = params.collision.view(&params.online);
+    let world = params.online.world();
+    let source = params
+        .players
+        .single()
+        .ok()
+        .and_then(|(_, _, source)| source);
+    let query = source.and_then(|source| {
+        source.frame(
+            session(&params.online),
+            &changes.controls,
+            (
+                params.settings.0.installed_client,
+                movement(&params),
+                super::body_model::mount_state(world, params.spells.as_deref()),
+            ),
+        )
+    });
+    let native_collision = collision
+        .as_deref()
+        .zip(query)
+        .map(|(world, query)| query.world(world));
     let mut reads = reads(
         &params,
         changes.controls.following.is_some(),
-        collision.as_deref(),
+        native_collision.as_ref().or(collision.as_deref()),
     );
+    if let Some(query) = query
+        && let Some((body, _)) = &mut reads.spawned
+    {
+        body.feet_offset = query.scaled.origin_height;
+        body.height = 2.0 * query.scaled.origin_height;
+    }
     if seated {
         // The accepted seat follows this frame's earlier key edges. Do not
         // replay an autorun toggle against the still-standing observed world.

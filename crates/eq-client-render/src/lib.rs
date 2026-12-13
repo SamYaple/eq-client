@@ -960,6 +960,7 @@ fn setup_scene(
             placed,
             body,
             native_head: None,
+            native_body: None,
             // The offline viewer stands its model at the mesh's own size,
             // with no spawn to size it by.
             scale: 1.0,

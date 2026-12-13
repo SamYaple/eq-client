@@ -33,7 +33,7 @@ pub struct HeadroomProbe {
 }
 
 impl HeadroomProbe {
-    fn valid(self) -> bool {
+    pub(super) fn valid(self) -> bool {
         self.floor_radius.is_finite()
             && self.floor_radius > 0.0
             && self.ceiling_radius.is_finite()
@@ -243,7 +243,7 @@ fn options(reach: f32) -> ShapeCastOptions {
     }
 }
 
-fn sphere_floor(
+pub(super) fn sphere_floor(
     surface: Surface<'_>,
     origin: Vec3,
     radius: f32,

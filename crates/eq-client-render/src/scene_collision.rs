@@ -65,6 +65,10 @@ pub(super) fn object_transform(object: &eq_client_assets::ZoneObject) -> Transfo
 pub(super) struct ZoneLiquids(pub(super) eq_client_assets::regions::ZoneRegions);
 
 impl eq_client_core::movement::Liquids for ZoneLiquids {
+    fn body_region(&self, origin: Vec3) -> Option<u8> {
+        self.0.kind_at(origin.to_array()).map(|kind| kind.0)
+    }
+
     fn surface_water_identity(&self, origin: Vec3) -> Option<usize> {
         self.0.surface_motion_water_identity(origin.to_array())
     }

@@ -109,6 +109,7 @@ fn held_pose_keeps_final_frame_while_locomotion_still_loops() {
         spell_points: [None; 10],
         cosmetics: [None; 2],
         head: None,
+        collision_definition: None,
         eqg: None,
     };
     for time in [1.0, 1.5, 2.0, 10.0] {
@@ -159,6 +160,7 @@ fn a_clip_lasts_as_long_as_its_longest_track() {
         spell_points: [None; 10],
         cosmetics: [None; 2],
         head: None,
+        collision_definition: None,
         eqg: None,
     };
     assert!((asset.clip_seconds("C05").unwrap() - 0.8).abs() < 0.0001);
@@ -228,6 +230,7 @@ fn a_clip_moves_the_body_only_with_a_track_below_the_root() {
         spell_points: [None; 10],
         cosmetics: [None; 2],
         head: None,
+        collision_definition: None,
         eqg: None,
     };
     assert!(!asset.clip_moves_body("L01"));
@@ -304,6 +307,7 @@ fn attachments_come_in_the_poses_frame() {
         spell_points: [None; 10],
         cosmetics: [None; 2],
         head: None,
+        collision_definition: None,
         eqg: None,
     };
     let (_, attachments) = asset.pose_with_attachments("", 0.0, true, &[]);
@@ -338,6 +342,7 @@ fn the_top_is_the_drawn_heads_else_the_highest_drawn_point() {
         spell_points: [None; 10],
         cosmetics: [None; 2],
         head: None,
+        collision_definition: None,
         eqg: None,
     };
     let still = [Mat4::IDENTITY];
@@ -400,6 +405,7 @@ fn a_model_stands_on_the_lowest_point_its_standing_clip_reaches() {
             spell_points: [None; 10],
             cosmetics: [None; 2],
             head: None,
+            collision_definition: None,
             eqg: None,
         };
         let pose = asset.pose("", 0.0);
@@ -457,6 +463,7 @@ fn joints_place_the_bind_vertices_where_wld_skinning_puts_them() {
         spell_points: [None; 10],
         cosmetics: [None; 2],
         head: None,
+        collision_definition: None,
         eqg: None,
     };
     // Skinning in WLD space, then converting to the renderer's frame.
@@ -551,6 +558,7 @@ fn turning() -> CharacterAsset {
         spell_points: [None; 10],
         cosmetics: [None; 2],
         head: None,
+        collision_definition: None,
         eqg: None,
     }
 }

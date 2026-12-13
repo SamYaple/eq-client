@@ -422,6 +422,89 @@ fn surface(
     }
 }
 
+/// Resolves room refusal without changing the current movement trial.
+fn room_refusal(
+    reads: &InputReads,
+    controls: &Controls,
+    before: &Before,
+    moving: Moving,
+    launched: &Launched,
+    landing: Vec3,
+) -> Option<headroom::Refused> {
+    let Moving { raised, .. } = moving;
+    let client = before.entered.client;
+    let Ready {
+        posture, swimming, ..
+    } = *before.settled;
+    let Placed {
+        body,
+        placement_blocked,
+        carry: Carry { linked, feet, .. },
+        ..
+    } = *before.placed;
+    let InputReads {
+        online, mounted, ..
+    } = reads;
+    let jump_posture = launched.jump_posture;
+    let span = before.aimed.span;
+    let world = launched.world(before.placed);
+    // Body/floor resolution precedes the strict candidate room test. The
+    // swimmer exemption is retained from the old draft pending H1's full
+    // Kedge entry/retreat check; it is not a native water rule. Fly and a
+    // held server placement also keep their existing paths.
+    frame::probes_headroom(before.entered.flying, swimming, placement_blocked)
+        .then(|| {
+            controls
+                .vertical
+                .airborne
+                .as_ref()
+                .and_then(AirborneController::body_refusal)
+                .and_then(|refused| {
+                    headroom::body_refused(
+                        client,
+                        world,
+                        refused,
+                        posture == Some(eq_client_core::PostureState::Ducking)
+                            && jump_posture != JumpPosture::StandIfDucked,
+                        *mounted,
+                    )
+                })
+                .or_else(|| {
+                    headroom::refused_probe(
+                        client,
+                        world,
+                        (
+                            body,
+                            super::stance::stand_height(client, online.world(), body),
+                        ),
+                        (feet, landing),
+                        (
+                            posture == Some(eq_client_core::PostureState::Ducking)
+                                && jump_posture != JumpPosture::StandIfDucked,
+                            *mounted,
+                        ),
+                        {
+                            let stand = super::stance::stand_height(client, online.world(), body);
+                            // Native 0x489a32 leaves a linked boat's probe at the
+                            // ordinary origin. Native frames share these exact terms.
+                            let lift = headroom::walking_lift(
+                                client,
+                                online.world(),
+                                body,
+                                raised && linked.is_none(),
+                            );
+                            (
+                                super::stance::headroom_probe(client, online.world(), stand),
+                                lift,
+                                span,
+                            )
+                        },
+                    )
+                })
+        })
+        .flatten()
+}
+
 /// Probes the headroom over the landing. A refused landing keeps the
 /// feet where they are and drops the fall, the surface run and the
 /// shoreline's plan.
@@ -444,67 +527,18 @@ fn probe(
         mut surface_selected,
         ..
     } = step;
-    let Moving { raised, .. } = moving;
-    let Launched { jump_posture, .. } = *launched;
     let previous_airborne = &launched.previous_airborne;
-    let world = launched.world(before.placed);
     let Entered {
-        client,
-        session_id,
-        flying,
-        ..
+        client, session_id, ..
     } = *before.entered;
-    let Ready {
-        posture, swimming, ..
-    } = *before.settled;
+    let Ready { posture, .. } = *before.settled;
     let Placed {
         body,
-        placement_blocked,
-        carry: Carry { linked, feet, .. },
+        carry: Carry { feet, .. },
         ..
     } = *before.placed;
-    let Aim { span, .. } = *before.aimed;
-    let InputReads {
-        online, mounted, ..
-    } = reads;
-    // Body/floor resolution precedes the strict candidate room test. The
-    // swimmer exemption is retained from the old draft pending H1's full
-    // Kedge entry/retreat check; it is not a native water rule. Fly and a
-    // held server placement also keep their existing paths.
-    let refused = frame::probes_headroom(flying, swimming, placement_blocked)
-        .then(|| {
-            headroom::refused_probe(
-                client,
-                world,
-                (
-                    body,
-                    super::stance::stand_height(client, online.world(), body),
-                ),
-                (feet, landing),
-                (
-                    posture == Some(eq_client_core::PostureState::Ducking)
-                        && jump_posture != JumpPosture::StandIfDucked,
-                    *mounted,
-                ),
-                {
-                    let stand = super::stance::stand_height(client, online.world(), body);
-                    // Native 0x489a32 leaves a linked boat's probe at the
-                    // ordinary origin. Native frames share these exact terms.
-                    let lift = headroom::walking_lift(
-                        client,
-                        online.world(),
-                        body,
-                        raised && linked.is_none(),
-                    );
-                    (
-                        super::stance::headroom_probe(client, online.world(), stand),
-                        lift,
-                        span,
-                    )
-                },
-            )
-        })
-        .flatten();
+    let InputReads { online, .. } = reads;
+    let refused = room_refusal(reads, controls, before, moving, launched, landing);
     controls.vertical.headroom_refused = refused.is_some();
     controls.vertical.headroom_retry = false;
     if let Some(refused) = refused {

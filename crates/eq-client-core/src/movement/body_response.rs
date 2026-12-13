@@ -1,0 +1,361 @@
+//! Bounded body contact response, separate from floor and movement authority.
+use super::{CollisionWorld, HeadroomProbe, LavaContact, LiquidGuard, Support, SweepPurpose, Vec3};
+
+#[derive(Clone, Copy)]
+struct Hit {
+    fraction: f32,
+    outward: Vec3,
+}
+
+fn unit(vector: Vec3) -> Option<Vec3> {
+    // EQGraphicsDX9.dll 0x10036d60-0x10036dc9.
+    let length = vector.length();
+    (length.is_finite() && length >= f32::EPSILON).then(|| vector / length)
+}
+
+fn tangent(delta: Vec3, hit: Hit) -> Option<Vec3> {
+    // EQGraphicsDX9.dll 0x1018f6d0-0x1018f88a.
+    let direction = unit(delta)?;
+    let normal = unit(hit.outward)?;
+    let projected = unit(direction - normal * normal.dot(direction))?;
+    let remaining =
+        (projected.dot(direction).abs() * delta.length() * (1.0 - hit.fraction)).max(0.0001);
+    let biased = unit(projected + normal * 0.01)?;
+    // EQGraphicsDX9.dll 0x1018f80d-0x1018f85e: equality skips this branch.
+    let adjusted = if hit.fraction < 0.001 {
+        unit(biased - direction)?
+    } else {
+        biased
+    };
+    Some(adjusted * remaining)
+}
+
+fn reached(from: Vec3, delta: Vec3, fraction: f32) -> Vec3 {
+    // EQGraphicsDX9.dll 0x1018f600-0x1018f6ca. This distance retreat is not
+    // an expansion of the shape or a friction factor.
+    let length = delta.length();
+    let traveled = (length * fraction - 0.001).max(0.0);
+    from + delta * (traveled / length)
+}
+
+fn resolve(
+    from: Vec3,
+    delta: Vec3,
+    mut cast: impl FnMut(Vec3, Vec3) -> Result<Option<Hit>, ()>,
+) -> Option<Vec3> {
+    if !from.is_finite() || !delta.is_finite() || !delta.length_squared().is_finite() {
+        return None;
+    }
+    if delta.length_squared() == 0.0 {
+        return Some(from);
+    }
+    let Some(first) = cast(from, delta).ok()? else {
+        return Some(reached(from, delta, 1.0));
+    };
+    let contact = reached(from, delta, first.fraction);
+    let Some(remainder) = tangent(delta, first) else {
+        return Some(contact);
+    };
+    let retry = contact + remainder - from;
+    if retry.length_squared() == 0.0 {
+        return Some(from);
+    }
+    // eqgame.exe 0x48b0ce-0x48b141. One retry, from the original start.
+    let fraction = cast(from, retry).ok()?.map_or(1.0, |hit| hit.fraction);
+    Some(reached(from, retry, fraction))
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Room {
+    probe: HeadroomProbe,
+    need: f32,
+    margin: f32,
+    standing_lift: f32,
+    ducked: bool,
+    region: RegionBasis,
+}
+#[derive(Clone, Copy)]
+enum RegionBasis {
+    Fixed,
+    Current,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ResolvedMove {
+    pub headroom: Option<BodyRoomRefusal>,
+    pub position: Vec3,
+    pub floor: Option<f32>,
+    pub refreshed: bool,
+    pub refused: bool,
+    pub ceiling_blocked: bool,
+}
+
+/// The actual post-contact room refusal, before any floor-cache publication.
+#[derive(Clone, Copy, Debug)]
+pub struct BodyRoomRefusal {
+    /// Unaccepted feet candidate, not the stopped output position.
+    pub candidate: Vec3,
+    /// Probe at the native still-raised origin.
+    pub hit: super::HeadroomHit,
+}
+
+impl CollisionWorld {
+    /// Enable the coupled body response only with separately resolved room
+    /// dimensions. Geometry-only sphere views do not select this mover.
+    #[must_use]
+    pub fn with_body_room(mut self, probe: HeadroomProbe, need: f32, margin: f32) -> Self {
+        self.body_room = (probe.valid()
+            && need.is_finite()
+            && need > 0.0
+            && margin.is_finite()
+            && margin >= 0.0)
+            .then_some(Room {
+                probe,
+                need,
+                margin,
+                standing_lift: self.body_sphere.map_or(0.0, super::BodySphere::lift),
+                ducked: false,
+                region: RegionBasis::Fixed,
+            });
+        self
+    }
+
+    /// Require the immutable native region provider at every actual segment
+    /// start. The explicit standing lift is not derived from a wet/ducked zero.
+    #[must_use]
+    pub fn with_body_regions(mut self, standing_lift: f32, ducked: bool) -> Self {
+        if !standing_lift.is_finite() || standing_lift < 0.0 {
+            self.body_room = None;
+            return self;
+        }
+        if let Some(room) = &mut self.body_room {
+            room.standing_lift = standing_lift;
+            room.ducked = ducked;
+            room.region = RegionBasis::Current;
+        }
+        self
+    }
+
+    /// Known candidate-probe dimensions on the complete body view.
+    #[must_use]
+    pub fn body_probe(&self) -> Option<HeadroomProbe> {
+        self.body_room.map(|room| room.probe)
+    }
+
+    /// The named posture's explicit lift basis. This does not classify a point
+    /// or grant posture/movement; actual segment starts still refresh regions.
+    #[must_use]
+    pub fn body_lift(&self, ducked: bool) -> Option<f32> {
+        self.body_room
+            .map(|room| if ducked { 0.0 } else { room.standing_lift })
+    }
+
+    /// A deliberate posture trial preserves width and native standing basis.
+    #[must_use]
+    pub fn with_body_posture(mut self, ducked: bool) -> Self {
+        if let (Some(body), Some(room)) = (self.body_sphere, &mut self.body_room) {
+            room.ducked = ducked;
+            room.need = if ducked {
+                body.origin_height() + 1.0
+            } else {
+                2.0 * body.origin_height()
+            };
+            self.body_sphere = super::BodySphere::new(
+                body.radius(),
+                body.origin_height(),
+                if ducked { 0.0 } else { room.standing_lift },
+            );
+        }
+        self
+    }
+
+    pub(super) fn sphere_stride(
+        &self,
+        feet: Vec3,
+        delta: Vec3,
+        height: f32,
+        support: Support,
+        liquids: LiquidGuard,
+        guarded: bool,
+    ) -> Result<Vec3, LavaContact> {
+        self.body_move(feet, delta, height, support, liquids, guarded)
+            .map(|moved| moved.position)
+    }
+
+    pub(super) fn body_move(
+        &self,
+        feet: Vec3,
+        delta: Vec3,
+        height: f32,
+        support: Support,
+        liquids: LiquidGuard,
+        guarded: bool,
+    ) -> Result<ResolvedMove, LavaContact> {
+        let stopped = ResolvedMove {
+            headroom: None,
+            position: feet,
+            floor: None,
+            refreshed: false,
+            refused: true,
+            ceiling_blocked: false,
+        };
+        let (Some(body), Some(room)) = (self.body_sphere, self.body_room) else {
+            return Ok(stopped);
+        };
+
+        if matches!(room.region, RegionBasis::Current) {
+            let origin = feet + Vec3::Y * body.origin_height();
+            let Some(kind) = self
+                .liquids
+                .as_ref()
+                .and_then(|provider| provider.body_region(origin))
+            else {
+                self.observe_unknown();
+                return Ok(stopped);
+            };
+            let mut view = self.clone();
+            view.body_sphere = super::BodySphere::new(
+                body.radius(),
+                body.origin_height(),
+                if room.ducked || kind >= 5 {
+                    0.0
+                } else {
+                    room.standing_lift
+                },
+            );
+            view.body_room = Some(Room {
+                region: RegionBasis::Fixed,
+                ..room
+            });
+            return view.body_move(feet, delta, height, support, liquids, guarded);
+        }
+        let Some((candidate, ceiling_blocked)) = self.body_segment_details(feet, delta, height)
+        else {
+            return Ok(stopped);
+        };
+        let origin = candidate + Vec3::Y * body.origin_height();
+        // eqgame.exe 0x48bbef, 0x48bcf3, 0x48bd26-0x48be5a.
+        // Resolve body first, then this candidate's floor and room. No floor
+        // selected before the sweep can manufacture an elevated clear segment.
+        // eqgame.exe 0x48b1a8-0x48b1b7 checks the returned raised point;
+        // 0x48b390-0x48b3b8 removes L only after acceptance.
+        let bounds = self.probe_headroom(origin + Vec3::Y * body.lift(), room.probe);
+        if !room.probe.fits(bounds, room.need, room.margin) {
+            return Ok(ResolvedMove {
+                headroom: Some(BodyRoomRefusal {
+                    candidate,
+                    hit: super::HeadroomHit {
+                        origin: origin + Vec3::Y * body.lift(),
+                        bounds,
+                    },
+                }),
+                ceiling_blocked: bounds.ceiling.is_some(),
+                ..stopped
+            });
+        }
+        // eqgame.exe 0x48b2b3 ->0x48bb7b ->0x48a6f2 ->0x48a6bf(0).
+        // The ordinary cache refresh still sees this resolved RAISED point.
+        // Physics consumes it on its next step, not as an immediate floor snap.
+        let Ok(floor) =
+            self.body_floor_result(origin + Vec3::Y * body.lift(), body.origin_height())
+        else {
+            return Ok(stopped);
+        };
+        let target = match (support, floor) {
+            // This host's explicit supported-route query remains a planning
+            // policy. Ordinary physics below uses its own previous floor cache.
+            (Support::Required, None) => return Ok(stopped),
+            (Support::Required, Some(floor)) => {
+                if feet.y - floor > super::MAX_GROUNDED_STEP {
+                    return Ok(stopped);
+                }
+                candidate.with_y(floor)
+            }
+            _ => candidate,
+        };
+        if guarded && !self.clear(feet, target, height, liquids) {
+            return Err(LavaContact);
+        }
+        let position = if liquids == LiquidGuard::Lava {
+            self.water_entry(feet, target, height).unwrap_or(target)
+        } else {
+            target
+        };
+        Ok(ResolvedMove {
+            headroom: None,
+            position,
+            floor,
+            // A host liquid-entry prefix did not reach the candidate whose
+            // floor was queried. Never attach that cache to another position.
+            refreshed: position == target,
+            refused: false,
+            ceiling_blocked,
+        })
+    }
+
+    /// Resolve one segment with the known C1 sphere and one contact retry.
+    /// None means unavailable input/query, not a clear path or movement grant.
+    /// Floor, headroom, liquid and session acceptance remain the caller's job.
+    #[must_use]
+    pub fn body_segment(&self, feet: Vec3, delta: Vec3, height: f32) -> Option<Vec3> {
+        self.body_segment_details(feet, delta, height)
+            .map(|(position, _)| position)
+    }
+
+    fn body_segment_details(&self, feet: Vec3, delta: Vec3, height: f32) -> Option<(Vec3, bool)> {
+        self.body_sphere?;
+        if !height.is_finite() || height < 1.0 {
+            return None;
+        }
+        let mut ceiling_blocked = false;
+        let position = resolve(feet, delta, |from, step| {
+            self.sweep_for(from, step, height, SweepPurpose::Walking)
+                .map(|hit| {
+                    hit.map(|hit| {
+                        let outward = Vec3::from_array(hit.normal2.to_array());
+                        ceiling_blocked |= outward.y < 0.0;
+                        Hit {
+                            fraction: hit.time_of_impact,
+                            outward,
+                        }
+                    })
+                })
+                .map_err(|_| ())
+        })?;
+        Some((position, ceiling_blocked))
+    }
+
+    /// Actual downward sphere contact at a resolved candidate actor origin.
+    /// A clear cast supplies no support; the native low sentinel is not a floor.
+    #[must_use]
+    pub fn body_candidate_floor(&self, origin: Vec3, stand: f32) -> Option<f32> {
+        self.body_floor_result(origin, stand).ok().flatten()
+    }
+
+    pub(super) fn body_floor_result(
+        &self,
+        origin: Vec3,
+        stand: f32,
+    ) -> Result<Option<f32>, parry3d::query::Unsupported> {
+        if !origin.is_finite() || !stand.is_finite() || stand < 0.0 {
+            self.observe_unknown();
+            return Err(parry3d::query::Unsupported);
+        }
+        // eqgame.exe 0x48a134-0x48a15e, 0x48a279-0x48a2c7.
+        let radius = if stand == 0.0 { 0.1 } else { stand * 0.1 };
+        let mut floor: Option<f32> = None;
+        for surface in self.floor_meshes() {
+            // EQGraphicsDX9.dll 0x1018f600-0x1018f6ca.
+            let result = super::headroom::sphere_floor(surface, origin, radius, 0.001);
+            self.observe_sweep(&result);
+            if let Some(bottom) = result? {
+                floor = Some(floor.map_or(bottom, |old| old.max(bottom)));
+            }
+        }
+        self.observe_support(floor.is_some());
+        Ok(floor.map(|floor| floor + 0.001))
+    }
+}
+
+#[cfg(test)]
+mod tests;
