@@ -179,7 +179,8 @@ impl eq_client_core::world::SpellCatalog for SpellNames {
         let (short, last) = definition.buff_band?;
         Some(eq_client_core::buffs::Band {
             beneficial: definition.beneficial?,
-            short,
+            short: short
+                || (!last && !self.0.has_short_buff_flags && regeneration_song(definition)),
             last,
         })
     }
@@ -241,6 +242,31 @@ pub(crate) struct DisciplineSpell {
 /// The installed client's spells, with the client's words for them.
 #[derive(Resource)]
 pub(super) struct SpellNames(super::spell_provider::Provider);
+
+// Some Titanium spell tables leave the entire short-window column clear.
+// Infer the first placement of short Bard regeneration pulses in those
+// tables only. This is a server-order estimate, never a received slot.
+// Keep travel songs and other long effects out of this inference.
+fn regeneration_song(spell: &eq_client_assets::spells::Definition) -> bool {
+    const BARD: usize = 7;
+    spell.beneficial == Some(true)
+        && matches!(spell.class_levels[BARD], Some(1..=70))
+        && spell
+            .class_levels
+            .iter()
+            .enumerate()
+            .all(|(index, level)| index == BARD || *level == Some(u8::MAX))
+        && spell.mana == Some(0)
+        && spell
+            .timing
+            .is_some_and(|t| t.recast_ms == 0 && t.recovery_ms == 0)
+        && spell.mechanics.as_ref().is_some_and(|data| {
+            data.duration_formula == 5
+                && data.duration_cap == 3
+                && data.effects.iter().any(|e| e.id == 0 && e.base > 0)
+                && !data.effects.iter().any(|e| e.id == 3)
+        })
+}
 
 impl Default for SpellNames {
     fn default() -> Self {

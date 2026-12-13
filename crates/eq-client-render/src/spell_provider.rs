@@ -129,6 +129,7 @@ pub(super) enum Failure {
 pub(super) struct Provider {
     binding: Binding,
     base: Arc<Definitions>,
+    pub(super) has_short_buff_flags: bool,
     effective: BTreeMap<u32, Definition>,
     snapshots: BTreeMap<SpellId, ReplayProjection>,
     registered: bool,
@@ -153,6 +154,7 @@ impl Provider {
         };
         Self {
             binding,
+            has_short_buff_flags: base.has_short_buff_flags(),
             base,
             effective: BTreeMap::new(),
             snapshots: BTreeMap::new(),

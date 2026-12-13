@@ -1,5 +1,7 @@
 use super::*;
 
+mod songs;
+
 fn synthetic_buff(spell_id: u32) -> eq_client_core::Buff {
     eq_client_core::Buff {
         spell_id,

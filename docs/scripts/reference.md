@@ -279,8 +279,10 @@ or occluded. The counters are independent of damage and inventory.
   received classic model scale flag.
   For buffs, `buff_slot_records` is the server's own slot list (the buffs
   held at zone entry and any slot it writes since), `modelled_slots` the
-  slots the client gives landings as the program would, `unslotted_effects`
-  the landings the server gave no slot, and `held_spells` every spell the
+  slots the client estimates for landings, `effects_without_server_slot`
+  the landings without a received slot record (including modelled ones),
+  `unslotted_effects` the subset with no modelled slot either, and
+  `held_spells` every spell the
   player holds, slotted or not, which is what speed and the other buff
   effects are read from. A buff held at zone entry shows in
   `buff_slot_records` and `held_spells`, not in `unslotted_effects`.

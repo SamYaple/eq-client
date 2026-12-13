@@ -241,6 +241,14 @@ impl Definitions {
         Self(spells)
     }
 
+    /// Whether any spell in this file explicitly selects the short buff window.
+    #[must_use]
+    pub fn has_short_buff_flags(&self) -> bool {
+        self.0
+            .values()
+            .any(|spell| matches!(spell.buff_band, Some((true, _))))
+    }
+
     /// A spell's definition.
     #[must_use]
     pub fn get(&self, id: u32) -> Option<&Definition> {

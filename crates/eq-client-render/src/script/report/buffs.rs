@@ -21,6 +21,17 @@ pub(super) fn slots(tracker: &BuffTracker, now: Instant) -> Value {
         .collect::<Vec<_>>()))
 }
 
+/// Keep the full set of landings without a received record distinct from
+/// the subset that also lacks a modelled slot.
+pub(super) fn landings(tracker: &BuffTracker) -> (Vec<u16>, Vec<u16>) {
+    let without_record = tracker.effects().keys().copied().collect();
+    let unplaced = tracker
+        .unslotted()
+        .map(|(effect, _)| effect.spell_id)
+        .collect();
+    (without_record, unplaced)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +115,7 @@ mod tests {
             start,
         );
         assert_eq!(tracker.slot_of(86), Some(0));
+        assert_eq!(landings(&tracker), (vec![86], vec![]));
         assert_eq!(slots(&tracker, start), json!([]));
         tracker.observe_effect(
             SpellEffect {
@@ -121,6 +133,7 @@ mod tests {
         );
         assert_eq!(tracker.slot_of(99), None);
         assert!(tracker.effects().contains_key(&99));
+        assert_eq!(landings(&tracker), (vec![86, 99], vec![99]));
         assert_eq!(slots(&tracker, start), json!([]));
         tracker.apply(
             BuffUpdate {
@@ -135,6 +148,7 @@ mod tests {
         );
         let corrected = slots(&tracker, start + Duration::from_secs(6));
         assert_eq!(corrected[0]["slot"], 0);
+        assert_eq!(landings(&tracker), (vec![99], vec![99]));
         assert_eq!(corrected[0]["duration_ticks"], 10);
         assert_eq!(corrected[0]["observation_age_ms"], 1000);
         assert_eq!(corrected[0]["estimated_remaining_ms"], 59000);
@@ -153,5 +167,61 @@ mod tests {
         assert_eq!(report[0]["duration_ticks"], 10);
         assert_eq!(report[0]["observation_age_ms"], 5000);
         assert_eq!(report[0]["estimated_remaining_ms"], 55000);
+    }
+    #[test]
+    fn expiry_then_landing_in_slot_zero_is_modelled_without_a_received_record() {
+        use crate::{
+            online::{OnlineState, testing},
+            spellbook::SpellNames,
+        };
+        use eq_client_core::WorldEvent;
+
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 1, testing::player(7));
+        let mut fields = vec!["0"; 203];
+        fields[0] = "202";
+        fields[1] = "Synthetic";
+        fields[16] = "11";
+        fields[17] = "270";
+        fields[83] = "1";
+        fields[86..98].fill("254");
+        fields[104..120].fill("255");
+        let names = SpellNames::parse(&fields.join("^"));
+        let mut table = vec![None; 25];
+        table[0] = Some(buff(210, 3));
+        testing::news_with(
+            &mut online,
+            [
+                WorldEvent::BuffSnapshot(table),
+                WorldEvent::Buff(BuffUpdate {
+                    spell_id: 210,
+                    entity_id: 7,
+                    slot: 0,
+                    applies: Applies::FadeBySpell,
+                    record_type: 2,
+                    buff: None,
+                }),
+            ],
+            &names,
+        );
+        online.tick(Instant::now(), &names);
+        testing::news_with(
+            &mut online,
+            [WorldEvent::SpellEffect(SpellEffect {
+                spell_id: 202,
+                caster_level: 55,
+                effect_flag: 4,
+                instrument_modifier: 10,
+                target_id: 7,
+                caster_id: 7,
+                spell_level: 55,
+                push: None,
+            })],
+            &names,
+        );
+        let tracker = online.world().buffs();
+        assert_eq!(slots(tracker, Instant::now()), json!([]));
+        assert_eq!(tracker.slot_of(202), Some(0));
+        assert_eq!(landings(tracker), (vec![202], vec![]));
     }
 }

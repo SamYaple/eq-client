@@ -89,9 +89,7 @@ pub(super) fn state(
             .collect::<Vec<_>>()
     });
     let buff_slot_durations = buffs::slots(online.world().buffs(), now);
-    // Landings the server gave no slot, by spell; a buff held in a server
-    // slot (one held at zone entry among them) is in `buff_slot_records`.
-    let unslotted_effects: Vec<u16> = online.world().buffs().effects().keys().copied().collect();
+    let (effects_without_server_slot, unslotted_effects) = buffs::landings(online.world().buffs());
     // Every spell the player holds, slotted or not: what speed and the
     // other buff effects are read from.
     let held_spells: Vec<u32> = online.world().buffs().spells().collect();
@@ -271,6 +269,7 @@ pub(super) fn state(
         buff_slot_mismatches = online.world().buffs().slot_mismatches(),
         buff_cancellation = ?online.world().buffs().cancellation(),
         ?slots,
+        ?effects_without_server_slot,
         ?unslotted_effects,
         ?held_spells,
         ?items,
