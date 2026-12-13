@@ -386,3 +386,114 @@ fn raid_member_disabled_press_cannot_become_a_leader_click_after_promotion() {
     );
     assert!(receiver.try_recv().is_err());
 }
+
+#[test]
+fn raid_member_scripted_row_selection_then_disband_leaves_self() {
+    let (mut app, receiver) = setup();
+    drawing::leader(&mut app, "Friend");
+    let before = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .raid()
+        .cloned();
+    run_script(
+        &mut app,
+        r#"click("raid_row", "grouped", 1)
+click("button", "raid", "RAID_DisbandButton")"#,
+    );
+    assert_eq!(
+        app.world().resource::<RaidChoice>().0.as_deref(),
+        Some("Grouped")
+    );
+    assert!(
+        matches!(receiver.try_recv(), Ok(ClientCommand::Raid(s)) if s.command == RaidCommand::Leave)
+    );
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(
+        app.world().resource::<OnlineState>().world().raid(),
+        before.as_ref()
+    );
+}
+
+#[test]
+fn raid_leader_scripted_row_selection_then_disband_removes_only_that_member() {
+    let (mut app, receiver) = setup();
+    let before = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .raid()
+        .cloned();
+    run_script(
+        &mut app,
+        r#"click("raid_row", "grouped", 1)
+click("button", "raid", "RAID_DisbandButton")"#,
+    );
+    assert_eq!(
+        app.world().resource::<RaidChoice>().0.as_deref(),
+        Some("Grouped")
+    );
+    assert!(
+        matches!(receiver.try_recv(), Ok(ClientCommand::Raid(s)) if s.command == RaidCommand::Remove { name: "Grouped".into() })
+    );
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(
+        app.world().resource::<OnlineState>().world().raid(),
+        before.as_ref()
+    );
+}
+
+#[test]
+fn raid_member_disband_release_after_role_change_cancels_until_a_fresh_press() {
+    let (mut app, receiver) = setup();
+    let disband = named(&mut app, WindowId::Raid, "RAID_DisbandButton");
+    app.world_mut().resource_mut::<RaidChoice>().0 = Some("Friend".into());
+    app.update();
+    crate::clicks::testing::press(&mut app, Some(disband));
+    drawing::leader(&mut app, "Friend");
+    crate::clicks::testing::release(&mut app, Some(disband));
+    assert!(
+        receiver.try_recv().is_err(),
+        "leadership loss must not turn Remove into Leave"
+    );
+    click(&mut app, disband);
+    assert!(
+        matches!(receiver.try_recv(), Ok(ClientCommand::Raid(s)) if s.command == RaidCommand::Leave)
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn raid_member_disband_retains_the_raiding_capability_hold() {
+    let (mut app, receiver) = setup();
+    testing::enter_with(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        2,
+        testing::player(7),
+        None,
+        Vec::new(),
+    );
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [
+            WorldEvent::Raid(RaidUpdate::Created {
+                leader: "Friend".into(),
+            }),
+            WorldEvent::Raid(RaidUpdate::Listed(RaidMember {
+                name: "Friend".into(),
+                group: None,
+                class: 2,
+                level: 10,
+                group_leader: false,
+            })),
+        ],
+    );
+    app.update();
+    app.world_mut().resource_mut::<RaidChoice>().0 = Some("Friend".into());
+    app.update();
+    state(&mut app, "RAID_DisbandButton", false, true);
+    let disband = named(&mut app, WindowId::Raid, "RAID_DisbandButton");
+    click(&mut app, disband);
+    assert!(receiver.try_recv().is_err());
+}

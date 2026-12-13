@@ -4,8 +4,8 @@
 //! level. A click on a row chooses that member, as the official client's
 //! notes on raids (`raidsdoc.txt`) describe the window's target. Its buttons
 //! (`skinned::raid_button`) invite, accept and decline; Disband removes the
-//! member chosen, or else leaves; and the leader's lock and unlock the raid,
-//! move the member chosen between raid groups and hand them the lead. Alt+R
+//! member chosen for the raid leader, or leaves self; and the leader's lock
+//! and unlock the raid, move the member chosen between raid groups and hand them the lead. Alt+R
 //! and `/raidwindow` open and close it, as those notes say, as the window
 //! stack toggles any window, and a raid invitation opens it (inferred: the
 //! installed line for one points the player to its Accept button).
@@ -123,7 +123,7 @@ pub(crate) struct RaidRow {
 /// What a Raid window button does that no slash command does.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RaidAction {
-    /// Removes the member chosen, or else leaves the raid.
+    /// Removes the leader's chosen member, or leaves the player's raid.
     Disband,
     /// Locks the raid (true) or unlocks it.
     Lock(bool),
@@ -188,6 +188,22 @@ impl RaidAction {
                 return;
             }
         }
+        let chosen = if self == Self::Disband {
+            let Some(raid) = world.raid() else {
+                return;
+            };
+            if chosen.is_some_and(|name| !raid.members.iter().any(|member| member.name == name)) {
+                return;
+            }
+            let Some(player) = world.player() else {
+                return;
+            };
+            // Native Disband removes a selection only for the raid leader.
+            // Members (including group leaders/assists) always leave self.
+            chosen.filter(|name| world.leads_raid() && !player.name.eq_ignore_ascii_case(name))
+        } else {
+            chosen
+        };
         match self.command(chosen) {
             Ok(command) => {
                 let _ = outbox.post(world, |stamp| ClientCommand::Raid(stamp.on(command)));
@@ -402,6 +418,40 @@ pub(crate) fn fill(
     }
 }
 
+/// The received context in which a Disband press began. A roster replacement,
+/// leadership/selection change or missing member cancels it instead of turning
+/// a stale removal into a self-leave. Ordinary clicks still require release.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct DisbandPress {
+    session: u64,
+    revision: u64,
+    player: String,
+    leader: Option<String>,
+    chosen: Option<String>,
+}
+
+impl DisbandPress {
+    fn current(world: &ClientWorld, chosen: Option<&str>) -> Option<Self> {
+        let raid = world.raid()?;
+        if chosen.is_some_and(|name| !raid.members.iter().any(|member| member.name == name)) {
+            return None;
+        }
+        Some(Self {
+            session: world.session_id()?,
+            revision: world.raid_revision(),
+            player: world.player()?.name.clone(),
+            leader: raid.leader.clone(),
+            chosen: chosen.map(str::to_owned),
+        })
+    }
+}
+
+type DisbandInput<'w, 's> = (
+    Option<Res<'w, Messages>>,
+    Res<'w, ButtonInput<MouseButton>>,
+    Local<'s, Option<DisbandPress>>,
+);
+
 /// Chooses the member whose row is clicked, forgets one no longer in the
 /// raid, and sends what a pressed button asks for the member chosen.
 #[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
@@ -412,10 +462,11 @@ pub(crate) fn buttons(
     actions: crate::clicks::Clicks<RaidAction>,
     mut find: Option<ResMut<find_pc::Inbox>>,
     mut chat: Option<ResMut<crate::chat::ChatState>>,
-    messages: Option<Res<Messages>>,
+    (messages, mouse, mut disband): DisbandInput<'_, '_>,
 ) {
     let world = online.world();
     let identity = (world.session_id(), world.raid_revision());
+    let replaced_selection = choice.1 != Some(identity) && choice.0.is_some();
     if choice.1 != Some(identity) {
         choice.0 = None;
         choice.1 = Some(identity);
@@ -445,7 +496,21 @@ pub(crate) fn buttons(
         }
         choice.0 = None;
     }
+    let current = if mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left) {
+        DisbandPress::current(world, choice.0.as_deref())
+    } else {
+        None
+    };
+    if *disband != current || replaced_selection || gone {
+        *disband = None;
+    }
+    if mouse.just_pressed(MouseButton::Left) && !replaced_selection && !gone {
+        (*disband).clone_from(&current);
+    }
     for action in actions.iter() {
+        if *action == RaidAction::Disband && (disband.is_none() || *disband != current) {
+            continue;
+        }
         action.submit(
             choice.0.as_deref(),
             world,
@@ -453,6 +518,9 @@ pub(crate) fn buttons(
             chat.as_deref_mut(),
             messages.as_deref(),
         );
+    }
+    if mouse.just_released(MouseButton::Left) || !mouse.pressed(MouseButton::Left) {
+        *disband = None;
     }
 }
 
@@ -726,3 +794,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod disband_tests;
