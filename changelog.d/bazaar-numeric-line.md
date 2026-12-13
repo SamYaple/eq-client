@@ -1,0 +1,1 @@
+- Keep the Bazaar's numeric search fields on one visible line within their authored borders.

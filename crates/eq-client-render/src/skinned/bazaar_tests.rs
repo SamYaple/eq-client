@@ -15,6 +15,7 @@ use std::{
 };
 
 mod drawing;
+mod numeric_glyphs;
 
 fn xml(reversed: bool, missing: bool) -> String {
     let mut pieces = vec![
@@ -55,6 +56,15 @@ fn fixture(
     skin: &str,
     synthetic: Option<&str>,
 ) -> (App, mpsc::Receiver<ClientCommand>) {
+    fixture_with_setup(directory, skin, synthetic, |_| {})
+}
+
+fn fixture_with_setup(
+    directory: &Path,
+    skin: &str,
+    synthetic: Option<&str>,
+    setup: impl FnOnce(&mut App),
+) -> (App, mpsc::Receiver<ClientCommand>) {
     let mut app = crate::testing::app();
     let (sender, received) = mpsc::sync_channel(16);
     app.insert_resource(crate::bazaar::test_online(Instant::now()))
@@ -65,6 +75,7 @@ fn fixture(
         .resource_mut::<crate::ViewerSettings>()
         .0
         .eq_directory = Some(directory.to_owned());
+    setup(&mut app);
     if let Some(xml) = synthetic {
         let library = Library::parse("<XML/>", "<XML/>").unwrap();
         let mut screens = Screens::default();

@@ -349,6 +349,9 @@ pub(super) fn text_box(
             aligned(frame, node, Align::Left, words);
             return;
         }
+        if bazaar_number(frame, client, owner, text.id.as_deref(), ink) {
+            return;
+        }
         let bar = text.scrollbar.as_ref();
         let bar_width = bar.map_or(0.0, scrollbar::width);
         // The wheel scrolls the words even where the skin gives no bar.
@@ -389,6 +392,38 @@ pub(super) fn text_box(
             scrollbar::spawn(frame, art, look, &client, (words_box, Some(owner)));
         }
     });
+}
+
+/// One line in the height left by the authored border. Keep horizontal
+/// clipping and the existing local editor; omit multiline vertical padding.
+fn bazaar_number(
+    parent: &mut ChildSpawnerCommands,
+    client: Area,
+    owner: WindowId,
+    id: Option<&str>,
+    ink: Color,
+) -> bool {
+    let Some(field) =
+        crate::bazaar::Field::of(owner, id).filter(|field| *field != crate::bazaar::Field::Name)
+    else {
+        return false;
+    };
+    aligned(
+        parent,
+        at(client.x + 4.0, client.y, client.width - 8.0, client.height),
+        Align::Left,
+        (
+            crate::bazaar::Words(field),
+            theme::text("", Size::Body, ink),
+            Node {
+                width: percent(100),
+                min_width: px(0),
+                flex_shrink: 0.0,
+                ..default()
+            },
+        ),
+    );
+    true
 }
 
 /// Marks a client-filled box's words with what fills them: the dialog's
