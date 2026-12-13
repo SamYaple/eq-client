@@ -10,22 +10,45 @@ mod emission;
 // [I] Native runtime color supplier endpoints remain unresolved.
 const COLORS: [[f32; 4]; 2] = [[0.53, 0.66, 0.80, 0.57], [0.90, 0.93, 1.0, 0.78]];
 
+/// Why no weather is drawn, for the log: each names the one test that held
+/// it back, in the order they are made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Withheld {
+    ClearView,
+    Disconnected,
+    SceneNotThisZone,
+    NoSkyReport,
+    ZoneWithoutSky,
+    NoWeatherReport,
+    UnreadKind,
+    NoSession,
+}
+
+/// The last decision the log told: the kind and report asked for, or why not.
+type Decision = Result<(Option<u8>, u64), Withheld>;
+
 /// Only draw weather in the scene for this admission. A sky of zero is the
 /// header's explicit no-sky marker. A missing sky defers drawing.
 fn visible_weather(
     world: &ClientWorld,
     scene: &SceneInfo,
     clearly: bool,
-) -> Option<(u64, emission::Request)> {
-    if clearly
-        || !world.connected()
-        || scene.zone_name.is_empty()
-        || !scene.zone_name.eq_ignore_ascii_case(world.zone())
-        || world.sky().is_none_or(|sky| sky.sky == 0)
-    {
-        return None;
+) -> Result<(u64, emission::Request), Withheld> {
+    if clearly {
+        return Err(Withheld::ClearView);
     }
-    let (kind, target) = match world.weather()? {
+    if !world.connected() {
+        return Err(Withheld::Disconnected);
+    }
+    if scene.zone_name.is_empty() || !scene.zone_name.eq_ignore_ascii_case(world.zone()) {
+        return Err(Withheld::SceneNotThisZone);
+    }
+    match world.sky() {
+        None => return Err(Withheld::NoSkyReport),
+        Some(sky) if sky.sky == 0 => return Err(Withheld::ZoneWithoutSky),
+        Some(_) => {}
+    }
+    let (kind, target) = match world.weather().ok_or(Withheld::NoWeatherReport)? {
         Weather::Rain { intensity } => (Some(0), strength(intensity)),
         Weather::Snow { intensity } => (Some(1), strength(intensity)),
         // [I] The SDK's Clear discards raw kind. Retain the current type
@@ -35,10 +58,10 @@ fn visible_weather(
             kind: 255,
             intensity,
         } => (Some(255), strength(intensity)),
-        Weather::Unknown { .. } => return None,
+        Weather::Unknown { .. } => return Err(Withheld::UnreadKind),
     };
-    Some((
-        world.session_id()?,
+    Ok((
+        world.session_id().ok_or(Withheld::NoSession)?,
         emission::Request {
             kind,
             target,
@@ -166,6 +189,7 @@ fn update(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut field: ResMut<Field>,
+    mut said: Local<Option<Decision>>,
 ) {
     let weather = visible_weather(
         online.world(),
@@ -175,7 +199,19 @@ fn update(
     let camera = cameras.single().ok().filter(|(camera, transform, _)| {
         camera.is_active && transform.translation.is_finite() && transform.rotation.is_finite()
     });
-    if let (Some((admission, request)), Some((view, camera, projection))) = (weather, camera) {
+    // One line each time the decision changes, never the player's place.
+    let decision = weather.map(|(_, request)| (request.kind, request.revision));
+    if *said != Some(decision) {
+        *said = Some(decision);
+        match weather {
+            Ok((_, request)) => debug!(
+                kind = ?request.kind, target = request.target, revision = request.revision,
+                camera = camera.is_some(), "Precipitation requested"
+            ),
+            Err(reason) => debug!(?reason, "Precipitation withheld"),
+        }
+    }
+    if let (Ok((admission, request)), Some((view, camera, projection))) = (weather, camera) {
         installed.update(
             (admission, field.epoch),
             request,

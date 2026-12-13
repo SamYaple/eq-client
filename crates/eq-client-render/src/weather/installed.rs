@@ -82,6 +82,13 @@ impl Runtime {
                     for diagnostic in &definitions.diagnostics {
                         warn!("Precipitation entry unavailable: {diagnostic}");
                     }
+                    debug!(
+                        file = ?definitions.source.file_name(),
+                        rain = definitions.kinds[0].falling.len(),
+                        snow = definitions.kinds[1].falling.len(),
+                        images = definitions.textures.len(),
+                        "Precipitation definitions ready"
+                    );
                     State::Ready(Box::new(definitions))
                 }
                 Ok(None) => State::Ready(Box::new(fallback())),
