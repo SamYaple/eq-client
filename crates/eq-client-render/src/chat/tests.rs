@@ -1,4 +1,5 @@
 use super::*;
+mod slash_help;
 mod spell_scribe;
 use bevy::{
     ecs::system::RunSystemOnce,

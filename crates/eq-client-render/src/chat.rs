@@ -274,6 +274,8 @@ pub(super) struct ChatState {
     pub(crate) report_window: Option<super::report_windows::Report>,
     /// Native view/delete requests for the existing Ticket/Help window.
     pub(crate) petition_window: Vec<crate::help::PetitionAction>,
+    /// Local slash-help requests, in input order until the answer stage.
+    pub(crate) help_asked: Vec<String>,
     /// A `/safelock` password, while set ([`super::safe_lock`]).
     pub(crate) safe_lock: Option<super::safe_lock::Lock>,
     /// A `/loc` or `/time`, waiting to be answered.
@@ -787,6 +789,7 @@ impl ChatState {
             face_pick_asked,
             mp3_asked,
             viewport_asked,
+            help_asked,
             prefill,
             assist_words,
             paced,
@@ -865,6 +868,7 @@ impl ChatState {
         (*motd_asked, *fastdrop_asked, *output_file_asked, *prefill) = (None, None, None, None);
         (*note_asked, *face_pick_asked, *mp3_asked) = (None, None, None);
         viewport_asked.clear();
+        help_asked.clear();
         (*assist_words, *shield_words) = (None, None);
         // An echo waits on the ended session's answer.
         report_echo.clear();
@@ -2437,6 +2441,9 @@ fn submit_line(
         say_unknown(line, online.world(), state);
         return Ok(());
     };
+    if crate::commands::help::request(&command, state, online.world()) {
+        return Ok(());
+    }
     let admission = online.world().session_id();
     if let Some(password) = super::safe_lock::typed(&command) {
         super::safe_lock::run(password, state, admission);

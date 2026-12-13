@@ -182,7 +182,7 @@ pub(super) fn features(app: &mut App) {
     crate::music_player::install(app);
     app.add_systems(
         Update,
-        crate::view_words::answer.in_set(crate::Slot::Answers),
+        (crate::view_words::answer, crate::commands::help::answer).in_set(crate::Slot::Answers),
     );
     // The systems that keep a place between two of the listing's own.
     app.add_plugins((
