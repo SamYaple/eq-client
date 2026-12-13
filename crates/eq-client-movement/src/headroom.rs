@@ -248,7 +248,7 @@ impl State {
         };
         let stand = collision.body_sphere().map_or_else(
             || super::stance::stand_height(client, world, body),
-            |body| body.origin_height(),
+            eq_client_core::movement::BodySphere::origin_height,
         );
         let probe = collision
             .body_probe()
@@ -268,7 +268,7 @@ impl State {
                     2.0 * stand
                         + collision.body_sphere().map_or_else(
                             || eq_client_assets::falls::sphere_radius(stand),
-                            |body| body.radius(),
+                            eq_client_core::movement::BodySphere::radius,
                         )
                 }
             };
@@ -494,7 +494,7 @@ pub fn refused_probe(
     let rule = client.headroom()?;
     let stand = world
         .body_sphere()
-        .map_or(stand, |body| body.origin_height());
+        .map_or(stand, eq_client_core::movement::BodySphere::origin_height);
     let probe = world.body_probe().unwrap_or(probe);
     // A zero caller lift may be an explicitly unlifted/linked-carrier probe;
     // preserve that existing policy. A named raised body uses its known basis.

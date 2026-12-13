@@ -422,38 +422,17 @@ fn surface(
     }
 }
 
-/// Probes the headroom over the landing. A refused landing keeps the
-/// feet where they are and drops the fall, the surface run and the
-/// shoreline's plan.
-fn probe(
+/// Resolves room refusal without changing the current movement trial.
+fn room_refusal(
     reads: &InputReads,
-    controls: &mut Controls,
+    controls: &Controls,
     before: &Before,
     moving: Moving,
     launched: &Launched,
-    step: Landed,
-) -> Landed {
-    let Landed {
-        delta,
-        mut shore,
-        mut poses,
-        landing,
-        mut mode,
-        jumped,
-        mut surface_plan,
-        mut surface_selected,
-        ..
-    } = step;
+    landing: Vec3,
+) -> Option<headroom::Refused> {
     let Moving { raised, .. } = moving;
-    let Launched { jump_posture, .. } = *launched;
-    let previous_airborne = &launched.previous_airborne;
-    let world = launched.world(before.placed);
-    let Entered {
-        client,
-        session_id,
-        flying,
-        ..
-    } = *before.entered;
+    let client = before.entered.client;
     let Ready {
         posture, swimming, ..
     } = *before.settled;
@@ -463,15 +442,17 @@ fn probe(
         carry: Carry { linked, feet, .. },
         ..
     } = *before.placed;
-    let Aim { span, .. } = *before.aimed;
     let InputReads {
         online, mounted, ..
     } = reads;
+    let jump_posture = launched.jump_posture;
+    let span = before.aimed.span;
+    let world = launched.world(before.placed);
     // Body/floor resolution precedes the strict candidate room test. The
     // swimmer exemption is retained from the old draft pending H1's full
     // Kedge entry/retreat check; it is not a native water rule. Fly and a
     // held server placement also keep their existing paths.
-    let refused = frame::probes_headroom(flying, swimming, placement_blocked)
+    frame::probes_headroom(before.entered.flying, swimming, placement_blocked)
         .then(|| {
             controls
                 .vertical
@@ -521,7 +502,43 @@ fn probe(
                     )
                 })
         })
-        .flatten();
+        .flatten()
+}
+
+/// Probes the headroom over the landing. A refused landing keeps the
+/// feet where they are and drops the fall, the surface run and the
+/// shoreline's plan.
+fn probe(
+    reads: &InputReads,
+    controls: &mut Controls,
+    before: &Before,
+    moving: Moving,
+    launched: &Launched,
+    step: Landed,
+) -> Landed {
+    let Landed {
+        delta,
+        mut shore,
+        mut poses,
+        landing,
+        mut mode,
+        jumped,
+        mut surface_plan,
+        mut surface_selected,
+        ..
+    } = step;
+    let previous_airborne = &launched.previous_airborne;
+    let Entered {
+        client, session_id, ..
+    } = *before.entered;
+    let Ready { posture, .. } = *before.settled;
+    let Placed {
+        body,
+        carry: Carry { feet, .. },
+        ..
+    } = *before.placed;
+    let InputReads { online, .. } = reads;
+    let refused = room_refusal(reads, controls, before, moving, launched, landing);
     controls.vertical.headroom_refused = refused.is_some();
     controls.vertical.headroom_retry = false;
     if let Some(refused) = refused {
