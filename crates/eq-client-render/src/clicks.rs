@@ -70,17 +70,23 @@ impl LeftButton {
 #[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn track(
     mouse: Res<ButtonInput<MouseButton>>,
-    controls: Query<(Entity, Ref<Interaction>)>,
+    controls: Query<(
+        Entity,
+        Ref<Interaction>,
+        Option<&crate::raid::controls::Control>,
+    )>,
     mut button: ResMut<LeftButton>,
 ) {
     button.let_go_on.clear();
     if mouse.just_pressed(MouseButton::Left) {
         button.pressed_on = controls
             .iter()
-            .filter(|(_, interaction)| {
-                interaction.is_changed() && **interaction == Interaction::Pressed
+            .filter(|(_, interaction, raid)| {
+                interaction.is_changed()
+                    && **interaction == Interaction::Pressed
+                    && raid.is_none_or(crate::raid::controls::Control::enabled)
             })
-            .map(|(control, _)| control)
+            .map(|(control, ..)| control)
             .collect();
     }
     if mouse.just_released(MouseButton::Left) {
@@ -90,7 +96,7 @@ pub(crate) fn track(
             .filter(|control| {
                 controls
                     .get(*control)
-                    .is_ok_and(|(_, interaction)| *interaction != Interaction::None)
+                    .is_ok_and(|(_, interaction, _)| *interaction != Interaction::None)
             })
             .collect();
     }
@@ -103,6 +109,7 @@ type Control<'a, T> = (
     &'a T,
     Has<crate::hud::hotbar::Pickable>,
     Has<OnPress>,
+    Option<&'a crate::raid::controls::Control>,
 );
 
 /// The controls of one kind clicked this frame: one a hold picks up from as
@@ -120,7 +127,10 @@ impl<T: Component> Clicks<'_, '_, T> {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
         self.controls
             .iter()
-            .filter(move |(control, interaction, _, pickable, on_press)| {
+            .filter(move |(control, interaction, _, pickable, on_press, raid)| {
+                if raid.is_some_and(|control| !control.enabled()) {
+                    return false;
+                }
                 let pressed = || interaction.is_changed() && **interaction == Interaction::Pressed;
                 let let_go = || {
                     self.button

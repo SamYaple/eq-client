@@ -47,7 +47,9 @@ pub(super) fn shown_now(
         Shows::MemberPet(place) => world.group_pet(place).is_some(),
         Shows::WhileInvited(invited) => world.group_invitation().is_some() == invited,
         Shows::WhileRaidInvited(invited) => world.raid_invitation().is_some() == invited,
-        Shows::WhileRaidLocked(locked) => world.raid().is_some_and(|raid| raid.locked) == locked,
+        Shows::WhileRaidLocked(locked) => {
+            (world.leads_raid() && world.raid().is_some_and(|raid| raid.locked)) == locked
+        }
         _ => return None,
     })
 }

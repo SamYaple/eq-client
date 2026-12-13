@@ -405,7 +405,23 @@ pub(crate) fn set(
     edit.editor_mut().set_text(text);
     Ok(())
 }
+/// Current editor eligibility, shared by the authored button's appearance.
+pub(super) fn update_enabled(
+    field: EditAction,
+    identity: &Identity,
+    text: &str,
+    choice: &RaidChoice,
+    world: &ClientWorld,
+    shown: &Shown,
+) -> bool {
+    current(identity, field, choice, world)
+        && available(field, identity.member.as_deref(), world, shown)
+        && valid(field, text)
+        && text != identity.received.as_deref().unwrap_or_default()
+}
+
 pub(crate) fn install(app: &mut App) {
+    super::controls::install(app);
     app.init_resource::<InputFocus>();
     app.add_systems(
         Update,

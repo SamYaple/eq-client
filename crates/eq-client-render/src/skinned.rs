@@ -1317,6 +1317,14 @@ fn button(
         drawn.insert(empty);
     }
     behave(&mut drawn, does, (button, area), owner);
+    if owner == WindowId::Raid
+        && let Some(control) = button
+            .id
+            .as_deref()
+            .and_then(crate::raid::controls::Control::of)
+    {
+        drawn.insert(control);
+    }
     if let Some(id) = &button.id {
         drawn.insert(SkinId {
             window: owner,

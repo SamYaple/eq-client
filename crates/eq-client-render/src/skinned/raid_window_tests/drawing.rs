@@ -2,7 +2,7 @@
 use super::*;
 use crate::raid::{RaidList, RaidRow};
 
-fn xml() -> String {
+pub(super) fn xml() -> String {
     XML.replace(
         "<Page item=\"Notes\">",
         r#"<STMLbox item="Viewer"><ScreenID>MOTDViewer</ScreenID><Size><CX>180</CX><CY>40</CY></Size></STMLbox>
@@ -14,12 +14,13 @@ fn xml() -> String {
     .replace("<Pieces>Options</Pieces>", "<Pieces>Options</Pieces><Pieces>Roster</Pieces>")
 }
 
-fn prepare(app: &mut App) {
+pub(super) fn prepare(app: &mut App) {
     app.add_systems(
         Update,
         (
             crate::raid::buttons.in_set(crate::Slot::Buttons),
             crate::raid::fill.in_set(crate::Slot::Fill),
+            crate::skinned::show.in_set(crate::Stage::Present),
         ),
     );
     testing::news(
@@ -57,34 +58,39 @@ fn layout(app: &mut App) {
         camera::{ComputedCameraValues, RenderTargetInfo},
         ui::{ui_layout_system, ui_surface::UiSurface, update::propagate_ui_target_cameras},
     };
-    app.add_plugins(TaskPoolPlugin::default())
-        .add_plugins(HierarchyPropagatePlugin::<ComputedUiTargetCamera>::new(
-            PostUpdate,
-        ))
-        .add_plugins(HierarchyPropagatePlugin::<ComputedUiRenderTargetInfo>::new(
-            PostUpdate,
-        ))
-        .init_resource::<UiSurface>()
-        .init_resource::<bevy::text::TextPipeline>()
-        .init_resource::<bevy::text::FontCx>()
-        .init_resource::<bevy::text::ScaleCx>()
-        .insert_resource(UiScale(1.0))
-        .add_systems(
-            PostUpdate,
-            (propagate_ui_target_cameras, ui_layout_system).chain(),
-        )
-        .configure_sets(
-            PostUpdate,
-            PropagateSet::<ComputedUiTargetCamera>::default()
-                .after(propagate_ui_target_cameras)
-                .before(ui_layout_system),
-        )
-        .configure_sets(
-            PostUpdate,
-            PropagateSet::<ComputedUiRenderTargetInfo>::default()
-                .after(propagate_ui_target_cameras)
-                .before(ui_layout_system),
-        );
+    app.add_plugins((
+        TaskPoolPlugin::default(),
+        bevy::camera::visibility::VisibilityPlugin,
+    ))
+    .init_resource::<Assets<Mesh>>()
+    .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+    .add_plugins(HierarchyPropagatePlugin::<ComputedUiTargetCamera>::new(
+        PostUpdate,
+    ))
+    .add_plugins(HierarchyPropagatePlugin::<ComputedUiRenderTargetInfo>::new(
+        PostUpdate,
+    ))
+    .init_resource::<UiSurface>()
+    .init_resource::<bevy::text::TextPipeline>()
+    .init_resource::<bevy::text::FontCx>()
+    .init_resource::<bevy::text::ScaleCx>()
+    .insert_resource(UiScale(1.0))
+    .add_systems(
+        PostUpdate,
+        (propagate_ui_target_cameras, ui_layout_system).chain(),
+    )
+    .configure_sets(
+        PostUpdate,
+        PropagateSet::<ComputedUiTargetCamera>::default()
+            .after(propagate_ui_target_cameras)
+            .before(ui_layout_system),
+    )
+    .configure_sets(
+        PostUpdate,
+        PropagateSet::<ComputedUiRenderTargetInfo>::default()
+            .after(propagate_ui_target_cameras)
+            .before(ui_layout_system),
+    );
     app.world_mut().spawn((
         Camera2d,
         Camera {
@@ -100,7 +106,7 @@ fn layout(app: &mut App) {
     ));
 }
 
-fn page(app: &mut App, index: usize) {
+pub(super) fn page(app: &mut App, index: usize) {
     let tab = app
         .world_mut()
         .query::<(Entity, &SkinTab)>()
@@ -112,7 +118,7 @@ fn page(app: &mut App, index: usize) {
     click(app, tab);
 }
 
-fn visible(world: &World, mut entity: Entity) -> bool {
+pub(super) fn visible(world: &World, mut entity: Entity) -> bool {
     loop {
         if world
             .get::<Node>(entity)
@@ -127,7 +133,7 @@ fn visible(world: &World, mut entity: Entity) -> bool {
     }
 }
 
-fn surfaces(app: &mut App, expected: Option<details::MotdSurface>) {
+pub(super) fn surfaces(app: &mut App, expected: Option<details::MotdSurface>) {
     let drawn: Vec<_> = app
         .world_mut()
         .query::<(Entity, &details::MotdSurface)>()
@@ -141,7 +147,7 @@ fn surfaces(app: &mut App, expected: Option<details::MotdSurface>) {
     }
 }
 
-fn leader(app: &mut App, name: &str) {
+pub(super) fn leader(app: &mut App, name: &str) {
     testing::news(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         [WorldEvent::Raid(RaidUpdate::Leader { name: name.into() })],
@@ -370,4 +376,50 @@ fn raid_drawing_installed_default_and_velious_motd_and_notes_layout() {
         page(&mut app, 1);
         notes_and_roster(&mut app, &[30.0, 100.0, 30.0, 100.0, 50.0, 80.0]);
     }
+}
+
+#[test]
+fn raid_member_native_motd_update_whole_control_is_hidden() {
+    let (mut app, receiver) = fixture_xml(
+        Path::new("raid-native-member-witness"),
+        "fixture",
+        Some(&xml()),
+    );
+    prepare(&mut app);
+    leader(&mut app, "Friend");
+    page(&mut app, 1);
+    let update = named(&mut app, WindowId::Raid, "UpdateMOTDButton");
+    assert_eq!(
+        app.world().get::<Node>(update).unwrap().display,
+        Display::None
+    );
+    assert!(!visible(app.world(), update));
+    click(&mut app, update);
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn raid_member_native_locked_raid_keeps_disabled_lock_not_unlock() {
+    let xml = xml().replace("<Page item=\"Members\">", r#"<Button item="Lock"><ScreenID>RAID_LockButton</ScreenID><Size><CX>20</CX><CY>20</CY></Size></Button><Button item="Unlock"><ScreenID>RAID_UnlockButton</ScreenID><Size><CX>20</CX><CY>20</CY></Size></Button><Page item="Members">"#)
+        .replace("<Pieces>Options</Pieces>", "<Pieces>Options</Pieces><Pieces>Lock</Pieces><Pieces>Unlock</Pieces>");
+    let (mut app, _) = fixture_xml(
+        Path::new("raid-native-member-witness"),
+        "fixture",
+        Some(&xml),
+    );
+    prepare(&mut app);
+    leader(&mut app, "Friend");
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::Raid(RaidUpdate::Locked {
+            locked: true,
+            by: "Friend".into(),
+        })],
+    );
+    app.update();
+    let lock = named(&mut app, WindowId::Raid, "RAID_LockButton");
+    let unlock = named(&mut app, WindowId::Raid, "RAID_UnlockButton");
+    assert!(visible(app.world(), lock));
+    assert!(!visible(app.world(), unlock));
+    assert!(app.world().get::<Greyed>(lock).is_some());
 }

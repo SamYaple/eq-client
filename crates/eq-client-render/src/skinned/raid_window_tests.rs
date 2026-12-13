@@ -99,6 +99,7 @@ fn fixture_xml(
 }
 
 mod drawing;
+mod member_controls;
 
 fn named(app: &mut App, owner: WindowId, name: &str) -> Entity {
     app.world_mut()
@@ -136,7 +137,8 @@ fn choose_notes(app: &mut App) {
 }
 fn draft(app: &mut App, admission: u64, member: Option<&str>) -> Result<(), &'static str> {
     let member = member.map(str::to_owned);
-    app.world_mut()
+    let result = app
+        .world_mut()
         .run_system_once(
             move |online: Res<OnlineState>, shown: Res<Shown>, mut editors: details::Editors| {
                 // Same semantic helper used by the normal RaidText script step;
@@ -151,7 +153,13 @@ fn draft(app: &mut App, admission: u64, member: Option<&str>) -> Result<(), &'st
                 )
             },
         )
-        .unwrap()
+        .unwrap();
+    // The real RaidText step returns for a frame after filling. Settle the
+    // authored button's state before the next physical press, as that step does.
+    if result.is_ok() {
+        app.update();
+    }
+    result
 }
 fn options_cycle(app: &mut App) {
     assert!(frame_for(app, WindowId::RaidOptions).is_none());

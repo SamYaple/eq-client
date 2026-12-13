@@ -10,6 +10,7 @@
 //! stack toggles any window, and a raid invitation opens it (inferred: the
 //! installed line for one points the player to its Accept button).
 pub(crate) mod colors;
+pub(crate) mod controls;
 pub(crate) mod details;
 pub(crate) mod find_pc;
 mod find_player;
