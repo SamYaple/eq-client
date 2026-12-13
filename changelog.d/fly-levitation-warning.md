@@ -1,0 +1,1 @@
+- The Fly tooltip now recommends levitating first so other players do not see you fall and snap back.

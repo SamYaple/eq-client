@@ -453,7 +453,7 @@ impl Fix {
                 "Draw known invisible entities with parentheses around their names. This changes presentation only and does not permit targeting through invisibility."
             }
             Self::Fly => {
-                "Fly using your Jump binding to ascend and Duck binding to descend. Movement remains bounded and collides with solid geometry. Turning this off restores gravity."
+                "Use Fly only while levitating. Otherwise, other players see you fall and snap back. Jump to rise and Duck to descend. Flight stays within bounds and stops at solid surfaces. Turn Fly off to restore gravity."
             }
             Self::JesusMode => {
                 "Walk on mapped water and lava at your ordinary ground speed. Reach the surface from shore or above."
@@ -775,6 +775,19 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), Fix::ALL.len());
         assert_eq!(Fix::from_key("shiny"), None);
+    }
+
+    #[test]
+    fn fly_warns_about_visible_drops_without_levitation() {
+        let warning =
+            "Use Fly only while levitating. Otherwise, other players see you fall and snap back.";
+        assert!(Fix::Fly.tooltip().starts_with(warning));
+        let guide = include_str!("../../../docs/settings.md");
+        assert!(
+            guide
+                .lines()
+                .any(|line| line.starts_with("| Fly |") && line.contains(warning))
+        );
     }
 
     #[test]

@@ -387,7 +387,7 @@ The **Dangerous** section sits below the ordinary settings and includes the
 | Memorize Without Sitting | `memorize_while_standing` | Off | Memorizes without automatic sitting or the client preparation pause; scribing keeps its normal rules |
 | Take Environmental Damage | `take_environmental_damage` | On | Reports supported falls, drowning and lava heat. Air continues running with reports off |
 | Gills for Days | `gills_for_days` | Off | Disables the local air calculation and hides Air Remaining on Titanium sessions that offer gameplay departures |
-| Fly | `fly` | Off | Bounded flight through Jump and Duck. Collides with solid geometry and passes through mapped water and lava. Turning it off restores gravity. |
+| Fly | `fly` | Off | Use Fly only while levitating. Otherwise, other players see you fall and snap back. Bounded flight through Jump and Duck. Collides with solid geometry and passes through mapped water and lava. Turning it off restores gravity. |
 | Jesus Mode | `jesus_mode` | Off | Stand and move on mapped water or lava reached from above, using ordinary ground speed and collision |
 | Ignore Roots | `ignore_roots` | Off | Keep moving while rooted, at the speed your other effects give you: the movement inputs leave the root out, a snare still slows you and Run a Little Faster's cap still holds, and you can jump and keep following. The server still roots you and may notice |
 | Exit at Once | `exit_at_once` | Off | Requests logout without automatic sitting or camp preparation; waits for the server outcome |
