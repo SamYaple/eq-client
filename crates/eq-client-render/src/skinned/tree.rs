@@ -15,6 +15,21 @@ use eq_client_assets::{
     ui::Area,
 };
 
+fn background(
+    art: &mut crate::sheets::Art,
+    template: &eq_client_assets::sidl::WindowTemplate,
+) -> Option<ImageNode> {
+    Some(ImageNode {
+        image: art.texture(template.background.as_deref()?)?,
+        image_mode: NodeImageMode::Tiled {
+            tile_x: true,
+            tile_y: true,
+            stretch_value: 1.0,
+        },
+        ..default()
+    })
+}
+
 /// The frame's background, border and title bar, then the pieces inside it;
 /// the bottom of its title bar, where it has one, to minimize it to.
 pub(super) fn draw(
@@ -52,18 +67,9 @@ pub(super) fn draw(
         if let Some(image) = screen
             .template
             .as_ref()
-            .and_then(|template| template.background.as_deref())
-            .and_then(|file| art.texture(file))
+            .and_then(|template| background(art, template))
         {
-            backdrop.insert(ImageNode {
-                image,
-                image_mode: NodeImageMode::Tiled {
-                    tile_x: true,
-                    tile_y: true,
-                    stretch_value: 1.0,
-                },
-                ..default()
-            });
+            backdrop.insert(image);
         }
     }
     if let Some(template) = &screen.template {
@@ -277,6 +283,34 @@ fn tag_client_box(boxed: &mut EntityCommands, owner: WindowId, id: Option<&str>)
     crate::bazaar::bind_field(boxed, owner, id);
 }
 
+/// A text box paints its own template inside the border, beneath the words.
+/// Even a fully transparent border can reserve space around the picture.
+fn text_client(
+    frame: &mut ChildSpawnerCommands,
+    art: &mut crate::sheets::Art,
+    template: Option<&eq_client_assets::sidl::WindowTemplate>,
+    area: Area,
+) -> Area {
+    let Some(template) = template else {
+        return Area {
+            x: 0.0,
+            y: 0.0,
+            ..area
+        };
+    };
+    let client = border(frame, art, &template.border, (area.width, area.height));
+    if let Some(image) = background(art, template) {
+        let inset = border_insets(&template.border);
+        frame.spawn((
+            at(client.x, client.y, client.width, client.height),
+            Geometry::inset(inset.left, inset.top, inset.right, inset.bottom),
+            image,
+            bevy::ui::FocusPolicy::Pass,
+        ));
+    }
+    client
+}
+
 /// A box of text the client fills: the confirmation dialog's question,
 /// wrapped inside the box's frame, or the quantity window's number, which a
 /// click on the box lets the player type. Words longer than the box scroll
@@ -324,15 +358,7 @@ pub(super) fn text_box(
     let contact = crate::contacts::window::bind_field(&mut boxed, owner, text.id.as_deref());
     tag_client_box(&mut boxed, owner, text.id.as_deref());
     boxed.with_children(|frame| {
-        let mut client = Area {
-            x: 0.0,
-            y: 0.0,
-            width: area.width,
-            height: area.height,
-        };
-        if let Some(template) = &text.template {
-            client = border(frame, art, &template.border, (area.width, area.height));
-        }
+        let client = text_client(frame, art, text.template.as_ref(), area);
         let ink = text.color.map_or(theme::INK_BRIGHT, rgb);
         // The number stays on one line, in the middle of the box's height.
         if number {
