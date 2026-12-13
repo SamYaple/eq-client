@@ -17,12 +17,12 @@ struct Node {
 }
 
 /// Clips a floor polygon at actor-origin height to one side of a BSP plane.
-fn clip_boundary(polygon: &[Vec3], node: &Node, front: bool) -> Vec<Vec3> {
+fn clip_boundary(polygon: &[Vec3], node: &Node, front: bool, inclusive: bool) -> Vec<Vec3> {
     let normal = Vec3::from_array(node.normal);
     let distance = |point: Vec3| normal.dot(point) + node.distance;
     let inside = |distance: f32| {
         if front {
-            distance > 0.0
+            distance > 0.0 || (inclusive && distance == 0.0)
         } else {
             distance < 0.0
         }
@@ -167,10 +167,65 @@ const REGION_KINDS: [&str; 7] = ["WT", "LA", "DRNTP", "DRP_", "SL", "DRN", "VWA"
 #[derive(Clone, Debug, Default)]
 pub struct ZoneRegions {
     nodes: Vec<Node>,
+    boundaries_inclusive: bool,
     routes: BTreeMap<usize, ZoneLine>,
     liquids: BTreeMap<usize, Liquid>,
     media: BTreeMap<usize, Medium>,
     kinds: BTreeMap<usize, RegionKind>,
+}
+
+/// Six inward planes of an explicit volume, tested in descriptor order.
+pub(crate) struct BoundaryVolume {
+    pub(crate) planes: [[f32; 4]; 6],
+    pub(crate) route: ZoneLine,
+}
+
+impl ZoneRegions {
+    pub(crate) fn from_boundary_volumes(volumes: Vec<BoundaryVolume>) -> Result<Self, LoadError> {
+        if volumes.is_empty() {
+            return Ok(Self::default());
+        }
+        let capacity = volumes
+            .len()
+            .checked_mul(7)
+            .and_then(|count| count.checked_add(1))
+            .ok_or_else(|| invalid("explicit region count overflow"))?;
+        let mut result = Self {
+            nodes: Vec::with_capacity(capacity),
+            boundaries_inclusive: true,
+            ..Self::default()
+        };
+        let count = volumes.len();
+        let leaf = |region| Node {
+            normal: [0.; 3],
+            distance: 0.,
+            region: Some(region),
+            front: None,
+            back: None,
+        };
+        for (region, volume) in volumes.into_iter().enumerate() {
+            let base = result.nodes.len();
+            for (index, plane) in volume.planes.into_iter().enumerate() {
+                if !plane.iter().all(|value| value.is_finite())
+                    || plane[..3].iter().all(|value| *value == 0.0)
+                {
+                    return Err(invalid("unusable explicit region plane"));
+                }
+                result.nodes.push(Node {
+                    normal: [plane[0], plane[1], plane[2]],
+                    distance: plane[3],
+                    region: None,
+                    front: Some(base + index + 1),
+                    back: Some(base + 7),
+                });
+            }
+            result.nodes.push(leaf(region));
+            result.routes.insert(region, volume.route);
+        }
+        // An explicit-volume miss is dry; it does not assert a WLD BSP leaf.
+        result.nodes.push(leaf(count));
+        Ok(result)
+    }
 }
 
 impl ZoneRegions {
@@ -319,6 +374,7 @@ impl ZoneRegions {
             media: BTreeMap::from([(1, medium)]),
             kinds: BTreeMap::from([(1, kind)]),
             routes: BTreeMap::new(),
+            boundaries_inclusive: false,
         }
     }
 
@@ -343,6 +399,9 @@ impl ZoneRegions {
             }
         };
         write(b"zone-liquids-v1");
+        if self.boundaries_inclusive {
+            write(b"eqg-inclusive-regions-v1");
+        }
         write(&(self.nodes.len() as u64).to_le_bytes());
         for node in &self.nodes {
             for value in node.normal.into_iter().chain([node.distance]) {
@@ -452,12 +511,13 @@ impl ZoneRegions {
             liquids,
             media,
             kinds,
+            boundaries_inclusive: false,
         })
     }
 
     /// Finds a boundary at a position in the renderer's frame.
     ///
-    /// A point exactly on a split plane, a broken tree, or a cycle yields no route.
+    /// A point on a classic split plane, a broken tree, or a cycle yields no route. Explicit EQG volume faces are inclusive.
     pub fn zone_line_at(&self, position: [f32; 3]) -> Option<ZoneLine> {
         self.routes.get(&self.region_at(position)?).copied()
     }
@@ -518,7 +578,7 @@ impl ZoneRegions {
                 }
                 for (child, front) in [(node.front, true), (node.back, false)] {
                     let Some(child) = child else { continue };
-                    let clipped = clip_boundary(&polygon, node, front);
+                    let clipped = clip_boundary(&polygon, node, front, self.boundaries_inclusive);
                     if clipped.len() >= 3 {
                         pending.push((child, clipped, depth + 1));
                     }
@@ -842,10 +902,17 @@ impl ZoneRegions {
             };
             let a = distance(start);
             let b = distance(end);
-            if !a.is_finite() || !b.is_finite() || (a == 0.0 && b == 0.0) {
+            if !a.is_finite()
+                || !b.is_finite()
+                || (!self.boundaries_inclusive && a == 0.0 && b == 0.0)
+            {
                 if matches(SpanKind::Unresolved) {
                     return Some((part, SpanKind::Unresolved));
                 }
+                continue;
+            }
+            if self.boundaries_inclusive && a == 0.0 && b == 0.0 {
+                parts.push((node.front, part, depth + 1));
                 continue;
             }
             let cut = a / (a - b);
@@ -877,10 +944,10 @@ impl ZoneRegions {
                 .iter()
                 .zip(node.normal)
                 .fold(node.distance, |sum, (p, n)| sum + p * n);
-            if !distance.is_finite() || distance == 0.0 {
+            if !distance.is_finite() || (!self.boundaries_inclusive && distance == 0.0) {
                 return None;
             }
-            cursor = if distance > 0.0 {
+            cursor = if distance > 0.0 || (self.boundaries_inclusive && distance == 0.0) {
                 node.front
             } else {
                 node.back
@@ -960,7 +1027,10 @@ impl ZoneRegions {
             return None;
         }
         let (middle, half) = ((low + high) / 2.0, (high - low).abs() / 2.0);
-        let mut pruned = Self::default();
+        let mut pruned = Self {
+            boundaries_inclusive: self.boundaries_inclusive,
+            ..Self::default()
+        };
         self.prune(0, middle, half, 0, &mut pruned)?;
         (!pruned.liquids.is_empty()).then_some(pruned)
     }

@@ -168,6 +168,7 @@ fn tree() -> ZoneRegions {
         liquids: BTreeMap::new(),
         media: BTreeMap::new(),
         kinds: BTreeMap::new(),
+        boundaries_inclusive: false,
     }
 }
 
@@ -205,6 +206,7 @@ fn segment_detects_a_thin_boundary_that_both_endpoints_miss() {
         liquids: BTreeMap::new(),
         media: BTreeMap::new(),
         kinds: BTreeMap::new(),
+        boundaries_inclusive: false,
     };
     let start = [9.0, 0.0, 0.0];
     let end = [11.0, 0.0, 0.0];
@@ -278,6 +280,7 @@ fn layers() -> ZoneRegions {
         liquids: BTreeMap::from([(1, Liquid::Lava), (2, Liquid::Water)]),
         media: BTreeMap::from([(1, Medium::Lava), (2, Medium::Water)]),
         kinds: BTreeMap::new(),
+        boundaries_inclusive: false,
     }
 }
 
@@ -501,6 +504,7 @@ fn every_water_kind_keeps_forbidden_and_unknown_surface_exit_spans() {
             liquids: BTreeMap::new(),
             media: BTreeMap::from([(0, kind.medium()), (1, Medium::Lava)]),
             kinds: BTreeMap::from([(0, kind), (1, RegionKind::LAVA)]),
+            boundaries_inclusive: false,
         }
         .with_titanium_liquids();
         let (wet, air) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
@@ -579,6 +583,7 @@ fn first_liquid_gap_follows_the_segment_and_ignores_wet_seams() {
         liquids: BTreeMap::from([(0, Liquid::Water), (2, Liquid::Water)]),
         media: BTreeMap::new(),
         kinds: BTreeMap::new(),
+        boundaries_inclusive: false,
     };
     let (a, b) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
     assert_eq!(
@@ -612,6 +617,7 @@ fn a_water_surface_exit_requires_resolved_air_and_no_other_medium() {
         liquids: BTreeMap::from([(1, Liquid::Water)]),
         media: BTreeMap::from([(1, Medium::Water)]),
         kinds: BTreeMap::new(),
+        boundaries_inclusive: false,
     };
     let (water, air) = ([-1.0, -0.01, 0.0], [1.0, -0.01, 0.0]);
     assert!(regions.water_surface_exit(water, air));
@@ -647,6 +653,7 @@ fn a_water_surface_exit_cannot_skip_a_thin_other_medium() {
         liquids: BTreeMap::from([(0, Liquid::Water)]),
         media: BTreeMap::from([(0, Medium::Water), (1, Medium::OtherSubmerging)]),
         kinds: BTreeMap::new(),
+        boundaries_inclusive: false,
     };
     for medium in [Medium::OtherSubmerging, Medium::Lava] {
         regions.media.insert(1, medium);
@@ -678,6 +685,7 @@ fn surface_motion_preserves_exact_kind_and_the_entire_bsp_path() {
             liquids: BTreeMap::from([(0, Liquid::Water)]),
             media: BTreeMap::from([(0, Medium::Water)]),
             kinds: BTreeMap::from([(0, water)]),
+            boundaries_inclusive: false,
         };
         let (wet, air) = ([-1., 0., 0.], [1., 0., 0.]);
         assert_eq!(regions.surface_motion_region(wet), Some(water));
@@ -780,6 +788,7 @@ fn water_kind_alone_cannot_establish_the_same_water_region_below() {
         routes: BTreeMap::new(),
         liquids: BTreeMap::from([(0, Liquid::Water), (1, Liquid::Water)]),
         kinds: BTreeMap::from([(0, RegionKind::WATER), (1, RegionKind::WATER)]),
+        boundaries_inclusive: false,
         media: BTreeMap::from([(0, Medium::Water), (1, Medium::Water)]),
     };
     assert_eq!(
@@ -903,4 +912,17 @@ fn positive_plane_side_enters_boundary_and_invalid_queries_fail_closed() {
     assert_eq!(regions.zone_line_at([11.0, 0.0, 0.0]), None);
     regions.nodes[0].front = Some(99);
     assert_eq!(regions.zone_line_at([11.0, 0.0, 0.0]), None);
+}
+
+#[test]
+fn explicit_volume_faces_do_not_change_classic_plane_policy_or_cache_identity() {
+    let mut regions = tree();
+    assert_eq!(regions.zone_line_at([10.0, 0.0, 0.0]), None);
+    let classic = regions.liquid_fingerprint();
+    regions.boundaries_inclusive = true;
+    assert_eq!(
+        regions.zone_line_at([10.0, 0.0, 0.0]),
+        Some(ZoneLine::Reference(7))
+    );
+    assert_ne!(regions.liquid_fingerprint(), classic);
 }

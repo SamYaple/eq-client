@@ -9,8 +9,11 @@
 //! EQGT root face orientation and EQGZ1 placed-model rotation follow the
 //! original terrain and actor paths. Other choices remain inferred (6.498),
 //! including model winding, EQGZ2 rotations, filename fallbacks and materials.
-//! Regions and lights are not decoded here; the empty output collections
-//! describe this reader's incomplete support, not the archive's contents.
+//! EQGZ1 ATP boundary volumes are decoded; other region tags are rejected.
+//! Lights remain omitted. This explicit reader is still incomplete and does
+//! not change ordinary zone-format admission.
+
+mod regions;
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -87,7 +90,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
     let mut textures = Vec::new();
     let mut texture_indices = HashMap::new();
     let mut asset = ZoneAsset {
-        regions: crate::regions::ZoneRegions::default(),
+        regions: regions::from_descriptor(&descriptor, short_name)?,
         short_name: short_name.to_owned(),
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
@@ -852,5 +855,217 @@ mod tests {
             Err(LoadError::OpenArchive { .. })
         ));
         assert!(load_eqg_zone(dir.path(), "example").is_ok());
+    }
+    fn region_descriptor(version: u32, regions: &[(&str, [f32; 9])]) -> Vec<u8> {
+        let names: Vec<_> = regions.iter().map(|(name, _)| *name).collect();
+        let (table, offsets) = strings(&names);
+        let mut bytes = b"EQGZ".to_vec();
+        words(
+            &mut bytes,
+            &[
+                version,
+                u32::try_from(table.len()).unwrap(),
+                0,
+                0,
+                u32::try_from(regions.len()).unwrap(),
+                0,
+            ],
+        );
+        bytes.extend(table);
+        for ((_, data), offset) in regions.iter().zip(offsets) {
+            words(&mut bytes, &[offset]);
+            floats(&mut bytes, data);
+        }
+        bytes
+    }
+
+    fn region_zone(version: u32, regions: &[(&str, [f32; 9])]) -> Result<ZoneAsset, LoadError> {
+        let bytes = region_descriptor(version, regions);
+        let directory = install(&[("example.zon", &bytes)]);
+        load_eqg_zone(directory.path(), "example")
+    }
+
+    fn region_at_graphics(zone: &ZoneAsset, point: [f32; 3]) -> Option<crate::regions::ZoneLine> {
+        zone.regions.zone_line_at(render(point))
+    }
+
+    #[test]
+    fn eqgz1_regions_keep_position_and_signed_scale_in_the_graphics_basis() {
+        use crate::regions::{RegionKind, ZoneLine};
+        let zone = region_zone(
+            1,
+            &[("ATP_01_synthetic", [10., 20., 30., 0., 0., 0., 2., -4., 8.])],
+        )
+        .unwrap();
+        assert_eq!(zone.regions.boundary_region_count(), 1);
+        for point in [[10., 20., 30.], [11., 17., 37.], [8., 24., 22.]] {
+            assert_eq!(
+                region_at_graphics(&zone, point),
+                Some(ZoneLine::Reference(10))
+            );
+        }
+        assert_eq!(region_at_graphics(&zone, [12.01, 20., 30.]), None);
+        assert_eq!(
+            zone.regions.kind_at(render([12.01, 20., 30.])),
+            Some(RegionKind::DRY)
+        );
+        assert_eq!(zone.regions.kind_at([f32::NAN, 0., 0.]), None);
+    }
+
+    #[test]
+    fn eqgz1_regions_quantize_native_heading_instead_of_using_actor_radians() {
+        use crate::regions::ZoneLine;
+        let first = region_zone(
+            1,
+            &[(
+                "ATP_02_synthetic",
+                [10., 20., 30., 128.1, 0., 0., 2., -4., 8.],
+            )],
+        )
+        .unwrap();
+        let second = region_zone(
+            1,
+            &[(
+                "ATP_02_synthetic",
+                [10., 20., 30., 128.9, 0., 0., 2., -4., 8.],
+            )],
+        )
+        .unwrap();
+        for point in [[10., 21.9, 30.], [13.9, 20., 30.]] {
+            assert_eq!(
+                region_at_graphics(&first, point),
+                Some(ZoneLine::Reference(20))
+            );
+            assert_eq!(
+                region_at_graphics(&second, point),
+                region_at_graphics(&first, point)
+            );
+        }
+        assert_eq!(region_at_graphics(&first, [10., 22.1, 30.]), None);
+        assert_eq!(region_at_graphics(&first, [14.1, 20., 30.]), None);
+    }
+
+    #[test]
+    fn eqgz1_regions_include_faces_and_prefer_the_first_overlapping_record() {
+        use crate::regions::ZoneLine;
+        let data = [0., 0., 0., 0., 0., 0., 2., -4., 8.];
+        let zone = region_zone(1, &[("ATP_01_first", data), ("ATP_02_second", data)]).unwrap();
+        for point in [
+            [2., 0., 0.],
+            [-2., 0., 0.],
+            [0., 4., 0.],
+            [0., -4., 0.],
+            [0., 0., 8.],
+            [0., 0., -8.],
+        ] {
+            assert_eq!(
+                region_at_graphics(&zone, point),
+                Some(ZoneLine::Reference(10))
+            );
+        }
+        assert!(
+            zone.regions
+                .segment_known(render([2., -3., 0.]), render([2., 3., 0.]))
+        );
+        let reversed = region_zone(1, &[("ATP_02_second", data), ("ATP_01_first", data)]).unwrap();
+        assert_eq!(
+            region_at_graphics(&reversed, [0.; 3]),
+            Some(ZoneLine::Reference(20))
+        );
+    }
+
+    #[test]
+    fn eqgz1_regions_find_a_thin_route_without_sampling_or_retriggering_admission() {
+        use crate::regions::ZoneLine;
+        let zone = region_zone(
+            1,
+            &[("ATP_03_thin", [0.2001, 0., 0., 0., 0., 0., 0.0001, 2., 2.])],
+        )
+        .unwrap();
+        let start = render([0., 0., 0.]);
+        let end = render([1., 0., 0.]);
+        let entry = zone.regions.zone_line_entry(start, end).unwrap();
+        assert_eq!(
+            zone.regions.zone_line_at(entry),
+            Some(ZoneLine::Reference(30))
+        );
+        assert_eq!(zone.regions.zone_line_entry(entry, end), None);
+    }
+
+    #[test]
+    fn eqgz1_regions_keep_the_native_five_digit_atp_and_six_digit_reference_fields() {
+        use crate::regions::ZoneLine;
+        let data = [0., 0., 0., 0., 0., 0., 2., 4., 8.];
+        for (name, expected) in [
+            ("ATP_00012_synthetic", 120),
+            ("ATP_99999_synthetic", 999_990),
+        ] {
+            let zone = region_zone(1, &[(name, data)]).unwrap();
+            assert_eq!(
+                region_at_graphics(&zone, [0.; 3]),
+                Some(ZoneLine::Reference(expected))
+            );
+        }
+    }
+
+    #[test]
+    fn eqgz1_regions_reject_unsupported_or_unusable_records_instead_of_losing_them() {
+        let data = [0., 0., 0., 0., 0., 0., 2., 4., 8.];
+        for name in ["unknown", "atp_01", "ATP_-1", "ATP_100000", "ATP_01garbage"] {
+            assert!(region_zone(1, &[(name, data)]).is_err(), "{name}");
+        }
+        for (index, invalid) in [(0, f32::NAN), (3, f32::INFINITY), (6, 0.0)] {
+            let mut broken = data;
+            broken[index] = invalid;
+            assert!(region_zone(1, &[("ATP_01_synthetic", broken)]).is_err());
+        }
+        assert!(region_zone(2, &[("ATP_01_synthetic", data)]).is_err());
+    }
+
+    #[test]
+    fn eqgz1_regions_supply_floor_route_points_using_the_same_authored_volume() {
+        use crate::regions::ZoneLine;
+        let zone = region_zone(
+            1,
+            &[("ATP_04_floor", [0., 0., 0., 0., 0., 0., 0.001, 2., 2.])],
+        )
+        .unwrap();
+        let floors = [[[-1., -0.5, -1.], [-1., -0.5, 1.], [1., -0.5, -1.]]];
+        let points = zone
+            .regions
+            .zone_line_floor_points(&floors, 0.5, |_| true, &|| false);
+        assert_ne!(points, [] as [[f32; 3]; 0]);
+        for point in points {
+            let origin = (Vec3::from_array(point) + Vec3::Y * 0.5).to_array();
+            assert_eq!(
+                zone.regions.zone_line_at(origin),
+                Some(ZoneLine::Reference(40))
+            );
+        }
+    }
+    #[test]
+    fn eqgz1_regions_apply_negated_pitch_and_third_axis_roll() {
+        use crate::regions::ZoneLine;
+        let pitched = region_zone(
+            1,
+            &[("ATP_01_pitch", [0., 0., 0., 64.9, 64.1, 0., 8., 0.5, 0.5])],
+        )
+        .unwrap();
+        // A long local X points equally along graphics X/Y and toward +Z.
+        assert_eq!(
+            region_at_graphics(&pitched, [3.5, 3.5, 4.9]),
+            Some(ZoneLine::Reference(10))
+        );
+        assert_eq!(region_at_graphics(&pitched, [3.5, 3.5, -4.9]), None);
+        let rolled = region_zone(
+            1,
+            &[("ATP_02_roll", [0., 0., 0., 0., 0., 64.9, 0.5, 8., 0.5])],
+        )
+        .unwrap();
+        assert_eq!(
+            region_at_graphics(&rolled, [0., 4.9, 4.9]),
+            Some(ZoneLine::Reference(20))
+        );
+        assert_eq!(region_at_graphics(&rolled, [0., 4.9, -4.9]), None);
     }
 }
