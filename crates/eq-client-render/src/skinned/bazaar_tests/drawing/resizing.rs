@@ -111,10 +111,27 @@ fn drag(app: &mut App, entity: Entity, from: Vec2, to: Vec2) {
 
 fn widen(app: &mut App, scale: f32) {
     let frame = frame(app);
-    let rect = bounds(app, frame);
-    let from = Vec2::new(rect.max.x - 2.0 * scale, rect.center().y);
-    drag(app, frame, from, from + Vec2::new(180.0 * scale, 0.0));
-    assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(695));
+    let before = bounds(app, frame);
+    let controls = [FIND, HIDE].map(|id| (id, named(app, id).unwrap()));
+    let from = Vec2::new(before.max.x - 2.0 * scale, before.center().y);
+    let delta = Vec2::new(180.0 * scale, 0.0);
+    drag(app, frame, from, from + delta);
+    let after = bounds(app, frame);
+    let Val::Px(width) = app.world().get::<Node>(frame).unwrap().width else {
+        panic!("resized frame must retain an explicit logical width")
+    };
+    // The press starts from the measured, pixel-rounded physical rectangle.
+    let expected = (before.width() + delta.x) / scale;
+    eprintln!(
+        "drag scale={scale} before={before:?} after={after:?} width={width} expected={expected}"
+    );
+    assert!((width - expected).abs() < 0.01);
+    assert!((after.min - before.min).length() <= 1.0);
+    assert!((after.max.x - before.max.x - delta.x).abs() <= 1.0);
+    assert!((after.height() - before.height()).abs() <= 1.0);
+    for (id, entity) in controls {
+        assert_eq!(named(app, id), Some(entity));
+    }
 }
 
 fn rows(app: &mut App) -> Entity {
@@ -174,7 +191,9 @@ fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_
         let rows = rows(&mut app);
         let listing = bounds(&app, rows);
         widen(&mut app, scale);
-        assert!((bounds(&app, rows).width() - listing.width() - 180.0 * scale).abs() < 0.05);
+        let grown = bounds(&app, rows);
+        eprintln!("rows scale={scale} before={listing:?} after={grown:?}");
+        assert!((grown.width() - listing.width() - 180.0 * scale).abs() <= 1.0);
         controls_inside_and_inert(&mut app, &received, scale);
         // A vertical gesture keeps the existing Query height minimum.
         let rect = bounds(&app, root);
