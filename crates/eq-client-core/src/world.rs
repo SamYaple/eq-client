@@ -757,6 +757,7 @@ impl ClientWorld {
                 // admitted stream. There is no report to carry between zones.
                 if self.connected && self.session_id.is_some() && !self.transfers.pending() {
                     self.zone.weather = Some(*weather);
+                    self.zone.weather_revision=self.zone.weather_revision.wrapping_add(1);
                 } else {
                     news.ignored = true;
                 }

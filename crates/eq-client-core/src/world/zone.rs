@@ -74,6 +74,8 @@ pub(super) struct Zone {
     pub(super) sky: Option<crate::clock::ZoneSky>,
     /// The last weather report in this admission.
     pub(super) weather: Option<crate::clock::Weather>,
+    /// Accepted weather reports, including repeated equal values, in this zone.
+    pub(super) weather_revision: u64,
     /// The player's pet's buffs, as the server last said.
     pub(super) pet_buffs: super::pet_buffs::PetWindow,
     /// The session's identity for this admission's currently owned pet.

@@ -86,3 +86,20 @@ fn a_new_admission_camp_or_session_end_cannot_inherit_weather() {
     assert!(game(&mut world, snow).ignored);
     assert_eq!(world.weather(), None);
 }
+
+#[test]
+fn equal_weather_reports_keep_distinct_admitted_revisions_and_reset_with_the_zone() {
+    let mut world = ClientWorld::default();
+    let rain = WorldEvent::Weather(Weather::Rain { intensity: 100 });
+    assert_eq!(world.weather_revision(), 0);
+    game(&mut world, rain.clone());
+    assert_eq!(world.weather_revision(), 0);
+    game(&mut world, entered(1));
+    connection(&mut world, true, false);
+    game(&mut world, rain.clone());
+    assert_eq!(world.weather_revision(), 1);
+    game(&mut world, rain);
+    assert_eq!(world.weather_revision(), 2);
+    game(&mut world, entered(2));
+    assert_eq!(world.weather_revision(), 0);
+}

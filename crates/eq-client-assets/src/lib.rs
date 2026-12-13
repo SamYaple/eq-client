@@ -18,6 +18,7 @@ pub mod merchants;
 pub mod names;
 pub mod path_style;
 mod pe;
+pub mod precipitation;
 pub mod program;
 pub mod regions;
 pub mod scale;
