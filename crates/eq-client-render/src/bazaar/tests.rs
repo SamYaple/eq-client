@@ -179,8 +179,8 @@ fn bazaar_open_reset_close_and_reopen_never_send_or_clear_pending_pacing() {
 #[test]
 fn bazaar_normal_text_input_and_fresh_enter_submit_once_while_held_enter_is_inert() {
     let (mut app, received, start) = app();
-    let field = app
-        .world_mut()
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    let field = Commands::new(&mut queue, app.world())
         .spawn((Button, Field::Name, Node::default()))
         .with_children(|parent| {
             editor::spawn(
@@ -192,6 +192,7 @@ fn bazaar_normal_text_input_and_fresh_enter_submit_once_while_held_enter_is_iner
             );
         })
         .id();
+    queue.apply(app.world_mut());
     crate::clicks::testing::press(&mut app, Some(field));
     let window = app
         .world_mut()
