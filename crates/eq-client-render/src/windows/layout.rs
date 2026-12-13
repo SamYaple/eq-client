@@ -3,6 +3,24 @@ use super::{DragHandle, Frame, LayoutKey, MinimizeLabel, TitleBar, collapse};
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
+mod songs;
+
+type Frames<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Node,
+        &'static ComputedNode,
+        &'static Frame,
+        Option<&'static super::WindowId>,
+        Option<&'static UiGlobalTransform>,
+        Option<&'static InheritedVisibility>,
+        Option<&'static Visibility>,
+        Has<crate::skinned::Drawn>,
+    ),
+>;
+
 /// A window's placement, and the frame it was last seen on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Saved {
@@ -49,8 +67,9 @@ impl Layouts {
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn constrain(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut frames: Query<(Entity, &mut Node, &ComputedNode), With<Frame>>,
+    mut frames: Frames,
     drag: Option<Res<super::DragState>>,
+    options: Option<Res<crate::options::OptionsState>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -59,7 +78,7 @@ pub(crate) fn constrain(
     if viewport.min_element() <= 0.0 {
         return;
     }
-    for (entity, mut node, computed) in &mut frames {
+    for (entity, mut node, computed, ..) in &mut frames {
         if drag.as_ref().is_some_and(|drag| {
             drag.active
                 .as_ref()
@@ -86,6 +105,15 @@ pub(crate) fn constrain(
             node.left = px(position.x);
             node.top = px(position.y);
         }
+    }
+    if options.as_ref().is_some_and(|options| {
+        options
+            .options
+            .qol
+            .on(eq_client_core::qol::Fix::WindowsApart)
+    }) && drag.as_ref().is_none_or(|drag| drag.active.is_none())
+    {
+        songs::arrange(viewport, &mut frames);
     }
 }
 

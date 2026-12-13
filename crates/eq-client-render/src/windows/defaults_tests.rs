@@ -3,6 +3,7 @@ use super::*;
 use bevy::ecs::system::RunSystemOnce;
 
 mod scaled;
+mod songs;
 
 #[test]
 fn first_run_defaults_precede_skin_and_arrangement_but_saved_layouts_win() {

@@ -1,0 +1,1 @@
+- Keep untouched Songs clear of Group when arranging windows, using the displayed window sizes and available on-screen space while preserving saved and explicit placements.
