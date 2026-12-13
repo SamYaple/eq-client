@@ -16,6 +16,8 @@
 //! not change ordinary zone-format admission.
 
 mod regions;
+#[cfg(test)]
+mod light_tests;
 
 use std::collections::HashMap;
 use std::fs::File;
