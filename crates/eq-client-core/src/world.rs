@@ -11,6 +11,7 @@ mod abilities;
 mod admission;
 mod answers;
 mod assist;
+mod bazaar;
 mod belongings;
 mod camping;
 mod cast_begin;
@@ -54,6 +55,7 @@ mod vitals;
 mod who;
 mod zone;
 
+pub use bazaar::{BazaarRequest, BazaarSearch, BazaarStatus};
 pub use cast_begin::{BeginSpell, OtherCastBegin};
 pub use casting::{CastNews, Casting, Cooldowns, NoSpells, SpellCatalog, SpellTiming};
 pub use changes::{Changes, Moved, Reply, Reset};
@@ -299,6 +301,7 @@ pub struct ClientWorld {
     liquid_hazards: LiquidHazardInputs,
     alternate_advancement: crate::alternate_advancement::State,
     point_purchases: crate::purchases::State,
+    bazaar: BazaarSearch,
     /// The player's own stun and unconsciousness, as the session and the
     /// posture owner said them.
     control: control::Control,
@@ -445,6 +448,7 @@ impl ClientWorld {
         self.buffs.end_receive_frame();
         self.zone.doors.close_due(now);
         self.zone.pet_buffs.expire_early(now);
+        self.bazaar.tick(now);
         self.casting.cooldowns.resolve(spells, now);
         if let Some(clocks) = &mut self.casting.gem_clocks {
             clocks.resolve(spells);
@@ -957,9 +961,6 @@ impl ClientWorld {
             | WorldEvent::Gm(_)
             // Pinned past these before their front ends land (repin 6.561);
             // each waits for the client slice named.
-            // The Bazaar search: its client slice (6.550).
-            | WorldEvent::Bazaar(_)
-            | WorldEvent::BazaarAnswer(_)
             // RoF2's buff icons, mana and endurance pools: the RoF2 slices
             // (6.527, 6.538).
             | WorldEvent::BuffIcons(_)
@@ -1231,6 +1232,8 @@ impl ClientWorld {
                 news.trade = true;
             }
             WorldEvent::Loot(update) => self.loot_news(update, news),
+            WorldEvent::Bazaar(event) => self.bazaar_event(event, now, news),
+            WorldEvent::BazaarAnswer(answer) => self.bazaar_answer(answer, news),
             WorldEvent::Merchant(update) => self.merchant_news(update, news),
             WorldEvent::MerchantAnswer(answer) => self.merchant_answer(answer, news),
             WorldEvent::Exchange(update) => self.exchange_news(update, news),
@@ -1731,6 +1734,7 @@ impl ClientWorld {
 
     /// Forgets what the reason makes stale, and says so.
     fn reset(&mut self, reason: Reset) -> Changes {
+        self.bazaar.clear();
         self.zone.entry_stage = crate::world::zone::EntryStage::Closed;
         self.zone.boat_control = crate::boats::ControlState::Unknown;
         self.zone.boat_notice = None;

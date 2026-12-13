@@ -126,6 +126,25 @@ impl OnlineState {
         &self.world
     }
 
+    /// The form and normal script input share this admission-stamped sender.
+    pub(crate) fn submit_bazaar(
+        &mut self,
+        command: eq_client_core::bazaar::BazaarCommand,
+        outbox: &crate::outbox::Outbox,
+    ) -> Result<(), String> {
+        let stamp = outbox
+            .stamp(&self.world)
+            .map_err(|error| error.to_string())?;
+        self.world
+            .submit_bazaar(stamp, command, |world, command| {
+                outbox
+                    .for_request(stamp)
+                    .send(world, command)
+                    .map_err(anyhow::Error::msg)
+            })
+            .map_err(|error| error.to_string())
+    }
+
     /// Captures the exact currently selected identity for the ordinary dialog.
     pub(crate) fn prepare_character_deletion(
         &mut self,

@@ -57,6 +57,8 @@ pub enum Command {
     Options,
     /// Opens or closes the raid window.
     Raid,
+    /// Opens or closes the read-only Bazaar search window.
+    BazaarSearch,
     /// Opens or closes the map window.
     Map,
     /// Opens or closes the compass window.
@@ -428,7 +430,7 @@ pub const TITANIUM: &[DefaultKey] = &[
     modified(Command::Friends, ScanKey::alt(0x21)),
     modified(Command::PetInfo, ScanKey::alt(0x3b)),
     modified(Command::Selector, ScanKey::alt(0x11)),
-    reserved(173, false, 0x1e, 4),
+    modified(Command::BazaarSearch, ScanKey::alt(0x1e)),
     modified(Command::Compass, ScanKey::alt(0x20)),
     modified(Command::MusicPlayer, ScanKey::alt(0x25)), // 176: Alt+K
     reserved(177, false, 0x48, 4),
@@ -651,6 +653,21 @@ pub const EQMAC: &[DefaultKey] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bazaar_search_adds_only_the_titanium_alt_a_command() {
+        let entries: Vec<_> = TITANIUM
+            .iter()
+            .filter(|entry| entry.command == Command::BazaarSearch)
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].key, ScanKey::alt(0x1e));
+        assert!(
+            !EQMAC
+                .iter()
+                .any(|entry| entry.command == Command::BazaarSearch)
+        );
+    }
 
     #[test]
     fn each_command_has_one_primary_at_most_and_no_key_twice() {

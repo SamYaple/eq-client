@@ -2,6 +2,17 @@
 
 [Command reference](reference.md)
 
+## Read-only Bazaar search
+
+`Script Bazaar search report` includes only local request kind/status, received
+row and Welcome counts, receive-limit provenance and lane readiness. It omits
+criteria, item and seller names, IDs, serials and prices. Lane readiness does not
+validate the current form's criterion. Queued, received end and expiry are
+distinct; none establishes a transport acknowledgement or any transaction.
+The protocol does not identify a search request in its received rows/end, so a
+late same-admission response after a deliberate retry cannot be correlated
+exactly. Unsolicited and stale-admission events remain suppressed.
+
 ## Chat input
 
 The `chat_input` field in a labeled `Script report` reads the local UI state;

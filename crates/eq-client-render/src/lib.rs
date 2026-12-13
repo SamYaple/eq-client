@@ -43,6 +43,7 @@ mod arrival;
 mod asset_loads;
 mod attention;
 mod background;
+mod bazaar;
 mod book_delete;
 mod breath;
 mod buffs;

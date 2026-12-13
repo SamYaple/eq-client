@@ -172,6 +172,7 @@ pub(super) fn features(app: &mut App) {
         training::TrainingPlugin,
     ));
     crate::alarm::install(app);
+    crate::bazaar::install(app);
     crate::story::install(app);
     crate::help::install(app);
     crate::tips::install(app);

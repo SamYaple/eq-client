@@ -1,5 +1,6 @@
 mod admission_boundary;
 mod alternate_advancement;
+mod bazaar;
 mod boats;
 mod buff_cancellation;
 mod buff_order;

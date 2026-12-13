@@ -274,6 +274,7 @@ fn tag_client_box(boxed: &mut EntityCommands, owner: WindowId, id: Option<&str>)
     if crate::file_window::is_box(owner, id) {
         boxed.insert((Button, crate::file_window::EntryBox));
     }
+    crate::bazaar::bind_field(boxed, owner, id);
 }
 
 /// A box of text the client fills: the confirmation dialog's question,
@@ -402,6 +403,10 @@ fn fill_words(
         Option<crate::report_windows::ReportBox>,
     ),
 ) {
+    if let Some(field) = crate::bazaar::Field::of(owner, id) {
+        words.insert(crate::bazaar::Words(field));
+        return;
+    }
     match (owner, id) {
         (WindowId::Confirmation, _) => {
             words.insert(crate::confirm::QuestionText);

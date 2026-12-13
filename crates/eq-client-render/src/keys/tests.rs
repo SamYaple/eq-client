@@ -145,6 +145,7 @@ fn titanium_window_shortcuts_use_the_native_chords_and_fullscreen_keeps_alt_ente
         (WindowId::Selector, KeyCode::KeyW),
         (WindowId::ShortEffects, KeyCode::KeyE),
         (WindowId::Guild, KeyCode::KeyG),
+        (WindowId::BazaarSearch, KeyCode::KeyA),
         (WindowId::Friends, KeyCode::KeyF),
         (WindowId::CombatAbilities, KeyCode::KeyC),
     ] {

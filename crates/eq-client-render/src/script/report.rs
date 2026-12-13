@@ -1,5 +1,6 @@
 //! State a script logs for later review.
 mod alternate_advancement;
+mod bazaar;
 mod buffs;
 mod economy;
 mod guild;
@@ -150,6 +151,7 @@ pub(super) fn state(
         })
     });
     info!(label, state = %economy::state(online.world(), trade), "Script economy report");
+    info!(label, state = %bazaar::state(online.world(), now), "Script Bazaar search report");
     info!(
         label,
         alternate_advancement = %alternate_advancement::state(

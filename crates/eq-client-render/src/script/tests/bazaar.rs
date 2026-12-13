@@ -1,0 +1,110 @@
+//! Script pointer and key events enter the same form and one-flight sender.
+use super::{background, frame_at, laid_out};
+use crate::{
+    outbox::Outbox,
+    script::{InputMode, Phase, Program, RunStatus, Script},
+    skinned::SkinId,
+    windows::{Shown, WindowId},
+};
+use bevy::prelude::*;
+use eq_client_core::{ClientCommand, bazaar::BazaarCommand};
+use std::{path::Path, sync::mpsc, time::Instant};
+
+fn fixture(frame_layout: bool) -> (App, mpsc::Receiver<ClientCommand>) {
+    let (mut app, _) = background(Vec::new());
+    let (sender, received) = mpsc::sync_channel(8);
+    app.insert_resource(crate::bazaar::test_online(Instant::now()))
+        .insert_resource(Outbox::new(Some(sender)));
+    crate::systems::configure_stages(&mut app);
+    crate::bazaar::install(&mut app);
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::BazaarSearch);
+    // Establish the admission and ordinary fallback controls before starting
+    // the run, as WaitOnline does. Only layout is supplied by the CPU fixture.
+    frame_at(&mut app, 0);
+    if frame_layout {
+        let frame = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &WindowId)>()
+                .iter(world)
+                .find_map(|(entity, id)| (*id == WindowId::BazaarSearch).then_some(entity))
+                .unwrap()
+        };
+        // The real fallback clips its children. Measuring only the children
+        // leaves a zero-sized ancestor that correctly refuses the first click.
+        app.world_mut().entity_mut(frame).insert((
+            InheritedVisibility::VISIBLE,
+            ComputedNode {
+                size: Vec2::new(530.0, 516.0),
+                ..default()
+            },
+            UiGlobalTransform::from_xy(365.0, 308.0),
+            bevy::ui::ComputedStackIndex(1),
+        ));
+    }
+    for (id, point, stack) in [
+        ("BZR_ItemNameInput", Vec2::new(363.0, 109.0), 10),
+        ("BZR_QueryButton", Vec2::new(168.0, 252.0), 11),
+    ] {
+        let entity = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &SkinId)>()
+                .iter(world)
+                .find_map(|(entity, skin)| {
+                    (skin.window == WindowId::BazaarSearch && skin.id == id).then_some(entity)
+                })
+                .unwrap()
+        };
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(laid_out(point, 40.0, stack));
+    }
+    (app, received)
+}
+
+#[test]
+fn bazaar_script_pointer_text_enter_and_query_use_normal_input_and_submit_once() {
+    let program = Program::parse(
+        r#"
+click("button", "bazaar", "BZR_ItemNameInput")
+press("s")
+press("s")
+press("enter")
+press("enter")
+click("button", "bazaar", "BZR_QueryButton")
+"#,
+        Path::new("."),
+    )
+    .unwrap();
+    for frame_layout in [false, true] {
+        let (mut app, received) = fixture(frame_layout);
+        app.insert_resource(
+            Script::from_program(program.clone()).input_mode(InputMode::Background),
+        );
+        for ms in (10..=2_000).step_by(10) {
+            frame_at(&mut app, ms);
+        }
+        let status = app.world().resource::<RunStatus>();
+        let sent: Vec<_> = received.try_iter().collect();
+        if !frame_layout {
+            assert_eq!(status.phase(), Phase::Failed, "{status:?}");
+            assert!(
+                status
+                    .events
+                    .iter()
+                    .any(|event| event.message.contains("click target is covered")),
+                "{status:?}"
+            );
+            assert!(sent.is_empty(), "{sent:?}");
+            continue;
+        }
+        assert_eq!(status.phase(), Phase::Completed, "{status:?}");
+        assert!(
+            matches!(sent.as_slice(),[ClientCommand::Bazaar(request)] if matches!(&request.command,BazaarCommand::Search {criteria} if criteria.name=="ss" && criteria.max_level==Some(70) && criteria.max_platinum.is_none())),
+            "{status:?}: {sent:?}"
+        );
+    }
+}

@@ -41,6 +41,37 @@ Use these targets after `click`, `right_click` or `hover`. Each word of a target
 - `pick control`: the quantity picker's `less`, `more`, `min`, `max`, `confirm`, `cancel` or `amount` control.
 - `slider quantity percent`: the quantity slider, from 0 to 100 percent.
 
+## Read-only Bazaar search
+
+On a supported Titanium session, `slash("bazaar")` opens the form without
+sending a search. The ordinary Bazaar window key toggles it. Use
+`click("button", "bazaar", id)` for the installed control's ScreenID:
+
+- `BZR_ItemNameInput`, `BZR_MinPriceInput`, `BZR_MaxPriceInput`,
+  `BZR_MinLevelInput`, `BZR_MaxLevelInput`: focus a field, then use `press` to
+  type. Fresh Enter uses the same Query handler; holding Enter does not repeat.
+- `BZR_PlayersCombobox`, `BZR_ItemTypeCombobox`, `BZR_ClassSlotCombobox`,
+  `BZR_RaceSlotCombobox`, `BZR_StatSlotCombobox`, `BZR_ItemSlotCombobox`:
+  open the ordinary dropdown, then `click("choice", number)` (counted from 1).
+- `BZR_QueryButton` and `BZR_WelcomeButton`: explicitly submit Search or
+  request received counts. Disabled Query cannot send through a script.
+- `BZR_Default` resets only local inputs; `BZR_UpdatePlayerButton` refreshes
+  local choices from received trader signs. Neither sends a request or clears
+  request pacing. Missing custom-skin controls remain missing.
+
+The form defaults to no upper price limit and maximum level 70. No upper limit
+differs from Titanium's stock Reset value. Empty/zero prices mean no bound;
+explicit prices use whole platinum and must fit the SDK's safe copper range.
+Result prices preserve copper. Query requires a criterion and known received
+trader signs, as well as the session's zone, availability and pacing checks.
+Normal repeats need a received search end and at least three seconds. An
+incomplete ten-second wait discards partial rows and permits an explicit retry;
+it does not report success or retry automatically.
+
+This supports no browse, item request, Find Trader or transaction. Existing
+local-only EQEmu staging is opt-in; opening the window does not activate a
+feature the session does not offer. No P99 activation is implied.
+
 ## Loot, merchants and tradeskills
 
 - `loot place` uses the corpse item's server place number. Read `place` from the current loot report. If place 0 has been taken and the remaining item is at place 1, use `click("loot", 1)` for the cursor or `right_click("loot", 1)` for inventory. Both require an empty item cursor and retain the chosen destination through NO DROP confirmation.

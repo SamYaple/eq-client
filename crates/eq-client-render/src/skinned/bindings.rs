@@ -111,6 +111,8 @@ pub(super) enum Does {
     RaidDump,
     /// Find the selected living player through the current server.
     RaidFind,
+    /// An explicit read-only search or local form action.
+    Bazaar(crate::bazaar::Action),
     /// Something no server type offers yet, which the client has no command
     /// for: drawn under the veil of what the session does not offer.
     Unoffered(eq_client_core::Capability),
@@ -315,6 +317,13 @@ fn map_button(id: &str, owner: WindowId) -> Option<Does> {
 
 /// What the client does with a skin's button; None for one it leaves out.
 pub(super) fn does(id: &str, owner: WindowId) -> Option<Does> {
+    if owner == WindowId::BazaarSearch {
+        return Some(if id == "BZR_DoneButton" {
+            Does::Closes
+        } else {
+            crate::bazaar::Action::named(id).map_or(Does::Nothing, Does::Bazaar)
+        });
+    }
     if owner == WindowId::RaidOptions
         && let Some(index) = crate::raid::colors::swatch(id)
     {

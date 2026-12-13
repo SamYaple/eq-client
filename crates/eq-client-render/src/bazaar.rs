@@ -1,0 +1,318 @@
+//! Explicit read-only Bazaar requests through the ordinary UI and outbox.
+//! Opening, resetting and refreshing the local trader list send nothing.
+use crate::{
+    chat::ChatState,
+    clicks::Clicks,
+    keys::{Typing, search},
+    online::OnlineState,
+    outbox::Outbox,
+    real_clock::RealClock,
+    skinned::{Greyed, SkinId},
+    windows::{Shown, Stack, WindowId},
+};
+use bevy::{
+    clipboard::{Clipboard, ClipboardRead},
+    input::keyboard::{Key, KeyboardInput},
+    prelude::*,
+};
+#[cfg(test)]
+use eq_client_core::GameDialect;
+use eq_client_core::{
+    bazaar::BazaarCommand,
+    world::{BazaarRequest, ClientWorld},
+};
+use std::time::Instant;
+
+mod choices;
+mod form;
+#[cfg(test)]
+mod tests;
+mod view;
+
+/// Queued slash opening and its current generation gate, cleared together.
+#[derive(Default)]
+pub(crate) struct Opening {
+    pub(crate) pending: bool,
+    pub(crate) titanium: bool,
+}
+pub(crate) use form::{Field, Form};
+#[cfg(test)]
+pub(crate) use tests::online as test_online;
+#[cfg(test)]
+pub(crate) use view::window;
+pub(crate) use view::{FOOTER_HEIGHT, labels};
+pub(crate) use view::{Rows, Words};
+
+/// Authored combo identities, independent of their order in a skin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Filter {
+    Trader,
+    ItemType,
+    Class,
+    Race,
+    Stat,
+    Slot,
+}
+
+impl Filter {
+    const ALL: [Self; 6] = [
+        Self::Trader,
+        Self::ItemType,
+        Self::Class,
+        Self::Race,
+        Self::Stat,
+        Self::Slot,
+    ];
+
+    const fn index(self) -> Option<usize> {
+        match self {
+            Self::Trader => None,
+            Self::ItemType => Some(0),
+            Self::Class => Some(1),
+            Self::Race => Some(2),
+            Self::Stat => Some(3),
+            Self::Slot => Some(4),
+        }
+    }
+
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::Trader => "BZR_PlayersCombobox",
+            Self::ItemType => "BZR_ItemTypeCombobox",
+            Self::Class => "BZR_ClassSlotCombobox",
+            Self::Race => "BZR_RaceSlotCombobox",
+            Self::Stat => "BZR_StatSlotCombobox",
+            Self::Slot => "BZR_ItemSlotCombobox",
+        }
+    }
+
+    pub(crate) fn of(owner: WindowId, id: Option<&str>) -> Option<Self> {
+        (owner == WindowId::BazaarSearch).then_some(())?;
+        Self::ALL.into_iter().find(|filter| Some(filter.id()) == id)
+    }
+}
+
+/// Only the Search/Welcome buttons send requests; the others change local input.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    Query,
+    Welcome,
+    Reset,
+    RefreshTraders,
+}
+
+impl Action {
+    pub(crate) fn named(id: &str) -> Option<Self> {
+        Some(match id {
+            "BZR_QueryButton" => Self::Query,
+            "BZR_WelcomeButton" => Self::Welcome,
+            "BZR_Default" => Self::Reset,
+            "BZR_UpdatePlayerButton" => Self::RefreshTraders,
+            _ => return None,
+        })
+    }
+
+    fn enabled(self, form: &Form, world: &ClientWorld, now: Instant) -> bool {
+        match self {
+            Self::Query => form
+                .criteria()
+                .is_ok_and(|criteria| world.bazaar_search_ready(&criteria, now)),
+            Self::Welcome => world.bazaar_ready(BazaarRequest::Welcome, now),
+            Self::Reset | Self::RefreshTraders => world.bazaar_ui_supported(),
+        }
+    }
+}
+
+/// Forget queued UI work at the same admission/connection boundary as the form.
+#[allow(clippy::needless_pass_by_value)]
+fn follow(
+    mut commands: Commands,
+    mut form: ResMut<Form>,
+    online: Res<OnlineState>,
+    mut chat: ResMut<ChatState>,
+    mut typing: ResMut<Typing>,
+    mut dropdowns: Query<&mut crate::skinned::DropDown>,
+) {
+    if form.follow(online.connection_revision, online.world()) {
+        chat.bazaar.pending = false;
+        typing.bazaar = false;
+        for mut dropdown in &mut dropdowns {
+            dropdown.clear_bazaar(&mut commands);
+        }
+    }
+    chat.bazaar.titanium = online.world().bazaar_ui_supported();
+}
+
+/// `/bazaar` opens; the ordinary window key separately toggles.
+fn open(mut chat: ResMut<ChatState>, mut shown: ResMut<Shown>, mut stack: ResMut<Stack>) {
+    if std::mem::take(&mut chat.bazaar.pending) && chat.bazaar.titanium {
+        shown.open(WindowId::BazaarSearch);
+        stack.raise(WindowId::BazaarSearch);
+    }
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn focus(
+    shown: Res<Shown>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    fields: Query<(&Interaction, &Field)>,
+    mut form: ResMut<Form>,
+    mut typing: ResMut<Typing>,
+) {
+    if !shown.displayed(WindowId::BazaarSearch) {
+        form.editing = None;
+        form.submit = false;
+    } else if mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
+        form.editing = fields
+            .iter()
+            .find_map(|(touch, field)| (*touch == Interaction::Pressed).then_some(*field));
+        if form.editing.is_some() {
+            typing.composing = false;
+            typing.counting = false;
+        }
+    }
+    typing.bazaar = form.editing.is_some();
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn edit(
+    mut events: MessageReader<KeyboardInput>,
+    keys: Res<ButtonInput<Key>>,
+    mut clipboard: Option<ResMut<Clipboard>>,
+    mut pending: Local<Option<ClipboardRead>>,
+    mut form: ResMut<Form>,
+    mut typing: ResMut<Typing>,
+) {
+    let Some(field) = form.editing else {
+        events.clear();
+        *pending = None;
+        return;
+    };
+    // Character repetition edits normally; holding Enter cannot submit another request.
+    let events: Vec<_> = events
+        .read()
+        .filter(|event| !event.repeat || !matches!(event.logical_key, Key::Enter | Key::Escape))
+        .cloned()
+        .collect();
+    match search::edit_up_to(
+        form.words_mut(field),
+        field.limit(),
+        &events,
+        &keys,
+        clipboard.as_deref_mut(),
+        &mut pending,
+    ) {
+        Some(search::Finish::Enter) => form.submit = true,
+        Some(search::Finish::Escape) => {
+            form.editing = None;
+            typing.escape_consumed = true;
+            typing.bazaar = false;
+        }
+        None => {}
+    }
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn input(
+    actions: Clicks<Action>,
+    shown: Res<Shown>,
+    mut form: ResMut<Form>,
+    mut online: ResMut<OnlineState>,
+    outbox: ResMut<Outbox>,
+    real: RealClock,
+) {
+    let submitted = std::mem::take(&mut form.submit).then_some(Action::Query);
+    if !shown.displayed(WindowId::BazaarSearch) {
+        return;
+    }
+    for action in submitted.into_iter().chain(actions.iter().copied()) {
+        if !action.enabled(&form, online.world(), real.now()) {
+            continue;
+        }
+        match action {
+            Action::Reset => form.reset(),
+            Action::RefreshTraders => form.refresh_traders(),
+            Action::Query | Action::Welcome => {
+                let result = if action == Action::Query {
+                    form.criteria()
+                        .map(|criteria| BazaarCommand::Search { criteria })
+                } else {
+                    Ok(BazaarCommand::Welcome)
+                };
+                let result = result.and_then(|command| {
+                    online
+                        .submit_bazaar(command, &outbox)
+                        .map_err(anyhow::Error::msg)
+                });
+                form.feedback = result.err().map(|error| error.to_string());
+            }
+        }
+    }
+}
+
+/// Establish disabled state before the shared skin painter, from the click gate.
+#[allow(clippy::needless_pass_by_value)]
+fn availability(
+    mut commands: Commands,
+    form: Res<Form>,
+    online: Res<OnlineState>,
+    real: RealClock,
+    buttons: Query<(Entity, &Action, Has<Greyed>)>,
+) {
+    for (entity, action, greyed) in &buttons {
+        let enabled = action.enabled(&form, online.world(), real.now());
+        if enabled && greyed {
+            commands.entity(entity).remove::<Greyed>();
+        }
+        if !enabled && !greyed {
+            commands.entity(entity).insert(Greyed);
+        }
+    }
+}
+
+pub(super) fn install(app: &mut App) {
+    app.init_resource::<Form>()
+        .add_systems(
+            Update,
+            follow
+                .after(crate::online::tick)
+                .in_set(crate::Stage::Receive),
+        )
+        .add_systems(
+            Update,
+            (focus, edit)
+                .chain()
+                .before(crate::chat::input)
+                .in_set(crate::Stage::Typing),
+        )
+        .add_systems(Update, open.in_set(crate::Stage::Route))
+        .add_systems(Update, input.in_set(crate::Slot::Buttons))
+        .add_systems(Update, view::window.in_set(crate::Slot::Frames))
+        .add_systems(
+            Update,
+            availability
+                .after(crate::skinned::apply)
+                .after(crate::skinned::show)
+                .before(crate::skinned::buttons)
+                .in_set(crate::Stage::Present),
+        )
+        .add_systems(Update, view::fill.in_set(crate::Slot::Fill));
+}
+
+/// Bind an authored or fallback field to the ordinary input and script identity.
+pub(crate) fn bind_field(
+    boxed: &mut bevy::ecs::system::EntityCommands,
+    owner: WindowId,
+    id: Option<&str>,
+) {
+    if let Some(field) = Field::of(owner, id) {
+        boxed.insert((
+            Button,
+            field,
+            SkinId {
+                window: owner,
+                id: field.id().into(),
+            },
+        ));
+    }
+}

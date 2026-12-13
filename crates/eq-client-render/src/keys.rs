@@ -469,6 +469,7 @@ const fn act_for(command: eq_client_assets::keys::Command) -> Option<Act> {
         Command::Spellbook => Act::Toggle(WindowId::Spellbook),
         Command::Options => Act::Toggle(WindowId::Options),
         Command::Raid => Act::Toggle(WindowId::Raid),
+        Command::BazaarSearch => Act::Toggle(WindowId::BazaarSearch),
         Command::Compass => Act::Toggle(WindowId::Compass),
         Command::Story => Act::Toggle(WindowId::Story),
         Command::MusicPlayer => Act::Toggle(WindowId::MusicPlayer),
@@ -838,6 +839,8 @@ pub(crate) struct Typing {
     pub file_name: bool,
     /// The Friends window owns the keyboard.
     pub contacts: bool,
+    /// A read-only Bazaar search field owns the keyboard.
+    pub bazaar: bool,
     /// The spellbook's local search owns text input.
     pub spell_search: bool,
     /// The saved spell set name owns text input.
@@ -986,6 +989,7 @@ impl Typing {
             && !self.notes
             && !self.file_name
             && !self.contacts
+            && !self.bazaar
             && !self.spell_search
             && !self.spell_set_name
             && !self.guild_note

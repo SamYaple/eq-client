@@ -72,6 +72,8 @@ pub(crate) enum WindowId {
     RaidOptions,
     /// The received guild roster, with no membership or rank controls.
     Guild,
+    /// Read-only Bazaar search and its received results.
+    BazaarSearch,
     /// The local Friends and Ignore lists.
     Friends,
     /// The skin's Options window: the options the player sets, on its pages,
@@ -433,7 +435,7 @@ impl WindowId {
     /// Every singleton window, in the order the selector lists the toggled ones.
     /// Bags are left out: there is one for each slot that can hold a bag
     /// (see [`WindowId::bags`]), and none of them is toggled.
-    pub(crate) const ALL: [Self; 62] = [
+    pub(crate) const ALL: [Self; 63] = [
         Self::Status,
         Self::Target,
         Self::Player,
@@ -459,6 +461,7 @@ impl WindowId {
         Self::Raid,
         Self::RaidOptions,
         Self::Guild,
+        Self::BazaarSearch,
         Self::Friends,
         Self::Options,
         Self::AdvancedDisplay,
@@ -534,6 +537,7 @@ impl WindowId {
             Self::Raid => Some("RaidWindow"),
             Self::RaidOptions => Some("RaidOptionsWindow"),
             Self::Guild => Some("GuildManagementWnd"),
+            Self::BazaarSearch => Some("BazaarSearchWnd"),
             Self::Friends => Some("FriendsWindow"),
             Self::Options => Some("OptionsWindow"),
             Self::AdvancedDisplay => Some("AdvancedDisplayOptionsWindow"),
@@ -632,6 +636,7 @@ impl WindowId {
             Self::Raid => "raid",
             Self::RaidOptions => "raid-options",
             Self::Guild => "guild",
+            Self::BazaarSearch => "bazaar",
             Self::Friends => "friends",
             Self::Options => "options",
             Self::AdvancedDisplay => "advanced_display",
@@ -875,6 +880,9 @@ impl WindowId {
             }
             Self::Friends => floating("FRIENDS", Placement::TopLeft(196.0, 50.0), true, &[]),
             Self::Guild => floating("GUILD", Placement::TopLeft(100.0, 80.0), true, &[]),
+            Self::BazaarSearch => {
+                floating("BAZAAR SEARCH", Placement::TopLeft(100.0, 50.0), true, &[])
+            }
             // Where the skin places it; Alt+O opens and closes it, as in the
             // official client.
             Self::Options => floating("OPTIONS", Placement::TopLeft(90.0, 47.0), true, &[]),

@@ -1207,6 +1207,28 @@ releases permit ordinary reacquisition. A late acquire cannot undo release
 intent or timeout. Walking off requests release. P99,
 EQMac, steering and control across zone admissions remain unverified gaps.
 
+## Read-only Bazaar search
+
+On supported Titanium sessions, `/bazaar` opens the search form and Alt+A
+toggles it. Opening and closing send nothing. Choose a criterion, then Query;
+Welcome explicitly requests received counts. The form uses installed skin
+controls, with a fallback if none is available. Item requests, Find Trader,
+browsing and transactions are not supported by this form.
+
+The default maximum price is **no limit**, which differs from Titanium's stock
+Reset value; default maximum level is 70. Empty or zero price fields mean no
+bound. Explicit whole-platinum bounds must be at most 4,294,967; received result
+prices keep their exact copper. Clearing level bounds uses 1–100. Reset changes
+only the form, and Refresh Traders only rebuilds local choices from received
+trader signs.
+
+Query needs known received traders, an admitted Bazaar visit and a session
+that offers read-only search. Subsequent queries wait for received completion
+and at least three seconds. An incomplete ten-second wait discards partial
+rows and allows an explicit retry. It does not claim success or retry itself.
+The current local-only EQEmu staging route remains opt-in; ordinary/public
+sessions and P99 are not activated by opening this window.
+
 ## Zone music and ambient sound
 
 Each zone plays its own ambient sounds near you, such as water, wind and
