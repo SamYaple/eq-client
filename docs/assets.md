@@ -189,11 +189,12 @@ teleport pads detected by the client remain incomplete. See
 [gameplay](gameplay.md) for action limitations and
 [support](../SUPPORT.md) for server-specific policy.
 
-Rain and snow use the zone's sky marker. The client
-waits for a sky report and skips precipitation in zones marked with no sky.
+Weather is drawn whatever the zone's sky marker says, as in the Titanium
+program. A report's kind picks the configured type as it stands: rain, snow,
+hail, ice, blood, slime, fire. A kind past those draws nothing [I].
 With a local installation, weather reads its `Resources/Precipitation` zone INI
 when `Settings/Valid` is 1, otherwise `default.ini`, and decodes the referenced
-DDS images at runtime. Rain and snow each retain up to three falling and three
+DDS images at runtime. Each type retains up to three falling and three
 contact variants, with their authored dimensions, atlas animation, orientation,
 acceleration, terminal speed, contact lifetime and chance. No game data is
 bundled. Missing images remain unavailable. As in the Titanium program, a zone
@@ -203,10 +204,11 @@ A number that does not scan, or is not finite, takes that field's default and
 leaves its sibling fields alone; the program's own result there is not
 established, so this is this client's choice. A missing directory uses
 explicitly local untextured rain/snow art through the same emission and lifetime
-model.
+model, and draws nothing for the other types.
 
 [I] Color endpoints still use this renderer's prior rain/snow colors because
-the original runtime supplier is unresolved. The absent-install
+the original runtime supplier is unresolved; the other types take their
+texture's own colors. The absent-install
 appearance and camera-scalar adapter remain local choices. Shared CRT seed
 initialization is unresolved; the renderer uses its own stream with the read
 15-bit recurrence. The 512-entry interpolated trig table uses Rust initialization

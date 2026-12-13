@@ -1,0 +1,1 @@
+- Draw weather in zones whose header marks no sky (snow in Everfrost, for one), and draw the hail, ice, blood, slime and fire types a server can send, from the installation's own precipitation settings.

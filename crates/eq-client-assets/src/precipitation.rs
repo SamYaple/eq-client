@@ -44,6 +44,10 @@ pub struct Splash {
     /// Authored chance, kept as supplied rather than silently clamped.
     pub chance: f32,
 }
+/// The weather types a configuration names, by the report's kind: its
+/// `Settings` keys are each name followed by `Falling1..3` and
+/// `Splashing1..3` (`EQGraphicsDX9.dll` 0x1006da87-0x1006db0e).
+pub const KINDS: [&str; 7] = ["Rain", "Snow", "Hail", "Ice", "Blood", "Slime", "Fire"];
 /// One native weather type's bounded variants.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Kind {
@@ -58,7 +62,7 @@ pub struct Definitions {
     /// The configuration actually selected.
     pub source: PathBuf,
     /// Rain at zero, snow at one.
-    pub kinds: [Kind; 2],
+    pub kinds: [Kind; KINDS.len()],
     /// Unique decoded configured DDS images.
     pub textures: Vec<ZoneTexture>,
     /// Local unreadable-entry/image diagnostics; a partial read is not complete.
@@ -144,12 +148,12 @@ pub fn read(install: &Path, zone: &str) -> io::Result<Option<Definitions>> {
     };
     let mut result = Definitions {
         source,
-        kinds: [Kind::default(), Kind::default()],
+        kinds: Default::default(),
         textures: Vec::new(),
         diagnostics: Vec::new(),
     };
     let mut cache = BTreeMap::new();
-    for (kind, prefix) in ["Rain", "Snow"].into_iter().enumerate() {
+    for (kind, prefix) in KINDS.into_iter().enumerate() {
         for slot in 1..=3 {
             let falling = ini.integer("Settings", &format!("{prefix}Falling{slot}"), -1);
             if falling != -1 {

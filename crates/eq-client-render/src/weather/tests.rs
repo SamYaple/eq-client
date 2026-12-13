@@ -129,22 +129,17 @@ fn weather_app() -> App {
 }
 
 #[test]
-fn weather_mesh_follows_sky_scene_option_and_server_lifetime() {
+fn weather_mesh_follows_scene_option_and_server_lifetime_whatever_the_sky() {
     let mut app = weather_app();
     app.add_systems(Update, update);
     let storm = Weather::Rain { intensity: 100 };
-    news(&mut app, WorldEvent::Weather(storm));
-    app.update();
-    assert_eq!(meshes(&mut app), Vec::<Handle<Mesh>>::new());
+    // A zone whose header marks no sky still takes its weather.
     sky(&mut app, 0);
-    app.update();
-    assert_eq!(meshes(&mut app), Vec::<Handle<Mesh>>::new());
-
-    sky(&mut app, 1);
     app.world_mut()
         .resource_mut::<SceneInfo>()
         .zone_name
         .clear();
+    news(&mut app, WorldEvent::Weather(storm));
     app.update();
     assert_eq!(meshes(&mut app), Vec::<Handle<Mesh>>::new());
     app.world_mut().resource_mut::<SceneInfo>().zone_name = "example".into();
@@ -180,8 +175,9 @@ fn weather_mesh_follows_sky_scene_option_and_server_lifetime() {
     assert_eq!(meshes(&mut app).len(), 1);
     news(
         &mut app,
+        // Past the seven configured types.
         WorldEvent::Weather(Weather::Unknown {
-            kind: 5,
+            kind: 7,
             intensity: 9,
         }),
     );

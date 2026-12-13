@@ -1,6 +1,6 @@
 //! Particle birth and lifetime rules, independent of the draw schedule.
 use bevy::math::Vec3;
-use eq_client_assets::precipitation::{self, Definitions};
+use eq_client_assets::precipitation::{self, Definitions, KINDS};
 use eq_client_core::movement::CollisionWorld;
 use std::collections::VecDeque;
 
@@ -260,7 +260,9 @@ impl Drop {
 }
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn budget(kind: Option<u8>, density: f32, dt: f32) -> usize {
-    if !matches!(kind, Some(0 | 1)) {
+    // Every configured type emits; 255 and no type do not
+    // (EQGraphicsDX9.dll 0x1006ba60-0x1006bb27, 0x1006e080-0x1006e0d1).
+    if kind.is_none_or(|kind| usize::from(kind) >= KINDS.len()) {
         return 0;
     }
     // EQGraphicsDX9.dll 0x1006e085-0x1006e0b5. Rust's saturating cast

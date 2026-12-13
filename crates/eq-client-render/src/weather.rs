@@ -2,13 +2,23 @@
 //! [`ClientWorld`]. This module only chooses how to draw it.
 use super::{OrbitCamera, SceneInfo, online::OnlineState, options::OptionsState};
 use bevy::{mesh::Indices, prelude::*};
-use eq_client_assets::{ZoneAsset, ZonePrimitive};
+use eq_client_assets::{ZoneAsset, ZonePrimitive, precipitation::KINDS};
 mod installed;
 use eq_client_core::{clock::Weather, movement::CollisionWorld, qol::Fix, world::ClientWorld};
 
 mod emission;
-// [I] Native runtime color supplier endpoints remain unresolved.
-const COLORS: [[f32; 4]; 2] = [[0.53, 0.66, 0.80, 0.57], [0.90, 0.93, 1.0, 0.78]];
+// [I] Native runtime color supplier endpoints remain unresolved. The types
+// after rain and snow take their texture's own colours.
+const PLAIN: [f32; 4] = [1.0, 1.0, 1.0, 0.78];
+const COLORS: [[f32; 4]; KINDS.len()] = [
+    [0.53, 0.66, 0.80, 0.57],
+    [0.90, 0.93, 1.0, 0.78],
+    PLAIN,
+    PLAIN,
+    PLAIN,
+    PLAIN,
+    PLAIN,
+];
 
 /// Why no weather is drawn, for the log: each names the one test that held
 /// it back, in the order they are made.
@@ -17,8 +27,6 @@ enum Withheld {
     ClearView,
     Disconnected,
     SceneNotThisZone,
-    NoSkyReport,
-    ZoneWithoutSky,
     NoWeatherReport,
     UnreadKind,
     NoSession,
@@ -27,8 +35,10 @@ enum Withheld {
 /// The last decision the log told: the kind and report asked for, or why not.
 type Decision = Result<(Option<u8>, u64), Withheld>;
 
-/// Only draw weather in the scene for this admission. A sky of zero is the
-/// header's explicit no-sky marker. A missing sky defers drawing.
+/// Only draw weather in the scene for this admission. The zone's sky value
+/// takes no part: the program applies a weather report before it looks at the
+/// sky, and nothing on that path tests the zone (`eqgame.exe` 0x445709,
+/// 0x4c38d5-0x4c38e9).
 fn visible_weather(
     world: &ClientWorld,
     scene: &SceneInfo,
@@ -43,11 +53,6 @@ fn visible_weather(
     if scene.zone_name.is_empty() || !scene.zone_name.eq_ignore_ascii_case(world.zone()) {
         return Err(Withheld::SceneNotThisZone);
     }
-    match world.sky() {
-        None => return Err(Withheld::NoSkyReport),
-        Some(sky) if sky.sky == 0 => return Err(Withheld::ZoneWithoutSky),
-        Some(_) => {}
-    }
     let (kind, target) = match world.weather().ok_or(Withheld::NoWeatherReport)? {
         Weather::Rain { intensity } => (Some(0), strength(intensity)),
         Weather::Snow { intensity } => (Some(1), strength(intensity)),
@@ -58,7 +63,14 @@ fn visible_weather(
             kind: 255,
             intensity,
         } => (Some(255), strength(intensity)),
-        Weather::Unknown { .. } => return Err(Withheld::UnreadKind),
+        // The report's kind picks the configured type as it stands: 2 is
+        // hail, then ice, blood, slime and fire (eqgame.exe
+        // 0x4c334d-0x4c3371, EQGraphicsDX9.dll 0x1006ba60-0x1006bb27).
+        Weather::Unknown { kind, intensity } => match u8::try_from(kind) {
+            Ok(kind) if usize::from(kind) < KINDS.len() => (Some(kind), strength(intensity)),
+            // [I] The program indexes past its seven types unchecked.
+            _ => return Err(Withheld::UnreadKind),
+        },
     };
     Ok((
         world.session_id().ok_or(Withheld::NoSession)?,

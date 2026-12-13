@@ -253,3 +253,26 @@ fn installed_precipitation_definitions_decode_without_copying_assets() {
             .all(|image| image.width > 0 && image.height > 0 && !image.rgba8.is_empty())
     );
 }
+#[test]
+fn each_of_the_seven_types_reads_its_own_keys_in_the_reports_kind_order() {
+    use std::fmt::Write;
+    let fixture = Fixture::new();
+    let mut settings = String::from("[Settings]\n");
+    for (kind, name) in KINDS.into_iter().enumerate() {
+        writeln!(settings, "{name}Falling1={kind}").unwrap();
+    }
+    settings.push_str("HailSplashing1=4\n[Splashing4]\nLife=3\n");
+    for kind in 0..KINDS.len() {
+        writeln!(settings, "[Falling{kind}]\nMaxSpeed={}", kind + 10).unwrap();
+    }
+    fixture.file("default.ini", settings);
+    let result = read(&fixture.0, "example").unwrap().unwrap();
+    for (kind, read) in result.kinds.iter().enumerate() {
+        assert_eq!(read.falling.len(), 1, "{}", KINDS[kind]);
+        #[allow(clippy::cast_precision_loss)]
+        let speed = (kind + 10) as f32;
+        assert!((read.falling[0].max_speed - speed).abs() < f32::EPSILON);
+        assert_eq!(read.splashing.len(), usize::from(kind == 2));
+    }
+    assert!((result.kinds[2].splashing[0].life - 3.0).abs() < f32::EPSILON);
+}

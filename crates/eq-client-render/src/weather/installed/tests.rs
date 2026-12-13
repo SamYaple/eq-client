@@ -12,21 +12,24 @@ fn definitions() -> Definitions {
     };
     Definitions {
         source: PathBuf::from("synthetic.ini"),
-        kinds: [
-            Kind {
-                falling: vec![Falling {
-                    appearance: appearance.clone(),
-                    max_speed: 6.0,
-                    acceleration: 4.0,
-                }],
-                splashing: vec![Splash {
-                    appearance,
-                    life: 0.5,
-                    chance: 1.0,
-                }],
-            },
-            Kind::default(),
-        ],
+        kinds: std::array::from_fn(|at| {
+            if at == 0 {
+                Kind {
+                    falling: vec![Falling {
+                        appearance: appearance.clone(),
+                        max_speed: 6.0,
+                        acceleration: 4.0,
+                    }],
+                    splashing: vec![Splash {
+                        appearance: appearance.clone(),
+                        life: 0.5,
+                        chance: 1.0,
+                    }],
+                }
+            } else {
+                Kind::default()
+            }
+        }),
         textures: vec![eq_client_assets::ZoneTexture {
             name: "synthetic.dds".into(),
             width: 1,

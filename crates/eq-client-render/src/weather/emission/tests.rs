@@ -23,7 +23,14 @@ fn definitions() -> Definitions {
     };
     Definitions {
         source: "synthetic.ini".into(),
-        kinds: [kind.clone(), kind],
+        // Rain and snow alike; the other types have no variants.
+        kinds: std::array::from_fn(|at| {
+            if at < 2 {
+                kind.clone()
+            } else {
+                Kind::default()
+            }
+        }),
         textures: Vec::new(),
         diagnostics: Vec::new(),
     }
@@ -111,6 +118,11 @@ fn type_change_clears_old_lists_and_255_never_emits() {
 fn rounded_budget_allocates_only_ten_then_uses_available_inactive_records() {
     assert_eq!(budget(Some(0), 1.0, 0.001), 8);
     assert_eq!(budget(None, 1.0, 1.0), 0);
+    // Hail to fire emit like rain and snow; nothing past them does.
+    for kind in 2..=6 {
+        assert_eq!(budget(Some(kind), 1.0, 0.001), 8);
+    }
+    assert_eq!(budget(Some(7), 1.0, 1.0), 0);
     let definitions = definitions();
     let mut particles = Particles::default();
     tick(&mut particles, &definitions, request(Some(0), 1.0, 1), 1.0);

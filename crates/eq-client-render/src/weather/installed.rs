@@ -282,7 +282,17 @@ fn fallback() -> Definitions {
     };
     Definitions {
         source: PathBuf::new(),
-        kinds: [kind(0.08, 1.8, 110.0), kind(0.26, 0.22, 12.0)],
+        // [I] No local art for the other types: they draw nothing without
+        // an installation.
+        kinds: [
+            kind(0.08, 1.8, 110.0),
+            kind(0.26, 0.22, 12.0),
+            Kind::default(),
+            Kind::default(),
+            Kind::default(),
+            Kind::default(),
+            Kind::default(),
+        ],
         textures: vec![eq_client_assets::ZoneTexture {
             name: "local-weather-white".into(),
             width: 1,
