@@ -170,7 +170,7 @@ mod tests {
         use crate::bazaar::{Field, Form};
         use bevy::input_focus::{FocusCause, InputDispatchPlugin};
         use bevy::text::{EditableText, TextEdit};
-        for note in [false, true] {
+        for (note, hidden) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut app = crate::testing::app();
             app.add_plugins((
                 bevy::input::InputPlugin,
@@ -219,6 +219,9 @@ mod tests {
             app.world_mut()
                 .entity_mut(target)
                 .insert(Interaction::Pressed);
+            if hidden {
+                app.world_mut().get_mut::<Node>(target).unwrap().display = Display::None;
+            }
             let window = app
                 .world_mut()
                 .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
@@ -236,6 +239,19 @@ mod tests {
                 ..event(Key::Character("7".into()), ButtonState::Pressed)
             });
             app.update();
+            if hidden {
+                assert_eq!(app.world().resource::<Form>().words(Field::Name), "");
+                assert_eq!(app.world().resource::<InputFocus>().get(), Some(origin));
+                let old = app.world().get::<EditableText>(origin).unwrap();
+                assert_eq!(
+                    old.pending_edits
+                        .iter()
+                        .filter(|edit| matches!(edit, TextEdit::Insert(_)))
+                        .count(),
+                    1
+                );
+                continue;
+            }
             assert_eq!(app.world().resource::<Form>().words(Field::Name), "7");
             assert!(app.world().resource::<InputFocus>().get().is_none());
             let old = app.world().get::<EditableText>(origin).unwrap();
