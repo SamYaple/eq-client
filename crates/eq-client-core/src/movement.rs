@@ -1477,28 +1477,29 @@ impl CollisionWorld {
         let mut nearest: Option<(Obstacle, parry3d::query::ShapeCastHit)> = None;
         for (obstacle, mesh) in self.labelled_wall_meshes_for(purpose) {
             let velocity = Vector::from_array(delta.to_array());
-            let hit =
-                if matches!(purpose, SweepPurpose::Descending) && self.body_sphere.is_none() {
-                    let (_, capsule) = body(feet, self.collision_height.unwrap_or(height));
-                    mesh.cast_descent(&pose, velocity, &capsule, options)?
-                } else {
-                    cast_shapes(
-                        &pose,
-                        velocity,
-                        shape.as_ref(),
-                        &mesh.pose,
-                        Vector::ZERO,
-                        mesh.mesh,
-                        options,
-                    )?
-                }
-                .map(|mut hit| {
-                    // Keep the world-mesh witness/normal convention used before
-                    // placements: Parry reports shape 2 in its own local frame.
-                    hit.normal2 = mesh.pose.transform_vector(hit.normal2);
-                    hit.witness2 = mesh.pose.transform_point(hit.witness2);
-                    hit
-                });
+            let hit = if let Some(sphere) = self.body_sphere {
+                sphere.cast(mesh, &pose, velocity, options)
+            } else if matches!(purpose, SweepPurpose::Descending) {
+                let (_, capsule) = body(feet, self.collision_height.unwrap_or(height));
+                mesh.cast_descent(&pose, velocity, &capsule, options)?
+            } else {
+                cast_shapes(
+                    &pose,
+                    velocity,
+                    shape.as_ref(),
+                    &mesh.pose,
+                    Vector::ZERO,
+                    mesh.mesh,
+                    options,
+                )?
+            }
+            .map(|mut hit| {
+                // Keep the world-mesh witness/normal convention used before
+                // placements: Parry reports shape 2 in its own local frame.
+                hit.normal2 = mesh.pose.transform_vector(hit.normal2);
+                hit.witness2 = mesh.pose.transform_point(hit.witness2);
+                hit
+            });
             if let Some(hit) = hit
                 && nearest
                     .as_ref()

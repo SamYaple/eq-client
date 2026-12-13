@@ -1,6 +1,13 @@
 //! Explicit per-query sphere geometry. A definition's raw field is not this type.
-use super::{CollisionWorld, Pose, Vec3};
-use parry3d::shape::SharedShape;
+use super::{CollisionWorld, Pose, Surface, Vec3};
+use parry3d::{
+    math::Vector,
+    query::{
+        DefaultQueryDispatcher, PointQueryWithLocation, ShapeCastHit, ShapeCastOptions,
+        ShapeCastStatus,
+    },
+    shape::{CompositeShapeRef, SharedShape, TrianglePointLocation},
+};
 
 /// A validated world-space body sphere on a disposable movement snapshot.
 /// The producer must supply the selected model's complete scaled radius.
@@ -37,6 +44,53 @@ impl BodySphere {
     pub const fn lift(self) -> f32 {
         self.lift
     }
+    pub(super) fn cast(
+        self,
+        surface: Surface<'_>,
+        pose: &Pose,
+        velocity: Vector,
+        options: ShapeCastOptions,
+    ) -> Option<ShapeCastHit> {
+        let relative = surface.pose.inv_mul(pose);
+        let local_velocity = surface.pose.rotation.inverse() * velocity;
+        let (index, hit) = CompositeShapeRef(surface.mesh).cast_shape(
+            &DefaultQueryDispatcher,
+            &relative,
+            local_velocity,
+            &parry3d::shape::Ball::new(self.radius),
+            options,
+        )?;
+        let mut hit = hit.swapped();
+        // Keep the cast's triangle and TOI. GJK's search direction need not be
+        // the sphere's geometric normal: on a large planar wall its tiny
+        // tangential error would otherwise become actual vertical movement.
+        // Initial/uncertain contacts retain the backend's penetration policy.
+        if hit.status == ShapeCastStatus::Converged && hit.time_of_impact > 0.0 {
+            let triangle = surface.mesh.triangle(index);
+            let centre = relative.translation + local_velocity * hit.time_of_impact;
+            let (projection, location) =
+                triangle.project_local_point_and_get_location(centre, false);
+            let offset = centre - projection.point;
+            let outward = match location {
+                TrianglePointLocation::OnFace(..) => triangle.normal().map(|normal| {
+                    if normal.dot(offset) < 0.0 {
+                        -normal
+                    } else {
+                        normal
+                    }
+                }),
+                _ => offset.try_normalize(),
+            };
+            if let Some(outward) = outward {
+                hit.normal1 = relative.rotation.inverse() * -outward;
+                hit.normal2 = outward;
+                hit.witness1 = hit.normal1 * self.radius;
+                hit.witness2 = projection.point;
+            }
+        }
+        Some(hit)
+    }
+
     pub(super) fn placed(self, feet: Vec3) -> (Pose, SharedShape) {
         // eqgame.exe 0x48ade8-0x48ae13; EQGraphicsDX9.dll 0x10036eb0.
         let center = feet + Vec3::Y * (self.origin_height + self.lift);

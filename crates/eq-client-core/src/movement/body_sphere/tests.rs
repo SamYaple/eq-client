@@ -14,6 +14,7 @@ fn world_radius_is_not_halved_and_does_not_inherit_the_capsule_skin() {
         .first_contact(Vec3::ZERO, Vec3::X * 20.0, 7.0)
         .unwrap();
     assert!((hit.time_of_impact - 0.4).abs() < 1e-5);
+    assert_eq!(hit.normal.to_array(), Vec3::X.to_array());
     assert!(
         raw.first_contact(Vec3::ZERO, Vec3::X * 20.0, 7.0)
             .unwrap()
