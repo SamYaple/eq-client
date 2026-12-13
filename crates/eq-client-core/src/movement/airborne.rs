@@ -564,9 +564,12 @@ impl AirborneController {
         let guarded = !world.inside_guarded_liquid(feet, input.height, liquids);
         let grounded = self.velocity <= 0.0
             && floor.is_some_and(|floor| feet.y - floor <= super::SUPPORT_DOWN);
-        if grounded {
-            self.velocity = if input.jump { physics.jump_speed } else { 0.0 };
-            self.jump_started |= input.jump;
+        // eqgame.exe 0x4c0462-0x4c04ba classifies the near-floor state;
+        // 0x4c0993-0x4c09b4 still integrates descent before 0x48b78f-0x48b7a0
+        // clears it at the floor clamp. Classification alone is not landing.
+        if grounded && input.jump {
+            self.velocity = physics.jump_speed;
+            self.jump_started = true;
         }
         // eqgame.exe 0x48a2f4-0x48a323. Existing installed tolerance/units.
         let alighting = !grounded

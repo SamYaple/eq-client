@@ -423,6 +423,34 @@ fn high_face_remains_blocked_with_no_fixed_step_or_airborne_clearance() {
 }
 
 #[test]
+fn falling_inside_support_band_keeps_descent_until_the_previous_floor_clamp() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = body_world(plane_at(0.0, -20.0));
+    let mut controller = AirborneController::default();
+    let physics = super::super::VerticalPhysics {
+        gravity: 20.0,
+        ground_tolerance: 0.0,
+        ..PROVISIONAL_PHYSICS
+    };
+    let input = MotionStep {
+        horizontal: Vec3::ZERO,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let approaching = controller.step_into_water(&world, Vec3::Y * 0.1, physics, input);
+    assert!((approaching.y - 0.051).abs() < 0.00001, "{approaching:?}");
+    assert_eq!(controller.velocity().to_bits(), (-1.0_f32).to_bits());
+    let landed = controller.step_into_water(&world, approaching, physics, input);
+    assert!(
+        (landed.y - 0.003).abs() < 0.00001,
+        "{approaching:?} -> {landed:?}"
+    );
+    assert!(controller.velocity().abs() < f32::EPSILON);
+    assert!(controller.take_landing().is_some());
+}
+
+#[test]
 fn combined_jump_hits_the_same_body_sphere_then_falls_and_lands() {
     use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
     let mut roof = plane_at(10.0, -20.0);
