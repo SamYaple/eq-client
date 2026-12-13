@@ -133,14 +133,15 @@ fn zone_eqgm_bone_metadata_keeps_the_unread_skeletal_order() {
     // Bone suffixes are opaque to the raw reader. Exercise staging's metadata
     // boundary without inventing a skeletal pose or a native bone record.
     mesh.bone_count = Some(1);
-    let staged = Staged::from(
+    let Ok(staged) = Staged::from(
         &mesh,
         MeshUse::Zone,
         &mut archive,
         &mut Vec::new(),
         &mut HashMap::new(),
-    )
-    .unwrap();
+    ) else {
+        panic!("valid synthetic geometry must stage");
+    };
     assert_eq!(
         staged.collision,
         [[[2.0, 5.0, 3.0], [2.0, 6.0, -7.0], [11.0, 8.0, 3.0]]],
