@@ -28,11 +28,14 @@ fn graphics_basis(point: Vec3) -> Vec3 {
 }
 
 // Direct coefficients for the independently read graphics Rz * Ry * Rx order.
-fn graphics_rotation(point: Vec3, [heading, pitch, roll]: [f32; 3]) -> Vec3 {
-    let (sh, ch) = heading.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    let (sr, cr) = roll.sin_cos();
-    Vec3::new(
+fn graphics_rotation(point: Vec3, [heading, pitch, roll]: [f32; 3]) -> glam::DVec3 {
+    // Keep the independent reference precise through scale and translation;
+    // production remains f32. Round only the final expected renderer point.
+    let point = point.as_dvec3();
+    let (sh, ch) = f64::from(heading).sin_cos();
+    let (sp, cp) = f64::from(pitch).sin_cos();
+    let (sr, cr) = f64::from(roll).sin_cos();
+    glam::DVec3::new(
         cp * ch * point.x + (sr * sp * ch - cr * sh) * point.y + (cr * sp * ch + sr * sh) * point.z,
         cp * sh * point.x + (sr * sp * sh + cr * ch) * point.y + (cr * sp * sh - sr * ch) * point.z,
         -sp * point.x + sr * cp * point.y + cr * cp * point.z,
@@ -109,7 +112,9 @@ fn zone_eqgm_native_plane_survives_the_actual_three_angle_placement() {
         Vec3::new(11.0, -3.0, 8.0),
         Vec3::new(2.0, 7.0, 6.0),
     ];
-    let expected = raw.map(|p| graphics_basis(graphics_rotation(p, angles) * 2.0 + position));
+    let expected = raw.map(|p| {
+        graphics_basis((graphics_rotation(p, angles) * 2.0 + position.as_dvec3()).as_vec3())
+    });
     let actual = transformed_face(object, zone.models[object.model].collision[0]);
     for (actual, expected) in actual.into_iter().zip(expected) {
         assert!(
@@ -118,7 +123,7 @@ fn zone_eqgm_native_plane_survives_the_actual_three_angle_placement() {
             (actual - expected).length(),
         );
     }
-    let expected_normal = graphics_basis(graphics_rotation(native_plane(raw), angles));
+    let expected_normal = graphics_basis(graphics_rotation(native_plane(raw), angles).as_vec3());
     let actual_normal = (actual[1] - actual[0])
         .cross(actual[2] - actual[0])
         .normalize();
@@ -225,8 +230,9 @@ fn installed_bazaar_placed_bench_keeps_native_plane_after_actual_pose() {
     let actual = transformed_face(object, face);
     let expected = raw.map(|point| {
         graphics_basis(
-            graphics_rotation(point, placement.rotation) * placement.scale
-                + Vec3::from_array(placement.position),
+            (graphics_rotation(point, placement.rotation) * f64::from(placement.scale)
+                + Vec3::from_array(placement.position).as_dvec3())
+            .as_vec3(),
         )
     });
     for (actual, expected) in actual.into_iter().zip(expected) {
@@ -235,7 +241,8 @@ fn installed_bazaar_placed_bench_keeps_native_plane_after_actual_pose() {
     let actual_normal = (actual[1] - actual[0])
         .cross(actual[2] - actual[0])
         .normalize();
-    let expected_normal = graphics_basis(graphics_rotation(native_plane(raw), placement.rotation));
+    let expected_normal =
+        graphics_basis(graphics_rotation(native_plane(raw), placement.rotation).as_vec3());
     assert!(expected_normal.y > 0.99);
     assert!(actual_normal.dot(expected_normal) > 0.9999);
     assert!(actual_normal.y > 0.0);
