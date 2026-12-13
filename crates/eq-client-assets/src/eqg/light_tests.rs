@@ -88,7 +88,7 @@ fn eqgz1_point_lights_keep_their_distinct_basis_color_radius_and_duplicate_rows(
     );
     assert!(asset.primitives.is_empty());
     assert!(asset.objects.is_empty());
-    assert!(asset.collision.is_empty());
+    assert_eq!(asset.collision, [] as [[[f32; 3]; 3]; 0]);
 }
 
 #[test]
@@ -145,8 +145,14 @@ fn eqgz1_point_lights_bound_versions_and_names_without_restricting_static_labels
             .len(),
         1
     );
-    assert!(read(1, &[]).unwrap().point_lights.is_empty());
-    assert!(read(2, &[]).unwrap().point_lights.is_empty());
+    assert_eq!(
+        read(1, &[]).unwrap().point_lights,
+        [] as [crate::lighting::PlacedLight; 0]
+    );
+    assert_eq!(
+        read(2, &[]).unwrap().point_lights,
+        [] as [crate::lighting::PlacedLight; 0]
+    );
 }
 
 #[test]
@@ -155,9 +161,14 @@ fn installed_bazaar_static_lights_keep_count_and_agree_with_an_asymmetric_lanter
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     let asset = load_eqg_zone(&directory, "bazaar").unwrap();
     assert_eq!(asset.point_lights.len(), 237);
-    assert!(asset.point_lights.iter().all(|light| light.level == 1.0
-        && light.radius > 0.0
-        && light.rgb.iter().all(|c| c.is_finite())));
+    assert!(
+        asset
+            .point_lights
+            .iter()
+            .all(|light| light.level.to_bits() == 1.0_f32.to_bits()
+                && light.radius > 0.0
+                && light.rgb.iter().all(|c| c.is_finite()))
+    );
     let mut archive = PfsReader::open(File::open(directory.join("bazaar.eqg")).unwrap()).unwrap();
     let bytes = archive.get("bazaar.zon").unwrap().unwrap();
     let descriptor = zone::parse(&bytes).unwrap();
@@ -167,12 +178,9 @@ fn installed_bazaar_static_lights_keep_count_and_agree_with_an_asymmetric_lanter
         .find(|p| descriptor.string(p.name_offset).unwrap() == b"OBJ_lantern_69")
         .unwrap();
     let landmark = eq_client_axes::from_wld(Vec3::from_array(placement.position));
-    assert!(
-        asset
-            .objects
-            .iter()
-            .any(|object| object.translation == landmark.to_array())
-    );
+    assert!(asset.objects.iter().any(
+        |object| object.translation.map(f32::to_bits) == landmark.to_array().map(f32::to_bits)
+    ));
     let light = Vec3::from_array(asset.point_lights[233].position);
     assert!(light.distance(landmark) < 10.0);
     let raw = descriptor.lights[233].data.map(f32::from_bits);
