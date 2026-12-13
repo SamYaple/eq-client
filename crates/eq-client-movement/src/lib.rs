@@ -2764,7 +2764,7 @@ pub struct InputReads<'a> {
     pub aim: Option<Pointer>,
     /// A summon-mount buff is on the player.
     pub mounted: bool,
-    /// The local actor has the Titanium levitation effect or appearance.
+    /// The local Titanium actor has received flight or levitation.
     pub levitating: bool,
     /// A root holds the player. Worked out only while following, which is
     /// all that asks.

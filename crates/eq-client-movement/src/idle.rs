@@ -51,7 +51,13 @@ pub(crate) fn idle(
     let (raised, physics) = vertical(reads, controls, before);
     let physics = if reads.levitating && !swimming && !flying {
         let origin = feet + Vec3::Y * before.placed.body.feet_offset;
-        super::levitation::physics(physics, world, origin, swum.moved.direction != Vec3::ZERO)
+        super::levitation::physics(
+            physics,
+            reads.online.world(),
+            world,
+            origin,
+            swum.moved.direction != Vec3::ZERO,
+        )
     } else {
         physics
     };

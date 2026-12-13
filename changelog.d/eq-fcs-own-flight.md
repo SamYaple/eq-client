@@ -1,0 +1,1 @@
+- Keep a Titanium player at the height set by the server while flight mode is active. Spell levitation still settles toward the floor.

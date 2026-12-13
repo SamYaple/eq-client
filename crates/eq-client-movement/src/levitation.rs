@@ -1,4 +1,4 @@
-//! Own Titanium levitation. The target receives a spell landing even when
+//! Own Titanium flight and levitation. The target receives a spell landing even when
 //! only observers receive its change of appearance.
 
 use super::{InstalledClient, Vec3, VerticalPhysics};
@@ -8,7 +8,7 @@ use eq_client_core::{
     world::{ClientWorld, SpellCatalog},
 };
 
-/// Whether the local Titanium actor has ordinary levitation. Look up the
+/// Whether the local Titanium actor has received flight or levitation. Look up the
 /// effect on the spells currently held so replacement and wear-off are
 /// reflected on the next frame.
 #[must_use]
@@ -26,27 +26,46 @@ pub fn active(
         | (InstalledClient::EqMac | InstalledClient::Rof2, _) => return false,
     }
     world.player().is_some_and(|player| {
-        player.appearance.fly_mode == FlyMode::Levitating
-            || spells.is_some_and(|spells| {
-                world.buffs().spells().any(|id| {
-                    spells
-                        .effect_ids(id)
-                        .is_some_and(|effects| effects.contains(&57))
-                })
+        matches!(
+            player.appearance.fly_mode,
+            FlyMode::Flying | FlyMode::Levitating
+        ) || spells.is_some_and(|spells| {
+            world.buffs().spells().any(|id| {
+                spells
+                    .effect_ids(id)
+                    .is_some_and(|effects| effects.contains(&57))
             })
+        })
     })
 }
 
-/// Dry actor mode 2 uses its own vertical damping and a settling force
+/// Dry modes 1 and 2 share vertical damping. Only mode 2 has a settling force
 /// measured from the actor origin to the floor. It suspends ordinary
 /// gravity inside the lowest band. Retain the existing collision sweeps,
 /// sample clock, negotiated speed limits and position authority.
 pub(super) fn physics(
     walk: VerticalPhysics,
+    state: &ClientWorld,
     world: &CollisionWorld,
     origin: Vec3,
     moving: bool,
 ) -> VerticalPhysics {
+    // Titanium disables ordinary gravity for flight (0x47a661). The
+    // floor pull at 0x4c04ff only applies to levitation. Keep damping
+    // without granting the separate local flight controls.
+    let suspended = VerticalPhysics {
+        gravity: 0.0,
+        air_factor: 0.625, // eqgame.exe 0x4c04cd
+        steers_in_air: true,
+        ..walk
+    };
+    if state
+        .player()
+        .is_some_and(|player| player.appearance.fly_mode == FlyMode::Flying)
+    {
+        return suspended;
+    }
+
     // Titanium eqgame.exe 0x4c059d uses a 70-unit floor probe.
     let clearance = world
         .ground(origin, 0.0, 70.0)
@@ -66,9 +85,6 @@ pub(super) fn physics(
     };
     VerticalPhysics {
         gravity: pull / eq_client_assets::falls::STEP_SECONDS.powi(2),
-        // eqgame.exe 0x4c04cd loads the dry vertical damping factor.
-        air_factor: 0.625,
-        steers_in_air: true,
-        ..walk
+        ..suspended
     }
 }
