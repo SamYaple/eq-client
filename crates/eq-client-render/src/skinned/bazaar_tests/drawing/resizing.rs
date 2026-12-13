@@ -74,7 +74,7 @@ fn initial_overflow(app: &mut App, scale: f32) {
         let entity = named(app, id).unwrap();
         let (full, visible) = clipped(app, entity);
         eprintln!("initial {id} scale={scale} full={full:?} visible={visible:?}");
-        assert!((full.width() / scale - 90.0).abs() < 0.05);
+        assert_full_width(app, entity, full, scale);
         assert!(visible.width() < full.width());
         if id == HIDE {
             assert!(visible.width() <= 0.0);
@@ -82,6 +82,13 @@ fn initial_overflow(app: &mut App, scale: f32) {
             assert!(visible.width() > 0.0);
         }
     }
+}
+
+fn assert_full_width(app: &App, entity: Entity, full: Rect, scale: f32) {
+    assert_eq!(app.world().get::<Node>(entity).unwrap().width, px(90));
+    // Layout rounds the two physical edges independently. Preserve the exact
+    // logical span while allowing their difference to vary by one pixel.
+    assert!((full.width() - 90.0 * scale).abs() <= 1.0);
 }
 
 fn pointer(app: &mut App, at: Vec2) {
@@ -128,7 +135,7 @@ fn controls_inside_and_inert(app: &mut App, received: &mpsc::Receiver<ClientComm
             (full.min - visible.min).length() < 0.05 && (full.max - visible.max).length() < 0.05,
             "{id} full={full:?} visible={visible:?} scale={scale}"
         );
-        assert!((full.width() / scale - 90.0).abs() < 0.05);
+        assert_full_width(app, entity, full, scale);
         // Exercise the shared world-input hit path at the newly revealed edge.
         // The unsupported controls still do not acquire a command binding.
         app.world_mut()
