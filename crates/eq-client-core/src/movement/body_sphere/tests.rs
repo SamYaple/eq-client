@@ -99,7 +99,12 @@ fn raised_sphere_reaches_a_post_edge_with_a_vertical_tangent() {
         hit.normal.y.abs() > 0.7,
         "this edge needs a three-dimensional response"
     );
-    assert!((hit.normal.y.abs() - (9.75 - 5.0) / 6.0).abs() < 1e-4);
+    assert!(
+        (hit.normal.y.abs() - (9.75 - 5.0) / 6.0).abs() < 1e-4,
+        "normal={:?}, toi={}",
+        hit.normal,
+        hit.time_of_impact
+    );
     // Contact geometry alone does not establish a climbed/accepted endpoint.
 }
 
