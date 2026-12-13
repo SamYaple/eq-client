@@ -265,4 +265,46 @@ mod tests {
             assert_eq!(app.world().resource::<Form>().words(Field::Name), "7");
         }
     }
+
+    #[test]
+    fn bazaar_focus_edges_compose_with_production_registration_and_real_ui_plugins() {
+        let mut app = crate::testing::app();
+        app.add_plugins((
+            bevy::app::TaskPoolPlugin::default(),
+            bevy::asset::AssetPlugin::default(),
+            bevy::image::ImagePlugin::default(),
+            bevy::text::TextPlugin,
+            bevy::input::InputPlugin,
+            bevy::input_focus::InputFocusPlugin,
+            bevy::input_focus::InputDispatchPlugin,
+            bevy::ui::UiPlugin,
+            bevy::ui_widgets::EditableTextInputPlugin,
+        ));
+        crate::systems::schedule(&mut app);
+        crate::bazaar::install(&mut app);
+        crate::script_workbench::install(&mut app);
+        crate::install_script(
+            &mut app,
+            (None, None),
+            true,
+            crate::script::InputMode::Background,
+        );
+        // Build actual graphs without running scene systems or opening a native
+        // window. A cyclic ordering must fail here, not at a gameplay launch.
+        app.world_mut()
+            .schedule_scope(PreUpdate, |world, schedule| {
+                schedule
+                    .initialize(world)
+                    .expect("PreUpdate editor ordering");
+            });
+        app.world_mut().schedule_scope(Update, |world, schedule| {
+            schedule.initialize(world).expect("Update editor ordering");
+        });
+        app.world_mut()
+            .schedule_scope(PostUpdate, |world, schedule| {
+                schedule
+                    .initialize(world)
+                    .expect("PostUpdate editor ordering");
+            });
+    }
 }

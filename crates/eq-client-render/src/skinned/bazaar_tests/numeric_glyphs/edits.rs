@@ -77,7 +77,7 @@ pub(super) fn exercise(app: &mut App, received: &mpsc::Receiver<ClientCommand>, 
             );
         }
         if matches!(field, Field::MinPrice | Field::MaxPrice) {
-            replace(app, field, "888888888888");
+            replace(app, field, "8888888888");
             // Ten-plus physical digits accept only the native seven-digit
             // prefix. Every glyph remains vertically inside the final clip.
             assert_values_visible(app, scale, &[(field, "8888888")], true);
@@ -86,6 +86,27 @@ pub(super) fn exercise(app: &mut App, received: &mpsc::Receiver<ClientCommand>, 
             assert!(received.try_recv().is_err());
         }
     }
+    // Exercise middle editing/caret visibility on the actual installed face
+    // too, through the same helper used by each installed scale/skin control.
+    replace(app, Field::MinPrice, "1234567");
+    caret_visible(app, Field::MinPrice);
+    key(app, Key::Home, None);
+    key(app, Key::ArrowRight, None);
+    key(app, Key::ArrowRight, None);
+    key(app, Key::Backspace, None);
+    assert_eq!(
+        app.world().resource::<Form>().words(Field::MinPrice),
+        "134567"
+    );
+    caret_visible(app, Field::MinPrice);
+    key(app, Key::Delete, None);
+    assert_eq!(
+        app.world().resource::<Form>().words(Field::MinPrice),
+        "14567"
+    );
+    key(app, Key::End, None);
+    caret_visible(app, Field::MinPrice);
+    assert_values_visible(app, scale, &[(Field::MinPrice, "14567")], true);
     key(app, Key::Escape, None);
     assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
     assert!(received.try_recv().is_err());
@@ -241,4 +262,25 @@ fn bazaar_single_line_atomic_overlength_and_disallowed_input_never_become_a_shor
     replace(&mut app, Field::MinLevel, "701234");
     assert_eq!(app.world().resource::<Form>().words(Field::MinLevel), "70");
     assert!(received.try_recv().is_err());
+}
+
+#[test]
+fn bazaar_single_line_name_limit_scrolls_without_replacing_query_or_field_geometry() {
+    for scale in [1.0, 1.5] {
+        let (mut app, received) = custom(20.0, scale, false);
+        replace(&mut app, Field::Name, &"x".repeat(31));
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::Name),
+            "x".repeat(30)
+        );
+        assert!(caret_visible(&mut app, Field::Name) > 0.0);
+        key(&mut app, Key::Home, None);
+        assert_eq!(caret_visible(&mut app, Field::Name), 0.0);
+        key(&mut app, Key::Delete, None);
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::Name),
+            "x".repeat(29)
+        );
+        assert!(received.try_recv().is_err());
+    }
 }
