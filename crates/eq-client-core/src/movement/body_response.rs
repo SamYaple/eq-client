@@ -113,7 +113,7 @@ impl CollisionWorld {
                 probe,
                 need,
                 margin,
-                standing_lift: self.body_sphere.map_or(0.0, |body| body.lift()),
+                standing_lift: self.body_sphere.map_or(0.0, super::BodySphere::lift),
                 ducked: false,
                 region: RegionBasis::Fixed,
             });
