@@ -684,7 +684,7 @@ pub(super) fn view(
         area.width,
         area.height,
     ));
-    if context.id.is_chat() || context.id == WindowId::Map {
+    if super::reflow::retains_geometry(context.id) {
         outer.insert(Geometry(view.anchors.unwrap_or(
             eq_client_assets::sidl::Anchors {
                 left: eq_client_assets::sidl::Anchor::Start(area.x),
@@ -765,7 +765,7 @@ pub(super) fn view(
             }
         });
         if let Some(look) = bar {
-            if context.id.is_chat() || context.id == WindowId::Map {
+            if super::reflow::retains_geometry(context.id) {
                 scrollbar::retained(
                     frame,
                     art,
@@ -837,7 +837,7 @@ fn first_page(
         width: at.width,
         height: at.height,
     };
-    if context.id.is_chat() || context.id == WindowId::Map {
+    if super::reflow::retains_geometry(context.id) {
         let axis = if page.area.is_some() && context.id != WindowId::Map {
             super::reflow::Axis::Start
         } else {

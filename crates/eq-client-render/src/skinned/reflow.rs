@@ -154,9 +154,23 @@ pub(super) fn eligible_scope(
     id: super::WindowId,
     screen: &eq_client_assets::sidl::Screen,
 ) -> Option<u64> {
+    if id == super::WindowId::BazaarSearch
+        && (!screen.area.width.is_finite()
+            || !screen.area.height.is_finite()
+            || screen.area.width <= 0.0
+            || screen.area.height <= 0.0)
+    {
+        return None;
+    }
     (id == super::WindowId::Map
-        || (id.is_chat() && screen.sizable == eq_client_assets::sidl::Sizable::Enabled))
+        || (retains_geometry(id) && screen.sizable == eq_client_assets::sidl::Sizable::Enabled))
         .then(|| scope(skin, screen))
+}
+
+/// These windows keep child anchors when their outer frame changes size.
+/// Retaining geometry alone does not admit a resize or a saved size.
+pub(super) const fn retains_geometry(id: super::WindowId) -> bool {
+    id.is_chat() || matches!(id, super::WindowId::Map | super::WindowId::BazaarSearch)
 }
 
 #[cfg(test)]
@@ -194,5 +208,27 @@ mod tests {
         assert_ne!(first, scope("other", &screen));
         screen.area.width += 1.0;
         assert_ne!(first, scope("synthetic", &screen));
+    }
+
+    #[test]
+    fn a_hidden_or_invalid_bazaar_extent_cannot_admit_a_saved_size() {
+        use eq_client_assets::sidl::Library;
+        let mut screen = Library::parse("<XML/>", "<XML/>")
+            .unwrap()
+            .screen("<XML><Screen item=\"Example\"><Style_Sizable>true</Style_Sizable><Size><CX>515</CX><CY>400</CY></Size></Screen></XML>", "Example")
+            .unwrap();
+        for size in [
+            Vec2::new(0.0, 400.0),
+            Vec2::new(515.0, 0.0),
+            Vec2::new(-1.0, 400.0),
+            Vec2::new(f32::INFINITY, 400.0),
+            Vec2::new(515.0, f32::NAN),
+        ] {
+            screen.area.width = size.x;
+            screen.area.height = size.y;
+            assert!(
+                eligible_scope("custom", super::super::WindowId::BazaarSearch, &screen).is_none()
+            );
+        }
     }
 }

@@ -618,11 +618,19 @@ pub(crate) fn apply(
         if *id == WindowId::Guild && !crate::guild::roster::adapt(&mut effective) {
             continue;
         }
-        // Chat and map retain authored widget relationships during resizing.
+        // Keep the existing Query fit while resizing, including after a profile
+        // resets the frame to its authored size. This adds no width fit.
+        let query_minimum = (*id == WindowId::BazaarSearch)
+            .then(|| bazaar_fit::minimum_height(screen))
+            .flatten();
+        // Eligible frames retain authored widget relationships during resizing.
         let sizing = reflow::eligible_scope(&from, *id, screen);
         state.sizing(
             sizing,
-            Vec2::new(effective.area.width, effective.area.height),
+            Vec2::new(
+                effective.area.width,
+                effective.area.height.max(query_minimum.unwrap_or(0.0)),
+            ),
         );
         if let Some(size) = state.preferred_size().filter(|_| *id != WindowId::Map) {
             effective.area.width = size.x;
@@ -635,6 +643,14 @@ pub(crate) fn apply(
         art.draw_in((from != skin.0).then(|| from.clone()));
         skinned.0.insert(*id);
         reshape(&mut node, screen, state.placed(), (*id, arranged));
+        if sizing.is_some()
+            && let Some(height) = query_minimum
+        {
+            node.min_height = px(height);
+            if let Val::Px(current) = node.height {
+                node.height = px(current.max(height));
+            }
+        }
         commands.entity(frame).insert(TicketMode(ticket_mode));
         if *id == WindowId::Map {
             node.min_width = px(400);
@@ -1325,7 +1341,7 @@ fn button(
         }
         None => window.spawn(node),
     };
-    if (owner.is_chat() || owner == WindowId::Map)
+    if reflow::retains_geometry(owner)
         && let Some(anchors) = button.anchors
     {
         drawn.insert(reflow::Geometry(anchors));

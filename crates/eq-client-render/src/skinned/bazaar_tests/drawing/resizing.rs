@@ -11,7 +11,8 @@ fn resize_xml(sizable: &str) -> String {
 <Button item="Find"><ScreenID>{FIND}</ScreenID><AutoStretch>true</AutoStretch><LeftAnchorOffset>440</LeftAnchorOffset><RightAnchorOffset>530</RightAnchorOffset><TopAnchorOffset>300</TopAnchorOffset><BottomAnchorOffset>320</BottomAnchorOffset></Button>
 <Button item="Hide"><ScreenID>{HIDE}</ScreenID><AutoStretch>true</AutoStretch><LeftAnchorOffset>535</LeftAnchorOffset><RightAnchorOffset>625</RightAnchorOffset><TopAnchorOffset>300</TopAnchorOffset><BottomAnchorOffset>320</BottomAnchorOffset></Button>
 <Button item="Query"><ScreenID>BZR_QueryButton</ScreenID><Location><X>10</X><Y>390</Y></Location><Size><CX>80</CX><CY>20</CY></Size></Button>
-<Screen item="BazaarSearchWnd"><Location><X>57</X><Y>43</Y></Location><Size><CX>515</CX><CY>400</CY></Size>{sizable}<Pieces>Find</Pieces><Pieces>Hide</Pieces><Pieces>Query</Pieces></Screen>
+<Listbox item="Items"><ScreenID>BZR_ItemList</ScreenID><AutoStretch>true</AutoStretch><LeftAnchorOffset>10</LeftAnchorOffset><RightAnchorToLeft>false</RightAnchorToLeft><RightAnchorOffset>10</RightAnchorOffset><TopAnchorOffset>80</TopAnchorOffset><BottomAnchorOffset>180</BottomAnchorOffset><Columns><Width>120</Width></Columns><Columns><Width>70</Width></Columns><Columns><Width>90</Width></Columns><Columns><Width>50</Width></Columns></Listbox>
+<Screen item="BazaarSearchWnd"><Location><X>57</X><Y>43</Y></Location><Size><CX>515</CX><CY>400</CY></Size>{sizable}<Pieces>Find</Pieces><Pieces>Hide</Pieces><Pieces>Query</Pieces><Pieces>Items</Pieces></Screen>
 </XML>"#
     )
 }
@@ -52,7 +53,10 @@ fn resize_app(
 
 fn bounds(app: &App, entity: Entity) -> Rect {
     Rect::from_center_size(
-        app.world().get::<UiGlobalTransform>(entity).unwrap().translation,
+        app.world()
+            .get::<UiGlobalTransform>(entity)
+            .unwrap()
+            .translation,
         app.world().get::<ComputedNode>(entity).unwrap().size(),
     )
 }
@@ -89,24 +93,34 @@ fn widen(app: &mut App, scale: f32) {
     assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(695));
 }
 
+fn rows(app: &mut App) -> Entity {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<Rows>>()
+        .single(world)
+        .unwrap()
+}
+
 fn controls_inside_and_inert(app: &mut App, received: &mpsc::Receiver<ClientCommand>, scale: f32) {
     for id in [FIND, HIDE] {
         let entity = named(app, id).unwrap();
         let (full, visible) = clipped(app, entity);
         assert!(full.size().cmpgt(Vec2::ZERO).all(), "{id}: {full:?}");
         assert!(
-            (full.min - visible.min).length() < 0.05
-                && (full.max - visible.max).length() < 0.05,
+            (full.min - visible.min).length() < 0.05 && (full.max - visible.max).length() < 0.05,
             "{id} full={full:?} visible={visible:?} scale={scale}"
         );
         assert!((full.width() / scale - 90.0).abs() < 0.05);
         // Exercise the shared world-input hit path at the newly revealed edge.
         // The unsupported controls still do not acquire a command binding.
-        app.world_mut().entity_mut(entity).insert(ComputedStackIndex(100));
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(ComputedStackIndex(100));
         let point = Vec2::new(full.max.x - scale, full.center().y);
-        let top = app.world_mut().run_system_once(
-            move |ui: crate::windows::pointer::WorldUi| ui.top_at(point),
-        ).unwrap();
+        let top = app
+            .world_mut()
+            .run_system_once(move |ui: crate::windows::pointer::WorldUi| ui.top_at(point))
+            .unwrap();
         assert_eq!(top, Some(entity));
         assert!(app.world().get::<Action>(entity).is_none());
         click(app, entity);
@@ -122,7 +136,11 @@ fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_
     for scale in [0.75, 1.0, 1.5] {
         let xml = resize_xml("<Style_Sizable>true</Style_Sizable>");
         let (mut app, received) = resize_app(
-            Path::new("synthetic-bazaar-resize"), "custom", Some(&xml), scale, None,
+            Path::new("synthetic-bazaar-resize"),
+            "custom",
+            Some(&xml),
+            scale,
+            None,
         );
         let root = frame(&mut app);
         let node = app.world().get::<Node>(root).unwrap();
@@ -131,7 +149,10 @@ fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_
         let hide = named(&mut app, HIDE).unwrap();
         assert!(clipped(&app, find).1.width() < clipped(&app, find).0.width());
         assert!(clipped(&app, hide).1.width() <= 0.0);
+        let rows = rows(&mut app);
+        let listing = bounds(&app, rows);
         widen(&mut app, scale);
+        assert!((bounds(&app, rows).width() - listing.width() - 180.0 * scale).abs() < 0.05);
         controls_inside_and_inert(&mut app, &received, scale);
         // A vertical gesture keeps the existing Query height minimum.
         let rect = bounds(&app, root);
@@ -144,10 +165,18 @@ fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_
 
 #[test]
 fn bazaar_fixed_omitted_invalid_and_zero_custom_screens_do_not_gain_resize_or_fallback() {
-    for sizable in ["", "<Style_Sizable>false</Style_Sizable>", "<Style_Sizable>invalid</Style_Sizable>"] {
+    for sizable in [
+        "",
+        "<Style_Sizable>false</Style_Sizable>",
+        "<Style_Sizable>invalid</Style_Sizable>",
+    ] {
         let xml = resize_xml(sizable);
         let (mut app, received) = resize_app(
-            Path::new("synthetic-bazaar-fixed"), "custom", Some(&xml), 1.0, None,
+            Path::new("synthetic-bazaar-fixed"),
+            "custom",
+            Some(&xml),
+            1.0,
+            None,
         );
         let root = frame(&mut app);
         let before = bounds(&app, root).size();
@@ -155,12 +184,23 @@ fn bazaar_fixed_omitted_invalid_and_zero_custom_screens_do_not_gain_resize_or_fa
         let from = Vec2::new(rect.max.x - 2.0, rect.center().y);
         drag(&mut app, root, from, from + Vec2::new(180.0, 0.0));
         assert_eq!(bounds(&app, root).size(), before);
-        assert!(app.world().get::<crate::windows::Frame>(root).unwrap().preferred_size().is_none());
+        assert!(
+            app.world()
+                .get::<crate::windows::Frame>(root)
+                .unwrap()
+                .preferred_size()
+                .is_none()
+        );
         assert!(received.try_recv().is_err());
     }
-    let xml = resize_xml("<Style_Sizable>true</Style_Sizable>").replace("<CX>515</CX>", "<CX>0</CX>");
+    let xml =
+        resize_xml("<Style_Sizable>true</Style_Sizable>").replace("<CX>515</CX>", "<CX>0</CX>");
     let (mut app, _) = resize_app(
-        Path::new("synthetic-bazaar-hidden"), "custom", Some(&xml), 1.0, None,
+        Path::new("synthetic-bazaar-hidden"),
+        "custom",
+        Some(&xml),
+        1.0,
+        None,
     );
     assert!(named(&mut app, FIND).is_none());
     let root = frame(&mut app);
@@ -176,9 +216,13 @@ fn bazaar_resize_uses_own_saved_size_on_reopen_and_restart_only_for_matching_ski
     let xml = resize_xml("<Style_Sizable>true</Style_Sizable>");
     let (mut app, received) = resize_app(install, "custom", Some(&xml), 1.0, Some(&directory));
     widen(&mut app, 1.0);
-    app.world_mut().resource_mut::<Shown>().close(WindowId::BazaarSearch);
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .close(WindowId::BazaarSearch);
     app.update();
-    app.world_mut().resource_mut::<Shown>().open(WindowId::BazaarSearch);
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::BazaarSearch);
     app.update();
     controls_inside_and_inert(&mut app, &received, 1.0);
     app.world_mut().write_message(AppExit::Success);
@@ -190,7 +234,11 @@ fn bazaar_resize_uses_own_saved_size_on_reopen_and_restart_only_for_matching_ski
         ("custom", xml.clone(), 695),
         ("other", xml.clone(), 515),
         ("custom", xml.replace("<X>57</X>", "<X>58</X>"), 515),
-        ("custom", xml.replace("true</Style_Sizable>", "false</Style_Sizable>"), 515),
+        (
+            "custom",
+            xml.replace("true</Style_Sizable>", "false</Style_Sizable>"),
+            515,
+        ),
     ] {
         let (mut app, _) = resize_app(install, skin, Some(&current), 1.0, Some(&directory));
         let root = frame(&mut app);
@@ -198,6 +246,35 @@ fn bazaar_resize_uses_own_saved_size_on_reopen_and_restart_only_for_matching_ski
     }
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&directory).unwrap();
+}
+
+#[test]
+fn bazaar_resizing_retains_nested_view_and_first_page_anchors() {
+    let xml = resize_xml("<Style_Sizable>true</Style_Sizable>")
+        .replace("<Screen item=\"BazaarSearchWnd\">", r#"
+<Button item="End"><ScreenID>NestedEnd</ScreenID><AutoStretch>true</AutoStretch><LeftAnchorToLeft>false</LeftAnchorToLeft><RightAnchorToLeft>false</RightAnchorToLeft><LeftAnchorOffset>100</LeftAnchorOffset><RightAnchorOffset>10</RightAnchorOffset><TopAnchorOffset>0</TopAnchorOffset><BottomAnchorOffset>20</BottomAnchorOffset></Button>
+<Screen item="NestedView"><AutoStretch>true</AutoStretch><LeftAnchorOffset>10</LeftAnchorOffset><RightAnchorToLeft>false</RightAnchorToLeft><RightAnchorOffset>10</RightAnchorOffset><TopAnchorOffset>80</TopAnchorOffset><BottomAnchorOffset>140</BottomAnchorOffset><Pieces>End</Pieces></Screen>
+<Page item="Page"><Pieces>Screen:NestedView</Pieces></Page>
+<TabBox item="Tabs"><Pages>Page:Page</Pages></TabBox>
+<Screen item="BazaarSearchWnd">"#)
+        .replace("<Pieces>Find</Pieces>", "<Pieces>TabBox:Tabs</Pieces><Pieces>Find</Pieces>");
+    let (mut app, received) = resize_app(
+        Path::new("synthetic-bazaar-nested-resize"),
+        "custom",
+        Some(&xml),
+        1.0,
+        None,
+    );
+    let child = named(&mut app, "NestedEnd").unwrap();
+    let before = bounds(&app, child);
+    widen(&mut app, 1.0);
+    assert_eq!(named(&mut app, "NestedEnd"), Some(child));
+    let after = bounds(&app, child);
+    assert!((after.min.x - before.min.x - 180.0).abs() < 0.05);
+    assert!((after.width() - before.width()).abs() < 0.05);
+    let (full, visible) = clipped(&app, child);
+    assert!((full.max - visible.max).length() < 0.05);
+    assert!(received.try_recv().is_err());
 }
 
 #[test]
