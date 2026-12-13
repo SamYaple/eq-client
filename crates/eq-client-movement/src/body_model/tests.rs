@@ -132,7 +132,11 @@ fn explicit_ordinary_mode_two_body_climbs_posts_and_rails_without_a_raw_hierarch
     assert_eq!(query.sphere.radius().to_bits(), 0x3fe4_0001);
     // Synthetic dimensions exercise the supported model path. No identity is
     // inferred for any prior attended post/rail observation.
-    for (height, end) in [(5.0, 16.0), (4.0, 10.2)] {
+    for (height, end, stride, steps, reaches_top) in [
+        (5.0, 16.0, 0.5, 60, true),
+        (4.0, 10.2, 0.5, 60, false),
+        (4.0, 10.2, 0.1, 300, true),
+    ] {
         let mut faces = floor(0.0, (-20.0, 40.0));
         faces.extend(floor(height, (10.0, end)));
         faces.extend([
@@ -150,14 +154,14 @@ fn explicit_ordinary_mode_two_body_climbs_posts_and_rails_without_a_raw_hierarch
         let mut peak_at = feet;
         let mut peak_from = feet;
         // Stop on the authored landing before the finite fixture floor ends.
-        for _ in 0..60 {
+        for _ in 0..steps {
             let from = feet;
             feet = controller.step_into_water(
                 &world,
                 feet,
                 PROVISIONAL_PHYSICS,
                 MotionStep {
-                    horizontal: Vec3::X * 0.5,
+                    horizontal: Vec3::X * stride,
                     jump: false,
                     seconds: 0.05,
                     height: 7.5,
@@ -169,10 +173,27 @@ fn explicit_ordinary_mode_two_body_climbs_posts_and_rails_without_a_raw_hierarch
                 peak_from = from;
             }
         }
-        assert!(
-            peak >= height && feet.x > 20.0,
-            "height={height}, peak={peak}, at={peak_at:?}, from={peak_from:?}, feet={feet:?}"
-        );
+        if reaches_top {
+            assert!(
+                peak >= height,
+                "height={height}, stride={stride}, peak={peak}, at={peak_at:?}, from={peak_from:?}, feet={feet:?}"
+            );
+        } else {
+            // Keep the original coarse stride and thin rail. The previous
+            // candidate samples its near edge, not the flat top; this frame
+            // must consume that sphere-bottom floor with only body retreat.
+            assert!(peak_from.x < 10.0 && peak_at.x > end);
+            let sphere = query.sphere;
+            let floor = world
+                .body_candidate_floor(
+                    peak_from + Vec3::Y * (sphere.origin_height() + sphere.lift()),
+                    sphere.origin_height(),
+                )
+                .unwrap();
+            assert!(floor < height && floor > height - sphere.origin_height() * 0.1);
+            assert!(peak <= floor && peak >= floor - 0.001, "{peak} / {floor}");
+        }
+        assert!(feet.x > 20.0, "height={height}, feet={feet:?}");
         assert!(feet.y >= 0.0 && feet.y < 0.01);
     }
 }
