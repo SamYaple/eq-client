@@ -392,6 +392,8 @@ mod tests {
     use libeq::pfs::PfsWriter;
     use std::io::Cursor;
 
+    mod zone_models;
+
     /// A string table and the offset of each string in it.
     fn strings(names: &[&str]) -> (Vec<u8>, Vec<u32>) {
         let mut table = Vec::new();
