@@ -12,12 +12,13 @@
 //! established by that read. Other choices remain inferred (6.498), including
 //! attachment winding, EQGZ2 rotations, filename fallbacks and materials.
 //! EQGZ1 ATP boundary volumes are decoded; other region tags are rejected.
-//! Lights remain omitted. This explicit reader is still incomplete and does
-//! not change ordinary zone-format admission.
+//! Static EQGZ1 point lights are decoded; other light forms remain unsupported.
+//! This explicit reader does not change ordinary zone-format admission.
 
-mod regions;
 #[cfg(test)]
 mod light_tests;
+mod lights;
+mod regions;
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -98,7 +99,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         short_name: short_name.to_owned(),
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
-        point_lights: Vec::new(),
+        point_lights: lights::from_descriptor(&descriptor, short_name)?,
         day_ambient: crate::lighting::day_ambient(eq_directory),
         textures: Vec::new(),
         models: Vec::new(),

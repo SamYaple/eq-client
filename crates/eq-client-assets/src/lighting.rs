@@ -1,4 +1,4 @@
-//! The installed classic zone's placed point lights, and the installed
+//! The installed zone's placed point lights, and the installed
 //! program's day ambient table.
 use glam::Vec3;
 use libeq::wld::parser::{PointLight, WldDoc};
@@ -8,7 +8,7 @@ use std::{
     sync::{Mutex, OnceLock, PoisonError},
 };
 
-/// A resolved WLD 0x28 -> 0x1c -> 0x1b chain, in renderer coordinates.
+/// A resolved WLD light chain or static EQGZ1 descriptor light, in renderer coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlacedLight {
     /// Position in the zone.
@@ -17,7 +17,7 @@ pub struct PlacedLight {
     pub radius: f32,
     /// First authored RGB frame (or white for an explicitly colorless light).
     pub rgb: [f32; 3],
-    /// First authored brightness frame.
+    /// First authored brightness frame; neutral 1 for a static EQGZ1 RGB frame.
     pub level: f32,
 }
 
