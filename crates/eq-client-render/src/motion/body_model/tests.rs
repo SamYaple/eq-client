@@ -28,7 +28,14 @@ fn state(flag: Option<u32>) -> OnlineState {
     testing::admit(&mut state, 11, player);
     testing::news(
         &mut state,
-        [header(flag), WorldEvent::BuffSnapshot(Vec::new())],
+        [
+            header(flag),
+            WorldEvent::BuffSnapshot(Vec::new()),
+            WorldEvent::Posture {
+                spawn_id: 7,
+                posture: PostureState::Standing,
+            },
+        ],
     );
     state.regions = ZoneRegions::test_region_above(-100.0);
     state
@@ -53,6 +60,46 @@ fn query(source: Selected, state: &OnlineState) -> Option<Query> {
         Vec3::Y * 3.75,
     )
 }
+#[test]
+fn entered_profile_posture_is_not_an_observed_zone_posture() {
+    let mut state = state(Some(0));
+    let source = selected(&state);
+    let mut player = testing::player(7);
+    player.posture = Some(PostureState::Standing);
+    testing::admit(&mut state, 11, player);
+    testing::news(&mut state, [header(Some(0))]);
+    assert_eq!(state.world().posture(7), None);
+    assert!(query(source, &state).is_none());
+    testing::news(
+        &mut state,
+        [WorldEvent::Posture {
+            spawn_id: 7,
+            posture: PostureState::Standing,
+        }],
+    );
+    assert!(query(source, &state).is_some());
+}
+
+#[test]
+fn entered_profile_posture_is_not_an_observed_zone_posture() {
+    let mut state = state(Some(0));
+    let source = selected(&state);
+    let mut player = testing::player(7);
+    player.posture = Some(PostureState::Standing);
+    testing::admit(&mut state, 11, player);
+    testing::news(&mut state, [header(Some(0))]);
+    assert_eq!(state.world().posture(7), None);
+    assert!(query(source, &state).is_none());
+    testing::news(
+        &mut state,
+        [WorldEvent::Posture {
+            spawn_id: 7,
+            posture: PostureState::Standing,
+        }],
+    );
+    assert!(query(source, &state).is_some());
+}
+
 #[test]
 fn selected_model_requires_current_header_region_posture_and_admission() {
     let mut state = state(Some(0));

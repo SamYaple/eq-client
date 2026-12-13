@@ -230,7 +230,7 @@ fn resolved_wall_contact_does_not_borrow_an_elevated_floor() {
         LiquidGuard::Lava,
     );
     assert!(result.x < 8.0 && result.x > 7.99, "{result:?}");
-    assert!(result.y.abs() < f32::EPSILON);
+    assert!(result.y.abs() < f32::EPSILON, "{result:?}");
     let cached = world
         .body_move(
             Vec3::ZERO,
@@ -364,6 +364,7 @@ fn combined_controller_climbs_explicit_five_high_post_and_four_high_thin_rail() 
         let mut controller = AirborneController::default();
         let mut feet = Vec3::ZERO;
         let mut highest = feet.y;
+        let mut highest_at = feet;
         let physics = super::super::VerticalPhysics {
             ground_tolerance: 0.501,
             climb: 0.0,
@@ -384,11 +385,14 @@ fn combined_controller_climbs_explicit_five_high_post_and_four_high_thin_rail() 
                     height: 7.5,
                 },
             );
-            highest = highest.max(feet.y);
+            if feet.y > highest {
+                highest = feet.y;
+                highest_at = feet;
+            }
         }
         assert!(
             highest >= height,
-            "height={height}, peak={highest}, end={feet:?}"
+            "height={height}, peak={highest}, at={highest_at:?}, end={feet:?}"
         );
         assert!(feet.x > 20.0, "height={height}, end={feet:?}");
         assert!(feet.y >= 0.0 && feet.y < 0.01, "{feet:?}");
