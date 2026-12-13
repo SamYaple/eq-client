@@ -1,6 +1,8 @@
 use super::*;
 use crate::stamp::Stamp;
 
+mod server_order;
+
 #[test]
 fn cancellation_revision_tracks_received_slots_and_preserves_late_fade_replacements() {
     let mut state = BuffTracker::default();
@@ -296,8 +298,8 @@ fn received_duration_reads_keep_raw_ticks_and_only_received_news_renews_age() {
             .observation_age,
         Duration::from_secs(5)
     );
-    // A matching by-spell correction reaches the held slot, not its named
-    // slot. A different spell or record type must not renew this record.
+    // A full real-slot correction moves the record and renews its age.
+    // An unrelated spell does not renew the old slot's duration.
     for (at, spell, record_type, applies) in [
         (31, 43, 2, Applies::BySpell),
         (32, 42, 4, Applies::BySpell),
@@ -305,19 +307,23 @@ fn received_duration_reads_keep_raw_ticks_and_only_received_news_renews_age() {
         (40, 42, 2, Applies::BySlot),
         (45, 42, 2, Applies::Received),
     ] {
+        let mut record = buff(spell);
+        record.effect_type = record_type;
         state.apply(
             BuffUpdate {
                 slot: if applies == Applies::BySpell { 9 } else { 3 },
                 applies,
                 record_type,
+                buff: Some(record),
                 ..update(3, spell, true)
             },
             later(at),
         );
-        let expected_age = if at < 35 { at - 25 } else { 0 };
+        let expected_age = if at == 31 { at - 25 } else { 0 };
+        let slot = if matches!(at, 32 | 35) { 9 } else { 3 };
         assert_eq!(
             state
-                .received_duration(3, later(at))
+                .received_duration(slot, later(at))
                 .unwrap()
                 .observation_age,
             Duration::from_secs(expected_age)
@@ -330,7 +336,7 @@ fn received_duration_reads_keep_raw_ticks_and_only_received_news_renews_age() {
 }
 
 #[test]
-fn received_duration_does_not_promote_modelled_records_or_special_ticks() {
+fn received_duration_needs_explicit_records_and_preserves_special_ticks() {
     let start = Instant::now();
     let mut state = BuffTracker::default();
     let mut special = buff(43);
@@ -343,10 +349,12 @@ fn received_duration_does_not_promote_modelled_records_or_special_ticks() {
     state.observe_effect(effect(42), &lands(NORMAL), start);
     assert_eq!(state.slot_of(42), Some(3));
     assert_eq!(state.received_duration(3, start), None);
-    // A by-spell correction can reach a modelled record without proving
-    // the modelled slot was received. Do not promote that assignment.
+    // The full record now establishes a received slot, unlike the landing.
     state.apply(titanium(Applies::BySpell, 3, 42, Some(buff(42))), start);
-    assert_eq!(state.received_duration(3, start), None);
+    assert_eq!(
+        state.received_duration(3, start).unwrap().duration_ticks,
+        10
+    );
 }
 
 #[test]
@@ -581,7 +589,7 @@ fn a_titanium_fade_ends_its_spell_wherever_it_is_held_and_its_empty_half_does_no
 }
 
 #[test]
-fn a_fade_reaches_only_slots_of_its_type_byte_and_says_when_one_stays() {
+fn a_real_slot_fade_corrects_type_mismatch_while_unknown_slot_keeps_native_matching() {
     let mut state = BuffTracker::default();
     state.replace_snapshot(BTreeMap::new(), 25, now());
     let typed = |record_type| Landing {
@@ -592,39 +600,39 @@ fn a_fade_reaches_only_slots_of_its_type_byte_and_says_when_one_stays() {
     state.observe_effect(effect(51), &typed(Some(2)), now());
     state.observe_effect(effect(52), &typed(None), now());
     assert_eq!(state.modelled_record(50).unwrap().effect_type, 4);
-    // A type-2 fade leaves the type-4 record held, as the program does,
-    // and says so.
+    // Deliberate server-order policy corrects the native type mismatch.
     assert!(state.apply(titanium(Applies::FadeBySpell, 0, 50, None), now()));
-    assert_eq!(state.slot_of(50), Some(0));
+    assert_eq!(state.slot_of(50), None);
     // Against a type-2 record, or one whose type is unknown, it goes.
     state.apply(titanium(Applies::FadeBySpell, 1, 51, None), now());
     state.apply(titanium(Applies::FadeBySpell, 2, 52, None), now());
-    assert_eq!(spells(&state), [50]);
+    assert_eq!(spells(&state), [] as [u32; 0]);
     assert_eq!(state.slot_mismatches(), 1);
     // A received type-4 record stays for a type-2 fade too.
     let mut inverse = buff(60);
     inverse.effect_type = 4;
     state.replace_snapshot(BTreeMap::from([(0, inverse)]), 25, now());
-    state.apply(titanium(Applies::FadeBySpell, 0, 60, None), now());
+    state.apply(titanium(Applies::FadeBySpell, u32::MAX, 60, None), now());
     assert_eq!(spells(&state), [60]);
     assert_eq!(state.slot_mismatches(), 1);
 }
 
 #[test]
-fn an_update_by_spell_changes_the_record_in_place_and_never_moves_or_adds() {
+fn a_real_slot_update_by_spell_corrects_location_and_missing_membership() {
     let mut state = BuffTracker::default();
-    state.replace_snapshot(BTreeMap::from([(3, buff(60))]), 25, now());
+    state.replace_snapshot(BTreeMap::from([(0, buff(61)), (3, buff(60))]), 25, now());
     state.observe_effect(effect(50), &lands(NORMAL), now());
-    // EQEmu's duration correction names its own slot, 7.
+    assert_eq!(state.slot_of(50), Some(1));
+    // The duration correction names the server's slot, 4.
     let mut corrected = buff(50);
     corrected.duration_ticks = 99;
     assert!(state.apply(
-        titanium(Applies::BySpell, 7, 50, Some(corrected.clone())),
+        titanium(Applies::BySpell, 4, 50, Some(corrected.clone())),
         now()
     ));
-    assert_eq!(state.slot_of(50), Some(0));
-    assert_eq!(state.modelled_record(50), Some(&corrected));
-    assert!(!state.slots().unwrap().contains_key(&7));
+    assert_eq!(state.slot_of(50), None);
+    assert_eq!(state.slots().unwrap()[&4], corrected);
+    assert!(state.received_duration(4, now()).is_some());
     // A received record is updated in its own slot.
     let mut received = buff(60);
     received.duration_ticks = 5;
@@ -633,10 +641,9 @@ fn an_update_by_spell_changes_the_record_in_place_and_never_moves_or_adds() {
         now(),
     );
     assert_eq!(state.slots().unwrap()[&3], received);
-    // A spell held nowhere is not added (A4), and is counted.
-    let before = spells(&state);
+    // A missing spell is restored from its explicit server record.
     state.apply(titanium(Applies::BySpell, 8, 70, Some(buff(70))), now());
-    assert_eq!(spells(&state), before);
+    assert_eq!(state.slots().unwrap()[&8].spell_id, 70);
     assert_eq!(state.slot_mismatches(), 2);
 }
 
@@ -842,7 +849,7 @@ fn environmental_records_withhold_ambiguous_refreshes_until_received_slot() {
 }
 
 #[test]
-fn conditional_by_spell_updates_do_not_prove_unknown_record_creation_or_type() {
+fn explicit_real_slot_records_replace_unknown_model_creation_and_type() {
     let known = Landing {
         caster_level: Some(40),
         record_type: Some(2),
@@ -870,7 +877,7 @@ fn conditional_by_spell_updates_do_not_prove_unknown_record_creation_or_type() {
             now(),
         );
         assert!(state.modelled_effect_record(50).is_none());
-        assert!(state.received_duration(0, now()).is_none());
+        assert!(state.received_duration(0, now()).is_some());
     }
 }
 
@@ -958,10 +965,12 @@ fn a_stronger_landing_replaces_a_received_buff_as_a_prediction() {
     // Step 4 replaces 40 in its own slot (R49-22e).
     assert_eq!(state.slot_of(41), Some(0));
     assert!(!state.slots().unwrap().contains_key(&0));
-    // The server's fade of 40 confirms it.
+    // The fade confirms 40's removal but cannot establish the different
+    // current occupant's slot; preserve the landing and block its click-off.
     state.apply(titanium(Applies::FadeBySpell, 0, 40, None), now());
     assert_eq!(state.take_disagreements(), []);
-    assert_eq!(state.slot_mismatches(), 0);
+    assert_eq!(state.slot_mismatches(), 1);
+    assert!(!state.cancellation_slot_known(0));
 }
 
 #[test]

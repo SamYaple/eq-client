@@ -6,7 +6,7 @@ pub use eq_network_game::buffs::{
     scale_instrument_effect,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
 
@@ -64,8 +64,8 @@ pub enum EffectWindow {
 pub enum Shown<'a> {
     /// A buff in the server slot the button stands for, and that slot.
     Slot(u32, &'a Buff),
-    /// An effect the server has given no slot, in the slot the program
-    /// would give it (modelled from its slot finder, never received).
+    /// An effect without a full received record, placed by the slot finder
+    /// or a bounded association with a real named fade.
     Modelled(u32, &'a SpellEffect),
     /// An effect the server has given no slot and no slot could be
     /// modelled for, which takes one of the long window's empty buttons, in
@@ -93,7 +93,7 @@ pub enum NoSlot {
     /// The program's slot finder, as far as it is ported, names none.
     Unplaceable(placement::Unplaced),
     /// Another landed effect is held without a slot, so where the program's
-    /// table has room is unknown until the next zone-in gives every slot.
+    /// table has room is unknown until explicit records resolve occupancy.
     OccupancyUnknown,
 }
 
@@ -234,6 +234,12 @@ pub struct BuffTracker {
     /// The predictions the server's word contradicted, for the caller to
     /// report.
     disagreements: Vec<Disagreement>,
+    /// Real Titanium fade slots awaiting the next own landing in this receive
+    /// frame. This is bounded by the generation's slot count, not a packet ACK.
+    faded: BTreeSet<u32>,
+    /// A fade named this slot for a different spell than its local occupant.
+    /// Preserve membership, but do not allow a click-off using that ambiguity.
+    uncertain: BTreeSet<u32>,
 }
 
 impl BuffTracker {
@@ -258,7 +264,22 @@ impl BuffTracker {
         self.placed.clear();
         self.models.clear();
         self.unplaced.clear();
+        self.faded.clear();
+        self.uncertain.clear();
         self.mismatches = 0;
+    }
+
+    /// Ends the one-receive-frame fade/landing association heuristic. A frame
+    /// may drain several message batches, or stop partway through a backlog.
+    pub(crate) fn end_receive_frame(&mut self) {
+        self.faded.clear();
+    }
+
+    /// Whether conflicting received occupant evidence permits selecting this
+    /// slot for cancellation. This does not establish spell cancellability.
+    #[must_use]
+    pub fn cancellation_slot_known(&self, slot: u32) -> bool {
+        !self.uncertain.contains(&slot)
     }
 
     /// What a window's button shows: the long window's buttons are the
@@ -479,6 +500,7 @@ impl BuffTracker {
     /// unknown, so a new landing gets no slot: a wrong slot would go out in
     /// a click-off and could take off another buff.
     pub fn observe_effect(&mut self, effect: SpellEffect, landing: &Landing, now: Instant) {
+        let faded = std::mem::take(&mut self.faded).into_iter().next();
         if !effect.took_hold() || matches!(effect.spell_id, 0 | u16::MAX) {
             return;
         }
@@ -494,22 +516,7 @@ impl BuffTracker {
                     .map(|(slot, spell)| (*slot, u32::from(*spell))),
             )
             .collect();
-        // The record step 3 would refresh: the spell's first slot's.
-        let old = held
-            .iter()
-            .find(|(_, held)| **held == u32::from(spell))
-            .and_then(|(slot, _)| {
-                self.slots
-                    .as_ref()
-                    .and_then(|slots| slots.get(slot))
-                    .map(|buff| Model {
-                        record: buff.clone(),
-                        type_known: true,
-                        level_known: true,
-                        choice_known: true,
-                    })
-                    .or_else(|| self.models.get(&spell).cloned())
-            });
+        let old = self.held_model(spell, &held);
         let unslotted = self
             .landed
             .iter()
@@ -535,6 +542,9 @@ impl BuffTracker {
             .collect();
         let placed = self.slots.as_ref().map(|_| {
             let finder = landing.finder.ok_or(NoSlot::NoFinder)?;
+            if let Some(placed) = faded.map(|slot| self.faded_placement(slot, spell, &held)) {
+                return placed;
+            }
             if old.is_none() && unslotted {
                 return Err(NoSlot::OccupancyUnknown);
             }
@@ -586,6 +596,45 @@ impl BuffTracker {
         if self.effects.insert(spell, effect).is_none() {
             self.landed.push(spell);
         }
+    }
+
+    /// The record step 3 would refresh: the spell's first slot's.
+    fn held_model(&self, spell: u16, held: &BTreeMap<u32, u32>) -> Option<Model> {
+        let (slot, _) = held.iter().find(|(_, held)| **held == u32::from(spell))?;
+        self.slots
+            .as_ref()
+            .and_then(|slots| slots.get(slot))
+            .map(|buff| Model {
+                record: buff.clone(),
+                type_known: true,
+                level_known: true,
+                choice_known: true,
+            })
+            .or_else(|| self.models.get(&spell).cloned())
+    }
+
+    fn faded_placement(
+        &self,
+        slot: u32,
+        spell: u16,
+        held: &BTreeMap<u32, placement::Spell>,
+    ) -> Result<placement::Placed, NoSlot> {
+        if self.uncertain.contains(&slot)
+            || held
+                .get(&slot)
+                .is_some_and(|held| held.id != u32::from(spell))
+            || self
+                .landed
+                .iter()
+                .any(|other| *other != spell && self.slot_of(*other).is_none())
+        {
+            return Err(NoSlot::OccupancyUnknown);
+        }
+        Ok(placement::Placed {
+            slot,
+            removed: None,
+            rule: None,
+        })
     }
 
     /// The level a held slot's values are worked out at: its record's
@@ -647,11 +696,15 @@ impl BuffTracker {
     }
 
     /// Applies a buff update, given at `now`, after entity filtering by the
-    /// session, as the receiving program applies it ([`Applies`]). Returns
+    /// session. Real Titanium named slots deliberately take precedence over
+    /// the stock program's by-spell matching placement. Returns
     /// whether it is this admission's first disagreement between the
     /// server's word and the slots as held, which the caller reports once.
     pub fn apply(&mut self, update: BuffUpdate, now: Instant) -> bool {
         self.revision = self.revision.wrapping_add(1);
+        if update.applies != Applies::FadeBySpell {
+            self.faded.clear();
+        }
         let before = self.mismatches;
         // A record for a spell predicted removed says the server still
         // holds it; a fade of it confirms the prediction.
@@ -707,7 +760,84 @@ impl BuffTracker {
         held_type != 0 && (!known || held_type == record_type)
     }
 
-    /// Titanium action 1: removes every slot holding the spell with the
+    /// Intentional server-order display policy: a real named fade ends its
+    /// spell independently of the native record-type matching rule.
+    fn fade_in_server_order(&mut self, update: &BuffUpdate, id: u16) {
+        let mut mismatch = false;
+        if let Some(slots) = &mut self.slots {
+            slots.retain(|slot, buff| {
+                if buff.spell_id != update.spell_id {
+                    return true;
+                }
+                mismatch |= *slot != update.slot || buff.effect_type != update.record_type;
+                false
+            });
+            self.given.retain(|slot, _| slots.contains_key(slot));
+        }
+        if let Some(slot) = self.slot_of(id) {
+            let model = &self.models[&id];
+            mismatch |= slot != update.slot
+                || !Self::same_type(
+                    model.record.effect_type,
+                    model.type_known,
+                    update.record_type,
+                );
+        }
+        self.end_effect(id);
+        let occupied = self
+            .slots
+            .as_ref()
+            .is_some_and(|slots| slots.contains_key(&update.slot))
+            || self.placed.contains_key(&update.slot);
+        if occupied {
+            // The named spell disappeared, but a different local occupant's
+            // actual slot is now uncertain. Do not erase or cancel it by guess.
+            self.uncertain.insert(update.slot);
+        } else {
+            self.uncertain.remove(&update.slot);
+        }
+        self.faded.insert(update.slot);
+        if mismatch || occupied {
+            self.mismatch();
+        }
+    }
+
+    /// Unlike the stock native matching loop, a full real-slot record corrects
+    /// both location and membership. Explicit received evidence beats a model.
+    fn correct_server_slot(&mut self, update: BuffUpdate, now: Instant) {
+        let buff = update.buff.as_ref().expect("a nonempty server record");
+        let elsewhere = self.slots.as_ref().is_some_and(|slots| {
+            slots
+                .iter()
+                .any(|(slot, old)| old.spell_id == buff.spell_id && *slot != update.slot)
+        }) || u16::try_from(buff.spell_id)
+            .ok()
+            .and_then(|id| self.slot_of(id))
+            .is_some_and(|slot| slot != update.slot);
+        let missing = !self.spells().any(|spell| spell == buff.spell_id);
+        if let Ok(id) = u16::try_from(buff.spell_id) {
+            self.end_effect(id);
+        }
+        if let Some(slots) = &mut self.slots {
+            slots.retain(|_, old| old.spell_id != buff.spell_id);
+            self.given.retain(|slot, _| slots.contains_key(slot));
+        }
+        // Empty old locations are no longer ambiguous; the named write below
+        // separately resolves its destination even if another record was there.
+        self.uncertain.retain(|slot| {
+            self.slots
+                .as_ref()
+                .is_some_and(|slots| slots.contains_key(slot))
+                || self.placed.contains_key(slot)
+        });
+        if elsewhere || missing {
+            self.mismatch();
+        }
+        self.write_slot(update, now);
+    }
+
+    /// Fallback for an unidentified Titanium action-1 slot: removes every
+    /// slot holding the spell with the
     /// record's type byte, and the unslotted effect of the spell. A held
     /// slot of another type stays, as in the program, and counts as a
     /// mismatch.
@@ -716,6 +846,10 @@ impl BuffTracker {
             return;
         };
         if matches!(id, 0 | u16::MAX) {
+            return;
+        }
+        if update.slot < placement::TITANIUM_PLAYER_SLOTS {
+            self.fade_in_server_order(update, id);
             return;
         }
         let record_type = update.record_type;
@@ -750,10 +884,13 @@ impl BuffTracker {
         }
     }
 
-    /// Any other Titanium action: the record is copied over every slot
-    /// holding the spell with its type byte, where it is held; the slot it
-    /// names is not read, and a spell held nowhere is not added.
+    /// A real named slot receives the whole record. For an unidentified slot,
+    /// preserve native matching by spell and record type without adding one.
     fn update_by_spell(&mut self, update: BuffUpdate, now: Instant) {
+        if update.slot < placement::TITANIUM_PLAYER_SLOTS && update.buff.is_some() {
+            self.correct_server_slot(update, now);
+            return;
+        }
         let Some(buff) = update.buff else {
             // An empty record's type byte matches no held slot.
             return;
@@ -807,6 +944,7 @@ impl BuffTracker {
     /// place, as before this model (inferred). Only a write over a modelled
     /// slot of another spell contradicts the model.
     fn write_slot(&mut self, update: BuffUpdate, now: Instant) {
+        self.uncertain.remove(&update.slot);
         if let Some(spell) = self.placed.get(&update.slot).copied() {
             self.end_effect(spell);
             if u32::from(spell) != update.spell_id {

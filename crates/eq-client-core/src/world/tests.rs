@@ -2,6 +2,7 @@ mod admission_boundary;
 mod alternate_advancement;
 mod boats;
 mod buff_cancellation;
+mod buff_order;
 mod carriers;
 mod cast_begin;
 mod casting;

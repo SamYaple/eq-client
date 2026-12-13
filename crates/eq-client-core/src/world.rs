@@ -442,6 +442,7 @@ impl ClientWorld {
     /// refreshed gems start their timers once the spells' timing is known,
     /// and casts that nothing ended run out.
     pub fn tick(&mut self, now: Instant, spells: &dyn SpellCatalog) {
+        self.buffs.end_receive_frame();
         self.zone.doors.close_due(now);
         self.zone.pet_buffs.expire_early(now);
         self.casting.cooldowns.resolve(spells, now);

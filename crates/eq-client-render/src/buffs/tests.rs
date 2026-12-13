@@ -210,6 +210,88 @@ fn right_release_cannot_follow_replacement_admission_or_pointer_changes() {
 }
 
 #[test]
+fn server_order_click_off_uses_corrected_slots_and_refuses_ambiguous_occupants() {
+    for skinned in [false, true] {
+        for during_press in [false, true] {
+            let (mut app, _, receiver) = cancellation_fixture(skinned, Some(true));
+            if during_press {
+                right_press(&mut app);
+            }
+            crate::online::testing::news(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                [eq_client_core::WorldEvent::Buff(
+                    eq_client_core::BuffUpdate {
+                        entity_id: 7,
+                        slot: 3,
+                        spell_id: 43,
+                        record_type: 2,
+                        applies: eq_client_core::buffs::Applies::FadeBySpell,
+                        buff: None,
+                    },
+                )],
+            );
+            if !during_press {
+                right_press(&mut app);
+            }
+            right_release(&mut app);
+            assert!(receiver.try_recv().is_err());
+        }
+        let (mut app, button, receiver) = cancellation_fixture(skinned, Some(true));
+        // The ordinary Titanium profile has 25 long slots. The generic helper
+        // above only pads through its last occupied slot, which would make
+        // index 4 a short-window button instead of the long slot tested here.
+        let mut table = vec![None; 25];
+        table[3] = Some(synthetic_buff(42));
+        crate::online::testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [eq_client_core::WorldEvent::BuffSnapshot(table)],
+        );
+        assert_eq!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .buffs()
+                .long_slots(),
+            25
+        );
+        crate::online::testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [eq_client_core::WorldEvent::Buff(
+                eq_client_core::BuffUpdate {
+                    entity_id: 7,
+                    slot: 4,
+                    spell_id: 42,
+                    record_type: 2,
+                    applies: eq_client_core::buffs::Applies::BySpell,
+                    buff: Some(synthetic_buff(42)),
+                },
+            )],
+        );
+        right_press(&mut app);
+        right_release(&mut app);
+        assert!(receiver.try_recv().is_err());
+        if skinned {
+            app.world_mut()
+                .entity_mut(button)
+                .insert(Shows::Buff(eq_client_core::buffs::EffectWindow::Long, 4));
+        } else {
+            app.world_mut().entity_mut(button).insert(Entry(4));
+        }
+        right_press(&mut app);
+        right_release(&mut app);
+        let eq_client_core::ClientCommand::Buff(Stamped {
+            command: BuffCommand::Cancel(request),
+            ..
+        }) = receiver.try_recv().unwrap()
+        else {
+            panic!("wrong command")
+        };
+        assert_eq!((request.slot, request.spell_id), (4, 42));
+        assert_eq!(request.placement, Placement::Received);
+    }
+}
+
+#[test]
 fn harmful_unknown_and_protected_buffs_never_submit_a_cancel() {
     for beneficial in [None, Some(false)] {
         let (mut app, _, receiver) = cancellation_fixture(true, beneficial);

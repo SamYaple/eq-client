@@ -259,6 +259,8 @@ impl ClientWorld {
             {
                 let landing = self.landing(effect, spells);
                 self.buffs.observe_effect(effect.clone(), &landing, now);
+            } else {
+                self.buffs.end_receive_frame();
             }
         } else {
             changes.ignored = true;

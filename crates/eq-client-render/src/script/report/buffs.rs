@@ -133,7 +133,11 @@ mod tests {
             },
             start + Duration::from_secs(5),
         );
-        assert_eq!(slots(&tracker, start + Duration::from_secs(6)), json!([]));
+        let corrected = slots(&tracker, start + Duration::from_secs(6));
+        assert_eq!(corrected[0]["slot"], 0);
+        assert_eq!(corrected[0]["duration_ticks"], 10);
+        assert_eq!(corrected[0]["observation_age_ms"], 1000);
+        assert_eq!(corrected[0]["estimated_remaining_ms"], 59000);
         tracker.apply(
             BuffUpdate {
                 spell_id: 86,

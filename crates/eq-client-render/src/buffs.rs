@@ -61,6 +61,11 @@ impl Selection {
         names: &SpellNames,
         outbox: &crate::outbox::Outbox,
     ) -> Option<Self> {
+        if let Shown::Slot(slot, _) | Shown::Modelled(slot, _) = shown
+            && !world.buffs().cancellation_slot_known(slot)
+        {
+            return None;
+        }
         Some(match shown {
             Shown::Slot(slot, buff) => {
                 let stamp = outbox.peek(world)?;
@@ -209,6 +214,10 @@ pub(super) fn cancel(
             anyhow::ensure!(
                 world.session_id() == Some(stamp.session_id),
                 "The zone visit changed"
+            );
+            anyhow::ensure!(
+                world.buffs().cancellation_slot_known(request.slot),
+                "The selected buff slot is uncertain"
             );
             anyhow::ensure!(
                 names.beneficial(request.spell_id) == request.beneficial,
