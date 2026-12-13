@@ -259,9 +259,9 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
             observed.position
         );
         if offset > 3.0 {
-            assert!(
-                (observed.position.x, observed.position.y)
-                    == (previous.position.x, previous.position.y)
+            assert_eq!(
+                (observed.position.x, observed.position.y),
+                (previous.position.x, previous.position.y)
             );
             assert_eq!(observed.motion.velocity(), Vec3::ZERO);
         } else {
