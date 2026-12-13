@@ -112,7 +112,11 @@ fn zone_eqgm_native_plane_survives_the_actual_three_angle_placement() {
     let expected = raw.map(|p| graphics_basis(graphics_rotation(p, angles) * 2.0 + position));
     let actual = transformed_face(object, zone.models[object.model].collision[0]);
     for (actual, expected) in actual.into_iter().zip(expected) {
-        assert!((actual - expected).length() < 1e-5);
+        assert!(
+            (actual - expected).length() < 1e-5,
+            "corner actual {actual:?}, expected {expected:?}, delta {}",
+            (actual - expected).length(),
+        );
     }
     let expected_normal = graphics_basis(graphics_rotation(native_plane(raw), angles));
     let actual_normal = (actual[1] - actual[0])
