@@ -38,6 +38,8 @@ pub mod testing;
 pub mod ui;
 pub mod xmi;
 pub mod zone_sounds;
+mod zone_source;
+pub use zone_source::{ZoneSource, zone_source};
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -337,7 +339,11 @@ pub(crate) fn zone_name(short_name: &str) -> Result<&str, LoadError> {
     Ok(short_name)
 }
 
-/// Loads a classic S3D zone from an `EverQuest` installation.
+/// Loads an ordinary zone from an `EverQuest` installation.
+///
+/// Classic S3D zones are unchanged. Bazaar may select a bounded EQGZ1
+/// geometry/region scene with reduced materials and no packed baked light;
+/// this is not complete original graphics support. See [`zone_source()`].
 ///
 /// # Errors
 ///
@@ -361,8 +367,9 @@ pub fn load_zone_collision(eq_directory: &Path, short_name: &str) -> Result<Zone
     read_zone(eq_directory, short_name, Textures::Skip)
 }
 
-/// Loads just the spatial regions from the classic zone archive used by the
-/// scene. A boundary lookup needs neither textures nor placed objects.
+/// Loads the spatial regions from the same archive selected for the scene.
+/// A boundary lookup decodes no images. The bounded EQG profile also validates
+/// its mandatory geometry, so unsupported scenes cannot expose partial routes.
 ///
 /// # Errors
 /// As [`load_zone`], for the terrain archive and WLD regions.
@@ -371,6 +378,9 @@ pub fn load_zone_regions(
     short_name: &str,
 ) -> Result<regions::ZoneRegions, LoadError> {
     let short_name = zone_name(short_name)?;
+    if zone_source(eq_directory, short_name)?.is_eqg() {
+        return Ok(eqg::load_ordinary(eq_directory, short_name, Textures::Skip)?.regions);
+    }
     read_zone_regions(&mut open_zone(eq_directory, short_name)?, short_name)
 }
 
@@ -434,6 +444,9 @@ fn read_zone(
     short_name: &str,
     textures_read: Textures,
 ) -> Result<ZoneAsset, LoadError> {
+    if zone_source(eq_directory, short_name)?.is_eqg() {
+        return eqg::load_ordinary(eq_directory, short_name, textures_read);
+    }
     let mut archive = open_zone(eq_directory, short_name)?;
     let objects = || open_zone_objects(eq_directory, short_name);
     let mut zone = read_open_zone(&mut archive, objects, short_name, textures_read)?;

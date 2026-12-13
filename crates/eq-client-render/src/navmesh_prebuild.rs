@@ -26,6 +26,9 @@ use std::time::Instant;
 /// The highest zone number the zone table names.
 const HIGHEST_ZONE: u32 = 999;
 
+#[cfg(test)]
+mod eqg_tests;
+
 /// The login screen's button of ours, which starts or stops the batch.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Toggle;
@@ -371,7 +374,25 @@ impl Zones for Installed {
     }
 
     fn present(&self, zone: &str) -> bool {
-        cache::present(&self.directory, zone, &self.settings())
+        let Ok(source) = eq_client_assets::zone_source(&self.installation, zone) else {
+            return false;
+        };
+        if !source.requires_geometry_key() {
+            return cache::present(&self.directory, zone, &self.settings());
+        }
+        let Ok(asset) = eq_client_assets::load_zone_collision(&self.installation, zone) else {
+            return false;
+        };
+        let triangles = crate::collision_triangles(&asset);
+        let world = crate::collision_world(&asset, triangles.clone(), None);
+        cache::load(
+            &self.directory,
+            zone,
+            &triangles,
+            world.as_ref(),
+            &self.settings(),
+        )
+        .is_some_and(|mesh| mesh.polygon_count() > 0 && !mesh.incomplete())
     }
 
     fn build(&self, zone: &str, cancel: &AtomicBool) -> Built {
@@ -406,12 +427,16 @@ impl Zones for Installed {
     }
 }
 
-/// The short names of the zone table's zones whose archive, `<name>.s3d`,
-/// is in `installation`, in zone-number order.
+/// The zone table's installed ordinary archive candidates, in zone-number
+/// order. Selection is shared with the loader; decoding can still refuse a
+/// malformed or unsupported candidate. Mixed archives count only once.
 pub(crate) fn installed_zones(installation: &Path) -> Vec<String> {
     (0..=HIGHEST_ZONE)
         .filter_map(eq_client_core::zones::short_name)
-        .filter(|name| installation.join(format!("{name}.s3d")).is_file())
+        .filter(|name| {
+            eq_client_assets::zone_source(installation, name)
+                .is_ok_and(|source| source.path().is_file())
+        })
         .map(str::to_owned)
         .collect()
 }
@@ -602,12 +627,16 @@ mod tests {
             "qeynos.s3d",
             "ecommons_obj.s3d",
             "nowhere.s3d",
+            "bazaar.eqg",
+            "poknowledge.eqg",
         ] {
             std::fs::write(folder.join(file), b"").unwrap();
         }
         // Qeynos is zone 1, East Commons 22; an archive the table doesn't
         // name is no zone.
-        assert_eq!(installed_zones(&folder), ["qeynos", "ecommons"]);
+        assert_eq!(installed_zones(&folder), ["qeynos", "ecommons", "bazaar"]);
+        std::fs::write(folder.join("bazaar.s3d"), b"").unwrap();
+        assert_eq!(installed_zones(&folder), ["qeynos", "ecommons", "bazaar"]);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

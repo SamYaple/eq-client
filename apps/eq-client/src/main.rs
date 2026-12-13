@@ -37,7 +37,7 @@ struct Arguments {
     #[arg(long, env = "EQ_CLIENT_DIR")]
     eq_dir: Option<PathBuf>,
 
-    /// Zone short name to load from `<zone>.s3d`.
+    /// Zone short name; Bazaar also supports a bounded local EQGZ1 scene.
     #[arg(long, default_value = "ecommons")]
     zone: String,
 

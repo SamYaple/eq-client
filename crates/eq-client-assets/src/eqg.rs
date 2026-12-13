@@ -3,8 +3,9 @@
 //!
 //! [`load_eqg_zone`] reads a zone's descriptor (`<zone>.zon`, `EQGZ`), its
 //! terrain and model meshes (`EQGT`, `EQGM`) and the placements of its models
-//! into the same [`ZoneAsset`] the classic S3D loader gives. It is an explicit
-//! reader: the ordinary scene, collision and region loaders still use S3D.
+//! into the same [`ZoneAsset`] the classic S3D loader gives. The ordinary
+//! loaders admit only Bazaar's bounded static EQGZ1 profile; other EQGs use
+//! this explicit reader. All ordinary consumers share source selection.
 //!
 //! EQGT root face orientation and EQGZ1 placed-model rotation follow the
 //! original terrain and actor paths. Zone EQGM corner order follows the
@@ -13,11 +14,14 @@
 //! attachment winding, EQGZ2 rotations, filename fallbacks and materials.
 //! EQGZ1 ATP boundary volumes are decoded; other region tags are rejected.
 //! Static EQGZ1 point lights are decoded; other light forms remain unsupported.
-//! This explicit reader does not change ordinary zone-format admission.
+//! Ordinary Bazaar requires complete static geometry and supported regions.
+//! Its initial local view retains diffuse-only, opaque materials and omits
+//! EQGP packed baked samples: no complete graphics or shader parity is claimed.
 
 #[cfg(test)]
 mod light_tests;
 mod lights;
+mod ordinary;
 mod regions;
 
 use std::collections::HashMap;
@@ -56,6 +60,14 @@ const STRING_PROPERTY: u32 = 2;
 pub fn load_eqg_zone(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
     let short_name = zone_name(short_name)?;
     guarded(short_name, || read(eq_directory, short_name))
+}
+
+pub(super) fn load_ordinary(
+    directory: &Path,
+    name: &str,
+    mode: crate::Textures,
+) -> Result<ZoneAsset, LoadError> {
+    guarded(name, || ordinary::read(directory, name, mode))
 }
 
 /// Runs an EQG zone's read through its reader, a crate of another project
@@ -321,8 +333,47 @@ impl Staged {
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut HashMap<String, usize>,
     ) -> Result<Self, Failure> {
+        Self::read(
+            mesh,
+            usage,
+            crate::Textures::Realize,
+            archive,
+            textures,
+            texture_indices,
+        )
+    }
+
+    fn zone_read(
+        mesh: &Mesh<'_>,
+        mode: crate::Textures,
+        archive: &mut PfsReader<File>,
+        textures: &mut Vec<ZoneTexture>,
+        texture_indices: &mut HashMap<String, usize>,
+    ) -> Result<Self, Failure> {
+        Self::read(
+            mesh,
+            MeshUse::Zone,
+            mode,
+            archive,
+            textures,
+            texture_indices,
+        )
+    }
+
+    fn read(
+        mesh: &Mesh<'_>,
+        usage: MeshUse,
+        mode: crate::Textures,
+        archive: &mut PfsReader<File>,
+        textures: &mut Vec<ZoneTexture>,
+        texture_indices: &mut HashMap<String, usize>,
+    ) -> Result<Self, Failure> {
         let mut by_material: Vec<Option<ZonePrimitive>> = std::iter::repeat_with(|| None)
-            .take(mesh.materials.len())
+            .take(if mode == crate::Textures::Realize {
+                mesh.materials.len()
+            } else {
+                0
+            })
             .collect();
         let mut collision = Vec::new();
         for triangle in &mesh.triangles {
@@ -426,6 +477,7 @@ mod tests {
     use libeq::pfs::PfsWriter;
     use std::io::Cursor;
 
+    mod ordinary_loading;
     mod zone_models;
 
     /// A string table and the offset of each string in it.
@@ -880,7 +932,7 @@ mod tests {
     }
 
     #[test]
-    fn classic_zone_loading_never_reads_an_eqg_archive() {
+    fn the_explicit_reader_keeps_its_old_missing_definition_fixture() {
         // An installation with only the EQG archive has no classic zone.
         let terrain = mesh(*b"EQGT");
         let dir = install(&[
