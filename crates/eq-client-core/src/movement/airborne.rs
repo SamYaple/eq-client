@@ -600,13 +600,12 @@ impl AirborneController {
         }
         let mut vertical = 0.0;
         if stepped {
-            let mut moved = self.velocity;
-            if !on_ground || input.jump {
-                let (velocity, travel) = frames(self.velocity, physics);
-                self.velocity = velocity.max(-physics.terminal_speed);
-                moved = travel.max(-physics.terminal_speed);
-            }
-            vertical = moved * STEP;
+            // eqgame.exe 0x4c0391-0x4c03a1 applies gravity before the
+            // near-floor classification at 0x4c0464. The cached-floor clamp
+            // later owns landing; an alighting predicate cannot freeze a fall.
+            let (velocity, travel) = frames(self.velocity, physics);
+            self.velocity = velocity.max(-physics.terminal_speed);
+            vertical = travel.max(-physics.terminal_speed) * STEP;
         }
         let impact = (-self.velocity).max(0.0);
         let mut proposal = feet + horizontal + Vec3::Y * vertical;

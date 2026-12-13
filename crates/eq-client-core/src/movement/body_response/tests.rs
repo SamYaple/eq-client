@@ -451,6 +451,71 @@ fn falling_inside_support_band_keeps_descent_until_the_previous_floor_clamp() {
 }
 
 #[test]
+fn near_floor_rest_still_receives_gravity_before_the_cached_floor_clamp() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = body_world(plane_at(0.0, -20.0));
+    let mut controller = AirborneController::default();
+    let physics = super::super::VerticalPhysics {
+        gravity: 20.0,
+        ground_tolerance: 0.501,
+        ..PROVISIONAL_PHYSICS
+    };
+    let input = MotionStep {
+        horizontal: Vec3::ZERO,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let mut feet = controller.step_into_water(&world, Vec3::Y * 0.2, physics, input);
+    assert!((feet.y - 0.151).abs() < 0.00001, "{feet:?}");
+    assert_eq!(controller.velocity().to_bits(), (-1.0_f32).to_bits());
+    for _ in 0..10 {
+        feet = controller.step_into_water(&world, feet, physics, input);
+    }
+    assert!((feet.y - 0.003).abs() < 0.00001, "{feet:?}");
+    assert!(controller.velocity().abs() < f32::EPSILON);
+}
+
+#[test]
+fn body_ceiling_contact_does_not_cancel_fall_in_the_near_floor_band() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let mut roof = plane_at(7.4, -20.0);
+    for face in &mut roof {
+        face.swap(1, 2);
+    }
+    let world = body_world(plane_at(0.0, -20.0).into_iter().chain(roof).collect());
+    let mut controller = AirborneController::default();
+    let physics = super::super::VerticalPhysics {
+        ground_tolerance: 0.501,
+        ..PROVISIONAL_PHYSICS
+    };
+    let input = MotionStep {
+        horizontal: Vec3::ZERO,
+        jump: true,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    let mut feet = controller.step_into_water(&world, Vec3::ZERO, physics, input);
+    assert!(controller.take_jump());
+    // An unblocked first jump travels .42; this body's top meets the roof at .4.
+    assert!(feet.y > 0.0 && feet.y < 0.4, "{feet:?}");
+    assert!(controller.velocity().abs() < f32::EPSILON);
+    for _ in 0..30 {
+        feet = controller.step_into_water(
+            &world,
+            feet,
+            physics,
+            MotionStep {
+                jump: false,
+                ..input
+            },
+        );
+    }
+    assert!((feet.y - 0.003).abs() < 0.00001, "{feet:?}");
+    assert!(controller.take_landing().is_some());
+}
+
+#[test]
 fn combined_jump_hits_the_same_body_sphere_then_falls_and_lands() {
     use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
     let mut roof = plane_at(10.0, -20.0);
