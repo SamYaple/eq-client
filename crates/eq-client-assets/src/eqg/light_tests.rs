@@ -48,7 +48,7 @@ fn read(version: u32, rows: &[(&str, [f32; 7])]) -> Result<ZoneAsset, LoadError>
     bytes.extend(strings);
     bytes.extend(records);
     let mut archive = PfsWriter::create(Cursor::new(Vec::new())).unwrap();
-    archive.insert("example.zon", bytes).unwrap();
+    archive.insert("example.zon", bytes.as_slice()).unwrap();
     std::fs::write(
         directory.0.join("example.eqg"),
         archive.finish().unwrap().into_inner(),
