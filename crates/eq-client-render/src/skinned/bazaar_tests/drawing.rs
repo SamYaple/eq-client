@@ -2,6 +2,8 @@
 use super::*;
 use bevy::ui::CalculatedClip;
 
+mod resizing;
+
 fn layout(app: &mut App) {
     use bevy::{
         app::{HierarchyPropagatePlugin, PropagateSet, TaskPoolPlugin},

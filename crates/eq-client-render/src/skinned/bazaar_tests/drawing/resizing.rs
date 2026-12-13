@@ -1,0 +1,218 @@
+//! Physical border input, retained clipping and the normal own-layout store.
+use super::*;
+use bevy::{ecs::system::RunSystemOnce, ui::ComputedStackIndex};
+
+const FIND: &str = "BZR_FindTraderButton";
+const HIDE: &str = "BZR_HideTradersButton";
+
+fn resize_xml(sizable: &str) -> String {
+    format!(
+        r#"<XML>
+<Button item="Find"><ScreenID>{FIND}</ScreenID><AutoStretch>true</AutoStretch><LeftAnchorOffset>440</LeftAnchorOffset><RightAnchorOffset>530</RightAnchorOffset><TopAnchorOffset>300</TopAnchorOffset><BottomAnchorOffset>320</BottomAnchorOffset></Button>
+<Button item="Hide"><ScreenID>{HIDE}</ScreenID><AutoStretch>true</AutoStretch><LeftAnchorOffset>535</LeftAnchorOffset><RightAnchorOffset>625</RightAnchorOffset><TopAnchorOffset>300</TopAnchorOffset><BottomAnchorOffset>320</BottomAnchorOffset></Button>
+<Button item="Query"><ScreenID>BZR_QueryButton</ScreenID><Location><X>10</X><Y>390</Y></Location><Size><CX>80</CX><CY>20</CY></Size></Button>
+<Screen item="BazaarSearchWnd"><Location><X>57</X><Y>43</Y></Location><Size><CX>515</CX><CY>400</CY></Size>{sizable}<Pieces>Find</Pieces><Pieces>Hide</Pieces><Pieces>Query</Pieces></Screen>
+</XML>"#
+    )
+}
+
+fn resize_app(
+    directory: &Path,
+    skin: &str,
+    xml: Option<&str>,
+    scale: f32,
+    settings: Option<&Path>,
+) -> (App, mpsc::Receiver<ClientCommand>) {
+    let (mut app, received) = fixture_with_setup(directory, skin, xml, |app| {
+        if let Some(settings) = settings {
+            app.world_mut()
+                .resource_mut::<crate::ViewerSettings>()
+                .0
+                .settings_directory = Some(settings.to_owned());
+        }
+        crate::windows::register_layout(app);
+        app.add_systems(Update, crate::windows::input.before(apply));
+    });
+    layout(&mut app);
+    app.insert_resource(UiScale(scale));
+    let world = app.world_mut();
+    world
+        .query::<&mut Window>()
+        .single_mut(world)
+        .unwrap()
+        .resolution
+        .set_physical_resolution(2400, 1600);
+    for mut camera in world.query::<&mut Camera>().iter_mut(world) {
+        camera.computed.target_info.as_mut().unwrap().physical_size = UVec2::new(2400, 1600);
+    }
+    app.update();
+    app.update();
+    (app, received)
+}
+
+fn bounds(app: &App, entity: Entity) -> Rect {
+    Rect::from_center_size(
+        app.world().get::<UiGlobalTransform>(entity).unwrap().translation,
+        app.world().get::<ComputedNode>(entity).unwrap().size(),
+    )
+}
+
+fn clipped(app: &App, entity: Entity) -> (Rect, Rect) {
+    let full = bounds(app, entity);
+    let clip = app.world().get::<CalculatedClip>(entity).unwrap().clip;
+    (full, full.intersect(clip))
+}
+
+fn pointer(app: &mut App, at: Vec2) {
+    let world = app.world_mut();
+    world
+        .query::<&mut Window>()
+        .single_mut(world)
+        .unwrap()
+        .set_physical_cursor_position(Some(at.as_dvec2()));
+}
+
+fn drag(app: &mut App, entity: Entity, from: Vec2, to: Vec2) {
+    pointer(app, from);
+    crate::clicks::testing::press(app, Some(entity));
+    pointer(app, to);
+    app.update();
+    crate::clicks::testing::release(app, None);
+    app.update();
+}
+
+fn widen(app: &mut App, scale: f32) {
+    let frame = frame(app);
+    let rect = bounds(app, frame);
+    let from = Vec2::new(rect.max.x - 2.0 * scale, rect.center().y);
+    drag(app, frame, from, from + Vec2::new(180.0 * scale, 0.0));
+    assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(695));
+}
+
+fn controls_inside_and_inert(app: &mut App, received: &mpsc::Receiver<ClientCommand>, scale: f32) {
+    for id in [FIND, HIDE] {
+        let entity = named(app, id).unwrap();
+        let (full, visible) = clipped(app, entity);
+        assert!(full.size().cmpgt(Vec2::ZERO).all(), "{id}: {full:?}");
+        assert!(
+            (full.min - visible.min).length() < 0.05
+                && (full.max - visible.max).length() < 0.05,
+            "{id} full={full:?} visible={visible:?} scale={scale}"
+        );
+        assert!((full.width() / scale - 90.0).abs() < 0.05);
+        // Exercise the shared world-input hit path at the newly revealed edge.
+        // The unsupported controls still do not acquire a command binding.
+        app.world_mut().entity_mut(entity).insert(ComputedStackIndex(100));
+        let point = Vec2::new(full.max.x - scale, full.center().y);
+        let top = app.world_mut().run_system_once(
+            move |ui: crate::windows::pointer::WorldUi| ui.top_at(point),
+        ).unwrap();
+        assert_eq!(top, Some(entity));
+        assert!(app.world().get::<Action>(entity).is_none());
+        click(app, entity);
+        assert!(received.try_recv().is_err());
+    }
+    let query = named(app, "BZR_QueryButton").unwrap();
+    let (full, visible) = clipped(app, query);
+    assert!((full.max - visible.max).length() < 0.05);
+}
+
+#[test]
+fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_scaled_ui() {
+    for scale in [0.75, 1.0, 1.5] {
+        let xml = resize_xml("<Style_Sizable>true</Style_Sizable>");
+        let (mut app, received) = resize_app(
+            Path::new("synthetic-bazaar-resize"), "custom", Some(&xml), scale, None,
+        );
+        let root = frame(&mut app);
+        let node = app.world().get::<Node>(root).unwrap();
+        assert_eq!((node.width, node.height), (px(515), px(410)));
+        let find = named(&mut app, FIND).unwrap();
+        let hide = named(&mut app, HIDE).unwrap();
+        assert!(clipped(&app, find).1.width() < clipped(&app, find).0.width());
+        assert!(clipped(&app, hide).1.width() <= 0.0);
+        widen(&mut app, scale);
+        controls_inside_and_inert(&mut app, &received, scale);
+        // A vertical gesture keeps the existing Query height minimum.
+        let rect = bounds(&app, root);
+        let from = Vec2::new(rect.center().x, rect.max.y - 2.0 * scale);
+        drag(&mut app, root, from, from - Vec2::new(0.0, 300.0 * scale));
+        assert_eq!(app.world().get::<Node>(root).unwrap().height, px(410));
+        controls_inside_and_inert(&mut app, &received, scale);
+    }
+}
+
+#[test]
+fn bazaar_fixed_omitted_invalid_and_zero_custom_screens_do_not_gain_resize_or_fallback() {
+    for sizable in ["", "<Style_Sizable>false</Style_Sizable>", "<Style_Sizable>invalid</Style_Sizable>"] {
+        let xml = resize_xml(sizable);
+        let (mut app, received) = resize_app(
+            Path::new("synthetic-bazaar-fixed"), "custom", Some(&xml), 1.0, None,
+        );
+        let root = frame(&mut app);
+        let before = bounds(&app, root).size();
+        let rect = bounds(&app, root);
+        let from = Vec2::new(rect.max.x - 2.0, rect.center().y);
+        drag(&mut app, root, from, from + Vec2::new(180.0, 0.0));
+        assert_eq!(bounds(&app, root).size(), before);
+        assert!(app.world().get::<crate::windows::Frame>(root).unwrap().preferred_size().is_none());
+        assert!(received.try_recv().is_err());
+    }
+    let xml = resize_xml("<Style_Sizable>true</Style_Sizable>").replace("<CX>515</CX>", "<CX>0</CX>");
+    let (mut app, _) = resize_app(
+        Path::new("synthetic-bazaar-hidden"), "custom", Some(&xml), 1.0, None,
+    );
+    assert!(named(&mut app, FIND).is_none());
+    let root = frame(&mut app);
+    assert_eq!(app.world().get::<Node>(root).unwrap().width, px(0));
+}
+
+#[test]
+fn bazaar_resize_uses_own_saved_size_on_reopen_and_restart_only_for_matching_skin_layout() {
+    let directory = std::env::temp_dir().join(format!("eq-bazaar-resize-{}", std::process::id()));
+    assert!(!directory.exists(), "stale test directory {directory:?}");
+    std::fs::create_dir_all(&directory).unwrap();
+    let install = Path::new("synthetic-bazaar-persistence");
+    let xml = resize_xml("<Style_Sizable>true</Style_Sizable>");
+    let (mut app, received) = resize_app(install, "custom", Some(&xml), 1.0, Some(&directory));
+    widen(&mut app, 1.0);
+    app.world_mut().resource_mut::<Shown>().close(WindowId::BazaarSearch);
+    app.update();
+    app.world_mut().resource_mut::<Shown>().open(WindowId::BazaarSearch);
+    app.update();
+    controls_inside_and_inert(&mut app, &received, 1.0);
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    let file = directory.join("windows.txt");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("size:"));
+    drop(app);
+    for (skin, current, expected) in [
+        ("custom", xml.clone(), 695),
+        ("other", xml.clone(), 515),
+        ("custom", xml.replace("<X>57</X>", "<X>58</X>"), 515),
+        ("custom", xml.replace("true</Style_Sizable>", "false</Style_Sizable>"), 515),
+    ] {
+        let (mut app, _) = resize_app(install, skin, Some(&current), 1.0, Some(&directory));
+        let root = frame(&mut app);
+        assert_eq!(app.world().get::<Node>(root).unwrap().width, px(expected));
+    }
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_dir(&directory).unwrap();
+}
+
+#[test]
+#[ignore = "requires EQ_PROBE_INSTALL with genuine default and Velious Bazaar skins"]
+fn bazaar_installed_sizable_skins_reveal_full_find_and_hide_after_border_resize() {
+    let directory = PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
+    for skin in ["default", "velious"] {
+        for scale in [0.75, 1.0, 1.5] {
+            let (mut app, received) = resize_app(&directory, skin, None, scale, None);
+            let root = frame(&mut app);
+            assert_eq!(app.world().get::<Node>(root).unwrap().width, px(515));
+            let find = named(&mut app, FIND).unwrap();
+            assert!(clipped(&app, find).1.width() < clipped(&app, find).0.width());
+            widen(&mut app, scale);
+            controls_inside_and_inert(&mut app, &received, scale);
+        }
+    }
+}
