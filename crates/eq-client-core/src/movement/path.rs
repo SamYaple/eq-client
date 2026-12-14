@@ -464,10 +464,12 @@ pub(super) fn walk(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) ->
         Vec2::new(feet.x, feet.z),
         (to - Vec2::new(feet.x, feet.z)).normalize_or_zero(),
     );
-    for _ in 0..PASSES {
+    for pass in 0..PASSES {
         let delta = Vec3::new(to.x - feet.x, 0.0, to.y - feet.z);
         let left = delta.length();
-        if left < LANDING {
+        // The first pass always steps, however short the leg, so the feet
+        // it returns are ones a step settled.
+        if pass > 0 && left < LANDING {
             break;
         }
         // Counted wide enough for a mesh leg across a zone, so no step is
