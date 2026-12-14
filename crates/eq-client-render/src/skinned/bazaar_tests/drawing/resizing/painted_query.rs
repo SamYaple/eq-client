@@ -141,15 +141,22 @@ fn exercise_paint(app: &mut App, received: &mpsc::Receiver<ClientCommand>) -> bo
         .resource_mut::<Shown>()
         .close(WindowId::BazaarSearch);
     app.update();
-    assert_eq!(
-        app.world().get::<Node>(root).unwrap().display,
-        Display::None
-    );
+    let old = app.world().get::<Node>(root);
+    let despawned = old.is_none();
+    assert!(old.is_none_or(|node| node.display == Display::None));
     app.world_mut()
         .resource_mut::<Shown>()
         .open(WindowId::BazaarSearch);
     app.update();
     app.update();
+    let reopened = frame(app);
+    assert_ne!(
+        app.world().get::<Node>(reopened).unwrap().display,
+        Display::None
+    );
+    if despawned {
+        assert_ne!(reopened, root);
+    }
     clear &= query_clear_of_paint(app, "reopened");
     assert!(received.try_recv().is_err());
     clear
