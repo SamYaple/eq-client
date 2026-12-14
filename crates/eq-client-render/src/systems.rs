@@ -15,6 +15,7 @@ use bevy::prelude::*;
 /// trade, combat and motion) empty: every resource the windows keep, in one
 /// list that the tests' app starts from too.
 pub(super) fn init_presentation(app: &mut App) {
+    crate::window_size::protect(app);
     crate::camera::shake::install(app);
     // Use the selected installation's bindings, or the Titanium fallback offline.
     let keys = app

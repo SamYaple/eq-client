@@ -514,3 +514,285 @@ fn replaying_only_a_raw_resize_message_does_not_make_it_a_resize_command() {
     }
     assert_eq!(app.world().resource::<Payloads>().0.len(), 3);
 }
+
+fn history(app: &App) -> &super::super::guard::History {
+    app.world().resource::<super::super::guard::History>()
+}
+
+fn stats(app: &App) -> super::super::guard::Stats {
+    history(app).stats
+}
+
+#[test]
+fn without_a_renderer_no_limit_or_safe_history_is_invented() {
+    let mut app = crate::testing::app();
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .resolution
+        .set_physical_resolution(800, 65_496);
+    app.update();
+    assert_eq!(size(&app, window), UVec2::new(800, 65_496));
+    assert!(history(&app).is_empty());
+    assert_eq!(stats(&app).visits, 0);
+}
+
+#[test]
+fn closing_a_window_removes_its_history_even_when_the_device_is_unavailable() {
+    let (mut app, primary) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    let secondary = app
+        .world_mut()
+        .spawn(Window {
+            resolution: WindowResolution::new(640, 480),
+            ..default()
+        })
+        .id();
+    app.update();
+    assert!(history(&app).contains(secondary));
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = None;
+    app.world_mut().despawn(secondary);
+    // Removal is synchronous, not a later sweep or a device-dependent cleanup.
+    assert!(!history(&app).contains(secondary));
+    assert!(history(&app).contains(primary));
+    app.update();
+    assert!(!history(&app).contains(secondary));
+}
+
+#[test]
+fn unchanged_and_metadata_only_updates_do_not_rewrite_safe_history() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    let before = stats(&app);
+    app.update();
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .title
+        .push_str(" changed");
+    app.update();
+    let after = stats(&app);
+    assert_eq!(after.incoming_runs - before.incoming_runs, 2);
+    assert_eq!(after.visits - before.visits, 2);
+    assert_eq!(after.checks, before.checks);
+    assert_eq!(after.entry_writes, before.entry_writes);
+    assert_eq!(after.history_writes, before.history_writes);
+    assert_eq!(after.repairs, before.repairs);
+    assert!(app.world().resource::<Payloads>().0.is_empty());
+}
+
+#[test]
+fn identical_bad_writes_are_rejected_without_rewriting_the_safe_pair() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    let before = stats(&app);
+    for _ in 0..3 {
+        resize(&mut app, window, UVec2::new(900, 65_496));
+        app.update();
+        assert_eq!(size(&app, window), UVec2::new(800, 600));
+    }
+    let after = stats(&app);
+    assert_eq!(after.checks - before.checks, 3);
+    assert_eq!(after.rejections - before.rejections, 3);
+    assert_eq!(after.repairs - before.repairs, 3);
+    assert_eq!(after.entry_writes, before.entry_writes);
+    assert_eq!(after.history_writes, before.history_writes);
+}
+
+#[test]
+fn a_limit_change_rechecks_an_otherwise_unchanged_window() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    let before = stats(&app);
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = Some(512);
+    app.update();
+    assert_eq!(size(&app, window), UVec2::splat(512));
+    assert_eq!(stats(&app).checks - before.checks, 1);
+    assert_eq!(stats(&app).repairs - before.repairs, 1);
+}
+
+#[test]
+fn losing_the_limit_never_admits_a_new_unsafe_pair_into_old_history() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = None;
+    let before = stats(&app);
+    resize(&mut app, window, UVec2::new(900, 65_496));
+    app.update();
+    assert_eq!(size(&app, window), UVec2::new(900, 65_496));
+    assert_eq!(history(&app).accepted(window), Some(UVec2::new(800, 600)));
+    assert_eq!(stats(&app).visits, before.visits);
+    assert_eq!(stats(&app).history_writes, before.history_writes);
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = Some(8_192);
+    app.update();
+    assert_eq!(size(&app, window), UVec2::new(800, 600));
+}
+
+#[test]
+fn remove_and_reinsert_on_the_same_entity_cannot_borrow_the_retired_history() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    app.world_mut().entity_mut(window).remove::<Window>();
+    assert!(!history(&app).contains(window));
+    app.world_mut().entity_mut(window).insert(Window {
+        resolution: WindowResolution::new(900, 65_496),
+        ..default()
+    });
+    // The insertion observer must repair it before any app schedule runs.
+    assert_eq!(
+        size(&app, window),
+        WindowResolution::default().physical_size()
+    );
+    assert_eq!(
+        history(&app).accepted(window),
+        Some(WindowResolution::default().physical_size())
+    );
+    app.update();
+}
+
+#[test]
+fn replacement_of_a_present_window_uses_that_entitys_current_safe_pair() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    app.world_mut().entity_mut(window).insert(Window {
+        resolution: WindowResolution::new(900, 65_496),
+        ..default()
+    });
+    assert_eq!(size(&app, window), UVec2::new(800, 600));
+    assert_eq!(history(&app).accepted(window), Some(UVec2::new(800, 600)));
+    app.update();
+}
+
+#[derive(Resource, Default)]
+struct NewWindow(Option<Entity>);
+
+#[allow(clippy::needless_pass_by_value)]
+fn add_secondary(mut commands: Commands, mut result: ResMut<NewWindow>) {
+    if result.0.is_none() {
+        result.0 = Some(
+            commands
+                .spawn(Window {
+                    resolution: WindowResolution::new(900, 65_496),
+                    ..default()
+                })
+                .id(),
+        );
+    }
+}
+
+#[test]
+fn a_secondary_inserted_in_update_is_admitted_before_camera_layout_and_extraction() {
+    let (mut app, primary) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    app.init_resource::<NewWindow>()
+        .add_systems(Update, add_secondary.in_set(crate::Stage::Present));
+    app.update();
+    let secondary = app.world().resource::<NewWindow>().0.unwrap();
+    assert_eq!(
+        size(&app, secondary),
+        WindowResolution::default().physical_size()
+    );
+    assert_eq!(size(&app, primary), UVec2::new(800, 600));
+    assert!(history(&app).contains(secondary));
+}
+
+#[test]
+fn a_removed_window_reinserted_without_a_device_is_rechecked_when_one_appears() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = None;
+    app.world_mut().entity_mut(window).remove::<Window>();
+    app.world_mut().entity_mut(window).insert(Window {
+        resolution: WindowResolution::new(900, 65_496),
+        ..default()
+    });
+    assert!(!history(&app).contains(window));
+    app.update();
+    assert_eq!(size(&app, window), UVec2::new(900, 65_496));
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = Some(8_192);
+    app.update();
+    assert_eq!(
+        size(&app, window),
+        WindowResolution::default().physical_size()
+    );
+}
+
+#[test]
+fn a_minimized_window_does_not_recover_an_old_pair_above_the_new_limit() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    resize(&mut app, window, UVec2::ZERO);
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = Some(512);
+    app.update();
+    assert_eq!(size(&app, window), UVec2::ZERO);
+    resize(&mut app, window, UVec2::new(900, 65_496));
+    app.update();
+    assert_eq!(size(&app, window), UVec2::splat(512));
+}
+
+fn f10(app: &mut App, window: Entity) {
+    use bevy::input::{ButtonState, keyboard::Key};
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.reset(KeyCode::F10);
+    keys.press(KeyCode::F10);
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::F10,
+        logical_key: Key::F10,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window,
+    });
+    app.update();
+}
+
+#[test]
+fn native_fullscreen_input_also_checks_restoration_before_other_typing_work() {
+    use crate::window_mode::WindowModePlugin;
+    let (mut app, window) = fixture(UVec2::new(1_280, 1_024), Some(8_192), None);
+    app.add_plugins(WindowModePlugin)
+        .add_systems(PreUpdate, crate::keys::presses::capture)
+        .add_systems(
+            Update,
+            project_consumer
+                .after(crate::window_mode::input)
+                .before(crate::window_mode::buttons)
+                .in_set(crate::Stage::Typing),
+        );
+    app.update();
+    f10(&mut app, window);
+    assert!(matches!(
+        app.world().get::<Window>(window).unwrap().mode,
+        bevy::window::WindowMode::BorderlessFullscreen(_)
+    ));
+    resize(&mut app, window, UVec2::new(1_920, 1_080));
+    app.update();
+    app.world_mut().resource_mut::<SyntheticLimit>().0 = Some(1_024);
+    f10(&mut app, window);
+    assert_eq!(
+        app.world().get::<Window>(window).unwrap().mode,
+        bevy::window::WindowMode::Windowed
+    );
+    assert_eq!(size(&app, window), UVec2::new(1_024, 720));
+}
+
+#[test]
+fn native_updates_coalesced_before_the_frame_admit_the_final_component_pair() {
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+    app.update();
+    let before = stats(&app);
+    // Source-backed incoming simulation: callbacks update the component and
+    // queue both raw messages before the next app update. This is not an
+    // invocation of the private native backend or an acknowledgement test.
+    resize(&mut app, window, UVec2::new(900, 65_496));
+    resize(&mut app, window, UVec2::new(1_024, 768));
+    app.update();
+    assert_eq!(size(&app, window), UVec2::new(1_024, 768));
+    assert_eq!(history(&app).accepted(window), Some(UVec2::new(1_024, 768)));
+    assert_eq!(stats(&app).repairs, before.repairs);
+    assert_eq!(app.world().resource::<Payloads>().0.len(), 2);
+}

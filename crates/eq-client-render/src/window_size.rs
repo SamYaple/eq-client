@@ -8,6 +8,14 @@ use bevy::{
     window::{PrimaryWindow, WindowCreated, WindowResolution},
 };
 
+mod guard;
+pub(crate) use guard::Bounds;
+
+/// Windows surface admission also covers launches without an asked size.
+pub(crate) fn protect(app: &mut App) {
+    guard::install(app);
+}
+
 /// The window's drawing area the command line asked for, in physical pixels.
 #[derive(Resource)]
 struct Asked(UVec2);
@@ -19,6 +27,7 @@ pub(crate) fn resolution((width, height): (u32, u32)) -> WindowResolution {
 
 /// Keeps the asked size once the window knows the desktop's scale.
 pub(crate) fn install(app: &mut App, (width, height): (u32, u32)) {
+    protect(app);
     app.insert_resource(Asked(UVec2::new(width, height)))
         .add_systems(Update, settle);
 }
@@ -29,14 +38,11 @@ fn settle(
     mut created: MessageReader<WindowCreated>,
     asked: Res<Asked>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut bounds: Bounds,
 ) {
     for created in created.read() {
-        if let Ok(mut window) = windows.get_mut(created.window)
-            && window.resolution.physical_size() != asked.0
-        {
-            window
-                .resolution
-                .set_physical_resolution(asked.0.x, asked.0.y);
+        if let Ok(mut window) = windows.get_mut(created.window) {
+            bounds.set(created.window, &mut window, asked.0);
         }
     }
 }
