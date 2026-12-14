@@ -102,6 +102,39 @@ impl Select {
     }
 }
 
+/// How the track window binds its skin's buttons: Track follows the spawn
+/// chosen, the filter buttons run their commands, and Cancel closes the
+/// window as any Done does and stops tracking too, as `/stoptracking`
+/// does: the window's constructor (0x5663a4) binds `DoneButton` to that
+/// routine (0x566312).
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, Closes, SkinButton};
+        use bevy::prelude::Button;
+        Some(match id {
+            "TRW_TrackButton" => Bound::new("Tracks", |drawn, site| {
+                drawn.insert((
+                    Button,
+                    super::TrackButton,
+                    SkinButton(site.button.look.clone()),
+                    crate::outbox::Needs::Capability(eq_client_core::Capability::Tracking),
+                ));
+            }),
+            "DoneButton" => Bound::new("StopsTracking", |drawn, site| {
+                drawn.insert((
+                    Button,
+                    super::StopButton,
+                    Closes(site.owner),
+                    SkinButton(site.button.look.clone()),
+                ));
+            }),
+            _ => filter_command(id).map_or_else(Bound::nothing, crate::skinned::runs),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

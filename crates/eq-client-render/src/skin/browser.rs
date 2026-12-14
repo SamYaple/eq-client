@@ -131,3 +131,19 @@ pub(super) fn input(
         }
     }
 }
+
+/// How the skin browser binds its skin's buttons: Load applies the chosen
+/// skin, and its box keeps the layout.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        match id {
+            "INIButton" => Some(crate::options::skin_checkbox(
+                eq_client_core::options::Toggle::KeepSkinLayout,
+            )),
+            "LoadButton" => Some(crate::skinned::Bound::makes("Apply", || Action::Apply)),
+            _ => None,
+        }
+    }
+}

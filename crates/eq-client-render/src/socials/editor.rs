@@ -63,7 +63,7 @@ pub(crate) fn bind_field(
 pub(crate) struct Words(pub(crate) Field);
 #[derive(Component)]
 pub(crate) struct Ink(pub(crate) Color);
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Control {
     Accept,
     Clear,
@@ -362,6 +362,27 @@ pub(crate) fn install(app: &mut App) {
                 .after(super::prepare),
         )
         .add_systems(Update, show.in_set(crate::Stage::Present));
+}
+
+/// How the social editor binds its skin's buttons: each keeps the skin's
+/// ink for its words.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        let control = Control::of(id)?;
+        Some(crate::skinned::Bound::new(control, move |drawn, site| {
+            drawn.insert((
+                Button,
+                control,
+                crate::skinned::SkinButton(site.button.look.clone()),
+                Ink(site
+                    .button
+                    .text_color
+                    .map_or(crate::theme::INK_BRIGHT, crate::skinned::rgb)),
+            ));
+        }))
+    }
 }
 
 #[cfg(test)]

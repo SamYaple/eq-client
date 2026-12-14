@@ -299,3 +299,18 @@ pub(crate) fn bind_field(
         ));
     }
 }
+
+/// How the Bazaar search window binds its skin: Done closes it, the form's
+/// buttons act, and every other button is one the client lacks.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::Bound;
+        Some(if id == "BZR_DoneButton" {
+            crate::skinned::closes(owner)
+        } else {
+            Action::named(id).map_or_else(Bound::nothing, Bound::carries)
+        })
+    }
+}

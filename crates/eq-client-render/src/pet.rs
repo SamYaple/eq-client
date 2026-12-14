@@ -129,6 +129,50 @@ impl Plugin for PetPlugin {
     }
 }
 
+/// How the Pet Info window binds its skin's buttons: each command as
+/// `/pet` gives it, Sit and Stand kept in one place with the one that does
+/// something shown, and the pet's buff slots, each shown only while it
+/// holds a buff.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, Shows};
+        if let Some(slot) = id
+            .strip_prefix("PetBuff")
+            .and_then(|slot| slot.parse::<usize>().ok())
+        {
+            return Some(
+                Bound::new(("PetBuff", slot), move |drawn, _| {
+                    drawn.insert((Shows::PetBuff(slot), Visibility::Hidden));
+                })
+                .stacked(u32::try_from(slot).ok())
+                .sets_picture()
+                .inside(move |inner, site, _| {
+                    let (place, size) = crate::skinned::buff_icon_place(site.button, site.area);
+                    inner.spawn(crate::spell_icons::artwork_at(
+                        crate::spell_icons::Source::PetBuff(slot),
+                        place,
+                        size,
+                    ));
+                }),
+            );
+        }
+        Some(
+            eq_client_core::pet::BUTTONS
+                .iter()
+                .find(|(button, _)| *button == id)
+                .map_or_else(Bound::nothing, |(_, command)| {
+                    crate::skinned::runs(command).twin(match *command {
+                        "/pet stand up" => Some(Shows::WhilePetSits(true)),
+                        "/pet sit down" => Some(Shows::WhilePetSits(false)),
+                        _ => None,
+                    })
+                }),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::windows::{Shown, WindowId};

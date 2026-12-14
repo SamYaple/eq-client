@@ -73,6 +73,40 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, paint.in_set(crate::Slot::Fill).after(super::fill));
 }
 
+/// How the Raid options window binds its class colour swatches: each opens
+/// the shared accept/cancel picker, and is painted in its class's colour.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, SkinButton, at};
+        let index = swatch(id)?;
+        Some(
+            Bound::new(("RaidClass", index), move |drawn, site| {
+                drawn.insert((
+                    Button,
+                    Swatch(index),
+                    SkinButton(site.button.look.clone()),
+                    crate::outbox::Needs::Capability(eq_client_core::Capability::Raiding),
+                ));
+            })
+            .inside(move |inner, site, _| {
+                inner.spawn((
+                    PaintSwatch(index),
+                    BackgroundColor(Color::WHITE),
+                    bevy::ui::FocusPolicy::Pass,
+                    at(
+                        2.0,
+                        2.0,
+                        (site.area.width - 4.0).max(0.0),
+                        (site.area.height - 4.0).max(0.0),
+                    ),
+                ));
+            }),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

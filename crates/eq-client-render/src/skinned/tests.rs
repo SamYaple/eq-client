@@ -111,6 +111,17 @@ fn titanium_memorization_gauge_shows_shared_remaining_points_until_submission() 
 }
 use super::*;
 
+/// What the skin's button is in this window, in the words its window gave
+/// it; a button the window leaves out is `LeftOut`.
+fn does(id: &str, owner: WindowId) -> String {
+    bound(id, owner).map_or_else(|| said("LeftOut"), |bound| bound.what().to_owned())
+}
+
+/// The words of a button that is this.
+fn said(what: impl std::fmt::Debug) -> String {
+    format!("{what:?}")
+}
+
 #[test]
 fn skinned_hp_fill_uses_the_signed_purple_scale_and_restores_the_skin_tint() {
     let assert_width = |app: &App, entity: Entity, expected: f32| {
@@ -411,27 +422,24 @@ fn the_status_panel_moves_clear_of_the_skins_hud() {
 
 #[test]
 fn the_hot_button_windows_buttons_hold_the_action_bars_slots() {
-    assert!(matches!(
+    assert_eq!(
         does("HB_Button1", WindowId::Actions),
-        Some(Does::HotButton(0))
-    ));
-    assert!(matches!(
+        said(("HotButton", 0))
+    );
+    assert_eq!(
         does("HB_Button10", WindowId::Actions),
-        Some(Does::HotButton(9))
-    ));
-    assert!(matches!(
+        said(("HotButton", 9))
+    );
+    assert_eq!(
         does("HB_PageLeftButton", WindowId::Actions),
-        Some(Does::HotbarPage(false))
-    ));
-    assert!(matches!(
+        said(("HotbarPage", false))
+    );
+    assert_eq!(
         does("HB_PageRightButton", WindowId::Actions),
-        Some(Does::HotbarPage(true))
-    ));
+        said(("HotbarPage", true))
+    );
     for id in ["HB_Button11", "HB_Button0"] {
-        assert!(
-            matches!(does(id, WindowId::Actions), Some(Does::Nothing)),
-            "{id}"
-        );
+        assert_eq!(does(id, WindowId::Actions), said("Nothing"), "{id}");
     }
 }
 
@@ -727,10 +735,7 @@ fn no_window_draws_a_grid_decals_sheet_or_a_do_nothing_buttons_sample_text() {
         // A button that does nothing yet keeps its sample words hidden.
         (WindowId::Bag(23), "Container_Sample"),
     ];
-    assert!(matches!(
-        does("Container_Sample", WindowId::Bag(23)),
-        Some(Does::Nothing)
-    ));
+    assert_eq!(does("Container_Sample", WindowId::Bag(23)), said("Nothing"));
     for (id, screen_id) in cases {
         let window = format!(
             r#"<XML><Button item="B"><ScreenID>{screen_id}</ScreenID>
@@ -1226,50 +1231,35 @@ fn give_and_trade_skin_ids_bind_accept_and_cancel_to_the_normal_actions() {
         (WindowId::Give, "GVW_Give_Button", "GVW_Cancel_Button"),
         (WindowId::Trade, "TRDW_Trade_Button", "TRDW_Cancel_Button"),
     ] {
-        assert!(matches!(does(accept, window), Some(Does::Gives)));
-        assert!(matches!(does(cancel, window), Some(Does::Closes)));
+        assert_eq!(does(accept, window), said("Gives"));
+        assert_eq!(does(cancel, window), said("Closes"));
     }
 }
 
 #[test]
 fn the_loot_windows_done_ends_the_loot_and_its_places_are_the_corpses_slots() {
     use crate::trade::Action;
-    assert!(matches!(
-        does("DoneButton", WindowId::Loot),
-        Some(Does::Trades(Action::EndLoot))
-    ));
-    assert!(matches!(
+    assert_eq!(does("DoneButton", WindowId::Loot), said(Action::EndLoot));
+    assert_eq!(
         does("IW_AltAdvBtn", WindowId::Inventory),
-        Some(Does::Toggles(WindowId::AlternateAdvancement))
-    ));
+        said(("Toggles", WindowId::AlternateAdvancement))
+    );
     // Link All edits chat. The unused Velious Loot All stub is a separate control.
-    assert!(matches!(
-        does("BroadcastButton", WindowId::Loot),
-        Some(Does::LinkLoot)
-    ));
-    assert!(matches!(
-        does("LootAllButton", WindowId::Loot),
-        Some(Does::Nothing)
-    ));
+    assert_eq!(does("BroadcastButton", WindowId::Loot), said("LinkLoot"));
+    assert_eq!(does("LootAllButton", WindowId::Loot), said("Nothing"));
     // Elsewhere a Done button closes its window.
-    assert!(matches!(
-        does("DoneButton", WindowId::Training),
-        Some(Does::Closes)
-    ));
+    assert_eq!(does("DoneButton", WindowId::Training), said("Closes"));
     // The track window's Cancel also stops tracking, as the program's
     // window binds it (read R15d).
-    assert!(matches!(
+    assert_eq!(
         does("DoneButton", WindowId::Tracking),
-        Some(Does::StopsTracking)
-    ));
-    assert!(matches!(
-        does("TRW_TrackButton", WindowId::Tracking),
-        Some(Does::Tracks)
-    ));
-    assert!(matches!(
+        said("StopsTracking")
+    );
+    assert_eq!(does("TRW_TrackButton", WindowId::Tracking), said("Tracks"));
+    assert_eq!(
         does("TRW_FilterRedButton", WindowId::Tracking),
-        Some(Does::Slash("/trackfilter R"))
-    ));
+        said("/trackfilter R")
+    );
 }
 
 #[test]
@@ -1280,15 +1270,9 @@ fn the_merchant_windows_buttons_and_labels_act_on_what_it_has_chosen() {
         ("MW_Sell_Button", Action::SellChosen),
         ("MW_Done_Button", Action::EndShop),
     ] {
-        assert!(
-            matches!(does(id, WindowId::Merchant), Some(Does::Trades(found)) if found == action),
-            "{id}"
-        );
+        assert_eq!(does(id, WindowId::Merchant), said(action), "{id}");
     }
-    assert!(matches!(
-        does("MW_SelectedItem", WindowId::Merchant),
-        Some(Does::Chosen)
-    ));
+    assert_eq!(does("MW_SelectedItem", WindowId::Merchant), said("Chosen"));
     assert_eq!(
         window_label(WindowId::Merchant, "MW_SelectedPriceLabel"),
         Some(Shows::ChosenPrice)
@@ -1303,54 +1287,42 @@ fn the_merchant_windows_buttons_and_labels_act_on_what_it_has_chosen() {
 #[test]
 fn the_character_lists_buttons_are_its_slots_and_its_way_in_and_out() {
     let list = WindowId::CharacterSelect;
-    assert!(matches!(
-        does("Char1_Button", list),
-        Some(Does::CharacterSlot(0))
-    ));
-    assert!(matches!(
-        does("Char8_Button", list),
-        Some(Does::CharacterSlot(7))
-    ));
-    assert!(matches!(does("Char9_Button", list), Some(Does::Nothing)));
-    assert!(matches!(
-        does("Enter_World_Button", list),
-        Some(Does::EntersWorld)
-    ));
-    assert!(matches!(does("Quit_Button", list), Some(Does::Quits)));
-    assert!(matches!(
-        does("Delete_Button", list),
-        Some(Does::DeletesCharacter)
-    ));
+    assert_eq!(does("Char1_Button", list), said(("CharacterSlot", 0)));
+    assert_eq!(does("Char8_Button", list), said(("CharacterSlot", 7)));
+    assert_eq!(does("Char9_Button", list), said("Nothing"));
+    assert_eq!(does("Enter_World_Button", list), said("EntersWorld"));
+    assert_eq!(does("Quit_Button", list), said("Quits"));
+    assert_eq!(does("Delete_Button", list), said("DeletesCharacter"));
     // What this client lacks yet is greyed.
     for lacking in ["Rotate_Button", "Explore_Button", "Go_Home_Button"] {
-        assert!(
-            matches!(does(lacking, list), Some(Does::Nothing)),
-            "{lacking}"
-        );
+        assert_eq!(does(lacking, list), said("Nothing"), "{lacking}");
     }
 }
 
 #[test]
 fn the_spellbooks_places_arrows_and_labels_are_its_open_pages() {
     let book = WindowId::Spellbook;
-    assert!(matches!(does("SBW_Spell0", book), Some(Does::BookPlace(0))));
-    assert!(matches!(
+    assert_eq!(
+        does("SBW_Spell0", book),
+        said(crate::spellbook::BookPlace(0))
+    );
+    assert_eq!(
         does("SBW_Spell15", book),
-        Some(Does::BookPlace(15))
-    ));
-    assert!(matches!(does("SBW_Spell16", book), Some(Does::Nothing)));
-    assert!(matches!(
+        said(crate::spellbook::BookPlace(15))
+    );
+    assert_eq!(does("SBW_Spell16", book), said("Nothing"));
+    assert_eq!(
         does("SBW_PageUp_Button", book),
-        Some(Does::TurnsSpellbook(true))
-    ));
-    assert!(matches!(
+        said(crate::spellbook::TurnsPages(true))
+    );
+    assert_eq!(
         does("SBW_PageDown_Button", book),
-        Some(Does::TurnsSpellbook(false))
-    ));
-    assert!(matches!(does("DoneButton", book), Some(Does::Closes)));
+        said(crate::spellbook::TurnsPages(false))
+    );
+    assert_eq!(does("DoneButton", book), said("Closes"));
     // The skin parks these at a pixel's size.
-    assert!(does("SBW_MemPage0_Button", book).is_none());
-    assert!(does("MeditateButton", book).is_none());
+    assert_eq!(does("SBW_MemPage0_Button", book), said("LeftOut"));
+    assert_eq!(does("MeditateButton", book), said("LeftOut"));
     assert_eq!(
         window_label(book, "SBW_SpellName7"),
         Some(Shows::BookName(7))
@@ -1603,11 +1575,8 @@ fn an_icon_button_sized_only_by_its_anchors_holds_the_whole_icon() {
 
 #[test]
 fn the_item_displays_icon_box_shows_the_items_picture() {
-    assert!(matches!(
-        does("IconButton", WindowId::Item),
-        Some(Does::ItemIcon)
-    ));
-    assert!(matches!(does("Other", WindowId::Item), Some(Does::Nothing)));
+    assert_eq!(does("IconButton", WindowId::Item), said("ItemIcon"));
+    assert_eq!(does("Other", WindowId::Item), said("Nothing"));
 }
 
 #[test]
@@ -1732,10 +1701,10 @@ fn look_spring_takes_the_skins_checkbox_or_one_of_this_clients() {
     let skin = [general.clone(), mouse];
     let own = with_qol_page(&skin, WindowId::Options, Vec2::new(5000.0, inside), None);
     assert_eq!(qol_page_checkboxes(&own[2]).len(), settings + 1);
-    assert!(matches!(
+    assert_eq!(
         does("OMP_LookSpringCheckbox", WindowId::Options),
-        Some(Does::Option(Toggle::LookSpring))
-    ));
+        said(crate::options::OptionCheckbox(Toggle::LookSpring))
+    );
     // A skin with Invert Y Axis but no Look Spring gets one under it.
     let mut mouse = general.clone();
     mouse.pieces[0].0 = "OMP_InvertYAxisCheckbox".into();
@@ -1746,43 +1715,43 @@ fn look_spring_takes_the_skins_checkbox_or_one_of_this_clients() {
     assert_eq!(mouse.len(), 2);
     assert_eq!(mouse[1].text.as_deref(), Some("Look Spring"));
     assert!(mouse[1].area.y >= mouse[0].area.y + mouse[0].area.height);
-    assert!(matches!(
+    assert_eq!(
         does(mouse[1].id.as_deref().unwrap(), WindowId::Options),
-        Some(Does::Option(Toggle::LookSpring))
-    ));
+        said(crate::options::OptionCheckbox(Toggle::LookSpring))
+    );
 }
 
 #[test]
 fn the_options_window_checkboxes_turn_its_options_on_and_off() {
     use eq_client_core::{options::Toggle, qol::Fix};
-    assert!(matches!(
+    assert_eq!(
         does("ODP_ShowTargetRingCheckbox", WindowId::Options),
-        Some(Does::Option(Toggle::TargetRing))
-    ));
-    assert!(matches!(
+        said(crate::options::OptionCheckbox(Toggle::TargetRing))
+    );
+    assert_eq!(
         does("ODP_ShowHelmCheckbox", WindowId::Options),
-        Some(Does::Option(Toggle::ShowHelm))
-    ));
-    assert!(matches!(
+        said(crate::options::OptionCheckbox(Toggle::ShowHelm))
+    );
+    assert_eq!(
         does("ODP_LevelOfDetailCheckbox", WindowId::Options),
-        Some(Does::Option(Toggle::LevelOfDetail))
-    ));
-    assert!(matches!(
+        said(crate::options::OptionCheckbox(Toggle::LevelOfDetail))
+    );
+    assert_eq!(
         does("ODP_AdvancedButton", WindowId::Options),
-        Some(Does::Toggles(WindowId::AdvancedDisplay))
-    ));
-    assert!(matches!(
+        said(("Toggles", WindowId::AdvancedDisplay))
+    );
+    assert_eq!(
         does("ADOW_ShadowsCheckbox", WindowId::AdvancedDisplay),
-        Some(Does::Option(Toggle::SceneShadows))
-    ));
-    assert!(matches!(
+        said(crate::options::OptionCheckbox(Toggle::SceneShadows))
+    );
+    assert_eq!(
         does("ADOW_WaterSwapCheckbox", WindowId::AdvancedDisplay),
-        Some(Does::Nothing)
-    ));
-    assert!(matches!(
+        said("Nothing")
+    );
+    assert_eq!(
         does("ODP_SetWindowedButton", WindowId::Options),
-        Some(Does::ScreenMode(false))
-    ));
+        said("Windowed")
+    );
     // The QoL page comes last, a checkbox for each quality-of-life
     // setting in the skin's own, one under another.
     let mut general = options_general_page();
@@ -1806,19 +1775,19 @@ fn the_options_window_checkboxes_turn_its_options_on_and_off() {
     // This skin's Mouse page has no Look Spring, so the page leads with it.
     assert_eq!(buttons.len(), settings.len() + 2);
     assert_eq!(buttons[0].text.as_deref(), Some("Look Spring"));
-    assert!(matches!(
+    assert_eq!(
         does(buttons[0].id.as_deref().unwrap(), WindowId::Options),
-        Some(Does::Option(Toggle::LookSpring))
-    ));
+        said(crate::options::OptionCheckbox(Toggle::LookSpring))
+    );
     let mut above: Option<Area> = Some(buttons[0].area);
     for (checkbox, fix) in buttons[1..].iter().zip(settings.iter().copied()) {
         assert!(checkbox.checkbox);
         assert_eq!(checkbox.text.as_deref(), Some(fix.label()));
         assert_eq!(checkbox.tooltip.as_deref(), Some(fix.tooltip()));
-        assert!(matches!(
+        assert_eq!(
             does(checkbox.id.as_deref().unwrap(), WindowId::Options),
-            Some(Does::Option(toggle)) if toggle == Toggle::Qol(fix)
-        ));
+            said(crate::options::OptionCheckbox(Toggle::Qol(fix)))
+        );
         if let Some(above) = above {
             assert!((checkbox.area.x - above.x).abs() < f32::EPSILON);
             assert!(checkbox.area.y >= above.y + above.height);
@@ -1982,9 +1951,9 @@ fn an_effects_button_the_skin_anchors_goes_where_its_anchors_put_it() {
         width: 200.0,
         height: 375.0,
     };
-    let buff = Does::Buff(EffectWindow::Long, 1);
+    let stacked = |id, owner| bound(id, owner).unwrap().stacked;
     let place = |button: &eq_client_assets::sidl::Button| {
-        let area = button_area(button, buff, &window);
+        let area = button_area(button, stacked("Buff1", WindowId::Effects), &window);
         (area.x, area.y, area.width, area.height)
     };
     let mut button = buff_button(24.0);
@@ -1992,9 +1961,9 @@ fn an_effects_button_the_skin_anchors_goes_where_its_anchors_put_it() {
     // pet window's buff slots are; other buttons keep the window's top
     // left.
     assert_eq!(place(&button), (175.0, 26.0, 24.0, 24.0));
-    let pet = button_area(&button, Does::PetBuff(2), &window);
+    let pet = button_area(&button, stacked("PetBuff2", WindowId::PetInfo), &window);
     assert_eq!((pet.x, pet.y), (175.0, 51.0));
-    let other = button_area(&button, Does::Closes, &window);
+    let other = button_area(&button, stacked("DoneButton", WindowId::Status), &window);
     assert_eq!((other.x, other.y), (0.0, 0.0));
     // Anchored to the window's right edge, where its anchors put it.
     button.anchors = Some(Anchors {
@@ -2132,22 +2101,22 @@ fn a_buff_slots_icon_sits_where_the_skin_puts_the_buttons_picture() {
 #[test]
 fn the_skins_selector_toggles_the_windows_the_player_opens_and_closes() {
     use crate::windows::Toggle;
-    assert!(matches!(
+    assert_eq!(
         does("SELW_InventoryToggleButton", WindowId::Selector),
-        Some(Does::Toggles(WindowId::Inventory))
-    ));
-    assert!(matches!(
+        said(("Toggles", WindowId::Inventory))
+    );
+    assert_eq!(
         does("SELW_MapToggleButton", WindowId::Selector),
-        Some(Does::Toggles(WindowId::Map))
-    ));
-    assert!(matches!(
+        said(("Toggles", WindowId::Map))
+    );
+    assert_eq!(
         does("SELW_FriendsToggleButton", WindowId::Selector),
-        Some(Does::Toggles(WindowId::Friends))
-    ));
-    assert!(matches!(
+        said(("Toggles", WindowId::Friends))
+    );
+    assert_eq!(
         does("SELW_UnknownToggleButton", WindowId::Selector),
-        Some(Does::Nothing)
-    ));
+        said("Nothing")
+    );
     // Each button it maps opens a window the player toggles, or hides
     // and shows one something else opens.
     for (button, toggle) in [
@@ -2165,7 +2134,10 @@ fn the_skins_selector_toggles_the_windows_the_player_opens_and_closes() {
         ("SELW_SDBuffToggleButton", Toggle::Hides),
     ] {
         assert_eq!(
-            selector_button(button).unwrap().describe().toggle,
+            crate::windows::selector::button(button)
+                .unwrap()
+                .describe()
+                .toggle,
             toggle,
             "{button}"
         );
@@ -2174,18 +2146,15 @@ fn the_skins_selector_toggles_the_windows_the_player_opens_and_closes() {
 
 #[test]
 fn the_effects_windows_buttons_and_labels_are_their_slots_in_order() {
-    assert!(matches!(
+    assert_eq!(
         does("Buff3", WindowId::Effects),
-        Some(Does::Buff(EffectWindow::Long, 3))
-    ));
-    assert!(matches!(
+        said(("Buff", EffectWindow::Long, 3))
+    );
+    assert_eq!(
         does("Buff11", WindowId::ShortEffects),
-        Some(Does::Buff(EffectWindow::Short, 11))
-    ));
-    assert!(matches!(
-        does("Buff3", WindowId::Player),
-        Some(Does::Nothing)
-    ));
+        said(("Buff", EffectWindow::Short, 11))
+    );
+    assert_eq!(does("Buff3", WindowId::Player), said("Nothing"));
     assert_eq!(effect_label(524), Some((EffectWindow::Long, 24)));
     assert_eq!(effect_label(600), Some((EffectWindow::Short, 0)));
     assert_eq!(effect_label(17), None);
@@ -2199,27 +2168,16 @@ fn the_effects_windows_buttons_and_labels_are_their_slots_in_order() {
 
 #[test]
 fn the_pet_window_buttons_command_the_pet_and_show_its_buffs() {
-    assert!(matches!(
-        does("AttackButton", WindowId::PetInfo),
-        Some(Does::Slash("/pet attack"))
-    ));
-    assert!(matches!(
-        does("LostButton", WindowId::PetInfo),
-        Some(Does::Slash("/pet get lost"))
-    ));
-    assert!(matches!(
-        does("PetBuff29", WindowId::PetInfo),
-        Some(Does::PetBuff(29))
-    ));
+    assert_eq!(does("AttackButton", WindowId::PetInfo), said("/pet attack"));
+    assert_eq!(does("LostButton", WindowId::PetInfo), said("/pet get lost"));
+    assert_eq!(does("PetBuff29", WindowId::PetInfo), said(("PetBuff", 29)));
     // Elsewhere the same names do nothing of the pet's.
-    assert!(matches!(
-        does("AttackButton", WindowId::Player),
-        Some(Does::Nothing)
-    ));
+    assert_eq!(does("AttackButton", WindowId::Player), said("Nothing"));
     // Stand lies under Sit: each shows only while it does something.
-    assert_eq!(pet_posture_button("/pet sit down"), Some(false));
-    assert_eq!(pet_posture_button("/pet stand up"), Some(true));
-    assert_eq!(pet_posture_button("/pet attack"), None);
+    let twin = |id| bound(id, WindowId::PetInfo).unwrap().twin;
+    assert_eq!(twin("SitButton"), Some(Shows::WhilePetSits(false)));
+    assert_eq!(twin("StandButton"), Some(Shows::WhilePetSits(true)));
+    assert_eq!(twin("AttackButton"), None);
 }
 use crate::online::{OnlineState, testing};
 use eq_client_core::WorldEvent;
@@ -3109,48 +3067,31 @@ fn a_bar_coloured_in_steps_takes_the_colour_of_the_highest_step_reached() {
 
 #[test]
 fn group_buttons_run_the_group_commands_and_answer_in_their_places() {
-    let group = |id, owner| match does(id, owner) {
-        Some(Does::Group(button)) => Some(button),
-        _ => None,
-    };
-    assert_eq!(
-        group("InviteButton", WindowId::Group),
-        Some(GroupButton::Invite)
-    );
-    assert_eq!(
-        group("DeclineButton", WindowId::Group),
-        Some(GroupButton::Decline)
-    );
-    // Looking For Group is left out.
-    assert!(does("LFGButton", WindowId::Group).is_none());
     // Each runs what the Actions window's button runs; Decline disbands,
     // which declines the invitation waiting.
-    assert_eq!(GroupButton::Invite.command(), "/invite");
-    assert_eq!(GroupButton::Follow.command(), "/follow");
-    assert_eq!(GroupButton::Disband.command(), "/disband");
-    assert_eq!(GroupButton::Decline.command(), "/disband");
+    assert_eq!(does("InviteButton", WindowId::Group), said("/invite"));
+    assert_eq!(does("FollowButton", WindowId::Group), said("Follow"));
+    assert_eq!(does("DisbandButton", WindowId::Group), said("/disband"));
+    assert_eq!(does("DeclineButton", WindowId::Group), said("/disband"));
+    // Looking For Group is left out.
+    assert_eq!(does("LFGButton", WindowId::Group), said("LeftOut"));
     // In the group window, Follow and Decline take Invite's and
     // Disband's places while an invitation waits.
+    let twin = |id, owner| bound(id, owner).unwrap().twin;
     assert_eq!(
-        paired(Does::Group(GroupButton::Follow), WindowId::Group),
+        twin("FollowButton", WindowId::Group),
         Some(Shows::WhileInvited(true))
     );
     assert_eq!(
-        paired(Does::Group(GroupButton::Disband), WindowId::Group),
+        twin("DisbandButton", WindowId::Group),
         Some(Shows::WhileInvited(false))
     );
-    assert_eq!(
-        paired(Does::Group(GroupButton::Follow), WindowId::ActionsWindow),
-        None
-    );
+    assert_eq!(twin("FollowButton", WindowId::ActionsWindow), None);
 }
 
 #[test]
 fn raid_find_pc_uses_the_member_button() {
-    assert!(matches!(
-        does("RAID_FindPCButton", WindowId::Raid),
-        Some(Does::RaidFind)
-    ));
+    assert_eq!(does("RAID_FindPCButton", WindowId::Raid), said("RaidFind"));
 }
 
 #[test]
@@ -3161,9 +3102,7 @@ fn raid_delegation_buttons_bind_their_own_roles() {
         ("RAID_MainAssistButton", Role::MainAssist),
         ("RAID_MarkNPCButton", Role::MarkNpc),
     ] {
-        assert!(
-            matches!(does(id, WindowId::Raid), Some(Does::RaidAction(RaidAction::Delegate(bound))) if bound == role)
-        );
+        assert_eq!(does(id, WindowId::Raid), said(RaidAction::Delegate(role)));
     }
 }
 
@@ -3171,54 +3110,46 @@ fn raid_delegation_buttons_bind_their_own_roles() {
 fn raid_buttons_run_the_raid_commands_and_the_labels_count_the_raid() {
     use crate::raid::RaidAction;
     use eq_client_core::raid::{RaidMember, RaidUpdate};
-    let raid = |id| match does(id, WindowId::Raid) {
-        Some(Does::Raid(button)) => Some(button),
-        _ => None,
-    };
-    assert_eq!(raid("RAID_InviteButton"), Some(RaidButton::Invite));
-    assert_eq!(raid("RAID_AcceptButton"), Some(RaidButton::Accept));
-    assert_eq!(raid("RAID_DeclineButton"), Some(RaidButton::Decline));
-    assert_eq!(RaidButton::Invite.command(), "/raidinvite");
-    let action = |id| match does(id, WindowId::Raid) {
-        Some(Does::RaidAction(action)) => Some(action),
-        _ => None,
-    };
-    assert_eq!(action("RAID_DisbandButton"), Some(RaidAction::Disband));
-    assert_eq!(action("RAID_UnlockButton"), Some(RaidAction::Lock(false)));
-    assert_eq!(action("RAID_Group1Button"), Some(RaidAction::Move(Some(0))));
+    let raid = |id| does(id, WindowId::Raid);
+    assert_eq!(raid("RAID_InviteButton"), said("/raidinvite"));
+    assert_eq!(raid("RAID_AcceptButton"), said("/raidaccept"));
+    assert_eq!(raid("RAID_DeclineButton"), said("/raiddecline"));
+    let action = |id| does(id, WindowId::Raid);
+    assert_eq!(action("RAID_DisbandButton"), said(RaidAction::Disband));
+    assert_eq!(action("RAID_UnlockButton"), said(RaidAction::Lock(false)));
+    assert_eq!(action("RAID_Group1Button"), said(RaidAction::Move(Some(0))));
     assert_eq!(
         action("RAID_Group12Button"),
-        Some(RaidAction::Move(Some(11)))
+        said(RaidAction::Move(Some(11)))
     );
-    assert_eq!(action("RAID_Group13Button"), None);
-    assert_eq!(action("RAID_NoGroupButton"), Some(RaidAction::Move(None)));
+    assert_eq!(action("RAID_Group13Button"), said("Nothing"));
+    assert_eq!(action("RAID_NoGroupButton"), said(RaidAction::Move(None)));
     assert_eq!(
         action("RAID_MakeLeaderButton"),
-        Some(RaidAction::MakeLeader)
+        said(RaidAction::MakeLeader)
     );
     // No server type takes a group leader's mark.
-    assert!(matches!(
+    assert_eq!(
         does("RAID_RemoveLeaderButton", WindowId::Raid),
-        Some(Does::Unoffered(
-            eq_client_core::Capability::RaidGroupLeaders
-        ))
-    ));
-    assert!(matches!(
+        said(("Unoffered", eq_client_core::Capability::RaidGroupLeaders))
+    );
+    assert_eq!(
         does("RAID_AddLooterButton", WindowId::Raid),
-        Some(Does::RaidAction(RaidAction::Looter(true)))
-    ));
+        said(RaidAction::Looter(true))
+    );
     // Accept and Decline take Invite's and Disband's places while an
     // invitation waits, and Unlock takes Lock's while the raid is locked.
+    let twin = |id| bound(id, WindowId::Raid).unwrap().twin;
     assert_eq!(
-        paired(Does::Raid(RaidButton::Accept), WindowId::Raid),
+        twin("RAID_AcceptButton"),
         Some(Shows::WhileRaidInvited(true))
     );
     assert_eq!(
-        paired(Does::RaidAction(RaidAction::Disband), WindowId::Raid),
+        twin("RAID_DisbandButton"),
         Some(Shows::WhileRaidInvited(false))
     );
     assert_eq!(
-        paired(Does::RaidAction(RaidAction::Lock(false)), WindowId::Raid),
+        twin("RAID_UnlockButton"),
         Some(Shows::WhileRaidLocked(true))
     );
     assert_eq!(
@@ -3338,10 +3269,7 @@ fn the_cursor_attachment_is_its_box_and_its_first_pictures_place() {
 
 #[test]
 fn authored_raid_dump_button_uses_the_existing_local_file_request() {
-    assert!(matches!(
-        does("RAID_DumpButton", WindowId::Raid),
-        Some(Does::RaidDump)
-    ));
+    assert_eq!(does("RAID_DumpButton", WindowId::Raid), said("RaidDump"));
     let mut app = crate::testing::app();
     let button = app
         .world_mut()
@@ -3362,16 +3290,16 @@ fn authored_raid_dump_button_uses_the_existing_local_file_request() {
 
 #[test]
 fn authored_raid_class_buttons_use_the_real_color_picker_and_remain_window_scoped() {
-    assert!(matches!(
+    assert_eq!(
         does("RAIDOPTIONS_ClassColor13", WindowId::RaidOptions),
-        Some(Does::RaidClass(13))
-    ));
-    assert!(!matches!(
+        said(("RaidClass", 13))
+    );
+    assert_eq!(
         does("RAIDOPTIONS_ClassColor13", WindowId::Raid),
-        Some(Does::RaidClass(_))
-    ));
-    assert!(!matches!(
+        said("Nothing")
+    );
+    assert_eq!(
         does("RAIDOPTIONS_ClassColor16", WindowId::RaidOptions),
-        Some(Does::RaidClass(_))
-    ));
+        said("Nothing")
+    );
 }

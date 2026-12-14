@@ -473,5 +473,14 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, fill.in_set(crate::Slot::Fill));
 }
 
+/// How the Friends window binds its skin's buttons.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        Action::named(id).map(crate::skinned::Bound::carries)
+    }
+}
+
 #[cfg(test)]
 mod tests;

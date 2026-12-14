@@ -164,6 +164,19 @@ pub(crate) fn show(
     }
 }
 
+/// How a book window binds its arrows.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        match id {
+            "LeftButton" => Some(crate::skinned::Bound::carries(PageButton(false))),
+            "RightButton" => Some(crate::skinned::Bound::carries(PageButton(true))),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,13 +9,13 @@ mod scribe;
 pub(crate) mod search;
 mod seat;
 pub(crate) mod sets;
-mod skinned;
+pub(crate) mod skinned;
 pub(super) use lines::say as say_book_lines;
 pub(super) use scribe::presentation as scribe_presentation;
 pub(super) use seat::{cadence, seat};
 #[cfg(test)]
 pub(crate) use skinned::Entry;
-pub(crate) use skinned::{BookHand, BookPlace, ChosenMark, PLACES, TurnsPages};
+pub(crate) use skinned::{BookHand, BookPlace, PLACES, TurnsPages};
 pub(super) use skinned::{
     clicks as book_clicks, frames as book_frames, memorize as memorize_held,
     present as book_present,

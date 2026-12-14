@@ -84,7 +84,7 @@ pub(crate) fn track(
             .filter(|(_, interaction, raid)| {
                 interaction.is_changed()
                     && **interaction == Interaction::Pressed
-                    && raid.is_none_or(crate::raid::controls::Control::enabled)
+                    && raid.is_none_or(|control| control.enabled())
             })
             .map(|(control, ..)| control)
             .collect();

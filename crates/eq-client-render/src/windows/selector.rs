@@ -50,5 +50,37 @@ pub(super) fn allowed(target: WindowId, world: &ClientWorld) -> bool {
     Gate::for_target(target).is_none_or(|gate| gate.offered(world))
 }
 
+/// The window a selector button opens and closes.
+pub(crate) fn button(id: &str) -> Option<WindowId> {
+    Some(match id {
+        "SELW_ActionsToggleButton" => WindowId::ActionsWindow,
+        "SELW_InventoryToggleButton" => WindowId::Inventory,
+        "SELW_FriendsToggleButton" => WindowId::Friends,
+        "SELW_OptionsToggleButton" => WindowId::Options,
+        "SELW_BuffToggleButton" => WindowId::Effects,
+        "SELW_MapToggleButton" => WindowId::Map,
+        "SELW_GuildToggleButton" => WindowId::Guild,
+        "SELW_CombatSkillsToggleButton" => WindowId::CombatAbilities,
+        "SELW_StoryToggleButton" => WindowId::Story,
+        "SELW_HelpToggleButton" => WindowId::Help,
+        // Windows something else opens, which these hide and show again.
+        "SELW_HotboxToggleButton" => WindowId::Actions,
+        "SELW_CastSpellToggleButton" => WindowId::Spells,
+        "SELW_PetInfoToggleButton" => WindowId::PetInfo,
+        "SELW_SDBuffToggleButton" => WindowId::ShortEffects,
+        _ => return None,
+    })
+}
+
+/// How the selector binds its skin's buttons: each opens and closes its
+/// window, and any other is one the client lacks.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: WindowId) -> Option<crate::skinned::Bound> {
+        Some(button(id).map_or_else(crate::skinned::Bound::nothing, crate::skinned::toggles))
+    }
+}
+
 #[cfg(test)]
 mod tests;

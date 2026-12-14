@@ -186,6 +186,65 @@ impl Plugin for CoinsPlugin {
     }
 }
 
+/// A skin's coin box, by its name: the purse's (`IW_Money0` platinum to
+/// `IW_Money3` copper), the bank's, and the give and trade windows', which
+/// a click picks up from or puts down in; and the trade window's boxes for
+/// the other player's coins, which only show. Each shows its count right
+/// of its coin's picture: the skin's text there is only a sample, so it
+/// stays blank until the client has the value.
+pub(crate) fn skin_box(id: &str) -> Option<crate::skinned::Bound> {
+    use crate::skinned::{Bound, Shows, aligned, at};
+    use crate::theme::{self, Size};
+    use eq_client_assets::sidl::Align;
+    let count = |shows: Shows| {
+        move |inner: &mut ChildSpawnerCommands, site: &crate::skinned::Site, ink: Color| {
+            aligned(
+                inner,
+                at(0.0, 5.0, site.area.width - 6.0, site.area.height - 5.0),
+                Align::Right,
+                (shows, theme::text("", Size::Body, ink)),
+            );
+        }
+    };
+    let numbered = |rest: &str| Coin::ALL.get(rest.parse::<usize>().ok()?).copied();
+    if let Some(rest) = id.strip_prefix("TRDW_HisMoney") {
+        let coin = numbered(rest)?;
+        return Some(Bound::new(("Offered", coin), |_, _| ()).inside(count(Shows::Offered(coin))));
+    }
+    let (place, rest) = [
+        ("IW_Money", CoinPlace::Purse),
+        ("BW_Money", CoinPlace::Bank),
+        ("GVW_MyMoney", CoinPlace::Trade),
+        ("TRDW_MyMoney", CoinPlace::Trade),
+    ]
+    .into_iter()
+    .find_map(|(prefix, place)| Some((place, id.strip_prefix(prefix)?)))?;
+    let coin = numbered(rest)?;
+    Some(
+        Bound::new(("Coins", place, coin), move |drawn, _| {
+            drawn.insert((Button, CoinBox { place, coin }));
+        })
+        .inside(count(Shows::Coins(place, coin))),
+    )
+}
+
+/// How the bank binds its skin's buttons: Change asks the banker to change
+/// the coins, and its coin boxes hold the bank's coins.
+pub(crate) struct BankSkin;
+
+impl crate::skinned::SkinWindow for BankSkin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        if id == "ChangeButton" {
+            return Some(
+                crate::skinned::Bound::makes("ChangesCoins", || ChangeButton).and(
+                    crate::outbox::Needs::Capability(eq_client_core::Capability::BankerChange),
+                ),
+            );
+        }
+        skin_box(id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -862,6 +862,52 @@ pub(crate) fn item_actions(
 #[cfg(test)]
 mod tests;
 
+/// How the Hot Button window binds its skin's buttons: `HB_Button1` to
+/// `HB_Button10` hold the action bar's slots and show what is bound, or
+/// the empty face; the arrows turn its pages.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, SkinButton};
+        let nothing = crate::outbox::Needs::Nothing;
+        let turns = |forward: bool| {
+            Bound::makes(("HotbarPage", forward), move || page::Button(forward)).and(nothing)
+        };
+        match id {
+            "HB_PageLeftButton" => Some(turns(false)),
+            "HB_PageRightButton" => Some(turns(true)),
+            _ => {
+                let index = id
+                    .strip_prefix("HB_Button")?
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|number| (1..=10).contains(number))?
+                    - 1;
+                Some(
+                    Bound::new(("HotButton", index), move |drawn, site| {
+                        drawn.insert((
+                            Button,
+                            Slot(index),
+                            Pickable(Source::Slot(index)),
+                            SkinButton(site.button.look.clone()),
+                            nothing,
+                        ));
+                    })
+                    .empty_face(index)
+                    .inside(move |inner, site, _| {
+                        contents(
+                            inner,
+                            index,
+                            Some(crate::skinned::decal_place(site.button, site.area)),
+                        );
+                    }),
+                )
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod persist_tests {
     use super::*;

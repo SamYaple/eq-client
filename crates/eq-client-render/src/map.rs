@@ -878,6 +878,63 @@ impl Plugin for MapPlugin {
     }
 }
 
+/// How the map and its toolbar bind their skins' buttons. The toolbar's
+/// line tools, Auto Map and clearing buttons are not built yet.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        button_for_screen(id).map(crate::skinned::Bound::carries)
+    }
+}
+
+/// How the map's label dialog binds its skin's buttons.
+pub(crate) struct LabelSkin;
+
+impl crate::skinned::SkinWindow for LabelSkin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        LabelControl::of(id).map(crate::skinned::Bound::carries)
+    }
+}
+
+/// How the colour picker binds its skin's buttons: a preset keeps the
+/// colour the skin gives it, and a preset or the swatch is painted inside.
+pub(crate) struct PickerSkin;
+
+impl crate::skinned::SkinWindow for PickerSkin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, SkinButton, at};
+        let control = PickerControl::of(id)?;
+        let bound = Bound::new(control, move |drawn, site| {
+            if let PickerControl::Preset(_) = control {
+                let [r, g, b] = site.button.text_color.unwrap_or([0, 0, 0]);
+                drawn.insert(PickerPreset([r, g, b]));
+            }
+            drawn.insert((Button, control, SkinButton(site.button.look.clone())));
+        });
+        Some(
+            if matches!(control, PickerControl::Preset(_) | PickerControl::Swatch) {
+                bound.inside(move |inner, site, _| {
+                    let [r, g, b] = site.button.text_color.unwrap_or([0, 0, 0]);
+                    inner.spawn((
+                        PickerPaint(control),
+                        BackgroundColor(Color::srgb_u8(r, g, b)),
+                        bevy::ui::FocusPolicy::Pass,
+                        at(
+                            2.0,
+                            2.0,
+                            (site.area.width - 4.0).max(0.0),
+                            (site.area.height - 4.0).max(0.0),
+                        ),
+                    ));
+                })
+            } else {
+                bound
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -267,5 +267,20 @@ pub(crate) fn present(
     }
 }
 
+impl AbilityButton {
+    /// The Actions window's ability button a skin's id names: the Combat
+    /// page's first to fourth and the Abilities page's first to sixth.
+    pub(crate) fn named(id: &str) -> Option<Self> {
+        const PLACES: [&str; 6] = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"];
+        let (page, rest) = match id.strip_prefix("ACP_") {
+            Some(rest) => (Page::Combat, rest),
+            None => (Page::Abilities, id.strip_prefix("AAP_")?),
+        };
+        let place = rest.strip_suffix("AbilityButton")?;
+        let index = PLACES.iter().position(|name| *name == place)?;
+        Some(Self { page, index })
+    }
+}
+
 #[cfg(test)]
 mod tests;

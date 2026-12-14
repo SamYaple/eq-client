@@ -1475,5 +1475,48 @@ fn button(parent: &mut ChildSpawnerCommands, action: Action, label: &str) {
     );
 }
 
+/// How the loot and merchant windows bind their skins' buttons: the loot
+/// window's Done ends the loot and Link All composes item links; the
+/// merchant window's Buy and Sell act on what is chosen, one shown at a
+/// time, and its box for the chosen item shows that item's picture. Every
+/// other button is one the client lacks.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, Shows, SkinButton};
+        use crate::windows::WindowId;
+        let acts = |action: Action| {
+            Bound::carries(action).and(crate::outbox::Needs::Capability(needs(action)))
+        };
+        Some(match (owner, id) {
+            (WindowId::Loot, "BroadcastButton") => Bound::new("LinkLoot", |drawn, site| {
+                drawn.insert((
+                    Button,
+                    crate::chat::loot_links::LinkAll,
+                    SkinButton(site.button.look.clone()),
+                ));
+            }),
+            (WindowId::Loot, "DoneButton") => acts(Action::EndLoot),
+            (WindowId::Merchant, "MW_Buy_Button") => {
+                acts(Action::BuyChosen).twin(Some(Shows::WhileSelling(false)))
+            }
+            (WindowId::Merchant, "MW_Sell_Button") => {
+                acts(Action::SellChosen).twin(Some(Shows::WhileSelling(true)))
+            }
+            (WindowId::Merchant, "MW_Done_Button" | "DoneButton") => acts(Action::EndShop),
+            // The item's picture is drawn over the box, where the skin's
+            // sample sits; hovering it names the item.
+            (WindowId::Merchant, "MW_SelectedItem") => Bound::new("Chosen", |drawn, site| {
+                let (x, y, size) = crate::skinned::decal_place(site.button, site.area);
+                drawn.insert((ChosenPicture { x, y, size }, Interaction::default()));
+            })
+            .inside(|_, _, _| ())
+            .sets_picture(),
+            _ => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;

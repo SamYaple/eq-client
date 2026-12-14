@@ -866,5 +866,31 @@ fn tell(
     }
 }
 
+/// How the inventory binds its own buttons: Destroy, the alternate
+/// advancement and Skills buttons, and the purse's coin boxes.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        match id {
+            "IW_Destroy" => Some(crate::skinned::Bound::carries(destruction::Action::Select)),
+            "IW_AltAdvBtn" => Some(crate::skinned::toggles(
+                crate::windows::WindowId::AlternateAdvancement,
+            )),
+            "IW_Skills" => Some(crate::skinned::toggles(crate::windows::WindowId::Skills)),
+            _ => crate::coins::skin_box(id),
+        }
+    }
+}
+
+/// How the quantity window binds its Accept button.
+pub(crate) struct QuantitySkin;
+
+impl crate::skinned::SkinWindow for QuantitySkin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        (id == "QTYW_Accept_Button").then(|| crate::skinned::Bound::carries(SplitAction::Confirm))
+    }
+}
+
 #[cfg(test)]
 mod tests;

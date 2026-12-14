@@ -725,6 +725,30 @@ pub(super) fn scroll(
     }
 }
 
+/// How the item display binds its icon button: the item's icon is drawn as
+/// the button itself, with nothing of the skin's template under it (from
+/// the program, Titanium sitting 9e), filling the whole button as its
+/// Normal piece would.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, Look};
+        (id == "IconButton").then(|| {
+            Bound::new("ItemIcon", |drawn, site| {
+                drawn.insert(ItemIcon {
+                    x: 0.0,
+                    y: 0.0,
+                    size: site.area.width.min(site.area.height),
+                });
+            })
+            .look(Look::Bare)
+            .inside(|_, _, _| ())
+            .sets_picture()
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

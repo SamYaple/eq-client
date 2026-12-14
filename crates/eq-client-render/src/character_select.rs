@@ -906,5 +906,62 @@ fn button(parent: &mut ChildSpawnerCommands, action: Action, text: &str, selecte
     ));
 }
 
+/// How the character list binds its skin's buttons: its eight character
+/// buttons show the slots of the server's list in order, each with the
+/// character's name or the skin's words for an empty slot, which opens
+/// creation; Enter World enters with the chosen one, Delete asks first and
+/// Quit leaves the game. Rotating characters, the tutorial, exploring and
+/// returning home are not in this client yet.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, SkinButton, aligned, at};
+        use crate::theme::{self, Size};
+        use eq_client_assets::sidl::Align;
+        let does = |name: &'static str, action: fn() -> Action| {
+            Bound::new(name, move |drawn, site| {
+                drawn.insert((Button, action(), SkinButton(site.button.look.clone())));
+            })
+        };
+        Some(match id {
+            "Enter_World_Button" => does("EntersWorld", || Action::Enter),
+            "Delete_Button" => does("DeletesCharacter", || Action::Delete),
+            "Quit_Button" => does("Quits", || Action::Quit),
+            _ => {
+                let Some(slot) = id
+                    .strip_prefix("Char")
+                    .and_then(|rest| rest.strip_suffix("_Button"))
+                    .and_then(|number| number.parse::<u8>().ok())
+                    .filter(|number| (1..=8).contains(number))
+                    .map(|number| number - 1)
+                else {
+                    return Some(Bound::nothing());
+                };
+                Bound::new(("CharacterSlot", slot), move |drawn, site| {
+                    drawn.insert((
+                        Button,
+                        Action::Choose(slot),
+                        SkinButton(site.button.look.clone()),
+                        crate::tooltip::Tooltip::default(),
+                    ));
+                })
+                .inside(move |inner, site, ink| {
+                    let empty = site.button.text.clone().unwrap_or_default();
+                    aligned(
+                        inner,
+                        at(0.0, (site.area.height - 12.0) / 2.0, site.area.width, 12.0),
+                        Align::Center,
+                        (
+                            theme::text(empty.as_str(), Size::Small, ink),
+                            SlotName { slot, empty, ink },
+                        ),
+                    );
+                })
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;

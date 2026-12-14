@@ -512,6 +512,30 @@ pub(crate) fn faces(
     }
 }
 
+/// How the confirmation dialog binds its skin's buttons: Yes and No answer
+/// a question, Ok shows alone for a notice ([`faces`]), and any other
+/// button is left out.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::Bound;
+        match id {
+            "Yes_Button" => Some(Bound::carries(AnswerButton(true))),
+            "No_Button" => Some(Bound::carries(AnswerButton(false))),
+            "OK_Button" | "CD_OK_Button" => Some(Bound::carries(OkButton)),
+            _ => None,
+        }
+    }
+
+    fn leaves_out(&self, id: &str) -> bool {
+        !matches!(
+            id,
+            "Yes_Button" | "No_Button" | "OK_Button" | "CD_OK_Button"
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

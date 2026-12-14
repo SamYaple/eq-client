@@ -291,3 +291,19 @@ pub(crate) fn install(app: &mut App) {
             crate::help::draw::<Tips, Display>.in_set(crate::Slot::Fill),
         );
 }
+
+/// How the Tip of the Day window binds its skin's buttons. It hides its
+/// "Don't show this tip again" box, which only the context tips show.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        let control = Control::of(id)?;
+        let bound = crate::skinned::Bound::carries(control);
+        Some(if control == Control::NoShowThis {
+            bound.and(Visibility::Hidden)
+        } else {
+            bound
+        })
+    }
+}

@@ -23,7 +23,7 @@ enum Kind {
 
 /// Attached only to authored Raid buttons. The normal and script click paths
 /// consult the same refreshed state; this never grants session authority.
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub(crate) struct Control {
     kind: Kind,
     enabled: bool,
@@ -62,7 +62,7 @@ impl Control {
         })
     }
 
-    pub(crate) const fn enabled(&self) -> bool {
+    pub(crate) const fn enabled(self) -> bool {
         self.enabled
     }
 }

@@ -681,6 +681,53 @@ pub(crate) fn quantity(
     *opened = wanted;
 }
 
+/// How a bag or a world container binds its skin's buttons: its icon
+/// replaces the icon button's decal, a cell of the skin's item icons where
+/// the skin puts the decal, over the Normal piece (a recessed box in the
+/// installed client's skins; program read R29 (b)); Combine, shown only
+/// while the bag is a tradeskill container (`tradeskills::show`), combines
+/// what it holds.
+pub(crate) struct BagSkin;
+
+impl super::SkinWindow for BagSkin {
+    fn button(&self, id: &str, owner: WindowId) -> Option<super::Bound> {
+        use super::{Bound, at};
+        let (part, container) = match owner {
+            WindowId::Bag(bag) => (BagPart::Icon(InventorySlot(bag)), InventorySlot(bag)),
+            WindowId::WorldContainer => (
+                BagPart::WorldIcon,
+                eq_client_core::tradeskills::WORLD_CONTAINER,
+            ),
+            _ => return None,
+        };
+        match id {
+            "Container_Icon" => Some(Bound::new("BagIcon", |_, _| ()).sets_picture().inside(
+                move |inner, site, _| {
+                    let place = site.button.decal_area.unwrap_or(super::Area {
+                        x: 0.0,
+                        y: 0.0,
+                        width: site.area.width,
+                        height: site.area.height,
+                    });
+                    inner.spawn((
+                        part,
+                        ImageNode::default(),
+                        at(place.x, place.y, place.width, place.height),
+                    ));
+                },
+            )),
+            "Container_Combine" => Some(
+                Bound::carries(crate::tradeskills::CombineButton(container)).and(
+                    crate::outbox::Needs::Capability(
+                        eq_client_core::tradeskills::combine_capability(container),
+                    ),
+                ),
+            ),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

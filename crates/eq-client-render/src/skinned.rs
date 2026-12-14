@@ -14,6 +14,8 @@ pub(crate) mod option_lists;
 mod qol;
 #[cfg(test)]
 mod raid_window_tests;
+#[cfg(test)]
+mod record_tests;
 mod tree;
 #[cfg(test)]
 use qol::pages as with_qol_page;
@@ -32,9 +34,11 @@ use presentation::{fraction, gauge_text, raid_text, shown_now};
 
 pub(crate) mod actions_main;
 mod bindings;
-use bindings::{Does, buff_label, does, pet_posture_button};
+use bindings::buff_label;
+mod window;
 #[cfg(test)]
-use bindings::{GroupButton, RaidButton, effect_label, selector_button};
+use bindings::effect_label;
+pub(crate) use window::{Bound, Look, Plain, Site, SkinWindow};
 pub(crate) mod color_picker;
 mod colors;
 mod controls;
@@ -42,6 +46,7 @@ mod fit;
 mod frame;
 pub(crate) mod gem;
 mod items;
+pub(crate) mod options_window;
 #[cfg(test)]
 pub(crate) use items::testing_loot_slot;
 mod bazaar_fit;
@@ -73,8 +78,8 @@ pub(crate) use controls::{
 };
 
 pub(crate) use items::{
-    Closes, Content as SlotContent, TheirSlot, close, closes_here, contents, draw as draw_item,
-    frames, loot, quantity, theirs, toggle_bag,
+    BagSkin, Closes, Content as SlotContent, TheirSlot, close, closes_here, contents,
+    draw as draw_item, frames, loot, quantity, theirs, toggle_bag,
 };
 
 use super::{hud::hotbar, windows::WindowId};
@@ -851,10 +856,8 @@ fn effects_size(id: WindowId, screen: &Screen) -> Vec2 {
         };
         if button.placed
             && button.anchors.is_none()
-            && matches!(
-                does(button.id.as_deref().unwrap_or_default(), id),
-                Some(Does::Buff(..))
-            )
+            && bound(button.id.as_deref().unwrap_or_default(), id)
+                .is_some_and(|bound| bound.stacked.is_some())
         {
             size.max(
                 Vec2::new(
@@ -1219,16 +1222,6 @@ fn spell_gem(
         });
 }
 
-/// A coin box's count, right of its coin's picture.
-fn coin_count(inner: &mut ChildSpawnerCommands, area: Area, shows: Shows, ink: Color) {
-    aligned(
-        inner,
-        at(0.0, 5.0, area.width - 6.0, area.height - 5.0),
-        Align::Right,
-        (shows, theme::text("", Size::Body, ink)),
-    );
-}
-
 /// The gem, counted from 0, whose spell a label names, by the label's number
 /// (`EQType`): 60 for the first gem to 67 for the eighth, in whichever
 /// window it is. The skins that name their gems' spells give the label
@@ -1307,42 +1300,43 @@ fn button(
     owner: WindowId,
     pieces: &[(String, Element)],
 ) {
-    let Some(does) = does(button.id.as_deref().unwrap_or_default(), owner) else {
+    let Some(bound) = bound(button.id.as_deref().unwrap_or_default(), owner) else {
         return;
     };
-    let area = button_area(button, does, inside);
+    let area = button_area(button, bound.stacked, inside);
     let node = at(
         inside.x + area.x,
         inside.y + area.y,
         area.width,
         area.height,
     );
-    let look = match does {
-        Does::Nothing => button
+    let bare = bound.look == Look::Bare;
+    let look = if bound.is_nothing() {
+        button
             .look
             .disabled
             .as_ref()
-            .or(button.look.normal.as_ref()),
-        // The item display's icon button draws the item's icon as its
-        // Normal piece, with nothing of the template under it (from the
-        // program, Titanium sitting 9e).
-        Does::ItemIcon => None,
-        _ => button.look.normal.as_ref(),
+            .or(button.look.normal.as_ref())
+    } else if bare {
+        // The window draws its own picture as the button, with nothing of
+        // the template under it.
+        None
+    } else {
+        button.look.normal.as_ref()
     };
     // A button the skin draws only under the pointer, as the default
     // spellbook's close mark, starts unseen (`buttons`).
-    let unseen = look.is_none() && !matches!(does, Does::Nothing | Does::ItemIcon);
+    let unseen = look.is_none() && !bound.is_nothing() && !bare;
     let look = look.or_else(|| button.look.flyby.as_ref().filter(|_| unseen));
-    let image = if matches!(does, Does::BookPlace(_)) {
-        art.named("A_SpellBookSlot")
+    let image = if let Look::Named(name) = bound.look {
+        art.named(name)
             .or_else(|| look.and_then(|piece| art.cut(piece)))
     } else {
         look.and_then(|piece| art.cut(piece))
     };
-    let empty = match does {
-        Does::HotButton(index) => EmptyHotbutton::from_pieces(index, pieces, art),
-        _ => None,
-    };
+    let empty = bound
+        .empty_face
+        .and_then(|index| EmptyHotbutton::from_pieces(index, pieces, art));
     let image = image.or_else(|| empty.as_ref().map(|face| face.image.clone()));
     let mut drawn = match image {
         Some(mut image) => {
@@ -1361,14 +1355,16 @@ fn button(
     if let Some(empty) = empty {
         drawn.insert(empty);
     }
-    behave(&mut drawn, does, (button, area), owner);
-    if owner == WindowId::Raid
-        && let Some(control) = button
-            .id
-            .as_deref()
-            .and_then(crate::raid::controls::Control::of)
-    {
-        drawn.insert(control);
+    let site = Site {
+        button,
+        area,
+        owner,
+    };
+    bound.attach(&mut drawn, &site);
+    if bound.is_nothing() {
+        drawn.insert(missing());
+    } else if let Some(tooltip) = &button.tooltip {
+        drawn.insert(crate::tooltip::Tooltip(tooltip.clone()));
     }
     if let Some(id) = &button.id {
         drawn.insert(SkinId {
@@ -1376,15 +1372,16 @@ fn button(
             id: id.clone(),
         });
     }
-    if let Some(shows) = paired(does, owner) {
+    if let Some(shows) = bound.twin {
         drawn.insert((shows, Visibility::Hidden));
     }
-    if matches!(does, Does::Main(_)) {
+    if bound.hidden {
         drawn.insert(Visibility::Hidden);
     }
-    let ink = match does {
-        Does::Nothing | Does::Main(actions_main::Button::Find) => theme::INK_DIM,
-        _ => button.text_color.map_or(theme::INK_BRIGHT, rgb),
+    let ink = if bound.is_dim() {
+        theme::INK_DIM
+    } else {
+        button.text_color.map_or(theme::INK_BRIGHT, rgb)
     };
     drawn.with_children(|inner| {
         // The skin's still decal, under the caption. A grid decal is no
@@ -1392,7 +1389,7 @@ fn button(
         // sets the button's picture, the skin's decal is never drawn under
         // it (R29 (e)).
         if let (Some(decal), Some(place)) = (&button.decal, button.decal_area)
-            && !does.sets_picture()
+            && !bound.sets_picture
         {
             picture(
                 inner,
@@ -1401,21 +1398,109 @@ fn button(
                 at(place.x, place.y, place.width, place.height),
             );
         }
-        caption(inner, does, (button, area), owner, ink);
+        if bound.draw_inside(inner, &site, ink) {
+            return;
+        }
+        // A button that does nothing yet and has a picture shows no words.
+        if bound.is_nothing() && (button.decal.is_some() || button.decal_grid.is_some()) {
+            return;
+        }
+        words_with(inner, &site, ink, ());
     });
+}
+
+/// The skin's words on a button, carrying this too, for a window that
+/// changes them as its state does.
+pub(crate) fn words_with(
+    inner: &mut ChildSpawnerCommands,
+    site: &Site,
+    ink: Color,
+    extra: impl Bundle,
+) {
+    let (button, area) = (site.button, site.area);
+    let Some(text) = &button.text else {
+        return;
+    };
+    if area.height >= 30.0 && area.width < area.height * 1.5 {
+        inner.spawn((
+            theme::text(text, Size::Small, ink),
+            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+            at(1.0, 2.0, area.width - 2.0, area.height - 4.0),
+            extra,
+        ));
+    } else {
+        aligned(
+            inner,
+            at(0.0, (area.height - 12.0) / 2.0, area.width, 12.0),
+            Align::Center,
+            (theme::text(text.as_str(), Size::Small, ink), extra),
+        );
+    }
+}
+
+/// A button that closes its window, as any Done does.
+pub(crate) fn closes(owner: WindowId) -> Bound {
+    Bound::makes("Closes", move || items::Closes(owner))
+}
+
+/// A button that opens and closes a window, greyed where the session lacks
+/// what the window is for.
+pub(crate) fn toggles(window: WindowId) -> Bound {
+    let bound = Bound::makes(("Toggles", window), move || {
+        super::windows::SelectorButton(window)
+    });
+    match crate::windows::selector::Gate::for_target(window) {
+        Some(gate) => bound.and(crate::outbox::Needs::Selector(gate)),
+        None => bound,
+    }
+}
+
+/// A button that runs a game slash command.
+pub(crate) fn runs(command: &'static str) -> Bound {
+    Bound::makes(command, move || SlashButton(command))
+}
+
+/// A button for something no server type offers yet, which the client has
+/// no command for: drawn under the veil of what the session does not offer.
+pub(crate) fn unoffered(capability: eq_client_core::Capability) -> Bound {
+    Bound::new(("Unoffered", capability), move |drawn, site| {
+        drawn.insert((
+            Button,
+            SkinButton(site.button.look.clone()),
+            crate::outbox::Needs::Capability(capability),
+        ));
+    })
+}
+
+/// What the skin's button is in the client; None for one it leaves out.
+/// Its window answers first; a Done button its window has no use for
+/// closes it; a button no one knows is one the client lacks, drawn greyed
+/// out.
+pub(crate) fn bound(id: &str, owner: WindowId) -> Option<Bound> {
+    let window = owner.skin();
+    if window.leaves_out(id) {
+        return None;
+    }
+    let known = window.button(id, owner).filter(|bound| !bound.is_nothing());
+    Some(known.unwrap_or_else(|| {
+        if id == "DoneButton" {
+            closes(owner)
+        } else {
+            Bound::nothing()
+        }
+    }))
 }
 
 /// Where a skin's button sits in its window: where the skin places it or
 /// its anchors put it. A buff slot the skin does neither for, an effects
 /// window's or the pet window's, is stacked ([`stacked`]); any other such
 /// button keeps the skin's default place, the window's top left.
-fn button_area(button: &eq_client_assets::sidl::Button, does: Does, inside: &Area) -> Area {
-    let slot = match does {
-        Does::Buff(_, index) => Some(index),
-        Does::PetBuff(slot) => u32::try_from(slot).ok(),
-        _ => None,
-    };
-    match slot {
+fn button_area(
+    button: &eq_client_assets::sidl::Button,
+    stacked_slot: Option<u32>,
+    inside: &Area,
+) -> Area {
+    match stacked_slot {
         Some(slot) if !button.placed && button.anchors.is_none() => {
             stacked(button.area, slot, inside)
         }
@@ -1438,370 +1523,13 @@ fn stacked(area: Area, slot: u32, inside: &Area) -> Area {
     }
 }
 
-/// When a button the skin keeps in another's place shows: the pet's Stand
-/// under its Sit, the group window's Follow and Decline over Invite and
-/// Disband, and the Raid window's Accept and Decline over its Invite and
-/// Disband, and its Unlock over its Lock. One of each pair shows at a time.
-fn paired(does: Does, owner: WindowId) -> Option<Shows> {
-    use crate::raid::RaidAction;
-    match does {
-        Does::Slash(command) => pet_posture_button(command).map(Shows::WhilePetSits),
-        Does::Bound(hotbar::Action::Sit | hotbar::Action::Stand)
-            if owner == WindowId::ActionsWindow =>
-        {
-            Some(Shows::WhilePlayerSits(matches!(
-                does,
-                Does::Bound(hotbar::Action::Stand)
-            )))
-        }
-        Does::Group(group) if owner == WindowId::Group => {
-            Some(Shows::WhileInvited(group.answers()))
-        }
-        Does::Raid(raid) => Some(Shows::WhileRaidInvited(raid.answers())),
-        Does::RaidAction(RaidAction::Disband) => Some(Shows::WhileRaidInvited(false)),
-        Does::RaidAction(RaidAction::Lock(lock)) => Some(Shows::WhileRaidLocked(!lock)),
-        _ => None,
-    }
-}
-
-/// What a pressed skin button does, and the state it shows.
-#[allow(clippy::too_many_lines)] // One arm for each kind of button.
-fn behave(
-    drawn: &mut EntityCommands,
-    does: Does,
-    (button, area): (&eq_client_assets::sidl::Button, Area),
-    owner: WindowId,
-) {
-    use eq_client_core::Capability;
-    let skin = || SkinButton(button.look.clone());
-    match does {
-        Does::Toggles(toggles) => {
-            if toggles == WindowId::RaidOptions {
-                drawn.insert(crate::outbox::Needs::Capability(Capability::Raiding));
-            }
-            if let Some(gate) = crate::windows::selector::Gate::for_target(toggles) {
-                drawn.insert(crate::outbox::Needs::Selector(gate));
-            }
-            drawn.insert((Button, super::windows::SelectorButton(toggles), skin()))
-        }
-        Does::Closes => drawn.insert((Button, items::Closes(owner), skin())),
-        Does::Gives => drawn.insert((Button, super::give::GiveButton, skin())),
-        Does::ChangesCoins => drawn.insert((
-            Button,
-            super::coins::ChangeButton,
-            skin(),
-            crate::outbox::Needs::Capability(Capability::BankerChange),
-        )),
-        Does::Coins(place, coin) => drawn.insert((Button, super::coins::CoinBox { place, coin })),
-        Does::Bound(binding) => {
-            drawn.insert((
-                Button,
-                skin(),
-                hotbar::Pickable(hotbar::Source::Fixed(binding)),
-                hotbar::need(Some(binding)),
-            ));
-            // The button and its hotbutton run one command, from one table;
-            // Melee Attack, which has none, toggles in `combat::input`.
-            match hotbar::command(binding) {
-                Some(command) => drawn.insert(SlashButton(command)),
-                None => drawn.insert(AttackButton),
-            }
-        }
-        Does::Main(action) => {
-            let binding = match action {
-                actions_main::Button::Invite => Some(hotbar::Action::Invite),
-                actions_main::Button::Follow => Some(hotbar::Action::AcceptGroup),
-                actions_main::Button::Disband => Some(hotbar::Action::Disband),
-                _ => None,
-            };
-            if let Some(binding) = binding {
-                drawn.insert(hotbar::Pickable(hotbar::Source::Fixed(binding)));
-            }
-            if action == actions_main::Button::Find {
-                drawn.insert(crate::outbox::Needs::Missing);
-            }
-            drawn.insert((Button, action, skin()))
-        }
-        Does::SocialEdit(control) => drawn.insert((
-            Button,
-            control,
-            skin(),
-            crate::socials::editor::Ink(button.text_color.map_or(theme::INK_BRIGHT, rgb)),
-        )),
-        Does::Social(control) => {
-            drawn.insert((Button, control, skin(), crate::outbox::Needs::Nothing))
-        }
-        Does::Ability(place) => drawn.insert((
-            Button,
-            place,
-            hotbar::Pickable(hotbar::Source::Ability(place)),
-            skin(),
-            crate::outbox::Needs::Capability(Capability::Abilities),
-        )),
-        Does::Slash(command) => drawn.insert((Button, SlashButton(command), skin())),
-        Does::Group(bindings::GroupButton::Follow) => drawn.insert((
-            Button,
-            super::group::JoinButton,
-            skin(),
-            crate::outbox::Needs::Capability(Capability::Grouping),
-        )),
-        Does::Group(group) => drawn.insert((
-            Button,
-            SlashButton(group.command()),
-            skin(),
-            crate::outbox::Needs::Capability(Capability::Grouping),
-        )),
-        Does::Raid(raid) => drawn.insert((
-            Button,
-            SlashButton(raid.command()),
-            skin(),
-            crate::outbox::Needs::Capability(Capability::Raiding),
-        )),
-        Does::RaidFind => drawn.insert((
-            Button,
-            crate::raid::find_pc::FindButton,
-            skin(),
-            crate::outbox::Needs::RaidFind,
-        )),
-        Does::RaidDump => drawn.insert((Button, crate::raid::DumpButton, skin())),
-        Does::Bazaar(action) => drawn.insert((Button, action, skin())),
-        Does::RaidClass(index) => drawn.insert((
-            Button,
-            crate::raid::colors::Swatch(index),
-            skin(),
-            crate::outbox::Needs::Capability(Capability::Raiding),
-        )),
-        Does::RaidText(action) => {
-            drawn.insert((Button, action, skin(), crate::outbox::Needs::RaidLeader))
-        }
-        Does::RaidAction(action) => drawn.insert((
-            Button,
-            action,
-            skin(),
-            match action {
-                crate::raid::RaidAction::Looter(_) => crate::outbox::Needs::RaidLooter,
-                crate::raid::RaidAction::Delegate(role) => crate::outbox::Needs::RaidDelegate(role),
-                _ => crate::outbox::Needs::Capability(Capability::Raiding),
-            },
-        )),
-        Does::Unoffered(capability) => {
-            drawn.insert((Button, skin(), crate::outbox::Needs::Capability(capability)))
-        }
-        Does::PetBuff(slot) => drawn.insert((Shows::PetBuff(slot), Visibility::Hidden)),
-        // Hovering a buff names it, as the client's own window does.
-        Does::Buff(window, index) => drawn.insert((
-            Shows::Buff(window, index),
-            Visibility::Hidden,
-            Interaction::default(),
-            super::tooltip::Tooltip::default(),
-        )),
-        Does::Filter(category) => {
-            drawn.insert((Button, super::options::FilterButton(category), skin()))
-        }
-        Does::ChatColor(kind) => drawn.insert((Button, color_picker::Swatch::chat(kind), skin())),
-        Does::ChangeColor => drawn.insert((
-            Button,
-            option_lists::ChangeColor,
-            color_picker::Swatch::selected(),
-            skin(),
-        )),
-        Does::SkinBrowser(action) => drawn.insert((Button, action, skin())),
-        Does::AcceptFont => drawn.insert((Button, crate::theme::ApplyFont, skin())),
-        Does::ReloadKeys => drawn.insert((Button, crate::keys::bindings::ReloadDefaults, skin())),
-        Does::ScreenMode(full) => {
-            drawn.insert((Button, crate::window_mode::SetFullscreen(full), skin()))
-        }
-        Does::ResetColors => drawn.insert((Button, color_picker::ResetColors, skin())),
-        Does::OutlineTracked => drawn.insert((Button, crate::map::OutlineCheckbox, skin())),
-        Does::AutoConsent(audience) => drawn.insert((
-            Button,
-            super::options::AutoConsent(audience),
-            crate::outbox::Needs::AutoConsent(audience),
-            skin(),
-        )),
-        Does::Option(toggle) => {
-            drawn.insert((Button, super::options::OptionCheckbox(toggle), skin()));
-            // Greyed where the session does not offer what it is for.
-            match crate::outbox::Needs::of(toggle) {
-                Some(needs) => drawn.insert(needs),
-                None => drawn,
-            }
-        }
-        Does::TrainAa => drawn.insert((Button, crate::purchases::BuyButton(owner), skin())),
-        Does::Trains => drawn.insert((
-            Button,
-            super::training::TrainButton,
-            skin(),
-            crate::outbox::Needs::Capability(Capability::Training),
-        )),
-        Does::LinkLoot => drawn.insert((Button, super::chat::loot_links::LinkAll, skin())),
-        Does::Tracks => drawn.insert((
-            Button,
-            super::tracking::TrackButton,
-            skin(),
-            crate::outbox::Needs::Capability(Capability::Tracking),
-        )),
-        // It closes the window as any Done does, and stops tracking too.
-        Does::StopsTracking => drawn.insert((
-            Button,
-            super::tracking::StopButton,
-            items::Closes(owner),
-            skin(),
-        )),
-        // A question shows only where the session offers what it is about.
-        Does::Answers(accept) => {
-            drawn.insert((Button, super::confirm::AnswerButton(accept), skin()))
-        }
-        Does::Acknowledges => drawn.insert((Button, super::confirm::OkButton, skin())),
-        // The skin lists the bug report's drop-down last, over the left of
-        // Location (x 130-196 of both installed skins, live look 11-24). The
-        // button stays on top so all of it takes a click; the program's own
-        // stacking there is unread, so this is inferred.
-        Does::Report(button @ crate::report_windows::ReportButton::Location) => {
-            drawn.insert((Button, button, skin(), ZIndex(1)))
-        }
-        Does::Contact(action) => drawn.insert((Button, action, skin())),
-        Does::Report(button) => drawn.insert((Button, button, skin())),
-        Does::TurnsPage(forward) => {
-            drawn.insert((Button, super::reading::PageButton(forward), skin()))
-        }
-        Does::Combines(container) => drawn.insert((
-            Button,
-            super::tradeskills::CombineButton(container),
-            skin(),
-            crate::outbox::Needs::Capability(eq_client_core::tradeskills::combine_capability(
-                container,
-            )),
-        )),
-        Does::Maps(action) => drawn.insert((Button, action, skin())),
-        Does::MapLabel(control) => drawn.insert((Button, control, skin())),
-        Does::Alarm(control) => drawn.insert((Button, control, skin())),
-        Does::Story => drawn.insert((Button, crate::story::AutomaticButton, skin())),
-        Does::Help(control) => drawn.insert((Button, control, skin())),
-        // The Tip of the Day window hides its "Don't show this tip again"
-        // box, which only the context tips show.
-        Does::Tips(control @ crate::tips::Control::NoShowThis) => {
-            drawn.insert((Button, control, Visibility::Hidden, skin()))
-        }
-        Does::Tips(control) => drawn.insert((Button, control, skin())),
-        Does::MusicPlayer(control) => drawn.insert((Button, control, skin())),
-        Does::FileWindow(control) => drawn.insert((Button, control, skin())),
-        Does::PicksColor(control) => {
-            if let crate::map::PickerControl::Preset(_) = control {
-                let [r, g, b] = button.text_color.unwrap_or([0, 0, 0]);
-                drawn.insert(crate::map::PickerPreset([r, g, b]));
-            }
-            drawn.insert((Button, control, skin()))
-        }
-        Does::HotButton(index) => drawn.insert((
-            Button,
-            hotbar::Slot(index),
-            hotbar::Pickable(hotbar::Source::Slot(index)),
-            skin(),
-            crate::outbox::Needs::Nothing,
-        )),
-        Does::HotbarPage(forward) => drawn.insert((
-            Button,
-            hotbar::page::Button(forward),
-            skin(),
-            crate::outbox::Needs::Nothing,
-        )),
-        Does::Picks(action) => drawn.insert((Button, action, skin())),
-        Does::Destroys => drawn.insert((
-            Button,
-            super::inventory::destruction::Action::Select,
-            skin(),
-        )),
-        Does::Trades(action) => {
-            trades(drawn, action, skin());
-            &mut *drawn
-        }
-        Does::Chosen => {
-            chosen_picture(drawn, button, area);
-            &mut *drawn
-        }
-        // The icon fills the whole button, as its Normal piece would.
-        Does::ItemIcon => drawn.insert(super::items::ItemIcon {
-            x: 0.0,
-            y: 0.0,
-            size: area.width.min(area.height),
-        }),
-        Does::BookPlace(_)
-        | Does::TurnsSpellbook(_)
-        | Does::CharacterSlot(_)
-        | Does::DeletesCharacter
-        | Does::EntersWorld
-        | Does::Quits => {
-            listed(drawn, does, skin());
-            &mut *drawn
-        }
-        Does::Offered(_) | Does::BagIcon => drawn,
-        Does::Nothing => drawn.insert(missing()),
-    };
-    if let Some(tooltip) = &button.tooltip
-        && !matches!(does, Does::Nothing)
-    {
-        drawn.insert(crate::tooltip::Tooltip(tooltip.clone()));
-    }
-}
-
-/// A spellbook's or the character list's button: a place on the book's
-/// open pages, which hovering names (`spellbook::book_present`), an arrow
-/// that turns the pages, a character's button, which hovering says the level
-/// of (`character_select::names`), Enter World or Quit.
-fn listed(drawn: &mut EntityCommands, does: Does, skin: SkinButton) {
-    use crate::character_select::Action;
-    let tooltip = crate::tooltip::Tooltip::default;
-    match does {
-        Does::BookPlace(place) => drawn.insert((
-            Button,
-            crate::spellbook::BookPlace(place),
-            skin,
-            crate::outbox::Needs::Capability(eq_client_core::Capability::Spellbook),
-            tooltip(),
-        )),
-        Does::TurnsSpellbook(forward) => {
-            drawn.insert((Button, crate::spellbook::TurnsPages(forward), skin))
-        }
-        Does::CharacterSlot(slot) => drawn.insert((Button, Action::Choose(slot), skin, tooltip())),
-        Does::DeletesCharacter => drawn.insert((Button, Action::Delete, skin)),
-        Does::EntersWorld => drawn.insert((Button, Action::Enter, skin)),
-        Does::Quits => drawn.insert((Button, Action::Quit, skin)),
-        _ => drawn,
-    };
-}
-
-/// A loot or merchant window's button that does this; the skin keeps the
-/// merchant window's Sell over its Buy, and the one for what is chosen shows.
-fn trades(drawn: &mut EntityCommands, action: crate::trade::Action, skin: SkinButton) {
-    use crate::trade::Action;
-    drawn.insert((
-        Button,
-        action,
-        skin,
-        crate::outbox::Needs::Capability(crate::trade::needs(action)),
-    ));
-    match action {
-        Action::BuyChosen => drawn.insert((Shows::WhileSelling(false), Visibility::Hidden)),
-        Action::SellChosen => drawn.insert((Shows::WhileSelling(true), Visibility::Hidden)),
-        _ => drawn,
-    };
-}
-
-/// The merchant window's box for the chosen item, its picture where the
-/// skin's sample sits; hovering it names the item.
-fn chosen_picture(drawn: &mut EntityCommands, button: &eq_client_assets::sidl::Button, area: Area) {
-    let (x, y, size) = decal_place(button, area);
-    drawn.insert((
-        crate::trade::ChosenPicture { x, y, size },
-        Interaction::default(),
-    ));
-}
-
 /// Where a buff slot's icon goes in its button: where the skin puts the
 /// button's picture (its decal), or else just inside the button at its
 /// height; its left and top, and its size.
-fn buff_icon_place(button: &eq_client_assets::sidl::Button, area: Area) -> ((f32, f32), f32) {
+pub(crate) fn buff_icon_place(
+    button: &eq_client_assets::sidl::Button,
+    area: Area,
+) -> ((f32, f32), f32) {
     if button.decal_area.is_some() {
         let (x, y, size) = decal_place(button, area);
         ((x, y), size)
@@ -1813,7 +1541,7 @@ fn buff_icon_place(button: &eq_client_assets::sidl::Button, area: Area) -> ((f32
 /// Where a button's picture of an item goes: where the skin puts its
 /// sample picture, or else just inside the button as laid out (`area`);
 /// its left, top and size.
-fn decal_place(button: &eq_client_assets::sidl::Button, area: Area) -> (f32, f32, f32) {
+pub(crate) fn decal_place(button: &eq_client_assets::sidl::Button, area: Area) -> (f32, f32, f32) {
     let place = button.decal_area.unwrap_or(Area {
         x: 1.0,
         y: 1.0,
@@ -1821,243 +1549,6 @@ fn decal_place(button: &eq_client_assets::sidl::Button, area: Area) -> (f32, f32
         height: area.height - 2.0,
     });
     (place.x, place.y, place.width.min(place.height))
-}
-
-/// What a skin button shows on itself: its words, a count of coins, an
-/// ability's name or a bag's picture.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one exhaustive skin-button caption mapping"
-)]
-fn caption(
-    inner: &mut ChildSpawnerCommands,
-    does: Does,
-    (button, area): (&eq_client_assets::sidl::Button, Area),
-    owner: WindowId,
-    ink: Color,
-) {
-    // A square button's words wrap, as the Actions window's do; a wide one
-    // keeps them on one line, centred.
-    let words = |text: &str| {
-        (
-            theme::text(text, Size::Small, ink),
-            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-            at(1.0, 2.0, area.width - 2.0, area.height - 4.0),
-        )
-    };
-    match does {
-        Does::TrainAa => {
-            if let Some(text) = &button.text {
-                let caption = crate::purchases::aa_skin::TrainCaption(ink);
-                if area.height >= 30.0 && area.width < area.height * 1.5 {
-                    inner.spawn((words(text), caption));
-                } else {
-                    aligned(
-                        inner,
-                        at(0.0, (area.height - 12.0) / 2.0, area.width, 12.0),
-                        Align::Center,
-                        (theme::text(text.as_str(), Size::Small, ink), caption),
-                    );
-                }
-            }
-        }
-        Does::Coins(place, coin) => coin_count(inner, area, Shows::Coins(place, coin), ink),
-        Does::Offered(coin) => coin_count(inner, area, Shows::Offered(coin), ink),
-        Does::BagIcon => {
-            let part = match owner {
-                WindowId::Bag(bag) => Some(items::BagPart::Icon(InventorySlot(bag))),
-                WindowId::WorldContainer => Some(items::BagPart::WorldIcon),
-                _ => None,
-            };
-            // The bag's icon replaces the button's decal, a cell of the
-            // skin's item icons where the skin puts the decal, over the
-            // Normal piece (a recessed box in the installed client's skins;
-            // program read R29 (b)).
-            let place = button.decal_area.unwrap_or(Area {
-                x: 0.0,
-                y: 0.0,
-                width: area.width,
-                height: area.height,
-            });
-            if let Some(part) = part {
-                inner.spawn((
-                    part,
-                    ImageNode::default(),
-                    at(place.x, place.y, place.width, place.height),
-                ));
-            }
-        }
-        Does::Social(crate::socials::page::Control::Slot(slot)) => {
-            inner.spawn((crate::socials::page::Caption(slot), words("")));
-        }
-        Does::Ability(place) => {
-            inner.spawn((super::abilities::AbilityLabel(place), words("")));
-        }
-        Does::HotButton(index) => hotbar::contents(inner, index, Some(decal_place(button, area))),
-        Does::PetBuff(slot) => {
-            let (place, size) = buff_icon_place(button, area);
-            inner.spawn(super::spell_icons::artwork_at(
-                super::spell_icons::Source::PetBuff(slot),
-                place,
-                size,
-            ));
-        }
-        // The spell's picture, where the skin puts its sample, and the
-        // mark that shows a right click chose it (`spellbook::present`).
-        Does::BookPlace(place) => {
-            let (x, y, size) = decal_place(button, area);
-            inner.spawn(super::spell_icons::artwork_at(
-                super::spell_icons::Source::BookPlace(place),
-                (x, y),
-                size,
-            ));
-            inner.spawn((
-                crate::spellbook::ChosenMark(place),
-                Node {
-                    border: UiRect::all(px(2)),
-                    display: Display::None,
-                    ..at(0.0, 0.0, area.width, area.height)
-                },
-                BorderColor::all(theme::EDGE_HOVER),
-                bevy::ui::FocusPolicy::Pass,
-            ));
-        }
-        Does::Buff(window, index) => {
-            let (place, size) = buff_icon_place(button, area);
-            inner.spawn(super::spell_icons::artwork_at(
-                super::spell_icons::Source::Window(window, index),
-                place,
-                size,
-            ));
-        }
-        // A box with a picture shows a value, such as the bank's coins;
-        // the skin's text there is only a sample, so it stays blank until
-        // the client has the value.
-        // The item's picture is drawn over it (`trade::picture`,
-        // `items::icon`).
-        Does::Chosen | Does::ItemIcon => (),
-        // A preset's colour, or the colour chosen, painted inside it.
-        Does::PicksColor(
-            control @ (crate::map::PickerControl::Preset(_) | crate::map::PickerControl::Swatch),
-        ) => {
-            let [r, g, b] = button.text_color.unwrap_or([0, 0, 0]);
-            inner.spawn((
-                crate::map::PickerPaint(control),
-                BackgroundColor(Color::srgb_u8(r, g, b)),
-                bevy::ui::FocusPolicy::Pass,
-                at(
-                    2.0,
-                    2.0,
-                    (area.width - 4.0).max(0.0),
-                    (area.height - 4.0).max(0.0),
-                ),
-            ));
-        }
-        Does::RaidClass(index) => {
-            inner.spawn((
-                crate::raid::colors::PaintSwatch(index),
-                BackgroundColor(Color::WHITE),
-                bevy::ui::FocusPolicy::Pass,
-                at(
-                    2.0,
-                    2.0,
-                    (area.width - 4.0).max(0.0),
-                    (area.height - 4.0).max(0.0),
-                ),
-            ));
-        }
-        Does::CharacterSlot(slot) => slot_name(inner, slot, (button, area), ink),
-        Does::Nothing if button.decal.is_some() || button.decal_grid.is_some() => (),
-        Does::Toggles(_)
-        | Does::Closes
-        | Does::Gives
-        | Does::ChangesCoins
-        | Does::Bound(_)
-        | Does::Main(_)
-        | Does::Slash(_)
-        | Does::Group(_)
-        | Does::Raid(_)
-        | Does::RaidText(_)
-        | Does::RaidDump
-        | Does::RaidFind
-        | Does::RaidAction(_)
-        | Does::Unoffered(_)
-        | Does::ChatColor(_)
-        | Does::ChangeColor
-        | Does::SkinBrowser(_)
-        | Does::ReloadKeys
-        | Does::ScreenMode(_)
-        | Does::AcceptFont
-        | Does::ResetColors
-        | Does::OutlineTracked
-        | Does::Option(_)
-        | Does::AutoConsent(_)
-        | Does::Filter(_)
-        | Does::Trains
-        | Does::Tracks
-        | Does::LinkLoot
-        | Does::StopsTracking
-        | Does::Answers(_)
-        | Does::Acknowledges
-        | Does::Contact(_)
-        | Does::Bazaar(_)
-        | Does::Report(_)
-        | Does::TurnsPage(_)
-        | Does::Combines(_)
-        | Does::Maps(_)
-        | Does::MapLabel(_)
-        | Does::PicksColor(_)
-        | Does::Alarm(_)
-        | Does::Story
-        | Does::Help(_)
-        | Does::Tips(_)
-        | Does::MusicPlayer(_)
-        | Does::FileWindow(_)
-        | Does::Social(crate::socials::page::Control::Turn(_))
-        | Does::SocialEdit(_)
-        | Does::HotbarPage(_)
-        | Does::Destroys
-        | Does::Picks(_)
-        | Does::Trades(_)
-        | Does::TurnsSpellbook(_)
-        | Does::DeletesCharacter
-        | Does::EntersWorld
-        | Does::Quits
-        | Does::Nothing => {
-            if let Some(text) = &button.text {
-                if area.height >= 30.0 && area.width < area.height * 1.5 {
-                    inner.spawn(words(text));
-                } else {
-                    aligned(
-                        inner,
-                        at(0.0, (area.height - 12.0) / 2.0, area.width, 12.0),
-                        Align::Center,
-                        theme::text(text.as_str(), Size::Small, ink),
-                    );
-                }
-            }
-        }
-    }
-}
-
-/// A character button's words: the character's name, or the skin's words
-/// for an empty slot (`character_select::names`).
-fn slot_name(
-    inner: &mut ChildSpawnerCommands,
-    slot: u8,
-    (button, area): (&eq_client_assets::sidl::Button, Area),
-    ink: Color,
-) {
-    let empty = button.text.clone().unwrap_or_default();
-    aligned(
-        inner,
-        at(0.0, (area.height - 12.0) / 2.0, area.width, 12.0),
-        Align::Center,
-        (
-            theme::text(empty.as_str(), Size::Small, ink),
-            crate::character_select::SlotName { slot, empty, ink },
-        ),
-    );
 }
 
 /// The skin's melee attack button, lit while the player attacks.

@@ -53,6 +53,45 @@ impl Plugin for GroupPlugin {
     }
 }
 
+/// How the group window binds its skin's buttons. Follow and Decline are
+/// kept in Invite's and Disband's places and show only while an invitation
+/// waits: Decline disbands, which with an invitation waiting declines it,
+/// as the installed string for an invitation says. The skin parks Looking
+/// For Group at a pixel's size, so it is left out.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, Shows, SkinButton};
+        use eq_client_core::hotbar::Binding;
+        let (binding, answers) = match id {
+            "InviteButton" => (Binding::Invite, false),
+            "FollowButton" => (Binding::Follow, true),
+            "DisbandButton" => (Binding::Disband, false),
+            "DeclineButton" => (Binding::Disband, true),
+            _ => return Some(Bound::nothing()),
+        };
+        let bound = if binding == Binding::Follow {
+            Bound::new("Follow", |drawn, site| {
+                drawn.insert((Button, JoinButton, SkinButton(site.button.look.clone())));
+            })
+        } else {
+            crate::skinned::runs(crate::hud::hotbar::command(binding).unwrap_or_default())
+        };
+        Some(
+            bound
+                .and(crate::outbox::Needs::Capability(
+                    eq_client_core::Capability::Grouping,
+                ))
+                .twin(Some(Shows::WhileInvited(answers))),
+        )
+    }
+
+    fn leaves_out(&self, id: &str) -> bool {
+        id == "LFGButton"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::windows::WindowId;

@@ -471,5 +471,14 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(Update, (fill, show).in_set(crate::Slot::Fill));
 }
 
+/// How the Story window binds its skin's buttons.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        (id == "AutomaticButton").then(|| crate::skinned::Bound::carries(AutomaticButton))
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -282,3 +282,21 @@ pub(crate) fn fill(
         }
     }
 }
+
+/// How the alternate advancement window binds its skin: Train buys the
+/// chosen rank, Done closes it, and every other button is one the client
+/// lacks.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::Bound;
+        Some(match id {
+            "TrainButton" => Bound::carries(super::BuyButton(owner)).inside(|inner, site, ink| {
+                crate::skinned::words_with(inner, site, ink, TrainCaption(ink));
+            }),
+            "DoneButton" => crate::skinned::closes(owner),
+            _ => Bound::nothing(),
+        })
+    }
+}

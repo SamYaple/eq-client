@@ -857,5 +857,24 @@ impl Plugin for ReportWindowsPlugin {
     }
 }
 
+/// How the bug report and feedback windows bind their skins' buttons. The
+/// skin lists the bug report's drop-down last, over the left of Location
+/// (x 130-196 of both installed skins, live look 11-24). The button stays
+/// on top so all of it takes a click; the program's own stacking there is
+/// unread, so this is inferred.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {
+        let button = ReportButton::of(id, owner)?;
+        let bound = crate::skinned::Bound::carries(button);
+        Some(if button == ReportButton::Location {
+            bound.and(ZIndex(1))
+        } else {
+            bound
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;

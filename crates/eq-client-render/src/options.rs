@@ -508,5 +508,15 @@ fn tell_filters(
     }
 }
 
+/// A skin's checkbox for an option: a click turns it the other way, and it
+/// is greyed where the session does not offer what it is for.
+pub(crate) fn skin_checkbox(toggle: Toggle) -> crate::skinned::Bound {
+    let bound = crate::skinned::Bound::carries(OptionCheckbox(toggle));
+    match crate::outbox::Needs::of(toggle) {
+        Some(needs) => bound.and(needs),
+        None => bound,
+    }
+}
+
 #[cfg(test)]
 mod tests;

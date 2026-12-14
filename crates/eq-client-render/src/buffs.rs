@@ -762,5 +762,38 @@ impl Plugin for BuffsPlugin {
     }
 }
 
+/// How an effects window binds its skin's buttons: `Buff0` on are its slots
+/// in order, each shown only while it holds a buff, as the official client
+/// leaves an empty slot blank; hovering one names its buff.
+pub(crate) struct Skin(pub(crate) eq_client_core::buffs::EffectWindow);
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, Shows};
+        let window = self.0;
+        let index = id.strip_prefix("Buff")?.parse::<u32>().ok()?;
+        Some(
+            Bound::new(("Buff", window, index), move |drawn, _| {
+                drawn.insert((
+                    Shows::Buff(window, index),
+                    Visibility::Hidden,
+                    Interaction::default(),
+                    crate::tooltip::Tooltip::default(),
+                ));
+            })
+            .stacked(Some(index))
+            .sets_picture()
+            .inside(move |inner, site, _| {
+                let (place, size) = crate::skinned::buff_icon_place(site.button, site.area);
+                inner.spawn(crate::spell_icons::artwork_at(
+                    crate::spell_icons::Source::Window(window, index),
+                    place,
+                    size,
+                ));
+            }),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -718,5 +718,67 @@ pub(crate) fn memorize(
     None
 }
 
+/// How the spellbook binds its skin's buttons: its places show the open
+/// pages' spells, each the spell's picture where the skin puts its sample
+/// and the mark that shows a right click chose it ([`present`]); its arrows
+/// turn the pages. Its Mem. This Page and Meditate buttons, which the skin
+/// parks at a pixel's size, are left out.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: WindowId) -> Option<crate::skinned::Bound> {
+        use crate::skinned::{Bound, Look, SkinButton, at};
+        Some(match id {
+            "SBW_PageUp_Button" => Bound::carries(TurnsPages(true)),
+            "SBW_PageDown_Button" => Bound::carries(TurnsPages(false)),
+            _ => {
+                let Some(place) = id
+                    .strip_prefix("SBW_Spell")
+                    .and_then(|place| place.parse::<u8>().ok())
+                    .filter(|place| usize::from(*place) < crate::spellbook::PLACES)
+                else {
+                    return Some(Bound::nothing());
+                };
+                Bound::new(BookPlace(place), move |drawn, site| {
+                    drawn.insert((
+                        Button,
+                        BookPlace(place),
+                        SkinButton(site.button.look.clone()),
+                        crate::outbox::Needs::Capability(eq_client_core::Capability::Spellbook),
+                        crate::tooltip::Tooltip::default(),
+                    ));
+                })
+                .look(Look::Named("A_SpellBookSlot"))
+                .sets_picture()
+                .inside(move |inner, site, _| {
+                    let (x, y, size) = crate::skinned::decal_place(site.button, site.area);
+                    inner.spawn(crate::spell_icons::artwork_at(
+                        crate::spell_icons::Source::BookPlace(place),
+                        (x, y),
+                        size,
+                    ));
+                    inner.spawn((
+                        ChosenMark(place),
+                        Node {
+                            border: UiRect::all(px(2)),
+                            display: Display::None,
+                            ..at(0.0, 0.0, site.area.width, site.area.height)
+                        },
+                        BorderColor::all(crate::theme::EDGE_HOVER),
+                        bevy::ui::FocusPolicy::Pass,
+                    ));
+                })
+            }
+        })
+    }
+
+    fn leaves_out(&self, id: &str) -> bool {
+        matches!(
+            id,
+            "SBW_MemPage0_Button" | "SBW_MemPage1_Button" | "MeditateButton"
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests;

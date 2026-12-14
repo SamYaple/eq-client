@@ -332,5 +332,22 @@ impl Plugin for GivePlugin {
     }
 }
 
+/// How the give and trade windows bind their skins' buttons: Give or Trade
+/// hands over what the window holds, Cancel closes it, and the coin boxes
+/// hold what is offered.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {
+        match id {
+            "GVW_Give_Button" | "TRDW_Trade_Button" => {
+                Some(crate::skinned::Bound::makes("Gives", || GiveButton))
+            }
+            "GVW_Cancel_Button" | "TRDW_Cancel_Button" => Some(crate::skinned::closes(owner)),
+            _ => crate::coins::skin_box(id),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

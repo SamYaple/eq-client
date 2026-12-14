@@ -127,5 +127,93 @@ pub(crate) fn show(
     }
 }
 
+/// The words a button's window writes on it: blank until it does, wrapped
+/// and centred as a square button's are.
+fn written(site: &crate::skinned::Site, ink: Color) -> impl Bundle {
+    (
+        crate::theme::text("", crate::theme::Size::Small, ink),
+        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+        crate::skinned::at(1.0, 2.0, site.area.width - 2.0, site.area.height - 4.0),
+    )
+}
+
+/// How the Actions window binds its skin's buttons: the Main page's sit,
+/// stand and camp and the Combat page's attacks do what a hotbutton bound
+/// to them does, and a hold picks them up; Stand is kept under Sit and the
+/// one for the player's posture shows. The state-dependent main-page
+/// buttons start unseen. The Socials page's buttons and the Combat and
+/// Abilities pages' ability buttons show what they hold.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::hud::hotbar::{self, Pickable, Source};
+        use crate::outbox::Needs;
+        use crate::skinned::{AttackButton, Bound, Shows, SkinButton, SlashButton};
+        use eq_client_core::hotbar::Binding;
+        if let Some(control) = crate::socials::page::Control::of(id) {
+            let bound = Bound::carries(control).and(Needs::Nothing);
+            return Some(match control {
+                crate::socials::page::Control::Slot(slot) => {
+                    bound.inside(move |inner, site, ink| {
+                        inner.spawn((crate::socials::page::Caption(slot), written(site, ink)));
+                    })
+                }
+                crate::socials::page::Control::Turn(_) => bound,
+            });
+        }
+        if let Some(place) = crate::abilities::AbilityButton::named(id) {
+            return Some(
+                Bound::carries(place)
+                    .and((
+                        Pickable(Source::Ability(place)),
+                        Needs::Capability(Capability::Abilities),
+                    ))
+                    .inside(move |inner, site, ink| {
+                        inner.spawn((crate::abilities::AbilityLabel(place), written(site, ink)));
+                    }),
+            );
+        }
+        // The button and its hotbutton run one command, from one table;
+        // Melee Attack, which has none, toggles in `combat::input`.
+        let bound = |binding: Binding| {
+            Bound::new(binding, move |drawn, site| {
+                drawn.insert((
+                    bevy::prelude::Button,
+                    SkinButton(site.button.look.clone()),
+                    Pickable(Source::Fixed(binding)),
+                    hotbar::need(Some(binding)),
+                ));
+                match hotbar::command(binding) {
+                    Some(command) => drawn.insert(SlashButton(command)),
+                    None => drawn.insert(AttackButton),
+                };
+            })
+        };
+        let main = |action: Button, binding: Option<Binding>| {
+            let bound = Bound::carries(action).hidden();
+            match binding {
+                Some(binding) => bound.and(Pickable(Source::Fixed(binding))),
+                None => bound,
+            }
+        };
+        Some(match id {
+            "ACP_MeleeAttackButton" => bound(Binding::Attack),
+            "ACP_RangeAttackButton" => bound(Binding::RangedAttack),
+            "AMP_SitButton" => bound(Binding::Sit).twin(Some(Shows::WhilePlayerSits(false))),
+            "AMP_StandButton" => bound(Binding::Stand).twin(Some(Shows::WhilePlayerSits(true))),
+            "AMP_CampButton" => bound(Binding::Camp),
+            "AMP_InviteButton" => main(Button::Invite, Some(Binding::Invite)),
+            "AMP_FollowButton" => main(Button::Follow, Some(Binding::AcceptGroup)),
+            "AMP_DisbandButton" => main(Button::Disband, Some(Binding::Disband)),
+            "AMP_RunButton" => main(Button::Pace { walking: false }, None),
+            "AMP_WalkButton" => main(Button::Pace { walking: true }, None),
+            "AMP_FindButton" => main(Button::Find, None).and(Needs::Missing).dim(true),
+            "AMP_EndFindButton" => main(Button::EndFind, None),
+            _ => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;

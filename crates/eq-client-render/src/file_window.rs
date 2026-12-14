@@ -577,5 +577,14 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(Update, (fill, show).in_set(crate::Slot::Fill));
 }
 
+/// How the file window binds its skin's buttons.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        Control::of(id).map(crate::skinned::Bound::carries)
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -572,6 +572,95 @@ pub(super) fn window(online: Res<OnlineState>, mut shown: ResMut<Shown>, mut inv
     *invited = waiting;
 }
 
+/// How the Raid window binds its skin's buttons: Invite, Accept and Decline
+/// run the raid slash commands; Disband, Lock and Unlock, the twelve group
+/// buttons, No Group and Make Leader act for the member chosen. Accept and
+/// Decline are kept in Invite's and Disband's places, and Unlock in Lock's:
+/// one of each pair shows. Taking a group leader's mark is offered by no
+/// server type. Loot, options and text controls use the native
+/// leader/selection paths. Dump uses the existing local roster writer;
+/// Assist and Mark depend on received effective raid ranks.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::outbox::Needs;
+        use crate::skinned::{Bound, Shows, SkinButton};
+        use eq_client_core::{Capability, raid::delegation::Role};
+        let raiding = Needs::Capability(Capability::Raiding);
+        let acts = |action: RaidAction| {
+            Bound::carries(action)
+                .and(match action {
+                    RaidAction::Looter(_) => Needs::RaidLooter,
+                    RaidAction::Delegate(role) => Needs::RaidDelegate(role),
+                    _ => raiding,
+                })
+                .twin(match action {
+                    RaidAction::Disband => Some(Shows::WhileRaidInvited(false)),
+                    RaidAction::Lock(lock) => Some(Shows::WhileRaidLocked(!lock)),
+                    _ => None,
+                })
+        };
+        let runs = |command: &'static str, answers: bool| {
+            crate::skinned::runs(command)
+                .and(raiding)
+                .twin(Some(Shows::WhileRaidInvited(answers)))
+        };
+        let text = |action: details::EditAction| Bound::carries(action).and(Needs::RaidLeader);
+        let bound = match id {
+            "RAID_MainAssistButton" => acts(RaidAction::Delegate(Role::MainAssist)),
+            "RAID_MarkNPCButton" => acts(RaidAction::Delegate(Role::MarkNpc)),
+            // Invite invites the target, as `/raidinvite` with no name does.
+            "RAID_InviteButton" => runs("/raidinvite", false),
+            "RAID_AcceptButton" => runs("/raidaccept", true),
+            "RAID_DeclineButton" => runs("/raiddecline", true),
+            "RAID_DisbandButton" => acts(RaidAction::Disband),
+            "RAID_LockButton" => acts(RaidAction::Lock(true)),
+            "RAID_UnlockButton" => acts(RaidAction::Lock(false)),
+            "RAID_NoGroupButton" => acts(RaidAction::Move(None)),
+            "RAID_MakeLeaderButton" => acts(RaidAction::MakeLeader),
+            "RAID_AddLooterButton" => acts(RaidAction::Looter(true)),
+            "RAID_RemoveLooterButton" => acts(RaidAction::Looter(false)),
+            "RAID_OptionsButton" => {
+                crate::skinned::toggles(crate::windows::WindowId::RaidOptions).and(raiding)
+            }
+            "RAID_FindPCButton" => Bound::new("RaidFind", |drawn, site| {
+                drawn.insert((
+                    Button,
+                    find_pc::FindButton,
+                    SkinButton(site.button.look.clone()),
+                    Needs::RaidFind,
+                ));
+            }),
+            "RAID_DumpButton" => Bound::new("RaidDump", |drawn, site| {
+                drawn.insert((Button, DumpButton, SkinButton(site.button.look.clone())));
+            }),
+            "RAID_UpdateMOTDButton" | "UpdateMOTDButton" => text(details::EditAction::Motd),
+            "RAID_NoteUpdateButton" | "NoteUpdateButton" => text(details::EditAction::Note),
+            "RAID_RemoveLeaderButton" => crate::skinned::unoffered(Capability::RaidGroupLeaders),
+            _ => group_button(id)
+                .map_or_else(Bound::nothing, |group| acts(RaidAction::Move(Some(group)))),
+        };
+        // What a member control is, whatever it does, for the rules that
+        // enable it.
+        Some(match controls::Control::of(id) {
+            Some(control) => bound.and(control),
+            None => bound,
+        })
+    }
+}
+
+/// The raid group a Raid window group button moves into, from 0: its
+/// `RAID_Group1Button` to `RAID_Group12Button`.
+pub(crate) fn group_button(id: &str) -> Option<u8> {
+    id.strip_prefix("RAID_Group")?
+        .strip_suffix("Button")?
+        .parse::<u8>()
+        .ok()
+        .filter(|number| (1..=12).contains(number))
+        .map(|number| number - 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -367,5 +367,23 @@ pub(crate) fn practice_points(world: &ClientWorld) -> String {
     }
 }
 
+/// How the Training window binds its Train button.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        (id == "TrainButton").then(|| {
+            crate::skinned::Bound::new("Trains", |drawn, site| {
+                drawn.insert((
+                    Button,
+                    TrainButton,
+                    crate::skinned::SkinButton(site.button.look.clone()),
+                    crate::outbox::Needs::Capability(eq_client_core::Capability::Training),
+                ));
+            })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;
