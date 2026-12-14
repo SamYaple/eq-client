@@ -1523,7 +1523,8 @@ pub(super) fn input(
         Option<Res<crate::hud::messages::Messages>>,
     ),
 ) {
-    typing.escape_consumed = drag.as_ref().is_some_and(|drag| drag.escaped);
+    typing.escape_consumed =
+        std::mem::take(&mut typing.bazaar_escape) || drag.as_ref().is_some_and(|drag| drag.escaped);
     typing.chat_events.clear();
     if typing.editing_script || typing.editing_inspect || typing.editing_raid {
         paste.clear();
@@ -1615,6 +1616,7 @@ pub(super) fn input(
         || typing.alarm
         || typing.notes
         || typing.contacts
+        || typing.bazaar
         || typing.spell_search_claimed
     {
         keyboard.clear();

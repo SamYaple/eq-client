@@ -9,6 +9,10 @@ fn layout(app: &mut App) {
 }
 
 fn layout_at_scale(app: &mut App, scale: f32, physical_size: UVec2) {
+    layout_at_scale_and_dpi(app, scale, physical_size, 1.0);
+}
+
+fn layout_at_scale_and_dpi(app: &mut App, scale: f32, physical_size: UVec2, dpi: f32) {
     use bevy::{
         app::{HierarchyPropagatePlugin, PropagateSet, TaskPoolPlugin},
         camera::{ComputedCameraValues, RenderTargetInfo},
@@ -40,8 +44,8 @@ fn layout_at_scale(app: &mut App, scale: f32, physical_size: UVec2) {
         (
             propagate_ui_target_cameras,
             reflow::update,
-            ui_layout_system,
-            update_clipping_system,
+            ui_layout_system.in_set(bevy::ui::UiSystems::Layout),
+            update_clipping_system.in_set(bevy::ui::UiSystems::PostLayout),
         )
             .chain(),
     )
@@ -63,7 +67,7 @@ fn layout_at_scale(app: &mut App, scale: f32, physical_size: UVec2) {
             computed: ComputedCameraValues {
                 target_info: Some(RenderTargetInfo {
                     physical_size,
-                    scale_factor: 1.0,
+                    scale_factor: dpi,
                 }),
                 ..default()
             },

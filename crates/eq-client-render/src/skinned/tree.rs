@@ -118,15 +118,17 @@ pub(super) fn draw(
         width: inside.width,
         height: inside.height,
     };
-    window
-        .spawn((
-            Node {
-                overflow: Overflow::clip(),
-                ..at(inside.x, inside.y, inside.width, inside.height)
-            },
-            Geometry::inset(inside.x, inside.y, insets.right, insets.bottom),
-        ))
-        .with_children(|area| pieces(area, art, &screen.pieces, &client, context));
+    let mut area = window.spawn((
+        Node {
+            overflow: Overflow::clip(),
+            ..at(inside.x, inside.y, inside.width, inside.height)
+        },
+        Geometry::inset(inside.x, inside.y, insets.right, insets.bottom),
+    ));
+    if context.id == WindowId::BazaarSearch {
+        area.insert(super::bazaar_fit::Client);
+    }
+    area.with_children(|area| pieces(area, art, &screen.pieces, &client, context));
     title_bottom
 }
 
