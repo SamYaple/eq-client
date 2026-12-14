@@ -12,7 +12,7 @@ pub(super) struct Frame;
 #[derive(Component)]
 pub(crate) struct Piece(pub(super) Rect);
 
-type Relations<'w, 's> = Query<
+pub(super) type Relations<'w, 's> = Query<
     'w,
     's,
     (
@@ -23,7 +23,7 @@ type Relations<'w, 's> = Query<
 >;
 
 #[derive(Clone, Copy)]
-struct Grid {
+pub(super) struct Grid {
     origin: Vec2,
     cumulative: Vec2,
     scale: f32,
@@ -33,11 +33,16 @@ impl Grid {
     fn point(self, point: Vec2) -> Vec2 {
         self.origin + (self.cumulative + point * self.scale).round() - self.cumulative.round()
     }
+
+    /// An unrounded layout offset already expressed in physical pixels.
+    pub(super) fn physical_point(self, offset: Vec2) -> Vec2 {
+        self.origin + (self.cumulative + offset).round() - self.cumulative.round()
+    }
 }
 
 /// Applies only to the plain, rounded layout used by installed skin frames.
 /// An explicit unrounded layout or UI transform keeps Bevy's own geometry.
-fn grid(
+pub(super) fn grid(
     entity: Entity,
     node: &ComputedNode,
     transform: &UiGlobalTransform,

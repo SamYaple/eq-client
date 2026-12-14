@@ -3,12 +3,25 @@
 use super::*;
 use eq_client_assets::sidl::{Border, TitleBar, WindowTemplate};
 
+mod grid_controls;
+
 fn painted_app(
     directory: &Path,
     skin: &str,
     synthetic: Option<Screen>,
     percent: u16,
     viewport: UVec2,
+) -> (App, mpsc::Receiver<ClientCommand>) {
+    painted_app_at_dpi(directory, skin, synthetic, percent, viewport, 1.0)
+}
+
+fn painted_app_at_dpi(
+    directory: &Path,
+    skin: &str,
+    synthetic: Option<Screen>,
+    percent: u16,
+    viewport: UVec2,
+    dpi: f32,
 ) -> (App, mpsc::Receiver<ClientCommand>) {
     let scale = f32::from(percent) / 100.0;
     let (mut app, received) = fixture_with_setup(directory, skin, None, |app| {
@@ -24,6 +37,12 @@ fn painted_app(
             .unwrap()
             .resolution
             .set_physical_resolution(viewport.x, viewport.y);
+        world
+            .query::<&mut Window>()
+            .single_mut(world)
+            .unwrap()
+            .resolution
+            .set_scale_factor_override(Some(dpi));
         if let Some(screen) = synthetic {
             let mut screens = Screens::default();
             let key = (directory.to_owned(), skin.to_owned());
@@ -41,15 +60,9 @@ fn painted_app(
         crate::windows::register_layout(app);
         app.add_systems(Update, crate::windows::input.before(apply));
     });
-    layout_at_scale(&mut app, scale, viewport);
-    // The older containment fixture omitted this production post-layout pass.
-    // Mirror its ordering before clipping without adding another layout owner.
-    app.add_systems(
-        PostUpdate,
-        pixel_edges::snap
-            .after(bevy::ui::ui_layout_system)
-            .before(bevy::ui::update::update_clipping_system),
-    );
+    layout_at_scale_and_dpi(&mut app, scale, viewport, dpi);
+    // Use the production registration and its real layout/clipping sets.
+    register_border_pixels(&mut app);
     app.update();
     app.update();
     (app, received)
@@ -165,7 +178,12 @@ fn exercise_paint(app: &mut App, received: &mpsc::Receiver<ClientCommand>) -> bo
 fn zero_delta_paint_press(app: &mut App) {
     let root = frame(app);
     let rect = bounds(app, root);
-    let scale = app.world().resource::<UiScale>().0;
+    let scale = app
+        .world()
+        .get::<ComputedNode>(root)
+        .unwrap()
+        .inverse_scale_factor()
+        .recip();
     pointer(app, Vec2::new(rect.max.x - 2.0 * scale, rect.center().y));
     crate::clicks::testing::press(app, Some(root));
     crate::clicks::testing::release(app, None);

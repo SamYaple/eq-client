@@ -1,0 +1,1 @@
+- Keep a tight authored Bazaar Query button aligned with its frame at fractional UI scales, including its text and pointer geometry, without changing the window's saved size or placement.

@@ -58,7 +58,10 @@ mod reflow;
 mod trade_accept_tests;
 pub(crate) use reflow::update as reflow_layout;
 mod pixel_edges;
-pub(crate) use pixel_edges::register as register_border_pixels;
+pub(crate) fn register_border_pixels(app: &mut App) {
+    pixel_edges::register(app);
+    bazaar_fit::register(app);
+}
 #[cfg(test)]
 mod perimeter_tests;
 pub(crate) mod scrollbar;
