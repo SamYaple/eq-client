@@ -27,9 +27,9 @@ use editor::{edit, focus};
 pub(crate) use editor::{native_focus, spawn as editor_field};
 mod form;
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod reopen_tests;
+#[cfg(test)]
+mod tests;
 mod view;
 
 /// Queued slash opening and its current generation gate, cleared together.
@@ -134,6 +134,7 @@ fn follow(
     mut commands: Commands,
     mut form: ResMut<Form>,
     online: Res<OnlineState>,
+    shown: Res<Shown>,
     mut chat: ResMut<ChatState>,
     mut typing: ResMut<Typing>,
     mut dropdowns: Query<&mut crate::skinned::DropDown>,
@@ -145,15 +146,46 @@ fn follow(
             dropdown.clear_bazaar(&mut commands);
         }
     }
+    if !shown.displayed(WindowId::BazaarSearch) {
+        form.hidden();
+    }
     chat.bazaar.titanium = online.world().bazaar_ui_supported();
 }
 
 /// `/bazaar` opens; the ordinary window key separately toggles.
-fn open(mut chat: ResMut<ChatState>, mut shown: ResMut<Shown>, mut stack: ResMut<Stack>) {
+fn open(
+    mut chat: ResMut<ChatState>,
+    mut shown: ResMut<Shown>,
+    mut stack: ResMut<Stack>,
+    mut form: ResMut<Form>,
+) {
     if std::mem::take(&mut chat.bazaar.pending) && chat.bazaar.titanium {
+        if !shown.displayed(WindowId::BazaarSearch) {
+            form.hidden();
+        }
         shown.open(WindowId::BazaarSearch);
         stack.raise(WindowId::BazaarSearch);
     }
+}
+
+/// Observe actual visibility after window routing, before any button request.
+/// Skin/frame rebuilds and an already-visible `/bazaar` preserve the drafts.
+#[allow(clippy::needless_pass_by_value)]
+fn reopen(
+    shown: Res<Shown>,
+    online: Res<OnlineState>,
+    mut form: ResMut<Form>,
+    escape: Res<crate::escape::Escape>,
+) {
+    let current = shown.displayed(WindowId::BazaarSearch)
+        && online.world().in_world()
+        && online.world().bazaar_ui_supported();
+    // The ordinary window router can close and reopen on the same frame
+    // (Escape plus the toggle key). Keep that actual close observable.
+    if *escape == crate::escape::Escape::Close(WindowId::BazaarSearch) {
+        form.hidden();
+    }
+    form.show(current);
 }
 
 #[allow(clippy::needless_pass_by_value)]
@@ -231,6 +263,7 @@ pub(super) fn install(app: &mut App) {
                 .in_set(crate::Stage::Typing),
         )
         .add_systems(Update, open.in_set(crate::Stage::Route))
+        .add_systems(Update, reopen.in_set(crate::Stage::Input).before(input))
         .add_systems(Update, input.in_set(crate::Slot::Buttons))
         .add_systems(Update, view::window.in_set(crate::Slot::Frames))
         .add_systems(

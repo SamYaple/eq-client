@@ -86,6 +86,7 @@ pub(crate) struct Form {
     pub(super) input: EditInput,
     pub(super) feedback: Option<String>,
     scope: Option<(u64, Option<u64>)>,
+    displayed: bool,
     opened: Option<Opened>,
 }
 
@@ -120,6 +121,7 @@ impl Default for Form {
             input: EditInput::default(),
             feedback: None,
             scope: None,
+            displayed: false,
             opened: None,
         }
     }
@@ -156,10 +158,42 @@ impl Form {
 
     pub(super) fn reset(&mut self) {
         let scope = self.scope;
+        let displayed = self.displayed;
         *self = Self {
             scope,
+            displayed,
             ..Self::default()
         };
+    }
+
+    /// Remember a real hidden state before a later route opens the window.
+    pub(super) const fn hidden(&mut self) {
+        self.displayed = false;
+    }
+
+    /// Observe the settled visibility after routing, without owning any window.
+    pub(super) fn show(&mut self, displayed: bool) {
+        if displayed && !self.displayed {
+            self.reopen();
+        }
+        self.displayed = displayed;
+    }
+
+    /// Showing the hidden search window restores only its numeric drafts.
+    /// Keep the client's safe open upper price bound; explicit Reset still
+    /// owns the name and other filters.
+    fn reopen(&mut self) {
+        let defaults = Self::default();
+        for field in [
+            Field::MinPrice,
+            Field::MaxPrice,
+            Field::MinLevel,
+            Field::MaxLevel,
+        ] {
+            self.words[field.index()].clone_from(&defaults.words[field.index()]);
+        }
+        // A newly shown form never submits a hidden editor's queued Enter.
+        self.submit = false;
     }
 
     pub(super) fn refresh_traders(&mut self) {
