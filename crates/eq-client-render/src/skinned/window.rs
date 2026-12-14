@@ -5,6 +5,7 @@ use super::{Area, Shows};
 use crate::windows::WindowId;
 use bevy::prelude::*;
 use eq_client_assets::sidl;
+use eq_client_core::inventory::InventorySlot;
 
 /// Where a bound button is drawn: the skin's button, its place in the
 /// window and the window it is in.
@@ -268,6 +269,36 @@ pub(crate) trait SkinWindow: Send + Sync {
     /// centered in its box.
     fn centers(&self, _kind: Option<u32>) -> bool {
         false
+    }
+
+    /// The inventory slot a skin's slot number names in this window, and
+    /// for a bag's place its bag and its place in it: the player's own slot
+    /// of that number unless the window says otherwise.
+    fn slot_of(
+        &self,
+        _owner: WindowId,
+        number: i32,
+    ) -> Option<(InventorySlot, Option<(InventorySlot, u8)>)> {
+        Some((InventorySlot(number), None))
+    }
+
+    /// Draws one of the skin's item slots the window's own way, where it is
+    /// not a slot of the player's; `true` when it has answered for the slot.
+    fn slot(
+        &self,
+        _window: &mut ChildSpawnerCommands,
+        _art: &mut crate::sheets::Art,
+        _slot: &sidl::InvSlot,
+        _inside: &Area,
+        _owner: WindowId,
+    ) -> bool {
+        false
+    }
+
+    /// Which of the other party's places this slot shows, when it is not
+    /// the player's to fill.
+    fn others_slot(&self, _owner: WindowId, _slot: InventorySlot) -> Option<u8> {
+        None
     }
 }
 

@@ -1483,6 +1483,45 @@ fn button(parent: &mut ChildSpawnerCommands, action: Action, label: &str) {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    /// A loot place shows the corpse's item there; a merchant place is a
+    /// cell of the catalog. Any other slot in the merchant window is the
+    /// player's own.
+    fn slot(
+        &self,
+        window: &mut ChildSpawnerCommands,
+        art: &mut crate::sheets::Art,
+        slot: &eq_client_assets::sidl::InvSlot,
+        inside: &eq_client_assets::ui::Area,
+        owner: crate::windows::WindowId,
+    ) -> bool {
+        use crate::skinned::{at, picture};
+        if owner == crate::windows::WindowId::Loot {
+            crate::skinned::loot_slot(window, art, slot, inside);
+            return true;
+        }
+        let Some(place) = slot.slot.and_then(MerchantSlot::from_eq_type) else {
+            return false;
+        };
+        let area = slot.area_in(inside.width, inside.height);
+        window
+            .spawn((
+                Button,
+                place,
+                at(
+                    inside.x + area.x,
+                    inside.y + area.y,
+                    area.width,
+                    area.height,
+                ),
+            ))
+            .with_children(|cell| {
+                if let Some(piece) = &slot.background {
+                    picture(cell, art, piece, at(0.0, 0.0, area.width, area.height));
+                }
+            });
+        true
+    }
+
     /// The loot and merchant windows close as their Done buttons do,
     /// ending the loot or the shopping.
     fn close(

@@ -292,7 +292,7 @@ fn the_window_follows_the_worlds_and_closing_it_closes_the_worlds() {
 fn escape_and_the_close_box_close_the_window_and_following_goes_on() {
     // Both close here, as nothing toggles the track window (B2 run 1b:
     // Escape stopped at it and closed nothing, and its box was greyed).
-    assert!(crate::skinned::closes_here(WindowId::Tracking));
+    assert!(WindowId::Tracking.closes_here());
     let (tx, rx) = std::sync::mpsc::sync_channel(4);
     let mut app = crate::testing::app();
     app.insert_resource(Outbox::new(Some(tx))).add_systems(

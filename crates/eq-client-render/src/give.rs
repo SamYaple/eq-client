@@ -338,6 +338,22 @@ impl Plugin for GivePlugin {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    /// The trade window's other eight slots show what the other player
+    /// put in, and are not the player's to fill.
+    fn others_slot(
+        &self,
+        owner: crate::windows::WindowId,
+        slot: eq_client_core::inventory::InventorySlot,
+    ) -> Option<u8> {
+        if owner != crate::windows::WindowId::Trade {
+            return None;
+        }
+        slot.0
+            .checked_sub(eq_client_core::exchange::THEIR_FIRST_SLOT)
+            .and_then(|index| u8::try_from(index).ok())
+            .filter(|index| *index < 8)
+    }
+
     fn label(
         &self,
         name: &str,
