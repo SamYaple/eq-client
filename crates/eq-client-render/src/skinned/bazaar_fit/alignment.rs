@@ -110,7 +110,7 @@ fn shift_tree(
     }
     *shifts.entry(entity).or_default() += delta;
     if let Ok(children_of) = children.get(entity) {
-        for child in children_of.iter().copied() {
+        for &child in children_of {
             shift_tree(child, delta, children, shifts);
         }
     }
@@ -133,17 +133,12 @@ impl Layout<'_, '_> {
         {
             return None;
         }
-        let mut queries = self
-            .children
-            .get(client)
-            .ok()?
-            .iter()
-            .copied()
-            .filter(|child| {
-                self.ids.get(*child).is_ok_and(|id| {
-                    id.window == WindowId::BazaarSearch && id.id == "BZR_QueryButton"
-                })
-            });
+        let child_list = self.children.get(client).ok()?;
+        let mut queries = child_list.into_iter().copied().filter(|child| {
+            self.ids
+                .get(*child)
+                .is_ok_and(|id| id.window == WindowId::BazaarSearch && id.id == "BZR_QueryButton")
+        });
         let query = queries.next()?;
         if queries.next().is_some() || !plain(query, &self.relations) {
             return None;
