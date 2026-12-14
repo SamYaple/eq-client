@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 use crate::script::Step;
 use bevy::input_focus::FocusCause;
 
@@ -507,7 +508,11 @@ fn an_editor_has_exclusive_keyboard_focus_and_hiding_releases_it() {
         .resource_mut::<InputFocus>()
         .set(field, FocusCause::Pressed);
     app.update();
-    assert!(app.world().resource::<crate::keys::Typing>().editing_script);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Script)
+    );
     *app.world_mut().get_mut::<Interaction>(field).unwrap() = Interaction::Hovered;
     {
         let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
@@ -515,12 +520,20 @@ fn an_editor_has_exclusive_keyboard_focus_and_hiding_releases_it() {
         mouse.release(MouseButton::Left);
     }
     app.update();
-    assert!(app.world().resource::<crate::keys::Typing>().editing_script);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Script)
+    );
     app.world_mut()
         .resource_mut::<Shown>()
         .close(WindowId::Scripts);
     app.update();
-    assert!(!app.world().resource::<crate::keys::Typing>().editing_script);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Script)
+    );
     assert!(app.world().resource::<InputFocus>().get().is_none());
 }
 
@@ -548,14 +561,22 @@ fn a_paused_runs_source_keeps_the_keyboard_from_the_game() {
     app.update();
     // The read-only source keeps the keys, so Backspace can't open the map.
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(source));
-    assert!(app.world().resource::<crate::keys::Typing>().editing_script);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Script)
+    );
     // The name field is not the run's, so it never takes them.
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(path, FocusCause::Pressed);
     app.update();
     assert!(app.world().resource::<InputFocus>().get().is_none());
-    assert!(!app.world().resource::<crate::keys::Typing>().editing_script);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Script)
+    );
 }
 
 #[test]

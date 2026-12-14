@@ -13,6 +13,7 @@
 //!   map saves it first too; this client only does so when a label changed,
 //!   so a map it was never asked to change is never written.
 use super::{MapMotion, MapView, Projection};
+use crate::keys::Holder;
 use crate::{
     chat::ChatState,
     clicks::Clicks,
@@ -233,11 +234,11 @@ pub(super) fn focus(
             .iter()
             .any(|interaction| *interaction == Interaction::Pressed);
     }
-    typing.map_label = dialog.focus;
+    typing.set(Holder::MapLabel, dialog.focus);
     if dialog.focus {
         typing.composing = false;
-        typing.counting = false;
-        typing.map_search = false;
+        typing.set(Holder::Quantity, false);
+        typing.set(Holder::MapSearch, false);
     }
 }
 

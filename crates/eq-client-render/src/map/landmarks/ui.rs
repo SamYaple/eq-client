@@ -1,5 +1,6 @@
 //! Landmark controls, navigation guidance and map markers.
 use super::{Action, Landmarks, map_at};
+use crate::keys::Holder;
 use crate::{
     keys::Typing,
     map::{
@@ -134,7 +135,7 @@ pub(crate) fn present(
     for (label, mut text) in &mut labels {
         let wanted = match label {
             Label::Entry => {
-                let focused = typing.map_search && view.field == SearchBox::Landmark;
+                let focused = typing.has(Holder::MapSearch) && view.field == SearchBox::Landmark;
                 if state.draft.is_empty() && !focused {
                     PROMPT.into()
                 } else {

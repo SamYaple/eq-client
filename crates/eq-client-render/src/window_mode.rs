@@ -144,7 +144,7 @@ impl Plugin for WindowModePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::Typing;
+    use crate::keys::{Holder, Typing};
     use bevy::{
         input::{ButtonState, keyboard::Key},
         window::WindowResolution,
@@ -333,13 +333,17 @@ mod tests {
             WindowMode::Windowed
         );
         app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
-        app.world_mut().resource_mut::<Typing>().rebinding = true;
+        app.world_mut()
+            .resource_mut::<Typing>()
+            .set(Holder::Rebinding, true);
         press(&mut app, false);
         assert_eq!(
             app.world().get::<Window>(window).unwrap().mode,
             WindowMode::Windowed
         );
-        app.world_mut().resource_mut::<Typing>().rebinding = false;
+        app.world_mut()
+            .resource_mut::<Typing>()
+            .set(Holder::Rebinding, false);
         app.world_mut().resource_mut::<Typing>().composing = true;
         press(&mut app, false);
         assert_eq!(

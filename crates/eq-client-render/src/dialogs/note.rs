@@ -1,5 +1,6 @@
 //! The editable message on the local player's inspection.
 use super::{OnlineState, Outbox, Shown, WindowId};
+use crate::keys::Holder;
 use crate::profile_files::{CharacterProfile, Profile, Store, exact_name};
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText};
 use eq_client_core::{Capability, ClientCommand, inspection::InspectCommand};
@@ -183,10 +184,13 @@ pub(crate) fn focus(
             focus.clear();
         }
     }
-    typing.editing_inspect = focus.get().is_some_and(|e| fields.contains(e));
-    if typing.editing_inspect {
+    typing.set(
+        Holder::Inspect,
+        focus.get().is_some_and(|e| fields.contains(e)),
+    );
+    if typing.has(Holder::Inspect) {
         typing.composing = false;
-        typing.counting = false;
+        typing.set(Holder::Quantity, false);
     }
 }
 

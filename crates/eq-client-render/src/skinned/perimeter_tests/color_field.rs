@@ -1,5 +1,6 @@
 //! Real picker nodes, Bevy layout, cursor hit testing and keyboard messages.
 use super::{app, bounds, fixture};
+use crate::keys::Holder;
 use crate::skinned::color_picker::{self, CLIENT_COLORS, HexEdit, Paint, Part};
 use crate::{
     keys::Typing,
@@ -264,12 +265,12 @@ fn saved_slider_values_load_and_pointer_picks_update_the_preview_and_profile() {
 fn entering_hex_updates_the_same_swatch_and_escape_discards_an_invalid_edit() {
     let mut form = form();
     form.click(form.hex, Vec2::splat(0.5));
-    assert!(form.app.world().resource::<Typing>().color_hex);
+    assert!(form.app.world().resource::<Typing>().has(Holder::ColorHex));
     form.keys("#CC33FF", Key::Enter);
     form.assert_color([80, 20, 100], "#CC33FF");
     form.click(form.hex, Vec2::splat(0.5));
     form.keys("zz00zz", Key::Enter);
-    assert!(form.app.world().resource::<Typing>().color_hex);
+    assert!(form.app.world().resource::<Typing>().has(Holder::ColorHex));
     form.keys("", Key::Escape);
     assert!(form.app.world().resource::<Typing>().escape_consumed);
     form.assert_color([80, 20, 100], "#CC33FF");

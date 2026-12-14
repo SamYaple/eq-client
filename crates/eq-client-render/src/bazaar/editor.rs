@@ -4,6 +4,7 @@
 //! never picked or focused by Bevy, so only `Stage::Typing` translates keyboard
 //! messages. This also lets admission guards withdraw script input first.
 use super::{Field, Form};
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, modifiers},
     windows::{Shown, WindowId},
@@ -149,10 +150,10 @@ pub(super) fn focus(
                 focus.clear();
             }
             typing.composing = false;
-            typing.counting = false;
+            typing.set(Holder::Quantity, false);
         }
     }
-    typing.bazaar = form.editing.is_some();
+    typing.set(Holder::Bazaar, form.editing.is_some());
 }
 
 /// Native clicks must hand off before the workbench forwards Note input.
@@ -322,7 +323,7 @@ pub(super) fn edit(
                 form.editing = None;
                 typing.escape_consumed = true;
                 typing.bazaar_escape = true;
-                typing.bazaar = false;
+                typing.set(Holder::Bazaar, false);
             } else if edit.pending_paste.is_none() {
                 form.submit = true;
             }

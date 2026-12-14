@@ -26,6 +26,7 @@
 //! so one press closes it either way (live look 12-09; the program's edit
 //! box handling of Escape is not read).
 
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},
     windows::{Shown, Stack, WindowId},
@@ -441,11 +442,11 @@ fn focus(
             .iter()
             .any(|interaction| *interaction == Interaction::Pressed);
     }
-    typing.file_name = files.focus;
-    if typing.file_name {
+    typing.set(Holder::FileName, files.focus);
+    if typing.has(Holder::FileName) {
         typing.composing = false;
-        typing.counting = false;
-        typing.map_search = false;
+        typing.set(Holder::Quantity, false);
+        typing.set(Holder::MapSearch, false);
     }
 }
 

@@ -11,6 +11,7 @@ mod lengths;
 mod library;
 mod view;
 
+use crate::keys::Holder;
 use std::path::PathBuf;
 
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText};
@@ -329,10 +330,13 @@ fn claim_keyboard(
     if ours && (hidden || outside || !usable) {
         focus.clear();
     }
-    typing.editing_script = focus.get().is_some_and(|entity| fields.contains(entity));
-    if typing.editing_script {
+    typing.set(
+        Holder::Script,
+        focus.get().is_some_and(|entity| fields.contains(entity)),
+    );
+    if typing.has(Holder::Script) {
         typing.composing = false;
-        typing.counting = false;
+        typing.set(Holder::Quantity, false);
     }
 }
 

@@ -1,5 +1,6 @@
 //! The Titanium corpse window's `BroadcastButton` edits the active chat draft.
 use super::{ChatState, OnlineState, active_link_admission};
+use crate::keys::Holder;
 use crate::{clicks::Clicks, keys::Typing};
 use bevy::prelude::*;
 use eq_client_core::GameDialect;
@@ -16,7 +17,7 @@ pub(crate) fn click(
 ) {
     if clicks.any() && append(&mut chat, &online) {
         typing.composing = true;
-        typing.counting = false;
+        typing.set(Holder::Quantity, false);
     }
 }
 

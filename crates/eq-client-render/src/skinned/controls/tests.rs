@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 
 #[test]
 fn raid_loot_menu_preserves_authored_labels_and_keeps_unknown_received_modes_unselected() {
@@ -454,7 +455,7 @@ fn the_number_box_has_the_keyboard_as_the_window_opens() {
     };
     let shown = |app: &App| app.world().get::<Text>(number).unwrap().0.clone();
     let picked = |app: &App| app.world().resource::<InventoryState>().picked();
-    let counting = |app: &App| app.world().resource::<Typing>().counting;
+    let counting = |app: &App| app.world().resource::<Typing>().has(Holder::Quantity);
     let highlighted = |app: &App| {
         app.world()
             .get::<bevy::text::TextBackgroundColor>(number)

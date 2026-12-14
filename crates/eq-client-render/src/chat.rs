@@ -1,5 +1,6 @@
 //! Tabbed chat, with mobile palette colors and independent scroll positions.
 use super::targeted::{Targeted, targeted};
+use crate::keys::Holder;
 use crate::{
     online::OnlineState,
     profile_files::CharacterProfile,
@@ -511,9 +512,7 @@ impl ChatState {
             "composition_window": typing.composing.then_some(&owner_window),
             "owner_window": owner_window,
             "tell_recipient": self.groups.conversation(owner).map(|(peer, _)| peer),
-            "other_text_input_active": typing.color_hex || typing.counting || typing.logging_in || typing.map_search || typing.reporting || typing.editing_social || typing.map_label || typing.alarm || typing.notes || typing.contacts
-                || typing.spell_search || typing.spell_search_claimed || typing.spell_set_name
-                || typing.rebinding || typing.editing_script || typing.editing_inspect || typing.editing_raid || typing.creating_character,
+            "other_text_input_active": typing.any(crate::keys::Holders::REPORTED_AS_OTHER_INPUT) || typing.spell_search_claimed,
         })
     }
 
@@ -1526,7 +1525,7 @@ pub(super) fn input(
     typing.escape_consumed =
         std::mem::take(&mut typing.bazaar_escape) || drag.as_ref().is_some_and(|drag| drag.escaped);
     typing.chat_events.clear();
-    if typing.editing_script || typing.editing_inspect || typing.editing_raid {
+    if typing.has(Holder::Script) || typing.has(Holder::Inspect) || typing.has(Holder::Raid) {
         paste.clear();
         keyboard.clear();
         typing.composing = false;
@@ -1599,7 +1598,7 @@ pub(super) fn input(
         && state.groups.focus(marker.0)
     {
         typing.composing = true;
-        typing.counting = false;
+        typing.set(Holder::Quantity, false);
     }
     let send = send
         .iter()
@@ -1607,18 +1606,7 @@ pub(super) fn input(
         .is_some_and(|Send(id)| state.groups.focus(*id));
     state.sync_draft_owner();
     // Local text fields keep their keys out of chat.
-    if typing.color_hex
-        || typing.counting
-        || typing.map_search
-        || typing.reporting
-        || typing.editing_social
-        || typing.map_label
-        || typing.alarm
-        || typing.notes
-        || typing.contacts
-        || typing.bazaar
-        || typing.spell_search_claimed
-    {
+    if typing.any(crate::keys::Holders::KEEP_KEYS_FROM_CHAT) || typing.spell_search_claimed {
         keyboard.clear();
         paste.clear();
     }

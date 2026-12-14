@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 use crate::{
     chat::ChatState,
     clicks::testing as clicks,
@@ -257,14 +258,14 @@ fn an_unfocused_spellbook_accepts_input_from_an_attended_local_script() {
         .single(world)
         .unwrap();
     clicks::click(&mut app, field);
-    assert!(!app.world().resource::<Typing>().spell_search);
+    assert!(!app.world().resource::<Typing>().has(Holder::SpellSearch));
     app.insert_resource(
         Script::new(Vec::new())
             .local_session(true)
             .input_mode(InputMode::Attended),
     );
     clicks::click(&mut app, field);
-    assert!(app.world().resource::<Typing>().spell_search);
+    assert!(app.world().resource::<Typing>().has(Holder::SpellSearch));
 }
 
 #[test]
@@ -295,7 +296,7 @@ fn search_typing_and_repeats_never_reach_chat_or_movement() {
         .single(world)
         .unwrap();
     clicks::click(&mut app, field);
-    assert!(app.world().resource::<Typing>().spell_search);
+    assert!(app.world().resource::<Typing>().has(Holder::SpellSearch));
     key(
         &mut app,
         KeyCode::Slash,
@@ -308,7 +309,7 @@ fn search_typing_and_repeats_never_reach_chat_or_movement() {
     key(&mut app, KeyCode::Escape, Key::Escape, None, false);
     app.update();
     let typing = app.world().resource::<Typing>();
-    assert!(!typing.spell_search && typing.escape_consumed && !typing.composing);
+    assert!(!typing.has(Holder::SpellSearch) && typing.escape_consumed && !typing.composing);
     assert_eq!(app.world().resource::<BookView>().search.query, "/");
     key(
         &mut app,
@@ -339,5 +340,5 @@ fn search_typing_and_repeats_never_reach_chat_or_movement() {
         .resource_mut::<Shown>()
         .close(WindowId::Spellbook);
     app.update();
-    assert!(!app.world().resource::<Typing>().spell_search);
+    assert!(!app.world().resource::<Typing>().has(Holder::SpellSearch));
 }

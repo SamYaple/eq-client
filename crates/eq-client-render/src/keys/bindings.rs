@@ -1,5 +1,6 @@
 //! Editing the Keyboard page and keeping assignments per character.
 use super::{Act, Chord, KeyMap, Typing, key_name, scan_key};
+use crate::keys::Holder;
 use crate::profile_files::{CharacterProfile, Store};
 use bevy::{input::keyboard::KeyboardInput, prelude::*, window::PrimaryWindow};
 use std::{collections::BTreeMap, fmt::Write as _};
@@ -256,9 +257,9 @@ pub(crate) fn capture(
     if let Some(cell) = clicked {
         bindings.active = Some(cell);
         typing.composing = false;
-        typing.counting = false;
+        typing.set(Holder::Quantity, false);
     }
-    typing.rebinding = bindings.active.is_some();
+    typing.set(Holder::Rebinding, bindings.active.is_some());
     let Some(cell) = bindings.active else { return };
     if let Some(navigation) = &mut navigation {
         **navigation = default();
@@ -358,10 +359,14 @@ mod tests {
             .clear();
         app.update();
         assert!(on(&app));
-        app.world_mut().resource_mut::<Typing>().counting = true;
+        app.world_mut()
+            .resource_mut::<Typing>()
+            .set(Holder::Quantity, true);
         press(&mut app);
         assert!(on(&app));
-        app.world_mut().resource_mut::<Typing>().counting = false;
+        app.world_mut()
+            .resource_mut::<Typing>()
+            .set(Holder::Quantity, false);
         let window = {
             let world = app.world_mut();
             world
@@ -571,14 +576,14 @@ mod tests {
             app.world().resource::<KeyMap>().label(Act::FreeCamera),
             "Ctrl+K"
         );
-        assert!(app.world().resource::<Typing>().rebinding);
+        assert!(app.world().resource::<Typing>().has(Holder::Rebinding));
         assert!(
             !app.world()
                 .resource::<ButtonInput<KeyCode>>()
                 .pressed(KeyCode::KeyK)
         );
         app.update();
-        assert!(!app.world().resource::<Typing>().rebinding);
+        assert!(!app.world().resource::<Typing>().has(Holder::Rebinding));
         crate::clicks::testing::click(&mut app, button);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -626,7 +631,7 @@ mod tests {
                 .resource::<ButtonInput<KeyCode>>()
                 .just_pressed(KeyCode::KeyK)
         );
-        assert!(app.world().resource::<Typing>().rebinding);
+        assert!(app.world().resource::<Typing>().has(Holder::Rebinding));
     }
 
     #[test]

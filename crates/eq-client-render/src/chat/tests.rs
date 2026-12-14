@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 mod slash_help;
 mod spell_scribe;
 use bevy::{
@@ -239,7 +240,7 @@ fn input_report_preserves_unknown_and_omits_the_private_draft() {
         })
     );
     typing.composing = true;
-    typing.counting = true;
+    typing.set(Holder::Quantity, true);
     let report = chat.input_report(Some(&typing));
     assert_eq!(report["composing"], true);
     assert_eq!(
@@ -249,7 +250,7 @@ fn input_report_preserves_unknown_and_omits_the_private_draft() {
     assert_eq!(report["other_text_input_active"], true);
     assert!(!report.to_string().contains("private draft contents"));
     assert_eq!(chat.draft(), "private draft contents");
-    assert!(typing.composing && typing.counting);
+    assert!(typing.composing && typing.has(Holder::Quantity));
 }
 
 #[test]
@@ -259,10 +260,7 @@ fn input_report_names_the_detached_composition_window_only_while_composing() {
     else {
         panic!("expected a detached chat group")
     };
-    let mut typing = crate::keys::Typing {
-        composing: true,
-        ..default()
-    };
+    let mut typing = crate::keys::Typing::composing();
     assert_eq!(
         chat.input_report(Some(&typing))["composition_window"],
         serde_json::json!({"kind": "detached", "slot": slot})
@@ -1130,7 +1128,7 @@ fn typed_departure_detaches_the_admission_before_login_input_or_exit() {
         assert!(online.world().player().is_none());
         assert!(online.world().camp_completion().is_none());
         assert!(world.get_entity(old_scene).is_err());
-        assert!(world.resource::<crate::keys::Typing>().logging_in);
+        assert!(world.resource::<crate::keys::Typing>().has(Holder::Login));
         assert!(!world.resource::<crate::keys::Typing>().composing);
         assert!(matches!(queue.try_recv(), Err(TryRecvError::Disconnected)));
         assert!(
@@ -1217,7 +1215,7 @@ fn a_session_lost_in_the_world_returns_to_the_login_screen_with_its_reason() {
     assert_eq!(online.world().session_id(), None);
     assert!(online.world().player().is_none());
     assert!(world.get_entity(old_scene).is_err());
-    assert!(world.resource::<crate::keys::Typing>().logging_in);
+    assert!(world.resource::<crate::keys::Typing>().has(Holder::Login));
     // Back at the login screen, not out of the game.
     assert_eq!(world.resource::<Messages<AppExit>>().len(), 0);
 }
@@ -1682,10 +1680,7 @@ fn a_received_link_survives_prefix_edits_and_uses_the_normal_tell_path() {
     chat.draft.insert_text("/tell Friend See ");
     chat.draft.end();
     chat.draft.insert_text(" please");
-    let mut typing = crate::keys::Typing {
-        composing: true,
-        ..Default::default()
-    };
+    let mut typing = crate::keys::Typing::composing();
     submit_draft(
         &mut chat,
         &mut typing,
@@ -2555,10 +2550,10 @@ fn a_slash_leaves_the_quantity_windows_number_and_character_select_alone() {
     let (mut app, _receiver) = slash_app(true);
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .counting = true;
+        .set(Holder::Quantity, true);
     press_slash(&mut app);
     let typing = app.world().resource::<crate::keys::Typing>();
-    assert!(typing.counting && !typing.composing);
+    assert!(typing.has(Holder::Quantity) && !typing.composing);
     assert_eq!(app.world().resource::<ChatState>().draft.text(), "");
 
     let (mut app, _receiver) = slash_app(false);
@@ -2582,7 +2577,7 @@ fn the_chat_leaves_the_keys_to_the_quantity_windows_number() {
         .add_systems(Update, input);
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .counting = true;
+        .set(Holder::Quantity, true);
     for (key_code, logical_key) in [
         (KeyCode::Digit5, Key::Character("5".into())),
         (KeyCode::Enter, Key::Enter),
@@ -2598,7 +2593,7 @@ fn the_chat_leaves_the_keys_to_the_quantity_windows_number() {
     }
     app.update();
     let typing = app.world().resource::<crate::keys::Typing>();
-    assert!(typing.counting && !typing.composing);
+    assert!(typing.has(Holder::Quantity) && !typing.composing);
     assert_eq!(app.world().resource::<ChatState>().draft.text(), "");
 }
 

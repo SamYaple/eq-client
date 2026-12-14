@@ -1,6 +1,7 @@
 //! Ordered keyboard routing through Bevy input and the client's typing stages.
 //! Fabricated Window focus is logical routing evidence, not an OS focus check.
 use super::*;
+use crate::keys::Holder;
 use crate::keys::{Act, Chord, Keys};
 use bevy::input::{ButtonState, InputPlugin};
 
@@ -641,7 +642,7 @@ fn bazaar_handoff_does_not_change_an_unrelated_local_editors_chat_exclusion() {
     {
         let mut typing = app.world_mut().resource_mut::<crate::keys::Typing>();
         typing.composing = false;
-        typing.notes = true;
+        typing.set(Holder::Notes, true);
     }
     frame(
         &mut app,
@@ -694,7 +695,7 @@ fn bazaar_escape_handoff_is_consumed_before_an_existing_other_owner_returns() {
     {
         let mut typing = app.world_mut().resource_mut::<crate::keys::Typing>();
         typing.composing = false;
-        typing.editing_raid = true;
+        typing.set(Holder::Raid, true);
         typing.bazaar_escape = true;
     }
     frame(&mut app, []);
@@ -710,7 +711,11 @@ fn bazaar_escape_handoff_is_consumed_before_an_existing_other_owner_returns() {
             .resource::<crate::keys::Typing>()
             .escape_consumed
     );
-    assert!(app.world().resource::<crate::keys::Typing>().editing_raid);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Raid)
+    );
     assert_eq!(
         app.world().resource::<ChatState>().draft.text(),
         "Unrelated draft"

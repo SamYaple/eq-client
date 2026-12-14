@@ -1,5 +1,6 @@
 use super::super::management::tests::{member, online, queue};
 use super::*;
+use crate::keys::Holder;
 use crate::online::testing;
 use eq_client_core::{WorldEvent, guild::GuildUpdate, listing::GuildRank};
 
@@ -173,7 +174,7 @@ fn guild_public_field_uses_the_normal_click_text_and_update_routes() {
     };
     let field = button(&mut app, "PublicInput");
     click(&mut app, field);
-    assert!(app.world().resource::<Typing>().guild_note);
+    assert!(app.world().resource::<Typing>().has(Holder::GuildNote));
     app.world_mut().write_message(KeyboardInput {
         key_code: KeyCode::Slash,
         logical_key: Key::Character("/".into()),

@@ -20,6 +20,7 @@
 //! offers itself only once a run, not on zoning nor after another
 //! character enters. `/played` tells the time this run has lasted and,
 //! while the alarm is armed, the time left ([`crate::whereabouts`]).
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},
     online::OnlineState,
@@ -296,11 +297,11 @@ fn focus(
             .find(|(_, interaction)| **interaction == Interaction::Pressed)
             .map(|(field, _)| *field);
     }
-    typing.alarm = alarm.focus.is_some();
-    if typing.alarm {
+    typing.set(Holder::Alarm, alarm.focus.is_some());
+    if typing.has(Holder::Alarm) {
         typing.composing = false;
-        typing.counting = false;
-        typing.map_search = false;
+        typing.set(Holder::Quantity, false);
+        typing.set(Holder::MapSearch, false);
     }
 }
 

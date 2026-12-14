@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 use crate::{clicks::testing::click, online::testing, real_clock::TestNow};
 use bevy::{input::ButtonState, window::PrimaryWindow};
 use eq_client_core::{
@@ -236,7 +237,7 @@ fn bazaar_normal_text_input_and_fresh_enter_submit_once_while_held_enter_is_iner
     ));
     app.world_mut().write_message(key(Key::Escape, None, false));
     app.update();
-    assert!(!app.world().resource::<Typing>().bazaar);
+    assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
     assert!(app.world().resource::<Typing>().escape_consumed);
 }
 
@@ -358,7 +359,7 @@ fn bazaar_admission_and_dialect_changes_clear_queued_form_work_without_sending()
     assert_eq!(app.world().resource::<Form>().words(Field::Name), "");
     assert!(!app.world().resource::<Form>().submit);
     assert!(!app.world().resource::<ChatState>().bazaar.pending);
-    assert!(!app.world().resource::<Typing>().bazaar);
+    assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
     testing::generation(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         GameDialect::EqMac,

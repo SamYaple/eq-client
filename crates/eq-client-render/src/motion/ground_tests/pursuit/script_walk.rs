@@ -1,6 +1,7 @@
 //! Script acts keep calibrated movement while a text field owns native keys.
 use super::*;
 use crate::keys::Act;
+use crate::keys::Holder;
 
 #[test]
 fn script_walk_6721_text_fields_keep_forward_proposals_without_reading_their_keys() {
@@ -20,11 +21,11 @@ fn script_walk_6721_text_fields_keep_forward_proposals_without_reading_their_key
             let mut typing = scene.app.world_mut().resource_mut::<crate::keys::Typing>();
             match field {
                 "chat" => typing.composing = true,
-                "map" => typing.map_search = true,
-                "spell" => typing.spell_search = true,
-                "quantity" => typing.counting = true,
-                "report" => typing.reporting = true,
-                "script" => typing.editing_script = true,
+                "map" => typing.set(Holder::MapSearch, true),
+                "spell" => typing.set(Holder::SpellSearch, true),
+                "quantity" => typing.set(Holder::Quantity, true),
+                "report" => typing.set(Holder::Report, true),
+                "script" => typing.set(Holder::Script, true),
                 _ => unreachable!(),
             }
         }

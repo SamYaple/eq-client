@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 use crate::{
     clicks::testing as clicks,
     keys::Typing,
@@ -260,7 +261,7 @@ fn background_script_types_in_both_book_fields_until_native_input_reclaims_owner
     }
     let world = app.world();
     assert!(saw_text && passed_enter);
-    assert!(world.resource::<Typing>().spell_search);
+    assert!(world.resource::<Typing>().has(Holder::SpellSearch));
     assert_eq!(world.get::<Text>(search).unwrap().0, "w|");
     assert_eq!(
         world.resource::<Sets>().saved["b"],
@@ -286,7 +287,11 @@ fn background_script_types_in_both_book_fields_until_native_input_reclaims_owner
         assert_eq!(world.resource::<RunStatus>().phase(), Phase::Running);
         assert!(!world.resource::<crate::script::Script>().pointer_owned());
         let typing = world.resource::<Typing>();
-        assert!(!typing.spell_search && !typing.spell_set_name && !typing.composing);
+        assert!(
+            !typing.has(Holder::SpellSearch)
+                && !typing.has(Holder::SpellSetName)
+                && !typing.composing
+        );
         assert!(
             !world
                 .resource::<ButtonInput<KeyCode>>()
@@ -359,7 +364,7 @@ fn typed_names_save_rename_and_delete_the_selected_layout() {
     let (mut app, sent) = test_app(&folder, 2);
     click(&mut app, "SpellSets_Toggle");
     click(&mut app, "SpellSets_Name");
-    assert!(app.world().resource::<Typing>().spell_set_name);
+    assert!(app.world().resource::<Typing>().has(Holder::SpellSetName));
     key(
         &mut app,
         KeyCode::Slash,
@@ -369,7 +374,7 @@ fn typed_names_save_rename_and_delete_the_selected_layout() {
     key(&mut app, KeyCode::Escape, Key::Escape, None);
     app.update();
     let typing = app.world().resource::<Typing>();
-    assert!(!typing.spell_set_name && typing.escape_consumed && !typing.composing);
+    assert!(!typing.has(Holder::SpellSetName) && typing.escape_consumed && !typing.composing);
     assert!(
         !app.world()
             .resource::<ButtonInput<KeyCode>>()

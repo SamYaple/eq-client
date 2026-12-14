@@ -1,5 +1,6 @@
 //! The skinned editor stages changes to one character's fixed social slot.
 use super::{State, page};
+use crate::keys::Holder;
 use crate::{
     clicks::Clicks,
     keys::{Typing, search},
@@ -260,11 +261,11 @@ fn focus(
     } else {
         false
     };
-    typing.editing_social = active;
+    typing.set(Holder::Social, active);
     if active {
         typing.composing = false;
-        typing.counting = false;
-        typing.map_search = false;
+        typing.set(Holder::Quantity, false);
+        typing.set(Holder::MapSearch, false);
     }
 }
 

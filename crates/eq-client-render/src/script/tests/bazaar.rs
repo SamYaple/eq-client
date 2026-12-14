@@ -1,5 +1,6 @@
 //! Script pointer and key events enter the same form and one-flight sender.
 use super::{background, frame_at, laid_out};
+use crate::keys::Holder;
 use crate::{
     outbox::Outbox,
     script::{InputMode, Phase, Program, RunStatus, Script},
@@ -170,7 +171,11 @@ press("escape")
                 && !layout.glyphs.is_empty()),
         "Caret control requires an actually shaped name"
     );
-    assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Bazaar)
+    );
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Shared footer controls for the skinned and fallback spellbook.
 use super::{Gems, MAX_SETS, Sets, apply::Apply};
+use crate::keys::Holder;
 use crate::{
     chat::{ChatState, system_line},
     hud::action_bar::ActionRequests,
@@ -576,7 +577,7 @@ pub(crate) fn present(
             Label::Button(action) => (action.label(&sets).into(), None),
             _ if !expanded => continue,
             Label::Name => {
-                let (value, edge) = if typing.spell_set_name {
+                let (value, edge) = if typing.has(Holder::SpellSetName) {
                     (format!("{}|", sets.panel.draft), theme::FOCUS)
                 } else if sets.panel.draft.is_empty() {
                     ("Set name…".into(), theme::EDGE)

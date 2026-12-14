@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 use eq_client_core::{CharacterChoice, WorldEvent, creation::Rules};
 use std::sync::mpsc::{Receiver, sync_channel};
 
@@ -237,7 +238,7 @@ fn typing_is_claimed_and_enter_visits_review_before_submitting() {
         .add_systems(Update, (claim, input, present).chain());
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .editing_script = true;
+        .set(Holder::Script, true);
     app.world_mut().write_message(KeyboardInput {
         key_code: KeyCode::KeyX,
         logical_key: Key::Character("x".into()),
@@ -259,7 +260,7 @@ fn typing_is_claimed_and_enter_visits_review_before_submitting() {
     );
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .editing_script = false;
+        .set(Holder::Script, false);
     app.world_mut().write_message(KeyboardInput {
         key_code: KeyCode::KeyN,
         logical_key: Key::Character("newhero".into()),
@@ -282,7 +283,7 @@ fn typing_is_claimed_and_enter_visits_review_before_submitting() {
     assert!(
         app.world()
             .resource::<crate::keys::Typing>()
-            .creating_character
+            .has(Holder::CharacterCreate)
     );
     for page in [1, 2, 3] {
         app.world_mut()
@@ -336,7 +337,7 @@ fn escape_cancels_locally_and_keeps_the_frame_claimed() {
     assert!(
         app.world()
             .resource::<crate::keys::Typing>()
-            .creating_character
+            .has(Holder::CharacterCreate)
     );
     assert!(rx.try_recv().is_err());
     app.world_mut()
@@ -346,6 +347,6 @@ fn escape_cancels_locally_and_keeps_the_frame_claimed() {
     assert!(
         !app.world()
             .resource::<crate::keys::Typing>()
-            .creating_character
+            .has(Holder::CharacterCreate)
     );
 }

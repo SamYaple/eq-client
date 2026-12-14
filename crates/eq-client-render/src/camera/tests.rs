@@ -1,5 +1,6 @@
 use super::*;
 use crate::keys::Act;
+use crate::keys::Holder;
 
 #[test]
 fn the_mouse_turns_races_216_472_and_141_no_faster_than_the_program() {
@@ -225,17 +226,17 @@ fn free_camera_respects_typing_focus_and_vertical_keys() {
     // A text field other than the chat line keeps even the F-keys.
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .counting = true;
+        .set(Holder::Quantity, true);
     press(&mut app, KeyCode::F9);
     assert!(app.world().get::<FreeCamera>(camera).is_none());
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .counting = false;
+        .set(Holder::Quantity, false);
     press(&mut app, KeyCode::F9);
     let before = app.world().get::<Transform>(camera).unwrap().translation;
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .counting = true;
+        .set(Holder::Quantity, true);
     press(&mut app, KeyCode::KeyW);
     assert!(
         app.world()
@@ -246,7 +247,7 @@ fn free_camera_respects_typing_focus_and_vertical_keys() {
     );
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .counting = false;
+        .set(Holder::Quantity, false);
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()

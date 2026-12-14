@@ -17,6 +17,7 @@
 //! file for every account and character. This client keeps its own
 //! `notes.txt` in its settings directory, also one for every character,
 //! starting from the installation's file, which it never writes.
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},
     online::OnlineState,
@@ -257,11 +258,11 @@ fn focus(
             .iter()
             .any(|interaction| *interaction == Interaction::Pressed);
     }
-    typing.notes = notes.focus;
-    if typing.notes {
+    typing.set(Holder::Notes, notes.focus);
+    if typing.has(Holder::Notes) {
         typing.composing = false;
-        typing.counting = false;
-        typing.map_search = false;
+        typing.set(Holder::Quantity, false);
+        typing.set(Holder::MapSearch, false);
     }
 }
 

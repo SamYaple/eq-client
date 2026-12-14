@@ -459,7 +459,11 @@ mod tests {
         // The remembered account fills its box, and the password box waits;
         // what is typed there is the login screen's alone.
         assert_eq!(app.world().resource::<FrontEnd>().field, Field::Password);
-        assert!(app.world().resource::<crate::keys::Typing>().logging_in);
+        assert!(
+            app.world()
+                .resource::<crate::keys::Typing>()
+                .has(crate::keys::Holder::Login)
+        );
         type_text(&mut app, "se cret");
         let shown: Vec<String> = app
             .world_mut()
