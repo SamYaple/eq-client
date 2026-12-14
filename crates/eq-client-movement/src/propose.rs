@@ -92,19 +92,20 @@ pub(crate) fn propose(
     };
     // The program's turn keys only rotate a seated player (eqgame.exe
     // 0x4a2019, 0x4a2347): the body is not rested again. A seated player
-    // asked to go nowhere, whom no boat or lift carries and who stood before
-    // the step and stands after it, keeps the point it has, and the sample
-    // is a turn. One who falls is in the air before the step or after it,
-    // and goes on.
-    let turn = delta == Vec3::ZERO
+    // asked to go nowhere, whom no lift carries and who stood before the
+    // step and stands after it, keeps the point it has: on a boat that is
+    // where the boat has carried them, so the sample reports the boat's
+    // travel and nothing of their own. Off a boat the sample is a turn. One
+    // who falls is in the air before the step or after it, and goes on.
+    let still = delta == Vec3::ZERO
         && mode == MovementMode::Forward
-        && boat.is_none()
         && ride.carried.is_none()
         && !ride.sinking
         && stands(launched.previous_airborne.as_ref())
         && stands(controls.vertical.airborne.as_ref())
         && seated(reads);
-    let position = if turn { origin } else { position };
+    let turn = still && boat.is_none();
+    let position = if still { origin } else { position };
     if let Some(plan) = shore.as_mut()
         && position.distance_squared(landing + Vec3::Y * body.feet_offset) > 1e-8
     {
