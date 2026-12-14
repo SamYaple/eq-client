@@ -3,6 +3,7 @@ use super::*;
 use bevy::{ecs::system::RunSystemOnce, ui::ComputedStackIndex};
 
 mod first_scale;
+mod painted_query;
 
 const FIND: &str = "BZR_FindTraderButton";
 const HIDE: &str = "BZR_HideTradersButton";
