@@ -3,6 +3,7 @@
 //! where the player's options have Titanium do so.
 use super::{Bench, PLAYER, moved};
 use crate::PlayerBody;
+use eq_client_core::movement::{AirborneController, BodySphere, HeadroomProbe};
 use eq_client_core::{
     ClientCommand, Posture, PostureCommand, PostureState, WorldEvent,
     movement::{CollisionWorld, keys::Act},
@@ -109,11 +110,33 @@ fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
     // The program's turn keys only rotate a seated player (eqgame.exe
     // 0x4a2019, 0x4a2347). Each owner in turn: the ground frames a held
     // key gets, and the sample path a script's keys get.
-    for suppress_ground in [false, true] {
+    for (suppress_ground, sphere) in [(false, false), (true, false), (false, true), (true, true)] {
         let collision = CollisionWorld::new(super::floor(0.0)).unwrap();
+        let collision = if sphere {
+            let radius = 2.0;
+            collision
+                .with_body_sphere(BodySphere::new(radius, 3.0, 2.0))
+                .with_body_room(
+                    HeadroomProbe {
+                        floor_radius: 0.3,
+                        ceiling_radius: radius,
+                        floor_bias: 0.001,
+                        floor_offset: 0.0,
+                        retreat: 0.001,
+                        permits_missing_floor: false,
+                        permits_missing_ceiling: true,
+                    },
+                    6.0,
+                    0.5,
+                )
+        } else {
+            collision
+        };
         // A hair over where a still body rests, as a body sphere stands it.
         let mut bench = Bench::new(collision, Vec3::new(0.0, 3.001, 0.0), 384.0);
         bench.controls.test.suppress_ground = suppress_ground;
+        // A body that falls keeps its controller while it stands.
+        bench.controls.vertical.airborne = Some(AirborneController::default());
         let spawn_id = bench.world.player().unwrap().spawn_id;
         bench.news([WorldEvent::Posture {
             spawn_id,
@@ -126,7 +149,10 @@ fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
         for _ in 0..90 {
             for step in bench.frame(frame).into_iter().filter_map(super::stepped) {
                 let eq_client_core::StepCommand::Turn { heading, .. } = step.command else {
-                    panic!("suppress_ground {suppress_ground}: {:?}", step.command);
+                    panic!(
+                        "suppress_ground {suppress_ground} sphere {sphere}: {:?}",
+                        step.command
+                    );
                 };
                 turned |= heading.to_bits() != seat.heading.to_bits();
                 bench.accept_turn(step.stamp, heading);
@@ -134,13 +160,13 @@ fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
         }
         assert!(
             turned,
-            "suppress_ground {suppress_ground}: the turn is sent"
+            "suppress_ground {suppress_ground} sphere {sphere}: the turn is sent"
         );
         let held = bench.world.player().unwrap().position;
         assert_eq!(
             [held.x, held.y, held.z].map(f32::to_bits),
             [seat.x, seat.y, seat.z].map(f32::to_bits),
-            "suppress_ground {suppress_ground}: the seat is kept"
+            "suppress_ground {suppress_ground} sphere {sphere}: the seat is kept"
         );
         assert_ne!(held.heading.to_bits(), seat.heading.to_bits());
         // Let go: the still updates after the turn name no point either.
@@ -148,7 +174,10 @@ fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
         for _ in 0..90 {
             for step in bench.frame(frame).into_iter().filter_map(super::stepped) {
                 let eq_client_core::StepCommand::Turn { heading, .. } = step.command else {
-                    panic!("suppress_ground {suppress_ground}: {:?}", step.command);
+                    panic!(
+                        "suppress_ground {suppress_ground} sphere {sphere}: {:?}",
+                        step.command
+                    );
                 };
                 bench.accept_turn(step.stamp, heading);
             }

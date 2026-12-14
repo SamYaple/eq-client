@@ -92,16 +92,17 @@ pub(crate) fn propose(
     };
     // The program's turn keys only rotate a seated player (eqgame.exe
     // 0x4a2019, 0x4a2347): the body is not rested again. A seated player
-    // asked to go nowhere, whom no boat or lift carries and who was at rest and
-    // is at rest, keeps the point it has, and the sample is a turn. One
-    // who falls is in the air before the step or after it, and goes on.
+    // asked to go nowhere, whom no boat or lift carries and who stood before
+    // the step and stands after it, keeps the point it has, and the sample
+    // is a turn. One who falls is in the air before the step or after it,
+    // and goes on.
     let turn = delta == Vec3::ZERO
         && mode == MovementMode::Forward
         && boat.is_none()
         && ride.carried.is_none()
         && !ride.sinking
-        && launched.previous_airborne.is_none()
-        && controls.vertical.airborne.is_none()
+        && stands(launched.previous_airborne.as_ref())
+        && stands(controls.vertical.airborne.as_ref())
         && seated(reads);
     let position = if turn { origin } else { position };
     if let Some(plan) = shore.as_mut()
@@ -146,6 +147,15 @@ pub(crate) fn propose(
         facing,
         heading,
         turn,
+    })
+}
+
+/// Whether a body stands on its floor. A body that can fall keeps its
+/// controller while it stands: it is in the air only while the controller
+/// has a peak since the feet left the ground, or a speed of its own.
+fn stands(airborne: Option<&eq_client_core::movement::AirborneController>) -> bool {
+    airborne.is_none_or(|airborne| {
+        airborne.peak().is_none() && airborne.velocity() == 0.0 && airborne.drift() == Vec3::ZERO
     })
 }
 
