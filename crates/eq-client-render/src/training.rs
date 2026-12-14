@@ -371,6 +371,26 @@ pub(crate) fn practice_points(world: &ClientWorld) -> String {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        (id == "SkillList").then_some(crate::skinned::Listing::Training)
+    }
+
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        use crate::skinned::{Labelled, Shows};
+        use eq_client_core::money::{Coin, CoinPlace};
+        if name == "TRNW_PracticeCount" {
+            return Some(Labelled::carries(Shows::PracticePoints));
+        }
+        name.strip_prefix("TRNW_CoinCount")
+            .and_then(|index| index.parse::<usize>().ok())
+            .and_then(|index| Coin::ALL.get(index))
+            .map(|coin| Labelled::carries(Shows::Coins(CoinPlace::Purse, *coin)))
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         (id == "TrainButton").then(|| {
             crate::skinned::Bound::new("Trains", |drawn, site| {

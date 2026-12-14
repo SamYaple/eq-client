@@ -305,6 +305,74 @@ pub(crate) fn bind_field(
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn resizing(&self) -> Option<crate::skinned::Resizing> {
+        Some(crate::skinned::Resizing::Declared)
+    }
+
+    fn min_height(&self, screen: &eq_client_assets::sidl::Screen) -> Option<f32> {
+        crate::skinned::bazaar_minimum_height(screen)
+    }
+
+    fn client(&self, area: &mut bevy::ecs::system::EntityCommands<'_>) {
+        crate::skinned::bazaar_client(area);
+    }
+
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        bind_field(boxed, owner, id);
+    }
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if let Some(field) = Field::of(owner, id) {
+            words.insert(Words(field));
+        }
+    }
+    /// One line in the height left by the authored border. Keep horizontal
+    /// clipping and the existing local editor; omit multiline vertical
+    /// padding.
+    fn text_line(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        frame: &mut ChildSpawnerCommands<'_>,
+        client: eq_client_assets::ui::Area,
+        ink: Color,
+    ) -> bool {
+        let Some(field) = Field::of(owner, id) else {
+            return false;
+        };
+        editor_field(
+            frame,
+            field,
+            crate::skinned::at(client.x + 4.0, client.y, client.width - 8.0, client.height),
+            crate::theme::font(crate::theme::Size::Body),
+            ink,
+        );
+        true
+    }
+
+    fn drop_down(
+        &self,
+        id: &str,
+        owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Choosing> {
+        Filter::of(owner, Some(id)).map(crate::skinned::Choosing::Bazaar)
+    }
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        (id == "BZR_ItemList").then_some(crate::skinned::Listing::Bazaar)
+    }
+    fn resizes_lists(&self) -> bool {
+        true
+    }
+
     fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::Bound;
         Some(if id == "BZR_DoneButton" {

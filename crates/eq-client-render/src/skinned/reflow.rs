@@ -154,7 +154,8 @@ pub(super) fn eligible_scope(
     id: super::WindowId,
     screen: &eq_client_assets::sidl::Screen,
 ) -> Option<u64> {
-    if id == super::WindowId::BazaarSearch
+    let resizing = id.skin().resizing();
+    if resizing == Some(super::Resizing::Declared)
         && (!screen.area.width.is_finite()
             || !screen.area.height.is_finite()
             || screen.area.width <= 0.0
@@ -162,15 +163,15 @@ pub(super) fn eligible_scope(
     {
         return None;
     }
-    (id == super::WindowId::Map
+    (matches!(resizing, Some(super::Resizing::Free(_)))
         || (retains_geometry(id) && screen.sizable == eq_client_assets::sidl::Sizable::Enabled))
         .then(|| scope(skin, screen))
 }
 
 /// These windows keep child anchors when their outer frame changes size.
 /// Retaining geometry alone does not admit a resize or a saved size.
-pub(super) const fn retains_geometry(id: super::WindowId) -> bool {
-    id.is_chat() || matches!(id, super::WindowId::Map | super::WindowId::BazaarSearch)
+pub(super) fn retains_geometry(id: super::WindowId) -> bool {
+    id.is_chat() || id.skin().resizing().is_some()
 }
 
 #[cfg(test)]

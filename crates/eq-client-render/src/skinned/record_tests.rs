@@ -26,12 +26,23 @@ fn piece(world: &World, entity: Entity, depth: usize, out: &mut String) {
     let needs = world
         .get::<crate::outbox::Needs>(entity)
         .map_or_else(String::new, |needs| format!(" {needs:?}"));
+    let slider = world
+        .get::<SkinSlider>(entity)
+        .map_or_else(String::new, |slider| format!(" {:?}", slider.sets));
+    let chooses = world
+        .get::<DropDown>(entity)
+        .map_or_else(String::new, |drop_down| {
+            format!(" {:?}", drop_down.choosing())
+        });
+    let lists = world
+        .get::<controls::ListRows>(entity)
+        .map_or_else(String::new, |rows| format!(" {rows:?}"));
     let hidden = world
         .get::<Visibility>(entity)
         .is_some_and(|visibility| *visibility == Visibility::Hidden);
     let _ = writeln!(
         out,
-        "{:depth$}{depth}{id}{shows}{needs}{} [{}]",
+        "{:depth$}{depth}{id}{shows}{needs}{slider}{chooses}{lists}{} [{}]",
         "",
         if hidden { " hidden" } else { "" },
         names.join(", "),

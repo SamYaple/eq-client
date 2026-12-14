@@ -887,6 +887,49 @@ impl crate::skinned::SkinWindow for Skin {
 pub(crate) struct QuantitySkin;
 
 impl crate::skinned::SkinWindow for QuantitySkin {
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if id == Some(crate::skinned::AMOUNT_BOX) {
+            boxed.insert((Button, crate::skinned::AmountBox));
+        }
+    }
+    /// The number stays on one line, in the middle of the box's height.
+    fn text_line(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        frame: &mut ChildSpawnerCommands<'_>,
+        client: eq_client_assets::ui::Area,
+        ink: Color,
+    ) -> bool {
+        if id != Some(crate::skinned::AMOUNT_BOX) {
+            return false;
+        }
+        let node = Node {
+            align_items: AlignItems::Center,
+            ..crate::skinned::at(
+                client.x + 3.0,
+                client.y,
+                (client.width - 6.0).max(0.0),
+                client.height,
+            )
+        };
+        let words = (
+            crate::skinned::Amount,
+            crate::theme::text("", crate::theme::Size::Body, ink),
+        );
+        crate::skinned::aligned(frame, node, eq_client_assets::sidl::Align::Left, words);
+        true
+    }
+
+    fn slider(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Sets> {
+        (id == crate::skinned::QUANTITY_SLIDER).then_some(crate::skinned::Sets::Quantity)
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         (id == "QTYW_Accept_Button").then(|| crate::skinned::Bound::carries(SplitAction::Confirm))
     }

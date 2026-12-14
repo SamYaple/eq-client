@@ -137,6 +137,10 @@ pub(super) fn input(
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        (id == "SkinList").then_some(crate::skinned::Listing::InstalledSkins)
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         match id {
             "INIButton" => Some(crate::options::skin_checkbox(

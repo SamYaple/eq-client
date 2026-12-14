@@ -19,92 +19,14 @@ pub(super) const UI_SCALE_VALUE: &str = "EQC_QoL_UiScaleValueLabel";
 pub(super) const RUN_SPEED_SLIDER: &str = "EQC_QoL_RunSpeedSlider";
 pub(super) const RUN_SPEED_VALUE: &str = "EQC_QoL_RunSpeedValueLabel";
 
-/// The Options window's sliders this client keeps settings for, with the
-/// labels that show their values, by screen ID.
-const LEVEL_SLIDERS: [(&str, &str, Level); 17] = [
-    (
-        "ODP_FadeDelaySlider",
-        "ODP_FadeDelayValueLabel",
-        Level::FadeDelay,
-    ),
-    (
-        "ODP_FadeDurationSlider",
-        "ODP_FadeDurationValueLabel",
-        Level::FadeDuration,
-    ),
-    (
-        "ODP_WindowAlphaSlider",
-        "ODP_WindowAlphaValueLabel",
-        Level::WindowAlpha,
-    ),
-    (
-        "ODP_FadeToAlphaSlider",
-        "ODP_FadeToAlphaValueLabel",
-        Level::FadeToAlpha,
-    ),
-    (
-        "ODP_ClipPlaneSlider",
-        "ODP_ClipPlaneValueLabel",
-        Level::ClipPlane,
-    ),
-    (
-        "ODP_MaxFPSSlider",
-        "ODP_MaxFPSSliderValueLabel",
-        Level::MaxFps,
-    ),
-    (
-        "OMP_MouseSensitivitySlider",
-        "OMP_MouseSensitivityValueLabel",
-        Level::MouseSensitivity,
-    ),
-    (
-        "ODP_SpellParticlesOpacitySlider",
-        "ODP_SpellParticlesOpacityValueLabel",
-        Level::SpellParticleOpacity,
-    ),
-    (
-        "ODP_EnvironmentParticlesOpacitySlider",
-        "ODP_EnvironmentParticlesOpacityValueLabel",
-        Level::EnvironmentParticleOpacity,
-    ),
-    (
-        "ODP_ActorParticlesOpacitySlider",
-        "ODP_ActorParticlesOpacityValueLabel",
-        Level::ActorParticleOpacity,
-    ),
-    ("ODP_GammaSlider", "ODP_GammaValueLabel", Level::Gamma),
-    (
-        "ODP_LODBiasSlider",
-        "ODP_LODBiasSliderValueLabel",
-        Level::LodBias,
-    ),
-    (UI_SCALE_SLIDER, UI_SCALE_VALUE, Level::UiScale),
-    (RUN_SPEED_SLIDER, RUN_SPEED_VALUE, Level::RunSpeed),
-    (
-        "OGP_SoundVolumeSlider",
-        "OGP_SoundVolumeValueLabel",
-        Level::SoundVolume,
-    ),
-    (
-        "OGP_SoundRealismSlider",
-        "OGP_SoundRealismValueLabel",
-        Level::SoundRealism,
-    ),
-    (
-        "OGP_MusicVolumeSlider",
-        "OGP_MusicVolumeValueLabel",
-        Level::MusicVolume,
-    ),
-];
-
 /// The Keyboard page's list of key assignments, and the drop-down that
 /// filters it.
-const KEY_LIST: &str = "OKP_KeyboardAssignmentList";
-const KEY_FILTER: &str = "OKP_KeyboardFilterCombobox";
+pub(super) const KEY_LIST: &str = "OKP_KeyboardAssignmentList";
+pub(super) const KEY_FILTER: &str = "OKP_KeyboardFilterCombobox";
 
 /// The quantity window's slider, and the box that shows its number.
-const QUANTITY_SLIDER: &str = "QTYW_Slider";
-pub(super) const AMOUNT_BOX: &str = "QTYW_SliderInput";
+pub(crate) const QUANTITY_SLIDER: &str = "QTYW_Slider";
+pub(crate) const AMOUNT_BOX: &str = "QTYW_SliderInput";
 
 /// How tall a list's heading and each of its rows are.
 const ROW_HEIGHT: f32 = 15.0;
@@ -122,57 +44,15 @@ pub(crate) enum Sets {
     SongVolume,
 }
 
-/// What a slider sets, if the client keeps something for it.
-pub(super) fn slider_sets(id: Option<&str>, owner: WindowId) -> Option<Sets> {
-    let id = id?;
-    match owner {
-        WindowId::Options => LEVEL_SLIDERS
-            .iter()
-            .find(|(slider, _, _)| *slider == id)
-            .map(|(_, _, level)| Sets::Level(*level)),
-        WindowId::AdvancedDisplay => match id {
-            "ADOW_ActorClipPlaneSlider" => Some(Sets::Level(Level::ActorClipPlane)),
-            "ADOW_ShadowClipPlaneSlider" => Some(Sets::Level(Level::ShadowClipPlane)),
-            _ => None,
-        },
-        WindowId::Quantity => (id == QUANTITY_SLIDER).then_some(Sets::Quantity),
-        WindowId::ColorPicker => crate::map::picker_slider(owner, id).map(Sets::Channel),
-        WindowId::MusicPlayer => (id == "Volume").then_some(Sets::SongVolume),
-        _ => None,
-    }
-}
-
 /// What a slider's value label shows: the setting, if the client keeps one
 /// for the slider, or nothing.
-pub(super) enum ValueLabel {
+pub(crate) enum ValueLabel {
     Shows(Level),
     /// The mode of one kind of server filter, on the Filters page.
     Filter(eq_client_core::filters::FilterCategory),
     /// The Filters page's note on when a change reaches the server.
     FilterNote,
     Blank,
-}
-
-/// What a label shows, if it is one of the Options window's sliders' value
-/// labels; a slider the client keeps nothing for shows no value, rather
-/// than the skin's sample.
-pub(super) fn value_label(name: &str, owner: WindowId) -> Option<ValueLabel> {
-    if owner == WindowId::Options && name == super::filters::NOTE_ID {
-        return Some(ValueLabel::FilterNote);
-    }
-    if owner != WindowId::Options || !name.ends_with("ValueLabel") {
-        return None;
-    }
-    if let Some(category) = super::filters::filter_value(name) {
-        return Some(ValueLabel::Filter(category));
-    }
-    Some(
-        LEVEL_SLIDERS
-            .iter()
-            .find(|(_, label, _)| *label == name)
-            .map(|(_, _, level)| *level)
-            .map_or(ValueLabel::Blank, ValueLabel::Shows),
-    )
 }
 
 /// A slider the client keeps something for: pressing or dragging along it
@@ -251,7 +131,10 @@ pub(super) fn slider(
 ) {
     let area = slider.area;
     let look = &slider.look;
-    let sets = slider_sets(slider.id.as_deref(), owner);
+    let sets = slider
+        .id
+        .as_deref()
+        .and_then(|id| owner.skin().slider(id, owner));
     let size = |piece: Option<&eq_client_assets::sidl::Piece>| {
         piece.map_or((0.0, 0.0), |piece| {
             (to_f32(piece.width), to_f32(piece.height))
@@ -794,70 +677,6 @@ type ChoiceInput<'w> = (
     Option<ResMut<'w, crate::bazaar::Form>>,
 );
 
-/// What a drop-down chooses, if the client keeps a choice for it.
-fn choosing(id: Option<&str>, owner: WindowId) -> Option<Choosing> {
-    if let Some(filter) = crate::bazaar::Filter::of(owner, id) {
-        return Some(Choosing::Bazaar(filter));
-    }
-    match (owner, id) {
-        (WindowId::RaidOptions, Some("RAIDOPTIONS_SetLootTypeCombo")) => Some(Choosing::RaidLoot),
-        (WindowId::Tracking, Some("TRW_TrackPlayersCombobox")) => {
-            Some(Choosing::Track(crate::tracking::skin::Select::Players))
-        }
-        (WindowId::Tracking, Some("TRW_TrackSortCombobox")) => {
-            Some(Choosing::Track(crate::tracking::skin::Select::Sort))
-        }
-        (WindowId::Options, Some("OGP_ItemDroppingCombobox")) => Some(Choosing::ItemDropping),
-        (WindowId::Options, Some("OGP_FontSelector")) => Some(Choosing::Font),
-        (WindowId::Options, Some("ODP_SkyCombobox")) => Some(Choosing::Display(DisplayChoice::Sky)),
-        (WindowId::Options, Some("ODP_LoadScreenCombobox")) => {
-            Some(Choosing::Display(DisplayChoice::LoadingScreen))
-        }
-        (WindowId::AdvancedDisplay, Some("ADOW_SkyReflectionSizeCombobox")) => {
-            Some(Choosing::Display(DisplayChoice::SkyReflectionSize))
-        }
-        (WindowId::AdvancedDisplay, Some("ADOW_SkyUpdateIntervalCombobox")) => {
-            Some(Choosing::Display(DisplayChoice::SkyUpdateInterval))
-        }
-        (WindowId::Options, Some("OGP_PlayerTradeCombobox")) => Some(Choosing::PlayerTrade),
-        (WindowId::MusicPlayer, Some("SongSelector" | "MPW_SongSelector")) => Some(Choosing::Song),
-        (WindowId::FileSelection, Some("DirHistory")) => Some(Choosing::Folder),
-        (WindowId::Options, Some("FilterComboBox" | "OFP_FilterComboBox")) => {
-            Some(Choosing::FilterMode(None))
-        }
-        (WindowId::Options, Some("ODP_SpellParticlesDensityCombobox")) => {
-            Some(Choosing::OptionLevel(Level::SpellParticleDensity))
-        }
-        (WindowId::Options, Some("ODP_EnvironmentParticlesDensityCombobox")) => {
-            Some(Choosing::OptionLevel(Level::EnvironmentParticleDensity))
-        }
-        (WindowId::Options, Some("ODP_ActorParticlesDensityCombobox")) => {
-            Some(Choosing::OptionLevel(Level::ActorParticleDensity))
-        }
-        (WindowId::Options, Some("ODP_SpellParticlesNearClipCombobox")) => {
-            Some(Choosing::OptionLevel(Level::SpellParticleNearClip))
-        }
-        (WindowId::Options, Some("ODP_EnvironmentParticlesNearClipCombobox")) => {
-            Some(Choosing::OptionLevel(Level::EnvironmentParticleNearClip))
-        }
-        (WindowId::Options, Some("ODP_ActorParticlesNearClipCombobox")) => {
-            Some(Choosing::OptionLevel(Level::ActorParticleNearClip))
-        }
-        (WindowId::Options, Some("ODP_SpellParticlesFilterCombobox")) => {
-            Some(Choosing::OptionLevel(Level::SpellParticleFilter))
-        }
-        (WindowId::Options, Some("ODP_ActorParticlesFilterCombobox")) => {
-            Some(Choosing::OptionLevel(Level::ActorParticleFilter))
-        }
-        (WindowId::Options, Some(KEY_FILTER)) => Some(Choosing::KeyFilter),
-        (WindowId::Options, Some(id)) => {
-            super::filters::authored(id).map(|c| Choosing::FilterMode(Some(c)))
-        }
-        (WindowId::BugReport, Some("BugTypes")) => Some(Choosing::BugType),
-        _ => None,
-    }
-}
-
 fn raid_choices(authored: &[String]) -> Vec<String> {
     ["1", "2", "3"]
         .into_iter()
@@ -917,15 +736,20 @@ pub(super) fn combobox(
     inside: &Area,
     owner: WindowId,
 ) {
-    // The Tip of the Day window hides its history, which only the context
-    // tips show (read eq-1dl follow-up 4).
-    if owner == WindowId::Tips && combobox.id.as_deref() == Some("History") {
+    if combobox
+        .id
+        .as_deref()
+        .is_some_and(|id| owner.skin().leaves_out_list(id))
+    {
         return;
     }
     let area = combobox.anchors.map_or(combobox.area, |anchors| {
         anchors.within(inside.width, inside.height)
     });
-    let choosing = choosing(combobox.id.as_deref(), owner);
+    let choosing = combobox
+        .id
+        .as_deref()
+        .and_then(|id| owner.skin().drop_down(id, owner));
     let mut node = window.spawn(at(
         inside.x + area.x,
         inside.y + area.y,
@@ -1528,51 +1352,6 @@ pub(crate) struct ListRows {
     filter: Option<String>,
 }
 
-/// What a list shows, if the client fills it.
-fn listing(id: Option<&str>, owner: WindowId) -> Option<Listing> {
-    match (owner, id) {
-        (WindowId::BazaarSearch, Some("BZR_ItemList")) => Some(Listing::Bazaar),
-        (WindowId::Options, Some("ColorChooseList" | "OCP_ColorChooseList")) => {
-            Some(Listing::ChatColors)
-        }
-        (WindowId::Options, Some("FilterList" | "OFP_FilterList")) => {
-            Some(Listing::FilterCategories)
-        }
-        (WindowId::Options, Some(KEY_LIST)) => Some(Listing::Keys),
-        (WindowId::AlternateAdvancement, Some(id)) => {
-            crate::purchases::aa_skin::list_kind(id).map(Listing::Advancement)
-        }
-        (WindowId::Training, Some("SkillList")) => Some(Listing::Training),
-        (WindowId::Tracking, Some("TRW_TrackingList")) => Some(Listing::Tracking),
-        (WindowId::SkillSelect, Some("SKSW_SkillSelectorList")) => Some(Listing::SkillSelect),
-        (WindowId::LoadSkin, Some("SkinList")) => Some(Listing::InstalledSkins),
-        (WindowId::Skills, Some("SkillList")) => Some(Listing::Skills),
-        (WindowId::Friends, Some("FriendsList")) => {
-            Some(Listing::Contacts(crate::contacts::window::Page::Friends))
-        }
-        (WindowId::Friends, Some("IgnoreList")) => {
-            Some(Listing::Contacts(crate::contacts::window::Page::Ignore))
-        }
-        (WindowId::Guild, Some("MemberList")) => Some(Listing::Guild),
-        (WindowId::Story, Some("StoryList")) => Some(Listing::Story),
-        (WindowId::FileSelection, Some("FileList")) => Some(Listing::Files),
-        (WindowId::Merchant, Some("ItemList")) => Some(Listing::Merchant),
-        (WindowId::Raid, Some("RAID_PlayerList")) => {
-            Some(Listing::Raid(crate::raid::RaidList::Grouped))
-        }
-        (WindowId::Raid, Some("RAID_NoteList")) => {
-            Some(Listing::Raid(crate::raid::RaidList::Notes))
-        }
-        (WindowId::RaidOptions, Some("RAIDOPTIONS_LooterList")) => {
-            Some(Listing::Raid(crate::raid::RaidList::Looters))
-        }
-        (WindowId::Raid, Some("RAID_NotInGroupPlayerList")) => {
-            Some(Listing::Raid(crate::raid::RaidList::Ungrouped))
-        }
-        _ => None,
-    }
-}
-
 /// A list: its frame, its columns' headings, and its rows under them.
 pub(super) fn listbox(
     window: &mut ChildSpawnerCommands,
@@ -1591,7 +1370,10 @@ pub(super) fn listbox(
             width: inside.width,
             height: inside.height,
         });
-    let listing = listing(list.id.as_deref(), owner);
+    let listing = list
+        .id
+        .as_deref()
+        .and_then(|id| owner.skin().list(id, owner));
     // A press anywhere on the list stays on it, its rows and headings
     // included, rather than dragging its window. Nothing of it draws outside
     // its box, as columns wider than the skin makes it would.
@@ -1608,7 +1390,7 @@ pub(super) fn listbox(
         BackgroundColor(theme::INSET),
         crate::windows::KeepsPress,
     ));
-    if owner.is_chat() || owner == WindowId::BazaarSearch {
+    if owner.is_chat() || owner.skin().resizes_lists() {
         if let Some(anchors) = list.anchors {
             drawn.insert(super::reflow::Geometry(anchors));
         } else if list.area.is_none() {
@@ -1651,7 +1433,7 @@ pub(super) fn listbox(
             },
             ScrollPosition::default(),
         ));
-        if owner.is_chat() || owner == WindowId::BazaarSearch {
+        if owner.is_chat() || owner.skin().resizes_lists() {
             let insets = list
                 .template
                 .as_ref()
@@ -1691,7 +1473,7 @@ fn list_scrollbar(
     (scrolled, owner): (Entity, WindowId),
     size: Vec2,
 ) {
-    if owner == WindowId::BazaarSearch {
+    if owner.skin().resizes_lists() {
         super::scrollbar::retained(frame, art, look, client, (scrolled, Some(owner)), size);
     } else {
         super::scrollbar::spawn(frame, art, look, client, (scrolled, Some(owner)));
@@ -1937,3 +1719,27 @@ impl KeyGroup {
 
 #[cfg(test)]
 mod tests;
+
+/// What a slider sets, as its window says, for tests.
+#[cfg(test)]
+pub(super) fn slider_sets(id: Option<&str>, owner: WindowId) -> Option<Sets> {
+    owner.skin().slider(id?, owner)
+}
+
+/// What a label shows of a slider or setting, as its window says, for tests.
+#[cfg(test)]
+pub(super) fn value_label(name: &str, owner: WindowId) -> Option<ValueLabel> {
+    owner.skin().value_label(name)
+}
+
+/// What a drop-down chooses, as its window says, for tests.
+#[cfg(test)]
+fn choosing(id: Option<&str>, owner: WindowId) -> Option<Choosing> {
+    owner.skin().drop_down(id?, owner)
+}
+
+/// What a list shows, as its window says, for tests.
+#[cfg(test)]
+fn listing(id: Option<&str>, owner: WindowId) -> Option<Listing> {
+    owner.skin().list(id?, owner)
+}

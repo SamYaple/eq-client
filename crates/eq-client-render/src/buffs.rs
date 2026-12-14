@@ -767,7 +767,33 @@ impl Plugin for BuffsPlugin {
 /// leaves an empty slot blank; hovering one names its buff.
 pub(crate) struct Skin(pub(crate) eq_client_core::buffs::EffectWindow);
 
+/// The buff whose name a label of an effects window shows, by the label's
+/// number (`EQType`): 500 on for the long window's buttons and 600 on for
+/// the short one's, as the skins that name their buffs number them. Other
+/// windows' labels keep their own numbering.
+pub(crate) const fn effect_label(kind: u32) -> Option<(eq_client_core::buffs::EffectWindow, u32)> {
+    use eq_client_core::buffs::EffectWindow;
+    match kind {
+        500..=599 => Some((EffectWindow::Long, kind - 500)),
+        600..=699 => Some((EffectWindow::Short, kind - 600)),
+        _ => None,
+    }
+}
+
 impl crate::skinned::SkinWindow for Skin {
+    fn holds_stacked(&self) -> bool {
+        true
+    }
+
+    fn numbered(
+        &self,
+        kind: u32,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Shows> {
+        // Either effects window reads the number alike.
+        effect_label(kind).map(|(window, index)| crate::skinned::Shows::BuffName(window, index))
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::{Bound, Shows};
         let window = self.0;

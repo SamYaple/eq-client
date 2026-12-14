@@ -369,6 +369,25 @@ pub(crate) fn install(app: &mut App) {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        bind_field(owner, id, boxed);
+    }
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if let Some(field) = id.filter(|_| owner == WINDOW).and_then(Field::of) {
+            words.insert(Words(field));
+        }
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         let control = Control::of(id)?;
         Some(crate::skinned::Bound::new(control, move |drawn, site| {

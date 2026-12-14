@@ -233,6 +233,15 @@ pub(crate) fn skin_box(id: &str) -> Option<crate::skinned::Bound> {
 pub(crate) struct BankSkin;
 
 impl crate::skinned::SkinWindow for BankSkin {
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        (name == "BW_BankerName")
+            .then(|| crate::skinned::Labelled::carries(crate::skinned::Shows::Banker))
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         if id == "ChangeButton" {
             return Some(

@@ -1160,6 +1160,29 @@ pub(crate) fn install(app: &mut App) {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn gauge(&self, name: &str) -> Option<crate::skinned::Shows> {
+        is_song_timer(name).then_some(crate::skinned::Shows::SongTime)
+    }
+
+    fn slider(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Sets> {
+        (id == "Volume").then_some(crate::skinned::Sets::SongVolume)
+    }
+    fn drop_down(
+        &self,
+        id: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Choosing> {
+        matches!(id, "SongSelector" | "MPW_SongSelector").then_some(crate::skinned::Choosing::Song)
+    }
+
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        Clock::of(name).map(|part| crate::skinned::Labelled::carries(part).first())
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         Control::of(id).map(crate::skinned::Bound::carries)
     }

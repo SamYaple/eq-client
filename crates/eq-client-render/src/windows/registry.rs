@@ -513,7 +513,8 @@ impl WindowId {
         match self {
             Self::BazaarSearch => &crate::bazaar::Skin,
             Self::AlternateAdvancement => &crate::purchases::aa_skin::Skin,
-            Self::Map | Self::MapToolbar => &crate::map::Skin,
+            Self::Map => &crate::map::Skin,
+            Self::MapToolbar => &crate::map::ToolbarSkin,
             Self::EditLabel => &crate::map::LabelSkin,
             Self::ColorPicker => &crate::map::PickerSkin,
             Self::Alarm => &crate::alarm::Skin,
@@ -551,6 +552,12 @@ impl WindowId {
             Self::Spells => &crate::skinned::gem::Skin,
             Self::Options => &crate::skinned::options_window::Skin,
             Self::AdvancedDisplay => &crate::skinned::options_window::AdvancedSkin,
+            Self::Target => &crate::target::Skin,
+            Self::Compass => &crate::compass::Skin,
+            Self::Note => &crate::reading::NoteSkin,
+            Self::PlayerNotes => &crate::player_notes::Skin,
+            Self::Guild => &crate::guild::Skin,
+            Self::Skills | Self::SkillSelect => &crate::skills::Skin,
             _ => &crate::skinned::Plain,
         }
     }

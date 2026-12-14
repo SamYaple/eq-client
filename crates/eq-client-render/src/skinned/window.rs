@@ -28,6 +28,321 @@ pub(crate) trait SkinWindow: Send + Sync {
     fn leaves_out(&self, _id: &str) -> bool {
         false
     }
+
+    /// What the skin's label with this name is, in this window; None for
+    /// one that says only the skin's words or what its number names.
+    fn label(&self, _name: &str, _owner: WindowId) -> Option<Labelled> {
+        None
+    }
+
+    /// Whether the window leaves the skin's label with this name out.
+    fn leaves_out_label(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// What a label with this number shows in this window, where the
+    /// window gives the number a meaning of its own.
+    fn numbered(&self, _kind: u32, _owner: WindowId) -> Option<Shows> {
+        None
+    }
+
+    /// What the skin's slider with this id sets, if the client keeps
+    /// something for it.
+    fn slider(&self, _id: &str, _owner: WindowId) -> Option<super::Sets> {
+        None
+    }
+
+    /// What the skin's drop-down with this id chooses, if the client keeps
+    /// a choice for it.
+    fn drop_down(&self, _id: &str, _owner: WindowId) -> Option<super::Choosing> {
+        None
+    }
+
+    /// What the skin's list with this id shows, if the client fills it.
+    fn list(&self, _id: &str, _owner: WindowId) -> Option<super::Listing> {
+        None
+    }
+
+    /// Whether the window leaves the skin's list with this id out.
+    fn leaves_out_list(&self, _id: &str) -> bool {
+        false
+    }
+
+    /// Whether the window's lists follow its size as it is resized, their
+    /// scrollbars kept.
+    fn resizes_lists(&self) -> bool {
+        false
+    }
+
+    /// What a label with this name shows of a slider or a setting of the
+    /// window's.
+    fn value_label(&self, _name: &str) -> Option<super::ValueLabel> {
+        None
+    }
+
+    /// Gives the skin's text box with this id what the window keeps for
+    /// it, as what a click on it does.
+    fn text_box(&self, _id: Option<&str>, _owner: WindowId, _boxed: &mut EntityCommands<'_>) {}
+
+    /// Gives the words in the skin's text box with this id what fills
+    /// them.
+    fn text_words(&self, _id: Option<&str>, _owner: WindowId, _words: &mut EntityCommands<'_>) {}
+
+    /// Draws the window's own single line inside the skin's text box with
+    /// this id, in place of words that wrap and scroll; false where the
+    /// window has none.
+    fn text_line(
+        &self,
+        _id: Option<&str>,
+        _owner: WindowId,
+        _frame: &mut ChildSpawnerCommands<'_>,
+        _client: Area,
+        _ink: Color,
+    ) -> bool {
+        false
+    }
+
+    /// Draws the window's own field at the skin's text box with this id,
+    /// in place of the box; false where the window has none.
+    fn text_field(
+        &self,
+        _id: Option<&str>,
+        _owner: WindowId,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _node: Node,
+    ) -> bool {
+        false
+    }
+
+    /// Gives the window's backdrop what the window keeps for it.
+    fn backdrop(&self, _backdrop: &mut EntityCommands<'_>) {}
+
+    /// Gives the area the window's pieces lie in what the window keeps for
+    /// it.
+    fn client(&self, _area: &mut EntityCommands<'_>) {}
+
+    /// Gives a picture of the skin's with this id what the window keeps
+    /// for it.
+    fn picture(&self, _id: Option<&str>, _picture: &mut EntityCommands<'_>) {}
+
+    /// What the skin's gauge with this name shows, where the window fills
+    /// it with something of its own.
+    fn gauge(&self, _name: &str) -> Option<Shows> {
+        None
+    }
+
+    /// Draws the skin's label itself, in place of the toolkit; false where
+    /// the window has nothing of its own for it.
+    fn draws_label(
+        &self,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _label: &eq_client_assets::sidl::Label,
+        _inside: &Area,
+    ) -> bool {
+        false
+    }
+
+    /// Whether the window leaves this piece of its skin out altogether.
+    fn leaves_out_piece(&self, _name: &str, _element: &eq_client_assets::sidl::Element) -> bool {
+        false
+    }
+
+    /// Whether the skin's view with this name is one the window draws in.
+    fn draws_in(&self, _view: &str) -> bool {
+        false
+    }
+
+    /// Gives the view the window draws in what the window keeps for it.
+    fn canvas(&self, _canvas: &mut EntityCommands<'_>) {}
+
+    /// How the window's tab boxes show their pages, a tab for each; None
+    /// for a window that shows only the first page.
+    fn tabs(&self) -> Option<TabRules> {
+        None
+    }
+
+    /// The pages of the window's outermost tab box, where the window adds
+    /// its own to the skin's.
+    fn pages(
+        &self,
+        _tabs: &eq_client_assets::sidl::TabBox,
+        _size: Vec2,
+    ) -> Option<Vec<eq_client_assets::sidl::Page>> {
+        None
+    }
+
+    /// Whether a page the skin places stretches with the window as it is
+    /// resized, where others keep to their start.
+    fn stretches_pages(&self) -> bool {
+        false
+    }
+
+    /// Gives the page of a tab box what the window keeps for it.
+    fn page(&self, _page: &eq_client_assets::sidl::Page, _viewport: &mut EntityCommands<'_>) {}
+
+    /// How the player resizes the window, where they may.
+    fn resizing(&self) -> Option<Resizing> {
+        None
+    }
+
+    /// Whether the window is drawn from the skin even while the option to
+    /// draw hidden windows is off.
+    fn always_drawn(&self) -> bool {
+        false
+    }
+
+    /// The least height the window keeps for what it must show, where its
+    /// skin's screen has one.
+    fn min_height(&self, _screen: &eq_client_assets::sidl::Screen) -> Option<f32> {
+        None
+    }
+
+    /// Whether the skin's screen, if it has one for the window, has what
+    /// the window needs to be drawn from it; where it does not, the
+    /// client's own panel stays.
+    fn usable(&self, _screen: Option<&eq_client_assets::sidl::Screen>) -> bool {
+        true
+    }
+
+    /// Fits the skin's screen to what the client offers; false where the
+    /// screen cannot be drawn.
+    fn adapt(&self, _screen: &mut eq_client_assets::sidl::Screen) -> bool {
+        true
+    }
+
+    /// How much taller than its skin's screen the window is, for a footer
+    /// of the client's own.
+    fn footer(&self) -> f32 {
+        0.0
+    }
+
+    /// Draws what the window adds to its frame beside the skin's pieces.
+    fn frame_extras(
+        &self,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _frame: Entity,
+        _screen: &eq_client_assets::sidl::Screen,
+    ) {
+    }
+
+    /// The title the window shows where its skin gives none.
+    fn title(&self, _owner: WindowId) -> Option<&'static str> {
+        None
+    }
+
+    /// Gives the title bar's close box what closing this window does,
+    /// where that is more than closing it; false where it only closes.
+    fn close(&self, _owner: WindowId, _drawn: &mut EntityCommands<'_>) -> bool {
+        false
+    }
+
+    /// Whether the window grows to hold the buttons its skin places that
+    /// the toolkit stacks.
+    fn holds_stacked(&self) -> bool {
+        false
+    }
+
+    /// Whether the window writes its title itself where its skin gives no
+    /// words for it.
+    fn fills_title(&self) -> bool {
+        false
+    }
+
+    /// Gives the title the window writes itself what fills it.
+    fn title_words(&self, _title: &mut EntityCommands<'_>) {}
+
+    /// Draws something of the window's own in place of a label the skin
+    /// neither numbers nor the window names; false where it has nothing.
+    fn plain_label(
+        &self,
+        _name: &str,
+        _owner: WindowId,
+        _window: &mut ChildSpawnerCommands<'_>,
+        _node: &Node,
+        _size: crate::theme::Size,
+    ) -> bool {
+        false
+    }
+
+    /// Whether a label with this number is the window's one bold line,
+    /// centered in its box.
+    fn centers(&self, _kind: Option<u32>) -> bool {
+        false
+    }
+}
+
+/// What a label the skin draws is in the client, as its window says: its
+/// words start empty and the window's systems write them.
+pub(crate) struct Labelled {
+    what: String,
+    carry: Box<dyn Fn(&mut EntityCommands) + Send + Sync>,
+    /// Whether it is this even where the skin numbers the label.
+    pub(crate) first: bool,
+    /// Whether its words are bright whatever color the skin gives it.
+    pub(crate) bright: bool,
+    /// Whether its words keep to the top of its box unless the skin wraps
+    /// them.
+    pub(crate) from_top: bool,
+}
+
+impl Labelled {
+    /// A label that carries this, which its window's systems read.
+    pub(crate) fn carries<C: Component + Clone + std::fmt::Debug>(component: C) -> Self {
+        Self {
+            what: format!("{component:?}"),
+            carry: Box::new(move |drawn| {
+                drawn.insert(component.clone());
+            }),
+            first: false,
+            bright: false,
+            from_top: false,
+        }
+    }
+
+    /// Gives the drawn words what the label carries.
+    pub(crate) fn carry(&self, drawn: &mut EntityCommands) {
+        (self.carry)(drawn);
+    }
+
+    #[must_use]
+    pub(crate) const fn first(mut self) -> Self {
+        self.first = true;
+        self
+    }
+
+    #[must_use]
+    pub(crate) const fn bright(mut self) -> Self {
+        self.bright = true;
+        self
+    }
+
+    #[must_use]
+    pub(crate) const fn at_top(mut self) -> Self {
+        self.from_top = true;
+        self
+    }
+}
+
+/// How the player resizes a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Resizing {
+    /// Whatever its skin declares, down to this size.
+    Free(Vec2),
+    /// Only where its skin declares it sizable.
+    Declared,
+}
+
+/// How a window's tab boxes show their pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TabRules {
+    /// Whether the row of tabs wraps onto more rows, its height part of
+    /// the layout.
+    pub(crate) wraps: bool,
+    /// Whether a page fills what is left and grows only as its controls
+    /// need.
+    pub(crate) grows: bool,
+    /// Whether scripts name the outermost tabs by their pages' names.
+    pub(crate) named: bool,
 }
 
 /// A window that binds nothing of its own.
@@ -242,6 +557,12 @@ impl Bound {
 }
 
 impl std::fmt::Debug for Bound {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.what)
+    }
+}
+
+impl std::fmt::Debug for Labelled {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.what)
     }

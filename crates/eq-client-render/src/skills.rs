@@ -240,5 +240,26 @@ impl Plugin for SkillsPlugin {
     }
 }
 
+/// How the skills window and the skill selector bind their skins: each
+/// has one list.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn title(&self, owner: crate::windows::WindowId) -> Option<&'static str> {
+        (owner == crate::windows::WindowId::SkillSelect).then(|| owner.describe().title)
+    }
+
+    fn list(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        use crate::windows::WindowId;
+        match (owner, id) {
+            (WindowId::Skills, "SkillList") => Some(crate::skinned::Listing::Skills),
+            (WindowId::SkillSelect, "SKSW_SkillSelectorList") => {
+                Some(crate::skinned::Listing::SkillSelect)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

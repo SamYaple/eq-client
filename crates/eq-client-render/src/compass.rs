@@ -55,6 +55,18 @@ pub(crate) fn draw(
     }
 }
 
+/// How the compass binds its skin: each strip of its picture shows only
+/// while the player faces its way.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn picture(&self, id: Option<&str>, picture: &mut bevy::ecs::system::EntityCommands<'_>) {
+        if let Some(strip) = Strip::for_id(id) {
+            picture.insert((strip, Visibility::Hidden));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,1 @@
+Each window's module now says what its skin's labels, sliders, drop-downs, lists, text boxes, pictures, tabs, frame size, title and close box are, in place of shared tables in the skin toolkit; nothing a player sees changes.

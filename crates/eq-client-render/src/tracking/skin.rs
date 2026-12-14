@@ -110,6 +110,21 @@ impl Select {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn drop_down(
+        &self,
+        id: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Choosing> {
+        match id {
+            "TRW_TrackPlayersCombobox" => Some(crate::skinned::Choosing::Track(Select::Players)),
+            "TRW_TrackSortCombobox" => Some(crate::skinned::Choosing::Track(Select::Sort)),
+            _ => None,
+        }
+    }
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        (id == "TRW_TrackingList").then_some(crate::skinned::Listing::Tracking)
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::{Bound, Closes, SkinButton};
         use bevy::prelude::Button;

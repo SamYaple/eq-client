@@ -338,6 +338,24 @@ impl Plugin for GivePlugin {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn label(
+        &self,
+        name: &str,
+        owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        use crate::skinned::{Labelled, Shows};
+        use crate::windows::WindowId;
+        match (owner, name) {
+            (WindowId::Give, "GVW_NPCName") | (WindowId::Trade, "TRDW_HisName") => {
+                Some(Labelled::carries(Shows::Partner))
+            }
+            // The player's own name in the trade window, lit once they
+            // click Trade.
+            (WindowId::Trade, "TRDW_MyName") => Some(Labelled::carries(Shows::Trader)),
+            _ => None,
+        }
+    }
+
     fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {
         match id {
             "GVW_Give_Button" | "TRDW_Trade_Button" => {

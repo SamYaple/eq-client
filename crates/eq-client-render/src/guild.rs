@@ -699,6 +699,31 @@ impl Plugin for GuildPlugin {
 #[path = "guild/disband_tests.rs"]
 mod disband_tests;
 
+/// How the guild window binds its skin: the member list.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    /// Retain the authored frame and list while offering only received
+    /// roster fields: unimplemented management widgets and sample labels
+    /// are omitted.
+    fn adapt(&self, screen: &mut eq_client_assets::sidl::Screen) -> bool {
+        roster::adapt(screen)
+    }
+
+    fn frame_extras(
+        &self,
+        window: &mut ChildSpawnerCommands<'_>,
+        _frame: Entity,
+        screen: &eq_client_assets::sidl::Screen,
+    ) {
+        roster::labels(window, screen.area.width, screen.area.height);
+    }
+
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        (id == "MemberList").then_some(crate::skinned::Listing::Guild)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{command as command_for, *};

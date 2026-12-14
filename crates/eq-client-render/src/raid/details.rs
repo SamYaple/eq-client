@@ -87,7 +87,7 @@ pub(crate) enum MotdSurface {
     Editor,
     Viewer,
 }
-#[derive(Component)]
+#[derive(Component, Clone, Debug)]
 pub(crate) struct Mode;
 fn member<'a>(
     field: EditAction,

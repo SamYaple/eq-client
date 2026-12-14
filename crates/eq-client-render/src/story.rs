@@ -475,6 +475,21 @@ pub(crate) fn install(app: &mut App) {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if id == Some("Display") {
+            words.insert(Display);
+        }
+    }
+
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        (id == "StoryList").then_some(crate::skinned::Listing::Story)
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         (id == "AutomaticButton").then(|| crate::skinned::Bound::carries(AutomaticButton))
     }

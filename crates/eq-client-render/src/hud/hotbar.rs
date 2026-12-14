@@ -868,6 +868,15 @@ mod tests;
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        (name == "HB_CurrentPageLabel")
+            .then(|| crate::skinned::Labelled::carries(page::Number).first())
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::{Bound, SkinButton};
         let nothing = crate::outbox::Needs::Nothing;

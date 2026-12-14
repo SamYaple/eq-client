@@ -21,7 +21,7 @@ mod tree;
 use qol::pages as with_qol_page;
 use tree::draw;
 #[cfg(test)]
-use tree::{augment_section, text_box};
+use tree::text_box;
 
 mod presentation;
 pub(crate) use presentation::target_name;
@@ -34,11 +34,15 @@ use presentation::{fraction, gauge_text, raid_text, shown_now};
 
 pub(crate) mod actions_main;
 mod bindings;
-use bindings::buff_label;
 mod window;
-#[cfg(test)]
-use bindings::effect_label;
-pub(crate) use window::{Bound, Look, Plain, Site, SkinWindow};
+/// Marks the area a resizable search window's pieces lie in.
+pub(crate) fn bazaar_client(area: &mut EntityCommands<'_>) {
+    area.insert(bazaar_fit::Client);
+}
+
+pub(crate) use bazaar_fit::minimum_height as bazaar_minimum_height;
+
+pub(crate) use window::{Bound, Labelled, Look, Plain, Resizing, Site, SkinWindow, TabRules};
 pub(crate) mod color_picker;
 mod colors;
 mod controls;
@@ -72,9 +76,9 @@ mod perimeter_tests;
 pub(crate) mod scrollbar;
 
 pub(crate) use controls::{
-    AmountBox, Choosing, DropDown, DropDownChoice, KeyFilter, Sets, SkinSlider, bazaar_combo,
-    drop_downs, fill_lists, headings, light_choices, scroll_lists, show_amount, show_choices,
-    show_sliders, slide, type_amount,
+    AMOUNT_BOX, Amount, AmountBox, Choosing, DropDown, DropDownChoice, KeyFilter, Listing,
+    QUANTITY_SLIDER, Sets, SkinSlider, ValueLabel, bazaar_combo, drop_downs, fill_lists, headings,
+    light_choices, scroll_lists, show_amount, show_choices, show_sliders, slide, type_amount,
 };
 
 pub(crate) use items::{
@@ -93,7 +97,6 @@ use eq_client_assets::{
 use eq_client_core::hotbar::Binding;
 use eq_client_core::{
     buffs::EffectWindow,
-    inventory::InventorySlot,
     money::{Coin, CoinPlace},
     qol::Fix,
 };
@@ -583,7 +586,7 @@ pub(crate) fn apply(
             &mut screens,
             directory,
             (&skin.0, *id),
-            hidden_too || *id == WindowId::Map || id.is_chat(),
+            hidden_too || id.skin().always_drawn() || id.is_chat(),
         );
         let places = online
             .as_deref()
@@ -605,10 +608,8 @@ pub(crate) fn apply(
             )
         };
         let screen = screens.get(directory, &from, *id);
-        if *id == WindowId::AlternateAdvancement
-            && !screen.is_some_and(crate::purchases::aa_skin::usable)
-        {
-            restore_aa_fallback(&mut commands, &mut skinned, frame, drawn.is_some());
+        if !id.skin().usable(screen) {
+            restore_fallback(&mut commands, &mut skinned, (frame, *id), drawn.is_some());
             continue;
         }
         let Some(screen) = screen else {
@@ -623,7 +624,7 @@ pub(crate) fn apply(
         let mut effective = effective_screen(screen, *id, ticket_mode);
         // Retain the authored frame/list while offering only received roster
         // fields. Unimplemented management widgets and sample labels are omitted.
-        if *id == WindowId::Guild && !crate::guild::roster::adapt(&mut effective) {
+        if !id.skin().adapt(&mut effective) {
             continue;
         }
         let (sizing, query_minimum) = prepare_size(&mut state, &from, *id, screen, &mut effective);
@@ -643,9 +644,9 @@ pub(crate) fn apply(
             }
         }
         commands.entity(frame).insert(TicketMode(ticket_mode));
-        if *id == WindowId::Map {
-            node.min_width = px(400);
-            node.min_height = px(340);
+        if let Some(Resizing::Free(least)) = id.skin().resizing() {
+            node.min_width = px(least.x);
+            node.min_height = px(least.y);
             if let Some(size) = state.preferred_size() {
                 node.width = px(size.x);
                 node.height = px(size.y);
@@ -656,8 +657,6 @@ pub(crate) fn apply(
         *border = BorderColor::all(Color::NONE);
         commands.entity(frame).despawn_children();
         let mut title_bottom = None;
-        let book_footer =
-            *id == WindowId::Spellbook && screen.area.width > 0.0 && screen.area.height > 0.0;
         if let Some(height) = footer_height(*id, screen) {
             node.height = px(height);
         }
@@ -670,7 +669,7 @@ pub(crate) fn apply(
             };
             title_bottom = draw(window, screen, &mut art, &context);
             fit::bag_footer(window, &mut art, *id, screen, &mut node);
-            draw_frame_controls(window, frame, *id, screen, sizing.is_some(), book_footer);
+            draw_frame_controls(window, frame, *id, screen, sizing.is_some());
         });
         art.draw_in(None);
         state.drawn_from_skin(&mut node, title_bottom);
@@ -685,9 +684,7 @@ fn prepare_size(
     screen: &Screen,
     effective: &mut Screen,
 ) -> (Option<u64>, Option<f32>) {
-    let query_minimum = (id == WindowId::BazaarSearch)
-        .then(|| bazaar_fit::minimum_height(screen))
-        .flatten();
+    let query_minimum = id.skin().min_height(screen);
     let sizing = reflow::eligible_scope(skin, id, screen);
     state.sizing(
         sizing,
@@ -696,7 +693,8 @@ fn prepare_size(
             effective.area.height.max(query_minimum.unwrap_or(0.0)),
         ),
     );
-    if let Some(size) = state.preferred_size().filter(|_| id != WindowId::Map) {
+    let free = matches!(id.skin().resizing(), Some(Resizing::Free(_)));
+    if let Some(size) = state.preferred_size().filter(|_| !free) {
         effective.area.width = size.x;
         effective.area.height = size.y;
     }
@@ -705,10 +703,11 @@ fn prepare_size(
 
 /// Keep local footer space separate from the skin's authored control area.
 fn footer_height(id: WindowId, screen: &Screen) -> Option<f32> {
-    if id != WindowId::Spellbook || screen.area.width <= 0.0 || screen.area.height <= 0.0 {
+    let footer = id.skin().footer();
+    if footer <= 0.0 || screen.area.width <= 0.0 || screen.area.height <= 0.0 {
         return None;
     }
-    Some(screen.area.height + crate::spellbook::search::FOOTER_HEIGHT)
+    Some(screen.area.height + footer)
 }
 
 struct DefaultViewports {
@@ -777,27 +776,12 @@ fn draw_frame_controls(
     id: WindowId,
     screen: &Screen,
     resizable: bool,
-    book_footer: bool,
 ) {
-    if id == WindowId::Map && resizable {
+    let skin = id.skin();
+    if resizable && matches!(skin.resizing(), Some(Resizing::Free(_))) {
         super::windows::resize_border(window, frame);
     }
-    if id == WindowId::Guild {
-        crate::guild::roster::labels(window, screen.area.width, screen.area.height);
-    }
-    if book_footer {
-        let base_height = screen.area.height + crate::spellbook::search::FOOTER_HEIGHT;
-        crate::spellbook::search::spawn(
-            window,
-            at(
-                0.0,
-                screen.area.height,
-                screen.area.width,
-                crate::spellbook::search::FOOTER_HEIGHT,
-            ),
-        );
-        crate::spellbook::sets::ui::spawn(window, Some((frame, screen.area.width, base_height)));
-    }
+    skin.frame_extras(window, frame, screen);
 }
 
 /// A window's size as drawn: from the skin it is drawn from, zero where that
@@ -834,7 +818,7 @@ fn effective_screen(screen: &Screen, id: WindowId, ticket_mode: Option<bool>) ->
 /// (inferred, recording checklist 6.406 for width and 6.474 for height).
 fn effects_size(id: WindowId, screen: &Screen) -> Vec2 {
     let size = Vec2::new(screen.area.width, screen.area.height);
-    if !matches!(id, WindowId::Effects | WindowId::ShortEffects) || size.x <= 0.0 || size.y <= 0.0 {
+    if !id.skin().holds_stacked() || size.x <= 0.0 || size.y <= 0.0 {
         return size;
     }
     let inset = screen.template.as_ref().map_or(Vec2::ZERO, |template| {
@@ -889,14 +873,14 @@ fn arranged(
     id.arranged(|other| drawn_size(screens, directory, (skin, other), hidden_too))
 }
 
-fn restore_aa_fallback(
+fn restore_fallback(
     commands: &mut Commands,
     skinned: &mut Skinned,
-    frame: Entity,
+    (frame, id): (Entity, WindowId),
     was_drawn: bool,
 ) {
     // A skin reload can remove Drawn before replacing the old children.
-    if skinned.0.remove(&WindowId::AlternateAdvancement) || was_drawn {
+    if skinned.0.remove(&id) || was_drawn {
         commands.entity(frame).despawn();
     }
 }
@@ -913,9 +897,7 @@ fn reshape(
 ) {
     node.width = px(screen.area.width);
     node.height = px(screen.area.height);
-    if id == WindowId::BazaarSearch
-        && let Some(height) = bazaar_fit::minimum_height(screen)
-    {
+    if let Some(height) = id.skin().min_height(screen) {
         node.height = px(height);
     }
     // The skin's size is the window's: no caps or scrolling of the client's own.
@@ -1006,16 +988,6 @@ pub(crate) struct ScrolledView;
 
 /// The height of a tab that shows its page's words.
 pub(crate) const WORD_TAB_HEIGHT: f32 = 18.0;
-
-/// Windows whose tab boxes show every page, a tab for each.
-const TABBED: [WindowId; 6] = [
-    WindowId::AlternateAdvancement,
-    WindowId::ActionsWindow,
-    WindowId::Options,
-    WindowId::Friends,
-    WindowId::Help,
-    WindowId::Raid,
-];
 
 /// A tab of a skinned window's tab box: the page it shows. Each tab box
 /// keeps its own choice, by the name the skin gives it; one on another's
@@ -1988,7 +1960,7 @@ fn title(
     let words = screen
         .title
         .as_deref()
-        .or_else(|| (owner == WindowId::SkillSelect).then_some(owner.describe().title));
+        .or_else(|| owner.skin().title(owner));
     if let Some(words) = words {
         let text = theme::text(words, font(screen.font), ink);
         window
@@ -2007,14 +1979,18 @@ fn title(
                 ),
             ))
             .with_child((text, TextLayout::new(Justify::Left, LineBreak::NoWrap)));
-    } else if owner == WindowId::Item {
-        // The item display gives no words of its own: the item's name goes
-        // there (`items::update`).
-        let text = (
+    } else if owner.skin().fills_title() {
+        // A window whose skin gives no words of its own writes its title
+        // itself, as the item display writes the item's name.
+        aligned_carrying(
+            window,
+            node,
+            Align::Left,
             theme::text("", font(screen.font), ink),
-            super::items::ItemTitle,
+            None,
+            AlignItems::Center,
+            |drawn| owner.skin().title_words(drawn),
         );
-        aligned(window, node, Align::Left, text);
     }
     if let Some(piece) = right {
         let x = inside.x + inside.width - right_width;
@@ -2101,12 +2077,8 @@ fn title_boxes(
             },
         ));
         match (close, closes) {
-            // The loot and merchant windows close as their Done buttons do,
-            // ending the loot or the shopping.
-            (true, _) if owner == WindowId::Loot => drawn.insert(crate::trade::Action::EndLoot),
-            (true, _) if owner == WindowId::Merchant => drawn.insert(crate::trade::Action::EndShop),
-            // The item display closes as the client's own panel's Close does.
-            (true, _) if owner == WindowId::Item => drawn.insert(super::items::CloseItem),
+            // A window that ends something as it closes says so itself.
+            (true, _) if owner.skin().close(owner, &mut drawn) => &mut drawn,
             (true, _) if matches!(owner, WindowId::ChatGroup(_)) => {
                 drawn.insert(crate::chat::CloseGroup(owner))
             }
@@ -2450,63 +2422,8 @@ fn gauge_layer(
     }
 }
 
-/// What a loot, merchant or spellbook window's label shows: the corpse's
-/// or the merchant's name, the chosen item's name or price, or a spell's
-/// name or a page's number on the spellbook's open pages.
-fn window_label(owner: WindowId, name: &str) -> Option<Shows> {
-    if owner == WindowId::Spellbook {
-        return match name {
-            "SBW_LeftPageNum" => Some(Shows::BookPage(false)),
-            "SBW_RightPageNum" => Some(Shows::BookPage(true)),
-            _ => name
-                .strip_prefix("SBW_SpellName")
-                .and_then(|place| place.parse::<u8>().ok())
-                .filter(|place| usize::from(*place) < crate::spellbook::PLACES)
-                .map(Shows::BookName),
-        };
-    }
-    if owner == WindowId::Raid {
-        return match name {
-            "RAID_PlayerCountLabel" => Some(Shows::RaidCount),
-            "RAID_LevelAverageLabel" => Some(Shows::RaidLevel),
-            _ => None,
-        };
-    }
-    if owner == WindowId::Group {
-        return name
-            .strip_prefix("GW_HPPercLabel")
-            .and_then(|place| place.parse::<usize>().ok())
-            .filter(|place| (1..=5).contains(place))
-            .map(|place| Shows::MemberPercent(place - 1));
-    }
-    Some(match (owner, name) {
-        (WindowId::Loot, "LW_CorpseName") => Shows::Corpse,
-        (WindowId::Merchant, "MW_MerchantName") => Shows::Merchant,
-        (WindowId::Merchant, "MW_SelectedItemLabel") => Shows::ChosenName,
-        (WindowId::Merchant, "MW_SelectedPriceLabel") => Shows::ChosenPrice,
-        _ => return None,
-    })
-}
-
-/// The training window's practice points or carried coin value.
-fn training_label(owner: WindowId, name: &str) -> Option<Shows> {
-    match name {
-        "TRNW_PracticeCount" if owner == WindowId::Training => Some(Shows::PracticePoints),
-        _ if owner == WindowId::Training => name
-            .strip_prefix("TRNW_CoinCount")
-            .and_then(|index| index.parse::<usize>().ok())
-            .and_then(|index| Coin::ALL.get(index))
-            .map(|coin| Shows::Coins(CoinPlace::Purse, *coin)),
-        _ => None,
-    }
-}
-
-/// A label: fixed text, or what its number says it shows; a bag's window
-/// names its bag.
-#[allow(
-    clippy::too_many_lines,
-    reason = "Keep the skin label's mutually exclusive roles together"
-)]
+/// A label: fixed text, what its number says it shows, or what its window
+/// says it is.
 fn label(
     window: &mut ChildSpawnerCommands,
     name: &str,
@@ -2514,11 +2431,14 @@ fn label(
     inside: &Area,
     owner: WindowId,
 ) {
-    // The Tip of the Day window hides its "Don't show this tip again"
-    // label with its box (read eq-1dl follow-up 4).
-    if (owner, name) == (WindowId::Tips, "TIP_NoShowThisLabel") {
+    let skin = owner.skin();
+    if skin.leaves_out_label(name) {
         return;
     }
+    let geometry = owner
+        .is_chat()
+        .then(|| label.anchors.map(reflow::Geometry))
+        .flatten();
     if label.client_value == Some(eq_client_assets::sidl::LabelValue::ExperiencePercent) {
         aligned_in(
             window,
@@ -2532,111 +2452,25 @@ fn label(
                     label.color.map_or(theme::INK_BRIGHT, rgb),
                 ),
             ),
-            owner
-                .is_chat()
-                .then(|| label.anchors.map(reflow::Geometry))
-                .flatten(),
+            geometry,
         );
         return;
     }
-
-    let bag = match owner {
-        WindowId::Bag(bag) if name == "Container_Label" => {
-            Some(items::BagPart::Name(InventorySlot(bag)))
-        }
-        WindowId::WorldContainer if name == "Container_Label" => Some(items::BagPart::WorldName),
-        _ => None,
-    };
-    let banker = owner == WindowId::Bank && name == "BW_BankerName";
-    let partner = matches!(
-        (owner, name),
-        (WindowId::Give, "GVW_NPCName") | (WindowId::Trade, "TRDW_HisName")
-    );
-    // The player's own name in the trade window, lit once they click Trade.
-    let trader = owner == WindowId::Trade && name == "TRDW_MyName";
-    if (owner, name) == (WindowId::Options, "OGP_CurrentFont") {
-        aligned_in(
-            window,
-            label_node(label, inside),
-            label.align,
-            (
-                crate::theme::CurrentFont,
-                theme::text("", font(label.font), theme::INK_BRIGHT),
-            ),
-            None::<reflow::Geometry>,
-        );
-        return;
-    }
-    if owner == WindowId::MusicPlayer
-        && let Some(part) = crate::music_player::Clock::of(name)
-    {
-        aligned_in(
-            window,
-            label_node(label, inside),
-            label.align,
-            (
-                part,
-                theme::text(
-                    "",
-                    font(label.font),
-                    label.color.map_or(theme::INK_BRIGHT, rgb),
-                ),
-            ),
-            None::<reflow::Geometry>,
-        );
-        return;
-    }
-    if owner == WindowId::RaidOptions && name == "RAIDOPTIONS_CurrentLootType" {
-        aligned_in(
-            window,
-            label_node(label, inside),
-            label.align,
-            (
-                crate::raid::details::Mode,
-                theme::text(
-                    "",
-                    font(label.font),
-                    label.color.map_or(theme::INK_BRIGHT, rgb),
-                ),
-            ),
-            None::<reflow::Geometry>,
-        );
-        return;
-    }
-    let named = window_label(owner, name);
-    // The Training window's practice points and the coins the player carries.
-    let counted = training_label(owner, name);
-    // The book window's page numbers.
-    let page_number = match (owner, name) {
-        (WindowId::Book, "BOOK_Page0Number") => Some(0),
-        (WindowId::Book, "BOOK_Page1Number") => Some(1),
-        _ => None,
-    };
-    let social_page = owner == WindowId::ActionsWindow && name == "ASP_CurrentSocialPageLabel";
-    let hotbar_page = owner == WindowId::Actions && name == "HB_CurrentPageLabel";
-    // The bug report's place and target, and the feedback window's name.
-    let reported = crate::report_windows::ReportLabel::of(name, owner);
-    let filled = label.eq_type.is_some()
-        || reported.is_some()
-        || bag.is_some()
-        || banker
-        || partner
-        || trader
-        || named.is_some()
-        || counted.is_some()
-        || page_number.is_some()
-        || hotbar_page
-        || social_page;
+    let own = skin.label(name, owner);
+    let filled = label.eq_type.is_some() || own.is_some();
     let words = if filled { "" } else { label.text.as_str() };
     let size = font(label.font);
-    let ink = label.color.map_or(theme::INK_BRIGHT, rgb);
+    let ink = match &own {
+        Some(own) if own.bright => theme::INK_BRIGHT,
+        _ => label.color.map_or(theme::INK_BRIGHT, rgb),
+    };
     let node = label_node(label, inside);
-    if owner == WindowId::Target && label.eq_type == Some(28) {
+    if skin.centers(label.eq_type) {
         super::target::centered_line(
             window,
             node,
             (
-                Shows::Label(28),
+                Shows::Label(label.eq_type.unwrap_or_default()),
                 Text::new(words),
                 theme::bold_font(size),
                 TextColor(ink),
@@ -2645,25 +2479,28 @@ fn label(
         return;
     }
     let text = theme::text(words, size, ink);
-    let geometry = owner
-        .is_chat()
-        .then(|| label.anchors.map(reflow::Geometry))
-        .flatten();
-    match (label.eq_type, bag) {
-        _ if social_page => aligned_in(
-            window,
-            node,
-            label.align,
-            (text, crate::socials::page::Number),
-            geometry,
-        ),
-        _ if hotbar_page => aligned_in(
-            window,
-            node,
-            label.align,
-            (text, hotbar::page::Number),
-            geometry,
-        ),
+    match (label.eq_type, own) {
+        (kind, Some(own)) if own.first || kind.is_none() => {
+            // A name that follows its row's top, as a spellbook's, keeps to
+            // it unless the skin wraps it: some skins give single rows
+            // taller boxes, and centering in those would drop those names.
+            let vertical = if own.from_top && !label.wraps {
+                AlignItems::FlexStart
+            } else {
+                AlignItems::Center
+            };
+            aligned_carrying(
+                window,
+                node,
+                label.align,
+                text,
+                geometry,
+                vertical,
+                |drawn| {
+                    own.carry(drawn);
+                },
+            );
+        }
         (Some(6), _) => stamina_label(
             window,
             node,
@@ -2678,50 +2515,14 @@ fn label(
             (text, numbered_label(owner, kind)),
             geometry,
         ),
-        (None, Some(bag)) => aligned_in(window, node, label.align, (text, bag), geometry),
-        (None, None) if banker => {
-            aligned_in(window, node, label.align, (text, Shows::Banker), geometry);
-        }
-        (None, None) if let Some(side) = page_number => {
-            aligned_in(
-                window,
-                node,
-                label.align,
-                (text, super::reading::Text::Number(side)),
-                geometry,
-            );
-        }
-        (None, None) if let Some(shows) = counted => {
-            aligned_in(window, node, label.align, (text, shows), geometry);
-        }
-        (None, None) if partner => {
-            aligned_in(window, node, label.align, (text, Shows::Partner), geometry);
-        }
-        (None, None) if trader => {
-            aligned_in(window, node, label.align, (text, Shows::Trader), geometry);
-        }
-        (None, None) if let Some(shows) = named => {
-            // A book name's authored top follows its icon. Some skins give
-            // individual rows taller text boxes even when NoWrap is set;
-            // centering in those boxes shifts only those names down a row.
-            let vertical = if matches!(shows, Shows::BookName(_)) && !label.wraps {
-                AlignItems::FlexStart
-            } else {
-                AlignItems::Center
-            };
-            aligned_vertically(window, node, label.align, (text, shows), geometry, vertical);
-        }
-        (None, None) if let Some(reported) = reported => {
-            aligned_in(window, node, label.align, (text, reported), geometry);
-        }
-        (None, None) => plain_label(window, name, label, text, node, geometry, owner),
+        (None, _) => plain_label(window, name, label, text, node, geometry, owner),
     }
 }
 
 /// Resolves a skin's numeric label, including its buff and gem name bindings.
 fn numbered_label(owner: WindowId, kind: u32) -> Shows {
-    if let Some((effects, index)) = buff_label(owner, Some(kind)) {
-        Shows::BuffName(effects, index)
+    if let Some(shows) = owner.skin().numbered(kind, owner) {
+        shows
     } else if let Some(gem) = gem_label(kind) {
         Shows::GemName(gem)
     } else {
@@ -2757,13 +2558,13 @@ fn plain_label(
     geometry: Option<reflow::Geometry>,
     owner: WindowId,
 ) {
-    if owner == WindowId::Options
-        && let Some(channels) = color_picker::binding(name)
+    if owner
+        .skin()
+        .plain_label(name, owner, window, &node, font(label.font))
     {
-        color_picker::draw_swatch(window, owner, channels, node, font(label.font));
         return;
     }
-    match controls::value_label(name, owner) {
+    match owner.skin().value_label(name) {
         Some(controls::ValueLabel::Shows(level)) => aligned_in(
             window,
             node,
@@ -2894,16 +2695,26 @@ fn aligned_in(
     text: impl Bundle,
     geometry: Option<reflow::Geometry>,
 ) {
-    aligned_vertically(window, node, align, text, geometry, AlignItems::Center);
+    aligned_carrying(
+        window,
+        node,
+        align,
+        text,
+        geometry,
+        AlignItems::Center,
+        |_| (),
+    );
 }
 
-fn aligned_vertically(
+/// A line of words in its box, given what `carry` gives it.
+fn aligned_carrying(
     window: &mut ChildSpawnerCommands,
     mut node: Node,
     align: Align,
     text: impl Bundle,
     geometry: Option<reflow::Geometry>,
     vertical: AlignItems,
+    carry: impl FnOnce(&mut EntityCommands),
 ) {
     node.justify_content = match align {
         Align::Left => JustifyContent::FlexStart,
@@ -2918,7 +2729,9 @@ fn aligned_vertically(
     if let Some(geometry) = geometry {
         drawn.insert(geometry);
     }
-    drawn.with_child((text, TextLayout::new(Justify::Left, LineBreak::NoWrap)));
+    drawn.with_children(|inner| {
+        carry(&mut inner.spawn((text, TextLayout::new(Justify::Left, LineBreak::NoWrap))));
+    });
 }
 
 /// A piece of the skin, stretched over this node.

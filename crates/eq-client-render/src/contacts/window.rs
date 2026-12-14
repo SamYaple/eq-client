@@ -477,6 +477,40 @@ pub(super) fn install(app: &mut App) {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn tabs(&self) -> Option<crate::skinned::TabRules> {
+        Some(crate::skinned::TabRules {
+            named: true,
+            ..Default::default()
+        })
+    }
+
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        bind_field(boxed, owner, id);
+    }
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if let Some(page) = Page::field(owner, id) {
+            words.insert(Draft(page));
+        }
+    }
+
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        match id {
+            "FriendsList" => Some(crate::skinned::Listing::Contacts(Page::Friends)),
+            "IgnoreList" => Some(crate::skinned::Listing::Contacts(Page::Ignore)),
+            _ => None,
+        }
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         Action::named(id).map(crate::skinned::Bound::carries)
     }

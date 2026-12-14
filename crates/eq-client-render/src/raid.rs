@@ -583,6 +583,67 @@ pub(super) fn window(online: Res<OnlineState>, mut shown: ResMut<Shown>, mut inv
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn tabs(&self) -> Option<crate::skinned::TabRules> {
+        Some(crate::skinned::TabRules::default())
+    }
+
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if matches!(id, Some("MOTDViewer" | "RAID_MOTDViewer")) {
+            boxed.insert(details::MotdSurface::Viewer);
+        }
+    }
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if matches!(id, Some("MOTDViewer" | "RAID_MOTDViewer")) {
+            words.insert(details::Viewer);
+        }
+    }
+    fn text_field(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        window: &mut ChildSpawnerCommands<'_>,
+        node: Node,
+    ) -> bool {
+        let Some(field) = details::of(owner, id) else {
+            return false;
+        };
+        details::field(window, field, node, id.unwrap_or_default());
+        true
+    }
+
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        use crate::skinned::Listing;
+        match id {
+            "RAID_PlayerList" => Some(Listing::Raid(RaidList::Grouped)),
+            "RAID_NoteList" => Some(Listing::Raid(RaidList::Notes)),
+            "RAID_NotInGroupPlayerList" => Some(Listing::Raid(RaidList::Ungrouped)),
+            _ => None,
+        }
+    }
+
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        use crate::skinned::{Labelled, Shows};
+        match name {
+            "RAID_PlayerCountLabel" => Some(Labelled::carries(Shows::RaidCount)),
+            "RAID_LevelAverageLabel" => Some(Labelled::carries(Shows::RaidLevel)),
+            _ => None,
+        }
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         use crate::outbox::Needs;
         use crate::skinned::{Bound, Shows, SkinButton};

@@ -1,7 +1,5 @@
 //! Installed skin identifiers mapped to typed game actions.
 //! Entity construction and input handling belong to the skin presentation layer.
-use crate::windows::WindowId;
-use eq_client_core::buffs::EffectWindow;
 
 /// The skin's Options window checkboxes for the official client's options
 /// this client keeps, by screen ID.
@@ -74,30 +72,4 @@ pub(super) fn qol_checkbox_id(fix: eq_client_core::qol::Fix) -> String {
 /// The quality-of-life setting a checkbox turns on and off.
 pub(super) fn qol_checkbox(id: &str) -> Option<eq_client_core::qol::Fix> {
     eq_client_core::qol::Fix::from_key(id.strip_prefix(QOL_CHECKBOX)?)
-}
-
-/// The effects window a window is, if it is one.
-pub(super) const fn effect_window(id: WindowId) -> Option<EffectWindow> {
-    match id {
-        WindowId::Effects => Some(EffectWindow::Long),
-        WindowId::ShortEffects => Some(EffectWindow::Short),
-        _ => None,
-    }
-}
-
-/// The buff whose name a label of an effects window shows, by the label's
-/// number (`EQType`): 500 on for the long window's buttons and 600 on for
-/// the short one's, as the skins that name their buffs number them. Other
-/// windows' labels keep their own numbering.
-pub(super) const fn effect_label(kind: u32) -> Option<(EffectWindow, u32)> {
-    match kind {
-        500..=599 => Some((EffectWindow::Long, kind - 500)),
-        600..=699 => Some((EffectWindow::Short, kind - 600)),
-        _ => None,
-    }
-}
-
-/// The buff a label names, if its window is an effects window.
-pub(super) fn buff_label(owner: WindowId, eq_type: Option<u32>) -> Option<(EffectWindow, u32)> {
-    effect_window(owner).and(eq_type).and_then(effect_label)
 }

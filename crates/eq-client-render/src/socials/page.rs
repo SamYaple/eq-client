@@ -32,7 +32,7 @@ impl Control {
 
 #[derive(Component)]
 pub(crate) struct Caption(pub(crate) u8);
-#[derive(Component)]
+#[derive(Component, Clone, Debug)]
 pub(crate) struct Number;
 
 impl State {

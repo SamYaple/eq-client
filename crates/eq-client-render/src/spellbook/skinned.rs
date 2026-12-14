@@ -726,6 +726,49 @@ pub(crate) fn memorize(
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn footer(&self) -> f32 {
+        crate::spellbook::search::FOOTER_HEIGHT
+    }
+
+    fn frame_extras(
+        &self,
+        window: &mut ChildSpawnerCommands<'_>,
+        frame: Entity,
+        screen: &eq_client_assets::sidl::Screen,
+    ) {
+        if screen.area.width <= 0.0 || screen.area.height <= 0.0 {
+            return;
+        }
+        let base_height = screen.area.height + crate::spellbook::search::FOOTER_HEIGHT;
+        crate::spellbook::search::spawn(
+            window,
+            crate::skinned::at(
+                0.0,
+                screen.area.height,
+                screen.area.width,
+                crate::spellbook::search::FOOTER_HEIGHT,
+            ),
+        );
+        crate::spellbook::sets::ui::spawn(window, Some((frame, screen.area.width, base_height)));
+    }
+
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        use crate::skinned::{Labelled, Shows};
+        match name {
+            "SBW_LeftPageNum" => Some(Labelled::carries(Shows::BookPage(false))),
+            "SBW_RightPageNum" => Some(Labelled::carries(Shows::BookPage(true))),
+            _ => name
+                .strip_prefix("SBW_SpellName")
+                .and_then(|place| place.parse::<u8>().ok())
+                .filter(|place| usize::from(*place) < crate::spellbook::PLACES)
+                .map(|place| Labelled::carries(Shows::BookName(place)).at_top()),
+        }
+    }
+
     fn button(&self, id: &str, _owner: WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::{Bound, Look, SkinButton, at};
         Some(match id {

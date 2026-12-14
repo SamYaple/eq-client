@@ -7,7 +7,7 @@ pub(super) use alignment::{Client, register};
 /// Keep the original size where it fits. Only the named Query can require room;
 /// parked controls and other offscreen pieces never enlarge a window. This is a
 /// client minimum-fit policy, not a claim about the original window's sizing.
-pub(super) fn minimum_height(screen: &Screen) -> Option<f32> {
+pub(crate) fn minimum_height(screen: &Screen) -> Option<f32> {
     let (width, height) = (screen.area.width, screen.area.height);
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
         return None;

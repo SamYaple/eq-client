@@ -168,12 +168,56 @@ pub(crate) fn show(
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        match id {
+            Some("Page0") => {
+                words.insert(Text::Page(0));
+            }
+            Some("Page1") => {
+                words.insert(Text::Page(1));
+            }
+            _ => (),
+        }
+    }
+
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        let side = match name {
+            "BOOK_Page0Number" => 0,
+            "BOOK_Page1Number" => 1,
+            _ => return None,
+        };
+        Some(crate::skinned::Labelled::carries(Text::Number(side)))
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         match id {
             "LeftButton" => Some(crate::skinned::Bound::carries(PageButton(false))),
             "RightButton" => Some(crate::skinned::Bound::carries(PageButton(true))),
             _ => None,
         }
+    }
+}
+
+/// How the note window binds its skin: its one box shows the note.
+pub(crate) struct NoteSkin;
+
+impl crate::skinned::SkinWindow for NoteSkin {
+    fn text_words(
+        &self,
+        _id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        words.insert(Text::Note);
     }
 }
 

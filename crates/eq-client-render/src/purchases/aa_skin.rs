@@ -289,6 +289,41 @@ pub(crate) fn fill(
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn usable(&self, screen: Option<&Screen>) -> bool {
+        screen.is_some_and(self::usable)
+    }
+
+    fn draws_label(
+        &self,
+        window: &mut ChildSpawnerCommands<'_>,
+        label: &Label,
+        inside: &Area,
+    ) -> bool {
+        self::label(window, label, inside)
+    }
+
+    fn tabs(&self) -> Option<crate::skinned::TabRules> {
+        Some(crate::skinned::TabRules {
+            wraps: true,
+            ..Default::default()
+        })
+    }
+
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if id == Some("Description") {
+            words.insert(Words::Description);
+        }
+    }
+
+    fn list(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Listing> {
+        list_kind(id).map(crate::skinned::Listing::Advancement)
+    }
+
     fn button(&self, id: &str, owner: WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::Bound;
         Some(match id {

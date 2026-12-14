@@ -248,7 +248,7 @@ pub(crate) struct FontChoice {
 #[derive(Component)]
 pub(crate) struct ApplyFont;
 
-#[derive(Component)]
+#[derive(Component, Clone, Debug)]
 pub(crate) struct CurrentFont;
 
 #[derive(Component)]

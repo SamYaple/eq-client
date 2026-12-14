@@ -1421,5 +1421,15 @@ fn joined(parts: &[&str]) -> String {
         .join("   ")
 }
 
+/// How the target window binds its skin: the target's name (label 28) is
+/// its one bold line, centered in its box.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn centers(&self, kind: Option<u32>) -> bool {
+        kind == Some(28)
+    }
+}
+
 #[cfg(test)]
 mod tests;

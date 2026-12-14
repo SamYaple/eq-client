@@ -28,6 +28,33 @@ use bevy::{
     prelude::*,
 };
 
+/// How the Notes window binds its skin: its box takes the keyboard and
+/// shows the player's notes.
+pub(crate) struct Skin;
+
+impl crate::skinned::SkinWindow for Skin {
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if is_box(owner, id) {
+            boxed.insert((Button, NotesBox));
+        }
+    }
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if id == Some("PlayerNotesInput") {
+            words.insert(NotesWords);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

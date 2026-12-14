@@ -1,9 +1,9 @@
 //! Builds the installed skin's window, page, tab and scrolling-container trees.
 //! Widget behavior and live values remain with the skin owner and presentation module.
 use super::{
-    Context, ScrolledText, ScrolledView, Shows, SkinPage, SkinTab, TABBED, TabFace, TabWords,
-    WORD_TAB_HEIGHT, aligned, at, border, border_insets, button, controls, frame, frame_tab, gauge,
-    items, label, looks, reflow::Geometry, rgb, scrollbar, spell_gem, title, to_f32,
+    Context, ScrolledText, ScrolledView, Shows, SkinPage, SkinTab, TabFace, TabWords,
+    WORD_TAB_HEIGHT, at, border, border_insets, button, controls, frame, frame_tab, gauge, items,
+    label, looks, reflow::Geometry, rgb, scrollbar, spell_gem, title, to_f32,
 };
 use crate::{
     theme::{self, Size},
@@ -11,7 +11,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use eq_client_assets::{
-    sidl::{Align, Element, Screen},
+    sidl::{Element, Screen},
     ui::Area,
 };
 
@@ -61,9 +61,7 @@ pub(super) fn draw(
             at(0.0, 0.0, width, height),
             Geometry::inset(0.0, 0.0, 0.0, 0.0),
         ));
-        if context.id == WindowId::Map {
-            backdrop.insert(crate::map::Backdrop::Artwork);
-        }
+        context.id.skin().backdrop(&mut backdrop);
         if let Some(image) = screen
             .template
             .as_ref()
@@ -125,9 +123,7 @@ pub(super) fn draw(
         },
         Geometry::inset(inside.x, inside.y, insets.right, insets.bottom),
     ));
-    if context.id == WindowId::BazaarSearch {
-        area.insert(super::bazaar_fit::Client);
-    }
+    context.id.skin().client(&mut area);
     area.with_children(|area| pieces(area, art, &screen.pieces, &client, context));
     title_bottom
 }
@@ -141,21 +137,17 @@ pub(super) fn pieces(
     context: &Context,
 ) {
     let inside = *inside;
+    let skin = context.id.skin();
     for (name, element) in pieces {
-        if augment_section(context.id, name, element) {
+        if skin.leaves_out_piece(name, element) {
             continue;
         }
         match element {
-            Element::Gauge(gauge)
-                if context.id == WindowId::MusicPlayer
-                    && crate::music_player::is_song_timer(name) =>
-            {
-                super::gauge_showing(window, art, gauge, &inside, Shows::SongTime);
+            Element::Gauge(gauge) if let Some(shows) = skin.gauge(name) => {
+                super::gauge_showing(window, art, gauge, &inside, shows);
             }
             Element::Gauge(gauge) => self::gauge(window, art, gauge, &inside),
-            Element::Label(label)
-                if context.id == WindowId::AlternateAdvancement
-                    && crate::purchases::aa_skin::label(window, label, &inside) => {}
+            Element::Label(label) if skin.draws_label(window, label, &inside) => {}
             Element::Label(label) => self::label(window, name, label, &inside, context.id),
             Element::Image { id, area, piece } => {
                 let node = at(
@@ -191,7 +183,7 @@ pub(super) fn pieces(
                 chat_box(window, art, text, (&inside, context.tab_frame), context.id);
             }
             Element::TextBox(text) => text_box(window, art, text, &inside, context.id),
-            Element::Tabs(tabs) if TABBED.contains(&context.id) => {
+            Element::Tabs(tabs) if skin.tabs().is_some() => {
                 // A tab box the skin places sits there; one it stretches
                 // fills its container.
                 let at = tabs.area.map_or(inside, |at| Area {
@@ -208,14 +200,11 @@ pub(super) fn pieces(
                 items::figure(window, view, &inside, context.paperdoll);
             }
             // The map draws in its render area, over the skin's parchment.
-            Element::View(view)
-                if context.id == WindowId::Map && view.name == "MVW_MapRenderArea" =>
-            {
+            Element::View(view) if skin.draws_in(&view.name) => {
                 let area = view.anchors.map_or(view.area, |anchors| {
                     anchors.within(inside.width, inside.height)
                 });
-                window.spawn((
-                    crate::map::MapCanvas,
+                let mut canvas = window.spawn((
                     view.anchors.map_or_else(
                         || {
                             Geometry::from_area(
@@ -240,6 +229,7 @@ pub(super) fn pieces(
                         )
                     },
                 ));
+                skin.canvas(&mut canvas);
             }
             Element::View(view) if !view.pieces.is_empty() => {
                 self::view(window, art, view, &inside, context);
@@ -250,39 +240,10 @@ pub(super) fn pieces(
 }
 
 fn tag_picture(picture: &mut EntityCommands, owner: WindowId, id: Option<&str>) {
-    if owner == WindowId::Compass
-        && let Some(strip) = crate::compass::Strip::for_id(id)
-    {
-        picture.insert((strip, Visibility::Hidden));
-    }
-    if owner == WindowId::Map {
-        picture.insert(crate::map::Backdrop::Artwork);
-    }
+    owner.skin().picture(id, picture);
     if id == Some("A_AttackIndicatorAnim") {
         picture.insert((Shows::Attacking, Visibility::Hidden));
     }
-}
-
-fn tag_client_box(boxed: &mut EntityCommands, owner: WindowId, id: Option<&str>) {
-    if owner == WindowId::Raid && matches!(id, Some("MOTDViewer" | "RAID_MOTDViewer")) {
-        boxed.insert(crate::raid::details::MotdSurface::Viewer);
-    }
-    if crate::map::label_box(owner, id) {
-        boxed.insert((Button, crate::map::LabelBox));
-    }
-    if let Some(channel) = crate::map::picker_box(owner, id) {
-        boxed.insert((Button, crate::map::PickerBox(channel)));
-    }
-    if let Some(field) = crate::alarm::Field::of(owner, id) {
-        boxed.insert((Button, field));
-    }
-    if crate::player_notes::is_box(owner, id) {
-        boxed.insert((Button, crate::player_notes::NotesBox));
-    }
-    if crate::file_window::is_box(owner, id) {
-        boxed.insert((Button, crate::file_window::EntryBox));
-    }
-    crate::bazaar::bind_field(boxed, owner, id);
 }
 
 /// A text box paints its own template inside the border, beneath the words.
@@ -327,57 +288,32 @@ pub(super) fn text_box(
     let area = text.anchors.map_or(text.area, |anchors| {
         anchors.within(inside.width, inside.height)
     });
-    if let Some(field) = crate::raid::details::of(owner, text.id.as_deref()) {
-        crate::raid::details::field(
-            window,
-            field,
-            at(
-                inside.x + area.x,
-                inside.y + area.y,
-                area.width,
-                area.height,
-            ),
-            text.id.as_deref().unwrap_or_default(),
-        );
+    let skin = owner.skin();
+    let id = text.id.as_deref();
+    if skin.text_field(
+        id,
+        owner,
+        window,
+        at(
+            inside.x + area.x,
+            inside.y + area.y,
+            area.width,
+            area.height,
+        ),
+    ) {
         return;
     }
-    let number = owner == WindowId::Quantity && text.id.as_deref() == Some(controls::AMOUNT_BOX);
     let mut boxed = window.spawn(at(
         inside.x + area.x,
         inside.y + area.y,
         area.width,
         area.height,
     ));
-    if number {
-        boxed.insert((Button, controls::AmountBox));
-    }
-    // A report window's box takes the keyboard when clicked.
-    let report = crate::report_windows::ReportBox::of(text.id.as_deref(), owner);
-    let social_field = crate::socials::editor::bind_field(owner, text.id.as_deref(), &mut boxed);
-    if let Some(report) = report {
-        boxed.insert((Button, report));
-    }
-    let contact = crate::contacts::window::bind_field(&mut boxed, owner, text.id.as_deref());
-    tag_client_box(&mut boxed, owner, text.id.as_deref());
+    skin.text_box(id, owner, &mut boxed);
     boxed.with_children(|frame| {
         let client = text_client(frame, art, text.template.as_ref(), area);
         let ink = text.color.map_or(theme::INK_BRIGHT, rgb);
-        // The number stays on one line, in the middle of the box's height.
-        if number {
-            let node = Node {
-                align_items: AlignItems::Center,
-                ..at(
-                    client.x + 3.0,
-                    client.y,
-                    (client.width - 6.0).max(0.0),
-                    client.height,
-                )
-            };
-            let words = (controls::Amount, theme::text("", Size::Body, ink));
-            aligned(frame, node, Align::Left, words);
-            return;
-        }
-        if bazaar_number(frame, client, owner, text.id.as_deref(), ink) {
+        if skin.text_line(id, owner, frame, client, ink) {
             return;
         }
         let bar = text.scrollbar.as_ref();
@@ -410,113 +346,12 @@ pub(super) fn text_box(
                     ..default()
                 },
             ));
-            fill_words(
-                &mut words,
-                (owner, text.id.as_deref()),
-                (social_field, contact, report),
-            );
+            skin.text_words(id, owner, &mut words);
         });
         if let Some(look) = bar {
             scrollbar::spawn(frame, art, look, &client, (words_box, Some(owner)));
         }
     });
-}
-
-/// One line in the height left by the authored border. Keep horizontal
-/// clipping and the existing local editor; omit multiline vertical padding.
-fn bazaar_number(
-    parent: &mut ChildSpawnerCommands,
-    client: Area,
-    owner: WindowId,
-    id: Option<&str>,
-    ink: Color,
-) -> bool {
-    let Some(field) = crate::bazaar::Field::of(owner, id) else {
-        return false;
-    };
-    crate::bazaar::editor_field(
-        parent,
-        field,
-        at(client.x + 4.0, client.y, client.width - 8.0, client.height),
-        theme::font(Size::Body),
-        ink,
-    );
-    true
-}
-
-/// Marks a client-filled box's words with what fills them: the dialog's
-/// question, a note or book page, the item's description, or the words of a
-/// box the player types in.
-fn fill_words(
-    words: &mut EntityCommands,
-    (owner, id): (WindowId, Option<&str>),
-    (social, contact, report): (
-        Option<crate::socials::editor::Field>,
-        Option<crate::contacts::window::Page>,
-        Option<crate::report_windows::ReportBox>,
-    ),
-) {
-    if let Some(field) = crate::bazaar::Field::of(owner, id) {
-        words.insert(crate::bazaar::Words(field));
-        return;
-    }
-    match (owner, id) {
-        (WindowId::Confirmation, _) => {
-            words.insert(crate::confirm::QuestionText);
-        }
-        (WindowId::Raid, Some("MOTDViewer" | "RAID_MOTDViewer")) => {
-            words.insert(crate::raid::details::Viewer);
-        }
-        (WindowId::Note, _) => {
-            words.insert(crate::reading::Text::Note);
-        }
-        (WindowId::Book, Some("Page0")) => {
-            words.insert(crate::reading::Text::Page(0));
-        }
-        (WindowId::Book, Some("Page1")) => {
-            words.insert(crate::reading::Text::Page(1));
-        }
-        (WindowId::AlternateAdvancement, Some("Description")) => {
-            words.insert(crate::purchases::aa_skin::Words::Description);
-        }
-        (WindowId::Item, Some("ItemDescription")) => {
-            words.insert(crate::items::ItemText);
-        }
-        (WindowId::EditLabel, Some("ELW_LabelTextEditbox")) => {
-            words.insert(crate::map::LabelWords);
-        }
-        (WindowId::Help, Some("HPDisplay")) => {
-            words.insert(crate::help::Page);
-        }
-        (WindowId::Tips, Some("Display")) => {
-            words.insert(crate::tips::Display);
-        }
-        (WindowId::PlayerNotes, Some("PlayerNotesInput")) => {
-            words.insert(crate::player_notes::NotesWords);
-        }
-        (WindowId::FileSelection, Some("Entry")) => {
-            words.insert(crate::file_window::EntryWords);
-        }
-        (WindowId::Story, Some("Display")) => {
-            words.insert(crate::story::Display);
-        }
-        _ if let Some(field) = crate::alarm::Field::of(owner, id) => {
-            words.insert(crate::alarm::Words(field));
-        }
-        _ if let Some(channel) = crate::map::picker_box(owner, id) => {
-            words.insert(crate::map::PickerWords(channel));
-        }
-        _ if let Some(field) = social => {
-            words.insert(crate::socials::editor::Words(field));
-        }
-        _ if let Some(page) = contact => {
-            words.insert(crate::contacts::window::Draft(page));
-        }
-        _ if let Some(crate::report_windows::ReportBox(report)) = report => {
-            words.insert(crate::report_windows::ReportWords(report));
-        }
-        _ => (),
-    }
 }
 
 /// A skin's input top or adjacent transcript bottom already separates the
@@ -799,27 +634,6 @@ pub(super) fn view(
     });
 }
 
-/// Whether a piece is part of a container window's augment section: its
-/// list, its two labels (named by piece, as labels keep no `ScreenID`) and
-/// its Insert, Remove and Delete buttons. The client does not augment, so
-/// the section is not drawn at all rather than drawn greyed, as the project
-/// owner asked; a skin parks it beside the slots, where a window fitted to
-/// its bag ([`super::fit`]) would otherwise show its edge.
-pub(super) fn augment_section(owner: WindowId, name: &str, element: &Element) -> bool {
-    if !matches!(owner, WindowId::Bag(_) | WindowId::WorldContainer) {
-        return false;
-    }
-    match element {
-        Element::Button(button) => matches!(
-            button.id.as_deref(),
-            Some("InsertButton" | "RemoveButton" | "DeleteButton")
-        ),
-        Element::Listbox(list) => list.id.as_deref() == Some("AugmentList"),
-        Element::Label(_) => matches!(name, "Augment_Label" | "AugmentInfoLabel"),
-        _ => false,
-    }
-}
-
 /// Where a piece sits in its container, when the skin places it.
 pub(super) const fn placed_area(element: &Element) -> Option<Area> {
     match element {
@@ -856,7 +670,8 @@ fn first_page(
         height: at.height,
     };
     if super::reflow::retains_geometry(context.id) {
-        let axis = if page.area.is_some() && context.id != WindowId::Map {
+        let stretches = context.id.skin().stretches_pages();
+        let axis = if page.area.is_some() && !stretches {
             super::reflow::Axis::Start
         } else {
             super::reflow::Axis::Stretch
@@ -899,17 +714,17 @@ pub(super) fn tabbed(
     inside: &Area,
     context: &Context,
 ) {
-    let pages = if context.id == WindowId::Options && context.depth == 0 {
-        let pages = super::extensions::options_pages(tabs, Vec2::new(inside.width, inside.height));
-        std::borrow::Cow::Owned(pages)
-    } else {
-        std::borrow::Cow::Borrowed(tabs.pages.as_slice())
-    };
+    let skin = context.id.skin();
+    let how = skin.tabs().unwrap_or_default();
+    let own = (context.depth == 0)
+        .then(|| skin.pages(tabs, Vec2::new(inside.width, inside.height)))
+        .flatten();
+    let pages = own.map_or_else(
+        || std::borrow::Cow::Borrowed(tabs.pages.as_slice()),
+        std::borrow::Cow::Owned,
+    );
     let pages = pages.as_ref();
-    if matches!(
-        context.id,
-        WindowId::Options | WindowId::AlternateAdvancement
-    ) {
+    if how.wraps {
         // Added client pages can exceed the skin's single row. As with chat's
         // tabs, let the row wrap at its measured intrinsic widths. Its height
         // participates in layout so no tab overlaps the page below it.
@@ -940,10 +755,8 @@ fn tabbed_pages(
     inside: &Area,
     context: &Context,
 ) {
-    let wrapping = matches!(
-        context.id,
-        WindowId::Options | WindowId::AlternateAdvancement
-    );
+    let how = context.id.skin().tabs().unwrap_or_default();
+    let wrapping = how.wraps;
     let tab_box: std::sync::Arc<str> = tabs.name.as_str().into();
     let tab = |index| SkinTab {
         window: context.id,
@@ -1042,11 +855,7 @@ fn tabbed_pages(
 
 /// Attach page behavior by its authored identity, independently of tab order.
 fn tag_page(viewport: &mut EntityCommands, id: WindowId, page: &eq_client_assets::sidl::Page) {
-    if id == WindowId::Help
-        && let Some(page) = crate::help::TicketTab::of(&page.name)
-    {
-        viewport.insert(page);
-    }
+    id.skin().page(page, viewport);
     if page.name == super::filters::PAGE || page.pieces.iter().any(|(_,e)| matches!(e, Element::Listbox(l) if matches!(l.id.as_deref(),Some("FilterList" | "OFP_FilterList")))) {
         viewport.insert(super::filters::FiltersPage);
     }
@@ -1123,7 +932,7 @@ fn tabbed_page_contents(
             pieces(page_area, art, &page.pieces, &inside, context);
         }
     };
-    if context.id == WindowId::Options {
+    if context.id.skin().tabs().is_some_and(|tabs| tabs.grows) {
         // A generated page fills the actual viewport and grows only when
         // its controls need more height. The authored page height assumes
         // one tab row and would add empty scroll range below a wrapped strip.
@@ -1176,7 +985,7 @@ pub(super) fn tab_cell(
     tab: SkinTab,
 ) {
     let mut cell = row.spawn((Button, tab.clone()));
-    if matches!(tab.window, WindowId::ActionsWindow | WindowId::Friends) && tab.depth == 0 {
+    if tab.window.skin().tabs().is_some_and(|tabs| tabs.named) && tab.depth == 0 {
         cell.insert(super::SkinId {
             window: tab.window,
             id: page.name.clone(),

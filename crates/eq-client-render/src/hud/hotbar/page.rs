@@ -60,7 +60,7 @@ impl Bindings {
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Button(pub(crate) bool);
 /// The active page number, from 1, in ordinary or skinned chrome.
-#[derive(Component)]
+#[derive(Component, Clone, Debug)]
 pub(crate) struct Number;
 
 #[allow(clippy::needless_pass_by_value)]

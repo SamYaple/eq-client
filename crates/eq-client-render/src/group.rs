@@ -61,6 +61,19 @@ impl Plugin for GroupPlugin {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        name.strip_prefix("GW_HPPercLabel")
+            .and_then(|place| place.parse::<usize>().ok())
+            .filter(|place| (1..=5).contains(place))
+            .map(|place| {
+                crate::skinned::Labelled::carries(crate::skinned::Shows::MemberPercent(place - 1))
+            })
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::{Bound, Shows, SkinButton};
         use eq_client_core::hotbar::Binding;

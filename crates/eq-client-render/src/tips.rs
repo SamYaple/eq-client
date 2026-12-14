@@ -297,6 +297,29 @@ pub(crate) fn install(app: &mut App) {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if id == Some("Display") {
+            words.insert(Display);
+        }
+    }
+
+    /// The window hides its history, which only the context tips show
+    /// (read eq-1dl follow-up 4).
+    fn leaves_out_list(&self, id: &str) -> bool {
+        id == "History"
+    }
+
+    /// The window hides its "Don't show this tip again" label with its
+    /// box (read eq-1dl follow-up 4).
+    fn leaves_out_label(&self, name: &str) -> bool {
+        name == "TIP_NoShowThisLabel"
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         let control = Control::of(id)?;
         let bound = crate::skinned::Bound::carries(control);

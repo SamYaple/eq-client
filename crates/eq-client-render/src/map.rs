@@ -883,6 +883,44 @@ impl Plugin for MapPlugin {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn resizing(&self) -> Option<crate::skinned::Resizing> {
+        Some(crate::skinned::Resizing::Free(Vec2::new(400.0, 340.0)))
+    }
+
+    fn always_drawn(&self) -> bool {
+        true
+    }
+
+    fn backdrop(&self, backdrop: &mut bevy::ecs::system::EntityCommands<'_>) {
+        backdrop.insert(Backdrop::Artwork);
+    }
+
+    fn picture(&self, _id: Option<&str>, picture: &mut bevy::ecs::system::EntityCommands<'_>) {
+        picture.insert(Backdrop::Artwork);
+    }
+
+    /// The map draws in its render area, over the skin's parchment.
+    fn draws_in(&self, view: &str) -> bool {
+        view == "MVW_MapRenderArea"
+    }
+
+    fn canvas(&self, canvas: &mut bevy::ecs::system::EntityCommands<'_>) {
+        canvas.insert(MapCanvas);
+    }
+
+    fn stretches_pages(&self) -> bool {
+        true
+    }
+
+    fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        button_for_screen(id).map(crate::skinned::Bound::carries)
+    }
+}
+
+/// How the map's toolbar binds its skin: its buttons are the map's.
+pub(crate) struct ToolbarSkin;
+
+impl crate::skinned::SkinWindow for ToolbarSkin {
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         button_for_screen(id).map(crate::skinned::Bound::carries)
     }
@@ -892,6 +930,27 @@ impl crate::skinned::SkinWindow for Skin {
 pub(crate) struct LabelSkin;
 
 impl crate::skinned::SkinWindow for LabelSkin {
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if label_box(owner, id) {
+            boxed.insert((Button, LabelBox));
+        }
+    }
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        _owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if id == Some("ELW_LabelTextEditbox") {
+            words.insert(LabelWords);
+        }
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         LabelControl::of(id).map(crate::skinned::Bound::carries)
     }
@@ -902,6 +961,31 @@ impl crate::skinned::SkinWindow for LabelSkin {
 pub(crate) struct PickerSkin;
 
 impl crate::skinned::SkinWindow for PickerSkin {
+    fn text_box(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        boxed: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if let Some(channel) = picker_box(owner, id) {
+            boxed.insert((Button, PickerBox(channel)));
+        }
+    }
+    fn text_words(
+        &self,
+        id: Option<&str>,
+        owner: crate::windows::WindowId,
+        words: &mut bevy::ecs::system::EntityCommands<'_>,
+    ) {
+        if let Some(channel) = picker_box(owner, id) {
+            words.insert(PickerWords(channel));
+        }
+    }
+
+    fn slider(&self, id: &str, owner: crate::windows::WindowId) -> Option<crate::skinned::Sets> {
+        picker_slider(owner, id).map(crate::skinned::Sets::Channel)
+    }
+
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
         use crate::skinned::{Bound, SkinButton, at};
         let control = PickerControl::of(id)?;
