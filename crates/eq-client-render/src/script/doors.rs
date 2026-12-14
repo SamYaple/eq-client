@@ -1,0 +1,170 @@
+//! Doors on a walk: waiting on one that swings and planning around the ones that open.
+use super::*;
+
+/// How long a clicked door may take to start opening before the walk treats
+/// it as locked: longer than any server's answer to a click.
+pub(super) const DOOR_WAIT: Duration = Duration::from_secs(3);
+/// How long an opened passage may take to finish its drawn motion, and may still
+/// block the way after the walk has searched around it once: the swing, a
+/// quarter turn in 0.8 s at the program's rate (read R49-28b), and a second
+/// to spare.
+pub(super) const DOOR_SWING: Duration = Duration::from_millis(1800);
+/// Clicks one door may take in one walk: the first, and one more if it shut
+/// again before the walker got through.
+pub(super) const DOOR_CLICKS: u8 = 2;
+
+/// A walk waiting on a closed door across its next leg.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct DoorWait {
+    pub(super) id: u8,
+    /// When the walk first clicked it.
+    pub(super) asked: Option<Duration>,
+    /// When the walk last clicked it, and when it was then seen opening.
+    pub(super) clicked: Option<Duration>,
+    pub(super) opened: Option<Duration>,
+    pub(super) clicks: u8,
+    /// Whether the walk has searched again around the door as it stands open.
+    pub(super) rerouted: bool,
+}
+
+/// What the walk does at a closed door this frame.
+#[derive(Debug, PartialEq)]
+pub(super) enum DoorAction {
+    Click,
+    Wait,
+    /// The door stands open but its leaf is in the way: search again from
+    /// here, around it, as a player steps round a door that swung toward them.
+    Reroute,
+    /// The door is a wall for this route, for this reason.
+    Refuse(&'static str),
+}
+
+impl DoorWait {
+    pub(super) const fn new(id: u8) -> Self {
+        Self {
+            id,
+            asked: None,
+            clicked: None,
+            opened: None,
+            clicks: 0,
+            rerouted: false,
+        }
+    }
+
+    /// `open` is the door's state as drawn (None when unknown); a click is sent
+    /// only to a door shown shut, since a click toggles it. `hinge` is how far
+    /// its leaf is drawn swung open, 0 to 1 (None when it is not drawn): the
+    /// walk searches round an open door only once the leaf it walks against
+    /// stands fully open, however slowly the frames swing it.
+    pub(super) fn act(
+        &mut self,
+        open: Option<bool>,
+        hinge: Option<f32>,
+        within_use: bool,
+        now: Duration,
+    ) -> DoorAction {
+        match open {
+            None => DoorAction::Refuse("its state is unknown"),
+            Some(true) => {
+                let since = now.saturating_sub(*self.opened.get_or_insert(now));
+                let swung = hinge.is_none_or(|hinge| hinge >= 1.0);
+                if swung && !self.rerouted {
+                    self.rerouted = true;
+                    DoorAction::Reroute
+                } else if since < DOOR_SWING {
+                    DoorAction::Wait
+                } else if self.rerouted {
+                    DoorAction::Refuse("it opened but still blocks the way")
+                } else {
+                    DoorAction::Refuse("it never finished swinging")
+                }
+            }
+            Some(false) => match (self.clicked, self.opened) {
+                (Some(clicked), None) if now.saturating_sub(clicked) >= DOOR_WAIT => {
+                    DoorAction::Refuse("it did not open")
+                }
+                (Some(_), None) => DoorAction::Wait,
+                _ if self.clicks >= DOOR_CLICKS => DoorAction::Refuse("it shut again"),
+                _ if !within_use => DoorAction::Refuse("it is out of reach"),
+                _ => {
+                    self.clicks += 1;
+                    self.asked.get_or_insert(now);
+                    self.clicked = Some(now);
+                    self.opened = None;
+                    // Each opening gets its own step round the leaf.
+                    self.rerouted = false;
+                    DoorAction::Click
+                }
+            },
+        }
+    }
+}
+
+/// What planned a route, as the route trace line names it.
+pub(super) struct Planned {
+    pub(super) planner: &'static str,
+    pub(super) legs: usize,
+    pub(super) clear: usize,
+    pub(super) drops: usize,
+    pub(super) repaired: usize,
+    pub(super) fallback: &'static str,
+}
+
+impl Planned {
+    pub(super) fn of(planned: Option<&eq_client_core::movement::Planned>) -> Self {
+        use eq_client_core::movement::{Fallback, Planned as By};
+        match planned {
+            Some(By::Mesh {
+                legs,
+                clear,
+                drops,
+                repaired,
+                fallback,
+                ..
+            }) => Self {
+                planner: "mesh",
+                legs: *legs,
+                clear: *clear,
+                drops: *drops,
+                repaired: repaired.len(),
+                fallback: match fallback {
+                    None => "none",
+                    Some(Fallback::OffMesh) => "off_mesh",
+                    Some(Fallback::OtherIsland) => "other_island",
+                    Some(Fallback::NoCorridor) => "no_corridor",
+                    Some(Fallback::Leg { .. }) => "leg",
+                },
+            },
+            Some(By::Grid) | None => Self {
+                planner: "grid",
+                legs: 0,
+                clear: 0,
+                drops: 0,
+                repaired: 0,
+                fallback: "none",
+            },
+        }
+    }
+}
+
+/// The modeled passage doors a walk may open, open or shut now: a route consults
+/// them only where one blocks a step, and the walk clicks only a shut one.
+pub(super) fn openable_doors(online: &crate::online::OnlineState) -> Vec<u8> {
+    online
+        .world()
+        .doors()
+        .entries()
+        .keys()
+        .copied()
+        .filter(|id| route_door(online, *id))
+        .collect()
+}
+
+pub(super) fn route_door(online: &crate::online::OnlineState, id: u8) -> bool {
+    let doors = online.world().doors();
+    doors.supports_use(id)
+        && doors
+            .entries()
+            .get(&id)
+            .is_some_and(|door| crate::doors::route_usable(door, online.world().generation()))
+}
