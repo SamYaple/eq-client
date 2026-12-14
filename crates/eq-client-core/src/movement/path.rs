@@ -454,18 +454,43 @@ pub(super) fn walk(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) ->
             delta = (goal - feet).with_y(0.0);
         }
     }
-    let delta = Vec3::new(to.x - feet.x, 0.0, to.y - feet.z);
-    // Counted wide enough for a mesh leg across a zone, so no step is ever
-    // longer than SUBSTEP.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A zone's width.
-    let steps = (delta.length() / SUBSTEP).ceil().max(1.0) as u32;
-    #[allow(clippy::cast_precision_loss)] // Far inside f32's whole numbers.
-    let part = delta / steps as f32;
-    for _ in 0..steps {
-        feet = world.step(feet, part, height);
+    // A step that crosses a riser ends early, at the height one sample may
+    // change by, and the next goes on from there: the walk is then short of
+    // its end by what those steps left out, by more or less with where its
+    // steps fell on the riser. So what is left is walked again, for as long
+    // as a pass still gets nearer along the walk's own line: a walk a wall
+    // turned aside is not helped round it.
+    let (line_from, line) = (
+        Vec2::new(feet.x, feet.z),
+        (to - Vec2::new(feet.x, feet.z)).normalize_or_zero(),
+    );
+    for _ in 0..PASSES {
+        let delta = Vec3::new(to.x - feet.x, 0.0, to.y - feet.z);
+        let left = delta.length();
+        if left < LANDING {
+            break;
+        }
+        // Counted wide enough for a mesh leg across a zone, so no step is
+        // ever longer than SUBSTEP.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A zone's width.
+        let steps = (left / SUBSTEP).ceil().max(1.0) as u32;
+        #[allow(clippy::cast_precision_loss)] // Far inside f32's whole numbers.
+        let part = delta / steps as f32;
+        for _ in 0..steps {
+            feet = world.step(feet, part, height);
+        }
+        // A pass that gained less than a landing's width, or left the
+        // line, met a wall or a ledge, not a riser.
+        let aside = (Vec2::new(feet.x, feet.z) - line_from).perp_dot(line).abs();
+        if left - Vec2::new(feet.x - to.x, feet.z - to.y).length() < LANDING || aside >= LANDING {
+            break;
+        }
     }
     (Vec2::new(feet.x - to.x, feet.z - to.y).length() < LANDING).then_some(feet)
 }
+
+/// The most times a walk goes on for what its steps left out.
+const PASSES: usize = 8;
 
 /// Straightens a grid path found from `start` into fewer, longer legs: each
 /// leg runs from one kept waypoint to the farthest later one that a straight

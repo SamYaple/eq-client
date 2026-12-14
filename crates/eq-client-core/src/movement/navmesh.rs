@@ -474,7 +474,6 @@ impl NavMesh {
         const HAIR: f32 = 0.05;
         // As a point's own measure takes an outline for its floor's.
         const HEIGHT: f32 = 1.0;
-        // As a point's own measure takes an outline for its floor's.
         let flat = |v: Vec3| Vec2::new(v.x, v.z);
         // The outline's stretches near enough the edge to matter: none for
         // most edges, which then keep their whole length unmeasured.

@@ -402,3 +402,53 @@ fn paths_walk_around_walls_and_fail_when_enclosed() {
     assert!(end.z < 0.0 && end.z > -3.0, "{end:?}");
     assert!(search.reached() > 100);
 }
+
+/// The shape of a Qeynos ramp a route once failed on: flat at 0 to
+/// z = 17.5, a riser of `lip` down, then a ramp falling 0.24 a unit to
+/// z = 57.5.
+fn lipped_ramp(lip: f32) -> CollisionWorld {
+    let (top, foot) = (-lip, -lip - 0.24 * 40.0);
+    let mut triangles = Vec::new();
+    triangles.extend(quad(
+        [-20.0, 0.0, -30.0],
+        [-20.0, 0.0, 17.5],
+        [20.0, 0.0, 17.5],
+        [20.0, 0.0, -30.0],
+    ));
+    triangles.extend(quad(
+        [-20.0, 0.0, 17.5],
+        [-20.0, top, 17.5],
+        [20.0, top, 17.5],
+        [20.0, 0.0, 17.5],
+    ));
+    triangles.extend(quad(
+        [-20.0, top, 17.5],
+        [-20.0, foot, 57.5],
+        [20.0, foot, 57.5],
+        [20.0, top, 17.5],
+    ));
+    CollisionWorld::new(triangles).unwrap()
+}
+
+/// A riser of a grounded step is walked down whatever the walk's length,
+/// and a deeper one never. A step that crosses the riser ends early, so a
+/// walk used to end short of its goal by what its steps left out there: it
+/// stood for 110 of these 400 walks over the riser of 2, by where their
+/// steps fell on it.
+#[test]
+fn a_walk_goes_down_a_riser_of_a_grounded_step_whatever_its_length() {
+    for (lip, stands) in [(1.5_f32, true), (2.0, true), (2.05, false), (3.0, false)] {
+        let world = lipped_ramp(lip);
+        for start in 0..20_u8 {
+            for end in 0..20_u8 {
+                let from = Vec3::new(1.0, 0.0, -20.0 + f32::from(start) * 0.37);
+                let to = Vec2::new(0.0, 20.0 + f32::from(end) * 0.41);
+                assert_eq!(
+                    walk(&world, from, to, 6.0).is_some(),
+                    stands,
+                    "a riser of {lip}, from {from} to {to}"
+                );
+            }
+        }
+    }
+}
