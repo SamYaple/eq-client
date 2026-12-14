@@ -1095,13 +1095,12 @@ mod routes {
 
     #[test]
     fn a_route_turns_at_a_wall_s_end_with_room_to_spare() {
-        // Moved so the floor's low corner lies on the world grid, at a
-        // tiling whose legs keep the full room. How the room varies with
-        // the tiling is the next test's.
+        // Moved so the floor's low corner lies on the world grid. Every
+        // other tiling is the next test's.
         let (path, nearest, (legs, repaired, fallback)) =
             round_a_wall_s_end(Vec3::new(8.0, 0.0, 0.0));
         // Round the wall's end, every leg a clearance clear of its corners
-        // (a little less where the funnel cuts between two insets).
+        // (a little less where a leg cuts between two corners of the way).
         assert!(nearest >= CLEARANCE - 0.25, "{nearest}: {path:?}");
         assert!(
             legs >= 2 && repaired == 0 && fallback.is_none(),
@@ -1109,18 +1108,21 @@ mod routes {
         );
     }
 
-    /// A known defect, pinned so it can't get worse: the funnel insets an
-    /// edge's end only on the mesh's outline, so a corner where tiles only
-    /// meet keeps its place even within the clearance of a wall's end. How
-    /// near a leg comes depends on how the tiles fall: from 0.88 to 2.50
-    /// over the 64 tilings, 37 of them under CLEARANCE - 0.25. The walker's
-    /// edge tests still pass every leg. The fix, insetting an end by its
-    /// distance to the outline, raises this floor to CLEARANCE - 0.25.
+    /// How the floor is cut into tiles must not bring a route nearer a
+    /// wall's end: every leg keeps the room in all 64 tilings (1.90 to 2.68
+    /// when this was written). It didn't once: a corner where tiles only
+    /// meet kept its place within the room of the wall's end, the corridor
+    /// ran along the wall where the cut left slivers there, and the legs
+    /// between a corner's two sides cut inside the arc round it, for 0.88
+    /// to 2.50.
     #[test]
-    fn a_route_round_a_wall_s_end_keeps_its_measured_room_however_the_tiles_fall() {
+    fn a_route_round_a_wall_s_end_keeps_its_room_however_the_tiles_fall() {
         for by in tilings() {
             let (path, nearest, (_, repaired, fallback)) = round_a_wall_s_end(by);
-            assert!(nearest >= 0.85, "{nearest} moved {by}: {path:?}");
+            assert!(
+                nearest >= CLEARANCE - 0.25,
+                "{nearest} moved {by}: {path:?}"
+            );
             assert_eq!((repaired, fallback), (0, None), "moved {by}: {path:?}");
         }
     }
@@ -1267,13 +1269,13 @@ mod routes {
         assert!(search.doors_along().iter().all(Option::is_none), "{path:?}");
     }
 
-    /// A known defect, pinned so it can't get worse: the funnel around a
-    /// doorway keeps the corners where tiles meet, so where the step that
-    /// crosses the door ends depends on how the tiles fall: from 0.38 short
-    /// of the door's line to past it over the 64 tilings, on or short of it
-    /// in 30. The door is still crossed once, its toll paid, and the goal
-    /// reached. The fix, insetting an end by its distance to the outline,
-    /// raises this to past the line.
+    /// A known defect, pinned so it can't get worse: a doorway narrower
+    /// than twice the route's room is crossed at the roomiest point of each
+    /// edge in it, and which edges lie in it depends on how the tiles fall,
+    /// so where the step that crosses the door ends does too: from 0.38
+    /// short of the door's line to the goal itself over the 64 tilings, on
+    /// or short of the line in 23. The door is still crossed once, its toll
+    /// paid, and the goal reached.
     #[test]
     fn a_door_is_crossed_once_to_the_far_side_however_the_tiles_fall() {
         for by in tilings() {
@@ -1318,6 +1320,68 @@ mod routes {
         let post = CollisionMesh::new(block([16.5, 0.0, -7.0], [17.5, 10.0, -6.0])).unwrap();
         world.set_obstacles(vec![Arc::new(post)]);
         (world, mesh)
+    }
+
+    /// Open floor, a post the mesh doesn't know beside the shaped way's
+    /// first leg, which is repaired, and a second shaped leg that ends at
+    /// `second` in a world with `solid` added: the search's path and plan.
+    fn shaped_then_plain(second: Vec3, solid: Option<Vec<[[f32; 3]; 3]>>) -> (Vec<Vec3>, Planned) {
+        let (mut world, mesh) = zone(&floor(0.0, -40.0, 40.0));
+        let post = block([9.5, 0.0, -15.5], [10.5, 10.0, -14.5]);
+        let solids = std::iter::once(post)
+            .chain(solid)
+            .map(|triangles| Arc::new(CollisionMesh::new(triangles).unwrap()))
+            .collect();
+        world.set_obstacles(solids);
+        let (start, goal) = (Vec3::new(0.0, 0.0, -20.0), Vec3::new(0.0, 0.0, 20.0));
+        let shaped = [Vec3::new(20.0, 0.0, -10.0), second];
+        let mut search = mesh.search_with_legs(request(start, goal, Vec::new()), &shaped);
+        let path = found(run(&mut *search, &world, 256).0);
+        assert_eq!(path, [goal]);
+        (path, search.planned())
+    }
+
+    #[test]
+    fn a_shaped_leg_no_repair_mends_gives_way_to_the_funnel_s_own_legs() {
+        // The second leg ends inside a solid the mesh doesn't know: the
+        // walk stops short, no repair can end there, and the funnel's own
+        // legs, straight to the goal, are checked from the start in its
+        // place. Nothing of the shaped way's is left, its first leg's
+        // repair included.
+        let solid = block([17.0, 0.0, -3.0], [23.0, 10.0, 3.0]);
+        let (path, planned) = shaped_then_plain(Vec3::new(20.0, 0.0, 0.0), Some(solid));
+        let Planned::Mesh {
+            legs,
+            repaired,
+            fallback,
+            refused,
+            ..
+        } = planned
+        else {
+            panic!("the grid planned");
+        };
+        assert_eq!((refused.walk, refused.height), (2, 0), "{refused:?}");
+        assert_eq!((legs, repaired.len(), fallback), (1, 0, None), "{path:?}");
+    }
+
+    #[test]
+    fn a_shaped_leg_that_ends_off_the_floor_gives_way_without_a_repair() {
+        // The second leg ends far under the floor: the walk gets there and
+        // the floor isn't where the leg's end is, so the funnel's own legs
+        // come at once.
+        let (path, planned) = shaped_then_plain(Vec3::new(20.0, -30.0, 0.0), None);
+        let Planned::Mesh {
+            legs,
+            repaired,
+            fallback,
+            refused,
+            ..
+        } = planned
+        else {
+            panic!("the grid planned");
+        };
+        assert_eq!((refused.walk, refused.height), (1, 1), "{refused:?}");
+        assert_eq!((legs, repaired.len(), fallback), (1, 0, None), "{path:?}");
     }
 
     #[test]

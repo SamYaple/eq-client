@@ -3,18 +3,17 @@
 //! share.
 
 use super::NavMesh;
+use crate::movement::path::CLEARANCE;
 use glam::{Vec2, Vec3};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
-/// An edge crossed, its ends left then right for a walker crossing it, and
-/// whether each end lies on the mesh's outline.
+/// An edge crossed: the stretch of it that keeps the route's room from the
+/// mesh's outline, its ends left then right for a walker crossing it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Portal {
     pub left: Vec3,
     pub right: Vec3,
-    pub left_wall: bool,
-    pub right_wall: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub(super) struct GroundLink {
@@ -74,7 +73,7 @@ pub(super) struct Areas {
 impl Areas {
     /// What a straight move from `a` to `b` costs beyond its length; None
     /// when it can't be made.
-    fn cost(&self, a: Vec3, b: Vec3) -> Option<f32> {
+    pub(super) fn cost(&self, a: Vec3, b: Vec3) -> Option<f32> {
         let through = |&(low, high): &(Vec3, Vec3)| crosses(a, b, low, high, self.below);
         if self.closed.iter().any(through) {
             return None;
@@ -126,6 +125,8 @@ pub(super) struct PolygonSearch {
     to: u32,
     weight: f32,
     areas: Areas,
+    /// The estimate past which the search gives up.
+    limit: f32,
     /// Whether the search takes the mesh's drops.
     drops: bool,
     ground_links: Vec<GroundLink>,
@@ -187,6 +188,7 @@ impl PolygonSearch {
             to,
             weight,
             areas,
+            limit: f32::INFINITY,
             drops,
             ground_links: Vec::new(),
             best: HashMap::from([(from, (0.0, start, None))]),
@@ -201,6 +203,16 @@ impl PolygonSearch {
         self
     }
 
+    /// Gives up once every way left is estimated longer than `limit`.
+    pub const fn with_limit(mut self, limit: f32) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    pub const fn areas(&self) -> &Areas {
+        &self.areas
+    }
+
     /// Polygons expanded so far.
     pub const fn expanded(&self) -> usize {
         self.expanded
@@ -209,9 +221,12 @@ impl PolygonSearch {
     /// Expands up to `budget` polygons.
     pub fn advance(&mut self, mesh: &NavMesh, budget: usize) -> Corridor {
         for _ in 0..budget.max(1) {
-            let Some(Open(_, at)) = self.open.pop() else {
+            let Some(Open(estimate, at)) = self.open.pop() else {
                 return Corridor::Failed;
             };
+            if estimate > self.limit {
+                return Corridor::Failed;
+            }
             if at == self.to {
                 return Corridor::Found(self.edges(mesh));
             }
@@ -220,12 +235,24 @@ impl PolygonSearch {
             }
             self.expanded += 1;
             let (cost, point, _) = self.best[&at];
-            // Entered at a shared edge's middle, at no extra cost.
-            let links = mesh.polygons[at as usize]
-                .links
-                .iter()
-                .enumerate()
-                .map(|(k, link)| (link.to, (link.a + link.b) / 2.0, 0.0, Via::Link(k)));
+            // Across a shared edge, at no extra cost, where the stretch of
+            // it with room lies on the shortest way on to the goal: a way's
+            // cost is then near its length once straightened, where one
+            // through the edges' middles would follow how the floor is cut
+            // into polygons.
+            let goal = self.goal;
+            let polygon = &mesh.polygons[at as usize];
+            let links = polygon.links.iter().enumerate().flat_map(|(k, link)| {
+                let (left, right) = mesh.roomy(at, k);
+                // The stretch's ends stand by for an entry a shut door
+                // refuses.
+                [
+                    (crossing(point, goal, left, right), false),
+                    (left, true),
+                    (right, true),
+                ]
+                .map(|(entry, spare)| (link.to, entry, 0.0, Via::Link(k), spare))
+            });
             // Or off a ledge: walked to its top, then the drop's own way to
             // its landing, as the grid charges a drop step.
             let drops = self
@@ -241,6 +268,7 @@ impl PolygonSearch {
                         link.landing,
                         link.top.distance(link.landing),
                         Via::Drop(d),
+                        false,
                     )
                 });
             let ground = self
@@ -259,10 +287,16 @@ impl PolygonSearch {
                                 0.0
                             },
                         Via::Ground(index),
+                        false,
                     )
                 });
-            for (to, entry, extra, via) in links.chain(drops).chain(ground) {
-                if self.done.contains(&to) {
+            let mut refused = None;
+            for (to, entry, extra, via, spare) in links.chain(drops).chain(ground) {
+                let edge = match via {
+                    Via::Link(k) => Some(k),
+                    Via::Drop(_) | Via::Ground(_) => None,
+                };
+                if self.done.contains(&to) || (spare && refused != edge) {
                     continue;
                 }
                 let walked_to = match via {
@@ -271,13 +305,19 @@ impl PolygonSearch {
                     Via::Ground(index) => self.ground_links[index].start,
                 };
                 // The last polygon adds the way on to the goal.
+                let Some(mut toll) = self.areas.cost(point, walked_to) else {
+                    refused = edge;
+                    continue;
+                };
                 let onward = if to == self.to {
+                    let Some(last) = self.areas.cost(entry, self.goal) else {
+                        refused = edge;
+                        continue;
+                    };
+                    toll += last;
                     entry.distance(self.goal)
                 } else {
                     0.0
-                };
-                let Some(toll) = self.areas.cost(point, walked_to) else {
-                    continue;
                 };
                 let next = cost + point.distance(walked_to) + extra + onward + toll;
                 if self.best.get(&to).is_none_or(|(old, _, _)| next < *old) {
@@ -331,22 +371,29 @@ impl PolygonSearch {
             };
             let polygon = &mesh.polygons[parent as usize];
             let link = &polygon.links[k];
-            #[allow(clippy::cast_precision_loss)] // A polygon has a few corners.
-            let centre = polygon.vertices.iter().sum::<Vec3>() / polygon.vertices.len() as f32;
-            let (left, right) = if left_of(centre, (link.a + link.b) / 2.0, link.a) {
-                (link.a, link.b)
+            let (left, right) = mesh.roomy(parent, k);
+            let (left, right) = if sided(polygon, link).0 == link.a {
+                (left, right)
             } else {
-                (link.b, link.a)
+                (right, left)
             };
-            edges.push(Crossing::Edge(Portal {
-                left,
-                right,
-                left_wall: mesh.on_outline(left),
-                right_wall: mesh.on_outline(right),
-            }));
+            edges.push(Crossing::Edge(Portal { left, right }));
         }
         edges.reverse();
         edges
+    }
+}
+
+/// A link's ends, left then right for a walker leaving `polygon` by it:
+/// the polygon's centre lies behind the edge, so the sides never depend on
+/// how the way bent before it.
+fn sided(polygon: &super::Polygon, link: &super::Link) -> (Vec3, Vec3) {
+    #[allow(clippy::cast_precision_loss)] // A polygon has a few corners.
+    let centre = polygon.vertices.iter().sum::<Vec3>() / polygon.vertices.len() as f32;
+    if left_of(centre, (link.a + link.b) / 2.0, link.a) {
+        (link.a, link.b)
+    } else {
+        (link.b, link.a)
     }
 }
 
@@ -361,37 +408,105 @@ fn cross(a: Vec3, b: Vec3, c: Vec3) -> f32 {
     (flat(b) - flat(a)).perp_dot(flat(c) - flat(a))
 }
 
-/// The straight legs from `start` to `goal` through `edges`: the funnel
-/// (string pulling) across the ground plane, each edge first narrowed by
-/// `clearance` from each end on the mesh's outline, so the legs keep that
-/// much room from the corners they turn at; an end where polygons only meet
-/// is open floor and keeps its place. An edge too narrow for its insets is
-/// crossed between them, at its middle when both ends are walls. Each leg
-/// ends at the next corner, then at `goal`.
-pub(super) fn funnel(start: Vec3, goal: Vec3, edges: &[Portal], clearance: f32) -> Vec<Vec3> {
+/// Where on the edge from `a` to `b` the way from `from` on to `goal` is
+/// shortest, seen from above: where the straight line between them, the one
+/// mirrored in the edge's line when both lie on one side of it, meets the
+/// edge, or the edge's end nearest that.
+fn crossing(from: Vec3, goal: Vec3, a: Vec3, b: Vec3) -> Vec3 {
     let flat = |v: Vec3| Vec2::new(v.x, v.z);
-    // Each edge narrowed.
-    let mut portals: Vec<(Vec3, Vec3)> = vec![(start, start)];
-    for edge in edges {
-        let (left, right) = (edge.left, edge.right);
-        let width = flat(left).distance(flat(right));
-        let inset = |wall: bool| if wall { clearance } else { 0.0 };
-        let (from_left, from_right) = (inset(edge.left_wall), inset(edge.right_wall));
-        portals.push(if width > from_left + from_right {
-            (
-                left.lerp(right, from_left / width),
-                right.lerp(left, from_right / width),
-            )
-        } else {
-            let share = if from_left + from_right > 0.0 {
-                from_left / (from_left + from_right)
-            } else {
-                0.5
-            };
-            let at = left.lerp(right, share);
-            (at, at)
-        });
+    let along = flat(b) - flat(a);
+    let span = along.length_squared();
+    if span < f32::EPSILON {
+        return a;
     }
+    // Each point's share along the edge's line and its distance off it.
+    let placed = |v: Vec3| {
+        let to = flat(v) - flat(a);
+        (to.dot(along) / span, to.perp_dot(along).abs())
+    };
+    let ((from_share, from_off), (goal_share, goal_off)) = (placed(from), placed(goal));
+    let off = from_off + goal_off;
+    let share = if off < f32::EPSILON {
+        from_share
+    } else {
+        (from_share * goal_off + goal_share * from_off) / off
+    };
+    a.lerp(b, share.clamp(0.0, 1.0))
+}
+
+/// Whether a walker can go straight from `a` to `b` over the mesh: across
+/// each edge on the way within the stretch of it that keeps the route's
+/// room from the mesh's outline, or the room the way's own ends have where
+/// that is less, to a polygon that holds `b`. The polygons it crosses, when
+/// it can.
+pub(super) fn straight(mesh: &NavMesh, a: Vec3, b: Vec3) -> Option<Vec<u32>> {
+    // How much less than the route's room a way's ends may have and the way
+    // still be held to the route's: its corners are measured to about this.
+    const ABOUT: f32 = 0.1;
+    // A crossing this far outside an edge's stretch, or this far back along
+    // the way, still counts: corners lie on the edges themselves.
+    const NEAR: f32 = 0.05;
+    let flat = |v: Vec3| Vec2::new(v.x, v.z);
+    let way = flat(b) - flat(a);
+    let length = way.length();
+    let (mut at, _) = mesh.locate(a)?;
+    let mut crossed = vec![at];
+    let room = mesh.room_at(a, CLEARANCE).min(mesh.room_at(b, CLEARANCE));
+    let (mut from, mut gone) = (None, -NEAR);
+    // More polygons than any straight way crosses.
+    for _ in 0..4096 {
+        let polygon = &mesh.polygons[at as usize];
+        if super::height_in(&polygon.vertices, b).is_some_and(|floor| (floor - b.y).abs() <= 3.0) {
+            return Some(crossed);
+        }
+        // The edge the way leaves by: the farthest along it.
+        let leaves = polygon
+            .links
+            .iter()
+            .enumerate()
+            .filter(|(_, link)| Some(link.to) != from)
+            .filter_map(|(k, link)| {
+                let along = flat(link.b) - flat(link.a);
+                let across = way.perp_dot(along);
+                if across.abs() < f32::EPSILON {
+                    return None;
+                }
+                let apart = flat(link.a) - flat(a);
+                let (t, u) = (apart.perp_dot(along) / across, apart.perp_dot(way) / across);
+                let width = along.length();
+                let t = t * length;
+                if t < gone - NEAR || t > length {
+                    return None;
+                }
+                // Within the stretch kept for the route's room; a way held
+                // to less room is measured where it crosses, that being
+                // quicker than the edge's whole stretch for it.
+                let (low, high) = mesh.roomy(at, k);
+                let kept = u * width >= flat(low).distance(flat(link.a)) - NEAR
+                    && u * width <= flat(high).distance(flat(link.a)) + NEAR;
+                let on_edge = (-NEAR..=width + NEAR).contains(&(u * width));
+                (kept
+                    || (room < CLEARANCE - ABOUT
+                        && on_edge
+                        && mesh.room_at(link.a.lerp(link.b, u.clamp(0.0, 1.0)), room)
+                            >= room - NEAR))
+                    .then_some((t, link.to))
+            })
+            .max_by(|x, y| x.0.total_cmp(&y.0));
+        let (t, to) = leaves?;
+        (from, gone, at) = (Some(at), t, to);
+        crossed.push(at);
+    }
+    None
+}
+
+/// The straight legs from `start` to `goal` through `edges`: the funnel
+/// (string pulling) across the ground plane, between the ends of each
+/// edge's stretch, so the legs keep the route's room from the corners they
+/// turn at. Each leg ends at the next corner, then at `goal`.
+pub(super) fn funnel(start: Vec3, goal: Vec3, edges: &[Portal]) -> Vec<Vec3> {
+    let mut portals: Vec<(Vec3, Vec3)> = vec![(start, start)];
+    portals.extend(edges.iter().map(|edge| (edge.left, edge.right)));
     portals.push((goal, goal));
     let mut points = Vec::new();
     let (mut apex, mut left, mut right) = (start, start, start);

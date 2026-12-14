@@ -912,8 +912,8 @@ fn a_door_that_does_not_open_turns_the_route_back_once() {
 #[test]
 fn a_short_way_round_beats_opening_a_door() {
     // Moved so the floor's low corner lies on the mesh's world grid: the
-    // tiling this test was written on. How the choice varies with the
-    // tiling is the next test's.
+    // tiling this test was written on. Every other tiling is the next
+    // test's.
     let by = Vec3::new(14.0, 0.0, 14.0);
     let (world, _) = doorway_moved(true, by);
     for planner in planners(&world) {
@@ -929,17 +929,14 @@ fn a_short_way_round_beats_opening_a_door() {
     }
 }
 
-/// A known defect, pinned so it can't get worse: the funnel keeps the
-/// corners where the mesh's tiles meet, so a route's length near walls
-/// depends on how the tiles fall, and over the 64 tilings of this room
-/// (steps of 2 on the 16-unit grid) the mesh opens the door in 21
-/// rather than take the short way round (17 with rerecast 0.4, whose
-/// polygons fell differently). Every one still ends: round
-/// to the goal, or at the door. The fix, insetting an end by its
-/// distance to the outline, is to bring this to none.
+/// How the floor is cut into tiles must not decide whether a door is
+/// opened: over the 64 tilings of this room (steps of 2 on the 16-unit
+/// grid) the mesh takes the short way round in every one. It opened the
+/// door in 21 once, when the polygon search alone chose: its cost for a way
+/// runs through the polygons' edges, so it follows the cut, and the way
+/// round's came out longer than the door's toll in those.
 #[test]
-fn a_short_way_round_mostly_beats_opening_a_door_however_the_tiles_fall() {
-    let mut through_the_door = 0;
+fn a_short_way_round_beats_opening_a_door_however_the_tiles_fall() {
     for by in (0..8_u8)
         .flat_map(|x| (0..8_u8).map(move |z| Vec3::new(f32::from(2 * x), 0.0, f32::from(2 * z))))
     {
@@ -950,16 +947,11 @@ fn a_short_way_round_mostly_beats_opening_a_door_however_the_tiles_fall() {
             Vec3::new(12.0, 0.0, 10.0) + by,
         );
         let mut route = mesh.route(start, goal, 1.0, 6.0).with_doors(vec![7]);
-        match follow_to_door(&mut route, &world, start, goal, 0) {
-            (RouteStep::Arrived, feet) => {
-                assert!(!route.partial(), "moved {by}");
-                assert!(feet.z > 8.0 + by.z, "moved {by}: {feet:?}");
-            }
-            (RouteStep::OpenDoor(7), _) => through_the_door += 1,
-            (step, _) => panic!("moved {by}: {step:?}"),
-        }
+        let (step, feet) = follow_to_door(&mut route, &world, start, goal, 0);
+        assert_eq!(step, RouteStep::Arrived, "moved {by}");
+        assert!(!route.partial(), "moved {by}");
+        assert!(feet.z > 8.0 + by.z, "moved {by}: {feet:?}");
     }
-    assert!(through_the_door <= 21, "{through_the_door} of 64");
 }
 
 #[test]

@@ -22,8 +22,8 @@ pub use build::{BuildReport, RefusedTile};
 use glam::{Vec2, Vec3};
 pub use navigator::MeshNavigator;
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// How a mesh is built.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -241,6 +241,9 @@ pub struct NavMesh {
     outline: Vec<Outline>,
     /// The outline's stretches by the index cells their bounds cover.
     walls: HashMap<(i32, i32), Vec<u32>>,
+    /// Each polygon's links' stretches with a route's room, measured when a
+    /// route first comes to the polygon.
+    roomy: Vec<OnceLock<Vec<(Vec3, Vec3)>>>,
     /// Ways off a ledge onto a lower polygon, by the polygon they leave.
     drops: Vec<DropLink>,
     drops_from: HashMap<u32, Vec<u32>>,
@@ -333,6 +336,7 @@ impl NavMesh {
         let index = index(&polygons);
         let (outline, walls) = walls(&polygons);
         Self {
+            roomy: polygons.iter().map(|_| OnceLock::new()).collect(),
             polygons,
             incomplete: false,
             island,
@@ -413,24 +417,118 @@ impl NavMesh {
             .min_by(|a, b| (a - at.y).abs().total_cmp(&(b - at.y).abs()))
     }
 
-    /// Whether `at` lies on the mesh's outline, where the walkable floor
-    /// ends, rather than only where polygons meet.
-    fn on_outline(&self, at: Vec3) -> bool {
-        // Within a hair across, and a step up or down.
-        const NEAR: f32 = 0.05;
+    /// How far across `at` lies from the mesh's outline, where the walkable
+    /// floor ends, up to `reach`; an outline a step or more above or below
+    /// `at` is another floor's and doesn't count.
+    pub(super) fn room_at(&self, at: Vec3, reach: f32) -> f32 {
+        self.outline_near(at, reach).map_or(reach, |(room, _)| room)
+    }
+
+    /// The outline's nearest point across from `at` within `reach`, and how
+    /// far it is.
+    pub(super) fn outline_near(&self, at: Vec3, reach: f32) -> Option<(f32, Vec2)> {
         const HEIGHT: f32 = 1.0;
         let point = Vec2::new(at.x, at.z);
-        self.walls
-            .get(&cell_of(point))
-            .into_iter()
+        let (low, high) = (
+            cell_of(point - Vec2::splat(reach)),
+            cell_of(point + Vec2::splat(reach)),
+        );
+        (low.0..=high.0)
+            .flat_map(|x| (low.1..=high.1).map(move |z| (x, z)))
+            .filter_map(|cell| self.walls.get(&cell))
             .flatten()
-            .any(|&i| {
+            .filter_map(|&i| {
                 let Outline { a, b, .. } = self.outline[i as usize];
                 let (a2, b2) = (Vec2::new(a.x, a.z), Vec2::new(b.x, b.z));
                 let along = b2 - a2;
                 let t = ((point - a2).dot(along) / along.length_squared()).clamp(0.0, 1.0);
-                point.distance(a2 + along * t) <= NEAR && (a.lerp(b, t).y - at.y).abs() <= HEIGHT
+                let nearest = a2 + along * t;
+                ((a.lerp(b, t).y - at.y).abs() <= HEIGHT)
+                    .then(|| (point.distance(nearest), nearest))
             })
+            .filter(|(room, _)| *room < reach)
+            .min_by(|x, y| x.0.total_cmp(&y.0))
+    }
+
+    /// The stretch a route crosses link `k` of `polygon` by, from the
+    /// link's one end to its other.
+    pub(super) fn roomy(&self, polygon: u32, k: usize) -> (Vec3, Vec3) {
+        self.roomy[polygon as usize].get_or_init(|| {
+            self.polygons[polygon as usize]
+                .links
+                .iter()
+                .map(|link| self.stretch(link.a, link.b, crate::movement::path::CLEARANCE))
+                .collect()
+        })[k]
+    }
+
+    /// The stretch of the edge from `a` to `b` a route crosses it by: the
+    /// part that keeps `room` from the mesh's outline, so an end in open
+    /// floor keeps its place and one at a wall moves in. An edge with no
+    /// such part is crossed at the one point of it farthest from the
+    /// outline.
+    pub(super) fn stretch(&self, a: Vec3, b: Vec3, room: f32) -> (Vec3, Vec3) {
+        // How finely the edge is measured, and how much less than the room
+        // still counts as having it.
+        const STEP: f32 = 0.125;
+        const HAIR: f32 = 0.05;
+        // As a point's own measure takes an outline for its floor's.
+        const HEIGHT: f32 = 1.0;
+        // As a point's own measure takes an outline for its floor's.
+        let flat = |v: Vec3| Vec2::new(v.x, v.z);
+        // The outline's stretches near enough the edge to matter: none for
+        // most edges, which then keep their whole length unmeasured.
+        let (low, high) = (
+            flat(a).min(flat(b)) - Vec2::splat(room),
+            flat(a).max(flat(b)) + Vec2::splat(room),
+        );
+        let (first, last) = (cell_of(low), cell_of(high));
+        let near: Vec<Outline> = (first.0..=last.0)
+            .flat_map(|x| (first.1..=last.1).map(move |z| (x, z)))
+            .filter_map(|cell| self.walls.get(&cell))
+            .flatten()
+            .map(|&i| self.outline[i as usize])
+            .filter(|wall| {
+                let (wall_low, wall_high) = (
+                    flat(wall.a).min(flat(wall.b)),
+                    flat(wall.a).max(flat(wall.b)),
+                );
+                wall_low.cmple(high).all() && wall_high.cmpge(low).all()
+            })
+            .collect();
+        if near.is_empty() {
+            return (a, b);
+        }
+        let room_at = |at: Vec3| {
+            let point = flat(at);
+            near.iter()
+                .filter_map(|wall| {
+                    let (from, along) = (flat(wall.a), flat(wall.b) - flat(wall.a));
+                    let t = ((point - from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+                    ((wall.a.lerp(wall.b, t).y - at.y).abs() <= HEIGHT)
+                        .then(|| point.distance(from + along * t))
+                })
+                .fold(room, f32::min)
+        };
+        let width = flat(a).distance(flat(b));
+        let shares = shares(width, STEP);
+        let measured: Vec<f32> = shares
+            .iter()
+            .map(|&share| room_at(a.lerp(b, share)))
+            .collect();
+        // The steps with the room, or with none, the roomiest.
+        let most = measured.iter().copied().fold(0.0, f32::max);
+        let enough = |there: &f32| *there >= most.min(room) - HAIR;
+        let (first, last) = (
+            measured.iter().position(enough).unwrap_or(0),
+            measured.iter().rposition(enough).unwrap_or(0),
+        );
+        if most >= room - HAIR {
+            (a.lerp(b, shares[first]), a.lerp(b, shares[last]))
+        } else {
+            let middle = a.lerp(b, f32::midpoint(shares[first], shares[last]));
+            (middle, middle)
+        }
     }
 
     /// The size polygon `i` is tagged for: 0 for the shortest alone, up to 2
@@ -789,6 +887,19 @@ fn islands(polygons: &[Polygon]) -> (Vec<u32>, usize) {
         count += 1;
     }
     (island, count as usize)
+}
+
+/// The shares, 0 to 1, of a stretch `length` long at each step of at most
+/// `step` along it, both ends among them.
+pub(super) fn shares(length: f32, step: f32) -> Vec<f32> {
+    let steps = (length / step).ceil().max(1.0);
+    let mut shares = Vec::new();
+    let mut at = 0.0;
+    while at <= steps {
+        shares.push(at / steps);
+        at += 1.0;
+    }
+    shares
 }
 
 #[allow(clippy::cast_possible_truncation)] // Zone coordinates are far inside i32 cells.
