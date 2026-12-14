@@ -341,3 +341,34 @@ fn missing_scale_waits_for_a_complete_header_then_a_new_threshold_rearms_early()
     })]);
     assert!(bench.controls.sample.pending.is_none());
 }
+
+#[test]
+fn a_body_the_server_places_just_over_a_floor_comes_down_with_no_key_held() {
+    // Frames shorter than a step: the first applies no gravity.
+    let span = Duration::from_millis(16);
+    let admitted = |origin: Vec3| {
+        let mut bench = Bench::new(CollisionWorld::new(floor(0.)).unwrap(), origin, 128.);
+        bench.controls.vertical.airborne = Some(AirborneController::default());
+        bench.news([header(-1000.)]);
+        bench
+    };
+    let settle = |bench: &mut Bench| {
+        for _ in 0..40 {
+            for request in bench.frame(span).into_iter().filter_map(moved) {
+                bench.accept(&request);
+            }
+        }
+        bench.origin().y
+    };
+    // Where a placed body rests on this floor.
+    let mut rested = admitted(Vec3::Y * 5.);
+    rested.controls.same_zone_landed();
+    let rest = settle(&mut rested);
+    // Inside the on-ground band, so nothing but the placement moves it.
+    let mut bench = admitted(Vec3::Y * (rest + 0.28));
+    let waiting = settle(&mut bench) - rest;
+    assert!((waiting - 0.28).abs() < 1e-3, "feet {waiting}");
+    bench.controls.same_zone_landed();
+    let feet = settle(&mut bench) - rest;
+    assert!(feet.abs() < 0.01, "feet {feet}");
+}

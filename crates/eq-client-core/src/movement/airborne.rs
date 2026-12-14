@@ -497,6 +497,11 @@ impl AirborneController {
         } else {
             self.clock + dt
         };
+        // This body probes from its origin, so a placement asks only for
+        // its first whole step.
+        if stepped {
+            self.placed = None;
+        }
         let horizontal = if on_ground || physics.steers_in_air {
             self.drift = input.horizontal / dt;
             input.horizontal
@@ -681,8 +686,12 @@ impl AirborneController {
             return feet;
         }
         let position = moved.position;
-        // The placement's probe is spent once a step has moved by it.
-        self.placed = None;
+        // The placement's probe is spent once a whole step has moved by it:
+        // a shorter frame applies no gravity yet, so the body still owes
+        // its descent.
+        if stepped {
+            self.placed = None;
+        }
         self.rise = stepped.then_some(position.y - feet.y);
         if moved.refreshed
             && let Some(body) = world.body_sphere

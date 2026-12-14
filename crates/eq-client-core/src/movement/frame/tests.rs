@@ -2583,6 +2583,38 @@ fn a_moving_body_or_a_sinking_lift_is_in_the_air_over_any_floor() {
 }
 
 #[test]
+fn a_body_the_server_has_just_placed_is_in_the_air_until_its_step_is_spent() {
+    let world = floor(0.0);
+    let near = Vec3::new(0.0, 0.28, 0.0);
+    let mut body = AirborneController::placed(1.0);
+    assert!(!airborne(
+        A_FALLING_BODY,
+        Some(&AirborneController::default()),
+        &world,
+        near,
+        0.501
+    ));
+    assert!(airborne(A_FALLING_BODY, Some(&body), &world, near, 0.501));
+    let mut feet = near;
+    // Frames shorter than a step: the first applies no gravity.
+    for _ in 0..24 {
+        feet = body.step(
+            &world,
+            feet,
+            crate::movement::PROVISIONAL_PHYSICS,
+            crate::movement::MotionStep {
+                horizontal: Vec3::ZERO,
+                jump: false,
+                seconds: 0.016,
+                height: 6.0,
+            },
+        );
+    }
+    assert!(feet.y.abs() < 1e-3, "feet {feet}");
+    assert!(!airborne(A_FALLING_BODY, Some(&body), &world, feet, 0.501));
+}
+
+#[test]
 fn a_held_flying_or_swimming_body_is_not_in_the_air() {
     let world = floor(0.0);
     let body = rising(&world);

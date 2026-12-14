@@ -1794,8 +1794,9 @@ pub struct AirborneFacts {
 /// a player who may fall starts to where no ground is under them, as the
 /// server can leave them after a move it makes. A body that does not fall
 /// here (no controller) is never in the air. The world is asked only for a
-/// body at rest on a lift that holds: one already rising or falling, or on
-/// a lift that sinks, is in the air whatever is under it.
+/// body at rest on a lift that holds: one already rising or falling, on a
+/// lift that sinks, or just placed by the server is in the air whatever is
+/// under it.
 #[must_use]
 pub fn airborne(
     facts: AirborneFacts,
@@ -1808,8 +1809,21 @@ pub fn airborne(
         && !facts.flying
         && !facts.swimming
         && body.is_some_and(|body| {
-            body.velocity() != 0.0 || facts.sinking || unsupported(world, feet, tolerance)
+            body.velocity() != 0.0
+                || facts.sinking
+                || unplaced(body)
+                || unsupported(world, feet, tolerance)
         })
+}
+
+/// Whether a body the server has just placed still owes the step that
+/// stands it on its floor. The program's step applies gravity and its floor
+/// clamp on every dry tick at rest, the near-floor test choosing only its
+/// coefficients (eqgame.exe 0x48a2f4, 0x48b6c5), so a body placed a little
+/// over a floor comes down onto it with no key held. A placement whose step
+/// was refused its room waits for the player to move.
+fn unplaced(body: &AirborneController) -> bool {
+    body.placement_probe().is_some() && body.body_refusal().is_none()
 }
 
 /// What [`launches`] decides from, apart from the body and the world.
