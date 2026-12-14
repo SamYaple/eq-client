@@ -210,10 +210,8 @@ struct Arguments {
     terrain_only: bool,
 
     /// Start a scenario file through the same executor as the in-game Scripts
-    /// workbench. Runs only
-    /// while the client window is focused, except with --script-background,
-    /// offline or on a local
-    /// `EQEmu` or TAKP server.
+    /// workbench. Runs whether or not the client window is focused, and
+    /// ends early only when the player's own movement keys take the character.
     /// Screenshots are saved beside it.
     #[arg(long, conflicts_with = "screenshot")]
     script: Option<PathBuf>,
@@ -248,8 +246,8 @@ struct Arguments {
     #[arg(long, requires = "script")]
     script_follow: bool,
 
-    /// Run scripts while unfocused without taking focus at launch. Returning
-    /// to the window cancels held script input. Requires --script or --script-control.
+    /// Open the window without taking focus at launch. Requires --script or
+    /// --script-control.
     #[arg(long, requires = "script_execution")]
     script_background: bool,
 
@@ -828,11 +826,10 @@ fn viewer_config(
         },
         script,
         script_follow,
-        script_input_mode: if arguments.script_background {
-            eq_client_render::script::InputMode::Background
-        } else {
-            eq_client_render::script::InputMode::Attended
-        },
+        // Scripts run without the window's focus on every server, and end
+        // only when the player's own movement keys take the character.
+        script_input_mode: eq_client_render::script::InputMode::Background,
+        script_start_unfocused: arguments.script_background,
         script_run_length: arguments.script_run_length,
         script_control: arguments.script_control,
         script_editor: arguments.script_editor,

@@ -276,6 +276,9 @@ pub struct ViewerConfig {
     /// Explicit input ownership for CLI scripts and later opt-in recovery runs.
     /// Background mode requests an initially non-activating window.
     pub script_input_mode: script::InputMode,
+    /// Ask for a window that does not take focus as it opens
+    /// (`--script-background`).
+    pub script_start_unfocused: bool,
     /// How long the player lets each script run go (`--script-run-length`);
     /// the workbench's selector starts from it.
     pub script_run_length: script::RunLength,
@@ -518,7 +521,11 @@ pub fn run(
         screenshot.is_none(),
         config.window_position,
         window_size,
-        script_input_mode,
+        if config.script_start_unfocused {
+            script::InputMode::Background
+        } else {
+            script::InputMode::Attended
+        },
     );
     let mut app = App::new();
     if online || config.window_title.is_some() {

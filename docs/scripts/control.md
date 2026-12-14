@@ -9,12 +9,12 @@ executor through local files. Use a new private directory; the client creates it
 and refuses an existing path. Each launch needs its own directory. This option
 works without an initial script and can run scenarios after you log in normally.
 
-For an initially non-activating window and runs that proceed while you use another
-application, add `--script-background`: `--script-control new-control --script-background`.
-No dummy initial script is needed. Every explicit new run inherits that launch's
-background policy, including recovery after an error. You may focus the client
-or hover the physical pointer to watch read-only progress. Genuine keyboard,
-button or wheel input during held script input cancels the run; status reports
+Runs proceed while you use another application. For a window that also does
+not take focus as it opens, add `--script-background`: `--script-control new-control --script-background`.
+No dummy initial script is needed. You may focus the client
+or hover the physical pointer to watch read-only progress. Your own movement
+keys end the run, as does keyboard, button or wheel input in the client during
+held script input; other input there makes it wait, and status reports
 `waiting_for_input` when it is waiting to take ownership. Background clicks and
 holds use the script pointer while native hit testing is isolated; the physical
 pointer is never moved and cannot create a second synthetic click target.

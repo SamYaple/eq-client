@@ -264,3 +264,44 @@ fn titanium_vertical_sweeps_keep_the_authored_top_of_a_roof_and_its_underside_on
     let up = world.fall_sweep(start.with_y(5.), 8., 3.).unwrap().unwrap();
     assert!((up.witness2.y - 10.).abs() < 0.001);
 }
+
+#[test]
+fn feet_on_a_dock_leave_the_ship_though_the_footprint_overhangs_its_deck() {
+    let quad = |x: [f32; 2], y: f32| {
+        vec![
+            [[x[0], y, -10.0], [x[0], y, 10.0], [x[1], y, 10.0]],
+            [[x[0], y, -10.0], [x[1], y, 10.0], [x[1], y, -10.0]],
+        ]
+    };
+    // A dock up to x = 0, the sea bed far below, and a deck 8.6 under the
+    // dock that reaches under its edge.
+    let mut world = CollisionWorld::new(
+        quad([-20.0, 0.0], 0.0)
+            .into_iter()
+            .chain(quad([-50.0, 50.0], -60.0))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    world.set_spawn_instances(vec![(
+        8,
+        CollisionInstance::new(
+            Arc::new(CollisionMesh::new(quad([-5.0, 30.0], -8.6)).unwrap()),
+            Vec3::ZERO,
+            Quat::IDENTITY,
+        )
+        .unwrap(),
+    )]);
+    let linked = |feet: Vec3| {
+        world
+            .spawn_floor_keeping(feet, 0.01, 1000.0, Some(8))
+            .map(|(id, _)| id)
+    };
+    // On the deck, and in the air over it, the rider stays linked.
+    assert_eq!(linked(Vec3::new(5.0, -8.6, 0.0)), Some(8));
+    assert_eq!(linked(Vec3::new(5.0, -4.0, 0.0)), Some(8));
+    // On the dock by its edge, part of the footprint sees the deck first.
+    assert_eq!(linked(Vec3::new(-0.2, 0.0, 0.0)), None);
+    assert_eq!(linked(Vec3::new(-0.2, 0.002, 0.0)), None);
+    // Past the edge the first floor under the feet is the deck again.
+    assert_eq!(linked(Vec3::new(0.2, 0.0, 0.0)), Some(8));
+}

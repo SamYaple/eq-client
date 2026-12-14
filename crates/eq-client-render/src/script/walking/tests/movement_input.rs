@@ -352,3 +352,68 @@ fn script_walk_6721_detached_camera_releases_input_keeps_route_and_replans_on_re
         current
     );
 }
+
+/// A background run that is not walking, with the same native input systems.
+fn waiting_run() -> (App, Entity) {
+    let (mut app, window) = background(vec![Step::Wait(Duration::from_secs(60))]);
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+    app.init_resource::<crate::navigation::NavigationKeys>();
+    app.add_systems(
+        Update,
+        (
+            crate::chat::input,
+            crate::chat::capture,
+            crate::navigation::update,
+            crate::script::interrupt_walk,
+        )
+            .chain(),
+    );
+    frame_at(&mut app, 0);
+    active(&app);
+    (app, window)
+}
+
+#[test]
+fn a_background_run_that_is_not_walking_ends_on_the_players_movement_key_only() {
+    let (mut app, window) = waiting_run();
+    crate::keys::testing::bind(
+        &mut app,
+        crate::keys::Act::Forward,
+        crate::keys::Chord::key(KeyCode::KeyW),
+    );
+    // A key bound to no movement leaves the run going.
+    tap(
+        &mut app,
+        window,
+        KeyCode::F9,
+        Key::Character("other".into()),
+        None,
+    );
+    frame_at(&mut app, 10);
+    frame_at(&mut app, 20);
+    active(&app);
+    key(
+        &mut app,
+        window,
+        KeyCode::KeyW,
+        Key::Character("movement".into()),
+        None,
+        true,
+    );
+    frame_at(&mut app, 30);
+    assert!(!app.world().contains_resource::<Script>());
+    let status = app.world().resource::<crate::script::RunStatus>();
+    assert_eq!(status.phase(), Phase::Failed);
+    assert!(
+        status.events().iter().any(|event| event
+            .message
+            .contains("script interrupted by character movement input")),
+        "{:?}",
+        status.events()
+    );
+    assert!(
+        app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::KeyW)
+    );
+}

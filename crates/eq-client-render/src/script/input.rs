@@ -55,7 +55,8 @@ pub enum InputMode {
     /// Require focus on public servers; retain offline/local test behavior.
     #[default]
     Attended,
-    /// Yield to genuine keyboard, button or wheel input. Passive window focus
+    /// Yield to genuine keyboard, button or wheel input, and end when the
+    /// player's own movement keys take the character. Passive window focus
     /// and pointer presence do not interrupt a background run.
     Background,
 }
@@ -305,7 +306,9 @@ pub(super) fn observe(
 }
 
 /// Runs after text fields consume native input and before locomotion reads acts.
-/// Other script actions retain their existing exclusive background policy.
+/// The player's own movement keys take the character back from a walk, and
+/// from any step of a background run. Other native input makes a background
+/// run wait, or ends it where the script has a key or press of its own held.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn interrupt_walk(
     mut commands: Commands,
@@ -319,7 +322,7 @@ pub(crate) fn interrupt_walk(
     cameras: Query<Has<crate::camera::FreeCamera>, With<crate::OrbitCamera>>,
 ) {
     let Some(mut script) = script else { return };
-    if !script.walking()
+    if !(script.walking() || script.input_mode == InputMode::Background)
         || !script.progress.phase.active()
         || matches!(script.mode, super::RunMode::Paused(_))
         || !windows.single().is_ok_and(|window| window.focused)
@@ -339,11 +342,12 @@ pub(crate) fn interrupt_walk(
     }
     let steering = look.as_ref().is_some_and(|look| look.held);
     if crate::keys::movement::requested(&map, &native, &[], steering) {
-        script.stop(
-            &mut keys,
-            &mut mouse,
-            "walk interrupted by character movement input",
-        );
+        let reason = if script.walking() {
+            "walk interrupted by character movement input"
+        } else {
+            "script interrupted by character movement input"
+        };
+        script.stop(&mut keys, &mut mouse, reason);
         script.retire(&mut commands);
     }
 }

@@ -783,6 +783,11 @@ impl CollisionWorld {
     /// ship passing alongside never takes the rider off the deck it stands
     /// on. The program's choice between two carriers is unread: this is
     /// inferred, and the stricter side (6.611).
+    ///
+    /// Ground that is no carrier's ends the link once the feet stand on it:
+    /// the program links only the first floor under the feet (0x48a0fc,
+    /// 0x42cf54), so a rider who has stepped onto a dock is not kept by the
+    /// part of the footprint that still overhangs the deck below.
     #[must_use]
     pub fn spawn_floor_keeping(
         &self,
@@ -792,7 +797,33 @@ impl CollisionWorld {
         current: Option<u16>,
     ) -> Option<(u16, f32)> {
         const EDGE: f32 = 0.000_1;
-        let kept = current.and_then(|current| {
+        // How far over a floor the feet still stand on it: the on-ground band.
+        const STANDING: f32 = 0.5;
+        let ashore = || {
+            let origin = position + Vec3::Y * (step_up + EDGE);
+            let ray = Ray::new(Vector::from_array(origin.to_array()), -Vector::Y);
+            let reach = step_up + drop + 2.0 * EDGE;
+            let fixed = self
+                .terrain_surface()
+                .into_iter()
+                .chain(
+                    self.obstacles
+                        .iter()
+                        .filter(|(.., solidity)| solidity.floor)
+                        .map(|(_, mesh, _)| Surface::identity(mesh)),
+                )
+                .filter_map(|mesh| mesh.cast_floor(&ray, reach))
+                .min_by(f32::total_cmp);
+            let carried = self
+                .spawn_obstacles
+                .iter()
+                .filter_map(|(_, instance)| instance.surface().cast_floor(&ray, reach))
+                .min_by(f32::total_cmp);
+            fixed.is_some_and(|fixed| {
+                fixed <= step_up + EDGE + STANDING && carried.is_none_or(|deck| fixed < deck - EDGE)
+            })
+        };
+        let kept = current.filter(|_| !ashore()).and_then(|current| {
             let (_, instance) = self.spawn_obstacles.iter().find(|(id, _)| *id == current)?;
             SUPPORT_OFFSETS
                 .into_iter()

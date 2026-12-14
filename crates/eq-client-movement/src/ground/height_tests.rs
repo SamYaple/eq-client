@@ -272,3 +272,95 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
         }
     }
 }
+
+#[test]
+fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
+    struct Dry;
+    impl eq_client_core::movement::Liquids for Dry {
+        fn liquid_at(&self, _: Vec3) -> Option<eq_client_core::movement::Liquid> {
+            None
+        }
+        fn passes_through(&self, _: Vec3, _: Vec3, _: eq_client_core::movement::Liquid) -> bool {
+            false
+        }
+        fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+            true
+        }
+        fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn eq_client_core::movement::Liquids>> {
+            Some(Box::new(Self))
+        }
+    }
+    for (seated, ordinary) in [(false, false), (true, false), (true, true)] {
+        let mut bench = bench();
+        bench.collision = bench.collision.with_liquids(Dry);
+        if seated {
+            let spawn_id = bench.world.player().unwrap().spawn_id;
+            bench.news([WorldEvent::Posture {
+                spawn_id,
+                posture: eq_client_core::PostureState::Sitting,
+            }]);
+        }
+        let before = bench.now.checked_sub(Duration::from_millis(16)).unwrap();
+        // Where a body sphere rests the feet on a slope: over the face
+        // straight under them.
+        let rest = Vec3::Y * 0.03;
+        let previous = Frame::observed(
+            before,
+            GroundMotion::new(rest).unwrap(),
+            3.0,
+            (0.0, 0.0),
+            false,
+            HeadingUpdate::Rate,
+            false,
+        )
+        .unwrap();
+        let mut controls = Controls::default();
+        controls.ground.start(SESSION, &previous);
+        controls.ground.last_posted = Some(before);
+        controls.ground.ordinary = ordinary;
+        let body = PlayerBody {
+            feet_offset: 3.0,
+            height: 6.0,
+            size: 6.0,
+        };
+        assert!(input(
+            &mut controls,
+            Context {
+                client: bench.client,
+                online: crate::Online {
+                    world: &bench.world,
+                    regions: &bench.regions,
+                    enabled: true,
+                    server_placement: bench.placements.last(&bench.world),
+                    placement_revision: bench.placements.revision()
+                },
+                world: &bench.collision,
+                body: &body,
+                drawn: &bench.drawn,
+                outbox: bench.sender(),
+                now: bench.now,
+                first_span: Duration::from_millis(16),
+                physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
+                eligible: true,
+                mouse_heading: None,
+                headroom: Headroom::new(bench.client, &bench.world, &body, false, true),
+            },
+            MotionInput {
+                mode: MovementMode::Forward,
+                speed: 6.0,
+                direction: Vec3::ZERO,
+                turn: 1.0,
+                preserve_facing: false,
+                diagonal: None
+            }
+        ));
+        let observed = controls.ground.current.unwrap();
+        assert_eq!(
+            observed.position.z.to_bits() == previous.position.z.to_bits(),
+            seated,
+            "{:?}",
+            observed.position
+        );
+        assert_eq!(controls.ground.ordinary, ordinary);
+    }
+}

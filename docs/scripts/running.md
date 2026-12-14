@@ -69,34 +69,29 @@ If the connection ends after a run has entered the world, the run fails with `Se
 
 ## Focus and pointer ownership
 
-P99 and Quarm runs require focus by default. Bring the client to the foreground if it is waiting for focus.
-
-Losing focus while a key is held stops the run and releases it. Offline previews and network-constrained local test sessions do not require foreground focus.
-
-For a default attended run, move the real pointer outside the client window before a scripted click can be injected. This avoids one synthetic click also activating whatever is beneath the real pointer. The Execution tab reports this wait. You can move the pointer back to use Pause or Stop. Explicit background runs isolate native hit testing instead, as described below.
+Scripts run without the client window's focus on every server. You can use another application, or watch the client, while a run goes on. A run ends early when your own movement keys or mouse steering take the character, or when you press a key or button in the client while the script is holding one of its own. Other keyboard, button or wheel input in the client only makes the run wait until it stops. Input in other applications never reaches the run.
 
 Typing in the workbench belongs to the editor, not movement or chat. While a script runs, the editor gives up keyboard focus so script-generated keystrokes reach the intended controls.
 
-### Explicit background runs
+### Starting without taking focus
 
-Use `--script scenario.eqscript --script-background` to run through the same in-client input paths while you use another application. Control-only startup also works: `--script-control new-control --script-background`. The background option requires a script or control inbox; both can be supplied together. It works with every server provider and with `--script-follow`. It requests an initially non-activating window; it never changes the focus of an existing window. The platform controls whether that request is honored.
+Add `--script-background`, as in `--script scenario.eqscript --script-background`, to also ask for a window that does not take focus as it opens. Control-only startup also works: `--script-control new-control --script-background`. The option requires a script or control inbox; both can be supplied together. It works with every server provider and with `--script-follow`. It never changes the focus of an existing window. The platform controls whether that request is honored.
 
-You may focus the client and hover the physical pointer to watch a background run. While the script owns input, its own pointer routes UI actions and the physical pointer cannot create a second target. Named-control visibility, clipping and coverage checks still apply. The physical pointer is never moved.
+You may focus the client and hover the physical pointer to watch a run. While the script owns input, its own pointer routes UI actions and the physical pointer cannot create a second target. Named-control visibility, clipping and coverage checks still apply. The physical pointer is never moved.
 
-Genuine keyboard, button or wheel activity gives the player control immediately. If the script holds a key or movement action, or has a press or gesture in progress, native takeover cancels it, releases the script's controls and ends the run. Start a new run to continue after cancellation.
+Genuine keyboard, button or wheel activity in the client gives the player the input at once, and the run waits. A bound movement key, or mouse steering that turns the character, ends the run and releases the script's controls. So does native input while the script holds a key or movement action, or has a press or gesture in progress, so a real press and a scripted one never mix. Start a new run to continue after that.
 
 When the script holds no controls, waits use their normal deadlines. Observations, reports and the direct `gm("push …")` test fixture can also run while a physical key is held. When a step needs input, it stays first in line until the first frame clear of native activity. Later steps wait behind it. This applies to clicks, scripted keys, slash commands and social activation.
 
 During a routed destination walk, you can type chat, click UI controls, orbit the camera and zoom while the character keeps walking. A bound movement input or mouse steering that turns the character interrupts the walk. Detaching Free Camera pauses travel. Reattaching it replans the route from the character’s current position.
 
-A background run can minimize and restore the Runbook through its ordinary window controls; dragging and resizing still need real window focus.
+A run can minimize and restore the Runbook through its ordinary window controls; dragging and resizing still need real window focus.
 
 Bounded `wheel("world", …)` and `look("world", …)` gestures use the script's drawn pointer
 and the ordinary world camera path. While one is active, native mouse motion
-also cancels it if the client has focus. Motion while using another app does
-not reclaim the background gesture. See the [command reference](reference.md).
+in the focused client cancels it. Motion while using another app does not. See the [command reference](reference.md).
 
-Background mode does not enable `gm` or `chat`, change the selected server, or imply an online launch. Network restrictions, gameplay validation, named-control visibility and geometry checks, source and runtime limits, and Stop remain in effect. The default workbench run remains attended on public servers. The background policy is explicit for each run, including any replacement created by an opt-in controller.
+Running without focus does not enable `gm` or `chat`, change the selected server, or imply an online launch. Network restrictions, gameplay validation, named-control visibility and geometry checks, source and runtime limits, and Stop remain in effect.
 
 ## Limits and errors
 

@@ -687,7 +687,19 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     } else {
         intent.direction
     };
-    let trial = (eligible && !controls.ground.ordinary)
+    // The program's turn keys only rotate a seated player (eqgame.exe
+    // 0x4a2019, 0x4a2347): the body is not rested again, so the turn sends
+    // the same point. A seated body has no body sphere, and resting it on
+    // the plain floor would drop it from where the sphere stood it.
+    // A seated rider keeps the carrier's own path.
+    let seated_turn = eligible
+        && direction == Vec3::ZERO
+        && current.carrier.is_none()
+        && current.motion.velocity() == Vec3::ZERO
+        && online.world().player().is_some_and(|player| {
+            online.world().posture(player.spawn_id) == Some(eq_client_core::PostureState::Sitting)
+        });
+    let trial = (eligible && !controls.ground.ordinary && !seated_turn)
         .then(|| {
             current.motion.frame_with_physics(
                 world,
@@ -704,7 +716,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     // the ordinary body sweep on a copy, retaining its owned velocity and
     // the whole unconsumed span once. A genuine carrier floor is required
     // to enter this bridge; it never widens GroundFrame's static guard.
-    let ordinary_trial = if trial.is_none() && eligible {
+    let ordinary_trial = if trial.is_none() && eligible && !seated_turn {
         let carrier_unchanged = current.carrier.is_none_or(|riding| {
             riding
                 .carried(online.world().carriers(), now)
@@ -753,9 +765,15 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     } else {
         None
     };
-    let ordinary = ordinary_trial.is_some();
+    let ordinary = if seated_turn {
+        controls.ground.ordinary
+    } else {
+        ordinary_trial.is_some()
+    };
     let carrier = ordinary_trial.and_then(|(_, carrier)| carrier);
-    let trial = trial.or(ordinary_trial.map(|(motion, _)| motion));
+    let trial = trial
+        .or(ordinary_trial.map(|(motion, _)| motion))
+        .or(seated_turn.then_some(current.motion));
     let trial = trial.and_then(|motion| {
         let origin = motion.feet() + Vec3::Y * body.feet_offset;
         let before = Vec3::from_array(eq_client_core::render_position(current.position));
