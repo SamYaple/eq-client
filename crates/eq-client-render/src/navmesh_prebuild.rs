@@ -633,10 +633,12 @@ mod tests {
             std::fs::write(folder.join(file), b"").unwrap();
         }
         // Qeynos is zone 1, East Commons 22; an archive the table doesn't
-        // name is no zone.
-        assert_eq!(installed_zones(&folder), ["qeynos", "ecommons", "bazaar"]);
+        // name is no zone. A zone installed only as an EQG is a candidate
+        // like any other, whatever its name; reading it can still refuse it.
+        let all = ["qeynos", "ecommons", "bazaar", "poknowledge"];
+        assert_eq!(installed_zones(&folder), all);
         std::fs::write(folder.join("bazaar.s3d"), b"").unwrap();
-        assert_eq!(installed_zones(&folder), ["qeynos", "ecommons", "bazaar"]);
+        assert_eq!(installed_zones(&folder), all);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
