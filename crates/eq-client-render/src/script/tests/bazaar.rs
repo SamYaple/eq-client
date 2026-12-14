@@ -172,3 +172,82 @@ press("escape")
     );
     assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
 }
+
+#[test]
+fn bazaar_script_numeric_edit_escape_and_slash_reopen_use_the_normal_window_path() {
+    let (mut app, received) = fixture(true);
+    app.add_systems(Update, crate::chat::input.in_set(crate::Stage::Typing));
+    app.add_systems(
+        Update,
+        (crate::escape::route, crate::windows::toggle)
+            .chain()
+            .in_set(crate::Stage::Route),
+    );
+    let field = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &SkinId)>()
+            .iter(world)
+            .find_map(|(entity, skin)| {
+                (skin.window == WindowId::BazaarSearch && skin.id == "BZR_MinPriceInput")
+                    .then_some(entity)
+            })
+            .unwrap()
+    };
+    app.world_mut()
+        .entity_mut(field)
+        .insert(laid_out(Vec2::new(168.0, 153.0), 40.0, 12));
+    let program = Program::parse(
+        r#"
+click("button", "bazaar", "BZR_MinPriceInput")
+press("ctrl+a")
+press("4")
+press("2")
+press("escape")
+press("escape")
+slash("bazaar")
+"#,
+        Path::new("."),
+    )
+    .unwrap();
+    app.insert_resource(Script::from_program(program).input_mode(InputMode::Background));
+    let mut saw_edited = false;
+    let mut saw_closed = false;
+    let mut saw_blurred_still_open = false;
+    for ms in (10..=3_000).step_by(10) {
+        frame_at(&mut app, ms);
+        let form = app.world().resource::<crate::bazaar::Form>();
+        let displayed = app
+            .world()
+            .resource::<Shown>()
+            .displayed(WindowId::BazaarSearch);
+        saw_edited |= form.words(crate::bazaar::Field::MinPrice) == "42";
+        saw_closed |= !displayed;
+        saw_blurred_still_open |= displayed
+            && app
+                .world()
+                .resource::<crate::keys::Typing>()
+                .escape_consumed;
+    }
+    let status = app.world().resource::<RunStatus>();
+    assert_eq!(status.phase(), Phase::Completed, "{status:?}");
+    assert!(
+        saw_edited && saw_closed && saw_blurred_still_open,
+        "{status:?}"
+    );
+    assert!(
+        app.world()
+            .resource::<Shown>()
+            .displayed(WindowId::BazaarSearch)
+    );
+    let form = app.world().resource::<crate::bazaar::Form>();
+    for (field, expected) in [
+        (crate::bazaar::Field::MinPrice, "0"),
+        (crate::bazaar::Field::MaxPrice, ""),
+        (crate::bazaar::Field::MinLevel, "1"),
+        (crate::bazaar::Field::MaxLevel, "70"),
+    ] {
+        assert_eq!(form.words(field), expected);
+    }
+    assert!(received.try_recv().is_err());
+}

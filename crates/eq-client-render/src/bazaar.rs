@@ -28,6 +28,8 @@ pub(crate) use editor::{native_focus, spawn as editor_field};
 mod form;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod reopen_tests;
 mod view;
 
 /// Queued slash opening and its current generation gate, cleared together.

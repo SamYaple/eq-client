@@ -581,3 +581,79 @@ fn the_open_line_passes_alt_chords_on_and_types_alt_gr() {
     assert_eq!(seen(&app), (false, false, false, false));
     assert_eq!(app.world().resource::<ChatState>().draft.text(), "before@");
 }
+
+#[test]
+fn bazaar_handoff_keeps_ordinary_chat_escape_consumption_frame_local() {
+    let (mut app, receiver) = app(false, "Unrelated draft");
+    frame(&mut app, [key(KeyCode::Escape, true, false)]);
+    assert!(!app.world().resource::<crate::keys::Typing>().composing);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    frame(&mut app, [key(KeyCode::Escape, false, false)]);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    frame(&mut app, [key(KeyCode::Enter, true, false)]);
+    assert!(app.world().resource::<crate::keys::Typing>().composing);
+    assert_eq!(
+        app.world().resource::<ChatState>().draft.text(),
+        "Unrelated draft"
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn bazaar_handoff_preserves_a_chat_drag_escape_and_clears_it_when_drag_releases() {
+    let (mut app, receiver) = app(false, "Unrelated draft");
+    app.world_mut()
+        .resource_mut::<crate::keys::Typing>()
+        .composing = false;
+    app.init_resource::<TabDrag>();
+    app.world_mut().resource_mut::<TabDrag>().escaped = true;
+    frame(&mut app, []);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    app.world_mut().resource_mut::<TabDrag>().escaped = false;
+    frame(&mut app, []);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    assert_eq!(
+        app.world().resource::<ChatState>().draft.text(),
+        "Unrelated draft"
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn bazaar_handoff_does_not_change_an_unrelated_local_editors_chat_exclusion() {
+    let (mut app, receiver) = app(false, "Unrelated draft");
+    {
+        let mut typing = app.world_mut().resource_mut::<crate::keys::Typing>();
+        typing.composing = false;
+        typing.notes = true;
+    }
+    frame(
+        &mut app,
+        [
+            key(KeyCode::Enter, true, false),
+            key(KeyCode::Slash, true, false),
+        ],
+    );
+    assert!(!app.world().resource::<crate::keys::Typing>().composing);
+    assert_eq!(
+        app.world().resource::<ChatState>().draft.text(),
+        "Unrelated draft"
+    );
+    assert!(receiver.try_recv().is_err());
+}
