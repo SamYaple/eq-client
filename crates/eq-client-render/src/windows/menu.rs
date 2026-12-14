@@ -14,7 +14,7 @@ pub(crate) struct Menu {
 }
 
 #[derive(Component)]
-struct Launcher;
+pub(super) struct Launcher;
 #[derive(Component)]
 struct Fallback;
 #[derive(Component)]
@@ -43,7 +43,7 @@ pub(crate) fn install(app: &mut App) {
 
 /// Build a corner button and a menu whose outside-click shield prevents fallthrough.
 #[allow(clippy::needless_pass_by_value)]
-fn spawn(mut commands: Commands, control: Option<Res<Bridge>>) {
+pub(super) fn spawn(mut commands: Commands, control: Option<Res<Bridge>>) {
     let has_runbook = control.is_some();
     commands.spawn((
         Button,

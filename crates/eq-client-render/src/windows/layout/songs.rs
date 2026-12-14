@@ -3,7 +3,7 @@ use super::super::{Layer, WindowId};
 use super::Frames;
 use bevy::prelude::*;
 
-pub(super) fn arrange(viewport: Vec2, frames: &mut Frames) {
+pub(super) fn arrange(viewport: Vec2, frames: &mut Frames) -> bool {
     let mut songs = None;
     let mut group = None;
     let mut obstacles = Vec::new();
@@ -52,34 +52,38 @@ pub(super) fn arrange(viewport: Vec2, frames: &mut Frames) {
         }
     }
     let (Some((entity, rect, inverse)), Some(group)) = (songs, group) else {
-        return;
+        return false;
     };
     if !inverse.is_finite() || inverse <= 0.0 || !overlaps(rect, group) && on_screen(rect, viewport)
     {
-        return;
+        return false;
     }
     let Some(position) = free_position(viewport, rect, &obstacles) else {
         // No free full-size rectangle: do not resize or move somebody else's UI.
-        return;
+        return false;
     };
     let Ok((_, mut node, _, _, _, _, _, _, _)) = frames.get_mut(entity) else {
-        return;
+        return false;
     };
-    node.right = px((viewport.x - position.x - rect.width()) * inverse);
-    node.top = px(position.y * inverse);
+    let right = px((viewport.x - position.x - rect.width()) * inverse);
+    let top = px(position.y * inverse);
+    let moved = node.right != right || node.top != top;
+    node.right = right;
+    node.top = top;
+    moved
 }
 
 fn on_screen(rect: Rect, viewport: Vec2) -> bool {
     rect.min.cmpge(Vec2::ZERO).all() && rect.max.cmple(viewport).all()
 }
 
-fn overlaps(a: Rect, b: Rect) -> bool {
+pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
     a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y
 }
 
 /// Boundary candidates suffice for axis-aligned windows: a nearest available
 /// rectangle touches the viewport, an obstacle, or the current position.
-fn free_position(viewport: Vec2, songs: Rect, obstacles: &[Rect]) -> Option<Vec2> {
+pub(super) fn free_position(viewport: Vec2, songs: Rect, obstacles: &[Rect]) -> Option<Vec2> {
     let size = songs.size();
     let maximum = viewport - size;
     if !maximum.is_finite() || maximum.min_element() < 0.0 {

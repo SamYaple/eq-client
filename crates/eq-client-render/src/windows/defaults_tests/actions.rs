@@ -1,0 +1,255 @@
+//! Untouched Actions and the real client launcher, through measured UI layout.
+use super::*;
+mod guards;
+mod harness;
+use harness::{Install, Scene, overlaps};
+
+const DEFAULTS: &str = "[ActionsWindow]\nXPos1920x1200=1776\nYPos1920x1200=1012\nXPos2560x1600=2416\nYPos2560x1600=1412\n";
+
+#[test]
+fn measured_actions_clear_the_real_launcher_at_small_first_run_sizes() {
+    let install = Install::new("small", DEFAULTS);
+    for size in [UVec2::new(1000, 900), UVec2::new(800, 600)] {
+        let mut scene = Scene::new(&install.0, "default", size, 100, 1.0);
+        scene.settle();
+        assert!(overlaps(
+            scene.rect(scene.actions),
+            scene.rect(scene.launcher)
+        ));
+        assert!(scene.app.world().get::<Frame>(scene.launcher).is_none());
+        assert!(scene.app.world().get::<WindowId>(scene.launcher).is_none());
+        assert_eq!(scene.rect(scene.launcher).size(), Vec2::splat(42.0));
+        let before = scene.rect(scene.actions).size();
+        let launcher = scene.rect(scene.launcher);
+        scene.enable();
+        scene.clear();
+        assert_eq!(scene.rect(scene.actions).size(), before);
+        assert_eq!(scene.rect(scene.launcher), launcher);
+        assert!(
+            !scene
+                .app
+                .world()
+                .get::<Frame>(scene.actions)
+                .unwrap()
+                .placed()
+        );
+        let settled = scene.edges(scene.actions);
+        scene.settle();
+        assert_eq!(scene.edges(scene.actions), settled);
+    }
+}
+
+#[test]
+fn measured_actions_keep_saved_and_scripted_placements_across_rebuilds() {
+    let install = Install::new("saved", DEFAULTS);
+    for scripted in [false, true] {
+        let mut scene = Scene::new(&install.0, "default", UVec2::new(1000, 900), 100, 1.0);
+        if !scripted {
+            scene.app.world_mut().resource_mut::<Layouts>().0.insert(
+                WindowId::ActionsWindow,
+                layout::Saved {
+                    entity: Entity::PLACEHOLDER,
+                    edges: [px(876), px(712), Val::Auto, Val::Auto],
+                    margin: UiRect::ZERO,
+                    position_type: PositionType::Absolute,
+                    minimized: false,
+                    placed: true,
+                    size: None,
+                },
+            );
+        }
+        scene.settle();
+        if scripted {
+            scene.app.insert_resource(Moves(vec![(
+                WindowId::ActionsWindow,
+                Vec2::new(876.0, 712.0),
+            )]));
+            scene
+                .app
+                .world_mut()
+                .run_system_once(scripted_moves)
+                .unwrap();
+            scene.settle();
+        }
+        let before = scene.edges(scene.actions);
+        assert!(overlaps(
+            scene.rect(scene.actions),
+            scene.rect(scene.launcher)
+        ));
+        scene.enable();
+        assert_eq!(scene.edges(scene.actions), before);
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<Frame>(scene.actions)
+                .unwrap()
+                .placed()
+        );
+        scene.app.world_mut().despawn(scene.actions);
+        scene.actions = scene
+            .app
+            .world_mut()
+            .run_system_once(|mut commands: Commands| {
+                let entity = frame(&mut commands, WindowId::ActionsWindow, Node::default());
+                commands.entity(entity).insert(InheritedVisibility::VISIBLE);
+                entity
+            })
+            .unwrap();
+        scene.settle();
+        assert_eq!(scene.edges(scene.actions), before);
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<Frame>(scene.actions)
+                .unwrap()
+                .placed()
+        );
+    }
+}
+
+#[test]
+fn measured_actions_preserve_a_clear_default_and_other_hud_windows() {
+    let install = Install::new(
+        "clear",
+        "[ActionsWindow]\nXPos1000x900=400\nYPos1000x900=400\nXPos1920x1200=400\nYPos1920x1200=400\n",
+    );
+    for size in [UVec2::new(1000, 900), UVec2::new(1920, 1200)] {
+        let mut scene = Scene::new(&install.0, "default", size, 100, 1.0);
+        scene.settle();
+        let before = scene.edges(scene.actions);
+        let neighbors = scene.neighbors.map(|entity| scene.rect(entity));
+        scene.enable();
+        scene.clear();
+        assert_eq!(scene.edges(scene.actions), before);
+        // The independent Songs policy may rearrange Songs, but never Group/Effects.
+        for (entity, before) in scene.neighbors[..2].iter().zip(neighbors) {
+            assert_eq!(scene.rect(*entity), before);
+        }
+    }
+}
+
+#[test]
+fn measured_actions_use_actual_scaled_bounds_at_small_and_large_sizes() {
+    let install = Install::new("scale", DEFAULTS);
+    for (size, scale, desktop) in [
+        (UVec2::new(1000, 900), 75, 1.0),
+        (UVec2::new(1000, 900), 150, 1.5),
+        (UVec2::new(800, 600), 100, 1.5),
+        (UVec2::new(1920, 1200), 100, 1.0),
+        (UVec2::new(2560, 1600), 100, 1.0),
+    ] {
+        let mut scene = Scene::new(&install.0, "default", size, scale, desktop);
+        scene.settle();
+        let before = scene.rect(scene.actions).size();
+        let launcher = scene.rect(scene.launcher);
+        scene.enable();
+        scene.clear();
+        assert_eq!(scene.rect(scene.actions).size(), before);
+        assert_eq!(scene.rect(scene.launcher), launcher);
+        let settled = scene.edges(scene.actions);
+        scene.settle();
+        assert_eq!(scene.edges(scene.actions), settled);
+    }
+}
+
+#[test]
+fn measured_actions_reflow_after_resizing_without_persisting_the_default() {
+    let install = Install::new("resize", DEFAULTS);
+    let mut scene = Scene::new(&install.0, "default", UVec2::new(1000, 900), 100, 1.0);
+    scene.settle();
+    scene.enable();
+    for size in [UVec2::new(800, 600), UVec2::new(1000, 900)] {
+        scene.screen = size;
+        let world = scene.app.world_mut();
+        world
+            .query_filtered::<&mut Window, With<PrimaryWindow>>()
+            .single_mut(world)
+            .unwrap()
+            .resolution
+            .set_physical_resolution(size.x, size.y);
+        // The headless harness owns the target information normally refreshed
+        // by the window/camera plugins; ordinary measurements are still real UI.
+        world
+            .query::<&mut Camera>()
+            .single_mut(world)
+            .unwrap()
+            .computed
+            .target_info
+            .as_mut()
+            .unwrap()
+            .physical_size = size;
+        scene.settle();
+        scene.clear();
+        let settled = scene.edges(scene.actions);
+        scene.settle();
+        assert_eq!(scene.edges(scene.actions), settled);
+        assert!(!scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow].placed);
+    }
+}
+
+#[test]
+#[ignore = "requires EQ_PROBE_INSTALL with the default and Velious Titanium skins"]
+fn installed_actions_clear_launcher_and_keep_saved_layouts() {
+    let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
+    for skin in ["default", "velious"] {
+        for size in [
+            UVec2::new(1000, 900),
+            UVec2::new(800, 600),
+            UVec2::new(1920, 1200),
+            UVec2::new(2560, 1600),
+        ] {
+            for show_hidden in [false, true] {
+                installed_case(&directory, skin, size, show_hidden);
+            }
+        }
+    }
+}
+
+fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hidden: bool) {
+    let mut scene = Scene::new(directory, skin, size, 100, 1.0);
+    scene
+        .app
+        .world_mut()
+        .resource_mut::<crate::options::OptionsState>()
+        .options
+        .qol
+        .set(eq_client_core::qol::Fix::HiddenWindows, show_hidden);
+    scene.settle();
+    let before = scene.rect(scene.actions).size();
+    scene.enable();
+    scene.clear();
+    assert_eq!(scene.rect(scene.actions).size(), before);
+    assert!(
+        !scene
+            .app
+            .world()
+            .get::<Frame>(scene.actions)
+            .unwrap()
+            .placed()
+    );
+    assert!(!scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow].placed);
+    // A later explicit choice is authoritative even if it overlaps again.
+    let position = scene.rect(scene.launcher).min / scene.app.world().resource::<UiScale>().0;
+    scene
+        .app
+        .insert_resource(Moves(vec![(WindowId::ActionsWindow, position)]));
+    scene
+        .app
+        .world_mut()
+        .run_system_once(scripted_moves)
+        .unwrap();
+    scene.settle();
+    let saved = scene.edges(scene.actions);
+    assert!(
+        scene
+            .app
+            .world()
+            .get::<Frame>(scene.actions)
+            .unwrap()
+            .placed()
+    );
+    scene.settle();
+    assert_eq!(scene.edges(scene.actions), saved);
+}

@@ -3,6 +3,7 @@ use super::{DragHandle, Frame, LayoutKey, MinimizeLabel, TitleBar, collapse};
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
+mod actions;
 mod songs;
 
 type Frames<'w, 's> = Query<
@@ -70,6 +71,7 @@ pub(crate) fn constrain(
     mut frames: Frames,
     drag: Option<Res<super::DragState>>,
     options: Option<Res<crate::options::OptionsState>>,
+    launchers: actions::Launchers,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -106,14 +108,17 @@ pub(crate) fn constrain(
             node.top = px(position.y);
         }
     }
+    // If Songs moved, its transform still describes the previous layout.
+    // Let it be measured before Actions chooses a gap beside its neighbors.
     if options.as_ref().is_some_and(|options| {
         options
             .options
             .qol
             .on(eq_client_core::qol::Fix::WindowsApart)
     }) && drag.as_ref().is_none_or(|drag| drag.active.is_none())
+        && !songs::arrange(viewport, &mut frames)
     {
-        songs::arrange(viewport, &mut frames);
+        actions::arrange(viewport, &launchers, &mut frames);
     }
 }
 

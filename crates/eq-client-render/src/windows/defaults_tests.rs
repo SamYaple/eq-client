@@ -2,6 +2,7 @@
 use super::*;
 use bevy::ecs::system::RunSystemOnce;
 
+mod actions;
 mod scaled;
 mod songs;
 
