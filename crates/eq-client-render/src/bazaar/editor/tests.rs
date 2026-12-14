@@ -195,12 +195,12 @@ fn editing_app(field: Field) -> (App, Entity) {
             .glyphs
             .is_empty()
     );
-    assert!(
+    assert_eq!(
         app.world()
             .get::<EditableText>(entity)
             .unwrap()
-            .pending_edits
-            .is_empty()
+            .pending_edits,
+        [] as [TextEdit; 0]
     );
     (app, entity)
 }
