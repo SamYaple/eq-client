@@ -183,7 +183,6 @@ fn zone_line(player: &ZonePlayer, messages: &Messages) -> Said {
 }
 
 /// Prints the zone's own `/who` that chat asked for.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn zone_list(
     mut chat: ResMut<super::chat::ChatState>,
     online: Res<super::online::OnlineState>,

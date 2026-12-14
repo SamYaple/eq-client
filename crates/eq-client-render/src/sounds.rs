@@ -333,7 +333,6 @@ impl Sounds {
 }
 
 /// Opens the installation's sound files off the frame thread, once.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn load(settings: Res<super::ViewerSettings>, mut sounds: ResMut<Sounds>) {
     let config = &settings.0;
     if sounds.directory.is_none() {
@@ -466,7 +465,6 @@ pub(super) struct Playing {
 
 /// Starts the sounds asked for whose files are ready, reads those not yet
 /// read, and lets go of those waiting too long.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn update(
     mut commands: Commands,
     time: Res<Time<bevy::time::Real>>,

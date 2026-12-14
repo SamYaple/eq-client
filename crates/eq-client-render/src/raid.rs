@@ -101,7 +101,6 @@ impl Plugin for RaidPlugin {
 #[derive(Component)]
 pub(crate) struct DumpButton;
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn dump(
     clicks: crate::clicks::Clicks<DumpButton>,
     mut chat: ResMut<crate::chat::ChatState>,
@@ -357,7 +356,6 @@ const ROW_HEIGHT: f32 = 16.0;
 
 /// Fills the Raid window's lists again whenever the raid or the choice
 /// changes, the member chosen lit.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fill(
     mut commands: Commands,
     (online, choice): (Res<OnlineState>, Res<RaidChoice>),
@@ -470,7 +468,6 @@ type DisbandInput<'w, 's> = (
 
 /// Captures the accepted press after world/scope updates and before the
 /// ordinary target owner, so a following script step sees this frame's intent.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn capture_target(
     online: Res<OnlineState>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -492,7 +489,6 @@ pub(crate) fn capture_target(
 
 /// Chooses the member whose row is clicked, forgets one no longer in the
 /// raid, and sends what a pressed button asks for the member chosen.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     (online, outbox): (Res<OnlineState>, ResMut<Outbox>),
     mut choice: ResMut<RaidChoice>,
@@ -563,7 +559,6 @@ pub(crate) fn buttons(
 }
 
 /// Opens the Raid window as a raid invitation comes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn window(online: Res<OnlineState>, mut shown: ResMut<Shown>, mut invited: Local<bool>) {
     let waiting = online.world().raid_invitation().is_some();
     if waiting && !*invited {

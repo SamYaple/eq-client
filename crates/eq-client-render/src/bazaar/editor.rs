@@ -79,7 +79,6 @@ pub(crate) fn spawn(
         ));
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn synchronize(form: Res<Form>, mut lines: Query<(&mut Line, &mut EditableText)>) {
     for (mut line, mut edit) in &mut lines {
         let value = form.words(line.field);
@@ -119,7 +118,7 @@ fn visible(mut entity: Entity, nodes: &Query<(Option<&Node>, Option<&ChildOf>)>)
 
 /// Runs before engine focused dispatch as well as after `Stage::Receive`. Acquiring a
 /// visible Bazaar field retires the old editor focus, never targets our child.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn focus(
     shown: Res<Shown>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -254,7 +253,7 @@ fn pointer_edit(
     })
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn edit(
     mut messages: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<Key>>,

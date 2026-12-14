@@ -77,7 +77,7 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Value wrappers and world camera query.
+#[allow(clippy::type_complexity)] // Value wrappers and world camera query.
 pub(crate) fn refresh_sky(
     mut commands: Commands,
     options: Res<OptionsState>,

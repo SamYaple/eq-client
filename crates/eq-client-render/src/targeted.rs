@@ -195,7 +195,6 @@ fn own_who(world: &ClientWorld) -> Targeted {
 
 /// Says the program line a `/ttell` asked for: the installation's words,
 /// or this client's own where the installation lacks them.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn say(mut chat: ResMut<ChatState>, messages: Option<Res<Messages>>) {
     let Some(line) = chat.targeted_line.take() else {
         return;

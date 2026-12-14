@@ -96,7 +96,6 @@ fn ranger(world: &ClientWorld) -> Option<bool> {
 /// Answers a typed track option with the program's line, and sets it: the
 /// sort and the players choice in the character's options, which saves
 /// them; the filter for the session only.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn answer_option(
     mut chat: ResMut<crate::chat::ChatState>,
     online: Res<OnlineState>,
@@ -340,7 +339,6 @@ pub(crate) fn window(
 
 /// Chooses the clicked row's spawn, follows the chosen one when Track is
 /// pressed, and stops tracking when Cancel is.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,

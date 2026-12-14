@@ -65,7 +65,6 @@ impl MapMotion {
 }
 
 /// Follows the local model every frame, without changing the authoritative world.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn sample(
     online: Res<OnlineState>,
     scene: Option<Res<crate::SceneInfo>>,
@@ -165,7 +164,7 @@ fn rotation(direction: Vec2) -> Rot2 {
 }
 
 /// Update all travel indicators, including stop/stale reports and search opacity.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn draw(
     online: Res<OnlineState>,
     settings: Res<crate::ViewerSettings>,

@@ -113,7 +113,6 @@ pub(super) fn centered_line(parent: &mut ChildSpawnerCommands, bounds: Node, tex
 /// Picks visible model triangles or cycles the stable ID order of nearby rendered entities.
 #[allow(
     clippy::too_many_arguments,
-    clippy::needless_pass_by_value,
     clippy::too_many_lines,
     clippy::type_complexity
 )]
@@ -927,7 +926,6 @@ pub(crate) struct ScenePointer {
 /// Checks where a script's scene click would land: the thing's middle on
 /// the view, under no window, and the pick there naming it. Runs after the
 /// scene's input, which read the pointer, and takes the request.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn aim(
     scene: Scene,
     online: Res<OnlineState>,
@@ -1318,7 +1316,6 @@ fn shortest_named(online: &OnlineState, query: &str) -> Option<u16> {
 }
 
 /// Shows server-supplied target identity and HP; unknown HP is never shown as full.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     online: Res<OnlineState>,
     combat: Option<Res<super::combat::CombatState>>,
@@ -1383,7 +1380,6 @@ pub(super) fn update(
 
 /// Writes the target keys into the target window's tooltip from the key map,
 /// so the help follows the bindings; the window itself shows only facts.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn key_help(
     map: Res<crate::keys::KeyMap>,
     mut commands: Commands,

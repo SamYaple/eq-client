@@ -162,7 +162,6 @@ pub(crate) fn bind_box(owner: WindowId, id: Option<&str>) -> bool {
 
 /// Opens the dialog's window when a button asked for it, and drops the
 /// draft when the window was closed by its close box or Escape.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn follow(
     mut dialog: ResMut<Dialog>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
@@ -187,7 +186,6 @@ pub(super) fn follow(
 
 /// The dialog's buttons: a size, Cancel and Ok. Ok adds the label at the
 /// player's feet or changes the one being edited.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn buttons(
     clicks: Clicks<Control>,
     mut dialog: ResMut<Dialog>,
@@ -219,7 +217,6 @@ fn buttons(
 
 /// A click in the text box gives it the keyboard; a click anywhere else
 /// takes it back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     boxes: Query<&Interaction, With<TextBox>>,
@@ -244,7 +241,6 @@ pub(super) fn focus(
 
 /// Typing in the text box, while it has the keyboard; Enter or Escape
 /// gives it back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut dialog: ResMut<Dialog>,
@@ -278,7 +274,6 @@ fn keyboard(
 }
 
 /// The text box's words, with a caret while it has the keyboard.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn show(dialog: Res<Dialog>, mut words: Query<&mut Text, With<Words>>) {
     let Some(draft) = &dialog.draft else {
         return;
@@ -295,7 +290,6 @@ fn show(dialog: Res<Dialog>, mut words: Query<&mut Text, With<Words>>) {
 }
 
 /// Save Map's line: "%1 saved." with the zone's name (eqstr 12322).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn say_saved(
     mut view: ResMut<MapView>,
     mut chat: ResMut<ChatState>,

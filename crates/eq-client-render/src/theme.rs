@@ -294,7 +294,6 @@ pub(crate) fn install_font_options(app: &mut App) {
     .add_systems(PostUpdate, draw_fonts.before(bevy::ui::UiSystems::Content));
 }
 
-#[allow(clippy::needless_pass_by_value)] // Systems take value wrappers.
 fn accept_font(
     mut options: ResMut<crate::options::OptionsState>,
     mut fonts: ResMut<FontChoice>,
@@ -314,7 +313,6 @@ fn accept_font(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Systems take value wrappers.
 fn draw_fonts(
     mut commands: Commands,
     options: Res<crate::options::OptionsState>,

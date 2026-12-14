@@ -107,7 +107,6 @@ fn auto_split(typed: &str, now: Option<bool>, messages: &Messages) -> Option<boo
 }
 
 /// Runs the sharing command the chat noted.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn commands(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

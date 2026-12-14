@@ -44,14 +44,12 @@ impl State {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn turn(clicks: Clicks<Control>, mut state: ResMut<State>) {
     if let Some(Control::Turn(forward)) = clicks.iter().find(|c| matches!(c, Control::Turn(_))) {
         state.turn(*forward);
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn pickables(
     mut commands: Commands,
     state: Res<State>,
@@ -75,7 +73,6 @@ pub(crate) fn pickables(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn press(
     clicks: Clicks<Control>,
     state: Res<State>,
@@ -133,7 +130,6 @@ fn palette(screen: Option<&Screen>) -> Palette {
     palette
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn present(
     state: Res<State>,
     (settings, skin): (Res<crate::ViewerSettings>, Res<crate::skin::UiSkin>),

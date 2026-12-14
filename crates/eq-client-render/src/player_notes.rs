@@ -172,7 +172,6 @@ impl Notes {
 
 /// Reads the notes once the settings directory is known: this client's
 /// own file, or else the installation's.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn load(
     settings: Res<crate::ViewerSettings>,
     mut notes: ResMut<Notes>,
@@ -197,7 +196,6 @@ fn load(
 
 /// Answers a typed `/note`, and saves the notes as the window closes and
 /// on leaving the world.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn answers(
     mut chat: ResMut<crate::chat::ChatState>,
     mut notes: ResMut<Notes>,
@@ -243,7 +241,6 @@ fn answers(
 
 /// A click in the box gives it the keyboard; a click anywhere else takes
 /// it back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     boxes: Query<&Interaction, With<NotesBox>>,
@@ -267,7 +264,6 @@ fn focus(
 }
 
 /// Typing in the box while it has the keyboard; Escape gives it back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut notes: ResMut<Notes>,
@@ -307,7 +303,6 @@ fn keyboard(
 }
 
 /// The box's words, with a caret while it has the keyboard.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn show(notes: Res<Notes>, mut words: Query<&mut Text, With<NotesWords>>) {
     for mut text in &mut words {
         let mut wanted = notes.text.clone();

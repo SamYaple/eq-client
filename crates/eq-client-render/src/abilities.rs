@@ -89,7 +89,6 @@ pub(crate) fn use_ability(
 
 /// Keeps what each ability button needs in step with the ability it holds:
 /// one the server type does not list is veiled, with the reason on hover.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn needs(
     online: Res<OnlineState>,
     choices: Res<Choices>,
@@ -191,7 +190,6 @@ fn press(
 /// skills picker for it, and one holding what the client cannot use does
 /// nothing (6.449). `/doability N` presses the same button, except that an
 /// empty one does nothing, as the program returns there with no line.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn input(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -227,7 +225,6 @@ pub(crate) fn input(
 }
 
 /// Names each button's ability, greyed while its timer runs.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn present(
     online: Res<OnlineState>,
     choices: Res<Choices>,

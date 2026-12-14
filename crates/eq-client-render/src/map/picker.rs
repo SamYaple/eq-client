@@ -241,7 +241,6 @@ enum Typed {
 
 /// Opens the picker's window when Choose Color asked for it, and forgets
 /// it when its close box or the dialog closed it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn follow(
     mut picker: ResMut<Picker>,
     dialog: Res<Dialog>,
@@ -266,7 +265,6 @@ fn follow(
 }
 
 /// The presets and Accept.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn buttons(
     clicks: Clicks<Control>,
     presets: Query<(&Control, &Preset)>,
@@ -317,7 +315,6 @@ fn buttons(
 
 /// A click in a box gives it the keyboard; a click anywhere else takes it
 /// back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     boxes: Query<(&ChannelBox, &Interaction)>,
@@ -376,7 +373,6 @@ fn keyboard(
 }
 
 /// The boxes' numbers and the colours painted in the presets and swatch.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn show(
     picker: Res<Picker>,
     presets: Query<(&Control, &Preset)>,

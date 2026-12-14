@@ -216,7 +216,6 @@ fn current(
 
 /// Coalesce moving samples, flush the last observation on camp, zoning or a
 /// profile change, and retry failed saves through the ordinary settings store.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn remember(
     settings: Res<ViewerSettings>,
     online: Res<OnlineState>,

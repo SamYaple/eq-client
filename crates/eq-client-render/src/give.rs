@@ -163,7 +163,6 @@ fn cancel(online: &mut OnlineState, outbox: &Outbox) {
 /// [`GiveAtOpen`], a merge's remainder once the merge settles), and closes
 /// when the server ends the exchange. A window the player closes cancels
 /// it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn window(
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -245,7 +244,6 @@ fn no_room(messages: &crate::hud::messages::Messages, chat: &mut crate::chat::Ch
 type OtherItem = (Entity, u64, u16, u8, u32);
 
 /// Holding the right button shows the other player's offered item.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn inspect_theirs(
     mouse: Res<ButtonInput<MouseButton>>,
     online: Res<OnlineState>,
@@ -286,7 +284,6 @@ pub(crate) fn inspect_theirs(
 }
 
 /// Hands what the give window holds over when Give is pressed.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,

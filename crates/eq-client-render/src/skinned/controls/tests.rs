@@ -72,7 +72,6 @@ fn the_run_speed_slider_updates_the_setting_and_value_label() {
 #[derive(Resource, Default)]
 struct Changes(Vec<u16>);
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn count_changes(state: Res<OptionsState>, mut changes: ResMut<Changes>) {
     if state.is_changed() && !state.is_added() {
         changes.0.push(state.options.level(Level::UiScale));

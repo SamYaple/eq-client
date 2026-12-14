@@ -304,7 +304,6 @@ fn unassisted(client: eq_client_assets::ui::InstalledClient, messages: &Messages
 
 /// Answers a `/yell`, `/stopcast`, plain `/assist` or `/duel` the chat
 /// noted: the line, then the send.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn answers(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,
@@ -429,7 +428,6 @@ fn assist_words(words: &str, world: &ClientWorld, messages: &Messages) -> Assist
 /// The program's token expansion of the word (0x492f68) is not modelled
 /// (checklist 6.490). Elsewhere, the word names a player in the zone, as
 /// this client took it before.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn assist_named(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,

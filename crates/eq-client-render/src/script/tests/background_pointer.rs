@@ -18,7 +18,6 @@ struct Recorded {
     right_releases: Vec<Entity>,
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn record(
     controls: Query<(Entity, Ref<Interaction>)>,
     mouse: Res<ButtonInput<MouseButton>>,

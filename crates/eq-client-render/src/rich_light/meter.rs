@@ -77,7 +77,6 @@ impl Span {
 
 /// Shows the last second's frame rate, mean and slowest frame, and how
 /// many frames took longer than a thirtieth of a second.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn show_meter(
     time: Res<Time<Real>>,
     state: Res<RichState>,
@@ -148,11 +147,7 @@ struct Log {
 /// the hitches, and what Rich Lighting draws. A frame slower than a
 /// twentieth of a second gets its own line, with what changed in it and
 /// in the frame before, whose work it may be waiting on.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::type_complexity,
-    clippy::too_many_arguments
-)] // Bevy system parameters.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)] // Bevy system parameters.
 fn frame_log(
     time: Res<Time<Real>>,
     state: Res<RichState>,

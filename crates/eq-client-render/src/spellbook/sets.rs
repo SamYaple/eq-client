@@ -152,7 +152,6 @@ fn encode(saved: &BTreeMap<String, Gems>) -> String {
 }
 
 /// Load the active character's settings before the book takes keyboard input.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn follow(
     settings: Res<crate::ViewerSettings>,
     profile: Res<profile_files::Profile>,

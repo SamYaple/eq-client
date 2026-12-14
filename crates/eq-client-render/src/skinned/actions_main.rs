@@ -110,7 +110,6 @@ pub(super) fn activate(
 
 /// Apply visibility to the authored alternatives, including transparent
 /// skins. Disabled art is selected by the ordinary skin buttons system.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     online: Res<OnlineState>,
     (controls, guide): (Option<Res<Controls>>, Option<Res<Guide>>),

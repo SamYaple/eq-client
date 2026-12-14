@@ -25,7 +25,6 @@ pub(crate) fn typed(input: &str) -> bool {
 
 /// Answers a `/motd` the chat noted: the message as it came, or this
 /// client's line when none came on this connection.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn answers(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,

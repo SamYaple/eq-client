@@ -23,7 +23,6 @@ fn visible(object: &GroundObject, origin: Option<WorldPosition>) -> bool {
 }
 
 /// Reconcile server-reported items; fixtures are not loose items to pick up.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn update(
     mut commands: Commands,
     online: Res<OnlineState>,

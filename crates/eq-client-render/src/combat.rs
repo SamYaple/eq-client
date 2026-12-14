@@ -282,11 +282,7 @@ fn assisted_attack(
 /// Handles the configured consider, hail and auto-attack keys, as well as
 /// the skin's melee attack button and a hotbutton bound to it, for the
 /// current target.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn input(
     keys: super::keys::Keys,
     online: Res<super::online::OnlineState>,
@@ -554,7 +550,6 @@ fn set_attack(
 /// own. A swing at another target is the server's to answer; the lines the
 /// program says for one out of reach, out of sight or not faced are unread
 /// (recording checklist 6.357).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn idle_swings(
     time: Res<Time>,
     online: Res<super::online::OnlineState>,
@@ -608,7 +603,6 @@ fn toggle_line(
 }
 
 /// Colors the target name by the latest consider result.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn target_color(
     online: Res<super::online::OnlineState>,
     mut names: Query<&mut TextColor, With<super::target::TargetName>>,

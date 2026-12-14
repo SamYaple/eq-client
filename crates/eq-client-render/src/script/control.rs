@@ -440,7 +440,6 @@ pub(crate) fn install(app: &mut App) -> std::io::Result<()> {
     Ok(())
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn observe(script: Option<Res<Script>>, status: Res<RunStatus>, mut bridge: ResMut<Bridge>) {
     observe_run(&mut bridge, script.as_deref(), &status);
 }
@@ -452,7 +451,7 @@ fn observe_run(bridge: &mut Bridge, script: Option<&Script>, status: &RunStatus)
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn receive(
     mut commands: Commands,
     mut bridge: ResMut<Bridge>,
@@ -605,7 +604,6 @@ fn prepare(source: &str, base: &std::path::Path) -> Result<Program, super::Parse
     Ok(program)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn publish(
     time: Res<Time<Real>>,
     script: Option<Res<Script>>,

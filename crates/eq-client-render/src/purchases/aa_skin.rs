@@ -202,7 +202,6 @@ fn draw_ranks(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // ECS system parameters.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,

@@ -131,7 +131,6 @@ impl LoginLook {
 
 /// Reads the login screens of the skin the windows follow, once for each
 /// skin, while the run has a login screen.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn read(
     front: Res<FrontEnd>,
     settings: Res<crate::ViewerSettings>,
@@ -348,7 +347,6 @@ fn picker_place(window_height: Option<f32>, screen_height: f32) -> Area {
 
 /// Draws the skin's list of worlds while it shows, and again when what it
 /// shows changes; the same list, drawn again, keeps its place.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn worlds_screen(
     mut commands: Commands,
     (front, online, look): (Res<FrontEnd>, Res<OnlineState>, Res<LoginLook>),

@@ -15,7 +15,7 @@ pub(crate) struct Drag {
 
 /// A fresh right press on the preview captures until release or cancellation.
 /// Moving across UI during capture does not transfer the gesture to a control.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn orbit_input(
     mut preview: ResMut<Preview>,
     mut drag: Local<Drag>,

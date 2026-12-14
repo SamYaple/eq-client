@@ -92,7 +92,6 @@ impl WorldGesture {
 /// Shares the existing right-press arbitration and wheel surface, after fresh
 /// admission guards and before character/camera input. Script deltas remain
 /// separate from native device messages, avoiding replay and self-takeover.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn apply(
     script: Option<Res<Script>>,
     online: Res<OnlineState>,

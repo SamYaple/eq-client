@@ -275,7 +275,6 @@ impl WindowState {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn focus(
     profile: Res<Profile>,
     shown: Res<Shown>,
@@ -310,7 +309,6 @@ fn focus(
     typing.set(Holder::Contacts, state.editing.is_some());
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn edit(
     mut events: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<Key>>,
@@ -345,7 +343,6 @@ fn edit(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn input(
     (rows, actions, tabs): (Clicks<Row>, Clicks<Action>, Clicks<crate::skinned::SkinTab>),
     (shown, keys, options, messages): (
@@ -390,7 +387,6 @@ fn input(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn fill(
     mut commands: Commands,
     chat: Res<ChatState>,

@@ -160,7 +160,6 @@ fn select(
 /// Add a camera layer to the actual meshes. They retain the same entity,
 /// material, skin, visibility, and gameplay layer. Removal edits only this
 /// layer, preserving unrelated layer changes made during tracking.
-#[allow(clippy::needless_pass_by_value)]
 fn sync_layers(
     mut commands: Commands,
     mask: Res<Mask>,

@@ -65,7 +65,6 @@ impl Layouts {
 }
 
 /// Keeps explicitly placed panels reachable after resizing or UI scale changes.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn constrain(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut frames: Frames,

@@ -491,11 +491,7 @@ type Positions<'w, 's> = (
 /// them, or white when the zone isn't drawn so. The base light is worked
 /// out once per zone and input; a mesh is rewritten when the lights its
 /// draw takes change, as when a carried light moves near it.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update(
     online: Res<OnlineState>,
     settings: Res<ViewerSettings>,

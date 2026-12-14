@@ -268,11 +268,7 @@ type Stores<'a> = (&'a mut Assets<Mesh>, &'a mut Assets<StandardMaterial>);
 /// Maintains a bounded nearby set. Out in the open, at most one new model is
 /// instantiated every tenth of a second; behind the loading screen, as many
 /// as fit in [`HURRIED`] a frame.
-#[allow(
-    clippy::too_many_arguments,
-    clippy::needless_pass_by_value,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn reconcile(
     mut commands: Commands,
     state: Res<OnlineState>,
@@ -719,7 +715,6 @@ fn rise(
 /// ([`eq_client_core::Correction`]). A drawn corpse finds how it leans to lie along the floor
 /// under it as it is first drawn and when a report moves it
 /// ([`eq_client_core::corpse_tilt`]), for [`character::lie`] to lay it by.
-#[allow(clippy::needless_pass_by_value)]
 #[allow(
     clippy::too_many_lines,
     reason = "one spawn's step from its report, aboard a boat or not, its floor and its correction"

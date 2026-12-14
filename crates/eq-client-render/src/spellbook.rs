@@ -604,11 +604,7 @@ fn spawn_body(parent: &mut ChildSpawnerCommands) {
 }
 
 /// Browses known spells and requests gem assignments without predicting server state.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update(
     shown: Res<super::windows::Shown>,
     (keys, inspection): (crate::keys::Keys, Option<Res<crate::spell_info::Gesture>>),

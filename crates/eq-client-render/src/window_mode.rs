@@ -31,7 +31,6 @@ pub(crate) enum Wanted {
     Toggle,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn buttons(
     clicks: crate::clicks::Clicks<SetFullscreen>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,

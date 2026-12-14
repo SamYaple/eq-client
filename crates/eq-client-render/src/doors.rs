@@ -331,7 +331,6 @@ pub(super) type Told = Option<(u64, Vec<DoorRadius>)>;
 /// program's no-actor reach on both sides. `EQMac`'s session keeps no lifts,
 /// as this client doesn't ([`LiftReach`] is filled only for a door with a
 /// lift), so nothing is told there.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn report_radii(
     state: Res<super::online::OnlineState>,
     models: Option<Res<Models>>,
@@ -657,7 +656,7 @@ fn placement(door: &eq_client_core::doors::Door) -> Transform {
 }
 
 /// Reuses zone meshes and limits presentation to nearby server definitions.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
+#[allow(clippy::too_many_lines)]
 pub(super) fn reconcile(
     mut commands: Commands,
     (time, real): (Res<Time>, crate::real_clock::RealClock),

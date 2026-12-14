@@ -334,7 +334,6 @@ impl State {
 }
 
 /// Follow the same profile owner and retrying settings store as the hotbar.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn prepare(
     settings: Res<crate::ViewerSettings>,
     profile: Res<Profile>,
@@ -436,11 +435,7 @@ fn hot_button(
 
 /// Consume an explicit editor request or a normal hotbutton activation,
 /// then submit one due command through the same path as typed input.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::type_complexity
-)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn update(
     mut state: ResMut<State>,
     mut bindings: ResMut<Bindings>,

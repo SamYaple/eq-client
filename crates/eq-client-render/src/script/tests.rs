@@ -3586,7 +3586,6 @@ fn scale_script(line: &str, start: u16) -> (Vec<u16>, Phase) {
     /// The interface scale each frame the options changed.
     #[derive(Resource, Default)]
     struct Changes(Vec<u16>);
-    #[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
     fn count(state: Res<OptionsState>, mut changes: ResMut<Changes>) {
         if state.is_changed() && !state.is_added() {
             changes.0.push(state.options.level(Level::UiScale));

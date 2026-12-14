@@ -124,7 +124,6 @@ pub(super) struct Told(Option<(u64, Option<i64>)>);
 
 /// Tells the session effect 234's total whenever it changes, and again in
 /// each new admission, while the session offers Apply Poison.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn report(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

@@ -154,7 +154,6 @@ type Characters<'w, 's> = Query<
 /// other spawns from their spawn record and wear changes, a character
 /// shown at character select from its list's look, the player and the
 /// paperdoll figure from the player's.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn dress(
     mut commands: Commands,
     online: Res<super::online::OnlineState>,

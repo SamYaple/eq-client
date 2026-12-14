@@ -103,7 +103,6 @@ struct UnderwaterPipeline {
     fragment_shader: Handle<Shader>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn init_pipeline(
     mut commands: Commands,
     render_device: Res<RenderDevice>,
@@ -180,7 +179,6 @@ impl SpecializedRenderPipeline for UnderwaterPipeline {
 #[derive(Component)]
 struct UnderwaterPipelineId(CachedRenderPipelineId);
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn prepare_pipelines(
     mut commands: Commands,
     pipeline_cache: Res<PipelineCache>,
@@ -223,7 +221,6 @@ type Drawn = (
     &'static Msaa,
 );
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn draw(
     view: ViewQuery<Drawn>,
     pipeline: Res<UnderwaterPipeline>,

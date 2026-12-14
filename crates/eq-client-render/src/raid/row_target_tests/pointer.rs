@@ -77,7 +77,6 @@ type CapturedRows<'w, 's> = Query<
     (With<RaidRow>, Changed<Interaction>),
 >;
 
-#[allow(clippy::needless_pass_by_value)]
 fn capture(
     rows: CapturedRows<'_, '_>,
     script: Option<Res<Script>>,
@@ -106,7 +105,6 @@ fn capture(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn observe_release(
     script: Option<Res<Script>>,
     online: Res<OnlineState>,

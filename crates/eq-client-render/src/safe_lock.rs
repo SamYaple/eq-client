@@ -109,7 +109,6 @@ pub(crate) fn run(password: &str, chat: &mut ChatState, admission: Option<u64>) 
 
 /// Keeps [`SafeLocked`] in step with the chat's lock, and lets a lock from
 /// an earlier zone entry go.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn mirror(
     mut chat: ResMut<ChatState>,
     online: Res<crate::online::OnlineState>,

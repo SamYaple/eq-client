@@ -388,7 +388,7 @@ pub(crate) fn controls(parent: &mut ChildSpawnerCommands, width: f32, height: f3
 }
 
 /// The same click route serves the authored and fallback window and scripts.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn input(
     online: Res<OnlineState>,
     shown: Res<Shown>,
@@ -423,7 +423,7 @@ pub(crate) fn input(
     state.answer(world, &mut asked, &outbox, now);
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn present(
     online: Res<OnlineState>,
     state: Res<State>,

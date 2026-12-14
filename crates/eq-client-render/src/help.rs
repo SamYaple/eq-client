@@ -387,7 +387,6 @@ pub(crate) struct Link(pub(crate) String);
 /// page loaded goes on the Back history, the one already shown included;
 /// the history lasts until the player is back at the character list, where
 /// the program builds the window again.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn follow(
     clicks: crate::clicks::Clicks<Control>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
@@ -506,7 +505,6 @@ type Pages<'w, 's, P> = Query<
 
 /// Draws what `R` shows as the spans of the text marked `P`, the links
 /// underlined.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn draw<R: Shows, P: Component>(
     mut commands: Commands,
     help: Res<R>,
@@ -545,7 +543,7 @@ pub(crate) fn draw<R: Shows, P: Component>(
 /// A left click on a link's text in the box marked `P` loads its page: the
 /// click is matched to the shaped text's runs, each wrapped part of a link
 /// included.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn click<P: Component, M: Message + From<String>>(
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,

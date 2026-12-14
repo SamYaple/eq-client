@@ -320,7 +320,6 @@ pub(super) fn current(
 
 /// Opens the skin's casting window while the player casts, and closes it
 /// when the cast ends, as the official client shows its own.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn cast_window(
     settings: Res<crate::ViewerSettings>,
     online: Res<crate::online::OnlineState>,
@@ -340,7 +339,6 @@ pub(crate) fn cast_window(
 }
 
 /// Shows or hides the bar and moves its fill; waiting states pulse at full width.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn update(
     state: (
         Res<crate::online::OnlineState>,

@@ -313,7 +313,6 @@ mod tests {
     #[derive(Resource, Default)]
     struct Writes(usize);
 
-    #[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
     fn count(ui: Res<UiScale>, mut writes: ResMut<Writes>) {
         if ui.is_changed() {
             writes.0 += 1;

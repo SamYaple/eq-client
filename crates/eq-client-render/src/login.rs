@@ -575,7 +575,6 @@ impl Link<'_> {
 /// what the frame asked for would leave late, and with it the position the
 /// session sends on its own timers. With no frames, as for a window that is
 /// not drawn, the session keeps its own pace.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn wake(front: Res<FrontEnd>) {
     if let Some(running) = &front.session {
         running.worker.wake();
@@ -586,7 +585,6 @@ pub(super) fn wake(front: Res<FrontEnd>) {
 /// the app remembers the account and world; once it ends, the login screen
 /// shows again with the reason. Stopped sessions are let go once their
 /// threads end.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn watch(mut front: ResMut<FrontEnd>, online: Res<OnlineState>, mut link: Link) {
     front.checking_files = front.running().then_some(online.checking_files).flatten();
     front.closing.retain(|worker| !worker.finished());
@@ -645,7 +643,6 @@ pub(super) fn watch(mut front: ResMut<FrontEnd>, online: Res<OnlineState>, mut l
 /// to the list of worlds instead would take logging in again, as the login
 /// server's session ended when the world was chosen and the password is
 /// never kept.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn quit(
     mut front: ResMut<FrontEnd>,
     mut online: ResMut<OnlineState>,
@@ -683,7 +680,6 @@ pub(super) enum Departure {
 /// Handles chat's disconnect before the rest of the frame's gameplay input.
 /// Closing a transport may send a disconnect notice; no camp or logout
 /// request is queued and the front end doesn't wait for a server reply.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn depart(
     mut commands: Commands,
     mut chat: ResMut<super::chat::ChatState>,
@@ -721,7 +717,6 @@ pub(super) fn depart(
 
 /// Gives the login screens the keyboard while one is up, so that what the
 /// player types there, such as an account's name, does nothing else.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn claim(
     front: Res<FrontEnd>,
     online: Res<OnlineState>,

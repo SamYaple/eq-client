@@ -84,7 +84,6 @@ type PaintedSwatch = (
     Without<super::super::option_lists::Row>,
 );
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn show_swatches(
     reset: crate::clicks::Clicks<ResetColors>,
     mut state: ResMut<OptionsState>,
@@ -152,7 +151,6 @@ pub(crate) struct Inputs<'w, 's> {
 const FIELD_WIDTH: f32 = 108.0;
 const PAD: f32 = 5.0;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn manage(
     mut commands: Commands,
     mut open: Local<Option<Open>>,

@@ -98,7 +98,6 @@ impl Notes {
 }
 
 /// Load the saved note and tell each newly admitted session, including an empty Titanium note.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn sync(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -161,7 +160,6 @@ pub(crate) fn sync(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn focus(
     mut typing: ResMut<crate::keys::Typing>,
     mut focus: ResMut<InputFocus>,

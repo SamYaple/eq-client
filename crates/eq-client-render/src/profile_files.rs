@@ -45,7 +45,6 @@ impl Profile {
 
 /// Keeps [`Profile`] on the character playing and their world, changing it
 /// only when either changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn follow(online: Res<crate::online::OnlineState>, mut profile: ResMut<Profile>) {
     let current = names(online.world());
     if profile.names() != current {

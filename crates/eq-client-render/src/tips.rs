@@ -211,7 +211,6 @@ fn show(
 
 /// Offers the window at the first zone entry after the character list,
 /// while the character's option is on.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn offer(
     online: Res<OnlineState>,
     options: Res<OptionsState>,
@@ -247,7 +246,6 @@ fn offer(
 }
 
 /// The window's buttons, and the Help window's Reset Tips.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn buttons(
     (clicks, resets): (
         crate::clicks::Clicks<Control>,

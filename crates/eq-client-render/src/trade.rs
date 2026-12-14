@@ -497,11 +497,7 @@ pub(crate) const fn needs(action: Action) -> eq_client_core::Capability {
 }
 
 /// Opens, drives and closes sessions from keys and window buttons.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn input(
     keys: super::keys::Keys,
     mut online: ResMut<super::online::OnlineState>,
@@ -1096,7 +1092,6 @@ pub(super) fn input(
 /// each list's scroll offset so a sale does not jump back to the top. A window
 /// stays the same window while it is open, so one being dragged keeps
 /// following the pointer as its rows change.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn present(
     mut commands: Commands,
     (trade, skinned): (Res<TradeState>, Res<crate::skinned::Skinned>),
@@ -1308,7 +1303,6 @@ fn short_names(trade: &TradeState, world: &ClientWorld, slot: u32) -> [String; 2
 }
 
 /// Scrolls the loot or merchant list the wheel turns.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn scroll(
     wheel: Res<windows::pointer::Wheel>,
     mut lists: Query<(&ComputedNode, &mut ScrollPosition), With<Rows>>,

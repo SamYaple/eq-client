@@ -7,7 +7,6 @@ use bevy::prelude::*;
 #[derive(Component)]
 pub(crate) struct LinkAll;
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn click(
     clicks: Clicks<LinkAll>,
     online: Res<OnlineState>,

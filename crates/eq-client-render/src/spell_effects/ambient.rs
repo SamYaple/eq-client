@@ -61,7 +61,6 @@ fn placements(directory: &Path, zone: &str) -> std::io::Result<Vec<Placed>> {
         .collect())
 }
 
-#[allow(clippy::needless_pass_by_value, reason = "Bevy system parameters")]
 pub(crate) fn update(
     mut commands: Commands,
     (scene, settings, options, time): (

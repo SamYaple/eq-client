@@ -61,7 +61,6 @@ pub(super) fn nearest(state: &super::online::OnlineState, now: std::time::Instan
 
 /// One explicit key press queues one request; no state is predicted. Where
 /// the key casts the centre ray, the scene's pick answers it instead.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn input(
     keys: super::keys::Keys,
     mut chat: ResMut<super::chat::ChatState>,

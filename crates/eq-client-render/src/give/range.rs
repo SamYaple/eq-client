@@ -47,7 +47,6 @@ fn beyond(own: WorldPosition, partner: WorldPosition, height: f32) -> bool {
 
 /// Titanium polls both spawn origins during an open exchange. Only the
 /// session can return the contents of the trade slots.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn close_distant(
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,

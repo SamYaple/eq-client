@@ -26,7 +26,6 @@ pub(super) fn artwork(slot: usize, (left, top, size): (f32, f32, f32)) -> impl B
 }
 
 /// Removes obsolete spell/item art as bindings or inventory contents change.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn update(
     bindings: Res<super::Bindings>,
     (online, options): (

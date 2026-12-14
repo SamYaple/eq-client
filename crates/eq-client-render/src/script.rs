@@ -1439,7 +1439,6 @@ impl Keyboard<'_, '_> {
 /// A new world observation can arrive between `PreUpdate` injection and `Update`'s
 /// input handlers. Withdraw synthetic edges and typed presses before those
 /// handlers can reinterpret them in a different admission/zone.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn guard_scope(
     mut commands: Commands,
     script: Option<ResMut<Script>>,
@@ -1642,11 +1641,7 @@ pub(super) fn drive(
 
 /// The executor's frame, with every borrow of the world under one lifetime
 /// so the frame's halves can share them.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn run<'w, 's>(
     mut commands: Commands<'w, 's>,
     time: Res<'w, Time<Real>>,

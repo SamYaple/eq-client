@@ -63,7 +63,6 @@ impl Context {
 
 /// Refresh after scene collision reconciliation and before any typed, scripted
 /// or pressed command. Losing the admission/body/geometry withdraws the context.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn refresh(
     online: Res<OnlineState>,
     settings: Res<ViewerSettings>,

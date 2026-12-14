@@ -178,7 +178,6 @@ impl Sounds {
 
 /// Observe local return actions and the closed endpoint, including a settle
 /// between two server actions. A newly seen or replaced definition is quiet.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn tick(
     online: Option<Res<OnlineState>>,
     mut sounds: ResMut<Sounds>,

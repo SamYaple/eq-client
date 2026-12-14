@@ -22,7 +22,6 @@ use eq_client_core::{money::CoinCommand, stamp::Stamp};
 pub(crate) struct ChangeButton;
 
 /// Asks for a banker's change when Change is pressed.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn change(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -133,7 +132,6 @@ pub(crate) enum Click {
 
 /// Picks coins up from a box, or puts the cursor's down in it, and carries
 /// out what the quantity picker took.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn input(
     keys: crate::keys::Keys,
     mut online: ResMut<OnlineState>,

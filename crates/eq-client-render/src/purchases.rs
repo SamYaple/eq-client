@@ -463,7 +463,7 @@ pub(super) fn open_adventure(
         .map_err(crate::outbox::Refusal::text)
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // ECS system parameters.
+#[allow(clippy::too_many_arguments)] // ECS system parameters.
 pub(crate) fn input(
     (rows, tabs): (
         crate::clicks::Clicks<Row>,
@@ -524,7 +524,6 @@ pub(crate) fn input(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // ECS system parameters.
 pub(crate) fn window(
     mut commands: Commands,
     online: Res<OnlineState>,
@@ -795,7 +794,7 @@ fn display(
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // ECS system parameters.
+#[allow(clippy::type_complexity)] // ECS system parameters.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,

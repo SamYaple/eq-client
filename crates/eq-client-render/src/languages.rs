@@ -197,7 +197,6 @@ impl ChatState {
 }
 
 /// Answers a `/language` (read R49-4 (a)).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn command(
     mut chat: ResMut<ChatState>,
     online: Res<OnlineState>,
@@ -277,7 +276,6 @@ pub(crate) fn command(
 }
 
 /// Keeps the outbox speaking the active window's language.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn speak(chat: Res<ChatState>, online: Res<OnlineState>, outbox: ResMut<Outbox>) {
     let language = chat
         .languages
@@ -288,7 +286,6 @@ pub(crate) fn speak(chat: Res<ChatState>, online: Res<OnlineState>, outbox: ResM
 /// Sends the away reply to each tell heard while away (read R49-4 (b)): a
 /// tell back on channel 7, in the active window's tongue at the skill as
 /// it is, unless the tell begins with an away reply's own line.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn away(
     mut chat: ResMut<ChatState>,
     online: Res<OnlineState>,

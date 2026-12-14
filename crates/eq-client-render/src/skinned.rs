@@ -440,7 +440,6 @@ fn cursor_place(screen: &Screen, coins: [Option<Piece>; 4]) -> Option<CursorPlac
 }
 
 /// Reads the skin's cursor attachment again when the skin changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn cursor_look(
     skin: Res<super::skin::UiSkin>,
     settings: Res<super::ViewerSettings>,
@@ -1097,7 +1096,6 @@ pub(crate) fn open_filters(
 
 /// Shows the page each tabbed window has chosen, and its tab lit; a clicked
 /// tab chooses its page.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn tabs(
     mut chosen: ResMut<Tabs>,
     clicks: crate::clicks::Clicks<SkinTab>,
@@ -1531,7 +1529,6 @@ pub(crate) struct SlashButton(pub(crate) &'static str);
 
 /// Runs a clicked slash button's command, as typing it would; a refusal
 /// shows in chat.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn slash(
     mut online: ResMut<super::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,

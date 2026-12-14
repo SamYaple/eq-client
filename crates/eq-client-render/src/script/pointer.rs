@@ -395,7 +395,6 @@ pub(crate) struct SkinCursor {
 }
 
 /// Reloads each cursor shape when the active skin changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn read_cursors(
     skin: Res<crate::skin::UiSkin>,
     settings: Res<crate::ViewerSettings>,
@@ -485,7 +484,6 @@ pub(crate) struct PointerView<'w, 's> {
 
 /// Draw the scripted or parked arrow at its hotspot. The focused native
 /// pointer is presented by the window system.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn draw(
     mut commands: Commands,
     script: Option<Res<super::Script>>,

@@ -90,7 +90,6 @@ fn blocked(
 
 /// Both normal and skinned gems consume the existing painted readiness;
 /// click admission keeps its separate, stricter equality boundary.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn refresh(
     settings: Option<Res<crate::ViewerSettings>>,
     online: Res<OnlineState>,

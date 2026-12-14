@@ -24,7 +24,6 @@ pub(crate) struct Bindings {
 #[derive(Component)]
 pub(crate) struct ReloadDefaults;
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn reload(
     clicks: crate::clicks::Clicks<ReloadDefaults>,
     mut bindings: ResMut<Bindings>,
@@ -188,7 +187,6 @@ fn file_name(profile: Option<&CharacterProfile>) -> String {
 
 /// Loads the current character's keys, and saves edits through the shared
 /// atomic settings store, including its retry behavior.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,
@@ -239,7 +237,7 @@ pub(crate) fn persist(
 
 /// Captures before chat and gameplay, so the assigned key cannot also act.
 /// Escape cancels, Delete clears, and losing focus or closing Options cancels.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn capture(
     clicks: crate::clicks::Clicks<Assignment>,
     mut bindings: ResMut<Bindings>,

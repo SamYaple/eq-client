@@ -67,7 +67,6 @@ pub(crate) fn spawn_text(parent: &mut ChildSpawnerCommands, text: &str, color: C
 }
 
 /// Browser startup runs off the frame thread; a failed launch is reported in chat.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     links: crate::clicks::Clicks<WebLink>,
     mut pending: Local<Vec<Task<std::io::Result<()>>>>,

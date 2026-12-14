@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 type Submitted = Option<(u64, HitPointBasis, Instant)>;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn report_hp(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

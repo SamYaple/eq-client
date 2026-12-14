@@ -56,7 +56,6 @@ fn combines(world: &ClientWorld, container: InventorySlot) -> bool {
 /// Keeps the world container's window open while the server keeps the
 /// container open for the player; a window the player closes closes the
 /// container, and the server puts what it still held back in the inventory.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn world_window(
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -88,7 +87,6 @@ pub(crate) fn world_window(
 
 /// Asks the server to combine when Combine is pressed, unless a combine
 /// already waits for its answer.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -117,7 +115,6 @@ pub(crate) fn buttons(
 
 /// Shows Combine only on a tradeskill container, greyed while a combine
 /// waits for the server.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     mut commands: Commands,
     online: Res<OnlineState>,

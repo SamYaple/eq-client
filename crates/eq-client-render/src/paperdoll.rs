@@ -107,7 +107,6 @@ fn sync(
 }
 
 /// Renders the figure only while someone can see it.
-#[allow(clippy::needless_pass_by_value)]
 fn toggle(
     shown: Res<super::windows::Shown>,
     mut cameras: Query<&mut Camera, With<PaperdollCamera>>,

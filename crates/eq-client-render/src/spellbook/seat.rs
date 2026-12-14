@@ -28,7 +28,6 @@ pub(crate) struct Seen {
 /// The comfort setting lets the player read without the
 /// seat: the book then neither sends the sit nor closes on standing, and
 /// nothing else goes out either way.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn seat(
     mut shown: ResMut<Shown>,
     online: Option<Res<crate::online::OnlineState>>,
@@ -115,7 +114,6 @@ impl Cadence {
 }
 
 /// Transfers the actual book-close edge before the next preparation poll.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn cadence(
     online: Res<crate::online::OnlineState>,
     shown: Res<Shown>,

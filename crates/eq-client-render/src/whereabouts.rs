@@ -382,7 +382,6 @@ const GUILD_STATUS_TYPE: u32 = 0x111;
 /// Answers a `/loc`, `/time`, `/charinfo`, `/guildstatus` or `/played` the
 /// chat noted,
 /// in the chat.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn answers(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,

@@ -360,7 +360,7 @@ fn put_away(
 }
 
 /// Left-click moves items. Right-tap uses an item and a hold inspects it.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn input(
     mut keys: ParamSet<(crate::keys::Keys, ResMut<super::keys::Typing>)>,
     right: right_button::Buttons,
@@ -615,7 +615,7 @@ fn visible_slots(inventory: &Inventory, tab: Tab) -> Vec<InventorySlot> {
 }
 
 /// Rebuilds rows only when contents or the selected tab change.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update(
     mut commands: Commands,
     (state, shown, options): (
@@ -718,7 +718,6 @@ pub(super) fn update(
 }
 
 /// Highlights squares and shows full names without crowding the slot grid.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn feedback(
     online: Res<super::online::OnlineState>,
     trade: Res<crate::trade::TradeState>,
@@ -801,7 +800,6 @@ pub(super) fn feedback(
 }
 
 /// Scrolls inventory without zooming or dragging the camera through the drawer.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn scroll(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut panels: Query<
@@ -840,7 +838,6 @@ pub(super) fn scroll(
 
 /// The offline preview settles its own moves, as a server would: they
 /// reach the world as news. Only the preview runs this.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn settle(
     mut state: ResMut<InventoryState>,
     mut online: ResMut<super::online::OnlineState>,

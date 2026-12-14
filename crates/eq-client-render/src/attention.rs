@@ -34,7 +34,6 @@ pub(crate) fn install(app: &mut App) {
 /// not the focused window, where the player wants that, and takes the
 /// request back once the client is focused again. Only a tell to the player
 /// asks, not the echo of one they sent.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn watch(
     (chat, options): (
         Res<crate::chat::ChatState>,

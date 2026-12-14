@@ -96,7 +96,6 @@ type GaugeContentQueries<'w, 's> = (
 );
 
 /// Shows the world in the skinned windows' gauges and labels.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     online: Res<crate::online::OnlineState>,
     labels: LabelResources<'_>,

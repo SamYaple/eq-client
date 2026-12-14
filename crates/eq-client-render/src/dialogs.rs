@@ -93,7 +93,6 @@ pub(super) fn inspect(
         .map_err(crate::outbox::Refusal::text)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn buttons(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -135,7 +134,6 @@ pub(super) fn buttons(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn inspect_button(
     mut commands: Commands,
     online: Res<OnlineState>,
@@ -173,7 +171,6 @@ pub(super) fn inspect_button(
 type RenderedPopup = Option<((u64, u64), Entity)>;
 type RenderedInspection = Option<(PlayerInspection, Entity)>;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn present(
     mut commands: Commands,
     mut online: ResMut<OnlineState>,
@@ -409,7 +406,6 @@ fn equipment(
     panel
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn scroll(
     wheel: Res<windows::pointer::Wheel>,
     mut bodies: Query<(&ComputedNode, &mut ScrollPosition), With<ScrollBody>>,

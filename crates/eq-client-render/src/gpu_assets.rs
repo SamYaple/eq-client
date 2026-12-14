@@ -466,7 +466,6 @@ pub(super) fn opaque_frames(
 /// Moves each animated terrain surface to its material for the frame its
 /// WLD animation advanced to; the materials keep the alpha mode, color,
 /// sidedness and depth behavior of the surface.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn animate_terrain(
     time: Res<Time>,
     mut terrain: Query<(AnimatedSurface, &mut TerrainAnimation)>,
@@ -490,7 +489,6 @@ pub(super) fn animate_terrain(
 }
 
 /// Advances each shared object material once, whatever its placement count.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn animate_objects(
     time: Res<Time>,
     mut objects: Query<&mut ObjectAnimation>,

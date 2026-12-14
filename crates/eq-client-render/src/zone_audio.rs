@@ -499,11 +499,7 @@ type CombatPlayback<'w> = (
 
 /// Loads the zone's files when the player enters it, and plays its
 /// emitters and music from where the player stands.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update(
     mut commands: Commands,
     time: Res<Time<bevy::time::Real>>,

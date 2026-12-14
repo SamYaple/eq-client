@@ -54,11 +54,7 @@ pub(super) fn spawn(
     ));
 }
 
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss
-)]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(super) fn resize(
     surfaces: Query<&ComputedNode, With<Surface>>,
     state: Res<State>,

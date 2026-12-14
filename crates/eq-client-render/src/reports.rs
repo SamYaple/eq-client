@@ -170,7 +170,6 @@ impl ReportLine {
 }
 
 /// Prints the lines report commands asked for.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn say(
     mut chat: bevy::prelude::ResMut<super::chat::ChatState>,
     messages: Option<bevy::prelude::Res<Messages>>,

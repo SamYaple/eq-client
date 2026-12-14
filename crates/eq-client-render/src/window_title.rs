@@ -23,7 +23,6 @@ pub(super) fn install(app: &mut App, window: &mut Window, template: Option<&str>
         );
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn refresh(
     template: Res<Template>,
     online: Res<OnlineState>,

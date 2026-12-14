@@ -226,7 +226,6 @@ fn fail(guide: &mut Guide, chat: &mut ChatState, why: &'static str) {
 
 /// The path is for a snapshot of the endpoints. It is withdrawn if its
 /// destination moves or the underlying world changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn update(
     online: Res<OnlineState>,
     settings: Res<ViewerSettings>,
@@ -378,7 +377,6 @@ fn start(
 }
 
 /// The cancel action appears on the map only while a guide exists.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn present(
     mut commands: Commands,
     canvases: Query<Entity, With<super::MapCanvas>>,

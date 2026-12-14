@@ -280,7 +280,7 @@ pub(super) fn spawn(commands: &mut Commands) {
 
 /// Shift-click inserts a received item link. A normal click inspects it
 /// through the cache or the ordinary request for the active session.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn input(
     settings: Res<super::ViewerSettings>,
     mut chat: ResMut<super::chat::ChatState>,
@@ -362,7 +362,6 @@ pub(super) fn raise(mut state: ResMut<ItemState>, mut stack: ResMut<super::windo
 }
 
 /// Shows only received statistics; a missing response never becomes fabricated stats.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     (state, options): (Res<ItemState>, Res<super::options::OptionsState>),
     info: super::spell_info::ItemEffects,
@@ -493,7 +492,6 @@ type Shown<'s> = Local<'s, Option<(bool, Option<u32>)>>;
 
 /// Draws the shown item's picture in the skin's box, when the item or its
 /// picture changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn icon(
     mut commands: Commands,
     state: Res<ItemState>,
@@ -611,7 +609,7 @@ pub(super) fn spawn_message(
 }
 
 /// Hit-tests the actual shaped text runs, including each wrapped part of a link.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(super) fn link_input(
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -689,7 +687,6 @@ fn hit_sections(runs: &[bevy::text::RunGeometry], point: Vec2) -> impl Iterator<
 }
 
 /// Scrolls long definitions while keeping the camera still beneath the panel.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn scroll(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut panels: Query<

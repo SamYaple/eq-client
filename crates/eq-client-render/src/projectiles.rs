@@ -211,7 +211,6 @@ fn axis_to_forward(bounds: Option<(Vec3, Vec3)>) -> Quat {
 }
 
 /// Update the zone's visual-only flight entities with the shared item library.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn update(
     mut commands: Commands,
     (settings, real): (Res<crate::ViewerSettings>, crate::real_clock::RealClock),

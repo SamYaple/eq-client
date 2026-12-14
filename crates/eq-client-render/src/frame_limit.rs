@@ -22,7 +22,6 @@ pub(crate) fn install(app: &mut App) {
 
 /// Sleeps out the rest of the frame's interval; with no cap, the next frame
 /// may start at once.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn wait_for_next_frame(mut limit: ResMut<FrameLimit>, options: Res<crate::options::OptionsState>) {
     let Some(rate) = options.options.frame_cap() else {
         limit.next = Instant::now();

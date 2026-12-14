@@ -92,10 +92,6 @@ pub(super) struct Answered {
 
 /// Answers the session's arrival aboard once, after the scene has placed
 /// the boat's collider.
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Bevy supplies system parameters by value"
-)]
 pub(super) fn place(
     online: Res<crate::online::OnlineState>,
     collision: Option<Res<crate::Collision>>,

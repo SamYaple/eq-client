@@ -31,7 +31,6 @@ impl Strip {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn draw(
     online: Res<OnlineState>,
     motion: Res<MapMotion>,

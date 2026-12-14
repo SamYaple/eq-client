@@ -242,7 +242,6 @@ pub(super) struct Root;
 #[derive(Component)]
 pub(super) struct Panel;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn scroll(
     wheel: Res<crate::windows::pointer::Wheel>,
     mut panels: Query<(Entity, &ComputedNode, &mut ScrollPosition), With<Panel>>,
@@ -256,12 +255,11 @@ pub(super) fn scroll(
 
 /// Claim before chat, navigation, Escape routing and gameplay input. Keep
 /// the claim for a closing frame so Escape cannot also leave character select.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn claim(editor: Res<Editor>, mut typing: ResMut<crate::keys::Typing>) {
     typing.set(Holder::CharacterCreate, editor.active());
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn input(
     mut editor: ResMut<Editor>,
     mut online: ResMut<OnlineState>,
@@ -373,7 +371,6 @@ fn act(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn present(
     mut commands: Commands,
     editor: Res<Editor>,

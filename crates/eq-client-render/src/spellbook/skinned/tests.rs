@@ -212,7 +212,6 @@ fn a_scroll_is_scribed_into_the_empty_place_clicked_and_refused_elsewhere() {
 /// The Titanium press's refusal for this cursor item clicked into book
 /// place `slot`: what the chat says, with nothing sent and the item
 /// still on the cursor.
-#[allow(clippy::needless_pass_by_value)] // Cases build each item for one press.
 fn press(
     item: eq_client_core::inventory::InventoryItem,
     slot: usize,

@@ -149,7 +149,6 @@ fn outcome(words: &str, level: u8, surname_set: bool) -> Outcome {
 }
 
 /// Answers a `/surname`: a line, or the question.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn command(
     (mut chat, online, messages): (ResMut<ChatState>, Res<OnlineState>, Option<Res<Messages>>),
     (outbox, mut dialog, mut pending): (ResMut<Outbox>, ResMut<Asked>, ResMut<Pending>),

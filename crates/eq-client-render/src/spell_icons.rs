@@ -141,7 +141,6 @@ pub(super) fn gem_artwork(index: usize, gem: &SpellGem, skin: Option<String>) ->
     (artwork, image, node, focus)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     online: Res<super::online::OnlineState>,
     names: Res<super::spellbook::SpellNames>,

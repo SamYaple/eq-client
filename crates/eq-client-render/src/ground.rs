@@ -50,7 +50,6 @@ fn placement(object: &GroundObject) -> Transform {
 /// Draws the objects near the player: a model the zone ships with first, then
 /// an installed item model; items without one show the default bag, and
 /// fixtures without one are not drawn.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn reconcile(
     mut commands: Commands,
     settings: Res<super::ViewerSettings>,

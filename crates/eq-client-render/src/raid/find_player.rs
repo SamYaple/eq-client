@@ -46,7 +46,6 @@ pub(super) fn admission(world: &ClientWorld) -> Option<u64> {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn snapshot(
     online: Res<OnlineState>,
     player: DrawnPlayer,

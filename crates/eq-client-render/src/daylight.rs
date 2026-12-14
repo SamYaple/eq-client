@@ -207,11 +207,7 @@ pub(super) fn launch_ambient() -> GlobalAmbientLight {
 }
 
 /// Lights the scene for the zone and the time of day.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update(
     mut commands: Commands,
     online: Res<super::online::OnlineState>,

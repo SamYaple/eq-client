@@ -63,7 +63,6 @@ pub(crate) struct Button(pub(crate) bool);
 #[derive(Component, Clone, Debug)]
 pub(crate) struct Number;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     keys: crate::keys::Keys,
     online: Res<crate::online::OnlineState>,

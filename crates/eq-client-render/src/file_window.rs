@@ -386,7 +386,6 @@ fn multiple_words(messages: Option<&crate::hud::messages::Messages>) -> String {
 }
 
 /// The buttons and rows; closing the window any way cancels.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn buttons(
     controls: crate::clicks::Clicks<Control>,
     rows: crate::clicks::Clicks<Row>,
@@ -427,7 +426,6 @@ fn buttons(
 
 /// A click in the Entry box gives it the keyboard; a click anywhere else
 /// takes it back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     boxes: Query<&Interaction, With<EntryBox>>,
@@ -451,7 +449,6 @@ fn focus(
 }
 
 /// Typing in the Entry box; Enter accepts, Escape closes the window.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut files: ResMut<FileWindow>,
@@ -494,7 +491,6 @@ fn keyboard(
 
 /// Fills the list again whenever the folder changes, and marks the rows
 /// chosen.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn fill(
     mut commands: Commands,
     files: Res<FileWindow>,
@@ -546,7 +542,6 @@ fn fill(
 }
 
 /// The Entry box's words, with a caret while it has the keyboard.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn show(files: Res<FileWindow>, mut words: Query<&mut Text, With<EntryWords>>) {
     for mut text in &mut words {
         let mut wanted = files.entry.clone();

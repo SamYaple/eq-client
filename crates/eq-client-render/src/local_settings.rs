@@ -781,7 +781,6 @@ fn mouse_speed_lines(
 }
 
 /// Runs a typed local-settings command and says its lines.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn apply(
     mut chat: ResMut<crate::chat::ChatState>,
     messages: Option<Res<crate::hud::messages::Messages>>,

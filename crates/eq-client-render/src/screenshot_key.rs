@@ -54,7 +54,6 @@ pub(crate) fn next_free(folder: &Path, kind: &str, start: u32) -> Option<PathBuf
 }
 
 /// Says the line for a press, and takes the picture a frame later.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn run(
     keys: Keys,
     mut due: ResMut<Due>,

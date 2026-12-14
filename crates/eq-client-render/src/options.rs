@@ -216,7 +216,6 @@ impl AutoConsent {
 }
 
 /// Sends a corpse auto-consent preference through the current visit.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn corpse_auto_consent(
     clicks: crate::clicks::Clicks<AutoConsent>,
     online: Res<crate::online::OnlineState>,
@@ -263,7 +262,6 @@ pub(crate) const fn filter_note(at_once: bool) -> &'static str {
 
 /// Steps a kind's server filter when its Filters page button is clicked.
 /// The session hears the change from [`tell_session`].
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn step_filters(
     clicks: crate::clicks::Clicks<FilterButton>,
     online: Res<crate::online::OnlineState>,
@@ -279,7 +277,6 @@ pub(crate) fn step_filters(
 
 /// Says each kind's mode on the Filters page, and hides the rows of kinds
 /// the playing generation's packet has no word for.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show_filters(
     online: Res<crate::online::OnlineState>,
     state: Res<OptionsState>,
@@ -323,7 +320,6 @@ pub(crate) fn show_filters(
 }
 
 /// Checkbox clicks and bound shortcuts change the same character option.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn toggle(
     clicks: crate::clicks::Clicks<OptionCheckbox>,
     keys: crate::keys::Keys,
@@ -354,7 +350,6 @@ pub(crate) fn toggle(
 }
 
 /// Loads the options of whoever is playing, and saves a change to their file.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,
@@ -404,7 +399,6 @@ fn file_name(profile: Option<&CharacterProfile>) -> String {
 
 /// Tells each admission what the session may eat and drink on its own, and
 /// tells it again when the player changes that.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn tell_session(
     online: Res<crate::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,

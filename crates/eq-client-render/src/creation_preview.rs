@@ -139,7 +139,7 @@ fn look(character: &NewCharacter, classic: bool) -> Look {
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn sync(
     mut commands: Commands,
     editor: Res<super::character_create::Editor>,

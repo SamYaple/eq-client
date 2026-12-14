@@ -104,7 +104,6 @@ impl LevelParticles {
     }
 }
 
-#[allow(clippy::needless_pass_by_value, reason = "Bevy system parameters")]
 pub(crate) fn load(settings: Res<crate::ViewerSettings>, mut level: ResMut<LevelParticles>) {
     if !level.started {
         if !crate::generations::installed(settings.0.installed_client).level_particles {

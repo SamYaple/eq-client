@@ -342,7 +342,6 @@ type Controls<'w, 's> = Query<
 /// control's `Interaction` go when the pointer leaves the window, and marks
 /// the control under the pointer hovered when the button is let go, which is
 /// how a hotbutton under a released hold is found.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 #[allow(
     clippy::too_many_lines,
     reason = "keep ownership, pickup and release decisions in gesture order"

@@ -14,7 +14,6 @@ use eq_client_core::BookActionStatus;
 /// Says a memorization's or a scribe's lines as the session reports it: its
 /// beginning once the player sits for it, its end once the server answers,
 /// and its stop when it is cancelled.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn say(
     online: Res<crate::online::OnlineState>,
     mut requests: ResMut<ActionRequests>,

@@ -770,7 +770,6 @@ impl Report {
 
 /// Recalculate, show the current prerequisite, and report through the normal
 /// outbox. Only the session's exact accepted positive grant clears the wait.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn report(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

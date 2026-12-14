@@ -88,7 +88,6 @@ fn answer_for(world: &eq_client_core::world::ClientWorld, keys: LuclinModels) ->
 }
 
 /// Answers a typed `/facepick`.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn answers(
     mut chat: ResMut<crate::chat::ChatState>,
     online: Res<crate::online::OnlineState>,

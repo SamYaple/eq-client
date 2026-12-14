@@ -17,7 +17,6 @@ use bevy::{
 #[derive(Resource, Default)]
 struct Requests(Vec<Action>);
 
-#[allow(clippy::needless_pass_by_value)]
 fn record(
     online: Res<OnlineState>,
     keys: crate::keys::Keys,

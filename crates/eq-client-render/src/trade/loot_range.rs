@@ -169,7 +169,6 @@ fn beyond(
     distance.is_finite() && offset.is_finite() && offset > 0.0 && distance > offset * 1.5 + 20.0
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn input(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

@@ -33,7 +33,6 @@ pub(crate) struct FallbackGem;
 /// Follows the active profile's class before either skin or fallback HUD
 /// frames are presented. An unknown profile retains the previous neutral
 /// presentation; eligibility never comes from mana or learned spells.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn spell_visibility(
     online: Res<super::online::OnlineState>,
     settings: Option<Res<super::ViewerSettings>>,
@@ -159,7 +158,6 @@ impl Stat {
 pub(super) struct HudFill(Stat);
 
 /// Refreshes actual values without inventing unknown resource maxima.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     state: Res<HudState>,
     online: Res<super::online::OnlineState>,
@@ -335,7 +333,6 @@ pub(super) fn spawn(commands: &mut Commands) {
 /// Writes each gem's spell and keys, and each action slot's keys, into its
 /// tooltip from the key map, so the help follows the bindings; a gem or slot
 /// a hold picks a hotkey up from says so.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn key_help(
     map: Res<super::keys::KeyMap>,
     (online, names, bindings): (
@@ -395,7 +392,6 @@ pub(super) fn empty_gem(gem: u8, map: &super::keys::KeyMap) -> String {
 }
 
 /// Shows current gem identity and local timing without retaining stale hover state.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn spell_details(
     map: Res<super::keys::KeyMap>,
     online: Res<super::online::OnlineState>,
@@ -617,7 +613,7 @@ pub(super) fn press_gem(
 }
 
 /// Sends fresh admitted spell/posture requests; server events determine results.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn actions(
     keys: super::keys::Keys,
     mut chat: ResMut<super::chat::ChatState>,

@@ -17,7 +17,6 @@ fn choice(online: &OnlineState, view: &MapView) -> Result<u16, &'static str> {
 }
 
 /// Only an explicit button click targets. Hover, pin and Track stay local.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     clicks: crate::clicks::Clicks<TargetButton>,
     view: Res<MapView>,
@@ -35,7 +34,6 @@ pub(crate) fn input(
 }
 
 /// Show availability and the current gameplay target without disabling inspection.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn show(
     view: Res<MapView>,
     online: Res<OnlineState>,

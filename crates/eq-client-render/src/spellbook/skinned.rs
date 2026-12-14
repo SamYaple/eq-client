@@ -291,7 +291,6 @@ pub(crate) fn clicks(
 /// Names the spell in each place of the skin's book under the pointer, with
 /// its base mana, cast time and range, as the client's own list does, and
 /// marks the place of the spell a right click chose.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn present(
     online: Res<crate::online::OnlineState>,
     (view, names, hand): (Res<BookView>, Res<SpellNames>, Res<BookHand>),
@@ -342,7 +341,6 @@ pub(crate) fn present(
 /// Only the Mac-era draw is read; that Titanium's book swaps the same two
 /// backgrounds by its file's column 83 is inferred from the shared skin
 /// pieces (recording checklist 6.376).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn frames(
     online: Res<crate::online::OnlineState>,
     (view, names): (Res<BookView>, Res<SpellNames>),

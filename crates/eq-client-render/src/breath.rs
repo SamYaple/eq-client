@@ -260,7 +260,6 @@ fn observe_head(
     (Some(medium), sample)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     (online, motion, real): (
         Res<OnlineState>,
@@ -353,7 +352,6 @@ pub(super) struct Fallback;
 #[derive(Component)]
 pub(super) struct NativeGauge;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn fallback(
     mut commands: Commands,
     state: Res<State>,

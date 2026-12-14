@@ -108,7 +108,6 @@ const fn coins(copper: u32) -> [u32; 4] {
 /// the choice change: each row the ware's icon, its name, how many the
 /// merchant has, and its price in the columns for each coin. A click on a
 /// row chooses it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,
@@ -317,7 +316,6 @@ type Shown<'s> = Local<'s, Option<Option<(Option<u32>, String)>>>;
 
 /// Draws the chosen item's picture in the skin's box, named on hover, when
 /// the choice or the items change.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn picture(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,

@@ -55,7 +55,6 @@ pub(super) fn folders(root: &std::path::Path) -> Vec<String> {
     names
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn fill(
     mut commands: Commands,
     lists: Query<Entity, Added<List>>,
@@ -97,7 +96,6 @@ pub(super) fn fill(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn input(
     actions: Clicks<Action>,
     rows: Clicks<Folder>,

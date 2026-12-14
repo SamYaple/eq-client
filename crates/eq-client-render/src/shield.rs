@@ -148,7 +148,6 @@ fn earlier(world: &ClientWorld, words: &str) -> Outcome {
 }
 
 /// Answers a `/shield` the chat noted: its lines, or the send.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn answer(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,

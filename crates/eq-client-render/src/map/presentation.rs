@@ -133,7 +133,6 @@ pub(crate) enum Label {
 }
 
 /// Save map presentation beside the existing per-character window placements.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<Profile>,
@@ -175,7 +174,6 @@ fn save(state: &mut Presentation, now: Instant) {
     state.dirty = false;
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn actions(
     clicks: crate::clicks::Clicks<Action>,
     checkboxes: crate::clicks::Clicks<OutlineCheckbox>,
@@ -200,7 +198,6 @@ pub(crate) fn actions(
 }
 
 /// Reapply after skin dressing; opacity never compounds across frames.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn update(
     mut commands: Commands,
     state: Res<Presentation>,

@@ -81,7 +81,6 @@ fn set_age(banners: &mut Banners, seconds: u64) {
         .expect("fixture age is representable");
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn verify(
     mut step: Local<Step>,
     probe: Res<Probe>,

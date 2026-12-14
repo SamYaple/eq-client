@@ -77,7 +77,6 @@ fn native_palette_dims_rgb_and_icon_alpha_but_retains_highlight_and_press() {
 #[derive(Resource)]
 struct Clock(Instant);
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn poll(
     clock: Res<Clock>,
     settings: Res<crate::ViewerSettings>,

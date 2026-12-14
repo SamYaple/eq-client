@@ -3,7 +3,6 @@ use super::{ViewerSettings, hud::HudState, online::OnlineState, spellbook::Spell
 use bevy::prelude::*;
 
 /// Recomputes from current admission data; never carries a maximum across a disconnect.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     settings: Res<ViewerSettings>,
     online: Res<OnlineState>,

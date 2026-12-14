@@ -246,7 +246,6 @@ fn time_line(messages: &Messages, name: &str, left: Duration) -> Said {
 /// Runs the discipline requests: prints their lines, or sends the cast. The
 /// Mac-era client keeps this client's earlier answer, as it has no
 /// disciplines to read.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn run(
     mut chat: ResMut<ChatState>,
     online: Res<OnlineState>,

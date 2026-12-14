@@ -224,7 +224,6 @@ fn describe(entity: Known<'_>, world: &ClientWorld, motion: &super::MapMotion) -
 
 /// Pins a marker's details. Repeated clicks cycle coincident markers, so a
 /// crowded point does not make all but the frontmost entity inaccessible.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn inspect(
     clicks: crate::clicks::Clicks<Action>,
     online: Res<OnlineState>,
@@ -302,7 +301,7 @@ type Markers<'w, 's> = Query<
 
 /// Reconcile lightweight UI dots with all known entities. Stationary dots
 /// keep their nodes, and tooltip text is formatted only while inspected.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update(
     mut commands: Commands,
     online: Res<OnlineState>,

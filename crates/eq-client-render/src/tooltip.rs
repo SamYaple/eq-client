@@ -88,7 +88,6 @@ impl HoverClock {
 /// Shows the hovered control's tooltip beside the pointer; a control the
 /// session does not offer says so instead. A control hovered with no pointer
 /// over the window, as a script hovers one, has it beside its middle.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     (online, options, settings): (
         Res<super::online::OnlineState>,

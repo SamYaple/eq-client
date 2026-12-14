@@ -168,7 +168,6 @@ const ROW_HEIGHT: f32 = 16.0;
 
 /// Fills the Skills window's list again whenever a skill or its value
 /// changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,

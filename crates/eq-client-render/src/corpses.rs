@@ -166,7 +166,6 @@ fn grouped(world: &ClientWorld, owner: &str) -> bool {
 
 /// Answers a `/hidecorpses` the chat noted, and forgets hidden corpses the
 /// zone no longer holds.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn run(
     mut chat: ResMut<ChatState>,
     online: Res<OnlineState>,

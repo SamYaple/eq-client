@@ -171,7 +171,6 @@ pub(crate) fn of(owner: WindowId, id: Option<&str>) -> Option<EditAction> {
         _ => None,
     }
 }
-#[allow(clippy::needless_pass_by_value)]
 fn follow(
     online: Res<OnlineState>,
     choice: Res<RaidChoice>,
@@ -258,7 +257,6 @@ fn focus(
         typing.set(Holder::Quantity, false);
     }
 }
-#[allow(clippy::needless_pass_by_value)]
 fn buttons(
     (online, outbox): (Res<OnlineState>, ResMut<Outbox>),
     choice: Res<RaidChoice>,
@@ -323,7 +321,6 @@ fn buttons(
 type RaidLabels<'w, 's> =
     Query<'w, 's, (&'static mut Text, Has<Mode>), Or<(With<Mode>, With<Viewer>)>>;
 
-#[allow(clippy::needless_pass_by_value)]
 fn show(online: Res<OnlineState>, mut words: RaidLabels) {
     let raid = online.world().raid();
     for (mut text, mode) in &mut words {
@@ -341,7 +338,6 @@ fn show(online: Res<OnlineState>, mut words: RaidLabels) {
 }
 
 /// Titanium shows the leader's editor or the member's viewer, never both.
-#[allow(clippy::needless_pass_by_value)]
 fn motd_surface(online: Res<OnlineState>, mut surfaces: Query<(&MotdSurface, &mut Node)>) {
     let editor = surfaces
         .iter()

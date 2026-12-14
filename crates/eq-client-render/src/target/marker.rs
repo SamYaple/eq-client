@@ -5,7 +5,7 @@ use bevy::prelude::*;
 pub(crate) struct Marker;
 
 /// Keeps the marker at the interpolated entity position and removes it from stale admissions.
-#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,
