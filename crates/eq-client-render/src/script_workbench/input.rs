@@ -273,7 +273,7 @@ mod tests {
                 1,
                 "{diagnostic}"
             );
-            continue;
+            return diagnostic;
         }
         assert_eq!(trace[1].focus, None, "{diagnostic}");
         assert_eq!(trace[1].editing, Some(Field::Name.id()), "{diagnostic}");
