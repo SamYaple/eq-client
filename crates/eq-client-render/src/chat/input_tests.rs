@@ -657,3 +657,63 @@ fn bazaar_handoff_does_not_change_an_unrelated_local_editors_chat_exclusion() {
     );
     assert!(receiver.try_recv().is_err());
 }
+
+#[test]
+fn bazaar_escape_handoff_is_consumed_once_even_without_an_editor_on_the_next_frame() {
+    let (mut app, receiver) = app(false, "Unrelated draft");
+    {
+        let mut typing = app.world_mut().resource_mut::<crate::keys::Typing>();
+        typing.composing = false;
+        // Isolate the handoff consumer using the editor's one-frame output.
+        // No editor system runs here to clear it on the consumer's behalf.
+        typing.bazaar_escape = true;
+    }
+    frame(&mut app, []);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    assert!(!app.world().resource::<crate::keys::Typing>().bazaar_escape);
+    frame(&mut app, []);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    assert_eq!(
+        app.world().resource::<ChatState>().draft.text(),
+        "Unrelated draft"
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn bazaar_escape_handoff_is_consumed_before_an_existing_other_owner_returns() {
+    let (mut app, receiver) = app(false, "Unrelated draft");
+    {
+        let mut typing = app.world_mut().resource_mut::<crate::keys::Typing>();
+        typing.composing = false;
+        typing.editing_raid = true;
+        typing.bazaar_escape = true;
+    }
+    frame(&mut app, []);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    assert!(!app.world().resource::<crate::keys::Typing>().bazaar_escape);
+    frame(&mut app, []);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .escape_consumed
+    );
+    assert!(app.world().resource::<crate::keys::Typing>().editing_raid);
+    assert_eq!(
+        app.world().resource::<ChatState>().draft.text(),
+        "Unrelated draft"
+    );
+    assert!(receiver.try_recv().is_err());
+}

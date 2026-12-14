@@ -841,6 +841,9 @@ pub(crate) struct Typing {
     pub contacts: bool,
     /// A read-only Bazaar search field owns the keyboard.
     pub bazaar: bool,
+    /// This editor frame's Escape claim, transferred once to chat's routing
+    /// marker. The Bazaar editor clears it before handling each new frame.
+    pub bazaar_escape: bool,
     /// The spellbook's local search owns text input.
     pub spell_search: bool,
     /// The saved spell set name owns text input.

@@ -178,9 +178,8 @@ fn bazaar_reopen_does_not_complete_retry_or_clear_a_pending_request() {
         .find_map(|(entity, action)| (*action == Action::Query).then_some(entity))
         .unwrap();
     click(&mut app, query);
-    assert!(matches!(
-        received.try_recv().unwrap(),
-        ClientCommand::Bazaar(_)
+    assert!(matches!(received.try_recv().unwrap(),
+        ClientCommand::Bazaar(request) if matches!(request.command, BazaarCommand::Search { .. })
     ));
     key(&mut app, KeyCode::Escape, Key::Escape, false);
     slash(&mut app);
@@ -339,9 +338,8 @@ fn bazaar_editor_enter_submits_once_without_opening_or_submitting_chat() {
     assert!(displayed(&app));
     assert!(!app.world().resource::<Typing>().composing);
     assert!(app.world().resource::<Typing>().bazaar);
-    assert!(matches!(
-        received.try_recv().unwrap(),
-        ClientCommand::Bazaar(_)
+    assert!(matches!(received.try_recv().unwrap(),
+        ClientCommand::Bazaar(request) if matches!(request.command, BazaarCommand::Search { .. })
     ));
     assert!(received.try_recv().is_err());
     key_repeat(&mut app, KeyCode::Enter, Key::Enter, false, true);
