@@ -144,7 +144,6 @@ fn ordinary_bazaar_collision_and_regions_never_decode_diffuse_images() {
 #[test]
 fn ordinary_bazaar_missing_model_never_returns_a_partial_world() {
     let dir = ordinary_install(&texture(), false);
-    classic_archive(dir.path(), "bazaar");
     for result in [
         crate::load_zone(dir.path(), "bazaar"),
         crate::load_zone_collision(dir.path(), "bazaar"),
@@ -160,9 +159,26 @@ fn ordinary_bazaar_missing_model_never_returns_a_partial_world() {
 }
 
 #[test]
-fn ordinary_bazaar_prefers_complete_eqg_over_a_different_classic_world() {
+fn a_zone_with_both_archives_loads_its_classic_world_and_its_eqg_once_alone() {
     let dir = ordinary_install(&texture(), true);
     classic_archive(dir.path(), "bazaar");
+    let classic = crate::load_zone(dir.path(), "bazaar").unwrap();
+    assert_eq!(classic.collision.len(), 1);
+    assert!(classic.objects.is_empty());
+    assert_eq!(classic.regions.boundary_region_count(), 0);
+    assert_eq!(
+        crate::load_zone_collision(dir.path(), "bazaar")
+            .unwrap()
+            .collision,
+        classic.collision
+    );
+    assert_eq!(
+        crate::load_zone_regions(dir.path(), "bazaar")
+            .unwrap()
+            .boundary_region_count(),
+        0
+    );
+    std::fs::remove_file(dir.path().join("bazaar.s3d")).unwrap();
     let zone = crate::load_zone(dir.path(), "bazaar").unwrap();
     assert_eq!(zone.collision.len(), 2);
     assert_eq!(zone.objects.len(), 1);
@@ -179,26 +195,28 @@ fn ordinary_bazaar_prefers_complete_eqg_over_a_different_classic_world() {
             .boundary_region_count(),
         1
     );
-    std::fs::remove_file(dir.path().join("bazaar.eqg")).unwrap();
-    let classic = crate::load_zone(dir.path(), "bazaar").unwrap();
-    assert_eq!(classic.collision.len(), 1);
-    assert!(classic.objects.is_empty());
-    assert_eq!(classic.regions.boundary_region_count(), 0);
 }
 
 #[test]
-fn ordinary_bazaar_malformed_eqg_does_not_silently_choose_classic() {
+fn a_malformed_eqg_is_an_error_when_chosen_and_ignored_beside_a_classic_archive() {
     let dir = ordinary_install(&texture(), true);
-    classic_archive(dir.path(), "bazaar");
     std::fs::write(dir.path().join("bazaar.eqg"), b"not a PFS archive").unwrap();
     assert!(crate::load_zone(dir.path(), "bazaar").is_err());
     assert!(crate::load_zone_collision(dir.path(), "bazaar").is_err());
     assert!(crate::load_zone_regions(dir.path(), "bazaar").is_err());
     // Safe ordinary policy, not an assertion of native aggregate fallback.
+    classic_archive(dir.path(), "bazaar");
+    assert_eq!(
+        crate::load_zone(dir.path(), "bazaar")
+            .unwrap()
+            .collision
+            .len(),
+        1
+    );
 }
 
 #[test]
-fn unrelated_eqgs_do_not_replace_or_break_classic_zones() {
+fn an_eqg_beside_a_classic_archive_changes_nothing_and_alone_is_the_zone() {
     let dir = ordinary_install(&texture(), true);
     classic_archive(dir.path(), "ecommons");
     let before = crate::load_zone(dir.path(), "ecommons").unwrap();
@@ -240,11 +258,12 @@ fn unrelated_eqgs_do_not_replace_or_break_classic_zones() {
         crate::load_zone(dir.path(), "ecommons").unwrap().collision,
         before.collision
     );
+    // The rule names no zone: with the classic archive gone, the complete
+    // EQG of any zone is that zone.
     std::fs::remove_file(dir.path().join("ecommons.s3d")).unwrap();
-    assert!(matches!(
-        crate::load_zone(dir.path(), "ecommons"),
-        Err(LoadError::OpenArchive { .. })
-    ));
+    let alone = crate::load_zone(dir.path(), "ecommons").unwrap();
+    assert_eq!(alone.collision.len(), 2);
+    assert_eq!(alone.objects.len(), 1);
 }
 
 fn overwrite_bazaar(directory: &Path, files: &[(&str, &[u8])]) {
@@ -389,7 +408,6 @@ fn ordinary_bazaar_refuses_unread_geometry_in_every_consumer() {
             _ => {}
         }
         overwrite_bazaar(dir.path(), &files);
-        classic_archive(dir.path(), "bazaar");
         assert!(
             matches!(
                 crate::load_zone(dir.path(), "bazaar"),

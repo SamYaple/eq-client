@@ -1,16 +1,29 @@
 # Ordinary zone archives
 
-Classic zones use their S3D archive as before. Bazaar also has a bounded
-EQGZ1 route for a first local geometry and region view. Other EQGs remain
-inputs to the explicit reader; installing one does not replace an ordinary
-classic zone. Selection does not depend on the server or its reported zone
-version.
+A zone's own archive is chosen from the installed files alone, the same way
+for every zone. No zone is named in the rule, and the choice does not depend
+on the server or its reported zone version: the same installation gives the
+same world everywhere.
 
-For Bazaar, a present EQG takes precedence over S3D. If the EQG is absent,
-the classic path remains available. A present but malformed, inaccessible or
-unsupported EQG reports an error instead of quietly loading another world.
-This is a conservative admission policy, not a claim to reproduce every
-original partial-archive fallback.
+1. If the zone's classic S3D archive is installed, the zone uses it.
+2. Otherwise, if the zone's EQG is installed, the zone uses it, read through
+   a bounded EQGZ1 route for a first local geometry and region view.
+3. Otherwise the read reports the missing classic archive.
+
+The rule lives in one function, `archives::zone_file`. In practice a
+Titanium-family installation has Bazaar only as an EQG and uses it; an
+installation with a classic Bazaar uses that; the zones a Titanium-family
+installation carries in both formats keep their classic archive.
+
+[inferred] The original program is understood to take the EQG when both
+files are installed. The classic archive wins here because the EQG route
+below covers a bounded static profile only. Changing that order, or taking in
+a zone layout told by a server, is a change to that one function.
+
+A chosen EQG that is malformed, inaccessible or unsupported reports an error
+instead of quietly loading another world. This is a conservative admission
+policy, not a claim to reproduce every original partial-archive fallback. An
+EQG beside a classic archive is not read and cannot break the zone.
 
 Scene geometry, collision-only reads, region reads and navigation discovery
 share that choice. The supported EQGZ1 profile requires one raw terrain root,
@@ -26,7 +39,7 @@ archive even when the descriptor does not place them. Catalog membership does
 not create static placements or floor collision. Additional actor archives
 listed by installation sidecars are not imported by this route.
 
-The initial Bazaar view uses the existing diffuse-only, opaque material
+The initial EQG view uses the existing diffuse-only, opaque material
 presentation and supported static descriptor point lights. It omits EQGP
 packed baked light and does not reproduce chroma-key, secondary-texture,
 normal-map or glow shader behavior. This is not complete original graphics

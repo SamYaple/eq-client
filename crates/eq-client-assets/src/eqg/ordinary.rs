@@ -1,4 +1,4 @@
-//! Bounded ordinary Bazaar geometry and regions; no skeletal or external actors.
+//! Bounded ordinary EQG zone geometry and regions; no skeletal or external actors.
 mod validate;
 
 use std::collections::{BTreeMap, HashMap};
@@ -34,7 +34,7 @@ struct Read<'a> {
 }
 
 pub(super) fn read(directory: &Path, name: &str, mode: Textures) -> Result<ZoneAsset, LoadError> {
-    let path = directory.join(format!("{name}.eqg"));
+    let path = crate::archives::eqg_path(directory, name);
     let file = File::open(&path).map_err(|source| LoadError::OpenArchive { path, source })?;
     let mut archive = PfsReader::open(file)?;
     let files = validate::files(&mut archive, name)?;
@@ -46,7 +46,7 @@ pub(super) fn read(directory: &Path, name: &str, mode: Textures) -> Result<ZoneA
     if descriptor.version != 1 || !descriptor.trailing_data.is_empty() {
         return Err(unreadable(
             name,
-            &"ordinary Bazaar requires complete EQGZ1 records",
+            &"an ordinary EQG zone requires complete EQGZ1 records",
         ));
     }
     let mut read = Read::new(name, archive, &descriptor, mode, directory)?;
@@ -67,7 +67,7 @@ pub(super) fn read(directory: &Path, name: &str, mode: Textures) -> Result<ZoneA
     if read.roots != 1 {
         return Err(unreadable(
             name,
-            &"ordinary Bazaar requires one raw terrain root",
+            &"an ordinary EQG zone requires one raw terrain root",
         ));
     }
     // Extra actor definitions are discoverable (for example for doors), never
