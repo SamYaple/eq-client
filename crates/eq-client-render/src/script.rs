@@ -478,6 +478,12 @@ impl Script {
         }
     }
 
+    /// Whether this executor currently holds this exact button on this control.
+    /// A released or cancelled press grants no later row action.
+    pub(crate) fn pressing(&self, button: MouseButton, entity: Entity) -> bool {
+        self.clicked == Some(button) && self.pressed == Some(entity)
+    }
+
     pub(crate) fn social_click_owner(&self) -> std::sync::Arc<()> {
         self.progress.identity.clone()
     }

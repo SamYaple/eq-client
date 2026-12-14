@@ -4,6 +4,7 @@ mod help;
 mod keyboard;
 pub(super) mod marker;
 pub(super) mod picking;
+pub(crate) mod raid_row;
 mod world_drop;
 use super::{entities::NearbyEntities, online::OnlineState};
 use crate::theme::{self, Size};
@@ -140,10 +141,11 @@ pub(super) fn input(
         Option<Res<super::hud::messages::Messages>>,
         Option<Res<crate::options::OptionsState>>,
     ),
-    (mut inventory, asked, look): (
+    (mut inventory, asked, look, mut raid_target): (
         ResMut<crate::inventory::InventoryState>,
         Res<crate::confirm::Asked>,
         Option<Res<crate::camera::MouseLook>>,
+        Option<ResMut<raid_row::Pending>>,
     ),
     real: crate::real_clock::RealClock,
 ) {
@@ -158,7 +160,16 @@ pub(super) fn input(
             .collect()
     });
     native_keys.observe(online.world());
-    let requested = chat.requested_target.take();
+    // Drain each deliberate row request once, even while another request or
+    // a question owns the frame. Never replay it after ownership changes.
+    let settings = scene.settings.as_ref();
+    let rule = settings.map_or(TargetByName::Nearest, |settings| {
+        settings.0.installed_client.target_by_name()
+    });
+    let row_requested = raid_target
+        .as_deref_mut()
+        .and_then(|pending| pending.take(&online, keys.safe_locked(), rule));
+    let requested = chat.requested_target.take().or(row_requested);
     // The server's answer to an assist names a spawn it knows near the one
     // assisted, which may lie past the drawn ones.
     let assisted = online
@@ -175,7 +186,6 @@ pub(super) fn input(
         world_drop.cancel();
         return;
     }
-    let settings = scene.settings.as_ref();
     let ids = targetable(scene.nearby.rendered.keys().copied(), &online);
     let own_id = online.world().player().map(|player| player.spawn_id);
     // A target lasts until its spawn despawns, is replaced or turns invisible, however

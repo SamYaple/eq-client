@@ -61,7 +61,8 @@ pub(crate) struct RaidChoice(pub(crate) Option<String>, Option<(Option<u64>, u64
 
 /// The Raid window's state, without its systems.
 pub(crate) fn state(app: &mut App) {
-    app.init_resource::<RaidChoice>();
+    app.init_resource::<RaidChoice>()
+        .init_resource::<crate::target::raid_row::Pending>();
 }
 
 /// Registers the Raid window: an invitation opens it, its buttons act, and
@@ -85,6 +86,9 @@ impl Plugin for RaidPlugin {
             Update,
             (
                 window.in_set(Slot::Answers),
+                capture_target
+                    .in_set(crate::Stage::Input)
+                    .before(crate::target::input),
                 buttons.in_set(Slot::Buttons),
                 dump.in_set(Slot::Buttons),
                 fill.in_set(Slot::Fill),
@@ -446,11 +450,45 @@ impl DisbandPress {
     }
 }
 
+type RowInputs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Interaction,
+        &'static RaidRow,
+        Has<crate::tooltip::ScriptPressed>,
+    ),
+    Changed<Interaction>,
+>;
+
 type DisbandInput<'w, 's> = (
     Option<Res<'w, Messages>>,
     Res<'w, ButtonInput<MouseButton>>,
     Local<'s, Option<DisbandPress>>,
 );
+
+/// Captures the accepted press after world/scope updates and before the
+/// ordinary target owner, so a following script step sees this frame's intent.
+#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
+pub(crate) fn capture_target(
+    online: Res<OnlineState>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    rows: RowInputs<'_, '_>,
+    mut targeting: crate::target::raid_row::Input,
+) {
+    let world = online.world();
+    let identity = (world.session_id(), world.raid_revision());
+    for (entity, interaction, row, scripted) in &rows {
+        if row.identity == identity
+            && row.list != RaidList::Looters
+            && *interaction == Interaction::Pressed
+            && targeting.left_press(entity, scripted, &mouse)
+        {
+            targeting.queue(&online, &row.name);
+        }
+    }
+}
 
 /// Chooses the member whose row is clicked, forgets one no longer in the
 /// raid, and sends what a pressed button asks for the member chosen.
@@ -797,3 +835,6 @@ mod tests {
 
 #[cfg(test)]
 mod disband_tests;
+
+#[cfg(test)]
+mod row_target_tests;
