@@ -1,0 +1,298 @@
+//! Keep untouched windows apart using their measured physical rectangles.
+use super::super::{Layer, WindowId, menu::Launcher};
+use super::Frames;
+use bevy::prelude::*;
+
+pub(super) type Launchers<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Node,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        Option<&'static InheritedVisibility>,
+        Option<&'static Visibility>,
+    ),
+    (With<Launcher>, Without<super::Frame>),
+>;
+
+/// One window the pass may move while the player has not placed it.
+struct Mover {
+    id: WindowId,
+    anchor: Anchor,
+    off: &'static [Avoid],
+    obstacles: Obstacles,
+    /// Physical pixels reserved around each obstacle.
+    gap: f32,
+    while_minimized: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Anchor {
+    RightTop,
+    LeftTop,
+}
+
+enum Avoid {
+    Window(WindowId),
+    Launcher,
+    OffScreen,
+}
+
+enum Obstacles {
+    /// The Songs fix (#1092) keeps the default arrangement together but
+    /// lets player placements outside the fixed pair overlap it.
+    DefaultNeighbours {
+        always: &'static [WindowId],
+        extra: &'static [WindowId],
+    },
+    /// The Actions fix (#1111) also keeps clear of the player's placements
+    /// and the launcher itself.
+    EveryWindow,
+}
+
+// Priority order. Only one move can use the current measured rectangles.
+const MOVERS: [Mover; 2] = [
+    Mover {
+        id: WindowId::ShortEffects,
+        anchor: Anchor::RightTop,
+        off: &[Avoid::Window(WindowId::Group), Avoid::OffScreen],
+        obstacles: Obstacles::DefaultNeighbours {
+            always: &[WindowId::Group, WindowId::Effects],
+            extra: &[WindowId::ActionsWindow],
+        },
+        gap: 0.0,
+        while_minimized: true,
+    },
+    Mover {
+        id: WindowId::ActionsWindow,
+        anchor: Anchor::LeftTop,
+        off: &[Avoid::Launcher],
+        obstacles: Obstacles::EveryWindow,
+        // Independently rounded UI edges need one physical pixel.
+        gap: 1.0,
+        while_minimized: false,
+    },
+];
+
+struct Seen {
+    id: WindowId,
+    rect: Rect,
+    entity: Entity,
+    inverse: f32,
+    placed: bool,
+    minimized: bool,
+    anchor: Option<Anchor>,
+}
+
+fn anchor(node: &Node) -> Option<Anchor> {
+    if node.position_type != PositionType::Absolute
+        || !matches!(node.top, Val::Px(_))
+        || node.bottom != Val::Auto
+        || node.margin != UiRect::ZERO
+    {
+        return None;
+    }
+    match (node.left, node.right) {
+        (Val::Auto, Val::Px(_)) => Some(Anchor::RightTop),
+        (Val::Px(_), Val::Auto) => Some(Anchor::LeftTop),
+        _ => None,
+    }
+}
+
+impl Obstacles {
+    fn includes(&self, other: &Seen) -> bool {
+        match self {
+            Self::EveryWindow => true,
+            Self::DefaultNeighbours { always, extra } => {
+                always.contains(&other.id)
+                    || !other.placed
+                        && (extra.contains(&other.id)
+                            || other.id.arranged(|_| Vec2::ZERO).is_some())
+            }
+        }
+    }
+}
+
+impl Mover {
+    fn destination(
+        &self,
+        viewport: Vec2,
+        rect: Rect,
+        seen: &[Seen],
+        launcher: Option<Rect>,
+    ) -> Option<Vec2> {
+        // A named reference must be visible even if another trigger fires.
+        // In particular, off-screen Songs still requires the Group frame.
+        let mut needed = false;
+        for trigger in self.off {
+            needed |= match trigger {
+                Avoid::Window(id) => {
+                    overlaps(rect, seen.iter().rfind(|other| other.id == *id)?.rect)
+                }
+                Avoid::Launcher => overlaps(rect, launcher?),
+                Avoid::OffScreen => !on_screen(rect, viewport),
+            };
+        }
+        if !needed {
+            return None;
+        }
+        let mut obstacles = Vec::new();
+        if matches!(self.obstacles, Obstacles::EveryWindow) {
+            obstacles.extend(launcher);
+        }
+        obstacles.extend(
+            seen.iter()
+                .filter(|other| other.id != self.id && self.obstacles.includes(other))
+                .map(|other| other.rect),
+        );
+        if self.gap > 0.0 {
+            let padding = Vec2::splat(self.gap);
+            for obstacle in &mut obstacles {
+                obstacle.min -= padding;
+                obstacle.max += padding;
+            }
+        }
+        free_position(viewport, rect, &obstacles)
+    }
+}
+
+pub(super) fn arrange(viewport: Vec2, launchers: &Launchers, frames: &mut Frames) {
+    let launcher =
+        launchers
+            .single()
+            .ok()
+            .and_then(|(node, measured, transform, inherited, visibility)| {
+                visible_rect(node, measured, transform, inherited, visibility)
+            });
+    let mut seen = Vec::new();
+    for (entity, node, measured, state, id, transform, inherited, visibility, drawn) in
+        frames.iter()
+    {
+        let (Some(&id), Some(transform)) = (id, transform) else {
+            continue;
+        };
+        if !matches!(id.describe().layer, Layer::Hud | Layer::Floating) {
+            continue;
+        }
+        let Some(rect) = visible_rect(node, measured, transform, inherited, visibility) else {
+            continue;
+        };
+        seen.push(Seen {
+            id,
+            rect,
+            entity,
+            inverse: measured.inverse_scale_factor(),
+            placed: state.placed(),
+            minimized: state.minimized(),
+            anchor: if drawn { anchor(node) } else { None },
+        });
+    }
+
+    for mover in &MOVERS {
+        let Some(frame) = seen.iter().rfind(|frame| {
+            frame.id == mover.id
+                && !frame.placed
+                && (mover.while_minimized || !frame.minimized)
+                && frame.anchor == Some(mover.anchor)
+        }) else {
+            continue;
+        };
+        if !frame.inverse.is_finite() || frame.inverse <= 0.0 {
+            continue;
+        }
+        let Some(position) = mover.destination(viewport, frame.rect, &seen, launcher) else {
+            continue;
+        };
+        let Ok((_, mut node, ..)) = frames.get_mut(frame.entity) else {
+            continue;
+        };
+        let node = &mut *node;
+        let (edge, x) = match mover.anchor {
+            Anchor::RightTop => (
+                &mut node.right,
+                viewport.x - position.x - frame.rect.width(),
+            ),
+            Anchor::LeftTop => (&mut node.left, position.x),
+        };
+        let side = px(x * frame.inverse);
+        let top = px(position.y * frame.inverse);
+        let moved = *edge != side || node.top != top;
+        *edge = side;
+        node.top = top;
+        if moved {
+            // Wait for the next measurement before choosing another gap.
+            return;
+        }
+    }
+}
+
+fn visible_rect(
+    node: &Node,
+    measured: &ComputedNode,
+    transform: &UiGlobalTransform,
+    inherited: Option<&InheritedVisibility>,
+    visibility: Option<&Visibility>,
+) -> Option<Rect> {
+    let size = measured.size();
+    // Rect::from_center_size asserts its radius before returning. Reject NaN
+    // on either axis before construction, rather than inspecting the result.
+    if !size.is_finite()
+        || !transform.translation.is_finite()
+        || node.display == Display::None
+        || visibility == Some(&Visibility::Hidden)
+        || inherited.is_some_and(|visible| !visible.get())
+        || size.min_element() <= 0.0
+    {
+        return None;
+    }
+    let rect = Rect::from_center_size(transform.translation, size);
+    (rect.min.is_finite() && rect.max.is_finite()).then_some(rect)
+}
+
+pub(super) fn on_screen(rect: Rect, viewport: Vec2) -> bool {
+    rect.min.cmpge(Vec2::ZERO).all() && rect.max.cmple(viewport).all()
+}
+
+pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
+    a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y
+}
+
+/// Boundary candidates suffice for axis-aligned windows: a nearest available
+/// rectangle touches the viewport, an obstacle, or the current position.
+pub(super) fn free_position(viewport: Vec2, songs: Rect, obstacles: &[Rect]) -> Option<Vec2> {
+    let size = songs.size();
+    let maximum = viewport - size;
+    if !maximum.is_finite() || maximum.min_element() < 0.0 {
+        return None;
+    }
+    let current = songs.min.clamp(Vec2::ZERO, maximum);
+    let mut xs = vec![0.0, maximum.x, current.x];
+    let mut ys = vec![0.0, maximum.y, current.y];
+    for obstacle in obstacles {
+        xs.extend([obstacle.min.x - size.x, obstacle.max.x]);
+        ys.extend([obstacle.min.y - size.y, obstacle.max.y]);
+    }
+    xs.retain(|x| x.is_finite() && *x >= 0.0 && *x <= maximum.x);
+    ys.retain(|y| y.is_finite() && *y >= 0.0 && *y <= maximum.y);
+    xs.sort_by(f32::total_cmp);
+    ys.sort_by(f32::total_cmp);
+    xs.dedup();
+    ys.dedup();
+    let mut best: Option<(f32, Vec2)> = None;
+    for y in ys {
+        for &x in &xs {
+            let position = Vec2::new(x, y);
+            let rect = Rect::from_corners(position, position + size);
+            if obstacles.iter().any(|obstacle| overlaps(rect, *obstacle)) {
+                continue;
+            }
+            let distance = position.distance_squared(songs.min);
+            // Sorted axes make equal-distance choices deterministic.
+            if best.is_none_or(|(previous, _)| distance < previous) {
+                best = Some((distance, position));
+            }
+        }
+    }
+    best.map(|(_, position)| position)
+}

@@ -463,6 +463,7 @@ pub(crate) fn cursor_look(
 
 /// The skin a frame is drawn in, and how many places the container it
 /// shows has, where its window fits its container ([`fit`]).
+#[cfg_attr(test, derive(Default))]
 #[derive(Component)]
 pub(crate) struct Drawn(String, Option<u8>);
 
