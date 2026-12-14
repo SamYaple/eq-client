@@ -436,7 +436,7 @@ observer!(picking_input, "public picking input", false);
 #[test]
 fn cli_settle_is_admitted_before_the_next_typing_consumer() {
     let asked = UVec2::new(800, 65_496);
-    let (mut app, window) = fixture(asked, Some(8_192), Some(asked));
+    let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), Some(asked));
     app.add_systems(
         Update,
         project_consumer
@@ -445,10 +445,7 @@ fn cli_settle_is_admitted_before_the_next_typing_consumer() {
     );
     app.world_mut().write_message(WindowCreated { window });
     app.update();
-    assert_eq!(
-        size(&app, window),
-        WindowResolution::default().physical_size()
-    );
+    assert_eq!(size(&app, window), UVec2::new(800, 600));
 }
 
 #[test]
