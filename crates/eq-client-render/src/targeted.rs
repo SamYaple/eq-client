@@ -62,10 +62,7 @@ pub(crate) enum Line {
 /// Whether the generation's program has been read for these commands
 /// (read R49-18): only Titanium's.
 const fn reads_r49_18(dialect: GameDialect) -> bool {
-    match dialect {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).targeted_commands_read
 }
 
 /// `/ttell` and `/whotarget` as what they stand for, from a spelled-out

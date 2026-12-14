@@ -541,10 +541,8 @@ fn face(
     let InputWrites { controls, .. } = writes;
     let scripted = keys.scripted();
     let moving_world = own_world.as_ref().or(*collision);
-    let frame_turns = match online.world().generation() {
-        eq_client_core::GameDialect::Titanium => delta.is_some(),
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
+    let frame_turns =
+        crate::generations::dialect(online.world().generation()).frame_turns && delta.is_some();
     #[cfg(any(test, feature = "testing"))]
     let frame_turns = frame_turns && !controls.test.suppress_key_facing;
     let mut guided_script_turn = false;

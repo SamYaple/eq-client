@@ -61,10 +61,6 @@ impl DoorTable {
     }
 
     /// Applies the selected generation's definition/action and local motion rules.
-    #[expect(
-        clippy::match_same_arms,
-        reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-    )]
     pub fn apply_for(&mut self, update: &DoorUpdate, now: Instant, generation: GameDialect) {
         if self.generation != generation {
             self.closing.clear();
@@ -73,14 +69,9 @@ impl DoorTable {
             self.generation = generation;
         }
         self.doors.apply(update);
-        match generation {
-            GameDialect::Titanium => {}
-            // Titanium's, inferred for RoF2 (6.489).
-            GameDialect::Rof2 => {}
-            GameDialect::EqMac => {
-                self.apply_hinges(update, now);
-                return;
-            }
+        if crate::generations::dialect(generation).tracks_hinges {
+            self.apply_hinges(update, now);
+            return;
         }
         match update {
             DoorUpdate::RemoveAll => {
@@ -137,17 +128,18 @@ impl DoorTable {
     /// This is not evidence that the server will unlock or accept a click.
     #[must_use]
     pub fn supports_use(&self, id: u8) -> bool {
-        self.doors
-            .entries()
-            .get(&id)
-            .is_some_and(|door| match self.generation {
+        self.doors.entries().get(&id).is_some_and(|door| {
+            let rules = crate::generations::dialect(self.generation);
+            if !rules.door_use_built {
+                false
+            } else if rules.tracks_hinges {
+                eqmac::ordinary(door)
+            } else {
                 // The program's click routine returns at once for open
                 // types 54-56: nothing is sent or said (0x4906c5, read R37 a).
-                GameDialect::Titanium => id != u8::MAX && !(54..=56).contains(&door.open_type),
-                GameDialect::EqMac => eqmac::ordinary(door),
-                // RoF2 has no use path yet.
-                GameDialect::Rof2 => false,
-            })
+                id != u8::MAX && !(54..=56).contains(&door.open_type)
+            }
+        })
     }
 
     /// Distance to an ordinary usable door, under this generation's reach and
@@ -157,18 +149,16 @@ impl DoorTable {
         if !self.supports_use(id) {
             return None;
         }
-        let reach = match self.generation {
-            GameDialect::Titanium => eq_network_game::reach::TITANIUM.doors,
-            // RoF2 has no use path yet (`supports_use`).
-            GameDialect::Rof2 => return None,
-            GameDialect::EqMac => {
-                let mut hinge = self.hinges.get(&id)?.clone();
-                hinge.tick(now);
-                if !hinge.settled() {
-                    return None;
-                }
-                eq_network_game::reach::EQMAC.doors
+        // A generation with no use path was refused above (`supports_use`).
+        let reach = if crate::generations::dialect(self.generation).tracks_hinges {
+            let mut hinge = self.hinges.get(&id)?.clone();
+            hinge.tick(now);
+            if !hinge.settled() {
+                return None;
             }
+            eq_network_game::reach::EQMAC.doors
+        } else {
+            eq_network_game::reach::TITANIUM.doors
         };
         let door = self.doors.entries().get(&id)?;
         // A door is reached at its origin where it stands now, within 20, as
@@ -214,15 +204,15 @@ impl DoorTable {
     /// read (`EQMac`, recording checklist 6.425, and `RoF2`).
     #[must_use]
     pub fn solidity(&self, id: u8) -> Solidity {
-        match self.generation {
-            GameDialect::Titanium => self
-                .doors
+        if crate::generations::dialect(self.generation).solidity_by_open_type {
+            self.doors
                 .entries()
                 .get(&id)
                 .map_or(Solidity::BOTH, |door| {
                     Solidity::of(door.open_type, self.zone_id)
-                }),
-            GameDialect::EqMac | GameDialect::Rof2 => Solidity::BOTH,
+                })
+        } else {
+            Solidity::BOTH
         }
     }
 

@@ -119,10 +119,7 @@ impl ClientWorld {
         self.casting
             .cooldowns
             .restore(&player.memorized_spells, player.spell_refresh_ms, now);
-        let titanium = match self.generation {
-            crate::GameDialect::Titanium => true,
-            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-        };
+        let titanium = crate::generations::dialect(self.generation).keeps_gem_clocks;
         self.casting.gem_clocks = titanium.then(|| {
             super::gem_timing::GemClocks::restore(
                 &player.memorized_spells,

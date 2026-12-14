@@ -61,10 +61,7 @@ pub(crate) fn typed(input: &str) -> Option<String> {
 /// Whether a generation's `/shield` is the Titanium program's as read
 /// R49-22d found it. The others are unread.
 const fn reads_r49_22d(dialect: GameDialect) -> bool {
-    match dialect {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).shield_read
 }
 
 /// What a `/shield` comes to.

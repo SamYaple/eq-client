@@ -160,12 +160,10 @@ pub(crate) fn hearing<'a>(world: &'a ClientWorld, sender: &str) -> Option<tongue
         game_master: game_master(player),
         sender_game_master: world.game_master_in_zone(sender),
         listener_stage: world.listener_garble(),
-        letters: match world.generation() {
-            eq_client_core::GameDialect::EqMac => tongues::Letters::EqMac,
-            // RoF2's are Titanium's, inferred (6.489).
-            eq_client_core::GameDialect::Titanium | eq_client_core::GameDialect::Rof2 => {
-                tongues::Letters::Titanium
-            }
+        letters: if crate::generations::dialect(world.generation()).mac_letters {
+            tongues::Letters::EqMac
+        } else {
+            tongues::Letters::Titanium
         },
     })
 }

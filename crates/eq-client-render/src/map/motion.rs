@@ -189,7 +189,7 @@ pub(crate) fn draw(
         return;
     }
     let world = online.world();
-    let dialect = crate::entities::dialect(settings.0.installed_client);
+    let dialect = crate::generations::speaks(settings.0.installed_client);
     let now = real.now();
     let own_has_heading = motion
         .player(world)

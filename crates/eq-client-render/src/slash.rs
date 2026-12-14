@@ -191,21 +191,15 @@ fn challenged(world: &ClientWorld) -> Option<u16> {
 /// Mac era's plain form takes it too (TAKP read 11g, 0x4fca55), whose words
 /// are unread. The session words every outcome as the program's line.
 const fn duel_read(dialect: eq_client_core::GameDialect, named: bool) -> bool {
-    match dialect {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac => !named,
-        eq_client_core::GameDialect::Rof2 => false,
-    }
+    let rules = crate::generations::dialect(dialect);
+    rules.duel_target_read && (rules.duel_words_read || !named)
 }
 
 /// Whether a generation's `/duel`, `/lfg`, `/motd` and `/charinfo` are the
 /// Titanium program's as read R49-6 (h, i, j and m) found them. The others
 /// are unread and keep this client's checks and lines.
 pub(crate) const fn reads_r49_6(dialect: eq_client_core::GameDialect) -> bool {
-    match dialect {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).social_commands_read
 }
 
 /// The lines and the command for what the player asked.

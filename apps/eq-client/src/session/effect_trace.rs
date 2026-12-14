@@ -1,7 +1,7 @@
 //! Opt-in observations at the public network callback. Successful receipts are
 //! decoded events; rejected application records arrive separately as gap counts.
 use eq_client_core::{
-    GameDialect, WorldEvent,
+    WorldEvent,
     effects::{Effect, LEVEL_APPEARANCE_OPCODE, SPELL_EFFECT_OPCODE},
 };
 use eq_network::client::{Gap, GapStage, ServerProtocol};
@@ -19,9 +19,8 @@ pub(super) fn decoded(protocol: ServerProtocol, event: &WorldEvent) {
 }
 
 pub(super) fn gap(gap: &Gap) {
-    match gap.dialect {
-        GameDialect::Titanium => {}
-        GameDialect::EqMac | GameDialect::Rof2 => return,
+    if !crate::generations::dialect(gap.dialect).traces_effect_gaps {
+        return;
     }
     if gap.stage == GapStage::Zone
         && matches!(gap.opcode, SPELL_EFFECT_OPCODE | LEVEL_APPEARANCE_OPCODE)

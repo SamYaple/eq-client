@@ -15,7 +15,6 @@ use bevy::prelude::*;
 use eq_client_assets::{
     lighting::{DayAmbient, PlacedLight},
     spells::{BaseDuration, Mechanics},
-    ui::InstalledClient,
 };
 use eq_client_core::{render_position, world::ClientWorld};
 
@@ -116,10 +115,6 @@ impl SceneLights {
 /// installed client is Titanium (or `RoF2`, inferred), the player is in the
 /// zone the scene was built for, and the zone has no sky. The Mac-era
 /// engine is unread, and See the World Clearly draws the plain textures.
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 pub(super) fn interior(
     scene: Option<&SceneLights>,
     world: &ClientWorld,
@@ -127,12 +122,7 @@ pub(super) fn interior(
     clearly: bool,
 ) -> bool {
     !clearly
-        && match settings.0.installed_client {
-            InstalledClient::Titanium => true,
-            // Titanium's, inferred for RoF2 (6.489).
-            InstalledClient::Rof2 => true,
-            InstalledClient::EqMac => false,
-        }
+        && crate::generations::installed(settings.0.installed_client).interior_light
         && in_scene(scene, world)
         && world.sky().is_some_and(|sky| sky.sky == 0)
 }

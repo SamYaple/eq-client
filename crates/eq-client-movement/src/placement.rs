@@ -10,10 +10,7 @@ use tracing::warn;
 
 /// The retained below-floor hold for the `RoF2` movement policy.
 pub(crate) const fn uses_hold(client: super::InstalledClient) -> bool {
-    match client {
-        super::InstalledClient::Rof2 => true,
-        super::InstalledClient::Titanium | super::InstalledClient::EqMac => false,
-    }
+    crate::generations::installed(client).holds_below_floor
 }
 
 /// Last server-sourced placement for the current admission, not a move receipt.

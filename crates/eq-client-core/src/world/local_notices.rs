@@ -13,10 +13,7 @@ pub(super) enum GmAction {
 
 impl ClientWorld {
     pub(super) const fn shows_bind_and_gm_notices(&self) -> bool {
-        match self.generation {
-            crate::GameDialect::Titanium => true,
-            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-        }
+        crate::generations::dialect(self.generation).shows_bind_and_gm_notices
     }
 
     pub(super) fn bind_line(&self, answer: &Admitted<BindAnswer>, news: &mut Changes) {

@@ -7,7 +7,6 @@ use bevy::{prelude::*, transform::helper::TransformHelper};
 use eq_client_assets::{
     items::{ActorTiming, ItemEmitter},
     spells::effects::{ActorEmission, ImageFamily},
-    ui::InstalledClient,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -322,10 +321,8 @@ pub(crate) fn update(
         effects.clear(&mut commands);
         effects.scene = admission.map(|id| (id, world.zone().to_owned()));
     }
-    let supported = match settings.0.installed_client {
-        InstalledClient::Titanium => admission.is_some(),
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    };
+    let supported = crate::generations::installed(settings.0.installed_client).actor_particles
+        && admission.is_some();
     let rate = rate_scale(options.options.actor_particle_density);
     let opacity = f32::from(options.options.actor_particle_opacity.min(100)) / 100.0;
     let Some(eye) = camera

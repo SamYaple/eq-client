@@ -1,6 +1,6 @@
 //! Read-only search intentions and received facts for one admission.
 use super::{Changes, ClientWorld};
-use crate::{Capability, ClientCommand, GameDialect, SpawnKind, bazaar, stamp::Stamp};
+use crate::{Capability, ClientCommand, SpawnKind, bazaar, stamp::Stamp};
 use bazaar::{BazaarAnswer, BazaarCommand, BazaarCriteria, BazaarEvent, BazaarListing};
 use std::{
     collections::BTreeMap,
@@ -172,10 +172,7 @@ impl ClientWorld {
     /// capability, admission and request readiness remain separate checks.
     #[must_use]
     pub const fn bazaar_ui_supported(&self) -> bool {
-        match self.generation {
-            GameDialect::Titanium => true,
-            GameDialect::EqMac | GameDialect::Rof2 => false,
-        }
+        crate::generations::dialect(self.generation).bazaar_search_window
     }
 
     /// Current-admission read-only Bazaar facts and local progress.

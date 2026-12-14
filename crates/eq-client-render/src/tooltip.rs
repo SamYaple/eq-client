@@ -140,11 +140,8 @@ pub(crate) fn show(
         }
         return;
     };
-    let delayed = match settings.0.installed_client {
-        eq_client_assets::ui::InstalledClient::Titanium => button,
-        eq_client_assets::ui::InstalledClient::EqMac
-        | eq_client_assets::ui::InstalledClient::Rof2 => false,
-    };
+    let delayed =
+        crate::generations::installed(settings.0.installed_client).delays_button_tips && button;
     if delayed {
         if !clock.ready(target, pointer, time.elapsed()) {
             if node.display != Display::None {

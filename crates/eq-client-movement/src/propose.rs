@@ -12,9 +12,9 @@ use super::place::{Carry, Placed};
 use super::ready::Ready;
 use super::wet::Swum;
 use super::{
-    Before, Controls, Held, InputReads, InputWrites, InstalledClient, JumpPosture, MotionInput,
-    MovementMode, TURN_RATE, TURN_STEPS_PER_SECOND, Vec2, Vec3, frame, headroom, melee,
-    ramped_turn, stop_at_zone_line, trace, trace_contact, trace_proposal, turn_cap, turn_toward,
+    Before, Controls, Held, InputReads, InputWrites, JumpPosture, MotionInput, MovementMode,
+    TURN_RATE, TURN_STEPS_PER_SECOND, Vec2, Vec3, frame, headroom, melee, ramped_turn,
+    stop_at_zone_line, trace, trace_contact, trace_proposal, turn_cap, turn_toward,
 };
 
 /// The sample a step proposes.
@@ -206,15 +206,13 @@ fn duck(
         mounted,
         ..
     } = reads;
-    let tests_duck_step = match client {
-        InstalledClient::EqMac => false,
-        InstalledClient::Titanium | InstalledClient::Rof2 => true,
-    };
+    let tests_duck_step = crate::generations::installed(client).tests_duck;
     // Titanium reads AllowAutoDuck here. AllowAutoStand belongs to
     // starting movement from a sitting posture.
-    let posture_option = match client {
-        InstalledClient::Titanium => *auto_duck,
-        InstalledClient::EqMac | InstalledClient::Rof2 => *auto_stand,
+    let posture_option = if crate::generations::installed(client).duck_reads_auto_duck {
+        *auto_duck
+    } else {
+        *auto_stand
     };
     if frame::arms_auto_duck(
         frame::AutoDuckFacts {

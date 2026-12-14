@@ -939,7 +939,7 @@ pub(super) fn carry_as(settings: Res<ViewerSettings>, mut state: ResMut<OnlineSt
     if settings.is_changed() || state.is_added() {
         state
             .world
-            .carry_as(super::entities::dialect(settings.0.installed_client));
+            .carry_as(crate::generations::speaks(settings.0.installed_client));
     }
 }
 
@@ -1373,12 +1373,8 @@ fn start_entry(
             luclin_models,
             eq_client_core::player_models::offered(state.world.expansions()),
         );
-        let titanium_swimming = match drawn_by.0 {
-            eq_client_assets::ui::InstalledClient::Titanium => true,
-            // RoF2's water is not read yet.
-            eq_client_assets::ui::InstalledClient::EqMac
-            | eq_client_assets::ui::InstalledClient::Rof2 => false,
-        } && state.world.can(eq_client_core::Capability::Swimming);
+        let titanium_swimming = crate::generations::installed(drawn_by.0).water_read
+            && state.world.can(eq_client_core::Capability::Swimming);
         state.loading.start(id, move || {
             let loading = std::time::Instant::now();
             let entry =

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use eq_client_assets::{db_strings::DbStrings, ui::InstalledClient};
 use eq_client_core::{
-    Capability, ClientCommand, GameDialect,
+    Capability, ClientCommand,
     options::Toggle,
     purchases::{Action, Update, leadership_cost, leadership_prerequisite},
     world::ClientWorld,
@@ -187,10 +187,7 @@ pub(crate) struct BuyButton(pub(crate) WindowId);
 pub(crate) struct Status(WindowId);
 
 pub(crate) fn aa_available(world: &ClientWorld) -> bool {
-    let titanium = match world.generation() {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    };
+    let titanium = crate::generations::dialect(world.generation()).aa_purchases;
     titanium && world.connected() && world.can(Capability::AlternateAdvancement)
 }
 

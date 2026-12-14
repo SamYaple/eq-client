@@ -9,6 +9,7 @@ pub mod drawn;
 pub mod drops;
 pub use drawn::Drawn;
 pub mod enter;
+mod generations;
 pub mod launch;
 pub mod lead;
 pub mod ready;
@@ -2550,13 +2551,9 @@ impl<'a> Online<'a> {
     /// Titanium refuses an endpoint beyond the region tree. For a body placed
     /// outside it, allow movement to resume so gravity can reach the underworld.
     fn permits_region_step(&self, from: Vec3, to: Vec3) -> bool {
-        match self.world.generation() {
-            eq_client_core::GameDialect::Titanium => {
-                self.regions.inside(to.to_array())
-                    || (from.is_finite() && to.is_finite() && !self.regions.inside(from.to_array()))
-            }
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => true,
-        }
+        !crate::generations::dialect(self.world.generation()).region_tree_bounds_steps
+            || (self.regions.inside(to.to_array())
+                || (from.is_finite() && to.is_finite() && !self.regions.inside(from.to_array())))
     }
 
     /// The server's last placement for this admission, while connected.
@@ -3323,10 +3320,7 @@ pub fn carrier_walking_world(
     flying: bool,
     swimming: bool,
 ) -> Option<CollisionWorld> {
-    let titanium = match client {
-        InstalledClient::Titanium => true,
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    };
+    let titanium = crate::generations::installed(client).carrier_walking_sweep;
     (titanium && !flying && !swimming).then(|| world.clone().with_titanium_walking(feet_offset))
 }
 

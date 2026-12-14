@@ -243,17 +243,6 @@ impl Drawn {
     }
 }
 
-/// The wire generation an installed client speaks.
-pub(crate) const fn dialect(
-    client: eq_client_assets::ui::InstalledClient,
-) -> eq_client_core::GameDialect {
-    match client {
-        eq_client_assets::ui::InstalledClient::Titanium => eq_client_core::GameDialect::Titanium,
-        eq_client_assets::ui::InstalledClient::EqMac => eq_client_core::GameDialect::EqMac,
-        eq_client_assets::ui::InstalledClient::Rof2 => eq_client_core::GameDialect::Rof2,
-    }
-}
-
 /// How far from the player, `player` in the renderer's frame, a spawn
 /// can show with the scene drawn to `clip` from the camera: through a
 /// perspective view's corners, where it sees farthest, past the camera's
@@ -605,8 +594,8 @@ fn draw(
         // units, as it is scaled below its root, and `interpolate` stands its
         // root on the floor by it in world units.
         let drawn = Drawn::of(client, state.world(), (race, spawn.gender, spawn.size));
-        if let (eq_client_assets::ui::InstalledClient::Titanium, Some(code), Some(record)) =
-            (client, model, state.world().spawn(id))
+        if crate::generations::installed(client).loot_range
+            && let (Some(code), Some(record)) = (model, state.world().spawn(id))
         {
             commands
                 .entity(entity)
@@ -707,14 +696,10 @@ fn rise(
     use eq_client_core::outfit::FlyMode;
 
     let corpse = matches!(spawn.kind, SpawnKind::PlayerCorpse | SpawnKind::NpcCorpse);
-    let ordinary = match dialect {
-        eq_client_core::GameDialect::Titanium => {
-            (spawn.kind == SpawnKind::Player || corpse)
-                && !matches!(spawn.race, 0x48 | 0x49 | 0x8d | 0x194)
-                && zone != Some(0x47)
-        }
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
+    let ordinary = crate::generations::dialect(dialect).rise_read
+        && ((spawn.kind == SpawnKind::Player || corpse)
+            && !matches!(spawn.race, 0x48 | 0x49 | 0x8d | 0x194)
+            && zone != Some(0x47));
     match spawn.appearance.fly_mode {
         FlyMode::Off => {}
         FlyMode::Water if ordinary && corpse => {}
@@ -759,7 +744,7 @@ pub(super) fn interpolate(
         .and_then(|collision| collision.0.as_ref());
     let weight = 1.0 - (-time.delta_secs().min(0.1) / 0.1).exp();
     let now = real.now();
-    let dialect = dialect(settings.0.installed_client);
+    let dialect = crate::generations::speaks(settings.0.installed_client);
     // A spawn on the ground falls as the player does, in the program's units
     // a 50 ms step.
     let physics = crate::motion::physics(settings.0.installed_client, state.world().zone_gravity());

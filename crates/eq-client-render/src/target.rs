@@ -241,12 +241,10 @@ pub(super) fn input(
             && !keys.pressed(Act::Use)
     });
     let now = real.now();
-    let local_drop = match scene.client() {
-        InstalledClient::Titanium => online
+    let local_drop = crate::generations::installed(scene.client()).local_ground_drop
+        && (online
             .world()
-            .can(eq_client_core::Capability::GroundDropping),
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    };
+            .can(eq_client_core::Capability::GroundDropping));
     let cursor_gesture = local_drop
         && online
             .world()
@@ -393,10 +391,7 @@ pub(super) fn input(
     {
         // Titanium's key 200 says its line only when it drops a target
         // (0x4619cd); the other generations' are unread.
-        let says_cleared = match scene.client() {
-            InstalledClient::Titanium => true,
-            InstalledClient::EqMac | InstalledClient::Rof2 => false,
-        };
+        let says_cleared = crate::generations::installed(scene.client()).says_target_cleared;
         if current.is_some() && says_cleared {
             let said = messages.as_ref().map_or_else(
                 || super::chat::Said::own(TARGET_CLEARED_WORDS),
@@ -408,12 +403,15 @@ pub(super) fn input(
         proposal = Some(None);
     } else if keys.pressed(Act::TargetSelf) {
         proposal = own_id.map(|own| {
-            Some(match scene.client() {
-                InstalledClient::Titanium if current == own_id => {
+            Some(
+                if crate::generations::installed(scene.client()).self_key_cycles_pet
+                    && current == own_id
+                {
                     keyboard::owned_pet(&online, own).unwrap_or(own)
-                }
-                InstalledClient::Titanium | InstalledClient::EqMac | InstalledClient::Rof2 => own,
-            })
+                } else {
+                    own
+                },
+            )
         });
     } else if let Some(action) = keyboard::TargetKeys::pressed(&keys) {
         native_keys.apply(action, &mut online, &outbox);

@@ -51,12 +51,8 @@ pub fn headroom_probe(
     stand: f32,
 ) -> eq_client_core::movement::HeadroomProbe {
     let mut probe = headroom_dimensions(client, stand);
-    probe.permits_missing_floor = match client {
-        InstalledClient::EqMac => false,
-        InstalledClient::Titanium | InstalledClient::Rof2 => {
-            matches!(world.zone_number(), Some(0x47 | 0x4b | 0x96))
-        }
-    };
+    probe.permits_missing_floor = crate::generations::installed(client).missing_floor_zones
+        && (matches!(world.zone_number(), Some(0x47 | 0x4b | 0x96)));
     probe
 }
 
@@ -65,10 +61,7 @@ pub fn headroom_dimensions(
     client: InstalledClient,
     stand: f32,
 ) -> eq_client_core::movement::HeadroomProbe {
-    let mac = match client {
-        InstalledClient::EqMac => true,
-        InstalledClient::Titanium | InstalledClient::Rof2 => false,
-    };
+    let mac = crate::generations::installed(client).mac_headroom_radius;
     let radius = if mac { 0.25 * stand } else { 0.1 * stand };
     eq_client_core::movement::HeadroomProbe {
         // Both native floor helpers use .1 only for an exactly zero product.

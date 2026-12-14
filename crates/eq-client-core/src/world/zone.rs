@@ -376,10 +376,8 @@ impl super::ClientWorld {
         changes: &mut super::Changes,
     ) {
         changes.damage.push(*damage);
-        let describes_spell_impacts = match self.generation() {
-            crate::GameDialect::Titanium => true,
-            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-        };
+        let describes_spell_impacts =
+            crate::generations::dialect(self.generation()).describes_spell_impacts;
         if describes_spell_impacts && damage.kind == crate::combat::SPELL_DAMAGE_KIND {
             if let Some(notice) = self.spell_impact(damage, now, spells) {
                 changes.notices.push(notice);
@@ -700,12 +698,8 @@ impl super::ClientWorld {
     ) {
         use eq_network_game::appearance::AppearanceChange;
         // The Titanium illusion record leaves the actor's current gender intact at 0xff.
-        let keep_gender = match self.generation() {
-            crate::GameDialect::Titanium => {
-                matches!(change, AppearanceChange::Illusion(look) if look.gender == u8::MAX)
-            }
-            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-        };
+        let keep_gender = crate::generations::dialect(self.generation()).illusion_keeps_gender
+            && (matches!(change, AppearanceChange::Illusion(look) if look.gender == u8::MAX));
         if let Some(spawn) = self.zone.spawns.get_mut(&id) {
             let gender = spawn.state.gender;
             spawn.state.apply_appearance(change);
@@ -831,8 +825,5 @@ impl super::ClientWorld {
 /// this client follows: the Titanium program's (reads R49-3 e and R49-3b).
 /// The Mac-era and `RoF2` programs' are unread.
 const fn prints_hazard_lines(dialect: crate::GameDialect) -> bool {
-    match dialect {
-        crate::GameDialect::Titanium => true,
-        crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).prints_hazard_lines
 }

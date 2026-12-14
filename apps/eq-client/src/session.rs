@@ -513,10 +513,8 @@ fn client(login: Login, options: &SessionOptions) -> Result<Client> {
     // The `EQMac` program keeps its language minimum levels in itself; the
     // session trains languages on the Mac-era servers only with them
     // (6.597), so they are read from the installed program, shape-checked.
-    let mac = match eq_client_core::GameDialect::from(login.protocol) {
-        eq_client_core::GameDialect::EqMac => true,
-        eq_client_core::GameDialect::Titanium | eq_client_core::GameDialect::Rof2 => false,
-    };
+    let mac = crate::generations::dialect(eq_client_core::GameDialect::from(login.protocol))
+        .installed_language_levels;
     if mac {
         config.installed_language_levels =
             eq_client_assets::program::installed_language_levels(&options.install)

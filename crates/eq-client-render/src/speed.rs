@@ -650,14 +650,13 @@ pub(crate) fn display_load(
 ) -> Option<DisplayLoad> {
     let weight = world.display_weight().ok()?;
     let projected = calculate_with_weight(world, mechanics(spells, false), weight.tenths);
-    let capacity = match world.generation() {
-        GameDialect::Titanium => projected
+    let capacity = if crate::generations::dialect(world.generation()).shows_inexact_capacity {
+        projected
             .ok()
-            .map(|value| effective_capacity(world, value.inputs)),
-        GameDialect::EqMac | GameDialect::Rof2 => {
-            let value = projected.ok().filter(|value| value.exact)?;
-            Some(effective_capacity(world, value.inputs))
-        }
+            .map(|value| effective_capacity(world, value.inputs))
+    } else {
+        let value = projected.ok().filter(|value| value.exact)?;
+        Some(effective_capacity(world, value.inputs))
     };
     Some(DisplayLoad {
         weight: u16::try_from(

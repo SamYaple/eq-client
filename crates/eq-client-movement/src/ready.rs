@@ -381,11 +381,7 @@ fn water(reads: &InputReads, writes: &mut InputWrites, entered: &Entered, focuse
         enabled: water_enabled,
         keeps_shoreline,
     } = frame::water(frame::WaterFacts {
-        read: match client {
-            InstalledClient::Titanium => true,
-            // RoF2's water is not read yet.
-            InstalledClient::EqMac | InstalledClient::Rof2 => false,
-        },
+        read: crate::generations::installed(client).water_read,
         flying,
         offered: online.world().can(Capability::Swimming),
         focused,

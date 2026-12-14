@@ -86,10 +86,7 @@ impl Cadence {
         outbox: &crate::outbox::Outbox,
         now: std::time::Instant,
     ) {
-        let titanium = match world.generation() {
-            eq_client_core::GameDialect::Titanium => true,
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-        };
+        let titanium = crate::generations::dialect(world.generation()).book_seat_cadence;
         let admission = world.session_id().filter(|_| titanium && world.in_world());
         if self
             .close

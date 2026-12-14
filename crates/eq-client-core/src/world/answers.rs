@@ -195,10 +195,7 @@ impl ClientWorld {
             AdvancementAnswer::Updated { updates } => {
                 // RoF2 sends no AA facts yet; the session reads Titanium's
                 // and EQMac's (checklist 6.565).
-                let read = match self.generation {
-                    crate::GameDialect::Titanium | crate::GameDialect::EqMac => true,
-                    crate::GameDialect::Rof2 => false,
-                };
+                let read = crate::generations::dialect(self.generation).reads_advancement;
                 if read && !self.ended && self.player.is_some() {
                     for update in updates {
                         self.alternate_advancement.apply(update);

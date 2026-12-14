@@ -127,10 +127,6 @@ type Arrows<'w, 's> = crate::clicks::Clicks<'w, 's, TurnsPages>;
 /// the chosen spell, asking first where the player wants that, only while
 /// no box takes the keyboard.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 pub(crate) fn clicks(
     (keys, mouse, real): (
         crate::keys::Keys,
@@ -271,12 +267,8 @@ pub(crate) fn clicks(
     // The Titanium program's press takes any item on the cursor and refuses
     // one that is not a usable scroll (R27 check 4); the Mac-era program is
     // unread, so another item there leaves the book as it is.
-    let titanium = match online.world().generation() {
-        eq_client_core::GameDialect::Titanium => true,
-        // Titanium's, inferred for RoF2 (6.489).
-        eq_client_core::GameDialect::Rof2 => true,
-        eq_client_core::GameDialect::EqMac => false,
-    };
+    let titanium =
+        crate::generations::dialect(online.world().generation()).book_takes_any_cursor_item;
     match (cursor, in_place) {
         (Some(item), _) if item.scroll_spell.is_some() || titanium => {
             let refusal = scribe(
@@ -621,10 +613,6 @@ fn answer(
 
 /// Scribes the scroll on the cursor into this empty place of the book; what
 /// the chat says if it does not.
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 fn scribe(
     (online, outbox): (&crate::online::OnlineState, &crate::outbox::Outbox),
     (slot, in_place, scroll): (usize, Option<u32>, Option<u32>),
@@ -636,21 +624,16 @@ fn scribe(
     let book = world.spell_book();
     // Titanium's press tests these in its own order (R27), in
     // `prepare_scribe`; the Mac-era press keeps this client's earlier order.
-    match world.generation() {
-        eq_client_core::GameDialect::Titanium => {}
-        // Titanium's, inferred for RoF2 (6.489).
-        eq_client_core::GameDialect::Rof2 => {}
-        eq_client_core::GameDialect::EqMac => {
-            let scroll = scroll?;
-            if in_place.is_some() {
-                return ScribeRefusal::PlaceTaken.said(messages);
-            }
-            if book.is_some_and(|book| book.slots().contains(&Some(scroll))) {
-                return ScribeRefusal::AlreadyScribed(names.label(scroll)).said(messages);
-            }
-            if action_pending(world) {
-                return Some(Said::own(ScribeRefusal::Busy.to_string()));
-            }
+    if crate::generations::dialect(world.generation()).mac_scribe_order {
+        let scroll = scroll?;
+        if in_place.is_some() {
+            return ScribeRefusal::PlaceTaken.said(messages);
+        }
+        if book.is_some_and(|book| book.slots().contains(&Some(scroll))) {
+            return ScribeRefusal::AlreadyScribed(names.label(scroll)).said(messages);
+        }
+        if action_pending(world) {
+            return Some(Said::own(ScribeRefusal::Busy.to_string()));
         }
     }
     // The outbox says why a scribe it holds back did not go.

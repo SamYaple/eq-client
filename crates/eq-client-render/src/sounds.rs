@@ -341,11 +341,7 @@ pub(super) fn load(settings: Res<super::ViewerSettings>, mut sounds: ResMut<Soun
             return;
         };
         if let Some(files) = config.installed_client.sound_files() {
-            let titanium = match config.installed_client {
-                eq_client_assets::ui::InstalledClient::Titanium => true,
-                eq_client_assets::ui::InstalledClient::EqMac
-                | eq_client_assets::ui::InstalledClient::Rof2 => false,
-            };
+            let titanium = crate::generations::installed(config.installed_client).race_sounds;
             let path = directory.clone();
             sounds
                 .open

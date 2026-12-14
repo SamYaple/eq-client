@@ -212,10 +212,6 @@ pub(super) fn launch_ambient() -> GlobalAmbientLight {
     clippy::too_many_arguments,
     clippy::too_many_lines
 )]
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 pub(super) fn update(
     mut commands: Commands,
     online: Res<super::online::OnlineState>,
@@ -273,12 +269,7 @@ pub(super) fn update(
     let day_night = day_night(clock);
     let mut lit = lighting(&sky, lit_minute, &day_night);
     let interior = super::lighting::interior(scene_lights.as_deref(), world, &settings, clearly);
-    let observer_dark = match settings.0.installed_client {
-        eq_client_assets::ui::InstalledClient::Titanium => true,
-        // Titanium's, inferred for RoF2 (6.489).
-        eq_client_assets::ui::InstalledClient::Rof2 => true,
-        eq_client_assets::ui::InstalledClient::EqMac => false,
-    };
+    let observer_dark = crate::generations::installed(settings.0.installed_client).observer_dark;
     if !clearly && observer_dark {
         let vision = super::lighting::observer(world, names.as_deref());
         let darkness = lit_minute
@@ -320,13 +311,9 @@ pub(super) fn update(
         // (EQGraphicsDX9.dll 0x1007f0d6). Masked
         // leaves and other uncovered pixels must reveal that background,
         // while a zone with a sky keeps its own day/night colour.
-        let fog_background = match settings.0.installed_client {
-            eq_client_assets::ui::InstalledClient::Titanium => sky.sky == 0,
-            // The Mac engine's no-sky clear is unread; retain its prior background.
-            eq_client_assets::ui::InstalledClient::EqMac => false,
-            // RoF2's no-sky clear is unread too; do not infer Titanium's rule.
-            eq_client_assets::ui::InstalledClient::Rof2 => false,
-        };
+        let fog_background = crate::generations::installed(settings.0.installed_client)
+            .fog_clear_read
+            && (sky.sky == 0);
         let sky_off = options
             .options
             .presentation

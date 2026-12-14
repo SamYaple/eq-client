@@ -5,8 +5,7 @@ use super::enter::Entered;
 use super::ready::Ready;
 use super::{
     Capability, ClientCommand, CollisionWorld, Drawn, Fix, Held, InputReads, InputWrites,
-    InstalledClient, PendingKind, PlayerBody, Ride, Vec3, Viewing, ZoningCommand, boats, frame,
-    melee, ride,
+    PendingKind, PlayerBody, Ride, Vec3, Viewing, ZoningCommand, boats, frame, melee, ride,
 };
 
 /// What a sample starts from.
@@ -179,14 +178,8 @@ pub(crate) fn underworld(
     settled: &Ready,
 ) -> bool {
     let world = reads.online.world();
-    let titanium = match world.generation() {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
-    let installed = match entered.client {
-        InstalledClient::Titanium => true,
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    };
+    let titanium = crate::generations::dialect(world.generation()).underworld_read;
+    let installed = crate::generations::installed(entered.client).underworld_read;
     if !(titanium && installed) {
         return false;
     }

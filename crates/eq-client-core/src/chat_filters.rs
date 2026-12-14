@@ -180,10 +180,7 @@ pub fn hidden_locally(
     dialect: GameDialect,
     notice: &crate::world::Notice,
 ) -> bool {
-    match dialect {
-        GameDialect::Titanium => titanium_hides(filters, notice),
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).hides_filtered_notices && titanium_hides(filters, notice)
 }
 
 /// Titanium's local tests, for the lines this client prints.

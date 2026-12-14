@@ -39,9 +39,10 @@ fn sweep(
     dialect: GameDialect,
 ) -> Option<WorldPosition> {
     let feet = Vec3::from_array(eq_client_core::render_position(at)) - Vec3::Y * feet_offset;
-    let depth = match dialect {
-        GameDialect::Titanium => eq_client_movement::boats::sweep_depth(feet),
-        GameDialect::EqMac | GameDialect::Rof2 => LEGACY_SWEEP_DROP,
+    let depth = if crate::generations::dialect(dialect).boat_sweep_depth_read {
+        eq_client_movement::boats::sweep_depth(feet)
+    } else {
+        LEGACY_SWEEP_DROP
     };
     let (floor, height) = collision.spawn_floor(feet, SWEEP_LIFT, depth)?;
     if floor != carrier {

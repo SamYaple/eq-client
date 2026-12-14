@@ -173,11 +173,8 @@ impl NativeBody {
     ///
     /// The reason the capsule stands in.
     pub fn body(self, observed: Observation) -> Result<Query, Capsule> {
-        match observed.client {
-            InstalledClient::Titanium => {}
-            client @ (InstalledClient::EqMac | InstalledClient::Rof2) => {
-                return Err(Capsule::Generation(client));
-            }
+        if !crate::generations::installed(observed.client).body_sphere {
+            return Err(Capsule::Generation(observed.client));
         }
         if !self.identity.same(observed.identity) {
             return Err(Capsule::StaleModel);

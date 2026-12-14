@@ -10,10 +10,7 @@ use eq_client_core::{GameDialect, world::ClientWorld};
 const COLOUR: u32 = 0x111;
 
 fn reads_help(generation: GameDialect) -> bool {
-    match generation {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(generation).help_read
 }
 
 /// The five categories accepted by Titanium's help handler.

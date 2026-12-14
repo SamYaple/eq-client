@@ -82,10 +82,8 @@ impl ClientWorld {
         if self.zone.trade.loot(update) {
             // The native server-reply handler clears the loot target,
             // never the earlier local request (0x52b026, read6.698).
-            let clears_target = match self.generation {
-                crate::GameDialect::Titanium => true,
-                crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-            };
+            let clears_target =
+                crate::generations::dialect(self.generation).loot_reply_clears_target;
             if clears_target && matches!(update, LootUpdate::Closed) {
                 self.select_target(None);
             }

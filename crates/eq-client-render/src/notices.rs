@@ -506,15 +506,11 @@ fn environmental_lines(
 /// program line, so ours stays.
 pub(super) fn ours_shown(notice: &Notice, generation: eq_client_core::GameDialect) -> bool {
     match notice {
-        Notice::SongStopUnconfirmed { .. } => match generation {
-            eq_client_core::GameDialect::Titanium => false,
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => true,
-        },
+        Notice::SongStopUnconfirmed { .. } => {
+            crate::generations::dialect(generation).says_unconfirmed_song_stop
+        }
         Notice::ConsentExpired(eq_client_core::confirmations::ConsentKind::Sacrifice) => {
-            match generation {
-                eq_client_core::GameDialect::Titanium => true,
-                eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-            }
+            crate::generations::dialect(generation).says_sacrifice_expired
         }
         _ => true,
     }

@@ -184,10 +184,8 @@ pub(super) fn check(
                 |remaining| format!("Spell available in {:.1}s", remaining.as_secs_f32()),
             )
         };
-        let repeat = match world.generation() {
-            eq_client_core::GameDialect::Titanium => remaining.is_some_and(|wait| !wait.is_zero()),
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-        };
+        let repeat = crate::generations::dialect(world.generation()).repeats_gem_wait
+            && (remaining.is_some_and(|wait| !wait.is_zero()));
         return Err(Some(Feedback {
             said: messages.said_text(GEM_WAIT, &ours).typed(GEM_WAIT_COLOUR),
             repeat,

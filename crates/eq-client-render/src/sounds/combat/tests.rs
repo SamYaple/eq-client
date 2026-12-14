@@ -4,6 +4,7 @@ use crate::{
     sounds,
 };
 use bevy::prelude::*;
+use eq_client_core::GameDialect;
 use eq_client_core::{Death, combat::Animation};
 use std::sync::{Arc, Mutex, mpsc};
 

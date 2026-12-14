@@ -13,12 +13,8 @@ pub(super) fn by_ray(
     state: &super::online::OnlineState,
     qol: &eq_client_core::qol::Settings,
 ) -> bool {
-    match state.world().generation() {
-        eq_client_core::GameDialect::Titanium | eq_client_core::GameDialect::Rof2 => {
-            !qol.on(eq_client_core::qol::Fix::UsePicksNearest)
-        }
-        eq_client_core::GameDialect::EqMac => false,
-    }
+    crate::generations::dialect(state.world().generation()).use_by_ray
+        && !qol.on(eq_client_core::qol::Fix::UsePicksNearest)
 }
 
 /// The options' quality-of-life choices, or their defaults where no options

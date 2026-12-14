@@ -58,10 +58,6 @@ use eq_client_core::skills::RESET;
 
 /// Rows established by the known class/profile inputs. A row dependent on
 /// an unknown look-ahead bound stays withheld until that fact is supplied.
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 fn rows(
     world: &ClientWorld,
     client: InstalledClient,
@@ -105,12 +101,12 @@ fn rows(
             rows.push(row);
         }
     }
-    let common_variant = match client {
-        InstalledClient::Titanium => world
+    let common_variant = if crate::generations::installed(client).language_zero_selector {
+        world
             .language_zero_selector()
-            .map(eq_client_core::rules::LanguageZeroSelector::alternate_name),
-        // RoF2's selector is not read yet.
-        InstalledClient::EqMac | InstalledClient::Rof2 => None,
+            .map(eq_client_core::rules::LanguageZeroSelector::alternate_name)
+    } else {
+        None
     };
     for (index, raw) in player
         .languages
@@ -128,12 +124,8 @@ fn rows(
             .and_then(|name| messages.argument_free(name));
         // The unmapped EQMac selector establishes no name for this row.
         // Withhold its presentation while retaining the received proficiency.
-        let unmapped = match client {
-            InstalledClient::Titanium => false,
-            // Titanium's, inferred for RoF2 (6.489).
-            InstalledClient::Rof2 => false,
-            InstalledClient::EqMac => language == 0 && name.is_none(),
-        };
+        let unmapped = crate::generations::installed(client).hides_unmapped_common
+            && (language == 0 && name.is_none());
         if unmapped {
             continue;
         }

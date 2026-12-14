@@ -96,7 +96,7 @@ fn poll(
 
 fn app(now: Instant, client: InstalledClient) -> App {
     let mut online = OnlineState::new(true);
-    testing::generation(&mut online, crate::entities::dialect(client));
+    testing::generation(&mut online, crate::generations::speaks(client));
     let mut player = testing::player(7);
     player.class = Some(2);
     player.memorized_spells = [Some(100); 8];

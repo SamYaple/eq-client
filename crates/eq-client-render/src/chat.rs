@@ -952,11 +952,8 @@ impl ChatState {
         let world = online.world();
         active_link_admission(world)?;
         let generation = world.generation();
-        match generation {
-            eq_client_core::GameDialect::Titanium => {}
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => {
-                return Err("Inventory item links are unavailable on this server".into());
-            }
+        if !crate::generations::dialect(generation).owned_item_links {
+            return Err("Inventory item links are unavailable on this server".into());
         }
         let item = world
             .inventory()
@@ -3097,10 +3094,7 @@ pub(super) fn assisted(words: &str, online: &super::online::OnlineState) -> Resu
 }
 
 fn supports_own_corpse_pull(generation: eq_client_core::GameDialect) -> bool {
-    match generation {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(generation).own_corpse_pull
 }
 
 /// The targeted corpse; no target means none, including for `/corpsedrop`.

@@ -100,19 +100,13 @@ impl Asked {
 /// from its program, so it can be given as it gives it; one arm for each
 /// generation, so a new one is decided here.
 const fn read_played(installed: InstalledClient) -> bool {
-    match installed {
-        InstalledClient::Titanium => true,
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    }
+    crate::generations::installed(installed).played_read
 }
 
 /// Whether the installed client's own `/guildstatus` answer has been read:
 /// Titanium's (R49-6k) and the Mac-era program's (read 6.575m, 0x4f4bb1).
 const fn read_guild_status(installed: InstalledClient) -> bool {
-    match installed {
-        InstalledClient::Titanium | InstalledClient::EqMac => true,
-        InstalledClient::Rof2 => false,
-    }
+    crate::generations::installed(installed).guild_status_read
 }
 
 /// The lines that answer what the player asked, the time as the installed
@@ -242,13 +236,13 @@ fn guild_status(world: &ClientWorld, named: Option<&str>, messages: &Messages) -
             let name = eq_client_core::entities::display_name(&name);
             return Some(Said::own(format!("{name} is not in a guild.")).typed(GUILD_STATUS_TYPE));
         }
-        GuildStatus::Ranked { name, guild } => match world.generation() {
-            eq_client_core::GameDialect::EqMac => (12259, vec![name, guild]),
-            // RoF2's line is Titanium's, inferred (6.489).
-            eq_client_core::GameDialect::Titanium | eq_client_core::GameDialect::Rof2 => {
+        GuildStatus::Ranked { name, guild } => {
+            if crate::generations::dialect(world.generation()).guild_status_names_guild {
+                (12259, vec![name, guild])
+            } else {
                 (12259, vec![name])
             }
-        },
+        }
         GuildStatus::Member { name, guild } => (12256, vec![name, guild]),
         GuildStatus::Officer { name, guild } => (12257, vec![name, guild]),
         GuildStatus::Leader { name, guild } => (12258, vec![name, guild]),

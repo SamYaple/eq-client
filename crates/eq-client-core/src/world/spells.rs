@@ -9,10 +9,12 @@ use std::time::Instant;
 /// program's `OP_InterruptCast` print tail (0x45e233, reads R49-51 and
 /// R49-51b). The others are unread and keep this client's line.
 const fn interrupt_print(dialect: crate::GameDialect, own_bard: bool) -> InterruptPrint {
-    match dialect {
-        crate::GameDialect::Titanium if own_bard => InterruptPrint::TitaniumBard,
-        crate::GameDialect::Titanium => InterruptPrint::Titanium,
-        crate::GameDialect::EqMac | crate::GameDialect::Rof2 => InterruptPrint::Unread,
+    if !crate::generations::dialect(dialect).interrupt_print_read {
+        InterruptPrint::Unread
+    } else if own_bard {
+        InterruptPrint::TitaniumBard
+    } else {
+        InterruptPrint::Titanium
     }
 }
 
@@ -26,8 +28,10 @@ impl ClientWorld {
         self.cast_news(update, now);
         self.spellbook.apply(update);
         let active = self.connected && !self.dying.dead();
-        let other = match (self.generation, update) {
-            (crate::GameDialect::Titanium, SpellUpdate::Interrupted { caster_id, .. }) => {
+        let other = match update {
+            SpellUpdate::Interrupted { caster_id, .. }
+                if crate::generations::dialect(self.generation).interrupt_print_read =>
+            {
                 InterruptPrint::TitaniumOther(self.other_caster(*caster_id))
             }
             _ => InterruptPrint::Unread,

@@ -208,12 +208,10 @@ fn cast_window_visible(
     client: eq_client_assets::ui::InstalledClient,
     now: Instant,
 ) -> bool {
-    match client {
-        eq_client_assets::ui::InstalledClient::Titanium => {
-            titanium_cast_remaining(world, now).is_some()
-        }
-        eq_client_assets::ui::InstalledClient::EqMac
-        | eq_client_assets::ui::InstalledClient::Rof2 => cast_spell(world).is_some(),
+    if crate::generations::installed(client).cast_window_by_remaining {
+        titanium_cast_remaining(world, now).is_some()
+    } else {
+        cast_spell(world).is_some()
     }
 }
 

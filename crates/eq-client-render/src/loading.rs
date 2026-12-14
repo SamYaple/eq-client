@@ -211,7 +211,9 @@ fn prepare(
         screen.picture = picture(pixels, &mut images);
         screen.line = line;
     }
-    if let (InstalledClient::Titanium, Some(directory)) = (client, directory) {
+    if crate::generations::installed(client).loading_alternatives
+        && let Some(directory) = directory
+    {
         screen.alternatives = alternatives(directory);
     }
 }

@@ -175,10 +175,8 @@ fn installation(world: &World) -> Option<(PathBuf, InstalledClient)> {
 }
 
 fn load(world: &mut World, state: &mut State, status: &Status, now: u64) {
-    let installation = installation(world).filter(|(_, client)| match client {
-        InstalledClient::Titanium => true,
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    });
+    let installation =
+        installation(world).filter(|(_, client)| crate::generations::installed(*client).find_path);
     if state.installation != installation {
         release_assets(world, state);
         state.installation = installation;

@@ -5,7 +5,7 @@ pub(super) mod ambient;
 use super::{Acoustics, RaceSounds, Sounds};
 use bevy::prelude::Vec3;
 use eq_client_core::{
-    GameDialect, SpawnKind, WorldEvent, WorldUpdate,
+    SpawnKind, WorldEvent, WorldUpdate,
     combat::{Damage, DamageOutcome},
     outfit::TextureSlot,
     render_position,
@@ -213,10 +213,7 @@ impl CombatSounds {
 }
 
 fn titanium(world: &ClientWorld) -> bool {
-    match world.generation() {
-        GameDialect::Titanium => world.in_world(),
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(world.generation()).combat_sounds && world.in_world()
 }
 
 impl Sounds {

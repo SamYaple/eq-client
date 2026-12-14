@@ -5,7 +5,6 @@ use crate::{
     trade::loot_range::{Model, OriginHeight},
 };
 use bevy::prelude::*;
-use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{ClientCommand, WorldPosition};
 use std::time::{Duration, Instant};
 
@@ -57,9 +56,11 @@ pub(crate) fn close_distant(
     mut range: Local<Range>,
 ) {
     let world = online.world();
-    let partner = match settings.0.installed_client {
-        InstalledClient::Titanium => world.exchange().filter(|exchange| exchange.open),
-        InstalledClient::EqMac | InstalledClient::Rof2 => None,
+    let partner = if crate::generations::installed(settings.0.installed_client).closes_distant_trade
+    {
+        world.exchange().filter(|exchange| exchange.open)
+    } else {
+        None
     };
     let pair = partner.and_then(|exchange| {
         let spawn = world.spawn(exchange.with)?;
