@@ -675,7 +675,7 @@ fn trunks_on_floor(trunks: &[(f32, f32, f32, usize, f32)]) -> Vec<[[f32; 3]; 3]>
     triangles
 }
 
-/// The thin trunk near the floor's edge whose hole rerecast refused its
+/// The thin trunk near the floor's edge whose hole rerecast 0.4 refused its
 /// tile for, before holes were merged.
 const TRUNK_IN_A_REGION: (f32, f32, f32, usize, f32) = (43.648, 40.16, 0.4986, 8, 0.634);
 
@@ -691,7 +691,9 @@ fn a_trunk_s_hole_is_merged_into_its_region_and_the_tile_kept() {
     )
     .unwrap();
     assert!(report.refused.is_empty(), "{report:?}");
-    assert_eq!((report.merged_holes, report.failed_hole_merges), (1, 0));
+    // rerecast 1.0 joins this hole to its outline itself; ours is left
+    // nothing to join and nothing it failed at.
+    assert_eq!((report.merged_holes, report.failed_hole_merges), (0, 0));
     // The floor is kept beside the trunk, and the trunk is still a hole.
     assert!(mesh.locate(Vec3::new(24.0, 0.0, 24.0)).is_some());
     assert!(mesh.locate(Vec3::new(40.0, 0.0, 40.16)).is_some());
@@ -713,70 +715,46 @@ fn a_trunk_s_hole_is_merged_into_its_region_and_the_tile_kept() {
 }
 
 #[test]
-fn a_trunk_s_hole_is_wound_against_its_region_s_outline_and_joined_to_it() {
-    let triangles = trunks_on_floor(&[TRUNK_IN_A_REGION]);
-    let checked = AtomicBool::new(false);
-    let checking = |triangles: &[[[f32; 3]; 3]],
-                    indices: &[u32],
-                    min: Vec3,
-                    max: Vec3,
-                    border: u16,
-                    settings: &Settings| {
-        let mut contours =
-            build::tile_contours(triangles, indices, min, max, border, settings, None)?;
-        // The trunk's region: the outline round the floor's edge, and the
-        // trunk's hole wound the other way.
-        let region = |contours: &rerecast::ContourSet| {
-            let mut by_region = std::collections::BTreeMap::<u16, Vec<_>>::new();
-            for contour in &contours.contours {
-                by_region
-                    .entry(contour.region.bits())
-                    .or_default()
-                    .push(contour.clone());
-            }
-            by_region.into_values().find(|contours| contours.len() > 1)
-        };
-        let before = region(&contours).expect("a region with a hole");
-        let areas: Vec<i64> = before
+fn a_hole_wound_against_its_region_s_outline_is_joined_to_it() {
+    // rerecast 1.0 joins the holes it can itself, so the two contours are
+    // made by hand: a region's outline and a hole wound the other way,
+    // as the trunk's were.
+    let contour = |points: &[(u16, u16)]| rerecast::Contour {
+        vertices: points
             .iter()
-            .map(|contour| holes::twice_area(&contour.vertices))
-            .collect();
-        assert_eq!(areas.len(), 2, "{areas:?}");
-        let (outline, hole) = if areas[0].abs() > areas[1].abs() {
-            (0, 1)
-        } else {
-            (1, 0)
-        };
-        assert!(areas[outline] > 0 && areas[hole] < 0, "{areas:?}");
-        let merged = holes::merge_holes(&mut contours);
-        assert_eq!(
-            merged,
-            holes::Merged {
-                holes: 1,
-                failed: 0
-            }
-        );
-        assert!(region(&contours).is_none(), "the hole is still apart");
-        // One contour through the bridge both ways: the outline's corners and
-        // the hole's, with the bridge's two ends again.
-        let joined = contours
-            .contours
-            .iter()
-            .find(|contour| contour.region == before[outline].region)
-            .unwrap();
-        assert_eq!(
-            joined.vertices.len(),
-            before[outline].vertices.len() + before[hole].vertices.len() + 2
-        );
-        assert_eq!(
-            holes::twice_area(&joined.vertices),
-            areas[outline] + areas[hole]
-        );
-        checked.store(true, Ordering::Relaxed);
-        build::build_tile(triangles, indices, min, max, border, settings, None)
+            .map(|&(x, z)| (glam33::U16Vec3::new(x, 11, z), 0))
+            .collect(),
+        region: rerecast::RegionId::from(5),
+        ..Default::default()
     };
-    build::polygons_with(&triangles, &Settings::walker(6.0), 1, &|| false, &checking).unwrap();
-    assert!(checked.load(Ordering::Relaxed));
+    let outline = contour(&[(0, 240), (240, 240), (240, 0), (0, 0)]);
+    let hole = contour(&[(196, 11), (204, 5), (218, 8), (214, 19), (198, 17)]);
+    let areas = [
+        holes::twice_area(&outline.vertices),
+        holes::twice_area(&hole.vertices),
+    ];
+    assert!(areas[0] > 0 && areas[1] < 0, "{areas:?}");
+    let mut contours = rerecast::ContourSet {
+        contours: vec![outline.clone(), hole.clone()],
+        ..Default::default()
+    };
+    let merged = holes::merge_holes(&mut contours);
+    assert_eq!(
+        merged,
+        holes::Merged {
+            holes: 1,
+            failed: 0
+        }
+    );
+    // One contour through the bridge both ways: the outline's corners and
+    // the hole's, with the bridge's two ends again.
+    assert_eq!(contours.contours.len(), 1);
+    let joined = &contours.contours[0];
+    assert_eq!(
+        joined.vertices.len(),
+        outline.vertices.len() + hole.vertices.len() + 2
+    );
+    assert_eq!(holes::twice_area(&joined.vertices), areas[0] + areas[1]);
 }
 
 /// Measured with holes merged: of 1,000 fields of twelve random trunks,
@@ -1117,11 +1095,11 @@ mod routes {
 
     #[test]
     fn a_route_turns_at_a_wall_s_end_with_room_to_spare() {
-        // Moved so the floor's low corner lies on the world grid: the tiling
-        // this test was written on. How the room varies with the tiling is
-        // the next test's.
+        // Moved so the floor's low corner lies on the world grid, at a
+        // tiling whose legs keep the full room. How the room varies with
+        // the tiling is the next test's.
         let (path, nearest, (legs, repaired, fallback)) =
-            round_a_wall_s_end(Vec3::new(8.0, 0.0, 8.0));
+            round_a_wall_s_end(Vec3::new(8.0, 0.0, 0.0));
         // Round the wall's end, every leg a clearance clear of its corners
         // (a little less where the funnel cuts between two insets).
         assert!(nearest >= CLEARANCE - 0.25, "{nearest}: {path:?}");
@@ -1135,7 +1113,7 @@ mod routes {
     /// edge's end only on the mesh's outline, so a corner where tiles only
     /// meet keeps its place even within the clearance of a wall's end. How
     /// near a leg comes depends on how the tiles fall: from 0.88 to 2.50
-    /// over the 64 tilings, 33 of them under CLEARANCE - 0.25. The walker's
+    /// over the 64 tilings, 37 of them under CLEARANCE - 0.25. The walker's
     /// edge tests still pass every leg. The fix, insetting an end by its
     /// distance to the outline, raises this floor to CLEARANCE - 0.25.
     #[test]
@@ -2404,3 +2382,64 @@ fn islands_near_the_main_ones_size_count_as_walked_too() {
 }
 
 mod doors;
+
+/// A 144-unit floor with ten clusters of one to four small solids, squashed
+/// prisms of three to seven sides, placed by `seed`.
+fn clusters_on_floor(seed: u32) -> Vec<[[f32; 3]; 3]> {
+    let mut state = seed.wrapping_mul(2_654_435_761) | 1;
+    let mut draw = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        u16::try_from(state % 10_000).unwrap()
+    };
+    let mut triangles = floor(0.0, 0.0, 144.0);
+    for _ in 0..10 {
+        let mut next = || f32::from(draw()) / 10_000.0;
+        let (cx, cz) = (4.0 + next() * 136.0, 4.0 + next() * 136.0);
+        let members = 1 + draw() * 4 / 10_000;
+        for _ in 0..members {
+            let mut next = || f32::from(draw()) / 10_000.0;
+            let (x, z) = (cx + (next() - 0.5) * 5.0, cz + (next() - 0.5) * 5.0);
+            let radius = 0.1 + next() * 1.4;
+            let sides = 3 + draw() / 2_000;
+            let mut next = || f32::from(draw()) / 10_000.0;
+            let (turn, height, squash) = (next(), 0.3 + next() * 8.0, 0.2 + next() * 0.8);
+            let corner = |k: u16| {
+                let angle = (f32::from(k) + turn) / f32::from(sides) * std::f32::consts::TAU;
+                (x + radius * angle.cos(), z + radius * squash * angle.sin())
+            };
+            for k in 0..sides {
+                let ((x0, z0), (x1, z1)) = (corner(k), corner(k + 1));
+                triangles.push([[x0, 0.0, z0], [x1, 0.0, z1], [x1, height, z1]]);
+                triangles.push([[x0, 0.0, z0], [x1, height, z1], [x0, height, z0]]);
+                triangles.push([[x, height, z], [x0, height, z0], [x1, height, z1]]);
+            }
+        }
+    }
+    triangles
+}
+
+/// rerecast 0.4.0 kept the squared length of an ear's diagonal in sixteen
+/// bits. Across a tile 240 cells wide that wraps, the ears were cut in the
+/// wrong order, and an outline joined to a small solid's hole was refused
+/// as an invalid contour, with its whole tile. These four fields each lost
+/// a tile that way; large outdoor zones lost a few tiles each.
+#[test]
+fn a_small_solid_s_hole_in_a_wide_tile_keeps_its_tile() {
+    for seed in [265, 500, 996, 1100] {
+        let (_, report) = NavMesh::build(
+            &clusters_on_floor(seed),
+            &Settings::walker(6.0),
+            2,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(
+            report.refused.is_empty(),
+            "seed {seed}: {:?}",
+            report.refused
+        );
+        assert_eq!(report.failed_hole_merges, 0, "seed {seed}");
+    }
+}

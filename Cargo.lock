@@ -2685,6 +2685,7 @@ dependencies = [
  "eq-client-axes",
  "eq-network-game",
  "glam 0.32.1",
+ "glam 0.33.7",
  "jiff",
  "parry3d",
  "rerecast",
@@ -5116,14 +5117,12 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "rerecast"
-version = "0.4.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d91bc1e22832298b01bca704eab9d6fe1d1c8c9cf6a1a44554e678b807884360"
+checksum = "71fb021f09acc9f578681db0a54ba16e952565fdc07ab963278d0f93a6b07b14"
 dependencies = [
- "anyhow",
- "bevy_reflect",
  "bitflags 2.13.2",
- "glam 0.32.1",
+ "glam 0.33.7",
  "slotmap",
  "thiserror 2.0.20",
  "tracing",
