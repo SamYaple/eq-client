@@ -60,6 +60,9 @@ pub struct Frame {
     /// The carrier the body rides, when it rides one.
     pub carrier: Option<boats::Riding>,
     support: Option<eq_client_core::movement::CarrierSample>,
+    /// The frame only faces its heading at the session's own point, and is
+    /// sent as a turn, which names no point.
+    turn: bool,
 }
 
 impl Frame {
@@ -110,6 +113,39 @@ impl Frame {
             facing,
             carrier: None,
             support: None,
+            turn: false,
+        })
+    }
+
+    /// Makes this the frame of a body that only turns where the session
+    /// has it. The program's turn keys only rotate a seated player
+    /// (eqgame.exe 0x4a2019, 0x4a2347), so nothing rests the body again
+    /// and the frame stands at the session's point with its own heading.
+    fn turning_at(mut self, held: WorldPosition) -> Self {
+        self.position = WorldPosition {
+            heading: self.position.heading,
+            ..held
+        };
+        self.drawn.translation = Vec3::from_array(eq_client_core::render_position(self.position));
+        self.turn = true;
+        self
+    }
+
+    /// The step that tells the session of this frame.
+    fn command(self, session: u64, ordinary: bool) -> ClientCommand {
+        let request = self.request(session);
+        ClientCommand::Step(if self.turn {
+            request.map(|request| StepCommand::Turn {
+                heading: request.position.heading,
+                update: request.heading,
+            })
+        } else if ordinary {
+            request.map(StepCommand::Move)
+        } else {
+            request.map(|request| StepCommand::Ground {
+                request,
+                state: self.state,
+            })
         })
     }
     fn same_state(self, other: Self) -> bool {
@@ -352,16 +388,7 @@ impl Control {
         {
             return Ok(None);
         }
-        outbox.post(world, |_| {
-            if self.ordinary {
-                ClientCommand::Step(frame.request(session).map(StepCommand::Move))
-            } else {
-                ClientCommand::Step(frame.request(session).map(|request| StepCommand::Ground {
-                    request,
-                    state: frame.state,
-                }))
-            }
-        })?;
+        outbox.post(world, |_| frame.command(session, self.ordinary))?;
         if self.ordinary {
             tracing::debug!(
                 target: "eq_client_render::motion::ground", session_id = session,
@@ -688,19 +715,17 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         intent.direction
     };
     // The program's turn keys only rotate a seated player (eqgame.exe
-    // 0x4a2019, 0x4a2347): the body is not rested again, so the turn sends
-    // the session's own point. A seated body has no body sphere, and
-    // resting it on the plain floor would drop it from where the sphere
-    // stood it.
-    // A seated rider keeps the carrier's own path.
-    let seated_turn = eligible
+    // 0x4a2019, 0x4a2347): a seated body that is asked to go nowhere and
+    // has no speed of its own takes no floor step at all, and its frame is
+    // a turn. A seated rider keeps the carrier's own path.
+    let turns = eligible
         && direction == Vec3::ZERO
         && current.carrier.is_none()
         && current.motion.velocity() == Vec3::ZERO
         && online.world().player().is_some_and(|player| {
             online.world().posture(player.spawn_id) == Some(eq_client_core::PostureState::Sitting)
         });
-    let trial = (eligible && !controls.ground.ordinary && !seated_turn)
+    let trial = (eligible && !controls.ground.ordinary && !turns)
         .then(|| {
             current.motion.frame_with_physics(
                 world,
@@ -717,7 +742,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     // the ordinary body sweep on a copy, retaining its owned velocity and
     // the whole unconsumed span once. A genuine carrier floor is required
     // to enter this bridge; it never widens GroundFrame's static guard.
-    let ordinary_trial = if trial.is_none() && eligible && !seated_turn {
+    let ordinary_trial = if trial.is_none() && eligible && !turns {
         let carrier_unchanged = current.carrier.is_none_or(|riding| {
             riding
                 .carried(online.world().carriers(), now)
@@ -766,7 +791,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     } else {
         None
     };
-    let ordinary = if seated_turn {
+    let ordinary = if turns {
         controls.ground.ordinary
     } else {
         ordinary_trial.is_some()
@@ -774,7 +799,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     let carrier = ordinary_trial.and_then(|(_, carrier)| carrier);
     let trial = trial
         .or(ordinary_trial.map(|(motion, _)| motion))
-        .or(seated_turn.then_some(current.motion));
+        .or(turns.then_some(current.motion));
     let trial = trial.and_then(|motion| {
         let origin = motion.feet() + Vec3::Y * body.feet_offset;
         let before = Vec3::from_array(eq_client_core::render_position(current.position));
@@ -809,19 +834,6 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         ) else {
             return true;
         };
-        // The seated turn's point is the one the session holds, to the bit:
-        // the frame this owner started from may rest a hair off where the
-        // body sphere stood the player, and any other point is a move that
-        // stands the player and abandons a camp.
-        if seated_turn && let Some(player) = online.world().player() {
-            let heading = frame.position.heading;
-            frame.position = WorldPosition {
-                heading,
-                ..player.position
-            };
-            frame.drawn.translation =
-                Vec3::from_array(eq_client_core::render_position(frame.position));
-        }
         frame.carrier = carrier;
         frame.support = controls
             .ground
@@ -829,19 +841,18 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             .and_then(|riding| riding.carried(online.world().carriers(), now))
             .or(carrier)
             .map(|riding| riding.sample);
+        if turns
+            && frame.support.is_none()
+            && let Some(player) = online.world().player()
+        {
+            frame = frame.turning_at(player.position);
+        }
         let legal = online
             .world()
             .session_id()
             .ok_or(eq_client_core::outbox::Refusal::NotAdmitted)
             .and_then(|session| {
-                let command = if ordinary {
-                    ClientCommand::Step(frame.request(session).map(StepCommand::Move))
-                } else {
-                    ClientCommand::Step(frame.request(session).map(|request| StepCommand::Ground {
-                        request,
-                        state: frame.state,
-                    }))
-                };
+                let command = frame.command(session, ordinary);
                 outbox.check_command(online.world(), &command)
             });
         if let Err(reason) = legal {

@@ -875,7 +875,7 @@ fn placed_body_under_the_floor_finds_it_at_once_and_rises_a_reach_at_a_time() {
 }
 
 #[test]
-fn a_body_resting_on_its_sphere_floor_keeps_its_height_when_the_posture_drops_the_sphere() {
+fn a_still_frame_without_the_body_sphere_rests_on_the_plain_face() {
     struct Dry;
     impl super::super::Liquids for Dry {
         fn liquid_at(&self, _: Vec3) -> Option<super::super::Liquid> {
@@ -916,13 +916,17 @@ fn a_body_resting_on_its_sphere_floor_keeps_its_height_when_the_posture_drops_th
     assert_eq!(motion.velocity(), Vec3::ZERO);
     let rest = motion.feet();
     assert!(rest.y > 0.0 && rest.y < 0.005, "{rest:?}");
-    // The still frame a seated turn makes keeps the point bit for bit.
-    let turned = frame(motion, &seated, false).unwrap();
-    assert_eq!(
-        turned.feet().to_array().map(f32::to_bits),
-        rest.to_array().map(f32::to_bits)
+    // A still frame with no body sphere rests the body on the plain face,
+    // the sliver the sphere stood it over included. A seated player, who
+    // has no sphere, is never given such a frame: its turn is a step of
+    // its own that names no point.
+    let stepped = frame(motion, &seated, false).unwrap();
+    assert!(
+        stepped.feet().y.abs() < f32::EPSILON,
+        "{:?}",
+        stepped.feet()
     );
-    // A body truly above the face still settles onto it.
+    // As a body further above the face does.
     let high = GroundMotion::new(rest.with_y(0.05)).unwrap();
     let settled = frame(high, &seated, false).unwrap();
     assert!(

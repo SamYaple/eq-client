@@ -29,6 +29,9 @@ pub(crate) struct Proposed {
     pub facing: f32,
     /// The heading the sample sends.
     pub heading: f32,
+    /// The sample only faces its heading at the point the player has: a
+    /// seated player's turn, which is sent with no point.
+    pub turn: bool,
 }
 
 /// Arms the auto-duck, stops the origin at a zone line, chooses the
@@ -65,7 +68,14 @@ pub(crate) fn propose(
     let Placed {
         body,
         placement_blocked,
-        carry: Carry { origin, feet, .. },
+        carry:
+            Carry {
+                origin,
+                feet,
+                boat,
+                ride,
+                ..
+            },
         ..
     } = *before.placed;
     let Aim {
@@ -81,16 +91,19 @@ pub(crate) fn propose(
         stop_at_zone_line(online.regions, origin, landing + Vec3::Y * body.feet_offset)
     };
     // The program's turn keys only rotate a seated player (eqgame.exe
-    // 0x4a2019, 0x4a2347): the body is not rested again. A step asked to
-    // go nowhere that would rest a seated body a hair off its own point
-    // keeps that point, to the bit: any other is a move, which stands the
-    // player and abandons a camp. A fall, a lift or a carrier moves it
-    // further than a hair and goes on.
-    let position = if delta == Vec3::ZERO && seated(reads) && rests_a_hair_off(origin, position) {
-        origin
-    } else {
-        position
-    };
+    // 0x4a2019, 0x4a2347): the body is not rested again. A seated player
+    // asked to go nowhere, whom no boat or lift carries and who was at rest and
+    // is at rest, keeps the point it has, and the sample is a turn. One
+    // who falls is in the air before the step or after it, and goes on.
+    let turn = delta == Vec3::ZERO
+        && mode == MovementMode::Forward
+        && boat.is_none()
+        && ride.carried.is_none()
+        && !ride.sinking
+        && launched.previous_airborne.is_none()
+        && controls.vertical.airborne.is_none()
+        && seated(reads);
+    let position = if turn { origin } else { position };
     if let Some(plan) = shore.as_mut()
         && position.distance_squared(landing + Vec3::Y * body.feet_offset) > 1e-8
     {
@@ -132,6 +145,7 @@ pub(crate) fn propose(
         entering,
         facing,
         heading,
+        turn,
     })
 }
 
@@ -142,16 +156,6 @@ fn seated(reads: &InputReads) -> bool {
         .player()
         .and_then(|player| world.posture(player.spawn_id))
         == Some(eq_client_core::PostureState::Sitting)
-}
-
-/// How far a rest may leave a still body from its own point and still be
-/// the same stand: under the least a step's physics moves a body.
-const RESTING_HAIR: f32 = 0.01;
-
-/// Whether `rested` is `origin` but for a resting height's hair.
-fn rests_a_hair_off(origin: Vec3, rested: Vec3) -> bool {
-    let offset = rested - origin;
-    offset.x.abs() <= 1e-4 && offset.z.abs() <= 1e-4 && offset.y.abs() <= RESTING_HAIR
 }
 
 /// Arms the auto-duck where a step under a low ceiling was refused or

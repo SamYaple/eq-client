@@ -60,6 +60,8 @@ struct Built {
     vertical_speed: Option<f32>,
     sample: frame::SampleFacts,
     dry_pose: bool,
+    /// The sample is a seated player's turn: it goes with no point.
+    turn: bool,
 }
 
 /// What the request carries beside the sample.
@@ -118,6 +120,7 @@ pub(crate) fn send(
         entering,
         facing,
         heading,
+        turn: _,
     } = proposed;
     let step = Step {
         mode,
@@ -267,6 +270,10 @@ fn build(reads: &InputReads, controls: &mut Controls, found: &Found, proposed: &
         vertical_speed,
         sample,
         dry_pose,
+        turn: proposed.turn
+            && support.is_none()
+            && boat_sample.is_none()
+            && vertical_speed.is_none(),
     }
 }
 
@@ -380,6 +387,7 @@ fn post(
         support,
         boat_sample,
         vertical_speed,
+        turn,
         ..
     } = *built;
     let owned_swim = swim_controls.is_some();
@@ -415,6 +423,12 @@ fn post(
                     controls: Box::new(controls),
                 }))
             }
+            // The program's turn keys only rotate a seated player
+            // (eqgame.exe 0x4a2019, 0x4a2347): the session keeps its point.
+            None if turn => ClientCommand::Step(request.map(|request| StepCommand::Turn {
+                heading: request.position.heading,
+                update: request.heading,
+            })),
             None => ClientCommand::Step(request.map(StepCommand::Move)),
         }
     });

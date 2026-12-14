@@ -419,6 +419,20 @@ impl Bench {
         self.answer(request, request.command.position, None);
     }
 
+    /// Answers a turn as a worker that takes it: the player faces the
+    /// heading where the session has them.
+    pub(crate) fn accept_turn(&mut self, stamp: Stamp, heading: f32) {
+        let held = self.world.player().expect("an admitted player").position;
+        self.news([WorldEvent::MotionAnswer(Admitted {
+            session_id: stamp.session_id,
+            event: MotionAnswer::Sent {
+                created: stamp.created,
+                position: WorldPosition { heading, ..held },
+                refused: None,
+            },
+        })]);
+    }
+
     /// Answers a request as a worker that refuses it: the player stays.
     pub(crate) fn refuse(&mut self, request: &Stamped<MovementRequest>, reason: &str) {
         let stays = self.world.player().expect("an admitted player").position;
@@ -446,6 +460,14 @@ impl Bench {
         Vec3::from_array(eq_client_core::render_position(
             self.world.player().expect("an admitted player").position,
         ))
+    }
+}
+
+/// The step a command carries, of any kind.
+pub(crate) fn stepped(command: ClientCommand) -> Option<Stamped<StepCommand>> {
+    match command {
+        ClientCommand::Step(step) => Some(step),
+        _ => None,
     }
 }
 
