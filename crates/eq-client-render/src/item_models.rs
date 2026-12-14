@@ -134,7 +134,6 @@ impl ItemLibrary {
 }
 
 /// Installs at most one decoded item each frame, before ground and held items.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn poll(
     mut library: ResMut<ItemLibrary>,
     (mut images, mut meshes, mut materials): GpuAssets,

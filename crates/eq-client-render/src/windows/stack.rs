@@ -214,7 +214,6 @@ pub(super) struct SelectorLabel(pub(super) WindowId);
 
 /// Brings the window under a fresh click to the front: the frontmost of the
 /// open floating windows the pointer is over.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn raise(
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -262,7 +261,6 @@ type ChangedFrames<'w, 's> =
 /// Brings a floating window to the front when it opens, whoever opened it:
 /// the player, or the server with a merchant, a corpse or a give window. The
 /// newest window is the one Escape closes first.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn raise_opened(
     frames: ChangedFrames,
     shown: Res<Shown>,
@@ -294,7 +292,6 @@ pub(crate) fn raise_opened(
 }
 
 /// Draws each floating window at its place in the stack.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn restack(
     stack: Res<Stack>,
     front: Res<crate::login::FrontEnd>,
@@ -322,7 +319,6 @@ pub(crate) fn restack(
 
 /// Applies the order of popups raised after pointer routing, including frames
 /// spawned during presentation.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn restack_popups(stack: Res<Stack>, mut frames: Query<(&WindowId, &mut GlobalZIndex)>) {
     let drawn: std::collections::BTreeSet<WindowId> = frames.iter().map(|(id, _)| *id).collect();
     for (id, mut z) in &mut frames {
@@ -340,7 +336,6 @@ pub(crate) fn restack_popups(stack: Res<Stack>, mut frames: Query<(&WindowId, &m
 /// their key or a slash command, and closes one when Escape picks it; hides
 /// and shows the ones something else opens the same way. A window shown
 /// comes to the front.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn toggle(
     keys: crate::keys::Keys,
     (escape, mut chat): (Res<crate::escape::Escape>, ResMut<crate::chat::ChatState>),
@@ -373,7 +368,6 @@ pub(crate) fn toggle(
 /// Hides the HUD windows the player hid, such as the hotbar, and shows them
 /// again; a floating one has no frame while hidden (see
 /// [`crate::skinned::frames`]).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn hide(
     shown: Res<Shown>,
     mut frames: Query<(&WindowId, &mut Node), With<super::Frame>>,
@@ -411,7 +405,6 @@ pub(super) fn name(window: WindowId) -> String {
 
 /// Lights the selector's buttons whose windows are open, and names each
 /// window's key from the key map.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn light_selector(
     shown: Res<Shown>,
     online: Res<crate::online::OnlineState>,

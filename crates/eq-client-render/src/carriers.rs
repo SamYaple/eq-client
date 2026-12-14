@@ -137,11 +137,7 @@ fn prepare(
     }
 }
 
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn reconcile(
     mut commands: Commands,
     state: Res<OnlineState>,

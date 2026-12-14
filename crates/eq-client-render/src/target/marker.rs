@@ -5,7 +5,7 @@ use bevy::prelude::*;
 pub(crate) struct Marker;
 
 /// Keeps the marker at the interpolated entity position and removes it from stale admissions.
-#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,
@@ -108,10 +108,6 @@ fn marker_pose(position: Vec3, size: f32, ground: Option<f32>) -> Transform {
 mod tests {
     use super::*;
     #[test]
-    #[allow(
-        clippy::float_cmp,
-        reason = "Exact equality verifies unchanged or explicitly assigned state"
-    )]
     fn ring_follows_interpolated_entities_and_hides_when_selection_is_unavailable() {
         let mut app = App::new();
         let mut online = crate::online::OnlineState::new(false);

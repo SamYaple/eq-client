@@ -146,7 +146,6 @@ struct Drawn {
 }
 
 /// Loads the installation's effect files off the frame thread, once.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn load(settings: Res<super::ViewerSettings>, mut particles: ResMut<SpellParticles>) {
     let config = &settings.0;
     if particles.directory.is_none() {
@@ -197,7 +196,6 @@ type Drawing<'w> = (
 
 /// Starts, stops, steps and draws the particles of every drawn character.
 #[allow(
-    clippy::needless_pass_by_value,
     clippy::too_many_arguments,
     clippy::too_many_lines,
     reason = "one frame's actor attachment and independent finite particle clocks"

@@ -19,7 +19,6 @@ const XML: &str = r#"<XML>
 <Screen item="SyntheticTrade"><Size><CX>200</CX><CY>100</CY></Size><Pieces>Accept</Pieces><Pieces>Cancel</Pieces></Screen>
 </XML>"#;
 
-#[allow(clippy::needless_pass_by_value)]
 fn draw_trade(mut commands: Commands, mut art: crate::sheets::Art) {
     let mut screen = eq_client_assets::sidl::Library::parse("<XML/>", "<XML/>")
         .unwrap()

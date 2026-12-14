@@ -112,7 +112,6 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn request(
     online: Res<OnlineState>,
     choice: Res<RaidChoice>,
@@ -144,7 +143,6 @@ fn route(admission: u64, geometry: Geometry) -> Action {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn forward(
     online: Res<OnlineState>,
     mut inbox: ResMut<Inbox>,
@@ -183,7 +181,6 @@ fn forward(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn reflect(online: Res<OnlineState>, status: Res<Status>, mut guide: Option<ResMut<Guide>>) {
     if let Some(guide) = guide.as_deref_mut() {
         guide.remote_status(admission(online.world()).filter(|id| status.can_end(*id)));

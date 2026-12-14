@@ -85,10 +85,6 @@ pub(super) struct LastSupport {
 
 /// Resolves deferred input after its script-world guard and before new motion.
 /// The same floor source also withdraws control when walking off a vessel.
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Bevy supplies system parameters by value"
-)]
 pub(super) fn update(
     online: Res<crate::online::OnlineState>,
     controls: Res<crate::motion::Controls>,

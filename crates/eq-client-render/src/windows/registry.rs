@@ -808,7 +808,7 @@ impl WindowId {
     /// Where the window opens and how it behaves. The default placements are
     /// laid out so that no two windows that can be open together cover each
     /// other on a 1280 by 720 screen.
-    #[allow(clippy::too_many_lines, clippy::cast_lossless)] // The slot offset is const.
+    #[allow(clippy::too_many_lines)] // The slot offset is const.
     pub(crate) const fn describe(self) -> Description {
         match self {
             // Clear of the skin's spell gems along the left edge.

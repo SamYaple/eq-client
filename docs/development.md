@@ -101,6 +101,26 @@ for what the window needs, add one with a default answer rather than a
 name or on a feature module it does not already list; its lists are what is
 left to move out, so shorten them and do not add to them.
 
+### Generation rules
+
+A generation is a server's dialect (`GameDialect`: Titanium, the Mac era,
+`RoF2`) or the official client an installation holds (`InstalledClient`, the
+same three). Feature code names neither. Each of `eq-client-core`,
+`eq-client-movement`, `eq-client-render` and the app has one file,
+`src/generations.rs`, holding a table of named yes-or-no rules with one column
+for each generation, and a decision asks a rule by name:
+`crate::generations::dialect(world.generation()).loot_reply_clears_target` or
+`crate::generations::installed(client).water_read`. `eq-client-assets` keeps
+its rules as methods on `InstalledClient`, beside the enum.
+
+A new difference between generations is a new row: name it for what it
+decides, give all three answers, and say in its comment what was read. Use an
+existing rule when the fact is the same one. A rule with a value in place of a
+yes or no is a function in the same file. A test in `eq-client-core`
+(`generations_tests.rs`) reads the workspace and fails on a generation named
+anywhere else; the few files it allows pick a generation without deciding by
+one, and each says why.
+
 ## Validation
 
 To run the default Windows checks locally with Rust 1.99.0, use PowerShell.
@@ -132,6 +152,18 @@ Keep proprietary assets, raw captures, credentials, account/character identifier
 and official-client text out of public fixtures and reports. Read installed text
 at runtime by its string identifier instead of copying it into tests.
 
+## Lint allowances
+
+Clippy's pedantic group is on for the workspace. An `#[allow(..)]` is a last
+resort and says why, in a `reason` or a comment beside it. Bevy systems take
+their parameters by value, so `clippy::needless_pass_by_value` is allowed once
+for the renderer crate in its `lib.rs`; do not repeat it per system.
+
+`crates/eq-client-assets/tests/lint_allowances.rs` counts every allowance by
+lint name and fails when a count passes its ceiling. A change that needs a new
+allowance raises the ceiling in the same change, where a reviewer sees it; a
+change that removes one lowers it.
+
 ## Changelog
 
 Record a change's changelog entry as a new file in `changelog.d/`, not as an
@@ -152,6 +184,12 @@ The resolved policy and runtime capabilities are the authority; see
 Keep the root README a short starting point. User workflows belong in the linked
 guides, policy/evidence distinctions in SUPPORT, and implementation contracts in
 ARCHITECTURE. Avoid duplicating a long command reference across these pages.
+
+ARCHITECTURE holds rules that outlive a feature: who owns what, how commands
+and asynchronous results flow, how client generations are decided, how errors
+are reported. A section that describes one feature (its windows, its evidence,
+its program addresses) is a feature note: it goes in its own page under `docs/`
+and the index links it.
 
 When behavior changes, check:
 

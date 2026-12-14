@@ -249,7 +249,6 @@ type SliderInputs<'w, 's> = Query<
 /// still, the pointer would then read near one end, and the scale would
 /// swing between its ends frame after frame. A right-click on such a
 /// slider returns the setting to its default.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn slide(
     mut sliders: SliderInputs,
     online: Res<crate::online::OnlineState>,
@@ -342,7 +341,6 @@ pub(crate) fn slide(
 
 /// Puts each slider's thumb where its setting is, and each value label's
 /// words to it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show_sliders(
     state: Res<OptionsState>,
     inventory: Res<InventoryState>,
@@ -418,7 +416,6 @@ const fn digit(key: KeyCode) -> Option<u32> {
 /// and takes nothing, as Titanium's Close Top Window does; the same press
 /// there also clears the target, which this client's Escape leaves alone.
 /// It reads keys as they are pressed, so a script's keys type too.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn type_amount(
     input: Res<ButtonInput<KeyCode>>,
     (mut online, outbox): (
@@ -490,7 +487,6 @@ pub(crate) fn type_amount(
 
 /// Writes the quantity window's number in its box, with the caret after it
 /// while the box has the keyboard; a number typed away leaves the box empty.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show_amount(
     mut commands: Commands,
     state: Res<InventoryState>,
@@ -853,7 +849,6 @@ fn select_player_trade(options: Option<&mut OptionsState>, index: usize) {
 /// Opens and closes drop-downs, and takes a choice from an open one. An
 /// open list is drawn in its box's skin: its background and border, with
 /// the choices inside.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn drop_downs(
     mut commands: Commands,
     mut art: crate::sheets::Art,
@@ -1195,7 +1190,6 @@ pub(crate) fn light_choices(
 
 /// Shows each drop-down's choice: the key filter's, or the skin's last
 /// choice, "All", until one is made.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show_choices(
     (density, messages): (
         Option<Res<crate::local_settings::ParticleDensity>>,
@@ -1577,7 +1571,6 @@ pub(crate) fn headings(
 
 /// Fills each list the client fills, again whenever what it shows changes:
 /// the key list with the keys the filter chooses.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fill_lists(
     mut commands: Commands,
     filter: Res<KeyFilter>,
@@ -1686,7 +1679,6 @@ type ScrolledList = Or<(
 )>;
 
 /// Scrolls the list or text box the wheel turns.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn scroll_lists(
     wheel: Res<crate::windows::pointer::Wheel>,
     mut lists: Query<(&ComputedNode, &mut ScrollPosition), ScrolledList>,

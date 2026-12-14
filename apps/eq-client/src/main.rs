@@ -1,6 +1,7 @@
 #![doc = "Native EQ client entry point: login, online play and offline asset previews."]
 
 mod gaps;
+mod generations;
 mod logins;
 mod presets;
 mod session;
@@ -775,7 +776,8 @@ fn viewer_config(
 ) -> ViewerConfig {
     ViewerConfig {
         build_identity: Some(BUILD_IDENTITY),
-        estimate_titanium_resources: client == Some(InstalledClient::Titanium),
+        estimate_titanium_resources: client
+            .is_some_and(|client| crate::generations::installed(client).estimates_resources),
         projection: match arguments.camera {
             CameraStyle::Perspective => ProjectionStyle::Perspective,
             CameraStyle::Orthographic => ProjectionStyle::Orthographic,

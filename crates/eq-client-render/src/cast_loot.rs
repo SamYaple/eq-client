@@ -91,7 +91,7 @@ pub(super) fn request(
     }))
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     mut chat: ResMut<ChatState>,
     mut online: ResMut<OnlineState>,

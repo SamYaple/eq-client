@@ -32,7 +32,6 @@ fn kept() -> impl Iterator<Item = WindowId> {
 /// Loads the windows the character playing left showing, and saves each
 /// change of theirs. Nothing is read or written before a character plays,
 /// and a character's file is first written when they change a window.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,

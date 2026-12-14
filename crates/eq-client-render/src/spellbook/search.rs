@@ -119,7 +119,7 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands, node: Node) {
 }
 
 /// Share the normal typing owner before chat or gameplay sees the input.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     shown: Res<Shown>,
@@ -226,7 +226,6 @@ pub(crate) fn capture(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     mut keyboard: MessageReader<KeyboardInput>,
     mut typing: ResMut<Typing>,
@@ -263,7 +262,6 @@ pub(crate) fn input(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn refresh(
     online: Res<crate::online::OnlineState>,
     names: Res<SpellNames>,
@@ -273,7 +271,6 @@ pub(crate) fn refresh(
         .refresh(online.world().spell_book(), &names, names.is_changed());
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn present(
     view: Res<BookView>,
     typing: Res<Typing>,

@@ -43,7 +43,6 @@ pub(crate) struct WatchList;
 
 /// Claim text input before chat sees the same frame's keys. Clicking elsewhere,
 /// closing the map or losing desktop focus releases it.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     shown: Res<Shown>,
@@ -73,7 +72,6 @@ pub(crate) fn focus(
 }
 
 /// Edits only the local search; Enter leaves it visible, Escape leaves typing.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     mut keyboard: MessageReader<KeyboardInput>,
     mut typing: ResMut<Typing>,
@@ -113,7 +111,6 @@ pub(crate) fn input(
 }
 
 /// Search and watch buttons never use the game outbox.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn actions(
     clicks: crate::clicks::Clicks<Control>,
     mut view: ResMut<MapView>,
@@ -146,11 +143,7 @@ pub(crate) fn actions(
 }
 
 /// Update compact labels and rebuild the watch list only when its names change.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::type_complexity,
-    clippy::too_many_arguments
-)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn update(
     mut commands: Commands,
     view: Res<MapView>,
@@ -237,7 +230,6 @@ pub(crate) fn update(
 }
 
 /// Map lists consume wheel input instead of zooming the world camera.
-#[allow(clippy::needless_pass_by_value)]
 #[allow(
     clippy::type_complexity,
     reason = "the query shares scrolling across two Bevy lists"

@@ -281,7 +281,6 @@ impl Aim<'_, '_> {
 /// Turns the wheel the notch a script's step asks for this frame over the
 /// list it scrolls. It runs after the real wheel is read and before the
 /// lists take the turn, so the list scrolls as a real wheel scrolls it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn turn(script: Option<ResMut<super::Script>>, mut wheel: ResMut<Wheel>) {
     let Some(mut script) = script.filter(|script| script.notch.is_some()) else {
         return;
@@ -396,7 +395,6 @@ pub(crate) struct SkinCursor {
 }
 
 /// Reloads each cursor shape when the active skin changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn read_cursors(
     skin: Res<crate::skin::UiSkin>,
     settings: Res<crate::ViewerSettings>,
@@ -486,7 +484,6 @@ pub(crate) struct PointerView<'w, 's> {
 
 /// Draw the scripted or parked arrow at its hotspot. The focused native
 /// pointer is presented by the window system.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn draw(
     mut commands: Commands,
     script: Option<Res<super::Script>>,

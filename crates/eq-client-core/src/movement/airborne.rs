@@ -420,7 +420,6 @@ impl AirborneController {
     /// gravity inside its ground tolerance (0x48a2f4 / 0x50ba07). The supported
     /// combined body path keeps gravity until the previous cached floor clamps
     /// the proposed position (Titanium 0x4c0391 / 0x48b78f).
-    #[allow(clippy::too_many_lines)]
     pub fn step(
         &mut self,
         world: &CollisionWorld,
@@ -443,7 +442,6 @@ impl AirborneController {
         self.step_with_guard(world, feet, physics, input, LiquidGuard::Lava)
     }
 
-    #[allow(clippy::too_many_lines)]
     fn step_with_guard(
         &mut self,
         world: &CollisionWorld,
@@ -584,7 +582,6 @@ impl AirborneController {
 
     // Keep the existing clock/velocity owner. Physics consumes its previous
     // floor before one full three-dimensional body query refreshes the cache.
-    #[allow(clippy::too_many_lines)]
     fn body_step(
         &mut self,
         world: &CollisionWorld,

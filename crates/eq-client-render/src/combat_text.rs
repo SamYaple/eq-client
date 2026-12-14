@@ -129,7 +129,7 @@ fn ink_color(
 }
 
 /// Numbers expire, disappear on disable/reset, and never generate combat outcomes.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,

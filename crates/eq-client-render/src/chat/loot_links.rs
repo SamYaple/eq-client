@@ -3,12 +3,10 @@ use super::{ChatState, OnlineState, active_link_admission};
 use crate::keys::Holder;
 use crate::{clicks::Clicks, keys::Typing};
 use bevy::prelude::*;
-use eq_client_core::GameDialect;
 
 #[derive(Component)]
 pub(crate) struct LinkAll;
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn click(
     clicks: Clicks<LinkAll>,
     online: Res<OnlineState>,
@@ -24,9 +22,8 @@ pub(crate) fn click(
 fn append(chat: &mut ChatState, online: &OnlineState) -> bool {
     let world = online.world();
     let generation = world.generation();
-    match generation {
-        GameDialect::Titanium => {}
-        GameDialect::EqMac | GameDialect::Rof2 => return false,
+    if !crate::generations::dialect(generation).loot_item_links {
+        return false;
     }
     if active_link_admission(world).is_err() {
         return false;

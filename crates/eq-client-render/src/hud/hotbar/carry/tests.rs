@@ -13,7 +13,6 @@ struct Control(u8);
 #[derive(Resource, Default)]
 struct Clicked(Vec<u8>);
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn record(clicks: Clicks<Control>, mut clicked: ResMut<Clicked>) {
     clicked.0.extend(clicks.iter().map(|control| control.0));
 }

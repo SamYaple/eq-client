@@ -25,7 +25,6 @@ pub(crate) fn install(app: &mut App, (width, height): (u32, u32)) {
 
 /// Sets the drawing area to the asked size as the window is created, where
 /// the desktop's scale made it another.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn settle(
     mut created: MessageReader<WindowCreated>,
     asked: Res<Asked>,

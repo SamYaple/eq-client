@@ -142,7 +142,6 @@ fn labels(parent: &mut ChildSpawnerCommands, width: f32, height: f32) {
     });
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn window(
     mut commands: Commands,
     online: Res<OnlineState>,
@@ -311,7 +310,7 @@ fn cell(parent: &mut ChildSpawnerCommands, words: &str, width: f32) {
     ));
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(super) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,

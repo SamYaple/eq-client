@@ -357,7 +357,7 @@ fn row(parent: &mut ChildSpawnerCommands, children: impl FnOnce(&mut ChildSpawne
         .with_children(children);
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn input(
     mut sets: ResMut<Sets>,
     (online, outbox, settings, names): (
@@ -514,7 +514,6 @@ type Labels<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn present(
     sets: Res<Sets>,
     (online, settings, names, typing): (

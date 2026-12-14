@@ -26,7 +26,6 @@ pub(crate) struct InstalledLock;
 
 /// Reads the character's window looks again when the character or world
 /// changes, and only then.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn load(
     profile: Res<crate::profile_files::Profile>,
     settings: Res<crate::ViewerSettings>,
@@ -70,7 +69,7 @@ pub(crate) fn load(
 }
 
 /// Applies installed position locks to newly built frames as well as reloads.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system wrappers.
+#[allow(clippy::type_complexity)] // Bevy system wrappers.
 pub(crate) fn lock(
     mut commands: Commands,
     looks: Res<Looks>,
@@ -145,7 +144,6 @@ fn opacity_with(
 
 /// Draws each skinned window's background as its look says, faded while the
 /// pointer is away from the window; a window without one keeps the skin's.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn dress(
     (time, looks): (Res<Time<Real>>, Res<Looks>),
     options: Option<Res<crate::options::OptionsState>>,

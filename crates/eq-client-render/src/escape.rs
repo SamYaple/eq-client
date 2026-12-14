@@ -49,7 +49,6 @@ type Frames<'w, 's> =
 /// Decides what this frame's Escape press does. An Escape that cancelled
 /// typing belongs to the chat. The login screens hold the keyboard for their
 /// boxes, so there Escape is theirs whatever the typing.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn route(
     keys: super::keys::Keys,
     inventory: Res<super::inventory::InventoryState>,

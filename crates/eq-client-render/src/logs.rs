@@ -21,7 +21,6 @@ pub(crate) struct ChatLog {
 
 /// Turns logging on or off for a `/log`, saying so as the official client
 /// does, and writes each new chat line to the character's log.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn write(
     (settings, messages): (
         Res<crate::ViewerSettings>,

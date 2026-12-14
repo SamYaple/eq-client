@@ -320,7 +320,6 @@ impl View {
 
 /// Places each thumb for the part of its box in view, and hides it while all
 /// of the box shows.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn place(
     bars: Query<&Scrollbar>,
     boxes: Query<(&ComputedNode, &ScrollPosition)>,
@@ -393,7 +392,6 @@ type Parts<'w, 's> = (
 /// Turns a press on a scrollbar into this frame's wheel for its box: an
 /// arrow scrolls a line, and again while it is held; the gutter pages toward
 /// the press; the thumb, dragged, puts the view where it is dragged.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters are value wrappers.
 pub(crate) fn scroll(
     (time, mouse): (Res<Time<Real>>, Res<ButtonInput<MouseButton>>),
     (windows, scale): (Query<&Window, With<PrimaryWindow>>, Option<Res<UiScale>>),

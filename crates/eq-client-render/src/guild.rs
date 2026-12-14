@@ -212,7 +212,6 @@ fn send(online: &OnlineState, outbox: &Outbox, inviter: &str, answer: InviteAnsw
 
 /// Asks about each guild invitation as it comes, or answers it at once,
 /// and sends the dialog's answer.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn invitations(
     (mut online, outbox): (ResMut<OnlineState>, ResMut<Outbox>),
     (mut dialog, mut pending): (ResMut<Dialog>, ResMut<Invitations>),
@@ -630,7 +629,6 @@ fn disband(
 }
 
 /// Runs the guild commands the chat noted.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn commands(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

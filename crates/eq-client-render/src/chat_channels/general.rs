@@ -104,7 +104,6 @@ fn submit(
 
 /// Reconciles the automatic rule list on a chat login, zoning, a reported
 /// level change or a checkbox change. Explicit joins belong to their own path.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn reconcile(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

@@ -169,7 +169,7 @@ pub(crate) fn testing_loot_slot(parent: &mut ChildSpawnerCommands, art: &mut Art
 
 /// Draws the corpse's item in each place of the loot window, when the loot
 /// changes or a place is drawn.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
+#[allow(clippy::type_complexity)] // Bevy system parameters.
 pub(crate) fn loot(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,
@@ -257,7 +257,6 @@ pub(super) fn figure(
 /// Group, Raid, short effects, casting, Options, Training, Skills,
 /// confirmation, note, book, bug report and feedback windows while they are
 /// open and not hidden.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn frames(
     mut commands: Commands,
     settings: Res<crate::ViewerSettings>,
@@ -320,7 +319,7 @@ pub(crate) fn toggle_bag(shown: &mut Shown, slot: InventorySlot) {
 /// drawn: its icon (or its initials without one) and its stack's count. A
 /// bag's places past its size are tinted but usable, and its window shows
 /// its name and picture.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
+#[allow(clippy::type_complexity)] // Bevy system parameters.
 pub(crate) fn contents(
     mut commands: Commands,
     (online, messages, options): (
@@ -454,7 +453,6 @@ pub(crate) fn draw(
 
 /// Draws what the other player put in each of their trade slots, when it
 /// changes or a slot is drawn.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
 pub(crate) fn theirs(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,
@@ -541,7 +539,6 @@ fn world_name(
 /// Closes a window when its Done button or close box is clicked, and a bag
 /// or the bank when Escape finds it in front; one something else opens, such
 /// as the pet window, is hidden instead.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn close(
     mut shown: ResMut<Shown>,
     escape: Res<crate::escape::Escape>,
@@ -563,7 +560,6 @@ pub(crate) fn close(
 /// stack or of a kind of coins to pick up from the skinned inventory, and
 /// closes it once they have; closing it, as its close box does, takes
 /// nothing. The client's own inventory keeps its own picker.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn quantity(
     mut shown: ResMut<Shown>,
     mut state: ResMut<crate::inventory::InventoryState>,

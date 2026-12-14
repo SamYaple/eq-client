@@ -455,10 +455,7 @@ impl ClientWorld {
         }
         self.casting.p99_gems.resolve(
             spells,
-            match self.generation {
-                crate::GameDialect::Titanium => true,
-                crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-            },
+            crate::generations::dialect(self.generation).resolves_gem_lockouts,
         );
         self.expire_casts(now);
     }
@@ -833,10 +830,12 @@ impl ClientWorld {
             // A sound the server names, for the front end to play.
             WorldEvent::Effect(crate::effects::Effect::Sound(cue)) => news.sounds.push(cue.clone()),
             shake @ WorldEvent::Effect(crate::effects::Effect::CameraShake { duration, intensity }) => {
-                match self.generation {
-                    crate::GameDialect::Titanium if self.in_world() => news.camera_shake = Some((*duration, *intensity)),
-                    crate::GameDialect::Titanium => news.ignored = true,
-                    crate::GameDialect::EqMac | crate::GameDialect::Rof2 => news.unshown = crate::gaps::variant_name(shake),
+                if !crate::generations::dialect(self.generation).shows_camera_shake {
+                    news.unshown = crate::gaps::variant_name(shake);
+                } else if self.in_world() {
+                    news.camera_shake = Some((*duration, *intensity));
+                } else {
+                    news.ignored = true;
                 }
             }
 
@@ -883,10 +882,12 @@ impl ClientWorld {
             }
 
             WorldEvent::Effect(effect @ (crate::effects::Effect::Nimbus { .. } | crate::effects::Effect::Particles { .. })) => {
-                match self.generation {
-                    crate::GameDialect::Titanium if self.session_id.is_some() && self.accepts_zone_entry_news() && !self.transfers.pending() => news.spawn_effect = Some(effect.clone()),
-                    crate::GameDialect::Titanium => news.ignored = true,
-                    crate::GameDialect::EqMac | crate::GameDialect::Rof2 => news.unshown = crate::gaps::variant_name(event),
+                if !crate::generations::dialect(self.generation).shows_spawn_effects {
+                    news.unshown = crate::gaps::variant_name(event);
+                } else if self.session_id.is_some() && self.accepts_zone_entry_news() && !self.transfers.pending() {
+                    news.spawn_effect = Some(effect.clone());
+                } else {
+                    news.ignored = true;
                 }
             }
 
@@ -905,14 +906,13 @@ impl ClientWorld {
                 self.login.suggested(*selection_id, *request_id, name.clone());
             }
             WorldEvent::ZoneUnavailable { restored_selection, .. } => {
-                if let Some((selection_id, slot)) = restored_selection {
-                    match self.generation {
-                        crate::GameDialect::Titanium => news.notices.push(Notice::EntryRefused {
-                            selection_id: *selection_id,
-                            slot: *slot,
-                        }),
-                        crate::GameDialect::EqMac | crate::GameDialect::Rof2 => (),
-                    }
+                if let Some((selection_id, slot)) = restored_selection
+                    && crate::generations::dialect(self.generation).tells_entry_refused
+                {
+                    news.notices.push(Notice::EntryRefused {
+                        selection_id: *selection_id,
+                        slot: *slot,
+                    });
                 }
             }
             WorldEvent::Expansions(expansions) => self.rules.expansions_reported(*expansions),
@@ -1478,11 +1478,7 @@ impl ClientWorld {
             }
             WorldEvent::BuffSnapshot(buffs) => self.buff_snapshot(buffs, now, news),
             WorldEvent::Buff(update) => {
-                if match self.generation {
-                    crate::GameDialect::Titanium => true,
-                    // Not built for RoF2.
-                    crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-                } && let Some(player) = self.player.as_ref()
+                if crate::generations::dialect(self.generation).tracks_active_discipline && let Some(player) = self.player.as_ref()
                 {
                     self.casting.active_discipline.observe_titanium(player.spawn_id, update);
                 }
@@ -1917,10 +1913,7 @@ const STUN_SAVED_COLOUR: u32 = 10;
 /// Titanium program has no case for 0x1b09 (read R49-6); the others are
 /// unread and keep this client's line.
 const fn tells_duel_accepted(dialect: crate::GameDialect) -> bool {
-    match dialect {
-        crate::GameDialect::Titanium => false,
-        crate::GameDialect::EqMac | crate::GameDialect::Rof2 => true,
-    }
+    crate::generations::dialect(dialect).tells_duel_accepted
 }
 
 /// The sound the Titanium program plays at a quest reward, by the sound
@@ -1966,8 +1959,5 @@ impl ClientWorld {
 /// rewards, yells and levels: the Titanium program's. The others are unread
 /// and keep this client's.
 pub(crate) const fn prints_r49_6_lines(dialect: crate::GameDialect) -> bool {
-    match dialect {
-        crate::GameDialect::Titanium => true,
-        crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).prints_reward_lines
 }

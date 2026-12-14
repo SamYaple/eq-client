@@ -67,7 +67,6 @@ fn display(
 
 /// Refreshes the snapshot from the monitors, the primary window and the
 /// renderer's adapter.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn update(
     settings: Res<crate::ViewerSettings>,
     monitors: Query<(&Monitor, Has<PrimaryMonitor>)>,

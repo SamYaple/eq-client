@@ -333,7 +333,7 @@ pub(crate) struct SlotName {
 /// Applies selection input, shows the skin's list while the character list
 /// is up, and rebuilds the cover and the client's own panel only when their
 /// state changes.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 #[allow(
     clippy::too_many_lines,
     reason = "one selection frame orders confirmation, selection input and panel refresh"
@@ -577,7 +577,6 @@ pub(super) fn update(
 /// Writes each character's name on the skin's character buttons, and the
 /// skin's own words on empty slots, dimmed only when creation is unavailable.
 /// Hovering names the character's level or explains the empty slot's action.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn names(
     online: Res<OnlineState>,
     mut words: Query<(&SlotName, &mut Text, &mut TextColor)>,

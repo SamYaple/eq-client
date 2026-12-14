@@ -300,7 +300,6 @@ pub(crate) struct HexEdit {
     profile: Option<crate::profile_files::CharacterProfile>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn focus(
     (mouse, profile): (
         Res<ButtonInput<MouseButton>>,
@@ -348,7 +347,6 @@ pub(crate) fn focus(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn edit_hex(
     mut events: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<Key>>,
@@ -390,7 +388,6 @@ pub(crate) fn edit_hex(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn pick(
     look: Option<Res<crate::chat::ChatLook>>,
     inputs: Query<(&Part, &Interaction, &RelativeCursorPosition)>,
@@ -438,7 +435,6 @@ type PaintedParts<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn present(
     look: Option<Res<crate::chat::ChatLook>>,
     options: Res<OptionsState>,

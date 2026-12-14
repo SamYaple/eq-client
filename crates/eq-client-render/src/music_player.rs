@@ -444,7 +444,6 @@ pub(crate) fn played(now: NowPlaying) -> Option<f32> {
 }
 
 /// Fills the song timer as far as the song has played, empty with none.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn song_timer(
     list: Res<Playlist>,
     now: Res<NowPlaying>,
@@ -652,7 +651,6 @@ fn mp3_length(bytes: &[u8]) -> Option<std::time::Duration> {
 }
 
 /// Writes the window's clock.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn clock(list: Res<Playlist>, now: Res<NowPlaying>, mut labels: Query<(&Clock, &mut Text)>) {
     let now = (list.state() != State::Stopped && list.current().is_some()).then_some(*now);
     for (part, mut text) in &mut labels {
@@ -859,7 +857,6 @@ impl Control {
 }
 
 /// The window's buttons, which say nothing in the chat (only `/mp3` does).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn buttons(
     clicks: crate::clicks::Clicks<Control>,
     mut list: ResMut<Playlist>,
@@ -897,7 +894,6 @@ fn buttons(
 }
 
 /// Adds the files the file window chose, or saves the list where it said.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn chosen_files(
     mut files: ResMut<crate::file_window::FileWindow>,
     mut list: ResMut<Playlist>,
@@ -944,7 +940,6 @@ fn said(
 }
 
 /// Answers a typed `/mp3`.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn answers(
     mut chat: ResMut<crate::chat::ChatState>,
     mut list: ResMut<Playlist>,
@@ -1044,7 +1039,6 @@ fn answers(
 /// Plays the current song: starts its voice when a different song should
 /// play, pauses and resumes it, and moves on when it ends. A file that
 /// cannot be read or decoded is skipped.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn play(
     mut commands: Commands,
     mut list: ResMut<Playlist>,

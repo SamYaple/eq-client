@@ -459,7 +459,6 @@ const FILE: &str = "abilities";
 /// Loads the choices of whoever is playing, and saves each change once
 /// they are the player's own. Before the first choice nothing is written,
 /// and the installed client's file is only read.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,

@@ -4,7 +4,7 @@ use crate::{
     find_path::PlayerSnapshot, online::OnlineState,
 };
 use bevy::prelude::*;
-use eq_client_core::{Capability, GameDialect, axes, world::ClientWorld};
+use eq_client_core::{Capability, axes, world::ClientWorld};
 
 type DrawnPlayer<'w, 's> = Query<
     'w,
@@ -36,15 +36,16 @@ fn floor_bypass(world: &ClientWorld) -> Option<bool> {
 }
 
 pub(super) fn admission(world: &ClientWorld) -> Option<u64> {
-    match world.generation() {
-        GameDialect::Titanium if world.in_world() && world.can(Capability::Raiding) => {
-            world.session_id()
-        }
-        GameDialect::Titanium | GameDialect::EqMac | GameDialect::Rof2 => None,
+    if crate::generations::dialect(world.generation()).raid_find_player
+        && world.in_world()
+        && world.can(Capability::Raiding)
+    {
+        world.session_id()
+    } else {
+        None
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn snapshot(
     online: Res<OnlineState>,
     player: DrawnPlayer,

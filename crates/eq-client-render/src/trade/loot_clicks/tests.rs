@@ -8,7 +8,6 @@ use eq_client_core::{
 use eq_client_core::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 use std::sync::mpsc::{self, Receiver};
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn ordinary(mut commands: Commands) {
     super::super::show_panel(
         &mut commands,
@@ -38,7 +37,6 @@ fn ordinary(mut commands: Commands) {
     );
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn skinned(mut commands: Commands, mut art: crate::sheets::Art) {
     commands.spawn(Node::default()).with_children(|parent| {
         crate::skinned::testing_loot_slot(parent, &mut art, 0);

@@ -128,7 +128,6 @@ impl Surface<'_> {
 }
 
 #[cfg(test)]
-#[allow(clippy::float_cmp, reason = "exactly retained or assigned pad state")]
 mod tests {
     use super::*;
     use crate::movement::{CollisionInstance, CollisionMesh, MotionStep, PROVISIONAL_PHYSICS};

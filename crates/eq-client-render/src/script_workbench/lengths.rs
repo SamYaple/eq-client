@@ -114,7 +114,7 @@ pub(super) fn selector(commands: &mut Commands, tab: Tab, length: RunLength) -> 
 
 /// Opening never changes the length; only choosing a row does. One dropdown
 /// is open at a time, and Escape dismisses it before it can close the window.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn input(
     selectors: crate::clicks::Clicks<Selector>,
     actions: crate::clicks::Clicks<view::Action>,

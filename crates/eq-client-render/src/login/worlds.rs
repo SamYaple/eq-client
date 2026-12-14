@@ -72,7 +72,7 @@ pub(crate) fn first(servers: &[ServerChoice], last: Option<&str>) -> Option<usiz
 
 /// Takes the player's presses while the list shows, and draws the window
 /// again when what it shows changes.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn worlds(
     mut commands: Commands,
     (mut front, mut online, mut link): (ResMut<FrontEnd>, ResMut<OnlineState>, Link),
@@ -183,7 +183,6 @@ pub(super) fn last_world(front: &FrontEnd, online: &OnlineState) -> Option<usize
 
 /// Scrolls the list of worlds as the wheel turns over it, and keeps the
 /// highlighted world in view as Up and Down browse.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn scroll(
     front: Res<FrontEnd>,
     wheel: Res<crate::windows::pointer::Wheel>,

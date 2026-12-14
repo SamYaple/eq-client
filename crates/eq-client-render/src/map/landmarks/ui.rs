@@ -106,11 +106,7 @@ pub(super) fn guidance(player: WorldPosition, point: [f32; 3]) -> String {
 }
 
 /// Updates the editor and its list. Selecting a list entry centers the map.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::type_complexity
-)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn present(
     mut commands: Commands,
     state: Res<Landmarks>,
@@ -206,7 +202,6 @@ pub(crate) struct Drawn {
 
 /// Put personal landmarks on the same projection as the map geometry and
 /// entity markers. These decorations never intercept a canvas click.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn draw(
     mut commands: Commands,
     view: Res<MapView>,

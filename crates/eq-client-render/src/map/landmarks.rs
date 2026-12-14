@@ -104,7 +104,6 @@ fn encode(places: &BTreeMap<String, [f32; 3]>) -> String {
 
 /// Reuse the character profile store, with an exact zone key and no shared
 /// fallback. A scope switch drops draft text and selections.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn follow(
     settings: Res<crate::ViewerSettings>,
     profile: Res<Profile>,
@@ -198,7 +197,6 @@ fn draft(input: &str, player: Option<WorldPosition>) -> Option<(&str, [f32; 3])>
 }
 
 /// Save, locate or delete a landmark without sending a game command.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn actions(
     clicks: crate::clicks::Clicks<Action>,
     online: Res<OnlineState>,

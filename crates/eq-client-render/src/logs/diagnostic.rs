@@ -5,7 +5,6 @@ use eq_client_core::chat::{ChatHistory, ChatTab};
 /// A private tester can opt in with `eq_client_render::chat_lines=trace`.
 /// Default logging emits no chat contents. Only finalized visible history is
 /// used: no login input, command drafts, packet bytes or inventory records.
-#[allow(clippy::needless_pass_by_value)] // Bevy's system parameters.
 pub(crate) fn trace_lines(
     online: Res<crate::online::OnlineState>,
     chat: Res<crate::chat::ChatState>,

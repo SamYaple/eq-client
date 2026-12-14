@@ -67,7 +67,6 @@ impl LeftButton {
 ///
 /// It runs after Bevy's focus and after a script's pointer, which presses and
 /// lets go as the player does.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn track(
     mouse: Res<ButtonInput<MouseButton>>,
     controls: Query<(
@@ -232,7 +231,6 @@ mod tests {
     #[derive(Resource, Default)]
     struct Clicked(Vec<u8>);
 
-    #[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
     fn record(clicks: Clicks<Control>, mut clicked: ResMut<Clicked>) {
         clicked.0.extend(clicks.iter().map(|control| control.0));
     }

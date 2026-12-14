@@ -155,7 +155,6 @@ pub(crate) fn decide(
 /// text, prints the player's own line in the emote colour, and sends and
 /// plays the animation. The Mac-era client keeps this client's earlier
 /// answer.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn run(
     mut chat: ResMut<ChatState>,
     mut online: ResMut<OnlineState>,

@@ -1,7 +1,7 @@
 //! Opt-in positioning for an attack the player already requested.
 //! Produces ordinary steering only; it never targets, attacks or changes reach.
 use super::follow;
-use eq_client_core::{GameDialect, SpawnKind, WorldPosition, abilities, world::ClientWorld};
+use eq_client_core::{SpawnKind, WorldPosition, abilities, world::ClientWorld};
 use glam::{Vec2, Vec3};
 use std::time::{Duration, Instant};
 use tracing::trace;
@@ -380,9 +380,10 @@ fn target(
         x: there.x,
         y: there.y,
     };
-    let (radius, in_range) = match world.generation() {
-        GameDialect::EqMac => (16., abilities::eqmac::in_melee_range(own, there)),
-        GameDialect::Titanium | GameDialect::Rof2 => (
+    let (radius, in_range) = if crate::generations::dialect(world.generation()).mac_melee_range {
+        (16., abilities::eqmac::in_melee_range(own, there))
+    } else {
+        (
             reach(
                 abilities::Body {
                     x: 0.,
@@ -396,7 +397,7 @@ fn target(
                 },
             ),
             abilities::in_melee_range(own_body, target_body),
-        ),
+        )
     };
     trace!(target: "eq_client_render::motion::melee", own_race = own_body.race, own_size = own_body.size,
         target_race = target_body.race, target_size = target_body.size, radius, in_range,

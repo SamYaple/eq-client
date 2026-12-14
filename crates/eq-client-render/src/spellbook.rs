@@ -604,11 +604,7 @@ fn spawn_body(parent: &mut ChildSpawnerCommands) {
 }
 
 /// Browses known spells and requests gem assignments without predicting server state.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update(
     shown: Res<super::windows::Shown>,
     (keys, inspection): (crate::keys::Keys, Option<Res<crate::spell_info::Gesture>>),
@@ -905,10 +901,7 @@ pub(crate) fn memorize_pending(world: &ClientWorld) -> bool {
 /// Titanium's update-driven memorization remains active while standing or
 /// casting another gem. The worker progress distinguishes it from scribing.
 pub(crate) fn titanium_memorizing(world: &ClientWorld) -> bool {
-    let titanium = match world.generation() {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
+    let titanium = crate::generations::dialect(world.generation()).update_driven_memorizing;
     titanium
         && world.memorization_progress().is_some()
         && matches!(
@@ -1313,10 +1306,6 @@ impl ScribeRefusal {
 /// Shares admission, cursor and book validation between presentation and
 /// submission; the stamp is the one the outbox gives a command made now. The
 /// scroll goes into the book's first empty place, or into the place given.
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 fn prepare_scribe(
     online: Option<&super::online::OnlineState>,
     book: Option<&eq_client_core::SpellBook>,
@@ -1328,11 +1317,8 @@ fn prepare_scribe(
     let online = online.ok_or_else(|| own("Connect to scribe a scroll"))?;
     let stamp = stamp.ok_or_else(|| own("Connect to scribe a scroll"))?;
     let world = online.world();
-    match world.generation() {
-        eq_client_core::GameDialect::Titanium => titanium_press(world, book, place, names)?,
-        // Titanium's, inferred for RoF2 (6.489).
-        eq_client_core::GameDialect::Rof2 => titanium_press(world, book, place, names)?,
-        eq_client_core::GameDialect::EqMac => {}
+    if crate::generations::dialect(world.generation()).scribe_press_read {
+        titanium_press(world, book, place, names)?;
     }
     if world.inventory_moves_pending() {
         return Err(own("Wait for queued item moves before scribing"));

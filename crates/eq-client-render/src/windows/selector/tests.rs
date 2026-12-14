@@ -3,6 +3,7 @@ use crate::online::{
     OnlineState,
     testing::{admit, generation, news, player},
 };
+use eq_client_core::GameDialect;
 use eq_client_core::{WorldEvent, rules::Expansions};
 
 fn state(dialect: GameDialect, class: Option<u32>) -> OnlineState {

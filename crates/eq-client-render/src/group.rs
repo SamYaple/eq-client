@@ -13,7 +13,6 @@ use eq_client_core::{group::GroupCommand, stamp::Stamp};
 pub(crate) struct JoinButton;
 
 /// Joins the group the player was invited to when Follow is pressed.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn join(
     online: Res<super::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,

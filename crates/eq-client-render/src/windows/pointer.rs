@@ -45,7 +45,6 @@ type WheelSurfaces<'w, 's> = Query<
 
 /// Reads the wheel once and gives it to the topmost surface under the pointer
 /// that takes it, so one turn scrolls one thing.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn wheel(
     mut events: MessageReader<MouseWheel>,
     windows: Query<&Window, With<PrimaryWindow>>,

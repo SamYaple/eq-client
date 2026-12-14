@@ -727,7 +727,6 @@ type PoseContext<'w, 's> = (
 );
 
 /// Updates local animation only; it cannot send movement or gameplay commands.
-#[allow(clippy::needless_pass_by_value)]
 #[allow(
     clippy::too_many_lines,
     reason = "keep one animation frame's death, equipment and pose ordering together"
@@ -1156,7 +1155,6 @@ impl AnimatedCharacter {
 /// official client does is inferred, checklist item 6.282.
 ///
 /// [`Fix::CorpsesAlongGround`]: eq_client_core::qol::Fix::CorpsesAlongGround
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn lie(
     options: Res<crate::options::OptionsState>,
     corpses: Query<(&AnimatedCharacter, &Corpse)>,

@@ -84,7 +84,6 @@ pub(crate) fn chat_words(key: ChatKey, last_teller: Option<&str>) -> Option<Stri
 }
 
 /// Runs the key commands pressed this frame.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn run(
     keys: Keys,
     mut chat: ResMut<ChatState>,

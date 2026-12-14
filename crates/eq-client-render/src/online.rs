@@ -516,7 +516,6 @@ pub(super) fn world(online: Option<&OnlineState>) -> &ClientWorld {
 
 /// Runs the world's clocks each frame: doors the server leaves open swing
 /// shut, and refreshed gems start their timers.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn tick(
     mut state: ResMut<OnlineState>,
     names: Option<Res<super::spellbook::SpellNames>>,
@@ -907,7 +906,6 @@ impl Panels<'_> {
 /// a server type that leaves such a death to the client. The session checks
 /// it again; until it takes the report, the world asks again on the
 /// server's next one.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn report_bleed_out(
     mut state: ResMut<OnlineState>,
     outbox: ResMut<super::outbox::Outbox>,
@@ -934,12 +932,11 @@ fn vanished(front: Option<&super::login::FrontEnd>) -> bool {
 
 /// Tells the world which generation's program carries spawns on between
 /// reports: the installed client's.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn carry_as(settings: Res<ViewerSettings>, mut state: ResMut<OnlineState>) {
     if settings.is_changed() || state.is_added() {
         state
             .world
-            .carry_as(super::entities::dialect(settings.0.installed_client));
+            .carry_as(crate::generations::speaks(settings.0.installed_client));
     }
 }
 
@@ -963,7 +960,6 @@ type ReceiveContext<'w, 's> = (
 /// Applies the session's news to the world and shows what it changed. The
 /// world decides what each update means; this only hands its changes to the
 /// panels, the chat and the scene.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 #[allow(
     clippy::too_many_lines,
     reason = "keep ordered world reduction, panel resets and zone loading together"
@@ -1373,12 +1369,8 @@ fn start_entry(
             luclin_models,
             eq_client_core::player_models::offered(state.world.expansions()),
         );
-        let titanium_swimming = match drawn_by.0 {
-            eq_client_assets::ui::InstalledClient::Titanium => true,
-            // RoF2's water is not read yet.
-            eq_client_assets::ui::InstalledClient::EqMac
-            | eq_client_assets::ui::InstalledClient::Rof2 => false,
-        } && state.world.can(eq_client_core::Capability::Swimming);
+        let titanium_swimming = crate::generations::installed(drawn_by.0).water_read
+            && state.world.can(eq_client_core::Capability::Swimming);
         state.loading.start(id, move || {
             let loading = std::time::Instant::now();
             let entry =

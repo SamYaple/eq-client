@@ -620,12 +620,8 @@ impl KeyMap {
     /// The selected installation's keyboard seed, before this client's edits.
     pub(super) fn for_settings(settings: &super::ViewerConfig) -> Self {
         let mut map = Self::for_client(settings.installed_client);
-        let imports = match settings.installed_client {
-            eq_client_assets::ui::InstalledClient::Titanium => true,
-            // RoF2's key files are not read yet.
-            eq_client_assets::ui::InstalledClient::EqMac
-            | eq_client_assets::ui::InstalledClient::Rof2 => false,
-        };
+        let imports =
+            crate::generations::installed(settings.installed_client).imports_movement_keys;
         if imports && let Some(directory) = settings.eq_directory.as_deref() {
             map.import_titanium_movement(directory);
         }
@@ -659,11 +655,8 @@ impl KeyMap {
         // Titanium's Tab is Toggle Target (128), so Target Next has no
         // default key there (Adam 12-08); it stays listed to be bound.
         read.entry(Act::TargetNext).or_default();
-        match client {
-            // This client's own movement keys, where the program is P99's.
-            eq_client_assets::ui::InstalledClient::Titanium => wasd(&mut read),
-            eq_client_assets::ui::InstalledClient::EqMac
-            | eq_client_assets::ui::InstalledClient::Rof2 => {}
+        if crate::generations::installed(client).seeds_wasd {
+            wasd(&mut read);
         }
         // EqMac has no native map action. Use Titanium's verified map keys
         // only if the entire native table, including unsupported commands,
@@ -1364,7 +1357,6 @@ impl Keys<'_, '_> {
 
 /// Native holds end at focus loss. A script may reassert its authored holds
 /// afterwards through its usual focus/background policy.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn release_on_focus_loss(
     mut focus: MessageReader<bevy::window::WindowFocused>,
     windows: Query<Entity, With<PrimaryWindow>>,

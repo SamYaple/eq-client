@@ -115,25 +115,22 @@ impl ClientWorld {
         if !self.in_world() || !self.inventory.received() || self.inventory.stale() {
             return Err(Missing::Inventory);
         }
-        match self.generation() {
-            crate::GameDialect::Titanium => {
-                let coins = self.carried_coin_count().ok_or(Missing::Coins)?;
-                self.inventory()
-                    .titanium_display_weight_tenths(coins)
-                    .map_err(|reason| match reason {
-                        WeightUnavailable::Prediction => Missing::Prediction,
-                        WeightUnavailable::Inventory
-                        | WeightUnavailable::Container
-                        | WeightUnavailable::Augments => Missing::Inventory,
-                    })
-            }
-            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => {
-                self.movement_weight()
-                    .map(|tenths| crate::inventory::DisplayWeight {
-                        tenths,
-                        forecasted: false,
-                    })
-            }
+        if crate::generations::dialect(self.generation()).display_weight_read {
+            let coins = self.carried_coin_count().ok_or(Missing::Coins)?;
+            self.inventory()
+                .titanium_display_weight_tenths(coins)
+                .map_err(|reason| match reason {
+                    WeightUnavailable::Prediction => Missing::Prediction,
+                    WeightUnavailable::Inventory
+                    | WeightUnavailable::Container
+                    | WeightUnavailable::Augments => Missing::Inventory,
+                })
+        } else {
+            self.movement_weight()
+                .map(|tenths| crate::inventory::DisplayWeight {
+                    tenths,
+                    forecasted: false,
+                })
         }
     }
 

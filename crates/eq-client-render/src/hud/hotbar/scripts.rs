@@ -296,7 +296,7 @@ impl Runs {
 }
 
 /// Native slot clicks and bound hotkeys use the ordinary click/carry routing.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn input(
     mut commands: Commands,
     keys: crate::keys::Keys,
@@ -375,7 +375,7 @@ pub(crate) fn input(
 }
 
 /// Reflects the real executor after ordinary slot presentation, before text fit.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn presentation(
     mut commands: Commands,
     bindings: Res<Bindings>,

@@ -41,7 +41,6 @@ pub(crate) struct FreeCamera {
 }
 
 /// Toggles before character input, and leaves free camera on an admission change.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 pub(crate) fn toggle_free(
     mut commands: Commands,
     keys: crate::keys::Keys,
@@ -111,7 +110,7 @@ impl FreeCamera {
 
 /// Flies only the detached view, with the same keyboard ownership and mouse
 /// sensitivity as the character controls. No collision or network path runs here.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fly_camera(
     keys: crate::keys::Keys,
     navigation: Res<crate::navigation::NavigationKeys>,
@@ -208,7 +207,7 @@ pub(crate) struct LookOwnership {
 
 /// Reads native button edges before UI focus. The button resource can then
 /// hide a captured press without also erasing the look's held state.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn look(
     mut look: ResMut<MouseLook>,
     mut aim: ResMut<MouseAim>,
@@ -298,7 +297,6 @@ fn mouse_turn_capped(yaw: f32, race: Option<u32>, seconds: f32) -> f32 {
 
 /// Samples horizontal look before locomotion. An online absolute turn starts
 /// from the existing view, and offline the input turns the orbit directly.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn turn(
     look: Res<MouseLook>,
     (online, controller): (
@@ -452,11 +450,7 @@ impl CameraBody {
     }
 }
 
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::type_complexity
-)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn orbit_camera(
     collision: Option<Res<Collision>>,
     time: Res<Time>,
@@ -615,7 +609,6 @@ fn preview_orbit(
 
 /// Changes visibility on the existing local model/gear hierarchy in the
 /// frame the camera enters or leaves first person.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn show_player(
     cameras: Query<(&OrbitCamera, Has<FreeCamera>)>,
     mut players: Query<&mut Visibility, With<Player>>,

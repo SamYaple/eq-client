@@ -20,7 +20,7 @@ use bevy::prelude::*;
 use eq_client_assets::regions::Medium;
 use eq_client_core::hazards::HazardCommand;
 use eq_client_core::{
-    Capability, ClientCommand, GameDialect, PlayerState,
+    Capability, ClientCommand, PlayerState,
     breath::{Air, Breath, Sample, titanium_capacity, water_breathing_race},
     hazards::{LiquidHazard, LiquidObservation},
     qol::Fix,
@@ -126,11 +126,7 @@ impl AirState {
         let scope = world.session_id().zip(world.player()).filter(|_| {
             !world.ended()
                 && !world.is_dead()
-                && match world.generation() {
-                    GameDialect::Titanium => true,
-                    // RoF2's water is not read yet.
-                    GameDialect::EqMac | GameDialect::Rof2 => false,
-                }
+                && crate::generations::dialect(world.generation()).breath_read
         });
         // Skipping the counter withholds the drowning reports every Titanium
         // session takes, so the departure gate applies as it does elsewhere.
@@ -264,7 +260,6 @@ fn observe_head(
     (Some(medium), sample)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     (online, motion, real): (
         Res<OnlineState>,
@@ -357,7 +352,6 @@ pub(super) struct Fallback;
 #[derive(Component)]
 pub(super) struct NativeGauge;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn fallback(
     mut commands: Commands,
     state: Res<State>,

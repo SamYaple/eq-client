@@ -40,7 +40,6 @@ pub(crate) struct NameTags(BTreeMap<Entity, Entity>);
 /// Sets how much of players' names shows, as a `/shownames` asked, and says
 /// so as the official client does: in its words where the installation has
 /// them.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn request(
     mut chat: ResMut<crate::chat::ChatState>,
     mut options: ResMut<crate::options::OptionsState>,
@@ -84,7 +83,7 @@ fn visible_head(
 
 /// Draws a name over the player's head and every drawn spawn's, and takes
 /// away those of spawns gone or hidden by the options.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters.
+#[allow(clippy::too_many_arguments)] // Bevy system parameters.
 pub(crate) fn update(
     mut commands: Commands,
     (online, nearby, options, scale): (

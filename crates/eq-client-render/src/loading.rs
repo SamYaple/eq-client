@@ -198,7 +198,6 @@ fn alternatives(directory: &Path) -> Vec<PathBuf> {
 }
 
 /// Reads the stock loading screen once before it is needed.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn prepare(
     settings: Res<crate::ViewerSettings>,
     messages: Option<Res<crate::hud::messages::Messages>>,
@@ -211,7 +210,9 @@ fn prepare(
         screen.picture = picture(pixels, &mut images);
         screen.line = line;
     }
-    if let (InstalledClient::Titanium, Some(directory)) = (client, directory) {
+    if crate::generations::installed(client).loading_alternatives
+        && let Some(directory) = directory
+    {
         screen.alternatives = alternatives(directory);
     }
 }
@@ -459,7 +460,6 @@ pub(crate) fn install(app: &mut App) {
 /// Fills the bar of every cover drawing it to the step the move has
 /// reached, and writes in it the first sentence of the world's latest
 /// message of the day once one has come, else the string table's line.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn fill(
     loading: Res<Loading>,
     screen: Res<Screen>,
@@ -520,7 +520,6 @@ fn first_sentence(message: &str) -> &str {
 
 /// Keep the same chosen image through Enter World and admission. Prepare a
 /// new alternate after the cover goes down, or when Loading Art is picked.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn refresh_cover(
     mut commands: Commands,
     options: Res<crate::options::OptionsState>,
@@ -579,7 +578,6 @@ impl Screen {
 /// while its scene loads, for up to [`STUCK`] seconds, then until the spawns
 /// around the player are drawn, at least [`SETTLE`] and at most [`MOST`]
 /// seconds after the scene.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn track(
     time: Res<Time>,
     online: Res<crate::online::OnlineState>,
@@ -665,7 +663,6 @@ fn report(before: Phase, after: Phase, settled: bool) {
 /// Shows the cover while the player moves between zones, and hides it
 /// otherwise. While its drawing waits for the player's casting gesture, it
 /// is there but clear, so it still takes the pointer.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn show(
     time: Res<Time>,
     mut loading: ResMut<Loading>,
@@ -713,7 +710,6 @@ fn show(
 }
 
 #[cfg(test)]
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn spawn(mut commands: Commands, screen: Res<Screen>) {
     let shade = screen.shade(1);
     cover(

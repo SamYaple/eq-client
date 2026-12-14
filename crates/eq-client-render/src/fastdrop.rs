@@ -35,7 +35,6 @@ fn response(mode: Option<NoSafeDrop>) -> (u32, &'static str) {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn answers(
     mut chat: ResMut<ChatState>,
     mut options: ResMut<crate::options::OptionsState>,

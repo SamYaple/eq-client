@@ -49,7 +49,6 @@ type Controls<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     (keys, mouse, real): (
         Keys,
@@ -70,10 +69,7 @@ pub(crate) fn input(
     let world = online.world();
     gesture.book_tap = None;
     gesture.right = false;
-    gesture.handles_book = match world.generation() {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
+    gesture.handles_book = crate::generations::dialect(world.generation()).book_gestures;
     let left = mouse.pressed(MouseButton::Left);
     let left_up = mouse.just_released(MouseButton::Left);
     if mouse.just_pressed(MouseButton::Left) || (!left && !left_up) {

@@ -42,7 +42,6 @@ pub(crate) fn install(app: &mut App) {
 }
 
 /// Build a corner button and a menu whose outside-click shield prevents fallthrough.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn spawn(mut commands: Commands, control: Option<Res<Bridge>>) {
     let has_runbook = control.is_some();
     commands.spawn((
@@ -163,7 +162,6 @@ fn entries(panel: &mut ChildSpawnerCommands, has_runbook: bool) {
 }
 
 /// Close after choosing an entry, clicking outside, or consuming this layer's Escape.
-#[allow(clippy::needless_pass_by_value)]
 fn input(
     keys: crate::keys::Keys,
     launcher: crate::clicks::Clicks<Launcher>,
@@ -217,7 +215,6 @@ const fn opacity(interaction: Interaction) -> f32 {
 type PopupNodes<'w, 's> =
     Query<'w, 's, &'static mut Node, (Or<(With<Panel>, With<Dismiss>)>, Without<Entry>)>;
 
-#[allow(clippy::needless_pass_by_value)]
 fn present(
     menu: Res<Menu>,
     shown: Res<Shown>,
@@ -255,7 +252,7 @@ fn present(
 }
 
 /// Resolve button states through the existing skin cache, including custom skins.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn artwork(
     mut commands: Commands,
     menu: Res<Menu>,
@@ -322,7 +319,6 @@ fn artwork(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn scroll(
     wheel: Res<super::pointer::Wheel>,
     mut panels: Query<(&ComputedNode, &mut ScrollPosition), With<Panel>>,

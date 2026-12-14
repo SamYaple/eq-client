@@ -130,11 +130,7 @@ pub(super) fn shown_buff<'a>(
     buffs.in_window(window, button)
 }
 
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::type_complexity,
-    clippy::too_many_arguments
-)]
+#[allow(clippy::type_complexity)]
 pub(super) fn cancel(
     mouse: Res<ButtonInput<MouseButton>>,
     online: Res<OnlineState>,
@@ -266,7 +262,7 @@ fn cancellable(names: &SpellNames, spell: u32) -> Option<bool> {
 /// Rebuilds only buff content, keeping the title bar and its saved layout
 /// intact. Where the skin draws the window, it keeps only the frame, which
 /// the skin fills.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update(
     mut commands: Commands,
     online: Res<OnlineState>,
@@ -482,7 +478,6 @@ fn content(
 /// Says what the hovered buff is and how long it has left, about, where the
 /// quality-of-life fix counts it down ([`Fix::BuffTimeLeft`]), and otherwise
 /// the duration the server gave without pretending it is a countdown.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn hover(
     (online, options): (Res<OnlineState>, Res<crate::options::OptionsState>),
     names: Res<SpellNames>,
@@ -615,7 +610,6 @@ fn time_left_label(left: TimeLeft) -> String {
 
 /// Names the buff under the pointer in the skin's effects windows, as the
 /// client's own window does.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn skinned_details(
     (online, options): (Res<OnlineState>, Res<crate::options::OptionsState>),
     names: Res<SpellNames>,
@@ -661,7 +655,6 @@ pub(super) fn skinned_details(
 /// effect, such as a song, and closes it with the last one. Without the
 /// skin's effects window, or a client known to have the short one, the
 /// client's own lists them with the rest.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn short_window(
     (online, settings): (Res<OnlineState>, Res<crate::ViewerSettings>),
     skinned: Res<crate::skinned::Skinned>,

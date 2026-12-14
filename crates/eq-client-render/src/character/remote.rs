@@ -17,9 +17,8 @@ impl<'a> Motion<'a> {
         now: Instant,
     ) -> Option<Self> {
         let spawn = world.spawn(remote.id)?;
-        match world.generation() {
-            eq_client_core::GameDialect::Titanium => (),
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => return None,
+        if !crate::generations::dialect(world.generation()).remote_motion_read {
+            return None;
         }
         if spawn.state.kind != eq_client_core::SpawnKind::Player {
             return None;

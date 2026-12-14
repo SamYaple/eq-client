@@ -15,10 +15,6 @@ use eq_client_core::{
 use eq_client_core::{stamp::Stamp, targets::TargetCommand};
 
 #[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one ride, its step-off and its sinking"
-)]
 fn a_ride_carries_the_feet_by_the_lifts_own_rise_across_any_frame_gap() {
     use eq_client_core::doors::{Door, DoorTable, DoorUpdate};
     use eq_client_core::movement::CollisionWorld;
@@ -2453,7 +2449,6 @@ impl IntentFrom for Controls {
 }
 
 #[test]
-#[allow(clippy::float_cmp, reason = "The constants are copied, not computed")]
 fn each_client_falls_by_its_own_physics_and_spaces_its_jumps_its_own_way() {
     // Titanium reads the same header field with the same step and air.
     let titanium = climbing(
@@ -3412,10 +3407,6 @@ fn landing_on_a_boundary_does_not_trigger_it_again() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "exactly retained or assigned physical state"
-)]
 fn local_pad_reset_keeps_momentum_and_input_but_releases_old_support() {
     for velocity in [-12.0, 0.0, 8.0] {
         let now = Instant::now();
@@ -3842,10 +3833,6 @@ fn stationary_airborne_app() -> (App, mpsc::Receiver<ClientCommand>) {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "The move keeps the received horizontal coordinates"
-)]
 fn titanium_recovers_a_floor_the_size_based_probe_missed_within_one_step() {
     use eq_client_core::movement::CollisionWorld;
     use eq_network_game::movement::MovementGuard;
@@ -6230,10 +6217,6 @@ fn jesus_mode_is_inert_where_the_session_withholds_gameplay_departures() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies unchanged or explicitly assigned state"
-)]
 fn strafing_is_perpendicular_to_facing_and_never_borrows_forward_speed() {
     let map = crate::keys::testing::map(&[
         (Act::StrafeLeft, crate::keys::Chord::key(KeyCode::ArrowLeft)),

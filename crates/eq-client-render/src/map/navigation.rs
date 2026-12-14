@@ -96,7 +96,7 @@ fn zoom_at(view: &mut MapView, size: Vec2, cursor: Vec2, steps: i32) {
 }
 
 /// Pan by dragging empty canvas or a marker; a drag cancels marker selection.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn input(
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     shown: Res<Shown>,

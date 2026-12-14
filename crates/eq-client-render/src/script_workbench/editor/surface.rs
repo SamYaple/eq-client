@@ -54,11 +54,7 @@ pub(super) fn spawn(
     ));
 }
 
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss
-)]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(super) fn resize(
     surfaces: Query<&ComputedNode, With<Surface>>,
     state: Res<State>,
@@ -93,7 +89,6 @@ pub(super) fn resize(
 }
 
 /// Place the operating system's IME candidate window beside the embedded caret.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn platform(
     surfaces: Query<(&ComputedNode, &UiGlobalTransform), With<Surface>>,
     output: Query<&bevy_egui::EguiOutput, With<EditorCamera>>,

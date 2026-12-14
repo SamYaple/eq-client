@@ -214,7 +214,6 @@ pub(crate) enum Opened {
 /// guildmaster answers and closes when training ends. A window the player
 /// closes, with Done or otherwise, leaves, and stays closed until the
 /// training has ended.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn window(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -253,7 +252,6 @@ pub(crate) fn window(
 
 /// Chooses the clicked row's skill, and practices the chosen one when Train
 /// is pressed.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -286,7 +284,6 @@ const ROW_HEIGHT: f32 = 16.0;
 
 /// Fills the Training window's list again whenever a row changes: a skill's
 /// value, its cost or the choice.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,

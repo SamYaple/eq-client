@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use eq_client_assets::{db_strings::DbStrings, ui::InstalledClient};
 use eq_client_core::{
-    Capability, ClientCommand, GameDialect,
+    Capability, ClientCommand,
     options::Toggle,
     purchases::{Action, Update, leadership_cost, leadership_prerequisite},
     world::ClientWorld,
@@ -187,10 +187,7 @@ pub(crate) struct BuyButton(pub(crate) WindowId);
 pub(crate) struct Status(WindowId);
 
 pub(crate) fn aa_available(world: &ClientWorld) -> bool {
-    let titanium = match world.generation() {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    };
+    let titanium = crate::generations::dialect(world.generation()).aa_purchases;
     titanium && world.connected() && world.can(Capability::AlternateAdvancement)
 }
 
@@ -466,7 +463,7 @@ pub(super) fn open_adventure(
         .map_err(crate::outbox::Refusal::text)
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // ECS system parameters.
+#[allow(clippy::too_many_arguments)] // ECS system parameters.
 pub(crate) fn input(
     (rows, tabs): (
         crate::clicks::Clicks<Row>,
@@ -527,7 +524,6 @@ pub(crate) fn input(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // ECS system parameters.
 pub(crate) fn window(
     mut commands: Commands,
     online: Res<OnlineState>,
@@ -798,7 +794,7 @@ fn display(
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // ECS system parameters.
+#[allow(clippy::type_complexity)] // ECS system parameters.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,

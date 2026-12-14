@@ -56,7 +56,6 @@ pub(crate) fn answer(
 /// Says No to a new offer if the dialog already asks something else, where
 /// the installed client's rules say it does. The network session separately
 /// owns expiry and checks the token.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn decline_unasked(
     (mut online, outbox, asked): (
         ResMut<OnlineState>,

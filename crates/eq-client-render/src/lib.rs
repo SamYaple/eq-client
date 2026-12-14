@@ -1,4 +1,8 @@
 #![doc = "Bevy presentation, gameplay input and UI for the native EQ client and offline previews."]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy systems take their parameters by value; one crate-wide allowance replaces one per system"
+)]
 
 use std::path::{Path, PathBuf};
 use theme::Size;
@@ -81,6 +85,7 @@ mod fastdrop;
 mod file_window;
 pub mod find_path;
 mod frame_limit;
+mod generations;
 mod give;
 mod ground;
 mod group;
@@ -907,7 +912,6 @@ fn primary_window(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn setup_scene(
     mut commands: Commands,
     mut ambient_light: ResMut<GlobalAmbientLight>,
@@ -1332,7 +1336,7 @@ fn spawn_lighting(commands: &mut Commands, ambient_light: &mut GlobalAmbientLigh
     *ambient_light = daylight::launch_ambient();
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters are value wrappers.
+#[allow(clippy::too_many_arguments)] // Bevy system parameters are value wrappers.
 fn schedule_screenshot(
     mut commands: Commands,
     time: Res<Time>,
@@ -1397,7 +1401,6 @@ fn screenshot_ready(front: &login::FrontEnd, online: &online::OnlineState, cover
     !online.enabled || (front.settled(online) && !covered)
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn exit_after_screenshot(
     captured: RemovedComponents<Captured>,
     mut app_exit: MessageWriter<AppExit>,
@@ -1416,7 +1419,6 @@ fn exit_after_screenshot(
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters are value wrappers.
 fn move_player(
     keys: keys::Keys,
     online: Res<online::OnlineState>,
@@ -1498,7 +1500,6 @@ fn move_player(
 /// Shows the status line and what the player can use here, and the
 /// developer's readings (the zone's short name among them) only when the
 /// debug overlay is on. With nothing to show, the box hides.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn update_hud(
     (motion, real): (Res<motion::Controls>, real_clock::RealClock),
     (scene, settings, notices, map): (

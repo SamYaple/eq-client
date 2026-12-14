@@ -208,7 +208,6 @@ pub(crate) struct InputChanges<'w, 's> {
 /// reads Failed: the status is copied every frame while the finished run
 /// stays loaded, and a latch the player sets again afterwards stays on.
 /// This is this client's rule for its scripts; the program has none.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn stop_autorun_after_failed_script(
     status: Option<Res<crate::script::RunStatus>>,
     mut seen: Local<Option<(std::sync::Arc<()>, crate::script::Phase)>>,
@@ -231,7 +230,6 @@ pub(crate) fn stop_autorun_after_failed_script(
 }
 
 /// Produces at most one in-flight proposal; renderer stalls never accumulate distance.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(params: InputParams, mut changes: InputChanges) {
     let seated = changes.outbox.take_seat_request(params.online.world());
     if seated {
@@ -357,7 +355,6 @@ fn present_ground(
 /// Advances the player and follow camera every rendered frame between movement
 /// samples. With `eq_client_render::motion::pace` logging at debug, each
 /// frame says how fast the model was shown moving, for a sitting's numbers.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn interpolate(
     time: Res<Time>,
     online: Res<online::OnlineState>,

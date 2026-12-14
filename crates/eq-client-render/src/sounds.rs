@@ -333,7 +333,6 @@ impl Sounds {
 }
 
 /// Opens the installation's sound files off the frame thread, once.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn load(settings: Res<super::ViewerSettings>, mut sounds: ResMut<Sounds>) {
     let config = &settings.0;
     if sounds.directory.is_none() {
@@ -341,11 +340,7 @@ pub(super) fn load(settings: Res<super::ViewerSettings>, mut sounds: ResMut<Soun
             return;
         };
         if let Some(files) = config.installed_client.sound_files() {
-            let titanium = match config.installed_client {
-                eq_client_assets::ui::InstalledClient::Titanium => true,
-                eq_client_assets::ui::InstalledClient::EqMac
-                | eq_client_assets::ui::InstalledClient::Rof2 => false,
-            };
+            let titanium = crate::generations::installed(config.installed_client).race_sounds;
             let path = directory.clone();
             sounds
                 .open
@@ -470,7 +465,6 @@ pub(super) struct Playing {
 
 /// Starts the sounds asked for whose files are ready, reads those not yet
 /// read, and lets go of those waiting too long.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn update(
     mut commands: Commands,
     time: Res<Time<bevy::time::Real>>,

@@ -216,7 +216,6 @@ pub(crate) fn labels(parent: &mut ChildSpawnerCommands, width: f32, height: f32)
 
 /// Creates a movable/minimizable window on demand. The skin system replaces
 /// its fallback children when the installation supplies a usable guild list.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn window(
     mut commands: Commands,
     online: Res<OnlineState>,
@@ -292,7 +291,7 @@ fn cell(parent: &mut ChildSpawnerCommands, words: &str, width: f32, ink: Color) 
 }
 
 /// Redraws only changed rows and updates lifecycle/availability messages.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,

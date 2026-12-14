@@ -56,7 +56,6 @@ pub(crate) fn prepare(
 /// file. A character with no file of their own starts from the official
 /// client's hotbuttons, read from their ini in the installation, or from
 /// the defaults; before a character enters, the defaults stand.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,
@@ -359,7 +358,6 @@ pub(crate) const fn command(action: Action) -> Option<&'static str> {
 /// Ctrl+number binds what the control under the pointer gives the action
 /// bar, as a hold would pick it up ([`Source::binding`]); Ctrl+Shift+number
 /// empties the slot.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn update(
     keys: crate::keys::Keys,
     controls: Query<(&Interaction, &Pickable)>,
@@ -417,7 +415,6 @@ type Labels<'w, 's> = Query<
 >;
 
 /// Presents current bindings, spell identity and cooldowns independently of keyboard focus.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn presentation(
     mut commands: Commands,
     (bindings, real): (Res<Bindings>, crate::real_clock::RealClock),
@@ -610,7 +607,6 @@ type SlotWords<'w, 's> = Query<
 /// type scale, a step a frame while Bevy's measured text is wider or taller
 /// than the button, and hidden again from the largest when the words change.
 /// A button not laid out yet (a hidden window) waits until it is.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fit_words(mut words: SlotWords, areas: Query<&ComputedNode>) {
     for (text, mut fit, mut font, mut visibility, measured, parent) in &mut words {
         if text.is_changed() {
@@ -802,7 +798,6 @@ pub(crate) fn need(action: Option<Action>) -> crate::outbox::Needs {
 
 /// Keeps what each slot needs of the session in step with its binding, in
 /// the client's own bar and in the skin's alike ([`need`]).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn needs(bindings: Res<Bindings>, mut slots: Query<(&Slot, &mut crate::outbox::Needs)>) {
     for (slot, mut needs) in &mut slots {
         let wanted = need(bindings.0[slot.0]);
@@ -813,7 +808,7 @@ pub(crate) fn needs(bindings: Res<Bindings>, mut slots: Query<(&Slot, &mut crate
 }
 
 /// Item shortcuts share inventory validation, request IDs, cursor rules and worker feedback.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn item_actions(
     keys: crate::keys::Keys,
     bindings: Res<Bindings>,

@@ -22,7 +22,10 @@ fn each_server_type_installs_its_wire_generations_client() {
     ] {
         assert_eq!(installed_client(protocol), client, "{protocol:?}");
     }
-    assert_eq!(client_name(InstalledClient::Rof2), "RoF2 client");
+    assert_eq!(
+        crate::generations::client_name(InstalledClient::Rof2),
+        "RoF2 client"
+    );
 }
 
 #[test]

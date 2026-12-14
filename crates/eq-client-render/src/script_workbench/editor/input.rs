@@ -45,12 +45,7 @@ pub(super) fn install(app: &mut App) {
 }
 
 /// Uses ordered window events so a press/release in one frame stays a click.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn pointer(
     mut commands: Commands,
     window: Query<(Entity, &Window), With<PrimaryWindow>>,
@@ -239,7 +234,6 @@ fn modifiers(held: [bool; 4]) -> egui::Modifiers {
 }
 
 /// Preserve each key's modifiers, including complete shortcut chords in one frame.
-#[allow(clippy::needless_pass_by_value)]
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<Key>>,
@@ -298,7 +292,6 @@ fn keyboard(
 }
 
 /// Losing the host focus must release egui focus as well as game-input capture.
-#[allow(clippy::needless_pass_by_value)]
 fn focus(
     state: Res<State>,
     mut contexts: Query<(&mut EguiContext, &mut EguiInput), With<EditorCamera>>,

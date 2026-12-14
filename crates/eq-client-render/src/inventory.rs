@@ -28,7 +28,6 @@ pub(super) enum Tab {
 /// The inventory window: what it shows and the actions under way. The items
 /// themselves are the world's.
 #[derive(Resource, Default)]
-#[allow(clippy::struct_excessive_bools)] // These flags represent independent UI and server state.
 pub(super) struct InventoryState {
     colors: colors::Colors,
     pub hovered: bool,
@@ -321,7 +320,6 @@ const SLOT_HELP: &str = "Click a stack: quantity | Shift-click: whole stack | Ct
 
 /// Says the inventory's refusals in the chat, where the official client
 /// says them; a skinned window has no line of its own for them.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn say_refusals(
     mut state: ResMut<InventoryState>,
     mut chat: ResMut<super::chat::ChatState>,
@@ -362,7 +360,7 @@ fn put_away(
 }
 
 /// Left-click moves items. Right-tap uses an item and a hold inspects it.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn input(
     mut keys: ParamSet<(crate::keys::Keys, ResMut<super::keys::Typing>)>,
     right: right_button::Buttons,
@@ -617,7 +615,7 @@ fn visible_slots(inventory: &Inventory, tab: Tab) -> Vec<InventorySlot> {
 }
 
 /// Rebuilds rows only when contents or the selected tab change.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update(
     mut commands: Commands,
     (state, shown, options): (
@@ -720,7 +718,6 @@ pub(super) fn update(
 }
 
 /// Highlights squares and shows full names without crowding the slot grid.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn feedback(
     online: Res<super::online::OnlineState>,
     trade: Res<crate::trade::TradeState>,
@@ -803,7 +800,6 @@ pub(super) fn feedback(
 }
 
 /// Scrolls inventory without zooming or dragging the camera through the drawer.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn scroll(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut panels: Query<
@@ -842,7 +838,6 @@ pub(super) fn scroll(
 
 /// The offline preview settles its own moves, as a server would: they
 /// reach the world as news. Only the preview runs this.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn settle(
     mut state: ResMut<InventoryState>,
     mut online: ResMut<super::online::OnlineState>,

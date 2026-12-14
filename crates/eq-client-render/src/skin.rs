@@ -107,7 +107,6 @@ pub(super) fn register(app: &mut App) {
 /// keeps the choice in its own `UI_<character>_<world>.ini`; this client
 /// keeps it in its settings folder instead and never writes the
 /// installation's files.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn load(
     mut commands: Commands,
     chat: Option<ResMut<super::chat::ChatState>>,
@@ -156,7 +155,6 @@ fn load(
 
 /// Picks the skin again when the character or world changes, reading the
 /// character's settings files only then, and when the player loads one.
-#[allow(clippy::needless_pass_by_value)]
 fn follow(
     profile: Res<super::profile_files::Profile>,
     settings: Res<super::ViewerSettings>,

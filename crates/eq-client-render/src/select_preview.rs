@@ -52,7 +52,6 @@ impl AuditCaptures {
 /// Advances only after Bevy has completed the preceding capture. A camera
 /// frame is applied by the normal selection system, then at least two actual
 /// updates and a second of collision-camera settling precede the next image.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(super) fn next_capture(
     mut commands: Commands,
     mut captured: RemovedComponents<super::Captured>,
@@ -191,7 +190,6 @@ pub(crate) fn current_listed(online: &OnlineState) -> Option<Listed> {
 /// Loads the highlighted character's zone and model off the frame when the
 /// highlight changes, and stands the character in it once loaded. Leaving
 /// the screen leaves the scene for the zone's admission to replace.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn show(
     mut commands: Commands,
     mut preview: ResMut<Preview>,
@@ -344,7 +342,6 @@ fn listed_profile(online: &OnlineState) -> Option<crate::profile_files::Characte
 /// Frames the camera on a character as it comes to stand, then circles the
 /// camera around it, the character keeping its facing, until the player
 /// turns or zooms the camera.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn turn(
     time: Res<Time>,
     mut preview: ResMut<Preview>,
@@ -395,7 +392,6 @@ pub(super) struct Veiled(Visibility);
 /// Hides the game's own windows, which sit under the screens' layer, while
 /// a character shows at select, as the screen's cover hid them before;
 /// they come back as they were once it doesn't.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn veil(
     mut commands: Commands,
     preview: Res<Preview>,

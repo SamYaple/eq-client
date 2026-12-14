@@ -129,10 +129,7 @@ impl Asked {
 /// Whether the generation's program has been read for these commands
 /// (read R49-23): only Titanium's.
 const fn reads_r49_23(dialect: GameDialect) -> bool {
-    match dialect {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).report_commands_read
 }
 
 /// A line a report command prints: an installed line by its id, with this
@@ -173,7 +170,6 @@ impl ReportLine {
 }
 
 /// Prints the lines report commands asked for.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn say(
     mut chat: bevy::prelude::ResMut<super::chat::ChatState>,
     messages: Option<bevy::prelude::Res<Messages>>,

@@ -207,7 +207,6 @@ impl State {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn update(
     mut state: ResMut<State>,
     managed: Res<management::State>,
@@ -238,7 +237,6 @@ pub(crate) fn update(
 }
 
 /// Give the active edit box the shared text-input capture before chat and gameplay.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn focus(
     mut state: Option<ResMut<State>>,
     mut typing: ResMut<Typing>,
@@ -288,7 +286,6 @@ pub(crate) fn focus(
     typing.spell_search_claimed |= was || typing.has(Holder::GuildNote);
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn edit(
     mut state: Option<ResMut<State>>,
     mut typing: ResMut<Typing>,
@@ -392,7 +389,6 @@ pub(super) fn controls(parent: &mut ChildSpawnerCommands, width: f32, height: f3
     ));
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn present(
     state: Res<State>,
     online: Res<OnlineState>,

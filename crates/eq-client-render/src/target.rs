@@ -113,7 +113,6 @@ pub(super) fn centered_line(parent: &mut ChildSpawnerCommands, bounds: Node, tex
 /// Picks visible model triangles or cycles the stable ID order of nearby rendered entities.
 #[allow(
     clippy::too_many_arguments,
-    clippy::needless_pass_by_value,
     clippy::too_many_lines,
     clippy::type_complexity
 )]
@@ -241,12 +240,10 @@ pub(super) fn input(
             && !keys.pressed(Act::Use)
     });
     let now = real.now();
-    let local_drop = match scene.client() {
-        InstalledClient::Titanium => online
+    let local_drop = crate::generations::installed(scene.client()).local_ground_drop
+        && (online
             .world()
-            .can(eq_client_core::Capability::GroundDropping),
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    };
+            .can(eq_client_core::Capability::GroundDropping));
     let cursor_gesture = local_drop
         && online
             .world()
@@ -393,10 +390,7 @@ pub(super) fn input(
     {
         // Titanium's key 200 says its line only when it drops a target
         // (0x4619cd); the other generations' are unread.
-        let says_cleared = match scene.client() {
-            InstalledClient::Titanium => true,
-            InstalledClient::EqMac | InstalledClient::Rof2 => false,
-        };
+        let says_cleared = crate::generations::installed(scene.client()).says_target_cleared;
         if current.is_some() && says_cleared {
             let said = messages.as_ref().map_or_else(
                 || super::chat::Said::own(TARGET_CLEARED_WORDS),
@@ -408,12 +402,15 @@ pub(super) fn input(
         proposal = Some(None);
     } else if keys.pressed(Act::TargetSelf) {
         proposal = own_id.map(|own| {
-            Some(match scene.client() {
-                InstalledClient::Titanium if current == own_id => {
+            Some(
+                if crate::generations::installed(scene.client()).self_key_cycles_pet
+                    && current == own_id
+                {
                     keyboard::owned_pet(&online, own).unwrap_or(own)
-                }
-                InstalledClient::Titanium | InstalledClient::EqMac | InstalledClient::Rof2 => own,
-            })
+                } else {
+                    own
+                },
+            )
         });
     } else if let Some(action) = keyboard::TargetKeys::pressed(&keys) {
         native_keys.apply(action, &mut online, &outbox);
@@ -929,7 +926,6 @@ pub(crate) struct ScenePointer {
 /// Checks where a script's scene click would land: the thing's middle on
 /// the view, under no window, and the pick there naming it. Runs after the
 /// scene's input, which read the pointer, and takes the request.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn aim(
     scene: Scene,
     online: Res<OnlineState>,
@@ -1320,7 +1316,6 @@ fn shortest_named(online: &OnlineState, query: &str) -> Option<u16> {
 }
 
 /// Shows server-supplied target identity and HP; unknown HP is never shown as full.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     online: Res<OnlineState>,
     combat: Option<Res<super::combat::CombatState>>,
@@ -1385,7 +1380,6 @@ pub(super) fn update(
 
 /// Writes the target keys into the target window's tooltip from the key map,
 /// so the help follows the bindings; the window itself shows only facts.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn key_help(
     map: Res<crate::keys::KeyMap>,
     mut commands: Commands,

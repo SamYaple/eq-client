@@ -147,7 +147,6 @@ pub(crate) fn typed(input: &str) -> Option<Result<Asked, String>> {
 
 /// Sends the chat channel commands the chat noted, or says why not, and
 /// keeps an `/autojoin` list.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn answers(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,
@@ -236,7 +235,6 @@ fn autojoin_list(
 /// login: the program's "autojoining" line, then `/join list` (R49-12 c).
 /// Titanium only: only its installation's files are read, and only its
 /// session opens a link.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn autojoin(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,

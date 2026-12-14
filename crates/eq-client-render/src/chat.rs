@@ -411,7 +411,6 @@ struct ScriptRequests {
     surname: Option<crate::script::ExpectedWorld>,
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn guard_script_requests(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,
@@ -952,11 +951,8 @@ impl ChatState {
         let world = online.world();
         active_link_admission(world)?;
         let generation = world.generation();
-        match generation {
-            eq_client_core::GameDialect::Titanium => {}
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => {
-                return Err("Inventory item links are unavailable on this server".into());
-            }
+        if !crate::generations::dialect(generation).owned_item_links {
+            return Err("Inventory item links are unavailable on this server".into());
         }
         let item = world
             .inventory()
@@ -1207,7 +1203,6 @@ fn spawn_group(commands: &mut Commands, id: WindowId) -> Entity {
 }
 
 /// The close box and Escape both return detached tabs to the main dock.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn close_groups(
     mut state: ResMut<ChatState>,
     buttons: crate::clicks::Clicks<CloseGroup>,
@@ -1223,7 +1218,6 @@ pub(super) fn close_groups(
 
 /// Detached groups exist only while the world HUD is present. Their
 /// membership and tab views survive rebuilding it after zoning.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn reconcile(
     mut commands: Commands,
     state: Res<ChatState>,
@@ -1314,7 +1308,6 @@ fn tab_strip(
 }
 
 /// Creates the tabs with the strip's skin and visual order after a move.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn sync_tabs(
     mut commands: Commands,
     state: Res<ChatState>,
@@ -1475,7 +1468,6 @@ fn typing_box(parent: &mut ChildSpawnerCommands, id: WindowId, node: Node) {
 /// Routes tab presses and wheel input, reserving the wheel from the camera over chat.
 #[allow(
     clippy::too_many_arguments,
-    clippy::needless_pass_by_value,
     clippy::type_complexity,
     clippy::too_many_lines
 )]
@@ -1707,7 +1699,6 @@ pub(super) fn input(
 /// line in the same frame, and the key's repeats stay the line's until it is
 /// let go or pressed afresh (seen as a digit typed in a /say reaching the
 /// hotbar on a local run, 11-09).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn capture(
     mut keyboard: MessageReader<KeyboardInput>,
     typing: Res<crate::keys::Typing>,
@@ -1919,7 +1910,6 @@ const fn consider_rgb(kind: u16) -> Option<[u8; 3]> {
 
 /// Keeps whether the same refusal is said again however soon in step with
 /// the options ([`Fix::QuietRepeats`]).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn follow_options(
     options: Res<super::options::OptionsState>,
     mut state: ResMut<ChatState>,
@@ -1938,7 +1928,6 @@ pub(super) fn follow_options(
 
 /// Reads the chat's colours and font from the official settings again when
 /// the character or world changes, and only then.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn look(
     profile: Res<super::profile_files::Profile>,
     settings: Res<super::ViewerSettings>,
@@ -1981,7 +1970,6 @@ pub(super) fn look(
 /// Keeps the shown lines in step with the active tab's history.
 #[allow(
     clippy::too_many_arguments,
-    clippy::needless_pass_by_value,
     clippy::too_many_lines,
     clippy::type_complexity
 )] // Bevy keeps disjoint UI queries explicit; one refresh owns the coherent chat view.
@@ -3097,10 +3085,7 @@ pub(super) fn assisted(words: &str, online: &super::online::OnlineState) -> Resu
 }
 
 fn supports_own_corpse_pull(generation: eq_client_core::GameDialect) -> bool {
-    match generation {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(generation).own_corpse_pull
 }
 
 /// The targeted corpse; no target means none, including for `/corpsedrop`.
@@ -3567,7 +3552,6 @@ fn outbound(tab: ChatTab, input: &str) -> Result<OutboundChat, String> {
 }
 
 /// Applies following or the saved tab offset after layout knows wrapped text heights.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn scroll(
     state: Res<ChatState>,
     mut query: Query<(&ComputedNode, &mut ScrollPosition, Option<&InGroup>), With<Viewport>>,

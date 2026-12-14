@@ -113,7 +113,7 @@ impl Drop {
 
 /// Claims a native tab press only once it crosses the drag threshold.
 /// Scripted clicks still use the ordinary release-click tracker.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn drag_tabs(
     mut drag: ResMut<TabDrag>,
     mut chat: ResMut<ChatState>,
@@ -214,7 +214,7 @@ pub(crate) struct DragHint;
 pub(crate) struct InsertMarker;
 
 /// Paint a pointer-following action label and the exact insertion edge.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn paint(
     mut commands: Commands,
     drag: Res<TabDrag>,

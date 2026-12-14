@@ -186,7 +186,7 @@ impl Quads {
 
 /// Keep native emission rules for both installed sprites and the explicitly
 /// local absent-install presentation, with one lifecycle and one particle pool.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn update(
     mut commands: Commands,
     time: Res<Time>,

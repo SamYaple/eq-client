@@ -17,13 +17,10 @@ pub fn active(
     world: &ClientWorld,
     spells: Option<&dyn SpellCatalog>,
 ) -> bool {
-    match (client, world.generation()) {
-        (InstalledClient::Titanium, eq_client_core::GameDialect::Titanium) => (),
-        (
-            InstalledClient::Titanium,
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2,
-        )
-        | (InstalledClient::EqMac | InstalledClient::Rof2, _) => return false,
+    if !(crate::generations::installed(client).levitation_read
+        && crate::generations::dialect(world.generation()).levitation_read)
+    {
+        return false;
     }
     world.player().is_some_and(|player| {
         matches!(

@@ -253,7 +253,6 @@ pub(crate) fn ctime(modified: i64, zone: &jiff::tz::TimeZone) -> String {
 
 /// Reads the articles and what is kept of them, once the installation and
 /// the settings directory are known, and saves `news.txt` when it changed.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn load(
     settings: Res<crate::ViewerSettings>,
     mut stories: ResMut<Stories>,
@@ -291,7 +290,6 @@ fn load(
 /// At each world entry, while an article is unread: says so in the chat,
 /// and opens the window when the box is on and the character is past
 /// level 1.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn arrive(
     online: Res<OnlineState>,
     stories: Res<Stories>,
@@ -332,7 +330,6 @@ pub(crate) struct Display;
 
 /// Chooses the first unread article when the window opens, and the row
 /// clicked; the box turns automatic display on or off.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn choose(
     rows: crate::clicks::Clicks<Row>,
     automatic: crate::clicks::Clicks<AutomaticButton>,
@@ -391,7 +388,6 @@ impl StoryRows {
 }
 
 /// Fills the list again whenever the articles or the row chosen change.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn fill(
     mut commands: Commands,
     stories: Res<Stories>,
@@ -452,7 +448,6 @@ fn fill(
 }
 
 /// The chosen article in the Display box.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn show(stories: Res<Stories>, mut words: Query<&mut Text, With<Display>>) {
     for mut text in &mut words {
         if text.0 != stories.shown {

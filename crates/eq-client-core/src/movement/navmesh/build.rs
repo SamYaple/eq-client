@@ -544,7 +544,6 @@ fn append_tile(tiled: &mut Vec<Tiled>, mesh: &PolygonNavmesh, tile: (i32, i32)) 
             }
             if neighbor & RegionId::BORDER_REGION.bits() != 0 {
                 // The low two bits name the tile side the edge lies on.
-                #[allow(clippy::cast_possible_truncation)]
                 open.push(((neighbor & 0x3) as u8, a, b));
             } else {
                 links.push(Link {

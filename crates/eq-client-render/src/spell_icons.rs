@@ -40,10 +40,6 @@ impl GemArtwork {
     /// Resolve one image and its display rectangle in the slot's skin. Titanium's
     /// paired grids use the same spell index. Mac-era definitions supply a gem
     /// index separately from the renderer's choice of atlas.
-    #[expect(
-        clippy::match_same_arms,
-        reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-    )]
     fn image(
         &self,
         art: &mut super::sheets::Art,
@@ -52,11 +48,10 @@ impl GemArtwork {
         index: usize,
         spell: u32,
     ) -> Option<(ImageNode, Area)> {
-        let icon = match client {
-            InstalledClient::Titanium => names.icon(spell),
-            // Titanium's, inferred for RoF2 (6.489).
-            InstalledClient::Rof2 => names.icon(spell),
-            InstalledClient::EqMac => names.gem_icon(spell),
+        let icon = if crate::generations::installed(client).book_icons {
+            names.icon(spell)
+        } else {
+            names.gem_icon(spell)
         };
         let cell = self
             .grid
@@ -146,7 +141,6 @@ pub(super) fn gem_artwork(index: usize, gem: &SpellGem, skin: Option<String>) ->
     (artwork, image, node, focus)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn update(
     online: Res<super::online::OnlineState>,
     names: Res<super::spellbook::SpellNames>,

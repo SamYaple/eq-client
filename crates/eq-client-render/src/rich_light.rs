@@ -325,7 +325,6 @@ pub(super) fn register(app: &mut App) {
 /// light in view (Qeynos, 11-25: 160 to 163 fps). It grows its lists
 /// itself, so a zone's lamps never overflow them. `EQ_GPU_CLUSTERING=1`
 /// keeps Bevy's GPU path, to compare.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn cluster_on_cpu(settings: Option<ResMut<bevy::light::cluster::GlobalClusterSettings>>) {
     if let Some(mut settings) = settings
         && std::env::var_os("EQ_GPU_CLUSTERING").is_none()
@@ -434,7 +433,6 @@ type Positions<'w, 's> = (
 );
 
 /// Whether Rich Lighting draws the zone now, and the carried lights.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters.
 pub(super) fn gather(
     online: Res<OnlineState>,
     options: Res<OptionsState>,
@@ -503,7 +501,7 @@ pub(super) fn gather(
 
 /// Draws the zone's surfaces by their rich materials while Rich Lighting is
 /// on, and by their plain ones otherwise.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
+#[allow(clippy::type_complexity)] // Bevy system parameters.
 pub(super) fn swap(
     mut commands: Commands,
     mut state: ResMut<RichState>,
@@ -594,7 +592,6 @@ pub(super) fn swap(
 /// shows. Writing the frame into the material instead changes it on every
 /// step of the animation, and the renderer prepares every changed material
 /// again: hundreds of surfaces animate in a zone like Qeynos.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
 pub(super) fn follow_frames(
     mut commands: Commands,
     mut state: ResMut<RichState>,
@@ -639,7 +636,6 @@ pub(super) fn follow_frames(
 /// Places the zone's lamps and the carried lights while Rich Lighting is
 /// on, flickering the warm ones, and takes them away otherwise.
 #[allow(
-    clippy::needless_pass_by_value,
     clippy::type_complexity,
     clippy::too_many_arguments,
     clippy::too_many_lines
@@ -829,7 +825,6 @@ pub(super) fn lamps(
 
 /// The camera's high dynamic range, tone curve and glow while Rich Lighting
 /// is on; the original's plain colours otherwise.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn grade(
     mut commands: Commands,
     state: Res<RichState>,

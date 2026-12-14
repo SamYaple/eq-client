@@ -109,7 +109,7 @@ fn key_zoom(
 }
 
 /// Runs the look keys before the camera places its view.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn look_keys(
     keys: crate::keys::Keys,
     navigation: Res<crate::navigation::NavigationKeys>,

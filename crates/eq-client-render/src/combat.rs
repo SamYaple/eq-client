@@ -44,10 +44,7 @@ pub(super) fn request(
     // local 0x3307 line when there is none (eqgame.exe 0x466a73). Keep
     // the request ahead of native-key focus, as the typed attack forms are.
     if input.trim().eq_ignore_ascii_case("/consider")
-        && match world.generation() {
-            eq_client_core::GameDialect::Titanium => true,
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-        }
+        && crate::generations::dialect(world.generation()).plain_consider
     {
         return Some(request_stamp(world, outbox).map(|stamp| {
             chat.consider_asked.push((stamp, world.target().selected));
@@ -285,11 +282,7 @@ fn assisted_attack(
 /// Handles the configured consider, hail and auto-attack keys, as well as
 /// the skin's melee attack button and a hotbutton bound to it, for the
 /// current target.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn input(
     keys: super::keys::Keys,
     online: Res<super::online::OnlineState>,
@@ -312,11 +305,7 @@ pub(super) fn input(
     let considerations = std::mem::take(&mut chat.consider_asked);
     combat.follow_session(
         world.session_id(),
-        match world.generation() {
-            eq_client_core::GameDialect::Titanium => true,
-            // Their programs' ticks are unread (checklist 6.625).
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-        },
+        crate::generations::dialect(world.generation()).combat_ticks_read,
     );
     // AttackOnAssist, on a client that runs R46's forms (read R49-8 d).
     let on = options
@@ -440,8 +429,8 @@ pub(super) fn input(
                     }))
                 });
             }
-            None => match world.generation() {
-                eq_client_core::GameDialect::Titanium => {
+            None => {
+                if crate::generations::dialect(world.generation()).consider_whom_line {
                     // A fresh Consider press is its own local response, just
                     // like the typed command, not a repeated per-frame refusal.
                     chat.history.push(super::chat::system_line(messages.said_or(
@@ -449,11 +438,10 @@ pub(super) fn input(
                         &[],
                         "Consider whom?",
                     )));
-                }
-                eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => {
+                } else {
                     chat.refuse(messages.said(12240, &[]));
                 }
-            },
+            }
         }
     }
     if keys.pressed(Act::Hail) {
@@ -562,7 +550,6 @@ fn set_attack(
 /// own. A swing at another target is the server's to answer; the lines the
 /// program says for one out of reach, out of sight or not faced are unread
 /// (recording checklist 6.357).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn idle_swings(
     time: Res<Time>,
     online: Res<super::online::OnlineState>,
@@ -616,7 +603,6 @@ fn toggle_line(
 }
 
 /// Colors the target name by the latest consider result.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn target_color(
     online: Res<super::online::OnlineState>,
     mut names: Query<&mut TextColor, With<super::target::TargetName>>,
@@ -690,10 +676,7 @@ pub(super) fn damage_text(
 ) -> Option<super::chat::Said> {
     let own_attack = damage.source_id == own_id;
     let own_defense = damage.target_id == own_id;
-    let titanium = match generation {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
+    let titanium = crate::generations::dialect(generation).damage_lines_read;
     if damage.kind == SPELL_DAMAGE_KIND {
         if titanium {
             return None;

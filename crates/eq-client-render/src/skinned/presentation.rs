@@ -96,7 +96,6 @@ type GaugeContentQueries<'w, 's> = (
 );
 
 /// Shows the world in the skinned windows' gauges and labels.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     online: Res<crate::online::OnlineState>,
     labels: LabelResources<'_>,
@@ -433,11 +432,12 @@ pub(super) fn filled(
     match kind {
         // Titanium's authored memorize gauge shows remaining points. The
         // action bar shows completion; both read the same worker countdown.
-        9 => book_progress(world, requests, BookChange::Memorize, now).map(|completed| match world
-            .generation()
-        {
-            eq_client_core::GameDialect::Titanium => 1.0 - completed,
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => completed,
+        9 => book_progress(world, requests, BookChange::Memorize, now).map(|completed| {
+            if crate::generations::dialect(world.generation()).memorize_gauge_counts_down {
+                1.0 - completed
+            } else {
+                completed
+            }
         }),
         10 => book_progress(world, requests, BookChange::Scribe, now),
         _ => fraction_at(world, estimate, kind, now),
@@ -490,13 +490,10 @@ pub(super) fn fraction_at(
         // Native casting gauges count down, including those embedded in the
         // target window. Visual expiry leaves the server-owned hold intact.
         7 => Some(
-            match world.generation() {
-                eq_client_core::GameDialect::Titanium => {
-                    crate::hud::action_bar::titanium_cast_remaining(world, now)
-                }
-                eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => {
-                    crate::hud::action_bar::cast_progress(world, now)
-                }
+            if crate::generations::dialect(world.generation()).cast_gauge_counts_down {
+                crate::hud::action_bar::titanium_cast_remaining(world, now)
+            } else {
+                crate::hud::action_bar::cast_progress(world, now)
             }
             .unwrap_or(0.0),
         ),
@@ -610,12 +607,13 @@ pub(super) fn label_text(
         // The profile's base attributes; what items and spells add is not
         // reported to the client.
         5 => attribute(|attributes| attributes.strength),
-        6 => match world.generation() {
-            eq_client_core::GameDialect::Titanium => stamina::text(world, names),
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => {
+        6 => {
+            if crate::generations::dialect(world.generation()).stamina_text_read {
+                stamina::text(world, names)
+            } else {
                 attribute(|attributes| attributes.stamina)
             }
-        },
+        }
         7 => attribute(|attributes| attributes.dexterity),
         8 => attribute(|attributes| attributes.agility),
         9 => attribute(|attributes| attributes.wisdom),

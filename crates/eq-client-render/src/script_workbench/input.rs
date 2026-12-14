@@ -20,7 +20,6 @@ type NativeEditor = (
 );
 
 /// Consume this editor's raw messages before the standard focused dispatcher.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn forward(
     mut commands: Commands,
     mut cursor: Local<MessageCursor<KeyboardInput>>,

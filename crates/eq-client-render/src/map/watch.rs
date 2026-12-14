@@ -85,7 +85,6 @@ impl Tracker {
 }
 
 /// Load per-character watches and retry writes through the shared atomic store.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<Profile>,
@@ -130,7 +129,6 @@ fn save(state: &mut WatchState, now: Instant) {
 }
 
 /// Surface new appearances as local chat notices and in the map's banner.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn alert(
     online: Res<OnlineState>,
     mut state: ResMut<WatchState>,

@@ -231,7 +231,6 @@ fn ignore_listing(list: &NameList, messages: &Messages) -> Vec<Said> {
 }
 
 /// Answers a `/friends`, `/ignore`, `/reply` or `/rtarget` the chat noted.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn answers(
     mut chat: ResMut<ChatState>,
     online: Res<crate::online::OnlineState>,
@@ -263,7 +262,6 @@ const FILE: &str = "contacts";
 /// Loads the lists of whoever is playing and saves each change to their
 /// own file; the reply list stays through a change of character, as the
 /// official client keeps it for its run.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,

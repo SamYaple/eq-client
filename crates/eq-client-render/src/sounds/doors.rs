@@ -5,7 +5,7 @@ use super::{Acoustics, Sounds};
 use crate::{doors::DoorEntity, online::OnlineState, real_clock::RealClock};
 use bevy::prelude::*;
 use eq_client_core::{
-    GameDialect, WorldEvent, WorldUpdate,
+    WorldEvent, WorldUpdate,
     doors::{Door, DoorUpdate, titanium},
     render_position,
     world::ClientWorld,
@@ -39,10 +39,7 @@ const fn sample(kind: u8, state: u8) -> Option<u32> {
 }
 
 fn titanium(world: &ClientWorld) -> bool {
-    match world.generation() {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(world.generation()).door_sounds
 }
 
 #[derive(Default)]
@@ -181,7 +178,6 @@ impl Sounds {
 
 /// Observe local return actions and the closed endpoint, including a settle
 /// between two server actions. A newly seen or replaced definition is quiet.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn tick(
     online: Option<Res<OnlineState>>,
     mut sounds: ResMut<Sounds>,

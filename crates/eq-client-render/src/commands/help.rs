@@ -10,10 +10,7 @@ use eq_client_core::{GameDialect, world::ClientWorld};
 const COLOUR: u32 = 0x111;
 
 fn reads_help(generation: GameDialect) -> bool {
-    match generation {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(generation).help_read
 }
 
 /// The five categories accepted by Titanium's help handler.
@@ -111,7 +108,6 @@ fn lines(tail: &str, messages: Option<&Messages>) -> Vec<Said> {
 }
 
 /// Resolve installed labels and append responses to the real chat history.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameter wrappers.
 pub(crate) fn answer(
     mut chat: ResMut<ChatState>,
     online: Res<OnlineState>,

@@ -53,7 +53,7 @@ enum Asked {
 
 /// Takes the player's typing and presses while the login screen shows, and
 /// draws the window again when what it shows changes.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn form(
     mut commands: Commands,
     (mut front, mut online, mut link): (ResMut<FrontEnd>, ResMut<OnlineState>, Link),

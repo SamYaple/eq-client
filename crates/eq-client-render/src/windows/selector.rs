@@ -1,6 +1,6 @@
 //! Availability of the installed selector's Guild and Combat Skills buttons.
 use super::WindowId;
-use eq_client_core::{GameDialect, world::ClientWorld};
+use eq_client_core::world::ClientWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gate {
@@ -28,20 +28,14 @@ impl Gate {
         if !world.connected() || world.player().is_none() {
             return false;
         }
-        match world.generation() {
-            GameDialect::Titanium => match self {
-                // The constructor enables the control from the world's expansion mask:
-                // 0x552eb5 reads bit 4 stored at 0x4538ba.
+        !crate::generations::dialect(world.generation()).selector_by_expansion
+            || (match self {
                 Self::Guild => world.expansions().is_some_and(|mask| mask.includes(5)),
-                // The class test (0x552f0c -> 0x4bc547) is the discipline class list.
                 Self::CombatSkills => world
                     .player()
                     .and_then(|p| p.class)
                     .is_some_and(|class| crate::disciplines::CLASSES.contains(&class)),
-            },
-            // Preserve the existing in-world window menu on these generations.
-            GameDialect::EqMac | GameDialect::Rof2 => true,
-        }
+            })
     }
 }
 

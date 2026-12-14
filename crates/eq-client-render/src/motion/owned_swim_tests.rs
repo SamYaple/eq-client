@@ -567,10 +567,6 @@ fn discarded_owned_request_restores_native_trial_without_a_position_publication(
 }
 
 #[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one matched native mouse input/control sweep"
-)]
 fn held_mouse_strafe_and_turn_use_actual_slow_and_fast_inputs_in_both_views() {
     for first_person in [false, true] {
         for side in [Some(Act::StrafeLeft), Some(Act::StrafeRight), None] {

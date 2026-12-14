@@ -146,7 +146,6 @@ type Controls<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn refresh(
     mut commands: Commands,
     online: Res<OnlineState>,

@@ -130,7 +130,6 @@ impl Action {
 }
 
 /// Forget queued UI work at the same admission/connection boundary as the form.
-#[allow(clippy::needless_pass_by_value)]
 fn follow(
     mut commands: Commands,
     mut form: ResMut<Form>,
@@ -171,7 +170,6 @@ fn open(
 
 /// Observe actual visibility after window routing, before any button request.
 /// Skin/frame rebuilds and an already-visible `/bazaar` preserve the drafts.
-#[allow(clippy::needless_pass_by_value)]
 fn reopen(
     shown: Res<Shown>,
     online: Res<OnlineState>,
@@ -189,7 +187,6 @@ fn reopen(
     form.show(current);
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn input(
     actions: Clicks<Action>,
     shown: Res<Shown>,
@@ -228,7 +225,6 @@ fn input(
 }
 
 /// Establish disabled state before the shared skin painter, from the click gate.
-#[allow(clippy::needless_pass_by_value)]
 fn availability(
     mut commands: Commands,
     form: Res<Form>,

@@ -131,7 +131,6 @@ type TraceState<'w, 's> = (
     Local<'s, Recent>,
 );
 
-#[allow(clippy::needless_pass_by_value)]
 fn observe(
     (mut frame, mut drawn, tip, mut recent): TraceState,
     tooltip: Query<&Node, With<crate::tooltip::TooltipBox>>,

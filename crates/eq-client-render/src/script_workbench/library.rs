@@ -187,7 +187,6 @@ pub(super) struct List;
 pub(super) struct Location;
 
 /// Browsing never executes a script; file selection uses the normal dirty-buffer guard.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn actions(
     clicks: crate::clicks::Clicks<Action>,
     mut state: ResMut<Workbench>,
@@ -223,7 +222,6 @@ pub(super) fn actions(
 }
 
 /// Read one directory in the worker pool, on opening or explicit refresh.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn poll(mut state: ResMut<Workbench>, shown: Res<Shown>) {
     let library = &mut state.library;
     if let Some(result) = library.job.poll(Some(library.generation)) {
@@ -324,7 +322,6 @@ pub(super) fn spawn(commands: &mut Commands) -> Entity {
         .id()
 }
 
-#[allow(clippy::needless_pass_by_value)]
 /// Rebuild only when a directory snapshot or its status changes.
 pub(super) fn draw(
     mut commands: Commands,
@@ -364,7 +361,6 @@ pub(super) fn draw(
     *previous = Some(library.revision);
 }
 
-#[allow(clippy::needless_pass_by_value)]
 /// Scroll the file list independently of the document and game camera.
 pub(super) fn scroll(
     wheel: Res<Wheel>,

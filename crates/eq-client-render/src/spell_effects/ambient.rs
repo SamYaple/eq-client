@@ -5,7 +5,6 @@ use super::{
 };
 use crate::{SceneInfo, ViewerSettings, options::OptionsState};
 use bevy::prelude::*;
-use eq_client_assets::ui::InstalledClient;
 use std::path::Path;
 
 #[cfg(test)]
@@ -62,7 +61,6 @@ fn placements(directory: &Path, zone: &str) -> std::io::Result<Vec<Placed>> {
         .collect())
 }
 
-#[allow(clippy::needless_pass_by_value, reason = "Bevy system parameters")]
 pub(crate) fn update(
     mut commands: Commands,
     (scene, settings, options, time): (
@@ -90,21 +88,17 @@ pub(crate) fn update(
         zone.clone_into(&mut state.zone);
         state.entered = now;
         state.job.clear();
-        match settings.0.installed_client {
-            InstalledClient::Titanium => {
-                if !zone.is_empty()
-                    && let Some(dir) = settings.0.eq_directory.clone()
-                {
-                    let zone = zone.to_owned();
-                    state.job.start(0, move || {
-                        placements(&dir, &zone).unwrap_or_else(|e| {
-                            warn!("Environment particle list for {zone}: {e}");
-                            Vec::new()
-                        })
-                    });
-                }
-            }
-            InstalledClient::EqMac | InstalledClient::Rof2 => {}
+        if crate::generations::installed(settings.0.installed_client).ambient_particles
+            && !zone.is_empty()
+            && let Some(dir) = settings.0.eq_directory.clone()
+        {
+            let zone = zone.to_owned();
+            state.job.start(0, move || {
+                placements(&dir, &zone).unwrap_or_else(|e| {
+                    warn!("Environment particle list for {zone}: {e}");
+                    Vec::new()
+                })
+            });
         }
     }
     if let Some(loaded) = state.job.poll(Some(0)) {

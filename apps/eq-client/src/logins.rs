@@ -30,21 +30,14 @@ pub struct Installation {
 /// The official client a server type's players install: the one whose
 /// packets the server type speaks.
 pub fn installed_client(protocol: eq_network::client::ServerProtocol) -> InstalledClient {
-    match eq_client_core::GameDialect::from(protocol) {
-        eq_client_core::GameDialect::Titanium => InstalledClient::Titanium,
-        eq_client_core::GameDialect::EqMac => InstalledClient::EqMac,
-        eq_client_core::GameDialect::Rof2 => InstalledClient::Rof2,
-    }
+    crate::generations::installed_client(eq_client_core::GameDialect::from(protocol))
 }
 
 /// Whether a server type speaks Titanium's packets (P99 or stock `EQEmu`).
 /// `RoF2` is refused before anything is sent, so it keeps the other branch
 /// until the client knows its installation.
 pub fn speaks_titanium(protocol: eq_network::client::ServerProtocol) -> bool {
-    match eq_client_core::GameDialect::from(protocol) {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(eq_client_core::GameDialect::from(protocol)).speaks_titanium
 }
 
 /// The official client the installation in `directory` holds, for a run at
@@ -74,12 +67,12 @@ pub fn installation_check(
     needed: InstalledClient,
 ) -> Result<Option<String>, String> {
     let folder = directory.display();
-    let needs = client_name(needed);
+    let needs = crate::generations::client_name(needed);
     match InstalledClient::detect(directory) {
         Detected::Clear(found) if found != needed => Err(format!(
             "{folder} holds the {} installation, but this server needs the {needs}'s: \
              point the preset's installation (or --eq-dir) at the {needs} folder",
-            client_name(found)
+            crate::generations::client_name(found)
         )),
         Detected::Clear(_) => Ok(None),
         Detected::Ambiguous => Ok(Some(format!(
@@ -112,18 +105,9 @@ fn client_names(between: &str) -> String {
     InstalledClient::ALL
         .into_iter()
         .filter(|client| client.detectable())
-        .map(client_name)
+        .map(crate::generations::client_name)
         .collect::<Vec<_>>()
         .join(between)
-}
-
-/// What the login screen calls a client's installation.
-const fn client_name(client: InstalledClient) -> &'static str {
-    match client {
-        InstalledClient::Titanium => "Titanium",
-        InstalledClient::EqMac => "TAKP client",
-        InstalledClient::Rof2 => "RoF2 client",
-    }
 }
 
 /// What the launch says about its own preset: the login server today's
@@ -255,9 +239,9 @@ impl Launcher {
                 Availability::Unavailable(format!(
                     "Needs a {} installation; this run's, {}, is read as {}'s{named}. \
                      Run eq-client --eq-dir <folder> --preset \"{}\" once",
-                    client_name(client),
+                    crate::generations::client_name(client),
                     here.directory.display(),
-                    client_name(here.client),
+                    crate::generations::client_name(here.client),
                     preset.name
                 ))
             }

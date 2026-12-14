@@ -17,7 +17,6 @@ pub(crate) struct Asked;
 const NO_ROOM: u32 = 0xd2f;
 
 /// Answers an `/autoinventory` the chat noted.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn run(
     mut chat: ResMut<ChatState>,
     mut state: ResMut<InventoryState>,

@@ -331,7 +331,6 @@ pub(super) type Told = Option<(u64, Vec<DoorRadius>)>;
 /// program's no-actor reach on both sides. `EQMac`'s session keeps no lifts,
 /// as this client doesn't ([`LiftReach`] is filled only for a door with a
 /// lift), so nothing is told there.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn report_radii(
     state: Res<super::online::OnlineState>,
     models: Option<Res<Models>>,
@@ -359,9 +358,8 @@ pub(super) fn tell_radii(
     told: &mut Told,
     post: impl FnOnce(Vec<DoorRadius>) -> Result<(), crate::outbox::Refusal>,
 ) {
-    match world.generation() {
-        eq_client_core::GameDialect::Titanium | eq_client_core::GameDialect::Rof2 => {}
-        eq_client_core::GameDialect::EqMac => return,
+    if !crate::generations::dialect(world.generation()).tells_door_radii {
+        return;
     }
     let Some(session) = world.session_id() else {
         return;
@@ -410,16 +408,11 @@ pub(super) const QUARTER_TURN: f32 = eq_client_core::FULL_TURN / 4.0;
 /// Titanium's mover ([`eq_client_core::doors::titanium::endpoint`]: a door
 /// spawned in state 1 or 2 opens from its base, read R49-28b), inferred for
 /// `RoF2` (6.489); `EQMac`'s server state as received.
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 fn endpoint(door: &Door, generation: GameDialect) -> Option<bool> {
-    match generation {
-        GameDialect::Titanium => eq_client_core::doors::titanium::endpoint(door),
-        // Titanium's, inferred for RoF2 (6.489).
-        GameDialect::Rof2 => eq_client_core::doors::titanium::endpoint(door),
-        GameDialect::EqMac => door.active_endpoint(),
+    if crate::generations::dialect(generation).endpoint_from_mover {
+        eq_client_core::doors::titanium::endpoint(door)
+    } else {
+        door.active_endpoint()
     }
 }
 
@@ -460,24 +453,17 @@ pub(super) fn route_usable(door: &Door, generation: GameDialect) -> bool {
     if swings(door, generation) {
         return true;
     }
-    match generation {
-        GameDialect::Titanium => {
-            door.open_type == 15
-                && endpoint(door, generation).is_some()
-                && eq_client_core::doors::Slide::of(door).is_some()
-        }
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(generation).routes_through_slides
+        && (door.open_type == 15
+            && endpoint(door, generation).is_some()
+            && eq_client_core::doors::Slide::of(door).is_some())
 }
 
 fn passage_fraction(door: &Door, generation: GameDialect, swing: f32, slide: f32) -> Option<f32> {
     if let Some(open) = open_swing(door) {
         return Some(hinge_fraction(swing, open));
     }
-    let sliding = match generation {
-        GameDialect::Titanium => door.open_type == 15,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    };
+    let sliding = crate::generations::dialect(generation).passage_slides && (door.open_type == 15);
     if !sliding {
         return None;
     }
@@ -489,22 +475,13 @@ fn passage_fraction(door: &Door, generation: GameDialect, swing: f32, slide: f32
 /// one horizontal axis chosen by the heading, at 0.35 a 50 ms step
 /// (0x4366e8; [`eq_client_core::doors::Slide`]). Like the hinge, the renderer
 /// caps each frame's step at 100 ms.
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 fn slide_pose(
     door: &Door,
     generation: GameDialect,
     previous: Option<f32>,
     seconds: f32,
 ) -> (f32, Vec3) {
-    let slides = match generation {
-        GameDialect::Titanium => true,
-        // Titanium's, inferred for RoF2 (6.489).
-        GameDialect::Rof2 => true,
-        GameDialect::EqMac => false,
-    };
+    let slides = crate::generations::dialect(generation).draws_slides;
     let Some(slide) = slides
         .then(|| eq_client_core::doors::Slide::of(door))
         .flatten()
@@ -625,20 +602,15 @@ pub(super) fn click(
         return;
     };
     let doors = state.world().doors();
-    let point = match state.world().generation() {
-        GameDialect::Titanium => doors
+    let point = if crate::generations::dialect(state.world().generation()).clicks_door_point {
+        doors
             .supports_use(door_id)
-            .then(|| eq_client_core::world_position(point.to_array(), 0.0)),
-        // Titanium's, inferred for RoF2 (6.489).
-        GameDialect::Rof2 => doors
-            .supports_use(door_id)
-            .then(|| eq_client_core::world_position(point.to_array(), 0.0)),
-        GameDialect::EqMac => {
-            if doors.use_distance(door_id, player.position, now).is_some() {
-                open(door_id, state, outbox);
-            }
-            return;
+            .then(|| eq_client_core::world_position(point.to_array(), 0.0))
+    } else {
+        if doors.use_distance(door_id, player.position, now).is_some() {
+            open(door_id, state, outbox);
         }
+        return;
     };
     if let Some(point) = point {
         post(door_id, Some(point), state, outbox);
@@ -684,7 +656,7 @@ fn placement(door: &eq_client_core::doors::Door) -> Transform {
 }
 
 /// Reuses zone meshes and limits presentation to nearby server definitions.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
+#[allow(clippy::too_many_lines)]
 pub(super) fn reconcile(
     mut commands: Commands,
     (time, real): (Res<Time>, crate::real_clock::RealClock),

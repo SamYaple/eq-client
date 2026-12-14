@@ -94,7 +94,6 @@ fn set_view(camera: &mut Camera, rect: ViewRect, size: UVec2) -> bool {
 }
 
 /// Apply early so the outline allocates its mask for this frame's world size.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are wrappers.
 pub(crate) fn prepare(
     state: Res<State>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -114,7 +113,6 @@ pub(crate) fn prepare(
 /// that rectangle after its camera update and refresh the same public projection
 /// matrix before frusta, rays and UI use it. Target information and the engine's
 /// change-detection caches remain owned by Bevy.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are wrappers.
 fn finish(
     state: Res<State>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -170,7 +168,6 @@ fn borders(size: UVec2, view: ViewRect) -> [URect; 4] {
     ]
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy queries.
 fn layout(
     mut commands: Commands,
     (windows, scale): (Query<&Window, With<PrimaryWindow>>, Option<Res<UiScale>>),

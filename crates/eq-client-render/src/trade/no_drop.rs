@@ -130,7 +130,6 @@ pub(crate) fn text(world: &ClientWorld, question: Question, messages: Option<&Me
 
 /// Asks what a click wanted asked, and loots on Yes. No, the 20 seconds
 /// running out, or the item or window going takes nothing.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn confirm(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -224,7 +223,6 @@ fn take(
 /// Answers a `/lootnodrop`: a word sets the choice and says it; no word,
 /// or one that names no choice, lists the three (checklist 6.487 for the
 /// latter). A client whose loot click never asks keeps today's answer.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn command(
     mut chat: ResMut<ChatState>,
     mut options: ResMut<OptionsState>,

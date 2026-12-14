@@ -77,7 +77,6 @@ fn native_palette_dims_rgb_and_icon_alpha_but_retains_highlight_and_press() {
 #[derive(Resource)]
 struct Clock(Instant);
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn poll(
     clock: Res<Clock>,
     settings: Res<crate::ViewerSettings>,
@@ -96,7 +95,7 @@ fn poll(
 
 fn app(now: Instant, client: InstalledClient) -> App {
     let mut online = OnlineState::new(true);
-    testing::generation(&mut online, crate::entities::dialect(client));
+    testing::generation(&mut online, crate::generations::speaks(client));
     let mut player = testing::player(7);
     player.class = Some(2);
     player.memorized_spells = [Some(100); 8];

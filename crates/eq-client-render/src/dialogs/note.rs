@@ -98,7 +98,6 @@ impl Notes {
 }
 
 /// Load the saved note and tell each newly admitted session, including an empty Titanium note.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn sync(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -139,10 +138,7 @@ pub(crate) fn sync(
     if !world.in_world() || !world.can(Capability::InspectAnswer) {
         return;
     }
-    let titanium = match world.generation() {
-        eq_client_core::GameDialect::Titanium => true,
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
+    let titanium = crate::generations::dialect(world.generation()).inspect_note_read;
     notes.load(
         admission,
         profile.key_ref(),
@@ -164,7 +160,6 @@ pub(crate) fn sync(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn focus(
     mut typing: ResMut<crate::keys::Typing>,
     mut focus: ResMut<InputFocus>,

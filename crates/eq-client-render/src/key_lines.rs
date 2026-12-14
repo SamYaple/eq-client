@@ -71,7 +71,6 @@ impl KeyLine {
 }
 
 /// Runs the line of each key command pressed this frame.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn run(
     keys: Keys,
     mut chat: ResMut<ChatState>,

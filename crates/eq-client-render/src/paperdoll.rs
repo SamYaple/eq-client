@@ -77,7 +77,6 @@ fn frame(height: f32) -> Transform {
 }
 
 /// Replaces the figure whenever the player's model changes, as at each zone-in.
-#[allow(clippy::needless_pass_by_value)]
 fn sync(
     mut commands: Commands,
     players: Query<Ref<character::Model>, With<Player>>,
@@ -108,7 +107,6 @@ fn sync(
 }
 
 /// Renders the figure only while someone can see it.
-#[allow(clippy::needless_pass_by_value)]
 fn toggle(
     shown: Res<super::windows::Shown>,
     mut cameras: Query<&mut Camera, With<PaperdollCamera>>,

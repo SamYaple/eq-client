@@ -161,7 +161,6 @@ pub(crate) fn install(app: &mut App, preview: Preview) -> Option<Receiver<WorldU
 }
 
 /// Opens a synthetic draft only after the offline list has reached the frontend.
-#[allow(clippy::needless_pass_by_value)]
 fn creation(
     switches: Res<Switches>,
     online: Res<super::online::OnlineState>,
@@ -189,7 +188,6 @@ fn admitted(online: Res<super::online::OnlineState>, mut done: Local<bool>) -> b
 }
 
 /// Whether the world has the preview's player.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn in_world(online: Res<super::online::OnlineState>) -> bool {
     online.world().session_id().is_some()
 }
@@ -233,7 +231,6 @@ pub(crate) fn player(
 
 /// Admits the preview's player where the viewer stands, in the zone on
 /// screen, as a session would; every part of the preview fills that world.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn admit(
     news: Res<News>,
     scene: Res<SceneInfo>,
@@ -273,7 +270,6 @@ fn admit(
 }
 
 /// Sends each phase once through the same event path as live weather.
-#[allow(clippy::needless_pass_by_value)]
 fn weather(
     news: Res<News>,
     time: Res<Time>,
@@ -297,11 +293,6 @@ fn weather(
 
 /// Offers two synthetic characters to choose from, each with a synthetic
 /// look, so the select screen shows them in their zones.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
-#[expect(
-    clippy::match_same_arms,
-    reason = "each RoF2 arm stays its own until a read of its program replaces it (6.489)"
-)]
 fn characters(news: Res<News>, settings: Res<super::ViewerSettings>, switches: Res<Switches>) {
     // Chain on the body (material 2) or plate (3), and a held model number.
     let look = |race, gender, class, material, held| {
@@ -324,18 +315,7 @@ fn characters(news: Res<News>, settings: Res<super::ViewerSettings>, switches: R
         connection_id: 1,
         deletion: None,
         creation: Some(switches.0.creation.as_ref().map_or_else(
-            || match settings.0.installed_client {
-                eq_client_assets::ui::InstalledClient::Titanium => {
-                    eq_client_core::creation::Rules::Titanium
-                }
-                eq_client_assets::ui::InstalledClient::EqMac => {
-                    eq_client_core::creation::Rules::EqMac
-                }
-                // Titanium's, inferred for RoF2 (6.489).
-                eq_client_assets::ui::InstalledClient::Rof2 => {
-                    eq_client_core::creation::Rules::Titanium
-                }
-            },
+            || crate::generations::creation(settings.0.installed_client),
             |draft| draft.rules,
         )),
         selection_id: 1,
@@ -372,7 +352,6 @@ fn characters(news: Res<News>, settings: Res<super::ViewerSettings>, switches: R
 }
 
 /// Fills the inventory, and the bank if asked, and opens their windows.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn inventory(
     news: Res<News>,
     switches: Res<Switches>,
@@ -389,7 +368,6 @@ fn inventory(
 
 /// Scribes fourteen spells, memorizes eight and starts two effects, then
 /// opens the book.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn spellbook(news: Res<News>, mut shown: ResMut<super::windows::Shown>) {
     let mut book = eq_client_core::SpellBook::default();
     for slot in 0..14 {
@@ -427,7 +405,6 @@ fn spellbook(news: Res<News>, mut shown: ResMut<super::windows::Shown>) {
 /// Opens a corpse to loot and a merchant to trade with, as if the player
 /// had asked for both, and another player's trade, with two of their items
 /// and some coins in it and their Trade clicked.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn trade(
     news: Res<News>,
     mut online: ResMut<super::online::OnlineState>,
@@ -509,7 +486,6 @@ fn trade(
 }
 
 /// Says a line on each channel, one of them with an item link.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn chat(news: Res<News>) {
     for line in chat_lines() {
         news.tell(WorldUpdate::Chat(line));
@@ -519,7 +495,6 @@ fn chat(news: Res<News>) {
 /// Moves three synthetic spawns around the player: a player who sits,
 /// ducks and stands, and two creatures circling; the player stands wherever
 /// the viewer moved them.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn entities(
     news: Res<News>,
     time: Res<Time>,

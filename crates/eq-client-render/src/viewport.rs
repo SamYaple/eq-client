@@ -83,7 +83,6 @@ fn file_name(profile: Option<&CharacterProfile>) -> String {
 }
 
 /// Load before input, so the first command cannot be overwritten by a profile load.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are wrappers.
 fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<Profile>,

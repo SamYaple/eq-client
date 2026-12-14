@@ -30,7 +30,6 @@ fn color(options: Option<&OptionsState>, index: usize) -> Color {
         .unwrap_or([255; 3]);
     Color::srgb_u8(r, g, b)
 }
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn buttons(
     clicks: crate::clicks::Clicks<Swatch>,
     online: Res<OnlineState>,
@@ -49,7 +48,6 @@ pub(crate) fn buttons(
         }
     }
 }
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn paint(
     options: Option<Res<OptionsState>>,
     mut cells: Query<(&ClassText, &mut TextColor)>,

@@ -1,6 +1,6 @@
 //! Nearby casting lines on Titanium. Own casts have a separate presentation path.
 use super::{ClientWorld, Notice, SpellCatalog};
-use crate::{GameDialect, SpawnKind};
+use crate::SpawnKind;
 use eq_network_game::filters::FilterCategory;
 
 /// The installed fields read by the other-caster begin handler.
@@ -37,9 +37,8 @@ impl ClientWorld {
         spell: u16,
         catalog: &dyn SpellCatalog,
     ) -> Option<Notice> {
-        match self.generation {
-            GameDialect::Titanium => {}
-            GameDialect::EqMac | GameDialect::Rof2 => return None,
+        if !crate::generations::dialect(self.generation).tells_others_cast_begin {
+            return None;
         }
         let player = self.player.as_ref()?;
         if !self.connected

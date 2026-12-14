@@ -39,9 +39,10 @@ fn sweep(
     dialect: GameDialect,
 ) -> Option<WorldPosition> {
     let feet = Vec3::from_array(eq_client_core::render_position(at)) - Vec3::Y * feet_offset;
-    let depth = match dialect {
-        GameDialect::Titanium => eq_client_movement::boats::sweep_depth(feet),
-        GameDialect::EqMac | GameDialect::Rof2 => LEGACY_SWEEP_DROP,
+    let depth = if crate::generations::dialect(dialect).boat_sweep_depth_read {
+        eq_client_movement::boats::sweep_depth(feet)
+    } else {
+        LEGACY_SWEEP_DROP
     };
     let (floor, height) = collision.spawn_floor(feet, SWEEP_LIFT, depth)?;
     if floor != carrier {
@@ -91,10 +92,6 @@ pub(super) struct Answered {
 
 /// Answers the session's arrival aboard once, after the scene has placed
 /// the boat's collider.
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Bevy supplies system parameters by value"
-)]
 pub(super) fn place(
     online: Res<crate::online::OnlineState>,
     collision: Option<Res<crate::Collision>>,

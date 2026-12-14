@@ -302,7 +302,6 @@ fn put(node: &mut Node, frame: &mut Frame, position: Vec2, room: Vec2) {
 
 /// Moves the windows a script names, as a drag moves them, so that their
 /// places are kept as a dragged window's are.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn scripted_moves(
     mut moves: ResMut<Moves>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -486,11 +485,7 @@ pub(crate) fn title_bar_with_label(
 }
 
 /// Moves windows from their drag surfaces and collapses interactive window bodies.
-#[allow(
-    clippy::too_many_arguments,
-    clippy::needless_pass_by_value,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn input(
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,

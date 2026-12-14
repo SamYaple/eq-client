@@ -26,9 +26,8 @@ pub(crate) fn load(
     identity: Identity,
     (client, flag): (InstalledClient, Option<u32>),
 ) -> Option<Selected> {
-    match client {
-        InstalledClient::Titanium => {}
-        InstalledClient::EqMac | InstalledClient::Rof2 => return None,
+    if !crate::generations::installed(client).body_definitions {
+        return None;
     }
     let text = std::fs::read_to_string(directory.join("Resources").join("moddat.ini")).ok()?;
     Some(Selected {
@@ -113,9 +112,8 @@ impl Selected {
         regions: &ZoneRegions,
         origin: Vec3,
     ) -> Option<Query> {
-        match world.generation() {
-            eq_client_core::GameDialect::Titanium => (),
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => return None,
+        if !crate::generations::dialect(world.generation()).body_sphere {
+            return None;
         }
         if self.scaled_by != world.classic_model_scale_flag() {
             return None;

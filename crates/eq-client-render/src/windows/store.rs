@@ -24,7 +24,6 @@ pub(super) struct Store {
 }
 
 /// Loads the current character's window layout and saves changes to their file.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn persist(
     (time, windows, real): (
         Res<Time<Real>>,

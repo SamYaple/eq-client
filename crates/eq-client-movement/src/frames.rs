@@ -297,10 +297,7 @@ fn swim_eligible(
         idle: intent.direction == Vec3::ZERO && intent.turn == 0.,
     });
     frame::swim_frame(frame::SwimFrameFacts {
-        read: match online.world().generation() {
-            eq_client_core::GameDialect::Titanium => true,
-            eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-        },
+        read: crate::generations::dialect(online.world().generation()).swim_frames_read,
         focused,
         passive,
         tapped_between: between_frame_tap,
@@ -516,10 +513,7 @@ fn ground_eligible(
         timed: delta.is_some(),
         read: !reads.levitating
             && client.owns_ground_frames()
-            && match online.world().generation() {
-                eq_client_core::GameDialect::Titanium => true,
-                eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-            },
+            && crate::generations::dialect(online.world().generation()).ground_frames_read,
         focused,
         standing,
         lying,

@@ -499,11 +499,7 @@ type CombatPlayback<'w> = (
 
 /// Loads the zone's files when the player enters it, and plays its
 /// emitters and music from where the player stands.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update(
     mut commands: Commands,
     time: Res<Time<bevy::time::Real>>,
@@ -693,11 +689,7 @@ pub(super) fn update(
     } else {
         options.options.music_volume()
     };
-    let titanium = match settings.0.installed_client {
-        eq_client_assets::ui::InstalledClient::Titanium => true,
-        eq_client_assets::ui::InstalledClient::EqMac
-        | eq_client_assets::ui::InstalledClient::Rof2 => false,
-    };
+    let titanium = crate::generations::installed(settings.0.installed_client).combat_music;
     let wants_combat = titanium
         && music_volume > 0.0
         && options.options.combat_music

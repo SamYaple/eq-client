@@ -316,10 +316,6 @@ fn feet_beside_a_step_within_the_reach_of_its_top_stand_on_it_and_past_it_fall()
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies unchanged or explicitly assigned state"
-)]
 fn released_input_continues_falling_and_lands_without_crossing_floor() {
     let world = CollisionWorld::new(floor(0.0)).unwrap();
     let mut state = AirborneController::default();
@@ -432,10 +428,6 @@ fn the_air_slows_each_step_by_its_factor() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies unchanged or explicitly assigned state"
-)]
 fn walking_off_a_ledge_starts_falling_and_stalls_do_not_add_catch_up_time() {
     let world = CollisionWorld::new(floor(0.0)).unwrap();
     let physics = VerticalPhysics {

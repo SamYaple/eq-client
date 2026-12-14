@@ -251,7 +251,6 @@ fn seed(app: &mut App) {
 }
 
 /// Script-injected keys must never be interpreted as edits to their own source.
-#[allow(clippy::needless_pass_by_value)]
 fn release_running_editor(
     script: Option<Res<Script>>,
     state: Res<Workbench>,
@@ -277,7 +276,6 @@ fn keeps_keyboard(field: &view::Field, script: Option<&Script>, busy: bool) -> b
         })
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn read_fields(
     fields: Query<(&view::Field, &EditableText), Changed<EditableText>>,
     mut state: ResMut<Workbench>,
@@ -296,7 +294,7 @@ fn read_fields(
 }
 
 /// Prevent editing keys leaking into movement, chat, inventory or login.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn claim_keyboard(
     mut typing: ResMut<crate::keys::Typing>,
     mut focus: ResMut<InputFocus>,
@@ -341,11 +339,7 @@ fn claim_keyboard(
 }
 
 /// Route explicit user actions; loading, saving and opening Help never run code.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn controls(
     mut commands: Commands,
     buttons: crate::clicks::Clicks<view::Action>,

@@ -61,10 +61,7 @@ pub(crate) fn typed(input: &str) -> Option<String> {
 /// Whether a generation's `/shield` is the Titanium program's as read
 /// R49-22d found it. The others are unread.
 const fn reads_r49_22d(dialect: GameDialect) -> bool {
-    match dialect {
-        GameDialect::Titanium => true,
-        GameDialect::EqMac | GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).shield_read
 }
 
 /// What a `/shield` comes to.
@@ -151,7 +148,6 @@ fn earlier(world: &ClientWorld, words: &str) -> Outcome {
 }
 
 /// Answers a `/shield` the chat noted: its lines, or the send.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn answer(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,

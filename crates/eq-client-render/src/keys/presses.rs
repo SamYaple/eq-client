@@ -43,7 +43,6 @@ impl Presses {
 }
 
 /// Snapshot before text fields or binding capture consume keyboard events.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn capture(
     mut events: MessageReader<KeyboardInput>,
     logical: Res<ButtonInput<Key>>,

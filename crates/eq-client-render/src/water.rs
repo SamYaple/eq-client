@@ -419,7 +419,6 @@ struct Evening {
 /// carries rewrites only the parts near it, often as its bearer walks, and
 /// changes smoothly from one piece to the next, so those parts take the
 /// same change as before rather than the whole sea being worked again.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn even_light(
     options: Res<crate::options::OptionsState>,
     scene: Option<ResMut<crate::lighting::SceneLights>>,
@@ -545,7 +544,6 @@ impl Alike {
 /// Puts the look on each surface while the setting is on, and the plain
 /// material back when it is off. The looks made are remembered weakly, so
 /// a look goes once no surface wears it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn wear(
     mut commands: Commands,
     options: Res<crate::options::OptionsState>,
@@ -643,7 +641,6 @@ fn new_look(surface: &WaterSurface, plain: Option<&StandardMaterial>) -> WaterMa
 
 /// Draws the scene's depth first while the setting is on, so water knows
 /// how deep it is where it is seen.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn depth(
     mut commands: Commands,
     options: Res<crate::options::OptionsState>,
@@ -661,7 +658,6 @@ fn depth(
 
 /// Moves each look to the frame the clock shows; the shader blends toward
 /// the next one in between.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn animate(
     time: Res<Time>,
     cameras: Query<Has<DepthPrepass>, With<crate::camera::OrbitCamera>>,
@@ -705,7 +701,6 @@ fn animate(
 
 /// Gives the looks the sky they reflect and the sun they glint in, when
 /// either changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn weather(
     online: Res<crate::online::OnlineState>,
     (clear, reflected): (
@@ -773,7 +768,6 @@ fn weather(
 
 /// Gives the looks Rich Lighting's state, so its lights fall on the water
 /// while it is on, when it changes or a look is new.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn rich_lit(
     rich: Option<Res<crate::rich_light::RichState>>,
     surfaces: Query<&MeshMaterial3d<WaterMaterial>>,
@@ -839,7 +833,7 @@ type Divers = (
 /// and darker the further down it is, with the shimmer and light shafts of
 /// [`UnderwaterView`]; the zone's own fog is put back when it comes out.
 /// Water stays easy to see through: the haze only closes in far off.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters.
+#[allow(clippy::too_many_arguments)] // Bevy system parameters.
 fn underwater(
     mut commands: Commands,
     options: Res<crate::options::OptionsState>,

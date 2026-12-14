@@ -65,7 +65,6 @@ impl Layouts {
 }
 
 /// Keeps explicitly placed panels reachable after resizing or UI scale changes.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn constrain(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut frames: Frames,
@@ -123,7 +122,6 @@ pub(crate) fn constrain(
 }
 
 /// Restores replacement frames before layout, saving subsequent user changes.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn remember(
     keys: Query<(&LayoutKey, &DragHandle)>,
     mut frames: Query<(&mut Node, &mut Frame, Has<crate::skinned::Drawn>)>,

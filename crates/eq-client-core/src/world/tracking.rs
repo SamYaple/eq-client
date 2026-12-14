@@ -133,10 +133,10 @@ impl ClientWorld {
     /// emptied until the server's list comes; the Mac-era program builds its
     /// list itself (TAKP read 10c), and no Mac server sends one.
     pub(super) fn tracking_pressed(&mut self) {
-        let built = match self.generation {
-            crate::GameDialect::EqMac => Some(self.eqmac_track_list()),
-            // RoF2's is Titanium's, inferred (6.489).
-            crate::GameDialect::Titanium | crate::GameDialect::Rof2 => None,
+        let built = if crate::generations::dialect(self.generation).builds_track_list {
+            Some(self.eqmac_track_list())
+        } else {
+            None
         };
         let tracking = &mut self.zone.tracking;
         tracking.open = true;

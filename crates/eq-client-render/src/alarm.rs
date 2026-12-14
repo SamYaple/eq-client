@@ -201,7 +201,6 @@ const fn normalized(hours: u64, minutes: u64) -> (u64, u64) {
 
 /// Offers the window at the first world entry of the run, while the
 /// character's option is on; closes it on leaving the world.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn offer(
     mut alarm: ResMut<Alarm>,
     online: Res<OnlineState>,
@@ -229,7 +228,6 @@ fn offer(
 
 /// Skip and Set Time keep the option, as the box says, and close the
 /// window; Set Time arms the alarm too. The box toggles.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn buttons(
     clicks: crate::clicks::Clicks<Control>,
     mut alarm: ResMut<Alarm>,
@@ -253,7 +251,6 @@ fn buttons(
 }
 
 /// Plays the chime and shows the notice when the alarm goes off.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn ring(
     mut alarm: ResMut<Alarm>,
     mut asked: ResMut<crate::confirm::Asked>,
@@ -281,7 +278,6 @@ fn ring(
 
 /// A click in a time box gives it the keyboard; a click anywhere else takes
 /// it back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     boxes: Query<(&Field, &Interaction)>,
@@ -307,7 +303,6 @@ fn focus(
 
 /// Typing in the time box that has the keyboard; Enter or Escape gives it
 /// back.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut alarm: ResMut<Alarm>,
@@ -345,7 +340,6 @@ fn keyboard(
 }
 
 /// The time boxes' words, with a caret in the one that has the keyboard.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn show(alarm: Res<Alarm>, mut words: Query<(&Words, &mut Text)>) {
     for (Words(field), mut text) in &mut words {
         let mut wanted = alarm.words(*field).to_owned();

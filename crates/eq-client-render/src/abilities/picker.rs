@@ -68,7 +68,6 @@ impl PickRows {
 }
 
 /// A right click on any ability button opens the picker for it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn right_click(
     mouse: Res<ButtonInput<MouseButton>>,
     buttons: Query<(&Interaction, &AbilityButton)>,
@@ -88,7 +87,6 @@ pub(crate) fn right_click(
 /// Opens the picker when a button asks, in front of the other windows, and
 /// keeps it with what it chooses for: closed by its close box or Escape, a
 /// zone change or a new session, or the Actions window closing.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn window(
     online: Res<OnlineState>,
     mut picker: ResMut<Picker>,
@@ -119,7 +117,6 @@ pub(crate) fn window(
 
 /// A click on a row puts it on the button, which saves it, and closes the
 /// picker.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn choose(
     online: Res<OnlineState>,
     (mut choices, mut picker): (ResMut<Choices>, ResMut<Picker>),
@@ -144,7 +141,6 @@ const ROW_HEIGHT: f32 = 16.0;
 
 /// Fills the picker's list again whenever a row changes, as the player's
 /// skills do while it is open.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,
@@ -219,7 +215,6 @@ const OWN_WIDTH: f32 = 200.0;
 /// Gives the open picker its frame, with the client's own list in it; where
 /// the skin has a skills picker, the skin draws over that panel
 /// ([`crate::skinned::apply`]).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn frame(
     mut commands: Commands,
     (shown, mut stack): (Res<Shown>, ResMut<windows::Stack>),

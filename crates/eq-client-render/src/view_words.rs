@@ -34,7 +34,6 @@ pub(crate) fn run(command: &str, chat: &mut ChatState) -> bool {
 }
 
 /// Apply each deferred command in order, using the same route as typed input.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are wrappers.
 pub(crate) fn answer(
     mut chat: ResMut<ChatState>,
     mut state: ResMut<crate::viewport::State>,

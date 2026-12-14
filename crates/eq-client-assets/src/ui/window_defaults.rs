@@ -136,7 +136,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::float_cmp)] // These are exact integral pixel coordinates.
     fn default_axes_preserve_exact_values_and_clamp_only_the_fallback() {
         let defaults = WindowDefaults::parse(
             "[ACTIONSWINDOW]\nxpos640x480=10\nypos640x480=230\nxpos1600x900=-1\n",

@@ -25,10 +25,7 @@ const LEVEL_GAIN_SOUND: u16 = 0x8b;
 
 /// Whether the own spawn level is distinct from the character's gate level.
 pub(super) const fn separate_spawn_level(dialect: crate::GameDialect) -> bool {
-    match dialect {
-        crate::GameDialect::EqMac => true,
-        crate::GameDialect::Titanium | crate::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(dialect).separate_spawn_level
 }
 
 impl ClientWorld {
@@ -39,10 +36,7 @@ impl ClientWorld {
         answer: &eq_network_game::stamp::Admitted<u32>,
         changes: &mut Changes,
     ) {
-        let titanium = match self.generation {
-            crate::GameDialect::Titanium => true,
-            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-        };
+        let titanium = crate::generations::dialect(self.generation).guards_profile_type;
         if !titanium || !self.accepts_reply(answer.session_id) {
             changes.ignored = true;
             return;
@@ -166,10 +160,7 @@ impl ClientWorld {
                 // The `EQMac` program says a language practice it resolves
                 // itself (6.597); the Titanium program's language answers
                 // come from the server.
-                let says = match self.generation {
-                    crate::GameDialect::EqMac => true,
-                    crate::GameDialect::Titanium | crate::GameDialect::Rof2 => false,
-                };
+                let says = crate::generations::dialect(self.generation).says_language_practice;
                 let language = skill
                     .checked_sub(LANGUAGE_SKILLS)
                     .and_then(|language| u8::try_from(language).ok());

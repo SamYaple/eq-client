@@ -236,7 +236,6 @@ pub(crate) struct Told {
     polls: Option<(u64, bool)>,
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn tell(
     state: Res<super::OptionsState>,
     online: Res<crate::online::OnlineState>,

@@ -15,7 +15,6 @@ const BARD: u32 = 8;
 /// then the next gem, cycling. A refused press says its line and the next
 /// refresh plays on; with no refresh the melody stalls, as it has no timer
 /// or retry (reviewer Y1, [I]).
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn melody(
     map: Res<crate::keys::KeyMap>,
     mut chat: ResMut<crate::chat::ChatState>,

@@ -140,10 +140,9 @@ fn interrupts_apply(command: &ClientCommand) -> bool {
 /// Only Titanium's local sit/autorun transition is established by read R19.
 /// A refused, redundant or non-player request must not change this input latch.
 fn requested_seat(world: &ClientWorld, command: &ClientCommand) -> Option<u64> {
-    use eq_client_core::{GameDialect, Posture, PostureState};
-    match world.generation() {
-        GameDialect::EqMac | GameDialect::Rof2 => return None,
-        GameDialect::Titanium => (),
+    use eq_client_core::{Posture, PostureState};
+    if !crate::generations::dialect(world.generation()).latches_seat {
+        return None;
     }
     let ClientCommand::Posture(Stamped {
         stamp,
@@ -661,7 +660,6 @@ impl Sender for Outbox {
 }
 
 /// Says this frame's last refusal queued for chat.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(outbox: ResMut<Outbox>, mut chat: ResMut<super::chat::ChatState>) {
     if let Some(refusal) = outbox.take_refused().pop() {
         chat.refuse(refusal.text());
@@ -758,13 +756,10 @@ impl Needs {
                 offered(world, Capability::UsingDisciplines)
                     && super::disciplines::knows(world, spell)
             }
-            Self::TitaniumBreath => match world.generation() {
-                eq_client_core::GameDialect::Titanium => {
-                    offered(world, Capability::GameplayDepartures)
-                }
-                // Titanium's departure alone.
-                eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-            },
+            Self::TitaniumBreath => {
+                crate::generations::dialect(world.generation()).breath_departure
+                    && offered(world, Capability::GameplayDepartures)
+            }
             Self::Nothing => true,
             Self::Missing => false,
         }
@@ -831,7 +826,6 @@ pub(crate) fn veil(mut commands: Commands, added: Query<(Entity, &Needs), Added<
 /// Shows each control's veil while the session does not offer what it needs
 /// ([`eq_client_core::qol::Fix::GreyedControls`]). Offline, the preview
 /// offers everything.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn grey_out(
     (online, options): (
         Res<super::online::OnlineState>,

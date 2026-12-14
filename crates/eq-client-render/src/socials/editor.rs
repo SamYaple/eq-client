@@ -153,7 +153,6 @@ impl Draft {
 #[derive(Resource, Default)]
 struct Editor(Option<Draft>);
 
-#[allow(clippy::needless_pass_by_value)]
 fn open(
     (mouse, keys): (Res<ButtonInput<MouseButton>>, crate::keys::Keys),
     state: Res<State>,
@@ -215,7 +214,6 @@ fn open(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn buttons(
     clicks: Clicks<Control>,
     mut editor: ResMut<Editor>,
@@ -241,7 +239,6 @@ fn buttons(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     boxes: Query<(&Field, &Interaction)>,
@@ -269,7 +266,6 @@ fn focus(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut editor: ResMut<Editor>,
@@ -312,7 +308,6 @@ fn keyboard(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn show(
     editor: Res<Editor>,
     palette: Query<(&Control, &Ink)>,

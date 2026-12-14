@@ -6,10 +6,7 @@ use super::{
 };
 use crate::{online::OnlineState, real_clock::RealClock, scene_collision::TerrainSurface};
 use bevy::{prelude::*, transform::helper::TransformHelper};
-use eq_client_assets::{
-    spells::effects::{ActorEffects, ActorEmission, Emitter, ImageFamily},
-    ui::InstalledClient,
-};
+use eq_client_assets::spells::effects::{ActorEffects, ActorEmission, Emitter, ImageFamily};
 use eq_client_core::{effects::Particle, world::ClientWorld};
 use std::time::Instant;
 
@@ -107,12 +104,10 @@ impl LevelParticles {
     }
 }
 
-#[allow(clippy::needless_pass_by_value, reason = "Bevy system parameters")]
 pub(crate) fn load(settings: Res<crate::ViewerSettings>, mut level: ResMut<LevelParticles>) {
     if !level.started {
-        match settings.0.installed_client {
-            InstalledClient::Titanium => {}
-            InstalledClient::EqMac | InstalledClient::Rof2 => return,
+        if !crate::generations::installed(settings.0.installed_client).level_particles {
+            return;
         }
         let Some(directory) = settings.0.eq_directory.clone() else {
             return;
@@ -211,7 +206,6 @@ type State<'w> = (
     RealClock<'w>,
 );
 
-#[allow(clippy::needless_pass_by_value, reason = "Bevy system parameters")]
 pub(crate) fn update(
     mut commands: Commands,
     (online, settings, options, time, clock): State,
@@ -221,10 +215,7 @@ pub(crate) fn update(
     (mut meshes, mut materials, mut images): Drawing,
 ) {
     let world = online.world();
-    let supported = match settings.0.installed_client {
-        InstalledClient::Titanium => true,
-        InstalledClient::EqMac | InstalledClient::Rof2 => false,
-    };
+    let supported = crate::generations::installed(settings.0.installed_client).level_particles;
     let options = &options.options;
     let rate = rate_scale(options.actor_particle_density);
     let opacity = f32::from(options.actor_particle_opacity.min(100)) / 100.0;

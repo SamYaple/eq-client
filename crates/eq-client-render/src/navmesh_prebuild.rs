@@ -99,7 +99,6 @@ struct Progress {
 /// Offers the batch on the login screen while the switch is on, where
 /// there is an installation to read and a settings folder to keep the
 /// meshes in.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn offer(mut commands: Commands, settings: Res<crate::ViewerSettings>) {
     let config = &settings.0;
     if let (true, Some(installation), Some(directory)) = (
@@ -302,7 +301,6 @@ fn run(
 }
 
 /// Starts or stops the batch as its button is clicked.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn press(mut prebuild: ResMut<NavmeshPrebuild>, buttons: crate::clicks::Clicks<Toggle>) {
     if !prebuild.usable() || !buttons.any() {
         return;

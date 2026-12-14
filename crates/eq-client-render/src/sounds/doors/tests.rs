@@ -1,6 +1,7 @@
 use super::*;
 use crate::online::{self, OnlineState, Updates, receive, testing};
 use crate::real_clock::TestNow;
+use eq_client_core::GameDialect;
 use std::{
     sync::{Arc, Mutex, mpsc},
     time::Duration,

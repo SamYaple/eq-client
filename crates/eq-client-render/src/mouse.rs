@@ -16,7 +16,6 @@ pub(super) struct Handedness {
 
 /// Translate once, before Bevy derives per-frame button state and UI input
 /// from these same native events. Scripted semantic clicks already use roles.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn handedness(
     options: Res<options::OptionsState>,
     trace: Option<Res<crate::button_trace::Frame>>,

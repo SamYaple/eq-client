@@ -12,7 +12,6 @@ pub(crate) struct FallbackMap(bool);
 
 /// Skins from older clients can omit the map entirely. Preserve a usable
 /// skin canvas, otherwise supply the same map and controls in a native frame.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn ensure_window(
     mut commands: Commands,
     shown: Res<Shown>,

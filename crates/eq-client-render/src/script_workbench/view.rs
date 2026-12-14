@@ -265,7 +265,6 @@ fn icon_button(
 pub(super) struct LengthLabel;
 
 /// Keeps the selector's text on the chosen run length.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn length_label(
     state: Res<super::Workbench>,
     mut labels: Query<&mut Text, With<LengthLabel>>,
@@ -360,7 +359,7 @@ fn row(commands: &mut Commands, actions: &[(&str, Action)]) -> Entity {
 }
 
 /// Create once so hiding or minimizing a window cannot discard an edited buffer.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
+#[allow(clippy::too_many_lines)]
 pub(super) fn spawn(
     mut commands: Commands,
     mut fonts: ResMut<Assets<Font>>,
@@ -684,7 +683,6 @@ fn phase_text(phase: Phase) -> &'static str {
 
 /// Visibility and dynamic text, without rebuilding the editor on every keystroke.
 #[allow(
-    clippy::needless_pass_by_value,
     clippy::too_many_arguments,
     clippy::type_complexity,
     clippy::too_many_lines
@@ -1022,10 +1020,6 @@ const fn first_row(current: usize, rows: usize) -> usize {
 
 /// How one source row is marked.
 #[derive(Clone, Copy, Default)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "one row's independent presentation facts"
-)]
 pub(super) struct Row {
     /// The line that runs next.
     pub(super) active: bool,
@@ -1125,7 +1119,6 @@ pub(super) fn source_line(
 }
 
 /// Give the wheel to the editor or help pane without zooming the game camera.
-#[allow(clippy::needless_pass_by_value)]
 #[allow(
     clippy::type_complexity,
     reason = "the query shares scrolling across two Bevy panes"
@@ -1164,11 +1157,7 @@ pub(super) fn scroll(
     {
         // At least one row per turn, however small its pixels.
         let rows = (wheel.pixels.abs() / ROW).round().clamp(1.0, 100.0);
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "clamped to 1..=100 rows"
-        )]
+        #[allow(clippy::cast_possible_truncation, reason = "clamped to 1..=100 rows")]
         let rows = rows as isize;
         if wheel.pixels > 0.0 {
             state.source_scroll = (state.source_scroll - rows).max(-10_000);

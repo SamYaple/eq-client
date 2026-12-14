@@ -384,7 +384,7 @@ impl InventoryState {
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)] // Bevy system parameters.
+#[allow(clippy::too_many_arguments)] // Bevy system parameters.
 pub(crate) fn input(
     mut state: ResMut<InventoryState>,
     online: Res<OnlineState>,

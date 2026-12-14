@@ -532,7 +532,6 @@ fn target(world: &ClientWorld) -> Option<BugTarget> {
 /// Opens the window a typed command asked for, where the skin has it. The
 /// window has no frame until it opens, so the skin's file is asked, not
 /// what has been drawn.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn open(
     mut chat: ResMut<ChatState>,
     (online, settings, skin): (
@@ -567,7 +566,6 @@ pub(crate) fn open(
 }
 
 /// Does what the windows' buttons do.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     clicks: crate::clicks::Clicks<ReportButton>,
     (time, online, outbox, settings): (
@@ -641,7 +639,6 @@ fn deliver(
 
 /// Settles the bug report's question: an answer, or its deadline, runs the
 /// send, with the window open or not.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn question(
     (time, online, outbox): (Res<Time>, Res<OnlineState>, ResMut<Outbox>),
     mut asked: ResMut<Asked>,
@@ -676,7 +673,6 @@ pub(crate) fn question(
 
 /// Gives a window's box the keyboard when it is clicked, and takes it back
 /// when the window closes or another place is clicked.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     shown: Res<Shown>,
@@ -708,7 +704,6 @@ pub(crate) fn focus(
 
 /// Types into the box that has the keyboard. Enter and Escape give the
 /// keyboard back and keep the words.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn input(
     mut keyboard: MessageReader<KeyboardInput>,
     mut typing: ResMut<Typing>,
@@ -747,7 +742,6 @@ pub(crate) fn input(
 
 /// Writes the windows' labels and boxes, with the caret in the box that has
 /// the keyboard.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     online: Res<OnlineState>,
     windows: Res<ReportWindows>,

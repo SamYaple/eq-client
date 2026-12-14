@@ -34,7 +34,6 @@ pub(crate) fn install(app: &mut App) {
 /// not the focused window, where the player wants that, and takes the
 /// request back once the client is focused again. Only a tell to the player
 /// asks, not the echo of one they sent.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn watch(
     (chat, options): (
         Res<crate::chat::ChatState>,
@@ -70,7 +69,6 @@ pub(crate) fn watch(
 /// Has the window ask for the player's attention, or take the request back,
 /// as [`watch`] decided. The window system's windows live on the main
 /// thread.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn request(
     mut attention: ResMut<Attention>,
     windows: Query<Entity, With<PrimaryWindow>>,

@@ -85,7 +85,6 @@ struct Replayed {
 }
 
 /// Notes the state of last frame's sent keys before Bevy reads them again.
-#[allow(clippy::needless_pass_by_value)]
 fn before_replay(
     authored: Res<AuthoredInput>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -175,7 +174,6 @@ pub(crate) fn install(app: &mut App, mode: InputMode) {
 }
 
 /// Physical UI hit testing resumes before the frame that takes native input.
-#[allow(clippy::needless_pass_by_value)]
 fn native_focus(
     script: Option<Res<super::Script>>,
     trace: Option<Res<crate::button_trace::Frame>>,
@@ -209,7 +207,6 @@ fn owns_ui_focus(script: &super::Script) -> bool {
 /// The semantic script pointer owns UI interaction while native input is idle.
 /// Keep its held/hovered controls stable, so [`crate::clicks::OnPress`] does not repeat each
 /// frame. Clear cached physical hover without changing the Window or OS cursor.
-#[allow(clippy::needless_pass_by_value)]
 fn isolate_ui(
     script: Option<Res<super::Script>>,
     mut controls: Query<(
@@ -235,7 +232,7 @@ fn isolate_ui(
 
 /// Reads ordinary backend messages without consuming them for other readers.
 /// No global device hooks, pointer movement or focus requests are involved.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn observe(
     mut state: ResMut<BackgroundInput>,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
@@ -309,7 +306,7 @@ pub(super) fn observe(
 /// The player's own movement keys take the character back from a walk, and
 /// from any step of a background run. Other native input makes a background
 /// run wait, or ends it where the script has a key or press of its own held.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn interrupt_walk(
     mut commands: Commands,
     script: Option<ResMut<super::Script>>,

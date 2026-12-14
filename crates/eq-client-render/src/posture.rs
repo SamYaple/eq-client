@@ -31,19 +31,13 @@ impl Context {
             return true;
         }
         let current = world.posture(player.spawn_id);
-        let ducking = match self.client {
-            InstalledClient::EqMac => false,
-            InstalledClient::Titanium | InstalledClient::Rof2 => {
-                current.is_none_or(|posture| posture == PostureState::Standing)
-                    && posture == Posture::Ducking
-            }
-        };
-        let tested = match self.client {
-            InstalledClient::EqMac => posture == Posture::Standing,
-            // RoF2's manual transition follows Titanium provisionally.
-            InstalledClient::Titanium | InstalledClient::Rof2 => {
-                matches!(posture, Posture::Standing | Posture::Sitting)
-            }
+        let ducking = crate::generations::installed(self.client).ducks_from_standing
+            && (current.is_none_or(|posture| posture == PostureState::Standing)
+                && posture == Posture::Ducking);
+        let tested = if crate::generations::installed(self.client).tests_sitting {
+            matches!(posture, Posture::Standing | Posture::Sitting)
+        } else {
+            posture == Posture::Standing
         };
         if !ducking && (current != Some(PostureState::Ducking) || !tested) {
             return true;
@@ -69,7 +63,6 @@ impl Context {
 
 /// Refresh after scene collision reconciliation and before any typed, scripted
 /// or pressed command. Losing the admission/body/geometry withdraws the context.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn refresh(
     online: Res<OnlineState>,
     settings: Res<ViewerSettings>,

@@ -290,7 +290,6 @@ pub(crate) fn consent_in(
 }
 
 /// Keeps the confirmation dialog open while a question waits for an answer.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn window(
     online: Res<OnlineState>,
     asked: Res<Asked>,
@@ -317,7 +316,6 @@ pub(crate) fn window(
 
 /// Answers the question when Yes or No is pressed: a resurrection or a
 /// translocate to the server, the client's own to whoever asked it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     (mut online, outbox): (ResMut<OnlineState>, ResMut<Outbox>),
     (settings, messages, mut chat): (
@@ -396,7 +394,6 @@ type Holders<'w> = (
 );
 
 /// Shows the dialog's question.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     (online, mut asked, settings, options): (
         Res<OnlineState>,
@@ -478,7 +475,6 @@ pub(crate) fn show(
 
 /// Shows Yes and No for a question and Ok alone for a notice, as the
 /// program's dialog shows the buttons its caller names.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn faces(
     (online, asked, options): (
         Res<OnlineState>,

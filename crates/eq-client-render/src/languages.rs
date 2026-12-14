@@ -160,12 +160,10 @@ pub(crate) fn hearing<'a>(world: &'a ClientWorld, sender: &str) -> Option<tongue
         game_master: game_master(player),
         sender_game_master: world.game_master_in_zone(sender),
         listener_stage: world.listener_garble(),
-        letters: match world.generation() {
-            eq_client_core::GameDialect::EqMac => tongues::Letters::EqMac,
-            // RoF2's are Titanium's, inferred (6.489).
-            eq_client_core::GameDialect::Titanium | eq_client_core::GameDialect::Rof2 => {
-                tongues::Letters::Titanium
-            }
+        letters: if crate::generations::dialect(world.generation()).mac_letters {
+            tongues::Letters::EqMac
+        } else {
+            tongues::Letters::Titanium
         },
     })
 }
@@ -199,7 +197,6 @@ impl ChatState {
 }
 
 /// Answers a `/language` (read R49-4 (a)).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn command(
     mut chat: ResMut<ChatState>,
     online: Res<OnlineState>,
@@ -279,7 +276,6 @@ pub(crate) fn command(
 }
 
 /// Keeps the outbox speaking the active window's language.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn speak(chat: Res<ChatState>, online: Res<OnlineState>, outbox: ResMut<Outbox>) {
     let language = chat
         .languages
@@ -290,7 +286,6 @@ pub(crate) fn speak(chat: Res<ChatState>, online: Res<OnlineState>, outbox: ResM
 /// Sends the away reply to each tell heard while away (read R49-4 (b)): a
 /// tell back on channel 7, in the active window's tongue at the skill as
 /// it is, unless the tell begins with an away reply's own line.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn away(
     mut chat: ResMut<ChatState>,
     online: Res<OnlineState>,

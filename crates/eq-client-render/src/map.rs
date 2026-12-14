@@ -341,7 +341,6 @@ fn map_point(position: eq_client_core::WorldPosition) -> Vec2 {
 
 /// Loads geometry on admission and starts near the player. Remote server helpers
 /// remain inspectable but cannot shrink the default view or rescale it mid-drag.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn load(
     settings: Res<crate::ViewerSettings>,
     online: Res<OnlineState>,
@@ -413,7 +412,6 @@ fn expand(bounds: &mut Option<(Vec2, Vec2)>, point: Vec2) {
 }
 
 /// Carries out the toolbar's buttons.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     mut view: ResMut<MapView>,
     (online, settings): (Res<OnlineState>, Res<crate::ViewerSettings>),
@@ -518,7 +516,6 @@ pub(crate) fn buttons(
 
 /// Draws the map in its canvas when what it shows changes, its labels with
 /// it, and keeps the player's arrow where the player is, facing their way.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn draw(
     mut commands: Commands,
     (online, motion, presentation, guide): (
@@ -706,7 +703,6 @@ fn in_dart(x: f32, y: f32) -> bool {
 
 /// The player's arrow: a purple dart pointing up, edged dark, on a clear
 /// background.
-#[allow(clippy::cast_precision_loss)] // A few pixels.
 fn arrow() -> Image {
     arrow_picture(ARROW_FILL, ARROW_EDGE)
 }

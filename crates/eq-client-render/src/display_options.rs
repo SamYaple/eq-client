@@ -114,7 +114,6 @@ type DisplayViews<'w, 's> = Query<
     With<OrbitCamera>,
 >;
 
-#[allow(clippy::needless_pass_by_value)] // Systems take value wrappers.
 fn apply_display_grade(
     mut commands: Commands,
     options: Res<OptionsState>,
@@ -137,7 +136,6 @@ fn apply_display_grade(
 
 /// A separate radial draw cull inside the scene's existing view distance.
 /// The 100% setting leaves the existing frustum and actor streaming alone.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // System parameters.
 fn clip_actors(
     options: Res<OptionsState>,
     settings: Res<crate::ViewerSettings>,

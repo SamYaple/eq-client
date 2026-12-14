@@ -4,7 +4,6 @@ use crate::{
     ViewerConfig, ViewerSettings, breath::head::Basis, online::OnlineState, outbox::Outbox,
 };
 use bevy::prelude::*;
-use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{ClientCommand, world::ClientWorld};
 use eq_client_core::{loot::LootCommand, stamp::Stamp};
 use std::time::{Duration, Instant};
@@ -107,12 +106,9 @@ impl RangeClose {
         view: (bool, Option<&Model>),
         now: Instant,
     ) {
-        match settings.installed_client {
-            InstalledClient::Titanium => {}
-            InstalledClient::EqMac | InstalledClient::Rof2 => {
-                *self = Self::default();
-                return;
-            }
+        if !crate::generations::installed(settings.installed_client).loot_range {
+            *self = Self::default();
+            return;
         }
         let current = identity(world);
         if self.identity != current {
@@ -173,7 +169,6 @@ fn beyond(
     distance.is_finite() && offset.is_finite() && offset > 0.0 && distance > offset * 1.5 + 20.0
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn input(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,

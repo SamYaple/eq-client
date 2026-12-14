@@ -88,7 +88,6 @@ impl HoverClock {
 /// Shows the hovered control's tooltip beside the pointer; a control the
 /// session does not offer says so instead. A control hovered with no pointer
 /// over the window, as a script hovers one, has it beside its middle.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     (online, options, settings): (
         Res<super::online::OnlineState>,
@@ -140,11 +139,8 @@ pub(crate) fn show(
         }
         return;
     };
-    let delayed = match settings.0.installed_client {
-        eq_client_assets::ui::InstalledClient::Titanium => button,
-        eq_client_assets::ui::InstalledClient::EqMac
-        | eq_client_assets::ui::InstalledClient::Rof2 => false,
-    };
+    let delayed =
+        crate::generations::installed(settings.0.installed_client).delays_button_tips && button;
     if delayed {
         if !clock.ready(target, pointer, time.elapsed()) {
             if node.display != Display::None {

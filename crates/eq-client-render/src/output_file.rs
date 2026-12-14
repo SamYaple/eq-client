@@ -418,7 +418,6 @@ fn guild_file(
 }
 
 /// Writes the file a `/outputfile` asks for, or says the program's line.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn answers(
     mut chat: ResMut<ChatState>,
     online: Res<super::online::OnlineState>,

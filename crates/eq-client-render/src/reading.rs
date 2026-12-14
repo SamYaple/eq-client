@@ -80,7 +80,6 @@ fn pages(world: &ClientWorld) -> Vec<String> {
 /// Keeps the note or book window open while there is something to read; a
 /// window the player closes puts the text away. A new text, even one that
 /// arrives while the window is open, starts at its first pages.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn window(
     mut online: ResMut<OnlineState>,
     mut shown: ResMut<Shown>,
@@ -114,7 +113,6 @@ pub(crate) fn window(
 }
 
 /// Turns the book's pages, two at a time, within the book.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     online: Res<OnlineState>,
     mut page: ResMut<Page>,
@@ -132,7 +130,6 @@ pub(crate) fn buttons(
 
 /// Shows the text being read: the note's whole text, or the book's two pages
 /// and their numbers.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     online: Res<OnlineState>,
     page: Res<Page>,

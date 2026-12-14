@@ -56,7 +56,6 @@ pub(super) fn target_command(
 
 /// Says the program's line for a `/pet target`: the installation's words,
 /// or this client's own where the installation lacks them.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn say_pet_target(
     mut chat: ResMut<crate::chat::ChatState>,
     messages: Option<Res<crate::hud::messages::Messages>>,
@@ -79,7 +78,6 @@ pub(crate) fn say_pet_target(
 /// while the Pet Window Popup option is on. In between it is the player's:
 /// their key, the selector and the close box show and close it. The retained
 /// admission's pet still counts during a temporary interruption.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn window(
     online: Res<super::online::OnlineState>,
     options: Res<super::options::OptionsState>,

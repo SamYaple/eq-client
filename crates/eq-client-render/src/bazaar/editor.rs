@@ -79,7 +79,6 @@ pub(crate) fn spawn(
         ));
 }
 
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn synchronize(form: Res<Form>, mut lines: Query<(&mut Line, &mut EditableText)>) {
     for (mut line, mut edit) in &mut lines {
         let value = form.words(line.field);
@@ -119,7 +118,7 @@ fn visible(mut entity: Entity, nodes: &Query<(Option<&Node>, Option<&ChildOf>)>)
 
 /// Runs before engine focused dispatch as well as after `Stage::Receive`. Acquiring a
 /// visible Bazaar field retires the old editor focus, never targets our child.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn focus(
     shown: Res<Shown>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -158,7 +157,7 @@ pub(super) fn focus(
 
 /// Native clicks must hand off before the workbench forwards Note input.
 /// Script clicks are rechecked by `focus` after `Stage::Receive` and `guard_scope`.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn native_focus(
     shown: Res<Shown>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -254,7 +253,7 @@ fn pointer_edit(
     })
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn edit(
     mut messages: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<Key>>,
@@ -343,7 +342,6 @@ pub(super) fn edit(
 
 /// Engine layout supplies the selection and caret geometry. Only presentation
 /// is opt-in: the child stays outside automatic keyboard/pointer dispatch.
-#[allow(clippy::needless_pass_by_value)]
 fn present(
     mut lines: Query<(
         &Line,

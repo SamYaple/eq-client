@@ -48,7 +48,6 @@ pub(in crate::script::control) fn install(app: &mut App) {
 /// whoever watches can see a run is in use. Only a start opens it: once the
 /// player closes it, it stays closed until the next start. It takes no
 /// keyboard focus; being the newest window, Escape closes it first.
-#[allow(clippy::needless_pass_by_value)]
 fn open_on_start(
     bridge: Res<Bridge>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<windows::Stack>),
@@ -63,7 +62,6 @@ fn open_on_start(
     stack.raise(WindowId::Runbook);
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn spawn(mut commands: Commands) {
     let frame = windows::resizable_frame(
         &mut commands,
@@ -159,7 +157,6 @@ fn spawn(mut commands: Commands) {
     });
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn export(
     clicks: crate::clicks::Clicks<ExportButton>,
     mut bridge: ResMut<Bridge>,
@@ -196,7 +193,6 @@ fn export(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn refresh(
     mut commands: Commands,
     bridge: Res<Bridge>,

@@ -46,10 +46,6 @@ fn capture(app: &mut App, image: &Handle<Image>) -> usize {
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "one independent offscreen scene and its teardown control"
-)]
 fn visible_then_clear(loaded: LoadedStyle) {
     let mut app = App::new();
     app.add_plugins(

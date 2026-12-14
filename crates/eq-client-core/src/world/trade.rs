@@ -14,10 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const fn uses_titanium_trade_rules(generation: crate::GameDialect) -> bool {
     // Titanium eqgame.exe: send 0x569e4e, receive 0x454380;
     // 0x454384 compares byte +4, leaving the remaining padding unchecked.
-    match generation {
-        crate::GameDialect::Titanium => true,
-        crate::GameDialect::EqMac | crate::GameDialect::Rof2 => false,
-    }
+    crate::generations::dialect(generation).verified_trade_rules
 }
 
 /// A corpse the player is looting.
@@ -46,10 +43,10 @@ pub enum LootContinuation {
 impl LootContinuation {
     /// The client generation's established loot continuation policy.
     pub(super) const fn of(generation: crate::GameDialect) -> Self {
-        match generation {
-            crate::GameDialect::Titanium => Self::TakenReply,
-            // `EQMac` and `RoF2` have no established automatic boundary.
-            crate::GameDialect::EqMac | crate::GameDialect::Rof2 => Self::Manual,
+        if crate::generations::dialect(generation).loot_continues_on_reply {
+            Self::TakenReply
+        } else {
+            Self::Manual
         }
     }
 

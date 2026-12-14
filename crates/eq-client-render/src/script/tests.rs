@@ -2148,7 +2148,6 @@ pub(super) fn background(steps: Vec<Step>) -> (App, Entity) {
 #[derive(Default, Resource)]
 struct SeenKeys(Vec<bevy::input::keyboard::KeyboardInput>);
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are wrappers.
 fn collect_keys(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut seen: ResMut<SeenKeys>,
@@ -3587,7 +3586,6 @@ fn scale_script(line: &str, start: u16) -> (Vec<u16>, Phase) {
     /// The interface scale each frame the options changed.
     #[derive(Resource, Default)]
     struct Changes(Vec<u16>);
-    #[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
     fn count(state: Res<OptionsState>, mut changes: ResMut<Changes>) {
         if state.is_changed() && !state.is_added() {
             changes.0.push(state.options.level(Level::UiScale));
@@ -3934,7 +3932,6 @@ struct SceneSeen(Vec<(Vec2, bool, bool)>);
 
 /// Plays the scene's side of a scene click: aims at (100, 100) and
 /// takes each press there (checklist 6.587).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are wrappers.
 fn stand_in_scene(
     mut scene: ResMut<crate::target::ScenePointer>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
@@ -4408,7 +4405,6 @@ struct Unscrolled(Vec2);
 fn merchant_list(steps: Vec<Step>, rows: u32, content: u32) -> (App, Entity, Vec<Entity>) {
     /// Lays the rows out where the list's scroll puts them, as the UI's
     /// layout does after the lists have taken the wheel.
-    #[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
     fn lay_out(
         lists: Query<&ScrollPosition, With<crate::trade::MerchantRows>>,
         mut rows: Query<(&Unscrolled, &mut UiGlobalTransform)>,

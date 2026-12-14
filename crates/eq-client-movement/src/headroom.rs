@@ -141,10 +141,8 @@ impl State {
         };
         let ducked = posture == Some(PostureState::Ducking);
         let standing = posture.is_none_or(|posture| posture == PostureState::Standing);
-        let arms = match client {
-            InstalledClient::EqMac => true,
-            InstalledClient::Titanium | InstalledClient::Rof2 => standing && posture_option,
-        };
+        let arms = crate::generations::installed(client).always_arms_headroom
+            || (standing && posture_option);
         if !arms {
             return false;
         }
@@ -260,17 +258,16 @@ impl State {
             };
             // Titanium 0x48be0d and Mac 0x504680 use jbe: exactly
             // now+2000 still waits on both generations.
-            let room = match client {
-                InstalledClient::EqMac => rule.room(stand, false, false),
-                InstalledClient::Titanium | InstalledClient::Rof2 => {
-                    // Current ducked clearance is plain S here, not the
-                    // movement test's S+1: 2S+r, then ordinary tested Stand.
-                    2.0 * stand
-                        + collision.body_sphere().map_or_else(
-                            || eq_client_assets::falls::sphere_radius(stand),
-                            eq_client_core::movement::BodySphere::radius,
-                        )
-                }
+            let room = if crate::generations::installed(client).mac_duck_room {
+                rule.room(stand, false, false)
+            } else {
+                // Current ducked clearance is plain S here, not the
+                // movement test's S+1: 2S+r, then ordinary tested Stand.
+                2.0 * stand
+                    + collision.body_sphere().map_or_else(
+                        || eq_client_assets::falls::sphere_radius(stand),
+                        eq_client_core::movement::BodySphere::radius,
+                    )
             };
             let bounds = collision.probe_headroom(origin, probe);
             if now <= automatic.deadline
@@ -333,10 +330,7 @@ impl State {
             // Titanium's ordinary standing-to-duck test may itself refuse.
             // Mac has no such transition test. Do not infer success from the
             // outbox's intentionally silent geometric-refusal Ok result.
-            let tests_duck = match client {
-                InstalledClient::EqMac => false,
-                InstalledClient::Titanium | InstalledClient::Rof2 => true,
-            };
+            let tests_duck = crate::generations::installed(client).tests_duck;
             if tests_duck
                 && (!probe.fits(
                     collision.probe_headroom(origin, probe),
@@ -482,7 +476,6 @@ pub fn refused(
 /// Whether the body has too little room on the way from `feet` to
 /// `candidate`, by the installed client's headroom rule. `None` when the
 /// client has no such rule or every probe fits.
-#[allow(clippy::too_many_arguments)]
 pub fn refused_probe(
     client: InstalledClient,
     world: &CollisionWorld,

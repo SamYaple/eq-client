@@ -103,7 +103,6 @@ pub(super) fn controls(parent: &mut ChildSpawnerCommands, colors: &Colors, slot:
 }
 
 /// Changes only the selected bag group's visual tint and invalidates its layout.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     mut state: ResMut<InventoryState>,
     shown: Res<crate::windows::Shown>,

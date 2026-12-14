@@ -1160,7 +1160,6 @@ impl Script {
 }
 
 /// Copies observable progress without requiring the editor to inspect executor internals.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn observe(script: Option<Res<Script>>, mut status: ResMut<RunStatus>) {
     if let Some(script) = script {
         // Follow mode can extend the source without replacing this execution.
@@ -1440,7 +1439,6 @@ impl Keyboard<'_, '_> {
 /// A new world observation can arrive between `PreUpdate` injection and `Update`'s
 /// input handlers. Withdraw synthetic edges and typed presses before those
 /// handlers can reinterpret them in a different admission/zone.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn guard_scope(
     mut commands: Commands,
     script: Option<ResMut<Script>>,
@@ -1572,7 +1570,7 @@ fn cancel_pointer_presses(
 }
 
 /// Runs after Bevy's keyboard and UI focus updates so injected input is seen this frame.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn drive(
     commands: Commands,
     time: Res<Time<Real>>,
@@ -1643,11 +1641,7 @@ pub(super) fn drive(
 
 /// The executor's frame, with every borrow of the world under one lifetime
 /// so the frame's halves can share them.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn run<'w, 's>(
     mut commands: Commands<'w, 's>,
     time: Res<'w, Time<Real>>,
@@ -2233,11 +2227,7 @@ fn gm_request(
 
     let words: Vec<_> = command.split_ascii_whitespace().collect();
     let command = parse::gm_command(&words)?;
-    let titanium = match world.generation() {
-        eq_client_core::GameDialect::Titanium => true,
-        // The fixture helpers are Titanium EQEmu's.
-        eq_client_core::GameDialect::EqMac | eq_client_core::GameDialect::Rof2 => false,
-    };
+    let titanium = crate::generations::dialect(world.generation()).gm_fixtures;
     if local && titanium && parse::gm_fixture(&command) {
         let selection = world
             .session_id()

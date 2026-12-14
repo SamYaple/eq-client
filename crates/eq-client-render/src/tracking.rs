@@ -96,7 +96,6 @@ fn ranger(world: &ClientWorld) -> Option<bool> {
 /// Answers a typed track option with the program's line, and sets it: the
 /// sort and the players choice in the character's options, which saves
 /// them; the filter for the session only.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn answer_option(
     mut chat: ResMut<crate::chat::ChatState>,
     online: Res<OnlineState>,
@@ -323,7 +322,6 @@ fn rows(world: &ClientWorld, choices: Choices) -> Vec<Row> {
 /// server and closes when Track follows an entry, `/stoptracking` stops or
 /// the zone ends. A window the player closes, with Cancel or otherwise,
 /// closes the world's too.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn window(
     mut online: ResMut<OnlineState>,
     mut shown: ResMut<Shown>,
@@ -341,7 +339,6 @@ pub(crate) fn window(
 
 /// Chooses the clicked row's spawn, follows the chosen one when Track is
 /// pressed, and stops tracking when Cancel is.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
@@ -384,7 +381,6 @@ const ROW_HEIGHT: f32 = 16.0;
 
 /// Fills the track window's list again whenever a row changes: a new list,
 /// the choice or the player's level.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fill(
     mut commands: Commands,
     (online, options): (Res<OnlineState>, Option<Res<crate::options::OptionsState>>),
@@ -460,7 +456,6 @@ const OWN_WIDTH: f32 = 180.0;
 /// Gives the open track window its frame. The client's own panel goes in
 /// it, the list with Track and Cancel under it; where the skin has a track window, the
 /// skin draws over that panel ([`crate::skinned::apply`]).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn frame(
     mut commands: Commands,
     (shown, mut stack): (Res<Shown>, ResMut<windows::Stack>),
