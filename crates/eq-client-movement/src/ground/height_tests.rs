@@ -355,12 +355,24 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
             }
         ));
         let observed = controls.ground.current.unwrap();
-        assert_eq!(
-            observed.position.z.to_bits() == previous.position.z.to_bits(),
-            seated,
-            "{:?}",
-            observed.position
-        );
+        // The frame this owner holds rests a hair off the session's point,
+        // as one started over a body the sphere stood does: a seated turn
+        // sends the session's point all the same, and a standing one rests.
+        let session = bench.world.player().unwrap().position;
+        assert_ne!(previous.position.z.to_bits(), session.z.to_bits());
+        if seated {
+            assert_eq!(
+                [
+                    observed.position.x,
+                    observed.position.y,
+                    observed.position.z
+                ]
+                .map(f32::to_bits),
+                [session.x, session.y, session.z].map(f32::to_bits),
+            );
+        } else {
+            assert_ne!(observed.position.z.to_bits(), previous.position.z.to_bits());
+        }
         assert_eq!(controls.ground.ordinary, ordinary);
     }
 }

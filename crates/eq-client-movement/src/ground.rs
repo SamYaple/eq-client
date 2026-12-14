@@ -689,8 +689,9 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     };
     // The program's turn keys only rotate a seated player (eqgame.exe
     // 0x4a2019, 0x4a2347): the body is not rested again, so the turn sends
-    // the same point. A seated body has no body sphere, and resting it on
-    // the plain floor would drop it from where the sphere stood it.
+    // the session's own point. A seated body has no body sphere, and
+    // resting it on the plain floor would drop it from where the sphere
+    // stood it.
     // A seated rider keeps the carrier's own path.
     let seated_turn = eligible
         && direction == Vec3::ZERO
@@ -808,6 +809,19 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         ) else {
             return true;
         };
+        // The seated turn's point is the one the session holds, to the bit:
+        // the frame this owner started from may rest a hair off where the
+        // body sphere stood the player, and any other point is a move that
+        // stands the player and abandons a camp.
+        if seated_turn && let Some(player) = online.world().player() {
+            let heading = frame.position.heading;
+            frame.position = WorldPosition {
+                heading,
+                ..player.position
+            };
+            frame.drawn.translation =
+                Vec3::from_array(eq_client_core::render_position(frame.position));
+        }
         frame.carrier = carrier;
         frame.support = controls
             .ground
