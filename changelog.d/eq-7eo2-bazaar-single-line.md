@@ -1,0 +1,1 @@
+- Give Bazaar search fields caret-aware single-line editing and horizontal scrolling, with bounded numeric input.

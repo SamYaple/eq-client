@@ -618,16 +618,7 @@ pub(crate) fn apply(
         if *id == WindowId::Guild && !crate::guild::roster::adapt(&mut effective) {
             continue;
         }
-        // Chat and map retain authored widget relationships during resizing.
-        let sizing = reflow::eligible_scope(&from, *id, screen);
-        state.sizing(
-            sizing,
-            Vec2::new(effective.area.width, effective.area.height),
-        );
-        if let Some(size) = state.preferred_size().filter(|_| *id != WindowId::Map) {
-            effective.area.width = size.x;
-            effective.area.height = size.y;
-        }
+        let (sizing, query_minimum) = prepare_size(&mut state, &from, *id, screen, &mut effective);
         let screen = &effective;
         let arranged =
             default_place(defaults.as_deref(), viewport.size(*id), *id, screen.area).or(arranged);
@@ -635,6 +626,14 @@ pub(crate) fn apply(
         art.draw_in((from != skin.0).then(|| from.clone()));
         skinned.0.insert(*id);
         reshape(&mut node, screen, state.placed(), (*id, arranged));
+        if sizing.is_some()
+            && let Some(height) = query_minimum
+        {
+            node.min_height = px(height);
+            if let Val::Px(current) = node.height {
+                node.height = px(current.max(height));
+            }
+        }
         commands.entity(frame).insert(TicketMode(ticket_mode));
         if *id == WindowId::Map {
             node.min_width = px(400);
@@ -668,6 +667,32 @@ pub(crate) fn apply(
         art.draw_in(None);
         state.drawn_from_skin(&mut node, title_bottom);
     }
+}
+
+/// Retain the existing size preference and Query fit without adding a width fit.
+fn prepare_size(
+    state: &mut crate::windows::Frame,
+    skin: &str,
+    id: WindowId,
+    screen: &Screen,
+    effective: &mut Screen,
+) -> (Option<u64>, Option<f32>) {
+    let query_minimum = (id == WindowId::BazaarSearch)
+        .then(|| bazaar_fit::minimum_height(screen))
+        .flatten();
+    let sizing = reflow::eligible_scope(skin, id, screen);
+    state.sizing(
+        sizing,
+        Vec2::new(
+            effective.area.width,
+            effective.area.height.max(query_minimum.unwrap_or(0.0)),
+        ),
+    );
+    if let Some(size) = state.preferred_size().filter(|_| id != WindowId::Map) {
+        effective.area.width = size.x;
+        effective.area.height = size.y;
+    }
+    (sizing, query_minimum)
 }
 
 /// Keep local footer space separate from the skin's authored control area.
@@ -1325,7 +1350,7 @@ fn button(
         }
         None => window.spawn(node),
     };
-    if (owner.is_chat() || owner == WindowId::Map)
+    if reflow::retains_geometry(owner)
         && let Some(anchors) = button.anchors
     {
         drawn.insert(reflow::Geometry(anchors));

@@ -55,10 +55,23 @@ fn app() -> (App, Receiver<ClientCommand>, Instant) {
         .insert_resource(outbox)
         .insert_resource(TestNow(at))
         .init_resource::<Form>()
+        .init_resource::<bevy::text::FontCx>()
+        .init_resource::<bevy::text::LayoutCx>()
+        .init_resource::<bevy::clipboard::Clipboard>()
         .add_message::<KeyboardInput>()
         .add_systems(
             Update,
-            (follow, open, focus, edit, input, availability, view::fill).chain(),
+            (
+                follow,
+                open,
+                focus,
+                editor::synchronize,
+                edit,
+                input,
+                availability,
+                view::fill,
+            )
+                .chain(),
         );
     app.world_mut()
         .resource_mut::<Shown>()
@@ -166,7 +179,20 @@ fn bazaar_open_reset_close_and_reopen_never_send_or_clear_pending_pacing() {
 #[test]
 fn bazaar_normal_text_input_and_fresh_enter_submit_once_while_held_enter_is_inert() {
     let (mut app, received, start) = app();
-    let field = app.world_mut().spawn((Button, Field::Name)).id();
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    let field = Commands::new(&mut queue, app.world())
+        .spawn((Button, Field::Name, Node::default()))
+        .with_children(|parent| {
+            editor::spawn(
+                parent,
+                Field::Name,
+                Node::default(),
+                crate::theme::font(crate::theme::Size::Body),
+                Color::WHITE,
+            );
+        })
+        .id();
+    queue.apply(app.world_mut());
     crate::clicks::testing::press(&mut app, Some(field));
     let window = app
         .world_mut()

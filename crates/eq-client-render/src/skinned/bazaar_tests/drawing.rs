@@ -2,7 +2,13 @@
 use super::*;
 use bevy::ui::CalculatedClip;
 
+mod resizing;
+
 fn layout(app: &mut App) {
+    layout_at_scale(app, 1.0, UVec2::new(1024, 768));
+}
+
+fn layout_at_scale(app: &mut App, scale: f32, physical_size: UVec2) {
     use bevy::{
         app::{HierarchyPropagatePlugin, PropagateSet, TaskPoolPlugin},
         camera::{ComputedCameraValues, RenderTargetInfo},
@@ -28,7 +34,7 @@ fn layout(app: &mut App) {
     .init_resource::<bevy::text::TextPipeline>()
     .init_resource::<bevy::text::FontCx>()
     .init_resource::<bevy::text::ScaleCx>()
-    .insert_resource(UiScale(1.0))
+    .insert_resource(UiScale(scale))
     .add_systems(
         PostUpdate,
         (
@@ -56,7 +62,7 @@ fn layout(app: &mut App) {
         Camera {
             computed: ComputedCameraValues {
                 target_info: Some(RenderTargetInfo {
-                    physical_size: UVec2::new(1024, 768),
+                    physical_size,
                     scale_factor: 1.0,
                 }),
                 ..default()

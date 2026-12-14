@@ -588,6 +588,7 @@ pub(super) fn input(
         let edges = (!state.minimized && state.resize_scope.is_some())
             .then(|| resize::Edges::at(local, size))
             .flatten();
+        let size = edges.map_or(size, |edges| edges.start_size(size, node));
         drag.active = Some(ActiveDrag {
             frame,
             cursor: inverse.transform_point2(cursor) * computed.inverse_scale_factor(),

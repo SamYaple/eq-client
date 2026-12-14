@@ -43,8 +43,34 @@ impl Field {
             Self::MaxLevel => 4,
         }
     }
-    pub(super) const fn limit(self) -> usize {
-        if matches!(self, Self::Name) { 63 } else { 10 }
+    pub(crate) const fn limit(self) -> usize {
+        match self {
+            Self::Name => 30,
+            Self::MinPrice | Self::MaxPrice => 7,
+            Self::MinLevel | Self::MaxLevel => 2,
+        }
+    }
+    pub(super) fn accepts(self, c: char) -> bool {
+        if self == Self::Name {
+            !c.is_control()
+        } else {
+            c.is_ascii_digit()
+        }
+    }
+}
+
+/// Editor-only handoff/readiness state; independent of trader/request state.
+pub(super) struct EditInput {
+    pub(super) ready: bool,
+    pub(super) suppress_edges: bool,
+}
+
+impl Default for EditInput {
+    fn default() -> Self {
+        Self {
+            ready: true,
+            suppress_edges: false,
+        }
     }
 }
 
@@ -57,6 +83,7 @@ pub(crate) struct Form {
     stale_trader: bool,
     pub(super) editing: Option<Field>,
     pub(super) submit: bool,
+    pub(super) input: EditInput,
     pub(super) feedback: Option<String>,
     scope: Option<(u64, Option<u64>)>,
     opened: Option<Opened>,
@@ -90,6 +117,7 @@ impl Default for Form {
             stale_trader: false,
             editing: None,
             submit: false,
+            input: EditInput::default(),
             feedback: None,
             scope: None,
             opened: None,
@@ -98,6 +126,11 @@ impl Default for Form {
 }
 
 impl Form {
+    #[cfg(test)]
+    pub(crate) fn editor_input_state(&self) -> (Option<&'static str>, bool) {
+        (self.editing.map(Field::id), self.input.suppress_edges)
+    }
+
     pub(super) fn follow(&mut self, connection: u64, world: &ClientWorld) -> bool {
         let scope = Some((connection, world.session_id()));
         let changed = self.scope != scope;
@@ -135,7 +168,11 @@ impl Form {
         self.opened = None;
     }
 
-    pub(super) fn words(&self, field: Field) -> &str {
+    pub(super) const fn scope(&self) -> Option<(u64, Option<u64>)> {
+        self.scope
+    }
+
+    pub(crate) fn words(&self, field: Field) -> &str {
         &self.words[field.index()]
     }
     pub(super) fn words_mut(&mut self, field: Field) -> &mut String {
@@ -144,7 +181,7 @@ impl Form {
 
     /// An empty/zero price is the existing open bound, not a rounded amount.
     fn number(&self, field: Field, price: bool) -> anyhow::Result<Option<u32>> {
-        let text = self.words(field).trim();
+        let text = self.words(field);
         if text.is_empty() {
             return Ok(None);
         }
@@ -157,6 +194,12 @@ impl Form {
     }
 
     pub(crate) fn criteria(&self) -> anyhow::Result<BazaarCriteria> {
+        for field in Field::ALL {
+            anyhow::ensure!(
+                self.words(field).chars().count() <= field.limit(),
+                "Search field exceeds its input limit"
+            );
+        }
         anyhow::ensure!(
             !self.stale_trader,
             "The selected trader changed; choose a trader again"

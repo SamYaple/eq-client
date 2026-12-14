@@ -188,6 +188,7 @@ pub(crate) fn install(app: &mut App) {
             (release_running_editor, input::forward)
                 .chain()
                 .after(bevy::input::InputSystems)
+                .after(crate::bazaar::native_focus)
                 .before(bevy::input_focus::InputFocusSystems::Dispatch)
                 .before(crate::script::drive),
         )

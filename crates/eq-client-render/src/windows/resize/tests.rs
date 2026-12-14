@@ -1,6 +1,8 @@
 use super::super::{DragHandle, DragState, Frame, PositionLocked, input};
 use super::*;
 
+mod off_axis;
+
 fn fixture(scale: f32, sizable: bool) -> (App, Entity) {
     let mut app = crate::testing::app();
     app.add_systems(Update, input);
