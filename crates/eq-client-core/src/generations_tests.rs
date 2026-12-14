@@ -171,7 +171,7 @@ fn feature_code_names_no_generation_outside_the_rules_tables() {
         if test_only(&path) || path.ends_with("/src/generations.rs") {
             continue;
         }
-        let count = mentions(&fs::read_to_string(&file).unwrap());
+        let count = mentions(&fs::read_to_string(&file).unwrap().replace("\r\n", "\n"));
         if count > 0 {
             found.insert(path, count);
         }
