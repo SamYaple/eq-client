@@ -247,11 +247,7 @@ fn a_refused_enter_keeps_later_keys_in_the_draft_while_escape_releases_them() {
         ],
     );
     assert_game(&app, true, false, true);
-    assert!(
-        app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
+    assert!(app.world().resource::<crate::keys::Typing>().escape_taken());
 }
 
 /// Sends a line from the composing window as a typed Enter does.
@@ -588,17 +584,9 @@ fn bazaar_handoff_keeps_ordinary_chat_escape_consumption_frame_local() {
     let (mut app, receiver) = app(false, "Unrelated draft");
     frame(&mut app, [key(KeyCode::Escape, true, false)]);
     assert!(!app.world().resource::<crate::keys::Typing>().composing);
-    assert!(
-        app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
+    assert!(app.world().resource::<crate::keys::Typing>().escape_taken());
     frame(&mut app, [key(KeyCode::Escape, false, false)]);
-    assert!(
-        !app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
+    assert!(!app.world().resource::<crate::keys::Typing>().escape_taken());
     frame(&mut app, [key(KeyCode::Enter, true, false)]);
     assert!(app.world().resource::<crate::keys::Typing>().composing);
     assert_eq!(
@@ -617,18 +605,10 @@ fn bazaar_handoff_preserves_a_chat_drag_escape_and_clears_it_when_drag_releases(
     app.init_resource::<TabDrag>();
     app.world_mut().resource_mut::<TabDrag>().escaped = true;
     frame(&mut app, []);
-    assert!(
-        app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
+    assert!(app.world().resource::<crate::keys::Typing>().escape_taken());
     app.world_mut().resource_mut::<TabDrag>().escaped = false;
     frame(&mut app, []);
-    assert!(
-        !app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
+    assert!(!app.world().resource::<crate::keys::Typing>().escape_taken());
     assert_eq!(
         app.world().resource::<ChatState>().draft.text(),
         "Unrelated draft"
@@ -667,21 +647,13 @@ fn bazaar_escape_handoff_is_consumed_once_even_without_an_editor_on_the_next_fra
         typing.composing = false;
         // Isolate the handoff consumer using the editor's one-frame output.
         // No editor system runs here to clear it on the consumer's behalf.
-        typing.bazaar_escape = true;
+        typing.take_escape_early();
     }
     frame(&mut app, []);
-    assert!(
-        app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
-    assert!(!app.world().resource::<crate::keys::Typing>().bazaar_escape);
+    assert!(app.world().resource::<crate::keys::Typing>().escape_taken());
+    assert!(!app.world().resource::<crate::keys::Typing>().escape_waits());
     frame(&mut app, []);
-    assert!(
-        !app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
+    assert!(!app.world().resource::<crate::keys::Typing>().escape_taken());
     assert_eq!(
         app.world().resource::<ChatState>().draft.text(),
         "Unrelated draft"
@@ -696,21 +668,13 @@ fn bazaar_escape_handoff_is_consumed_before_an_existing_other_owner_returns() {
         let mut typing = app.world_mut().resource_mut::<crate::keys::Typing>();
         typing.composing = false;
         typing.set(Holder::Raid, true);
-        typing.bazaar_escape = true;
+        typing.take_escape_early();
     }
     frame(&mut app, []);
-    assert!(
-        app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
-    assert!(!app.world().resource::<crate::keys::Typing>().bazaar_escape);
+    assert!(app.world().resource::<crate::keys::Typing>().escape_taken());
+    assert!(!app.world().resource::<crate::keys::Typing>().escape_waits());
     frame(&mut app, []);
-    assert!(
-        !app.world()
-            .resource::<crate::keys::Typing>()
-            .escape_consumed
-    );
+    assert!(!app.world().resource::<crate::keys::Typing>().escape_taken());
     assert!(
         app.world()
             .resource::<crate::keys::Typing>()

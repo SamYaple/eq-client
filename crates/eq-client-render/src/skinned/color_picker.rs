@@ -383,7 +383,7 @@ pub(crate) fn edit_hex(
             }
         }
         Some(search::Finish::Escape) => {
-            typing.escape_consumed = true;
+            typing.take_escape();
             *edit = HexEdit::default();
         }
         None => {}

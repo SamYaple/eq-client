@@ -741,7 +741,7 @@ pub(crate) fn input(
     ) {
         windows.editing = None;
         typing.set(Holder::Report, false);
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.take_escape_if(finish == search::Finish::Escape);
     }
 }
 

@@ -238,7 +238,7 @@ fn bazaar_normal_text_input_and_fresh_enter_submit_once_while_held_enter_is_iner
     app.world_mut().write_message(key(Key::Escape, None, false));
     app.update();
     assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
-    assert!(app.world().resource::<Typing>().escape_consumed);
+    assert!(app.world().resource::<Typing>().escape_taken());
 }
 
 #[test]

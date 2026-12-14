@@ -374,7 +374,7 @@ fn typed_names_save_rename_and_delete_the_selected_layout() {
     key(&mut app, KeyCode::Escape, Key::Escape, None);
     app.update();
     let typing = app.world().resource::<Typing>();
-    assert!(!typing.has(Holder::SpellSetName) && typing.escape_consumed && !typing.composing);
+    assert!(!typing.has(Holder::SpellSetName) && typing.escape_taken() && !typing.composing);
     assert!(
         !app.world()
             .resource::<ButtonInput<KeyCode>>()

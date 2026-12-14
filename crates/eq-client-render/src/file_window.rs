@@ -486,7 +486,7 @@ fn keyboard(
         // windows under it.
         Some(search::Finish::Escape) => {
             files.cancel();
-            typing.escape_consumed = true;
+            typing.take_escape();
         }
         None => {}
     }

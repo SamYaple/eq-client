@@ -1522,8 +1522,7 @@ pub(super) fn input(
         Option<Res<crate::hud::messages::Messages>>,
     ),
 ) {
-    typing.escape_consumed =
-        std::mem::take(&mut typing.bazaar_escape) || drag.as_ref().is_some_and(|drag| drag.escaped);
+    typing.route_escape(drag.as_ref().is_some_and(|drag| drag.escaped));
     typing.chat_events.clear();
     if typing.has(Holder::Script) || typing.has(Holder::Inspect) || typing.has(Holder::Raid) {
         paste.clear();
@@ -1620,7 +1619,7 @@ pub(super) fn input(
         .read_with_id()
         .filter(|(event, id)| {
             !(typing.spell_search_captured(*id)
-                || typing.escape_consumed && event.logical_key == Key::Escape)
+                || typing.escape_taken() && event.logical_key == Key::Escape)
         })
         .map(|(event, id)| (event.clone(), id))
         .unzip();
@@ -1800,7 +1799,7 @@ fn compose(
             }
             Key::Escape if typing.composing => {
                 typing.composing = false;
-                typing.escape_consumed = true;
+                typing.take_escape();
             }
             Key::Backspace if typing.composing => state.draft.backspace(),
             Key::Delete if typing.composing => state.draft.delete(),

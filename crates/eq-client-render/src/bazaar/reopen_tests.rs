@@ -290,7 +290,7 @@ fn bazaar_first_escape_only_blurs_the_editor_then_a_later_reopen_resets_numbers(
     let old = numbers(&app);
     key(&mut app, KeyCode::Escape, Key::Escape, false);
     assert!(displayed(&app));
-    assert!(app.world().resource::<Typing>().escape_consumed);
+    assert!(app.world().resource::<Typing>().escape_taken());
     assert_eq!(numbers(&app), old);
     key(&mut app, KeyCode::Escape, Key::Escape, false);
     assert!(!displayed(&app));
@@ -425,10 +425,10 @@ fn bazaar_editor_blur_does_not_keep_escape_or_keys_on_a_later_chat_frame() {
         let name = app.world().resource::<Form>().words(Field::Name).to_owned();
         key(&mut app, KeyCode::Escape, Key::Escape, false);
         assert!(displayed(&app));
-        assert!(app.world().resource::<Typing>().escape_consumed);
+        assert!(app.world().resource::<Typing>().escape_taken());
         assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
         app.update();
-        assert!(!app.world().resource::<Typing>().escape_consumed);
+        assert!(!app.world().resource::<Typing>().escape_taken());
         key(&mut app, code, logical, false);
         assert!(app.world().resource::<Typing>().composing);
         assert!(displayed(&app));
@@ -449,7 +449,7 @@ fn bazaar_editor_hidden_before_chat_cannot_leave_a_stale_escape_claim() {
         .close(WindowId::BazaarSearch);
     app.update();
     assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
-    assert!(!app.world().resource::<Typing>().escape_consumed);
+    assert!(!app.world().resource::<Typing>().escape_taken());
     key(&mut app, KeyCode::Enter, Key::Enter, false);
     assert!(app.world().resource::<Typing>().composing);
     assert!(received.try_recv().is_err());

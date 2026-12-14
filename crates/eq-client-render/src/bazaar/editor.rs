@@ -269,7 +269,7 @@ pub(super) fn edit(
 ) {
     // Retire the previous frame even when hidden, unfocused or without a
     // usable editor. Chat consumes a new claim exactly once after this system.
-    typing.bazaar_escape = false;
+    typing.retire_early_escape();
     let events: Vec<_> = messages.read().cloned().collect();
     form.input.ready = true;
     for (_, mut line, mut edit) in &mut lines {
@@ -321,8 +321,7 @@ pub(super) fn edit(
                 edit.queue_edit(TextEdit::CollapseSelection);
                 line.active = false;
                 form.editing = None;
-                typing.escape_consumed = true;
-                typing.bazaar_escape = true;
+                typing.take_escape_early();
                 typing.set(Holder::Bazaar, false);
             } else if edit.pending_paste.is_none() {
                 form.submit = true;

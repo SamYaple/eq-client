@@ -474,7 +474,7 @@ pub(crate) fn type_amount(
             }
             KeyCode::Escape => {
                 typing.set(Holder::Quantity, false);
-                typing.escape_consumed = true;
+                typing.take_escape();
                 state.cancel_split();
             }
             _ => (),

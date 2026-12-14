@@ -248,7 +248,7 @@ fn focus(
     }
     if keys.just_pressed(KeyCode::Escape) && focus.get().is_some_and(|e| fields.contains(e)) {
         focus.clear();
-        typing.escape_consumed = true;
+        typing.take_escape();
     }
     typing.set(
         Holder::Raid,

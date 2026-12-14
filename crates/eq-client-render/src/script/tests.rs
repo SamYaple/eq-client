@@ -898,7 +898,7 @@ fn a_scripted_escape_closes_the_chat_line_as_a_real_one_does() {
     let mut app = scripted_keyboard();
     run_keys(&mut app, &[(KeyCode::Escape, true)]);
     let typing = app.world().resource::<crate::keys::Typing>();
-    assert!(!typing.composing && typing.escape_consumed);
+    assert!(!typing.composing && typing.escape_taken());
 }
 
 #[test]

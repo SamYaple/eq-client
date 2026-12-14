@@ -272,7 +272,7 @@ fn entering_hex_updates_the_same_swatch_and_escape_discards_an_invalid_edit() {
     form.keys("zz00zz", Key::Enter);
     assert!(form.app.world().resource::<Typing>().has(Holder::ColorHex));
     form.keys("", Key::Escape);
-    assert!(form.app.world().resource::<Typing>().escape_consumed);
+    assert!(form.app.world().resource::<Typing>().escape_taken());
     form.assert_color([80, 20, 100], "#CC33FF");
 }
 

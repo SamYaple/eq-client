@@ -326,7 +326,7 @@ pub(crate) fn edit(
         clipboard.as_deref_mut(),
         &mut pending,
     ) {
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.take_escape_if(finish == search::Finish::Escape);
         typing.set(Holder::GuildNote, false);
         state.editor.focus = None;
         *pending = None;

@@ -368,7 +368,7 @@ fn keyboard(
             }
             Some(Typed::Escape) => {
                 picker.focus = None;
-                typing.escape_consumed = true;
+                typing.take_escape();
                 break;
             }
             None => {}

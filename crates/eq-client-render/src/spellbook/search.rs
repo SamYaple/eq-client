@@ -258,7 +258,7 @@ pub(crate) fn input(
     {
         typing.set(Holder::SpellSearch, false);
         typing.set(Holder::SpellSetName, false);
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.take_escape_if(finish == search::Finish::Escape);
         *pending = None;
     }
 }

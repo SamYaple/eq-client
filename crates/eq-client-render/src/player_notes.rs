@@ -302,7 +302,7 @@ fn keyboard(
     }
     if finished.is_some() {
         notes.focus = false;
-        typing.escape_consumed = true;
+        typing.take_escape();
     }
 }
 

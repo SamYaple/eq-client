@@ -576,3 +576,41 @@ fn the_chat_status_reports_the_same_boxes_as_other_text_input() {
         [Holder::FileName, Holder::Bazaar, Holder::GuildNote]
     );
 }
+
+#[test]
+fn an_early_escape_outlives_the_routings_reset_once_and_a_late_one_does_not() {
+    let mut typing = Typing::default();
+    // Taken after the routing: seen for the rest of this frame, gone at
+    // the next frame's routing.
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+    typing.take_escape();
+    assert!(typing.escape_taken());
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+
+    // Taken before the routing: the routing keeps it, once.
+    typing.take_escape_early();
+    assert!(typing.escape_taken() && typing.escape_waits());
+    typing.route_escape(false);
+    assert!(typing.escape_taken() && !typing.escape_waits());
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+
+    // An early claim its box retires before the routing saw it is dropped.
+    typing.take_escape_early();
+    typing.retire_early_escape();
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+
+    // A tab drag that Escape ended uses the frame's Escape too.
+    typing.route_escape(true);
+    assert!(typing.escape_taken());
+    typing.take_escape_if(false);
+    assert!(typing.escape_taken());
+    typing.release_escape();
+    typing.take_escape_if(false);
+    assert!(!typing.escape_taken());
+    typing.take_escape_if(true);
+    assert!(typing.escape_taken());
+}

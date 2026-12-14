@@ -339,7 +339,7 @@ fn edit(
         }
         Some(search::Finish::Escape) => {
             state.editing = None;
-            typing.escape_consumed = true;
+            typing.take_escape();
         }
         None => {}
     }

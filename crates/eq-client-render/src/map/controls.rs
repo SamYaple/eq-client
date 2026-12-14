@@ -108,7 +108,7 @@ pub(crate) fn input(
         &mut pending.1,
     ) {
         typing.set(Holder::MapSearch, false);
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.take_escape_if(finish == search::Finish::Escape);
     }
 }
 
@@ -410,7 +410,7 @@ mod tests {
         app.world_mut().write_message(event(Key::Escape, None));
         app.update();
         let typing = app.world().resource::<Typing>();
-        assert!(!typing.has(Holder::MapSearch) && typing.escape_consumed);
+        assert!(!typing.has(Holder::MapSearch) && typing.escape_taken());
         assert_eq!(app.world().resource::<MapView>().query, "guard");
     }
 

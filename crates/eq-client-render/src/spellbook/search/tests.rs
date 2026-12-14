@@ -309,7 +309,7 @@ fn search_typing_and_repeats_never_reach_chat_or_movement() {
     key(&mut app, KeyCode::Escape, Key::Escape, None, false);
     app.update();
     let typing = app.world().resource::<Typing>();
-    assert!(!typing.has(Holder::SpellSearch) && typing.escape_consumed && !typing.composing);
+    assert!(!typing.has(Holder::SpellSearch) && typing.escape_taken() && !typing.composing);
     assert_eq!(app.world().resource::<BookView>().search.query, "/");
     key(
         &mut app,

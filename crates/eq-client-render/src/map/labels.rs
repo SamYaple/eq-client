@@ -273,7 +273,7 @@ fn keyboard(
         &mut paste,
     ) {
         dialog.focus = false;
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.take_escape_if(finish == search::Finish::Escape);
     }
 }
 

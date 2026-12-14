@@ -963,7 +963,6 @@ impl Holders {
 /// or one of the [`Holder`]s. Only those boxes change it; everything else
 /// that takes keys asks it, through [`Keys`].
 #[derive(Resource, Default, Debug)]
-#[allow(clippy::struct_excessive_bools)] // The two Escape flags become one marker next.
 pub(crate) struct Typing {
     /// The player is typing a chat line.
     pub composing: bool,
@@ -981,12 +980,20 @@ pub(crate) struct Typing {
     /// Presses the chat line took this frame, so the game does not take
     /// them too when the line closes in the same frame.
     pub chat_events: HashSet<MessageId<KeyboardInput>>,
-    /// This editor frame's Escape claim, transferred once to chat's routing
-    /// marker. The Bazaar editor clears it before handling each new frame.
-    pub bazaar_escape: bool,
-    /// This frame's Escape closed the chat line, dismissed a dropdown or
-    /// left the quantity window's number, so nothing else takes it.
-    pub escape_consumed: bool,
+    /// What became of this frame's Escape.
+    escape: Escape,
+}
+
+/// What became of this frame's Escape press.
+#[derive(Clone, Copy, Default, Debug)]
+struct Escape {
+    /// It closed the chat line, dismissed a dropdown or left a box, so
+    /// nothing else takes it.
+    taken: bool,
+    /// A box that runs before the chat's routing took it. The routing
+    /// starts each frame by forgetting the last frame's Escape; it keeps
+    /// this one, once.
+    early: bool,
 }
 
 /// Whether the Titanium chat edit passes this press on to the key map
@@ -1102,6 +1109,54 @@ impl Typing {
     /// native keyboard input.
     const fn no_other_field(&self) -> bool {
         self.fields.is_empty()
+    }
+
+    /// Whether this frame's Escape is used, so nothing else takes it.
+    pub(crate) const fn escape_taken(&self) -> bool {
+        self.escape.taken
+    }
+
+    /// This frame's Escape closed or left something.
+    pub(crate) const fn take_escape(&mut self) {
+        self.escape.taken = true;
+    }
+
+    /// This frame's Escape is used when the box says it was.
+    pub(crate) const fn take_escape_if(&mut self, taken: bool) {
+        self.escape.taken |= taken;
+    }
+
+    /// A box that runs before the chat's routing used this frame's Escape:
+    /// the routing keeps the claim when it starts the frame.
+    pub(crate) const fn take_escape_early(&mut self) {
+        self.escape.taken = true;
+        self.escape.early = true;
+    }
+
+    /// The box that claims Escape early starts its own frame: a claim the
+    /// routing never collected is dropped.
+    pub(crate) const fn retire_early_escape(&mut self) {
+        self.escape.early = false;
+    }
+
+    /// The chat's routing starts the frame: the last frame's Escape is
+    /// forgotten, but for an early claim, which it collects once, and a
+    /// tab drag that Escape ended.
+    pub(crate) const fn route_escape(&mut self, dragged: bool) {
+        self.escape.taken = self.escape.early || dragged;
+        self.escape.early = false;
+    }
+
+    /// Whether an early Escape claim still waits for the chat's routing.
+    #[cfg(test)]
+    pub(crate) const fn escape_waits(&self) -> bool {
+        self.escape.early
+    }
+
+    /// Forget this frame's Escape, as the next frame's routing does.
+    #[cfg(test)]
+    pub(crate) const fn release_escape(&mut self) {
+        self.escape.taken = false;
     }
 
     /// Whether this box holds the keyboard.
@@ -1232,7 +1287,7 @@ impl Keys<'_, '_> {
 
     /// Whether this frame's Escape belongs to the game, not to closing the chat.
     pub(crate) fn escape_free(&self) -> bool {
-        self.focused() && !self.typing.escape_consumed
+        self.focused() && !self.typing.escape_taken()
     }
 
     /// A separate text editor owns keys, including on the login screens.
@@ -1242,7 +1297,7 @@ impl Keys<'_, '_> {
 
     /// A text field already used this frame's Escape press.
     pub(crate) fn escape_claimed(&self) -> bool {
-        self.typing.escape_consumed || self.typing.has(Holder::Script)
+        self.typing.escape_taken() || self.typing.has(Holder::Script)
     }
 
     /// A fresh press of the action, while the game has the keyboard, or a

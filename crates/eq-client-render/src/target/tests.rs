@@ -552,12 +552,12 @@ fn keyboard_cycles_only_rendered_entities_and_keeps_targets_until_they_are_gone(
     {
         let mut typing = app.world_mut().resource_mut::<crate::keys::Typing>();
         typing.composing = false;
-        typing.escape_consumed = true;
+        typing.take_escape();
     }
     assert_eq!(press(&mut app, KeyCode::Escape, false), Some(2));
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .escape_consumed = false;
+        .release_escape();
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<PrimaryWindow>>()
