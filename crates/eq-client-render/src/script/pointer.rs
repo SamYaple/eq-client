@@ -176,6 +176,28 @@ impl Aim<'_, '_> {
         Some(transform.translation / self.scale())
     }
 
+    /// Where the pointer goes to click a laid-out control: its middle, or
+    /// where another control covers the middle, a point of it that shows,
+    /// as a player clicks the part of a button they can see. The middle
+    /// again when no tried point of it shows, so the click stops as covered.
+    pub(super) fn clickable(&self, entity: Entity) -> Option<Vec2> {
+        const TRIED: [f32; 4] = [0.25, 0.75, 0.1, 0.9];
+        let middle = self.middle(entity)?;
+        if self.under(middle) == Some(entity) {
+            return Some(middle);
+        }
+        let Some(rect) = self.rect(entity) else {
+            return Some(middle);
+        };
+        let shown = TRIED
+            .into_iter()
+            .flat_map(|y| [0.5, 0.25, 0.75, 0.1, 0.9].map(|x| Vec2::new(x, y)))
+            .chain(TRIED.map(|x| Vec2::new(x, 0.5)))
+            .map(|part| rect.min + rect.size() * part)
+            .find(|at| self.under(*at) == Some(entity));
+        Some(shown.unwrap_or(middle))
+    }
+
     /// Where a laid-out node is drawn, in the window's logical pixels.
     pub(super) fn rect(&self, entity: Entity) -> Option<Rect> {
         let (_, transform, node, ..) = self.nodes.get(entity).ok()?;

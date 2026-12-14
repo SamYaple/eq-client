@@ -873,3 +873,61 @@ fn placed_body_under_the_floor_finds_it_at_once_and_rises_a_reach_at_a_time() {
         assert!(first <= 0.0 || depth <= 3.3, "{depth}: {first}");
     }
 }
+
+#[test]
+fn a_body_resting_on_its_sphere_floor_keeps_its_height_when_the_posture_drops_the_sphere() {
+    struct Dry;
+    impl super::super::Liquids for Dry {
+        fn liquid_at(&self, _: Vec3) -> Option<super::super::Liquid> {
+            None
+        }
+        fn passes_through(&self, _: Vec3, _: Vec3, _: super::super::Liquid) -> bool {
+            false
+        }
+        fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+            true
+        }
+        fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn super::super::Liquids>> {
+            Some(Box::new(Self))
+        }
+    }
+    use super::super::{GroundMotion, PROVISIONAL_PHYSICS};
+    use std::time::Duration;
+    let frame = |motion: GroundMotion, world: &CollisionWorld, forward: bool| {
+        motion.frame_with_physics(
+            world,
+            6.0,
+            if forward { Vec3::X } else { Vec3::ZERO },
+            10.0,
+            forward,
+            Duration::from_millis(50),
+            PROVISIONAL_PHYSICS,
+        )
+    };
+    let standing = body_world(plane_at(0.0, -20.0)).with_liquids(Dry);
+    // Sitting has no body sphere: the same floor, the plain query.
+    let seated = CollisionWorld::new(plane_at(0.0, -20.0))
+        .unwrap()
+        .with_liquids(Dry);
+    let mut motion = GroundMotion::new(Vec3::X).unwrap();
+    for step in 0..60 {
+        motion = frame(motion, &standing, step < 20).unwrap();
+    }
+    assert_eq!(motion.velocity(), Vec3::ZERO);
+    let rest = motion.feet();
+    assert!(rest.y > 0.0 && rest.y < 0.005, "{rest:?}");
+    // The still frame a seated turn makes keeps the point bit for bit.
+    let turned = frame(motion, &seated, false).unwrap();
+    assert_eq!(
+        turned.feet().to_array().map(f32::to_bits),
+        rest.to_array().map(f32::to_bits)
+    );
+    // A body truly above the face still settles onto it.
+    let high = GroundMotion::new(rest.with_y(0.05)).unwrap();
+    let settled = frame(high, &seated, false).unwrap();
+    assert!(
+        settled.feet().y.abs() < f32::EPSILON,
+        "{:?}",
+        settled.feet()
+    );
+}

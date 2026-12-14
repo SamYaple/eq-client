@@ -99,6 +99,7 @@ fn forecast(
         Vec3::ZERO
     };
     let mut at = next;
+    let mut rested = false;
     for _ in 0..FORECAST_STEPS {
         if !at.is_finite() {
             return Err(UNKNOWN_LANDING);
@@ -125,12 +126,20 @@ fn forecast(
                 })
             };
         }
-        if trial.peak().is_none() && collision.support(at).is_some() {
+        // The body sphere stands on slopes the plain support query calls
+        // too steep. There a second still step in a row is the footing: the
+        // step that crosses an edge is still, the one after it falls.
+        let still = trial.peak().is_none() && trial.velocity() == 0.0;
+        if trial.peak().is_none()
+            && (collision.support(at).is_some()
+                || rested && still && collision.body_probe().is_some())
+        {
             return Ok(Forecast {
                 next,
                 landing: None,
             });
         }
+        rested = still;
         // Native movement keeps its drift without air input. The existing
         // provisional physics can steer, so it forecasts this held input.
         at = step(&mut trial, at, steering, SLICE, false);
@@ -471,6 +480,70 @@ mod tests {
         assert!(
             previous.take_landing().is_some(),
             "forecast consumed accepted landing state"
+        );
+    }
+
+    #[test]
+    fn a_body_sphere_resting_on_a_steep_slope_is_a_known_footing() {
+        use eq_client_core::movement::{BodySphere, HeadroomProbe};
+        let world = ClientWorld::default();
+        // A one-in-one slope: too steep for the plain support query, but the
+        // body sphere stands and walks on it.
+        let slope = CollisionWorld::new(vec![
+            [
+                [-50.0, 50.0, -20.0],
+                [50.0, -50.0, 20.0],
+                [50.0, -50.0, -20.0],
+            ],
+            [
+                [-50.0, 50.0, -20.0],
+                [-50.0, 50.0, 20.0],
+                [50.0, -50.0, 20.0],
+            ],
+        ])
+        .unwrap()
+        .with_body_sphere(BodySphere::new(1.78, 3.75, 1.9))
+        .with_body_room(
+            HeadroomProbe {
+                floor_radius: 0.375,
+                ceiling_radius: 1.78,
+                floor_bias: 0.001,
+                floor_offset: 0.0,
+                retreat: 0.001,
+                permits_missing_floor: false,
+                permits_missing_ceiling: true,
+            },
+            7.5,
+            0.5,
+        );
+        for direction in [Vec3::X, -Vec3::X, Vec3::Z] {
+            let end = leg(
+                &slope,
+                &world,
+                InstalledClient::Titanium,
+                body(),
+                Vec3::ZERO,
+                direction * 8.0,
+                false,
+            )
+            .unwrap();
+            assert!(
+                (end - direction * 8.0).with_y(0.0).length() < 0.1,
+                "{end:?}"
+            );
+        }
+        // Walking off the slope's open side is still an unknown landing.
+        assert_eq!(
+            leg(
+                &slope,
+                &world,
+                InstalledClient::Titanium,
+                body(),
+                Vec3::new(0.0, 0.0, 15.0),
+                Vec3::new(0.0, 0.0, 25.0),
+                false,
+            ),
+            Err(UNKNOWN_LANDING)
         );
     }
 }

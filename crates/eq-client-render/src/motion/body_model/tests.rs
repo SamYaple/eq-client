@@ -505,3 +505,35 @@ fn missing_mount_proxy_and_non_titanium_dialect_never_establish_supported_geomet
             .is_some()
     );
 }
+
+#[test]
+fn a_body_placed_just_under_the_floor_reads_its_region_where_its_probe_starts() {
+    use eq_client_core::movement::{AirborneController, MovementOptions};
+    let mut state = state(Some(0));
+    // The zone's regions start at height 0; the origin is half a unit under.
+    state.regions = ZoneRegions::test_region_above(0.0);
+    testing::place(
+        &mut state,
+        eq_client_core::world_position([0.0, -0.5, 0.0], 0.0),
+    );
+    let source = selected(&state);
+    let current = (
+        InstalledClient::Titanium,
+        Some(MovementOptions::default()),
+        Some(false),
+    );
+    let mut controls = eq_client_movement::Controls::default();
+    controls.vertical.airborne = Some(AirborneController::default());
+    assert!(
+        source.frame(online(&state), &controls, current).is_none(),
+        "a body at rest in no region has no dry body"
+    );
+    controls.vertical.airborne = Some(AirborneController::placed(1.0));
+    assert!(source.frame(online(&state), &controls, current).is_some());
+    // Deeper than the probe reaches, there is still none.
+    testing::place(
+        &mut state,
+        eq_client_core::world_position([0.0, -1.5, 0.0], 0.0),
+    );
+    assert!(source.frame(online(&state), &controls, current).is_none());
+}

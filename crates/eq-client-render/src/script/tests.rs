@@ -4317,6 +4317,24 @@ fn a_window_click_prefers_the_menu_entry_over_the_same_action_in_the_hud() {
 }
 
 #[test]
+fn a_click_lands_on_the_part_of_a_half_covered_control_that_shows() {
+    // Another window's strip lies over the button's middle and lower half,
+    // as a player's layout can leave it; its top still shows.
+    let mut app = pointing(vec![Step::Click(ClickTarget::Give)]);
+    let (give, _) = give_and_attack(&mut app);
+    app.world_mut().spawn((
+        Node::default(),
+        bevy::ui::FocusPolicy::Block,
+        laid_out(Vec2::new(240.0, 372.0), 30.0, 9),
+    ));
+    for ms in [0, 0, 125, 250] {
+        frame_at(&mut app, ms);
+    }
+    assert_eq!(script_pointer(&app), Some(Vec2::new(240.0, 350.0)));
+    assert_eq!(interaction(&app, give), Interaction::Pressed);
+}
+
+#[test]
 fn a_click_stops_on_a_covered_target_but_not_under_its_own_tooltip() {
     // The tooltip its glide raises lies over the control and is ignored,
     // even were it to block the pointer.
@@ -4342,7 +4360,7 @@ fn a_click_stops_on_a_covered_target_but_not_under_its_own_tooltip() {
     app.world_mut().spawn((
         Node::default(),
         bevy::ui::FocusPolicy::Block,
-        laid_out(Vec2::new(250.0, 360.0), 40.0, 5),
+        laid_out(Vec2::new(250.0, 360.0), 80.0, 5),
     ));
     for ms in [0, 0, 125, 250] {
         frame_at(&mut app, ms);
@@ -4368,7 +4386,7 @@ fn a_hover_stops_on_a_covered_target_rather_than_rest_where_it_does_not_point() 
     app.world_mut().spawn((
         Node::default(),
         bevy::ui::FocusPolicy::Block,
-        laid_out(Vec2::new(250.0, 360.0), 40.0, 5),
+        laid_out(Vec2::new(250.0, 360.0), 80.0, 5),
     ));
     for ms in [0, 0, 125, 250] {
         frame_at(&mut app, ms);

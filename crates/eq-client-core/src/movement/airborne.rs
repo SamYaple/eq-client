@@ -210,8 +210,8 @@ pub struct AirborneController {
     /// How far above the origin the first floor probe after a server's
     /// same-zone placement starts, until a step has used it.
     placed: Option<f32>,
-    /// A placement's climb onto its floor is still under way.
-    settling: bool,
+    /// The placement's probe while its climb onto its floor is under way.
+    settling: Option<f32>,
 }
 
 impl AirborneController {
@@ -233,6 +233,15 @@ impl AirborneController {
             placed: (probe.is_finite() && probe > 0.0).then_some(probe),
             ..Self::default()
         }
+    }
+
+    /// How far above the origin a placed body still looks for its floor:
+    /// from the server's placement until the body stands on that floor.
+    /// The body's own region is read there too when the origin, left under
+    /// the floor, is in none.
+    #[must_use]
+    pub fn placement_probe(&self) -> Option<f32> {
+        self.placed.or(self.settling)
     }
 
     /// The last actual body's room refusal, cleared by every new step or reset.
@@ -639,9 +648,12 @@ impl AirborneController {
         // climbed a step's reach at a time: the session's guard counts a
         // rise by that reach, and the next step's refreshed floor carries
         // the rest. A floor a move latched keeps the program's one clamp.
-        self.settling |= self.placed.is_some();
-        let rising = landing.filter(|floor| self.settling && *floor - feet.y > physics.reach());
-        self.settling &= rising.is_some();
+        self.settling = self.settling.or(self.placed);
+        let rising =
+            landing.filter(|floor| self.settling.is_some() && *floor - feet.y > physics.reach());
+        if rising.is_none() {
+            self.settling = None;
+        }
         if let Some(floor) = landing {
             proposal.y = if rising.is_some() {
                 // Just inside the reach, so rounding never passes the guard.

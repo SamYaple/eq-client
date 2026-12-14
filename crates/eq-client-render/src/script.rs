@@ -4392,7 +4392,7 @@ fn glide(
     // A control that moves as the pointer heads for it is followed.
     let to = glide
         .at
-        .or_else(|| aim.middle(glide.target))
+        .or_else(|| aim.clickable(glide.target))
         .unwrap_or(glide.from);
     let at = pointer::glide_at(glide.from, to, elapsed);
     aim.place(commands, at);

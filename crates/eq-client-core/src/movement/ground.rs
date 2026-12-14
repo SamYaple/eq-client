@@ -10,6 +10,12 @@ const DRAG: f32 = 0.625;
 const INPUT: f32 = 0.8;
 const OWN_CLEAR: f32 = 0.01;
 const FRAME_CAP: f32 = 0.15;
+/// How far above the static face a still body may already rest and stay
+/// there. The body sphere's floor rests its feet a sliver above the face
+/// (its probe's bias and retreat); a posture with no body sphere, as sitting,
+/// must not settle that sliver on its first still frame, or a seated turn
+/// would send a move.
+const REST_SLIVER: f32 = 0.005;
 
 /// Locally owned ordinary dry position and horizontal velocity.
 ///
@@ -246,7 +252,12 @@ impl GroundMotion {
             && velocity == Vec3::ZERO
             && seconds > 0.
         {
-            landed.with_y(world.resting_support(landed)?)
+            let face = world.resting_support(landed)?;
+            if (0.0..=REST_SLIVER).contains(&(feet.y - face)) {
+                landed.with_y(feet.y)
+            } else {
+                landed.with_y(face)
+            }
         } else {
             world.support(landed)?;
             landed
