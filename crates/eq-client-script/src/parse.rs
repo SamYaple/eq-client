@@ -501,6 +501,9 @@ pub enum ClickTarget {
     /// A row of a Raid window list: the list of members in a raid group
     /// (true) or of the rest, and the row from zero.
     RaidRow(bool, usize),
+    /// A member row of the Raid window's Notes page, from zero. The page
+    /// must already be visible; choosing a row never switches tabs.
+    RaidNotesRow(usize),
     /// A button of the skin's effects windows: the lasting one (true) or the
     /// short one, and the button from zero.
     Buff(bool, u32),
@@ -1367,6 +1370,7 @@ fn parse_click(words: &[&str]) -> Result<ClickTarget, String> {
         ["raid_row", list @ ("grouped" | "ungrouped"), row] => {
             ClickTarget::RaidRow(*list == "grouped", ordinal(row, "a row")?)
         }
+        ["raid_row", "notes", row] => ClickTarget::RaidNotesRow(ordinal(row, "a row")?),
         [window @ ("buff" | "song"), button] => ClickTarget::Buff(
             *window == "buff",
             u32::try_from(ordinal(button, "a button")?).map_err(|_| "button out of range")?,

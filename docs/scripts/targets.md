@@ -197,7 +197,13 @@ merchant action.
 - `group invite`, `group follow`, `group disband` or `group decline`: a group button.
 - `raid invite`, `raid accept`, `raid decline`, `raid disband`, `raid lock`, `raid unlock`, `raid nogroup` or `raid makeleader`: a raid control.
 - `raid group number`: a raid group from 1 to 12.
-- `raid_row grouped row` or `raid_row ungrouped row`: a raid row counted from 1.
+- `raid_row grouped row`, `raid_row ungrouped row` or `raid_row notes row`: a raid
+  row counted from 1 in that list. Show the appropriate page first; this target
+  never switches tabs. Notes rows follow the current received roster order.
+  `click("raid_row", "notes", 1)` presses the first Notes member through ordinary
+  pointer input and requests the normal target action. `right_click` preserves
+  row selection without requesting that target action. Hidden, missing or
+  out-of-range rows refuse the step; blocked or stale target intent is discarded.
 - `pet command`: a supported Pet Info button, using the same words as its `/pet` command.
 
 ## World

@@ -1602,3 +1602,39 @@ fn raid_editors_and_native_selected_looter_clicks_have_script_routes() {
         assert!(parse(bad, Path::new(".")).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn raid_notes_selector_parses_one_based_rows_without_changing_legacy_forms() {
+    let steps = parse(
+        concat!(
+            "click(\"raid_row\", \"grouped\", 2)\n",
+            "click(\"raid_row\", \"ungrouped\", 2)\n",
+            "click(\"raid_row\", \"notes\", 2)\n",
+            "right_click(\"raid_row\", \"notes\", 2)\n",
+            "hover(\"raid_row\", \"notes\", 2)\n"
+        ),
+        Path::new("."),
+    )
+    .unwrap();
+    assert_eq!(steps[0], Step::Click(ClickTarget::RaidRow(true, 1)));
+    assert_eq!(steps[1], Step::Click(ClickTarget::RaidRow(false, 1)));
+    let Step::Click(notes) = steps[2] else {
+        panic!("expected a Notes click");
+    };
+    assert_eq!(notes, ClickTarget::RaidNotesRow(1));
+    assert_ne!(notes, ClickTarget::RaidRow(true, 1));
+    assert_ne!(notes, ClickTarget::RaidRow(false, 1));
+    assert_eq!(steps[3], Step::RightClick(notes));
+    assert_eq!(steps[4], Step::Hover(notes));
+    for bad in [
+        "click(\"raid_row\", \"notes\", 0)",
+        "click(\"raid_row\", \"notes\", -1)",
+        "click(\"raid_row\", \"notes\", 18446744073709551616)",
+        "click(\"raid_row\", \"looters\", 1)",
+        "click(\"raid_row\", \"Notes\", 1)",
+        "click(\"raid_row\", \"notes\")",
+        "click(\"raid_row\", \"notes\", 1, 2)",
+    ] {
+        assert!(parse(bad, Path::new(".")).is_err(), "{bad}");
+    }
+}

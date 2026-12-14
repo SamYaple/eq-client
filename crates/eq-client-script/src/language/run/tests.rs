@@ -522,3 +522,15 @@ fn the_root_and_nuke_example_gives_up_on_a_root_that_never_holds() {
         Some(&Step::Report("the root did not hold".into()))
     );
 }
+
+#[test]
+fn raid_notes_selector_uses_evaluated_arguments_for_normal_click_helpers() {
+    let result = steps(
+        "n: int = 2\nclick(\"raid_row\", \"notes\", n)\nright_click(\"raid_row\", \"notes\", n)\n",
+    )
+    .unwrap();
+    let Step::Click(target) = result[0] else {
+        panic!("expected the evaluated Notes click");
+    };
+    assert_eq!(result[1], Step::RightClick(target));
+}

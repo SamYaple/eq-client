@@ -581,6 +581,12 @@ Open the normal Raid window with `slash("raidwindow")`. Its existing invite,
 accept/decline, lock, group and leader controls keep their usual script clicks.
 Choose a member with `click("raid_row", "grouped", 1)` or the ungrouped list
 before `click("raid", "addlooter")` or `click("raid", "removelooter")`.
+On the already visible Notes page, `click("raid_row", "notes", 1)` presses its
+first member row in current received roster order. It uses the ordinary pointer,
+scrolls the real list when needed, and requests the normal target action;
+`right_click("raid_row", "notes", 1)` selects the row without that target action.
+No selector opens or switches a page, and unavailable rows refuse the step.
+These positions are not member handles across roster changes.
 `slash("addraidlooter")` and `slash("removeraidlooter")` use that same Raid-window
 selection, as Titanium does; they do not use the world target or a name argument.
 

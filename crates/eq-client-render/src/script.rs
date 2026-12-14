@@ -4274,6 +4274,8 @@ fn find(target: ClickTarget, buttons: &Buttons, layout: &Layout) -> Option<Entit
                             super::raid::RaidList::Ungrouped
                         }
             }),
+            ClickTarget::RaidNotesRow(index) => raid_row
+                .is_some_and(|row| row.list == super::raid::RaidList::Notes && row.index == index),
             ClickTarget::TrackRow(_) | ClickTarget::Track | ClickTarget::SkillRow(_) => {
                 tracking_control(target, tracking)
             }

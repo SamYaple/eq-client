@@ -64,6 +64,17 @@ implements. What clicks, types and walks stays in `eq-client-render`
 windows. The renderer re-exports the script crate's names from its `script`
 module.
 
+The current `eq-client-script` API is an unreleased path-workspace API. Keep
+its shared workspace version and rebuild its Rust hosts against the same client
+revision. Adding `ClickTarget::RaidNotesRow(usize)` is a breaking source change
+for an exhaustive match: add an explicit arm that resolves the zero-based index
+against the visible Notes member list through ordinary pointer input. The
+workspace renderer includes that migration. Keep `RaidRow(bool, usize)` for the
+grouped and ungrouped lists. Existing script spellings remain compatible.
+Before independently distributing this breaking API change, establish a new
+compatible version line and migrate dependent hosts together; a shared 0.1
+workspace version does not promise compatibility with separately built hosts.
+
 The language's tests run without building the renderer:
 
 ```console
