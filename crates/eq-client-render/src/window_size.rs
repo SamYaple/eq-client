@@ -45,6 +45,8 @@ fn settle(
 mod tests {
     use super::*;
 
+    pub(super) mod guard;
+
     /// A window as Bevy creates it on a desktop at `scale`: the asked size
     /// taken as scaled pixels.
     fn created(app: &mut App, scale: f32) -> Entity {
