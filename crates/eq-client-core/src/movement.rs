@@ -313,6 +313,9 @@ pub struct CollisionWorld {
     /// falls and strokes enter lava as water, while routes this client
     /// chooses keep [`Self::liquids`] and refuse it.
     own_liquids: Option<Arc<dyn Liquids>>,
+    /// The zone's regions for the body's own region read, where the zone
+    /// marks no liquid and so has no [`Self::liquids`].
+    body_regions: Option<Arc<dyn Liquids>>,
     liquid_support: bool,
     swim_origin: Option<f32>,
     /// A per-move shape override; liquid probes still receive their original
@@ -335,6 +338,7 @@ impl CollisionWorld {
             spawn_obstacles: Arc::new([]),
             liquids: None,
             own_liquids: None,
+            body_regions: None,
             liquid_support: false,
             swim_origin: None,
             collision_height: None,
@@ -473,6 +477,7 @@ impl CollisionWorld {
             spawn_obstacles: self.spawn_obstacles.clone(),
             liquids: self.liquids.clone(),
             own_liquids: self.own_liquids.clone(),
+            body_regions: self.body_regions.clone(),
             liquid_support: self.liquid_support,
             swim_origin: self.swim_origin,
             collision_height: self.collision_height,
@@ -507,6 +512,7 @@ impl CollisionWorld {
             spawn_obstacles: self.spawn_obstacles.clone(),
             liquids: self.liquids.clone(),
             own_liquids: self.own_liquids.clone(),
+            body_regions: self.body_regions.clone(),
             liquid_support: self.liquid_support,
             swim_origin: self.swim_origin,
             collision_height: self.collision_height,

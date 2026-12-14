@@ -931,3 +931,40 @@ fn a_body_resting_on_its_sphere_floor_keeps_its_height_when_the_posture_drops_th
         settled.feet()
     );
 }
+
+#[test]
+fn a_zone_without_liquids_still_reads_the_body_region_and_moves() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    use std::sync::{Arc, Mutex};
+    let sampled = Arc::new(Mutex::new(Vec::new()));
+    // A dry zone keeps no liquids. Its regions answer the body's read.
+    let dry = body_world(plane_at(0.0, -20.0)).with_body_regions(2.0, false);
+    let known = dry.clone().with_body_region_source(OriginKind {
+        kind: Some(0),
+        observed: sampled.clone(),
+    });
+    assert!(known.liquids.is_none());
+    let input = MotionStep {
+        horizontal: Vec3::X * 0.5,
+        jump: false,
+        seconds: 0.05,
+        height: 6.0,
+    };
+    // Feet a server left a little over the floor: outside the resting
+    // band, so every step is the falling controller's.
+    let start = Vec3::Y * 0.094;
+    let walk = |world: &CollisionWorld| {
+        let mut controller = AirborneController::default();
+        let mut feet = start;
+        for _ in 0..6 {
+            feet = controller.step_into_water(world, feet, PROVISIONAL_PHYSICS, input);
+        }
+        feet
+    };
+    let moved = walk(&known);
+    assert!(moved.x > 2.9, "{moved:?}");
+    assert!((moved.y - 0.002).abs() < 0.001, "{moved:?}");
+    assert!(!sampled.lock().unwrap().is_empty());
+    // With no regions at all the read is unknown and the body stays.
+    assert_eq!(walk(&dry), start);
+}

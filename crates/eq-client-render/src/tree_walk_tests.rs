@@ -174,3 +174,69 @@ fn wakening_rock_blocks_an_ordinary_straight_walk_and_allows_passthrough() {
     }
     panic!("no straight walk through a solid placed Wakening Lands rock");
 }
+
+#[test]
+fn a_zone_that_marks_no_liquid_still_moves_its_body_sphere() {
+    use eq_client_core::movement::{
+        AirborneController, BodySphere, HeadroomProbe, MotionStep, PROVISIONAL_PHYSICS,
+    };
+    let floor = |y: f32| {
+        [
+            [[-50.0, y, -50.0], [-50.0, y, 50.0], [50.0, y, 50.0]],
+            [[-50.0, y, -50.0], [50.0, y, 50.0], [50.0, y, -50.0]],
+        ]
+    };
+    let zone = eq_client_assets::ZoneAsset {
+        // Regions everywhere over the floor, none of them liquid.
+        regions: eq_client_assets::regions::ZoneRegions::test_region_above(-10.0),
+        short_name: "dry".to_owned(),
+        primitives: Vec::new(),
+        terrain_materials: Vec::new(),
+        point_lights: Vec::new(),
+        day_ambient: None,
+        textures: Vec::new(),
+        models: Vec::new(),
+        objects: Vec::new(),
+        objects_unplaced: 0,
+        object_skins_skipped: 0,
+        object_lights_skipped: 0,
+        collision: floor(0.0).to_vec(),
+    };
+    for swim_origin in [None, Some(3.0)] {
+        let world = collision_world(&zone, collision_triangles(&zone), swim_origin)
+            .unwrap()
+            .with_body_sphere(BodySphere::new(1.78, 3.75, 1.9))
+            .with_body_room(
+                HeadroomProbe {
+                    floor_radius: 0.375,
+                    ceiling_radius: 1.78,
+                    floor_bias: 0.001,
+                    floor_offset: 0.0,
+                    retreat: 0.001,
+                    permits_missing_floor: false,
+                    permits_missing_ceiling: true,
+                },
+                7.5,
+                0.5,
+            )
+            .with_body_regions(1.9, false);
+        // Feet the server left a little over the floor at world entry.
+        let mut feet = Vec3::Y * 0.094;
+        let mut controller = AirborneController::default();
+        for _ in 0..6 {
+            feet = controller.step_into_water(
+                &world,
+                feet,
+                PROVISIONAL_PHYSICS,
+                MotionStep {
+                    horizontal: Vec3::X * 0.5,
+                    jump: false,
+                    seconds: 0.05,
+                    height: 6.0,
+                },
+            );
+        }
+        assert!(feet.x > 2.9, "{swim_origin:?}: {feet:?}");
+        assert!((feet.y - 0.002).abs() < 0.001, "{swim_origin:?}: {feet:?}");
+    }
+}

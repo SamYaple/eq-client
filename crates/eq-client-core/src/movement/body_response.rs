@@ -136,6 +136,16 @@ impl CollisionWorld {
         self
     }
 
+    /// The zone's regions for the body's region read at each segment start,
+    /// used where the world has no liquids: a zone that marks no water or
+    /// lava keeps none, and its body still needs its region's kind. Nothing
+    /// else reads this provider, so the zone stays without liquids.
+    #[must_use]
+    pub fn with_body_region_source(mut self, regions: impl super::Liquids + 'static) -> Self {
+        self.body_regions = Some(std::sync::Arc::new(regions));
+        self
+    }
+
     /// Known candidate-probe dimensions on the complete body view.
     #[must_use]
     pub fn body_probe(&self) -> Option<HeadroomProbe> {
@@ -205,9 +215,12 @@ impl CollisionWorld {
 
         if matches!(room.region, RegionBasis::Current) {
             let origin = feet + Vec3::Y * body.origin_height();
+            // A zone that marks no liquid still has regions: its provider
+            // answers only this read.
             let Some(kind) = self
                 .liquids
                 .as_ref()
+                .or(self.body_regions.as_ref())
                 .and_then(|provider| provider.body_region(origin))
             else {
                 self.observe_unknown();

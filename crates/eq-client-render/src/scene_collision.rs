@@ -451,7 +451,7 @@ pub(super) fn collision_world(
         Ok(world) if let Some(origin) = swim_origin => {
             let regions = zone.regions.clone().with_titanium_liquids();
             Some(if regions.liquid_region_count() == 0 {
-                world
+                world.with_body_region_source(ZoneLiquids(regions))
             } else {
                 // The player's own moves swim lava too, as the program's
                 // do (R49-26); routes this client chooses keep it apart.
@@ -462,7 +462,10 @@ pub(super) fn collision_world(
                     .with_swim_origin(origin)
             })
         }
-        Ok(world) if zone.regions.liquid_region_count() == 0 => Some(world),
+        // A dry zone has no liquids to guard, but its body reads its region.
+        Ok(world) if zone.regions.liquid_region_count() == 0 => {
+            Some(world.with_body_region_source(ZoneLiquids(zone.regions.clone())))
+        }
         Ok(world) => Some(world.with_liquids(ZoneLiquids(zone.regions.clone()))),
         Err(error) => {
             warn!("Collision unavailable: {error}");
