@@ -24,6 +24,12 @@ where both names are written as hexadecimal bytes so that two names the sanitize
 would merge keep separate files. `login-servers.txt` holds [login presets](login.md).
 These files can contain account/character identifiers and should not be committed.
 
+**Tip of the Day** stays closed on world entry by default. Titanium opens it
+when no preference is saved. This client still honors a saved
+`show_tip_of_the_day` choice and uses the installation's `[Tips]` setting
+`ShowTOTD` when available as a starting value. Use **Reset Tips** in Help to
+turn tips back on for your character.
+
 `select-locations-v1/` holds private last-known selection-preview locations,
 separated by the exact login protocol, endpoint and account, then world and
 character. Names are encoded without punctuation or case collisions. These

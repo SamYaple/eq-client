@@ -1,6 +1,52 @@
 use super::*;
 use std::fmt::Write as _;
 
+fn enter_world(saved: &str) -> App {
+    use crate::online::testing;
+    use eq_client_core::options::Options;
+
+    let options = Options::read(saved, Options::default());
+    let mut app = App::new();
+    app.insert_resource(OptionsState::new(&options))
+        .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
+        .insert_resource(Tips::of(&numbered(1)))
+        .insert_resource(OnlineState::new(true))
+        .init_resource::<Shown>()
+        .init_resource::<Stack>()
+        .add_systems(Update, offer);
+    app.update();
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, testing::player(7));
+    app.insert_resource(online);
+    app.update();
+    app
+}
+
+#[test]
+fn world_entry_skips_tips_by_default_and_with_an_explicit_opt_out() {
+    for saved in [
+        "",
+        "show_alarm_window = true\n",
+        "show_tip_of_the_day = false\n",
+    ] {
+        let app = enter_world(saved);
+        assert!(!app.world().resource::<Shown>().is_open(WINDOW));
+        assert_eq!(app.world().resource::<Tips>().current(), None);
+    }
+}
+
+#[test]
+fn a_saved_opt_in_still_offers_a_tip_on_world_entry() {
+    let mut options = eq_client_core::options::Options::default();
+    options.set(Toggle::ShowTipOfTheDay, true);
+    let mut app = enter_world(&options.text());
+    assert!(app.world().resource::<Shown>().is_open(WINDOW));
+    assert_eq!(app.world().resource::<Tips>().current(), Some(0));
+    app.world_mut().resource_mut::<Shown>().close(WINDOW);
+    app.update();
+    assert!(!app.world().resource::<Shown>().is_open(WINDOW));
+}
+
 /// A file of `count` tips, numbered from 0.
 fn numbered(count: usize) -> String {
     let mut text = String::new();

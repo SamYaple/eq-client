@@ -160,8 +160,9 @@ pub enum Toggle {
     ShowAlarmWindow,
     /// Shows the Tip of the Day window at the first zone entry after
     /// entering the world from the character list, as the official
-    /// client's `ShowTOTD` in `[Tips]` (read eq-1dl follow-up 4; on when
-    /// missing). The window's "Don't show any tips" box and the Help
+    /// client's `ShowTOTD` in `[Tips]`. When the setting is missing, this
+    /// client defaults to off. Titanium defaults to on.
+    /// The window's "Don't show any tips" box and the Help
     /// window's Reset Tips set it. This client keeps it per character and
     /// never writes the installation's file.
     ShowTipOfTheDay,
@@ -998,7 +999,7 @@ impl Default for Options {
             spell_effects: true,
             inspect_others: true,
             show_alarm_window: true,
-            show_tip_of_the_day: true,
+            show_tip_of_the_day: false,
             context_menus: true,
             tell_windows: true,
             target_click_help: false,
