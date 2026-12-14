@@ -2000,11 +2000,6 @@ fn an_effects_button_the_skin_anchors_goes_where_its_anchors_put_it() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    clippy::too_many_lines,
-    reason = "Keep the exact authored-size and chrome cases together"
-)]
 fn fixed_buff_rows_and_columns_fit_the_effects_window_client_area() {
     use eq_client_assets::sidl::{Anchor, Anchors, TitleBar, WindowTemplate};
 

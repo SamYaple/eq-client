@@ -35,7 +35,7 @@ pub(crate) fn input(
 }
 
 /// Show availability and the current gameplay target without disabling inspection.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn show(
     view: Res<MapView>,
     online: Res<OnlineState>,

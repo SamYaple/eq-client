@@ -34,7 +34,6 @@ struct Witness {
     after_release: ReleaseTarget,
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn interfere(
     mut commands: Commands,
     script: Option<Res<Script>>,

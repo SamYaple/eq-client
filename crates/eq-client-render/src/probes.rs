@@ -2672,7 +2672,6 @@ fn inspect_mesh_leg() {
 /// polygon on it, on each build.
 #[test]
 #[ignore = "requires EQ_PROBE_INSTALL and EQ_PROBE_ZONE"]
-#[allow(clippy::too_many_lines)]
 fn inspect_mesh_links() {
     use eq_client_core::movement::navmesh::{self, NavMesh, Settings};
     use std::sync::atomic::AtomicBool;

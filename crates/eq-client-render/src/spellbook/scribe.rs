@@ -7,7 +7,7 @@ use eq_client_core::{SpellbookCommand, stamp::Stamped};
 #[derive(Component)]
 pub(crate) struct Label;
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn presentation(
     online: Option<Res<crate::online::OnlineState>>,
     outbox: Option<ResMut<crate::outbox::Outbox>>,

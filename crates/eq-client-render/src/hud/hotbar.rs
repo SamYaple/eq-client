@@ -610,7 +610,6 @@ type SlotWords<'w, 's> = Query<
 /// type scale, a step a frame while Bevy's measured text is wider or taller
 /// than the button, and hidden again from the largest when the words change.
 /// A button not laid out yet (a hidden window) waits until it is.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn fit_words(mut words: SlotWords, areas: Query<&ComputedNode>) {
     for (text, mut fit, mut font, mut visibility, measured, parent) in &mut words {
         if text.is_changed() {

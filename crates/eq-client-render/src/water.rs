@@ -773,7 +773,6 @@ fn weather(
 
 /// Gives the looks Rich Lighting's state, so its lights fall on the water
 /// while it is on, when it changes or a look is new.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn rich_lit(
     rich: Option<Res<crate::rich_light::RichState>>,
     surfaces: Query<&MeshMaterial3d<WaterMaterial>>,

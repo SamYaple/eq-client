@@ -78,7 +78,6 @@ type Run<'w> = (
 );
 
 /// The editor renders once; the parser's marks annotate its own geometry.
-#[allow(clippy::needless_pass_by_value)]
 fn draw(
     mut contexts: Query<&mut EguiContext, With<EditorCamera>>,
     mut state: ResMut<State>,

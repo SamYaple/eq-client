@@ -192,7 +192,6 @@ struct Context<'a> {
 
 /// Draws the skin's login screen while it shows, and again when what it
 /// shows changes, or where the login server picker sits.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn login_screen(
     mut commands: Commands,
     (front, online, look): (Res<FrontEnd>, Res<OnlineState>, Res<LoginLook>),

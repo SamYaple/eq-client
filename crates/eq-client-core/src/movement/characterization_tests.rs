@@ -121,7 +121,6 @@ fn point(value: Vec3) -> String {
 }
 
 /// Every answer for one body, one line a query.
-#[allow(clippy::too_many_lines, reason = "one line for each recorded query")]
 fn record(name: &str, world: &CollisionWorld, out: &mut String) {
     const HEIGHT: f32 = 6.0;
     let xs = [-36.0, -31.0, -27.0, -23.0, -15.0, -12.0, -9.0, -4.0];

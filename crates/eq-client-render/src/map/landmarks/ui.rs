@@ -106,11 +106,7 @@ pub(super) fn guidance(player: WorldPosition, point: [f32; 3]) -> String {
 }
 
 /// Updates the editor and its list. Selecting a list entry centers the map.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::type_complexity
-)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn present(
     mut commands: Commands,
     state: Res<Landmarks>,

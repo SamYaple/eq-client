@@ -396,7 +396,6 @@ fn profile_size(
 
 /// Unknown headers use the unreduced, conservative settings. A later
 /// header replaces a running build as well as an already loaded mesh.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameter wrappers.
 fn refresh(
     mut navmesh: ResMut<ZoneNavMesh>,
     online: Option<Res<crate::online::OnlineState>>,

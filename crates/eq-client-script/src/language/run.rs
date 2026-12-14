@@ -223,10 +223,6 @@ impl Run {
         })
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one match over every operation keeps control flow in one place"
-    )]
     fn execute(
         &mut self,
         read: &impl Observe,

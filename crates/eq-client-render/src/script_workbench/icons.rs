@@ -228,7 +228,6 @@ fn draw(pieces: &[Piece]) -> Image {
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
         reason = "small texel counts and a coverage in 0..=255"
     )]
     for (x, y, pixel) in pixels.enumerate_pixels_mut() {

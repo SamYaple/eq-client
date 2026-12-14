@@ -67,7 +67,6 @@ type SizedNodes<'w, 's> = Query<
 /// Uses explicit logical rectangle sizes before Bevy's layout pass. Resolve
 /// containers before descendants, including nested anchored views and clips.
 /// Natural flex content below these boxes stays with Bevy's layout owner.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn update(
     mut nodes: ParamSet<(SizedNodes, Query<&mut Node>)>,
     rules: Query<(Entity, &Geometry, &ChildOf)>,

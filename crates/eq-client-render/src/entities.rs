@@ -684,10 +684,6 @@ fn draw(
 /// and corpses can start falling from rest. A corpse received in a zone's
 /// initial spawn list may carry the server's default water mode even on dry
 /// land. The soles calculation checks the liquid and floor at its position.
-#[allow(
-    clippy::float_cmp,
-    reason = "exact zero is the received no-motion value"
-)]
 fn rise(
     dialect: eq_client_core::GameDialect,
     spawn: &eq_client_core::SpawnState,

@@ -853,7 +853,6 @@ fn select_player_trade(options: Option<&mut OptionsState>, index: usize) {
 /// Opens and closes drop-downs, and takes a choice from an open one. An
 /// open list is drawn in its box's skin: its background and border, with
 /// the choices inside.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn drop_downs(
     mut commands: Commands,
     mut art: crate::sheets::Art,

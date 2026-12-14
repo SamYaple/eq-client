@@ -102,7 +102,6 @@ type DesktopInput<'w, 's> = ParamSet<
 /// A desktop chord also works in a text field, but a key being rebound belongs
 /// to the binding editor. Native repeat messages never request another toggle,
 /// even when a text field has consumed and reset that physical key's state.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     mut keyboard: MessageReader<KeyboardInput>,
     mut input: DesktopInput<'_, '_>,

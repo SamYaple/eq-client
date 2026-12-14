@@ -1197,7 +1197,6 @@ fn door_scene_of(app: &mut App, positions: Vec<[f32; 3]>, indices: Vec<u32>) {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)] // Exercises the scene system and its real picking inputs.
 fn a_door_uses_two_completed_scene_clicks_and_ignores_drags_and_ui_clicks() {
     let (mut app, commands, ..) = target_app();
     let center = Vec2::new(400.0, 300.0);

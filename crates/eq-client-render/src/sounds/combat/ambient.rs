@@ -56,7 +56,6 @@ type Audio<'w> = (
 /// A living remote actor owns one emitter. Moving its model moves its sound;
 /// replacing that model removes its child voice. The body selects another
 /// sample only when its displayed pose changes.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn update(
     mut commands: Commands,
     (online, mut sounds): (Option<Res<OnlineState>>, ResMut<Sounds>),

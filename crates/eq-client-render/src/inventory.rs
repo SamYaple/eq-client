@@ -28,7 +28,6 @@ pub(super) enum Tab {
 /// The inventory window: what it shows and the actions under way. The items
 /// themselves are the world's.
 #[derive(Resource, Default)]
-#[allow(clippy::struct_excessive_bools)] // These flags represent independent UI and server state.
 pub(super) struct InventoryState {
     colors: colors::Colors,
     pub hovered: bool,
@@ -321,7 +320,6 @@ const SLOT_HELP: &str = "Click a stack: quantity | Shift-click: whole stack | Ct
 
 /// Says the inventory's refusals in the chat, where the official client
 /// says them; a skinned window has no line of its own for them.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(super) fn say_refusals(
     mut state: ResMut<InventoryState>,
     mut chat: ResMut<super::chat::ChatState>,

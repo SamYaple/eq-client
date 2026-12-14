@@ -41,7 +41,7 @@ pub(crate) struct FreeCamera {
 }
 
 /// Toggles before character input, and leaves free camera on an admission change.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn toggle_free(
     mut commands: Commands,
     keys: crate::keys::Keys,
@@ -615,7 +615,6 @@ fn preview_orbit(
 
 /// Changes visibility on the existing local model/gear hierarchy in the
 /// frame the camera enters or leaves first person.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn show_player(
     cameras: Query<(&OrbitCamera, Has<FreeCamera>)>,
     mut players: Query<&mut Visibility, With<Player>>,

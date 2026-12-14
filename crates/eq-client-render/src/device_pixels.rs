@@ -111,7 +111,6 @@ fn official(
     look.drawn(front, online) || (screen.pictured() && loading)
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn fit(
     windows: Query<&Window, With<PrimaryWindow>>,
     (front, online, look): (

@@ -52,7 +52,7 @@ impl AuditCaptures {
 /// Advances only after Bevy has completed the preceding capture. A camera
 /// frame is applied by the normal selection system, then at least two actual
 /// updates and a second of collision-camera settling precede the next image.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::needless_pass_by_value)]
 pub(super) fn next_capture(
     mut commands: Commands,
     mut captured: RemovedComponents<super::Captured>,

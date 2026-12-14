@@ -299,7 +299,6 @@ type Scenery<'w, 's> = (
 );
 
 #[allow(
-    clippy::needless_pass_by_value,
     clippy::too_many_lines,
     reason = "Bevy actor ownership and attachment frame"
 )]

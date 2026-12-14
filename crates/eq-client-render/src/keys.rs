@@ -1357,7 +1357,6 @@ impl Keys<'_, '_> {
 
 /// Native holds end at focus loss. A script may reassert its authored holds
 /// afterwards through its usual focus/background policy.
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn release_on_focus_loss(
     mut focus: MessageReader<bevy::window::WindowFocused>,
     windows: Query<Entity, With<PrimaryWindow>>,

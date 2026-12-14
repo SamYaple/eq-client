@@ -489,10 +489,6 @@ fn a_route_may_open_only_a_hinged_door_open_or_shut() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies unchanged or explicitly assigned state"
-)]
 fn hinge_endpoints_reverse_without_overshooting_and_unknown_types_stay_unknown() {
     let bytes = [0u8; 80];
     let eq_client_core::doors::DoorUpdate::Spawn(mut doors) =

@@ -108,10 +108,6 @@ fn marker_pose(position: Vec3, size: f32, ground: Option<f32>) -> Transform {
 mod tests {
     use super::*;
     #[test]
-    #[allow(
-        clippy::float_cmp,
-        reason = "Exact equality verifies unchanged or explicitly assigned state"
-    )]
     fn ring_follows_interpolated_entities_and_hides_when_selection_is_unavailable() {
         let mut app = App::new();
         let mut online = crate::online::OnlineState::new(false);

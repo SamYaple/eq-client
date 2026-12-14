@@ -203,7 +203,6 @@ type EditorInput<'w> = (
     Option<Res<'w, crate::script::Script>>,
 );
 
-#[allow(clippy::needless_pass_by_value)]
 fn focus(
     mut typing: ResMut<crate::keys::Typing>,
     mut focus: ResMut<InputFocus>,

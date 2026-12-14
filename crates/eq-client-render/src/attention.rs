@@ -70,7 +70,6 @@ pub(crate) fn watch(
 /// Has the window ask for the player's attention, or take the request back,
 /// as [`watch`] decided. The window system's windows live on the main
 /// thread.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn request(
     mut attention: ResMut<Attention>,
     windows: Query<Entity, With<PrimaryWindow>>,

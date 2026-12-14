@@ -476,7 +476,6 @@ pub fn refused(
 /// Whether the body has too little room on the way from `feet` to
 /// `candidate`, by the installed client's headroom rule. `None` when the
 /// client has no such rule or every probe fits.
-#[allow(clippy::too_many_arguments)]
 pub fn refused_probe(
     client: InstalledClient,
     world: &CollisionWorld,

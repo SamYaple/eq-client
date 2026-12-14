@@ -63,7 +63,6 @@ fn open_on_start(
     stack.raise(WindowId::Runbook);
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn spawn(mut commands: Commands) {
     let frame = windows::resizable_frame(
         &mut commands,

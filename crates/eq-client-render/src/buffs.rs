@@ -130,11 +130,7 @@ pub(super) fn shown_buff<'a>(
     buffs.in_window(window, button)
 }
 
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::type_complexity,
-    clippy::too_many_arguments
-)]
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 pub(super) fn cancel(
     mouse: Res<ButtonInput<MouseButton>>,
     online: Res<OnlineState>,

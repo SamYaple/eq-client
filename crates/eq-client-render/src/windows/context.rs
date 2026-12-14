@@ -27,7 +27,6 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn input(
     mut commands: Commands,
     (options, escape, scale): (Res<OptionsState>, Res<Escape>, Option<Res<UiScale>>),

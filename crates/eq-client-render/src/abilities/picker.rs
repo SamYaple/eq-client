@@ -219,7 +219,6 @@ const OWN_WIDTH: f32 = 200.0;
 /// Gives the open picker its frame, with the client's own list in it; where
 /// the skin has a skills picker, the skin draws over that panel
 /// ([`crate::skinned::apply`]).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn frame(
     mut commands: Commands,
     (shown, mut stack): (Res<Shown>, ResMut<windows::Stack>),

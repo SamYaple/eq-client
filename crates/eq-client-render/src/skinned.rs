@@ -560,7 +560,6 @@ fn drawn_from(
 /// drawn in another skin, is drawn again. A window the skin sizes to
 /// nothing is drawn as the default skin draws it while the player asks for
 /// such windows ([`eq_client_core::qol::Fix::HiddenWindows`]).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn apply(
     mut commands: Commands,
     (skin, options): (Res<super::skin::UiSkin>, Res<super::options::OptionsState>),
@@ -936,7 +935,6 @@ fn open_by_default(node: &mut Node, screen: &Screen, arranged: Option<super::win
 /// puts them while the skin draws the HUD and the player has not placed
 /// them ([`WindowId::arranged`], [`eq_client_core::qol::Fix::WindowsApart`]):
 /// the Status panel in the bottom right corner, clear of the skin's windows.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn place_own(
     (skinned, options): (Res<Skinned>, Res<super::options::OptionsState>),
     mut frames: Query<(&WindowId, &mut Node, &super::windows::Frame), Without<Drawn>>,
@@ -970,7 +968,6 @@ pub(crate) struct ScrolledText;
 
 /// Shows the start of a text box's words whenever they change, as when the
 /// item display shows another item or a book turns its page.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn rewind(
     changed: Query<&ChildOf, Changed<Text>>,
     mut boxes: Query<&mut ScrollPosition, With<ScrolledText>>,
@@ -1080,7 +1077,6 @@ pub(crate) fn frame_tab(
 /// Shows the Options window on its Filters page when `/filter` asks, as the
 /// original's `/filter` shows the window and chooses its filter page
 /// (eqgame.exe 0x46a245).
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn open_filters(
     mut chat: ResMut<crate::chat::ChatState>,
     (mut shown, mut stack): (ResMut<crate::windows::Shown>, ResMut<crate::windows::Stack>),
@@ -1639,7 +1635,6 @@ type Stateful<'w, 's> = Query<
 /// Draws each skin button in its state: on while its window is open, the
 /// player attacks, its option is on or its character is chosen, lit under
 /// the pointer, and in its disabled look while greyed.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 #[allow(clippy::too_many_lines)] // One query's parts, unpacked in one place.
 pub(crate) fn buttons(
     (shown, options, online): (

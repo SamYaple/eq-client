@@ -325,7 +325,6 @@ pub(super) fn register(app: &mut App) {
 /// light in view (Qeynos, 11-25: 160 to 163 fps). It grows its lists
 /// itself, so a zone's lamps never overflow them. `EQ_GPU_CLUSTERING=1`
 /// keeps Bevy's GPU path, to compare.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn cluster_on_cpu(settings: Option<ResMut<bevy::light::cluster::GlobalClusterSettings>>) {
     if let Some(mut settings) = settings
         && std::env::var_os("EQ_GPU_CLUSTERING").is_none()
@@ -434,7 +433,7 @@ type Positions<'w, 's> = (
 );
 
 /// Whether Rich Lighting draws the zone now, and the carried lights.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters.
+#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn gather(
     online: Res<OnlineState>,
     options: Res<OptionsState>,
@@ -594,7 +593,7 @@ pub(super) fn swap(
 /// shows. Writing the frame into the material instead changes it on every
 /// step of the animation, and the renderer prepares every changed material
 /// again: hundreds of surfaces animate in a zone like Qeynos.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
+#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(super) fn follow_frames(
     mut commands: Commands,
     mut state: ResMut<RichState>,

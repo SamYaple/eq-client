@@ -93,7 +93,6 @@ pub(super) fn resize(
 }
 
 /// Place the operating system's IME candidate window beside the embedded caret.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn platform(
     surfaces: Query<(&ComputedNode, &UiGlobalTransform), With<Surface>>,
     output: Query<&bevy_egui::EguiOutput, With<EditorCamera>>,

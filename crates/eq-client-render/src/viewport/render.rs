@@ -170,7 +170,7 @@ fn borders(size: UVec2, view: ViewRect) -> [URect; 4] {
     ]
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy queries.
+#[allow(clippy::needless_pass_by_value)] // Bevy queries.
 fn layout(
     mut commands: Commands,
     (windows, scale): (Query<&Window, With<PrimaryWindow>>, Option<Res<UiScale>>),

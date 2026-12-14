@@ -302,7 +302,6 @@ fn put(node: &mut Node, frame: &mut Frame, position: Vec2, room: Vec2) {
 
 /// Moves the windows a script names, as a drag moves them, so that their
 /// places are kept as a dragged window's are.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn scripted_moves(
     mut moves: ResMut<Moves>,
     windows: Query<&Window, With<PrimaryWindow>>,

@@ -62,10 +62,6 @@ fn calibration() -> eq_client_core::MotionCalibration {
 }
 
 impl Rig {
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one ordinary-session fixture with explicit static carrier setup"
-    )]
     fn new(boat: bool, delay: usize, negative: bool) -> Self {
         let (mut app, requests, news) = latency_tests::timing_app();
         app.insert_resource(KeyMap::default())

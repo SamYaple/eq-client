@@ -123,7 +123,6 @@ pub(crate) fn constrain(
 }
 
 /// Restores replacement frames before layout, saving subsequent user changes.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn remember(
     keys: Query<(&LayoutKey, &DragHandle)>,
     mut frames: Query<(&mut Node, &mut Frame, Has<crate::skinned::Drawn>)>,

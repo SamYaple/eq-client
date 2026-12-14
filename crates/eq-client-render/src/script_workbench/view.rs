@@ -1022,10 +1022,6 @@ const fn first_row(current: usize, rows: usize) -> usize {
 
 /// How one source row is marked.
 #[derive(Clone, Copy, Default)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "one row's independent presentation facts"
-)]
 pub(super) struct Row {
     /// The line that runs next.
     pub(super) active: bool,
@@ -1164,11 +1160,7 @@ pub(super) fn scroll(
     {
         // At least one row per turn, however small its pixels.
         let rows = (wheel.pixels.abs() / ROW).round().clamp(1.0, 100.0);
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "clamped to 1..=100 rows"
-        )]
+        #[allow(clippy::cast_possible_truncation, reason = "clamped to 1..=100 rows")]
         let rows = rows as isize;
         if wheel.pixels > 0.0 {
             state.source_scroll = (state.source_scroll - rows).max(-10_000);

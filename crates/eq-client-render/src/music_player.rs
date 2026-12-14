@@ -1044,7 +1044,6 @@ fn answers(
 /// Plays the current song: starts its voice when a different song should
 /// play, pauses and resumes it, and moves on when it ends. A file that
 /// cannot be read or decoded is skipped.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn play(
     mut commands: Commands,
     mut list: ResMut<Playlist>,

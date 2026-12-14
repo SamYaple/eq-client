@@ -1417,7 +1417,7 @@ fn exit_after_screenshot(
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system parameters are value wrappers.
+#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn move_player(
     keys: keys::Keys,
     online: Res<online::OnlineState>,

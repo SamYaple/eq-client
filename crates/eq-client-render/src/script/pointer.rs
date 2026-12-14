@@ -281,7 +281,6 @@ impl Aim<'_, '_> {
 /// Turns the wheel the notch a script's step asks for this frame over the
 /// list it scrolls. It runs after the real wheel is read and before the
 /// lists take the turn, so the list scrolls as a real wheel scrolls it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn turn(script: Option<ResMut<super::Script>>, mut wheel: ResMut<Wheel>) {
     let Some(mut script) = script.filter(|script| script.notch.is_some()) else {
         return;

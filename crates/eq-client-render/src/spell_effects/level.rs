@@ -207,7 +207,6 @@ type State<'w> = (
     RealClock<'w>,
 );
 
-#[allow(clippy::needless_pass_by_value, reason = "Bevy system parameters")]
 pub(crate) fn update(
     mut commands: Commands,
     (online, settings, options, time, clock): State,

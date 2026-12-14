@@ -963,7 +963,6 @@ type ReceiveContext<'w, 's> = (
 /// Applies the session's news to the world and shows what it changed. The
 /// world decides what each update means; this only hands its changes to the
 /// panels, the chat and the scene.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 #[allow(
     clippy::too_many_lines,
     reason = "keep ordered world reduction, panel resets and zone loading together"

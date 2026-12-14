@@ -1160,7 +1160,6 @@ impl Script {
 }
 
 /// Copies observable progress without requiring the editor to inspect executor internals.
-#[allow(clippy::needless_pass_by_value)]
 pub(super) fn observe(script: Option<Res<Script>>, mut status: ResMut<RunStatus>) {
     if let Some(script) = script {
         // Follow mode can extend the source without replacing this execution.
@@ -1572,7 +1571,7 @@ fn cancel_pointer_presses(
 }
 
 /// Runs after Bevy's keyboard and UI focus updates so injected input is seen this frame.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn drive(
     commands: Commands,
     time: Res<Time<Real>>,

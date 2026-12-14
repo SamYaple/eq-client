@@ -827,7 +827,6 @@ pub(crate) fn veil(mut commands: Commands, added: Query<(Entity, &Needs), Added<
 /// Shows each control's veil while the session does not offer what it needs
 /// ([`eq_client_core::qol::Fix::GreyedControls`]). Offline, the preview
 /// offers everything.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn grey_out(
     (online, options): (
         Res<super::online::OnlineState>,

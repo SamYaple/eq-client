@@ -138,7 +138,6 @@ fn missing_and_bad_images_remain_unavailable_without_replacing_authored_data() {
     assert!(read(&fixture.0, "../default").is_err());
 }
 #[test]
-#[allow(clippy::float_cmp, reason = "exact authored and default scalars")]
 fn one_bad_number_keeps_its_file_and_its_sibling_fields() {
     let fixture = Fixture::new();
     fixture.file(
@@ -198,7 +197,6 @@ fn a_zone_file_that_cannot_be_opened_or_scanned_uses_the_default() {
     }
 }
 #[test]
-#[allow(clippy::float_cmp, reason = "exact representable scalar fixture")]
 fn acceleration_precedes_displacement_and_caps_at_the_configured_speed() {
     let mut speed = 1.0;
     assert_eq!(advance(&mut speed, 4.0, 6.0, 0.5), 1.5);

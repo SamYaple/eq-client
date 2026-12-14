@@ -317,7 +317,6 @@ pub(crate) fn window(
 
 /// Answers the question when Yes or No is pressed: a resurrection or a
 /// translocate to the server, the client's own to whoever asked it.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn buttons(
     (mut online, outbox): (ResMut<OnlineState>, ResMut<Outbox>),
     (settings, messages, mut chat): (
@@ -396,7 +395,6 @@ type Holders<'w> = (
 );
 
 /// Shows the dialog's question.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn show(
     (online, mut asked, settings, options): (
         Res<OnlineState>,

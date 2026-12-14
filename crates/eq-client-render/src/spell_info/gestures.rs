@@ -49,7 +49,6 @@ type Controls<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn input(
     (keys, mouse, real): (
         Keys,

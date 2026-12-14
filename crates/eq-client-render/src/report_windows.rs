@@ -532,7 +532,6 @@ fn target(world: &ClientWorld) -> Option<BugTarget> {
 /// Opens the window a typed command asked for, where the skin has it. The
 /// window has no frame until it opens, so the skin's file is asked, not
 /// what has been drawn.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn open(
     mut chat: ResMut<ChatState>,
     (online, settings, skin): (
@@ -641,7 +640,6 @@ fn deliver(
 
 /// Settles the bug report's question: an answer, or its deadline, runs the
 /// send, with the window open or not.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 pub(crate) fn question(
     (time, online, outbox): (Res<Time>, Res<OnlineState>, ResMut<Outbox>),
     mut asked: ResMut<Asked>,

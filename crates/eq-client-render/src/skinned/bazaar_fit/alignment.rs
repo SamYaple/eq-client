@@ -191,7 +191,6 @@ impl Layout<'_, '_> {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn align(
     clients: Query<(Entity, &ChildOf), With<Client>>,
     mut layout: Layout,

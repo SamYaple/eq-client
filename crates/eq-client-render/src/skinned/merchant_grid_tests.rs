@@ -35,7 +35,6 @@ const XML: &str = r#"<XML>
 #[derive(Resource, Default)]
 struct Layouts(Vec<(WindowId, Screen)>);
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 fn draw_layouts(mut commands: Commands, mut art: crate::sheets::Art, mut layouts: ResMut<Layouts>) {
     for (owner, screen) in std::mem::take(&mut layouts.0) {
         commands.spawn(Node::default()).with_children(|window| {

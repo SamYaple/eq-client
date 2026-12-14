@@ -300,7 +300,6 @@ pub(crate) struct HexEdit {
     profile: Option<crate::profile_files::CharacterProfile>,
 }
 
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn focus(
     (mouse, profile): (
         Res<ButtonInput<MouseButton>>,

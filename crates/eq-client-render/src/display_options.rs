@@ -137,7 +137,7 @@ fn apply_display_grade(
 
 /// A separate radial draw cull inside the scene's existing view distance.
 /// The 100% setting leaves the existing frustum and actor streaming alone.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // System parameters.
+#[allow(clippy::needless_pass_by_value)] // System parameters.
 fn clip_actors(
     options: Res<OptionsState>,
     settings: Res<crate::ViewerSettings>,

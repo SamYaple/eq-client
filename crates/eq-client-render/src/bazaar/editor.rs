@@ -158,7 +158,7 @@ pub(super) fn focus(
 
 /// Native clicks must hand off before the workbench forwards Note input.
 /// Script clicks are rechecked by `focus` after `Stage::Receive` and `guard_scope`.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn native_focus(
     shown: Res<Shown>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -343,7 +343,6 @@ pub(super) fn edit(
 
 /// Engine layout supplies the selection and caret geometry. Only presentation
 /// is opt-in: the child stays outside automatic keyboard/pointer dispatch.
-#[allow(clippy::needless_pass_by_value)]
 fn present(
     mut lines: Query<(
         &Line,

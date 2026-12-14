@@ -346,7 +346,6 @@ fn focus(
 }
 
 /// Typing in the box that has the keyboard.
-#[allow(clippy::needless_pass_by_value)] // Bevy system parameters are value wrappers.
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut picker: ResMut<Picker>,

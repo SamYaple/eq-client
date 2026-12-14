@@ -184,7 +184,7 @@ fn opacity(banner: &Marquee, elapsed: Duration) -> f32 {
 pub(super) struct BannerNode;
 
 /// Shows the active banner over the scene while leaving input to the normal UI.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::needless_pass_by_value)]
 pub(super) fn present(
     mut commands: Commands,
     mut banners: ResMut<Banners>,

@@ -77,7 +77,6 @@ fn frame(height: f32) -> Transform {
 }
 
 /// Replaces the figure whenever the player's model changes, as at each zone-in.
-#[allow(clippy::needless_pass_by_value)]
 fn sync(
     mut commands: Commands,
     players: Query<Ref<character::Model>, With<Player>>,

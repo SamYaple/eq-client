@@ -152,10 +152,6 @@ fn movement_readiness_uses_the_hud_without_replacing_session_status() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies unchanged or explicitly assigned state"
-)]
 fn camera_stays_below_roof_and_restores_requested_zoom_in_open_space() {
     use super::*;
     let roof = eq_client_core::movement::CollisionWorld::new([
@@ -206,10 +202,6 @@ fn camera_stays_below_roof_and_restores_requested_zoom_in_open_space() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies the camera is back at the chosen zoom"
-)]
 fn camera_pulls_in_at_once_and_eases_back_out_to_the_chosen_zoom() {
     use super::*;
     let roof = eq_client_core::movement::CollisionWorld::new([
@@ -348,10 +340,6 @@ fn placed_facing(heading: f32) -> bevy::prelude::Transform {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies the pitch and zoom are left as chosen"
-)]
 fn the_camera_starts_behind_the_player_and_turns_behind_them_on_each_zone_entry() {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
@@ -459,10 +447,6 @@ fn a_long_frame_never_eases_the_camera_past_the_way_clear() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies unchanged or explicitly assigned state"
-)]
 fn the_top_down_view_keeps_its_own_pitch_and_zoom() {
     use super::*;
     use bevy::input::mouse::MouseWheel;
@@ -681,10 +665,6 @@ fn camera_input_is_consumed_over_panels_and_while_unfocused() {
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact equality verifies unchanged or explicitly assigned state"
-)]
 fn offline_falling_pauses_for_character_selection_and_online_players() {
     use super::*;
     let geometry = [

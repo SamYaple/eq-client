@@ -320,7 +320,7 @@ pub(crate) fn toggle_bag(shown: &mut Shown, slot: InventorySlot) {
 /// drawn: its icon (or its initials without one) and its stack's count. A
 /// bag's places past its size are tinted but usable, and its window shows
 /// its name and picture.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
+#[allow(clippy::type_complexity)] // Bevy system parameters.
 pub(crate) fn contents(
     mut commands: Commands,
     (online, messages, options): (
@@ -454,7 +454,7 @@ pub(crate) fn draw(
 
 /// Draws what the other player put in each of their trade slots, when it
 /// changes or a slot is drawn.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // Bevy system parameters.
+#[allow(clippy::needless_pass_by_value)] // Bevy system parameters.
 pub(crate) fn theirs(
     mut commands: Commands,
     online: Res<crate::online::OnlineState>,

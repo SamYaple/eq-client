@@ -97,7 +97,6 @@ fn remote_roots<'a>(
     })
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn select(
     (online, nearby, options, watches): (
         Res<OnlineState>,
@@ -243,11 +242,6 @@ type OutlineCamera<'w, 's> = Query<
 
 /// Keep the mask camera at the gameplay camera's pose and clip range.
 /// Its output exists only when a tracked model needs a silhouette.
-#[allow(
-    clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
-    clippy::type_complexity
-)]
 fn composite(
     mut commands: Commands,
     main: GameplayCamera,
