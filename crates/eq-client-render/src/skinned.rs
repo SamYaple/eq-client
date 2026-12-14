@@ -16,6 +16,8 @@ mod qol;
 mod raid_window_tests;
 #[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+mod toolkit_rule_tests;
 mod tree;
 #[cfg(test)]
 use qol::pages as with_qol_page;
