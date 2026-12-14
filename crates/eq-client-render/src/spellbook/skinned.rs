@@ -126,7 +126,7 @@ type Arrows<'w, 's> = crate::clicks::Clicks<'w, 's, TurnsPages>;
 /// swaps the chosen one with the place clicked, and the Delete key deletes
 /// the chosen spell, asking first where the player wants that, only while
 /// no box takes the keyboard.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
+#[allow(clippy::too_many_lines)]
 pub(crate) fn clicks(
     (keys, mouse, real): (
         crate::keys::Keys,
