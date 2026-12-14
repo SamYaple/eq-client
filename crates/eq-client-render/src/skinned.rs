@@ -16,6 +16,8 @@ mod qol;
 mod raid_window_tests;
 #[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+mod toolkit_rule_tests;
 mod tree;
 #[cfg(test)]
 use qol::pages as with_qol_page;
@@ -82,8 +84,8 @@ pub(crate) use controls::{
 };
 
 pub(crate) use items::{
-    BagSkin, Closes, Content as SlotContent, TheirSlot, close, closes_here, contents,
-    draw as draw_item, frames, loot, quantity, theirs, toggle_bag,
+    BagSkin, Closes, Content as SlotContent, TheirSlot, close, contents, draw as draw_item, frames,
+    loot, loot_slot, quantity, theirs, toggle_bag,
 };
 
 use super::{hud::hotbar, windows::WindowId};
@@ -2023,7 +2025,7 @@ fn title_boxes(
     owner: WindowId,
 ) {
     let frame = window.target_entity();
-    let closes = owner.describe().toggle != crate::windows::Toggle::Never || closes_here(owner);
+    let closes = owner.describe().toggle != crate::windows::Toggle::Never || owner.closes_here();
     let mut right = inside.x + inside.width;
     for (wanted, look, close) in [
         (

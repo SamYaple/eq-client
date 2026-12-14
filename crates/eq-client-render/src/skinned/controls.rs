@@ -5,7 +5,7 @@
 //! keeps nothing for is drawn greyed out, as its buttons are.
 use super::{Area, WindowId, at, border, picture, to_f32};
 use crate::inventory::{InventoryState, SplitAction};
-use crate::keys::{Chord, KeyGroup, KeyMap, Typing};
+use crate::keys::{Chord, Holder, KeyGroup, KeyMap, Typing};
 use crate::options::OptionsState;
 use crate::theme::{self, Size};
 use bevy::{prelude::*, ui::RelativeCursorPosition};
@@ -430,30 +430,30 @@ pub(crate) fn type_amount(
     boxes: Query<&Interaction, (With<AmountBox>, Changed<Interaction>)>,
     mut was_open: Local<bool>,
 ) {
-    if typing.editing_script {
-        typing.counting = false;
+    if typing.has(Holder::Script) {
+        typing.set(Holder::Quantity, false);
         return;
     }
     if state.picked().is_none() {
         *was_open = false;
-        if typing.counting {
-            typing.counting = false;
+        if typing.has(Holder::Quantity) {
+            typing.set(Holder::Quantity, false);
         }
         return;
     }
     if !std::mem::replace(&mut *was_open, true) {
-        typing.counting = true;
+        typing.set(Holder::Quantity, true);
         typing.composing = false;
         typing.amount_selected = true;
     } else if boxes
         .iter()
         .any(|interaction| *interaction == Interaction::Pressed)
     {
-        typing.counting = true;
+        typing.set(Holder::Quantity, true);
         typing.composing = false;
         typing.amount_selected = false;
     }
-    if !typing.counting {
+    if !typing.has(Holder::Quantity) {
         return;
     }
     for key in input.get_just_pressed() {
@@ -469,12 +469,12 @@ pub(crate) fn type_amount(
             }
             KeyCode::Backspace => state.erase_digit(),
             KeyCode::Enter | KeyCode::NumpadEnter => {
-                typing.counting = false;
+                typing.set(Holder::Quantity, false);
                 state.split_action(SplitAction::Confirm, &mut online, &outbox);
             }
             KeyCode::Escape => {
-                typing.counting = false;
-                typing.escape_consumed = true;
+                typing.set(Holder::Quantity, false);
+                typing.take_escape();
                 state.cancel_split();
             }
             _ => (),
@@ -483,7 +483,7 @@ pub(crate) fn type_amount(
     if state.picked().is_none() {
         *was_open = false;
     }
-    if !typing.counting {
+    if !typing.has(Holder::Quantity) {
         typing.amount_selected = false;
     }
 }
@@ -505,8 +505,8 @@ pub(crate) fn show_amount(
     } else {
         amount.to_string()
     };
-    let selected = typing.counting && typing.amount_selected;
-    if typing.counting && !selected {
+    let selected = typing.has(Holder::Quantity) && typing.amount_selected;
+    if typing.has(Holder::Quantity) && !selected {
         words.push('|');
     }
     for (entity, mut text, highlighted) in &mut numbers {

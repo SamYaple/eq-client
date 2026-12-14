@@ -420,11 +420,7 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
         app.update();
-        assert!(
-            app.world()
-                .resource::<crate::keys::Typing>()
-                .escape_consumed
-        );
+        assert!(app.world().resource::<crate::keys::Typing>().escape_taken());
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();

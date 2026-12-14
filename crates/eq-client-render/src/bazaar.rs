@@ -1,5 +1,6 @@
 //! Explicit read-only Bazaar requests through the ordinary UI and outbox.
 //! Opening, resetting and refreshing the local trader list send nothing.
+use crate::keys::Holder;
 use crate::{
     chat::ChatState,
     clicks::Clicks,
@@ -141,7 +142,7 @@ fn follow(
 ) {
     if form.follow(online.connection_revision, online.world()) {
         chat.bazaar.pending = false;
-        typing.bazaar = false;
+        typing.set(Holder::Bazaar, false);
         for mut dropdown in &mut dropdowns {
             dropdown.clear_bazaar(&mut commands);
         }

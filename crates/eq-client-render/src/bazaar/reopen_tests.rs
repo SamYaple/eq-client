@@ -1,5 +1,6 @@
 //! Scheduled window routing, numeric drafts and request state stay separate.
 use super::*;
+use crate::keys::Holder;
 use crate::{clicks::testing::click, real_clock::TestNow};
 use bevy::{
     input::{ButtonState, keyboard::Key},
@@ -289,7 +290,7 @@ fn bazaar_first_escape_only_blurs_the_editor_then_a_later_reopen_resets_numbers(
     let old = numbers(&app);
     key(&mut app, KeyCode::Escape, Key::Escape, false);
     assert!(displayed(&app));
-    assert!(app.world().resource::<Typing>().escape_consumed);
+    assert!(app.world().resource::<Typing>().escape_taken());
     assert_eq!(numbers(&app), old);
     key(&mut app, KeyCode::Escape, Key::Escape, false);
     assert!(!displayed(&app));
@@ -339,7 +340,7 @@ fn focus_field(app: &mut App, wanted: Field) {
         .unwrap();
     click(app, field);
     assert_eq!(app.world().resource::<Form>().editing, Some(wanted));
-    assert!(app.world().resource::<Typing>().bazaar);
+    assert!(app.world().resource::<Typing>().has(Holder::Bazaar));
     assert!(!app.world().resource::<Typing>().gameplay_available());
     assert!(!app.world().resource::<Typing>().only_chat_line());
 }
@@ -352,7 +353,7 @@ fn bazaar_editor_enter_submits_once_without_opening_or_submitting_chat() {
     key(&mut app, KeyCode::Enter, Key::Enter, false);
     assert!(displayed(&app));
     assert!(!app.world().resource::<Typing>().composing);
-    assert!(app.world().resource::<Typing>().bazaar);
+    assert!(app.world().resource::<Typing>().has(Holder::Bazaar));
     assert!(matches!(received.try_recv().unwrap(),
         ClientCommand::Bazaar(request) if matches!(request.command, BazaarCommand::Search { .. })
     ));
@@ -424,10 +425,10 @@ fn bazaar_editor_blur_does_not_keep_escape_or_keys_on_a_later_chat_frame() {
         let name = app.world().resource::<Form>().words(Field::Name).to_owned();
         key(&mut app, KeyCode::Escape, Key::Escape, false);
         assert!(displayed(&app));
-        assert!(app.world().resource::<Typing>().escape_consumed);
-        assert!(!app.world().resource::<Typing>().bazaar);
+        assert!(app.world().resource::<Typing>().escape_taken());
+        assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
         app.update();
-        assert!(!app.world().resource::<Typing>().escape_consumed);
+        assert!(!app.world().resource::<Typing>().escape_taken());
         key(&mut app, code, logical, false);
         assert!(app.world().resource::<Typing>().composing);
         assert!(displayed(&app));
@@ -447,8 +448,8 @@ fn bazaar_editor_hidden_before_chat_cannot_leave_a_stale_escape_claim() {
         .resource_mut::<Shown>()
         .close(WindowId::BazaarSearch);
     app.update();
-    assert!(!app.world().resource::<Typing>().bazaar);
-    assert!(!app.world().resource::<Typing>().escape_consumed);
+    assert!(!app.world().resource::<Typing>().has(Holder::Bazaar));
+    assert!(!app.world().resource::<Typing>().escape_taken());
     key(&mut app, KeyCode::Enter, Key::Enter, false);
     assert!(app.world().resource::<Typing>().composing);
     assert!(received.try_recv().is_err());

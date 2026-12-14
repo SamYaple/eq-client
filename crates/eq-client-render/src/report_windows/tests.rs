@@ -376,7 +376,7 @@ fn both_windows_get_a_frame_while_open_and_close_on_their_close_box() {
     // Without a frame of their own the skin never draws them (live look,
     // 11-24): they are framed while open, as the note and book are.
     for id in [WindowId::BugReport, WindowId::Feedback] {
-        assert!(crate::skinned::closes_here(id), "{id:?}");
+        assert!(id.closes_here(), "{id:?}");
     }
 }
 

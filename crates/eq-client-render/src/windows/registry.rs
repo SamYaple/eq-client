@@ -562,6 +562,65 @@ impl WindowId {
         }
     }
 
+    /// Windows with no frame until they open: built when they open and gone
+    /// when they close.
+    pub(crate) const fn framed_while_open(self) -> bool {
+        matches!(
+            self,
+            Self::Bank
+                | Self::Bag(_)
+                | Self::Give
+                | Self::Trade
+                | Self::Quantity
+                | Self::ActionsWindow
+                | Self::PetInfo
+                | Self::Group
+                | Self::Raid
+                | Self::RaidOptions
+                | Self::ShortEffects
+                | Self::CastBar
+                | Self::Breath
+                | Self::Options
+                | Self::AdvancedDisplay
+                | Self::Training
+                | Self::Skills
+                | Self::LoadSkin
+                | Self::Confirmation
+                | Self::Note
+                | Self::Book
+                | Self::BugReport
+                | Self::Friends
+                | Self::Feedback
+                | Self::SocialEdit
+                | Self::MapToolbar
+                | Self::EditLabel
+                | Self::ColorPicker
+                | Self::Alarm
+                | Self::Story
+                | Self::Help
+                | Self::Tips
+                | Self::PlayerNotes
+                | Self::MusicPlayer
+                | Self::FileSelection
+                | Self::WorldContainer
+                | Self::Compass
+                | Self::Map
+                | Self::CharacterSelect
+        )
+    }
+
+    /// Windows the player closes here, with their close box or Escape, that
+    /// nothing toggles: those framed while open, and the track window and the
+    /// skills picker, whose own systems give them their frames and follow the
+    /// closing ([`crate::tracking::window`], [`crate::abilities::picker`]).
+    pub(crate) const fn closes_here(self) -> bool {
+        self.framed_while_open()
+            || matches!(
+                self,
+                Self::Tracking | Self::SkillSelect | Self::AlternateAdvancement
+            )
+    }
+
     /// The official client's name for the window's screen in the skin's
     /// files; also its section in a character's UI file, except a bag's
     /// (see [`WindowId::section`]).

@@ -54,6 +54,7 @@
 //! A click in either window's text box gives it the keyboard, as the map's
 //! search does; a script clicks it (`click("report", "bug_text")`) and then
 //! types with `press(...)`.
+use crate::keys::Holder;
 use crate::{
     chat::ChatState,
     confirm::{Asked, Question},
@@ -695,13 +696,13 @@ pub(crate) fn focus(
         });
         if windows.editing.is_some() {
             typing.composing = false;
-            typing.counting = false;
-            typing.map_search = false;
+            typing.set(Holder::Quantity, false);
+            typing.set(Holder::MapSearch, false);
         }
     }
     let reporting = windows.editing.is_some();
-    if typing.reporting != reporting {
-        typing.reporting = reporting;
+    if typing.has(Holder::Report) != reporting {
+        typing.set(Holder::Report, reporting);
     }
 }
 
@@ -716,7 +717,7 @@ pub(crate) fn input(
     mut clipboard: Option<ResMut<Clipboard>>,
     mut pending: Local<Option<ClipboardRead>>,
 ) {
-    let Some(report) = windows.editing.filter(|_| typing.reporting) else {
+    let Some(report) = windows.editing.filter(|_| typing.has(Holder::Report)) else {
         keyboard.clear();
         *pending = None;
         return;
@@ -739,8 +740,8 @@ pub(crate) fn input(
         &mut pending,
     ) {
         windows.editing = None;
-        typing.reporting = false;
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.set(Holder::Report, false);
+        typing.take_escape_if(finish == search::Finish::Escape);
     }
 }
 

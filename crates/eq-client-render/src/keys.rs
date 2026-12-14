@@ -805,51 +805,172 @@ impl Holding<'_> {
     }
 }
 
+/// A box, other than the chat line, that can hold the keyboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Holder {
+    /// The quantity window's number.
+    Quantity,
+    /// A login screen: the login window or the login server's list, whose
+    /// boxes and keys are their own.
+    Login,
+    /// The map's local entity search.
+    MapSearch,
+    /// The Options color editor.
+    ColorHex,
+    /// The bug report or feedback window's box.
+    Report,
+    /// A social editor name or command.
+    Social,
+    /// The map label dialog's text box, or its picker's.
+    MapLabel,
+    /// One of the Alarm window's time boxes.
+    Alarm,
+    /// The Notes window's box.
+    Notes,
+    /// The file window's Entry box.
+    FileName,
+    /// The Friends window.
+    Contacts,
+    /// A read-only Bazaar search field.
+    Bazaar,
+    /// The spellbook's local search.
+    SpellSearch,
+    /// The saved spell set name.
+    SpellSetName,
+    /// A guild member note.
+    GuildNote,
+    /// A key assignment being edited, including its finishing frame.
+    Rebinding,
+    /// A script document or path field.
+    Script,
+    /// The message on the player's own inspection.
+    Inspect,
+    /// A native Raid text field.
+    Raid,
+    /// The character creation form.
+    CharacterCreate,
+}
+
+/// A set of [`Holder`]s.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(crate) struct Holders(u32);
+
+impl Holders {
+    /// Every field.
+    #[cfg(test)]
+    pub(crate) const ALL: Self = Self::of(&[
+        Holder::Quantity,
+        Holder::Login,
+        Holder::MapSearch,
+        Holder::ColorHex,
+        Holder::Report,
+        Holder::Social,
+        Holder::MapLabel,
+        Holder::Alarm,
+        Holder::Notes,
+        Holder::FileName,
+        Holder::Contacts,
+        Holder::Bazaar,
+        Holder::SpellSearch,
+        Holder::SpellSetName,
+        Holder::GuildNote,
+        Holder::Rebinding,
+        Holder::Script,
+        Holder::Inspect,
+        Holder::Raid,
+        Holder::CharacterCreate,
+    ]);
+
+    /// The local text fields whose keys the chat line's routing drops
+    /// before it reads them. The others keep their keys from chat another
+    /// way: the script, inspection and Raid editors and the screens before
+    /// the world end the routing early, and the spellbook's fields and the
+    /// guild note claim their events (`Typing::spell_search_claimed`). The
+    /// file name box and key rebinding are not in it.
+    pub(crate) const KEEP_KEYS_FROM_CHAT: Self = Self::of(&[
+        Holder::ColorHex,
+        Holder::Quantity,
+        Holder::MapSearch,
+        Holder::Report,
+        Holder::Social,
+        Holder::MapLabel,
+        Holder::Alarm,
+        Holder::Notes,
+        Holder::Contacts,
+        Holder::Bazaar,
+    ]);
+
+    /// The fields the chat's status reports to scripts as other text
+    /// input. The file name box, the Bazaar search fields and the guild
+    /// note are not in it.
+    pub(crate) const REPORTED_AS_OTHER_INPUT: Self = Self::of(&[
+        Holder::ColorHex,
+        Holder::Quantity,
+        Holder::Login,
+        Holder::MapSearch,
+        Holder::Report,
+        Holder::Social,
+        Holder::MapLabel,
+        Holder::Alarm,
+        Holder::Notes,
+        Holder::Contacts,
+        Holder::SpellSearch,
+        Holder::SpellSetName,
+        Holder::Rebinding,
+        Holder::Script,
+        Holder::Inspect,
+        Holder::Raid,
+        Holder::CharacterCreate,
+    ]);
+
+    /// The set of these fields.
+    pub(crate) const fn of(fields: &[Holder]) -> Self {
+        let mut bits = 0;
+        let mut index = 0;
+        while index < fields.len() {
+            bits |= Self::bit(fields[index]);
+            index += 1;
+        }
+        Self(bits)
+    }
+
+    const fn bit(field: Holder) -> u32 {
+        1 << field as u32
+    }
+
+    const fn has(self, field: Holder) -> bool {
+        self.0 & Self::bit(field) != 0
+    }
+
+    const fn meets(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    const fn set(&mut self, field: Holder, held: bool) {
+        if held {
+            self.0 |= Self::bit(field);
+        } else {
+            self.0 &= !Self::bit(field);
+        }
+    }
+}
+
 /// Whether a box the player types in has the keyboard: the chat's line,
-/// the quantity window's number, or the login screens. Only those change
-/// it; everything else that takes keys asks it, through [`Keys`].
+/// or one of the [`Holder`]s. Only those boxes change it; everything else
+/// that takes keys asks it, through [`Keys`].
 #[derive(Resource, Default, Debug)]
-#[allow(clippy::struct_excessive_bools)] // Each box holds the keyboard on its own.
 pub(crate) struct Typing {
     /// The player is typing a chat line.
     pub composing: bool,
-    /// The player is typing a number in the quantity window.
-    pub counting: bool,
+    /// The boxes, other than the chat line, that hold the keyboard.
+    fields: Holders,
     /// The quantity window's number is selected, as it is when the window
     /// opens: the next digit replaces it.
     pub amount_selected: bool,
-    /// A login screen is up: the login window or the login server's list,
-    /// whose boxes and keys are their own.
-    pub logging_in: bool,
-    /// The map's local entity search owns text input.
-    pub map_search: bool,
-    /// The Options color editor owns keyboard input this frame.
-    pub color_hex: bool,
-    /// The bug report or feedback window's box owns text input.
-    pub reporting: bool,
-    /// A social editor name or command has keyboard focus.
-    pub editing_social: bool,
-    /// The map label dialog's text box has keyboard focus.
-    pub map_label: bool,
-    /// One of the Alarm window's time boxes has keyboard focus.
-    pub alarm: bool,
-    /// The Notes window's box has keyboard focus.
-    pub notes: bool,
-    /// The file window's Entry box has keyboard focus.
-    pub file_name: bool,
-    /// The Friends window owns the keyboard.
-    pub contacts: bool,
-    /// A read-only Bazaar search field owns the keyboard.
-    pub bazaar: bool,
-    /// This editor frame's Escape claim, transferred once to chat's routing
-    /// marker. The Bazaar editor clears it before handling each new frame.
-    pub bazaar_escape: bool,
-    /// The spellbook's local search owns text input.
-    pub spell_search: bool,
-    /// The saved spell set name owns text input.
-    pub spell_set_name: bool,
-    /// A guild member note owns keyboard input.
-    pub guild_note: bool,
     /// Whether a spellbook text field consumed this frame's keyboard events.
     pub spell_search_claimed: bool,
     /// Keys pressed in the editor stay there through their native repeats.
@@ -859,19 +980,20 @@ pub(crate) struct Typing {
     /// Presses the chat line took this frame, so the game does not take
     /// them too when the line closes in the same frame.
     pub chat_events: HashSet<MessageId<KeyboardInput>>,
-    /// A key assignment is being edited, including its finishing frame.
-    pub rebinding: bool,
-    /// A script document or path field owns the keyboard.
-    pub editing_script: bool,
-    /// The message on the player’s own inspection holds the keyboard.
-    pub editing_inspect: bool,
-    /// A native Raid text field holds the keyboard.
-    pub editing_raid: bool,
-    /// The character creation form owns the keyboard.
-    pub creating_character: bool,
-    /// This frame's Escape closed the chat line, dismissed a dropdown or
-    /// left the quantity window's number, so nothing else takes it.
-    pub escape_consumed: bool,
+    /// What became of this frame's Escape.
+    escape: Escape,
+}
+
+/// What became of this frame's Escape press.
+#[derive(Clone, Copy, Default, Debug)]
+struct Escape {
+    /// It closed the chat line, dismissed a dropdown or left a box, so
+    /// nothing else takes it.
+    taken: bool,
+    /// A box that runs before the chat's routing took it. The routing
+    /// starts each frame by forgetting the last frame's Escape; it keeps
+    /// this one, once.
+    early: bool,
 }
 
 /// Whether the Titanium chat edit passes this press on to the key map
@@ -963,6 +1085,15 @@ fn held_back_while_typing(act: Act) -> bool {
 }
 
 impl Typing {
+    /// The chat line alone has the keyboard.
+    #[cfg(test)]
+    pub(crate) fn composing() -> Self {
+        Self {
+            composing: true,
+            ..Self::default()
+        }
+    }
+
     /// Whether the chat line, and no other text field or key editor, owns
     /// native keyboard input.
     pub(crate) fn only_chat_line(&self) -> bool {
@@ -976,27 +1107,72 @@ impl Typing {
 
     /// Whether no text field or key editor other than the chat line owns
     /// native keyboard input.
-    fn no_other_field(&self) -> bool {
-        !self.creating_character
-            && !self.editing_inspect
-            && !self.editing_raid
-            && !self.editing_script
-            && !self.counting
-            && !self.logging_in
-            && !self.color_hex
-            && !self.map_search
-            && !self.reporting
-            && !self.editing_social
-            && !self.map_label
-            && !self.alarm
-            && !self.notes
-            && !self.file_name
-            && !self.contacts
-            && !self.bazaar
-            && !self.spell_search
-            && !self.spell_set_name
-            && !self.guild_note
-            && !self.rebinding
+    const fn no_other_field(&self) -> bool {
+        self.fields.is_empty()
+    }
+
+    /// Whether this frame's Escape is used, so nothing else takes it.
+    pub(crate) const fn escape_taken(&self) -> bool {
+        self.escape.taken
+    }
+
+    /// This frame's Escape closed or left something.
+    pub(crate) const fn take_escape(&mut self) {
+        self.escape.taken = true;
+    }
+
+    /// This frame's Escape is used when the box says it was.
+    pub(crate) const fn take_escape_if(&mut self, taken: bool) {
+        self.escape.taken |= taken;
+    }
+
+    /// A box that runs before the chat's routing used this frame's Escape:
+    /// the routing keeps the claim when it starts the frame.
+    pub(crate) const fn take_escape_early(&mut self) {
+        self.escape.taken = true;
+        self.escape.early = true;
+    }
+
+    /// The box that claims Escape early starts its own frame: a claim the
+    /// routing never collected is dropped.
+    pub(crate) const fn retire_early_escape(&mut self) {
+        self.escape.early = false;
+    }
+
+    /// The chat's routing starts the frame: the last frame's Escape is
+    /// forgotten, but for an early claim, which it collects once, and a
+    /// tab drag that Escape ended.
+    pub(crate) const fn route_escape(&mut self, dragged: bool) {
+        self.escape.taken = self.escape.early || dragged;
+        self.escape.early = false;
+    }
+
+    /// Whether an early Escape claim still waits for the chat's routing.
+    #[cfg(test)]
+    pub(crate) const fn escape_waits(&self) -> bool {
+        self.escape.early
+    }
+
+    /// Forget this frame's Escape, as the next frame's routing does.
+    #[cfg(test)]
+    pub(crate) const fn release_escape(&mut self) {
+        self.escape.taken = false;
+    }
+
+    /// Whether this box holds the keyboard.
+    pub(crate) const fn has(&self, field: Holder) -> bool {
+        self.fields.has(field)
+    }
+
+    /// Whether one of these boxes holds the keyboard.
+    pub(crate) const fn any(&self, fields: Holders) -> bool {
+        self.fields.meets(fields)
+    }
+
+    /// Say whether this box holds the keyboard. It changes no other box:
+    /// a box that takes the keyboard from another says so itself.
+    pub(crate) const fn set(&mut self, field: Holder, held: bool) {
+        self.fields.set(field, held);
     }
 
     /// Whether another reader should skip keyboard input owned by the book.
@@ -1111,17 +1287,17 @@ impl Keys<'_, '_> {
 
     /// Whether this frame's Escape belongs to the game, not to closing the chat.
     pub(crate) fn escape_free(&self) -> bool {
-        self.focused() && !self.typing.escape_consumed
+        self.focused() && !self.typing.escape_taken()
     }
 
     /// A separate text editor owns keys, including on the login screens.
     pub(crate) fn editing_script(&self) -> bool {
-        self.typing.editing_script
+        self.typing.has(Holder::Script)
     }
 
     /// A text field already used this frame's Escape press.
     pub(crate) fn escape_claimed(&self) -> bool {
-        self.typing.escape_consumed || self.typing.editing_script
+        self.typing.escape_taken() || self.typing.has(Holder::Script)
     }
 
     /// A fresh press of the action, while the game has the keyboard, or a
@@ -1154,7 +1330,7 @@ impl Keys<'_, '_> {
     ) -> (Vec<KeyCode>, bool) {
         let mut claimed = Vec::new();
         let mut fresh = false;
-        if self.window_focused() && !self.typing.rebinding {
+        if self.window_focused() && !self.typing.has(Holder::Rebinding) {
             for chord in self.map.bound(act) {
                 let plain_text = !chord.ctrl
                     && !chord.alt

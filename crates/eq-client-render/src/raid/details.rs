@@ -1,5 +1,6 @@
 //! Native Raid details: requests remain separate from received server state.
 use super::{RaidAction, RaidChoice};
+use crate::keys::Holder;
 use crate::{
     online::OnlineState,
     outbox::Outbox,
@@ -217,10 +218,10 @@ fn focus(
         && frames
             .iter()
             .any(|(id, f)| *id == WindowId::Raid && !f.minimized())
-        && !typing.rebinding
-        && !typing.logging_in
-        && !typing.creating_character
-        && !typing.editing_script;
+        && !typing.has(Holder::Rebinding)
+        && !typing.has(Holder::Login)
+        && !typing.has(Holder::CharacterCreate)
+        && !typing.has(Holder::Script);
     let ours = focus.get().is_some_and(|e| fields.contains(e));
     let active = |field: &Field, identity: &Identity| {
         allowed
@@ -247,12 +248,15 @@ fn focus(
     }
     if keys.just_pressed(KeyCode::Escape) && focus.get().is_some_and(|e| fields.contains(e)) {
         focus.clear();
-        typing.escape_consumed = true;
+        typing.take_escape();
     }
-    typing.editing_raid = focus.get().is_some_and(|e| fields.contains(e));
-    if typing.editing_raid {
+    typing.set(
+        Holder::Raid,
+        focus.get().is_some_and(|e| fields.contains(e)),
+    );
+    if typing.has(Holder::Raid) {
         typing.composing = false;
-        typing.counting = false;
+        typing.set(Holder::Quantity, false);
     }
 }
 #[allow(clippy::needless_pass_by_value)]
@@ -724,10 +728,8 @@ mod tests {
                 .len(),
             0
         );
-        let typing = crate::keys::Typing {
-            editing_raid: true,
-            ..crate::keys::Typing::default()
-        };
+        let mut typing = crate::keys::Typing::default();
+        typing.set(Holder::Raid, true);
         assert!(!typing.gameplay_available());
     }
 }

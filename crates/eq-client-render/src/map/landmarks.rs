@@ -1,6 +1,7 @@
 //! Personal map locations. Stored coordinates are either entered explicitly
 //! or copied from the local player's current displayed position.
 use super::{MapMotion, MapView, controls::SearchBox, watch::WatchState};
+use crate::keys::Holder;
 use crate::{
     keys::Typing,
     online::OnlineState,
@@ -142,7 +143,7 @@ pub(crate) fn follow(
         return;
     }
     if view.field == SearchBox::Landmark {
-        typing.map_search = false;
+        typing.set(Holder::MapSearch, false);
     }
     state.scope = scope;
     state.open = false;

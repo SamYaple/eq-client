@@ -1,5 +1,6 @@
 //! The installed Friends window uses the same per-character lists as chat.
 use super::{Asked, answer};
+use crate::keys::Holder;
 use crate::{
     chat::{ChatState, submit_typed_line, system_line},
     clicks::Clicks,
@@ -302,11 +303,11 @@ fn focus(
             .find_map(|(touch, page)| (*touch == Interaction::Pressed).then_some(*page));
         if state.editing.is_some() {
             typing.composing = false;
-            typing.counting = false;
-            typing.map_search = false;
+            typing.set(Holder::Quantity, false);
+            typing.set(Holder::MapSearch, false);
         }
     }
-    typing.contacts = state.editing.is_some();
+    typing.set(Holder::Contacts, state.editing.is_some());
 }
 
 #[allow(clippy::needless_pass_by_value)]
@@ -338,7 +339,7 @@ fn edit(
         }
         Some(search::Finish::Escape) => {
             state.editing = None;
-            typing.escape_consumed = true;
+            typing.take_escape();
         }
         None => {}
     }

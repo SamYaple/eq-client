@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 use crate::{
     clicks::testing::click,
     online::testing::{admit, player},
@@ -147,7 +148,7 @@ fn closing_or_switching_character_releases_the_field_and_old_choices() {
         .resource_mut::<Shown>()
         .close(WindowId::Friends);
     app.update();
-    assert!(!app.world().resource::<Typing>().contacts);
+    assert!(!app.world().resource::<Typing>().has(Holder::Contacts));
     assert_eq!(
         app.world().resource::<WindowState>().pages[1].selected,
         [] as [String; 0]

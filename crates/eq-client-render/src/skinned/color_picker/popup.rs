@@ -204,7 +204,7 @@ pub(crate) fn manage(
             return;
         }
         if escaped {
-            typing.escape_consumed = true;
+            typing.take_escape();
         }
         commands.entity(active.panel).try_despawn();
         *open = None;

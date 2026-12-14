@@ -17,7 +17,7 @@ pub(super) fn files(archive: &mut PfsReader<File>, zone: &str) -> Result<Vec<Str
     for file in archive.filenames()? {
         let file = file.to_ascii_lowercase();
         let Some((stem, extension)) = file.rsplit_once('.') else {
-            return Err(unreadable(zone, &"unsupported Bazaar archive member"));
+            return Err(unreadable(zone, &"unsupported EQG zone archive member"));
         };
         if stem.is_empty()
             || !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -27,7 +27,7 @@ pub(super) fn files(archive: &mut PfsReader<File>, zone: &str) -> Result<Vec<Str
         {
             return Err(unreadable(
                 zone,
-                &"unsupported or ambiguous Bazaar archive member",
+                &"unsupported or ambiguous EQG zone archive member",
             ));
         }
     }
@@ -60,7 +60,7 @@ pub(super) fn mesh(mesh: &Mesh<'_>, zone: &str) -> Result<(Vec3, Vec3), LoadErro
     {
         return Err(unreadable(
             zone,
-            &"unsupported Bazaar mesh version, skeleton or suffix",
+            &"unsupported EQG zone mesh version, skeleton or suffix",
         ));
     }
     let mut min = Vec3::splat(f32::INFINITY);
@@ -74,7 +74,7 @@ pub(super) fn mesh(mesh: &Mesh<'_>, zone: &str) -> Result<(Vec3, Vec3), LoadErro
             .chain(vertex.uv1.iter().flatten())
             .all(|v| v.is_finite())
         {
-            return Err(unreadable(zone, &"non-finite Bazaar vertex"));
+            return Err(unreadable(zone, &"non-finite EQG zone vertex"));
         }
         let point = Vec3::from_array(render(vertex.position));
         min = min.min(point);
@@ -88,7 +88,7 @@ pub(super) fn mesh(mesh: &Mesh<'_>, zone: &str) -> Result<(Vec3, Vec3), LoadErro
         });
         let cross = (points[1] - points[0]).cross(points[2] - points[0]);
         if !cross.is_finite() || !cross.length_squared().is_finite() {
-            return Err(unreadable(zone, &"unrepresentable Bazaar face plane"));
+            return Err(unreadable(zone, &"unrepresentable EQG zone face plane"));
         }
         // Native stores the low sixteen flag bits. Only ordinary/passable
         // faces are supported here; upper authored bits are not new modes.
@@ -99,12 +99,12 @@ pub(super) fn mesh(mesh: &Mesh<'_>, zone: &str) -> Result<(Vec3, Vec3), LoadErro
         {
             return Err(unreadable(
                 zone,
-                &"unsupported Bazaar face flags or material",
+                &"unsupported EQG zone face flags or material",
             ));
         }
     }
     if !bounds_representable(min, max) {
-        return Err(unreadable(zone, &"unrepresentable Bazaar bounds"));
+        return Err(unreadable(zone, &"unrepresentable EQG zone bounds"));
     }
     Ok((min, max))
 }
@@ -123,7 +123,7 @@ pub(super) fn placement(placement: &zone::Placement<'_>, name: &str) -> Result<(
     {
         return Err(unreadable(
             name,
-            &"unsupported or non-finite Bazaar placement",
+            &"unsupported or non-finite EQG zone placement",
         ));
     }
     Ok(())
@@ -140,7 +140,10 @@ pub(super) fn placed_bounds(
         Vec3::from_array(object.translation),
     );
     if !transform.is_finite() || !transform.inverse().is_finite() {
-        return Err(unreadable(zone, &"unrepresentable Bazaar placement matrix"));
+        return Err(unreadable(
+            zone,
+            &"unrepresentable EQG zone placement matrix",
+        ));
     }
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -149,7 +152,10 @@ pub(super) fn placed_bounds(
             for z in [bounds.0.z, bounds.1.z] {
                 let point = transform.transform_point3(Vec3::new(x, y, z));
                 if !point.is_finite() {
-                    return Err(unreadable(zone, &"unrepresentable placed Bazaar geometry"));
+                    return Err(unreadable(
+                        zone,
+                        &"unrepresentable placed EQG zone geometry",
+                    ));
                 }
                 min = min.min(point);
                 max = max.max(point);
@@ -157,7 +163,7 @@ pub(super) fn placed_bounds(
         }
     }
     if !bounds_representable(min, max) {
-        return Err(unreadable(zone, &"unrepresentable placed Bazaar bounds"));
+        return Err(unreadable(zone, &"unrepresentable placed EQG zone bounds"));
     }
     Ok(())
 }

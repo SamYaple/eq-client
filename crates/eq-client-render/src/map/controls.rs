@@ -1,5 +1,6 @@
 //! Map search and watch controls share normal keyboard, click and scrolling rules.
 use super::{MapView, entities, landmarks, watch::WatchState};
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},
     online::OnlineState,
@@ -55,18 +56,18 @@ pub(crate) fn focus(
         || !windows.single().is_ok_and(|window| window.focused)
         || boxes.is_empty()
     {
-        typing.map_search = false;
+        typing.set(Holder::MapSearch, false);
         return;
     }
     if mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
         let field = boxes.iter().find_map(|(interaction, field)| {
             (*interaction == Interaction::Pressed).then_some(*field)
         });
-        typing.map_search = field.is_some();
+        typing.set(Holder::MapSearch, field.is_some());
         if let Some(field) = field {
             view.field = field;
             typing.composing = false;
-            typing.counting = false;
+            typing.set(Holder::Quantity, false);
         }
     }
 }
@@ -82,7 +83,7 @@ pub(crate) fn input(
     mut clipboard: Option<ResMut<Clipboard>>,
     mut pending: Local<(Option<SearchBox>, Option<ClipboardRead>)>,
 ) {
-    if !typing.map_search || typing.spell_search_claimed {
+    if !typing.has(Holder::MapSearch) || typing.spell_search_claimed {
         keyboard.clear();
         *pending = default();
         return;
@@ -106,8 +107,8 @@ pub(crate) fn input(
         clipboard.as_deref_mut(),
         &mut pending.1,
     ) {
-        typing.map_search = false;
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.set(Holder::MapSearch, false);
+        typing.take_escape_if(finish == search::Finish::Escape);
     }
 }
 
@@ -163,7 +164,7 @@ pub(crate) fn update(
     for (kind, mut text, mut node) in &mut labels {
         let wanted = match kind {
             Label::Search => {
-                let active = typing.map_search && view.field == SearchBox::Names;
+                let active = typing.has(Holder::MapSearch) && view.field == SearchBox::Names;
                 if view.query.is_empty() && !active {
                     "Search names...".to_owned()
                 } else {
@@ -358,7 +359,9 @@ mod tests {
         app.add_message::<KeyboardInput>()
             .init_resource::<ButtonInput<Key>>()
             .add_systems(Update, input);
-        app.world_mut().resource_mut::<Typing>().map_search = true;
+        app.world_mut()
+            .resource_mut::<Typing>()
+            .set(Holder::MapSearch, true);
         for (logical_key, state, text) in [
             (Key::Control, ButtonState::Pressed, None),
             (Key::Character("v".into()), ButtonState::Pressed, Some("v")),
@@ -387,7 +390,9 @@ mod tests {
         app.add_message::<KeyboardInput>()
             .init_resource::<ButtonInput<Key>>()
             .add_systems(Update, (crate::chat::input, input).chain());
-        app.world_mut().resource_mut::<Typing>().map_search = true;
+        app.world_mut()
+            .resource_mut::<Typing>()
+            .set(Holder::MapSearch, true);
         let event = |logical_key, text: Option<&str>| KeyboardInput {
             key_code: KeyCode::KeyG,
             logical_key,
@@ -405,7 +410,7 @@ mod tests {
         app.world_mut().write_message(event(Key::Escape, None));
         app.update();
         let typing = app.world().resource::<Typing>();
-        assert!(!typing.map_search && typing.escape_consumed);
+        assert!(!typing.has(Holder::MapSearch) && typing.escape_taken());
         assert_eq!(app.world().resource::<MapView>().query, "guard");
     }
 

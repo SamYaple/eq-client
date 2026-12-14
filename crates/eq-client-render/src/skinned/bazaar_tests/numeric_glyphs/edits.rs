@@ -1,5 +1,6 @@
 //! Normal local editing with shaped numeric ink and unchanged input ownership.
 use super::*;
+use crate::keys::Holder;
 use bevy::{
     input::{
         ButtonState,
@@ -29,7 +30,11 @@ fn key(app: &mut App, logical_key: Key, text: Option<&str>) {
 fn replace(app: &mut App, field: Field, value: &str) {
     let control = named(app, field.id()).unwrap();
     click(app, control);
-    assert!(app.world().resource::<crate::keys::Typing>().bazaar);
+    assert!(
+        app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Bazaar)
+    );
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<PrimaryWindow>>()
@@ -108,7 +113,11 @@ pub(super) fn exercise(app: &mut App, received: &mpsc::Receiver<ClientCommand>, 
     caret_visible(app, Field::MinPrice);
     assert_values_visible(app, scale, &[(Field::MinPrice, "14567")], true);
     key(app, Key::Escape, None);
-    assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
+    assert!(
+        !app.world()
+            .resource::<crate::keys::Typing>()
+            .has(Holder::Bazaar)
+    );
     assert!(received.try_recv().is_err());
 }
 
@@ -245,7 +254,11 @@ fn bazaar_single_line_middle_edits_keep_a_shaped_caret_visible_without_sending()
             "19456"
         );
         key(&mut app, Key::Escape, None);
-        assert!(!app.world().resource::<crate::keys::Typing>().bazaar);
+        assert!(
+            !app.world()
+                .resource::<crate::keys::Typing>()
+                .has(Holder::Bazaar)
+        );
         assert!(received.try_recv().is_err());
     }
 }

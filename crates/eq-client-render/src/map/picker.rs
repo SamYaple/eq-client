@@ -13,6 +13,7 @@
 //! - Accept gives the dialog the colour and closes the picker; its close
 //!   box closes it and changes nothing.
 use super::labels::Dialog;
+use crate::keys::Holder;
 use crate::{
     clicks::Clicks,
     keys::Typing,
@@ -334,11 +335,13 @@ fn focus(
         }
         picker.focus = pressed;
     }
-    typing.map_label |= picker.focus.is_some();
+    if picker.focus.is_some() {
+        typing.set(Holder::MapLabel, true);
+    }
     if picker.focus.is_some() {
         typing.composing = false;
-        typing.counting = false;
-        typing.map_search = false;
+        typing.set(Holder::Quantity, false);
+        typing.set(Holder::MapSearch, false);
     }
 }
 
@@ -365,7 +368,7 @@ fn keyboard(
             }
             Some(Typed::Escape) => {
                 picker.focus = None;
-                typing.escape_consumed = true;
+                typing.take_escape();
                 break;
             }
             None => {}

@@ -1,5 +1,6 @@
 //! Compact read-only browse results, in increasing server book-slot order.
 use super::{BookView, SpellNames, known_entries, sets};
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, search, window_owns_input},
     skinned::SkinId,
@@ -134,34 +135,36 @@ pub(crate) fn focus(
     mut typing: ResMut<Typing>,
     mut view: ResMut<BookView>,
 ) {
-    let was_focused = typing.spell_search || typing.spell_set_name;
+    let was_focused = typing.has(Holder::SpellSearch) || typing.has(Holder::SpellSetName);
     let available = shown.displayed(WindowId::Spellbook)
         && window_owns_input(&windows, script.as_deref())
         && frames
             .iter()
             .any(|(id, frame)| *id == WindowId::Spellbook && !frame.minimized())
         && !fields.is_empty()
-        && !typing.logging_in
-        && !typing.creating_character
-        && !typing.rebinding
-        && !typing.editing_script;
+        && !typing.has(Holder::Login)
+        && !typing.has(Holder::CharacterCreate)
+        && !typing.has(Holder::Rebinding)
+        && !typing.has(Holder::Script);
     if !available {
-        typing.spell_search = false;
-        typing.spell_set_name = false;
+        typing.set(Holder::SpellSearch, false);
+        typing.set(Holder::SpellSetName, false);
     } else if mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
-        typing.spell_set_name = mouse.just_pressed(MouseButton::Left)
+        let names = mouse.just_pressed(MouseButton::Left)
             && sets.as_ref().is_some_and(|sets| sets.can_edit_name())
             && names
                 .iter()
                 .any(|interaction| *interaction == Interaction::Pressed);
-        typing.spell_search = !typing.spell_set_name
+        typing.set(Holder::SpellSetName, names);
+        let searches = !names
             && fields
                 .iter()
                 .any(|interaction| *interaction == Interaction::Pressed);
-        if typing.spell_search || typing.spell_set_name {
+        typing.set(Holder::SpellSearch, searches);
+        if typing.has(Holder::SpellSearch) || typing.has(Holder::SpellSetName) {
             typing.composing = false;
-            typing.counting = false;
-            typing.map_search = false;
+            typing.set(Holder::Quantity, false);
+            typing.set(Holder::MapSearch, false);
         }
         if mouse.just_pressed(MouseButton::Left)
             && clears
@@ -172,9 +175,10 @@ pub(crate) fn focus(
         }
     }
     if sets.as_ref().is_none_or(|sets| !sets.can_edit_name()) {
-        typing.spell_set_name = false;
+        typing.set(Holder::SpellSetName, false);
     }
-    typing.spell_search_claimed = was_focused || typing.spell_search || typing.spell_set_name;
+    typing.spell_search_claimed =
+        was_focused || typing.has(Holder::SpellSearch) || typing.has(Holder::SpellSetName);
 }
 
 /// Suppress both this frame's bindings and native repeat from keys pressed in
@@ -232,16 +236,16 @@ pub(crate) fn input(
     mut pending: Local<Option<ClipboardRead>>,
     mut name_editor: Local<bool>,
 ) {
-    if !typing.spell_search && !typing.spell_set_name {
+    if !typing.has(Holder::SpellSearch) && !typing.has(Holder::SpellSetName) {
         keyboard.clear();
         *pending = None;
         return;
     }
-    if *name_editor != typing.spell_set_name {
+    if *name_editor != typing.has(Holder::SpellSetName) {
         *pending = None;
-        *name_editor = typing.spell_set_name;
+        *name_editor = typing.has(Holder::SpellSetName);
     }
-    let text = if typing.spell_set_name {
+    let text = if typing.has(Holder::SpellSetName) {
         let Some(sets) = sets.as_mut() else {
             return;
         };
@@ -252,9 +256,9 @@ pub(crate) fn input(
     let events: Vec<_> = keyboard.read().cloned().collect();
     if let Some(finish) = search::edit(text, &events, &keys, clipboard.as_deref_mut(), &mut pending)
     {
-        typing.spell_search = false;
-        typing.spell_set_name = false;
-        typing.escape_consumed |= finish == search::Finish::Escape;
+        typing.set(Holder::SpellSearch, false);
+        typing.set(Holder::SpellSetName, false);
+        typing.take_escape_if(finish == search::Finish::Escape);
         *pending = None;
     }
 }
@@ -276,7 +280,7 @@ pub(crate) fn present(
     mut fields: Query<(&mut Text, &mut BorderColor), With<Field>>,
 ) {
     let query = &view.search.query;
-    let focused = typing.spell_search;
+    let focused = typing.has(Holder::SpellSearch);
     let text = if focused {
         format!("{query}|")
     } else if query.is_empty() {

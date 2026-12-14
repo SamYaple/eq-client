@@ -1,6 +1,7 @@
 //! The public note comes from the guild roster. Personal notes and the offline
 //! filter belong to the viewing character's local profile.
 use super::management::{self, Selection};
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, search, window_owns_input},
     online::OnlineState,
@@ -250,8 +251,8 @@ pub(crate) fn focus(
     fields: Query<(&Field, &Interaction)>,
     online: Option<Res<OnlineState>>,
 ) {
-    let was = typing.guild_note;
-    typing.guild_note = false;
+    let was = typing.has(Holder::GuildNote);
+    typing.set(Holder::GuildNote, false);
     let Some(state) = state.as_mut() else {
         return;
     };
@@ -260,10 +261,10 @@ pub(crate) fn focus(
         && frames
             .iter()
             .any(|(id, f)| *id == WindowId::Guild && !f.minimized())
-        && !typing.rebinding
-        && !typing.logging_in
-        && !typing.creating_character
-        && !typing.editing_script;
+        && !typing.has(Holder::Rebinding)
+        && !typing.has(Holder::Login)
+        && !typing.has(Holder::CharacterCreate)
+        && !typing.has(Holder::Script);
     if !available {
         state.editor.focus = None;
     } else if mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
@@ -276,15 +277,15 @@ pub(crate) fn focus(
             .then_some(*f)
         });
     }
-    typing.guild_note = state.editor.focus.is_some();
-    if typing.guild_note {
+    typing.set(Holder::GuildNote, state.editor.focus.is_some());
+    if typing.has(Holder::GuildNote) {
         typing.composing = false;
-        typing.map_search = false;
-        typing.spell_search = false;
-        typing.spell_set_name = false;
-        typing.counting = false;
+        typing.set(Holder::MapSearch, false);
+        typing.set(Holder::SpellSearch, false);
+        typing.set(Holder::SpellSetName, false);
+        typing.set(Holder::Quantity, false);
     }
-    typing.spell_search_claimed |= was || typing.guild_note;
+    typing.spell_search_claimed |= was || typing.has(Holder::GuildNote);
 }
 
 #[allow(clippy::needless_pass_by_value)]
@@ -325,8 +326,8 @@ pub(crate) fn edit(
         clipboard.as_deref_mut(),
         &mut pending,
     ) {
-        typing.escape_consumed |= finish == search::Finish::Escape;
-        typing.guild_note = false;
+        typing.take_escape_if(finish == search::Finish::Escape);
+        typing.set(Holder::GuildNote, false);
         state.editor.focus = None;
         *pending = None;
     }

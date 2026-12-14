@@ -1,5 +1,6 @@
 //! Shared HSV and hex editor for byte-precision chat colors and percentage-based combat text.
 use super::{at, controls::SkinSlider};
+use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},
     options::OptionsState,
@@ -340,10 +341,10 @@ pub(crate) fn focus(
             ..default()
         };
     }
-    typing.color_hex = field.is_some();
-    if typing.color_hex {
+    typing.set(Holder::ColorHex, field.is_some());
+    if typing.has(Holder::ColorHex) {
         typing.composing = false;
-        typing.counting = false;
+        typing.set(Holder::Quantity, false);
     }
 }
 
@@ -382,7 +383,7 @@ pub(crate) fn edit_hex(
             }
         }
         Some(search::Finish::Escape) => {
-            typing.escape_consumed = true;
+            typing.take_escape();
             *edit = HexEdit::default();
         }
         None => {}

@@ -138,7 +138,7 @@ fn input(
         && keys.just_pressed(KeyCode::Escape)
         && windows.single().is_ok_and(|window| window.focused);
     if escape {
-        typing.escape_consumed = true;
+        typing.take_escape();
     }
     let outside = mouse.just_pressed(MouseButton::Left)
         && !buttons.iter().any(|(action, interaction)| {
@@ -346,11 +346,7 @@ mod tests {
             .press(KeyCode::Escape);
         app.update();
         assert!(!open(&app, menu));
-        assert!(
-            app.world()
-                .resource::<crate::keys::Typing>()
-                .escape_consumed
-        );
+        assert!(app.world().resource::<crate::keys::Typing>().escape_taken());
         assert!(app.world().resource::<Shown>().displayed(WindowId::Scripts));
         assert_eq!(
             *app.world().resource::<crate::escape::Escape>(),

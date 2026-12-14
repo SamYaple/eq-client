@@ -1,5 +1,6 @@
 //! Character creation is a local draft until the final Create button sends
 //! one typed request. The session owns name approval and the packet exchange.
+use crate::keys::Holder;
 use crate::{
     character_select::Selection,
     login,
@@ -257,7 +258,7 @@ pub(super) fn scroll(
 /// the claim for a closing frame so Escape cannot also leave character select.
 #[allow(clippy::needless_pass_by_value)]
 pub(super) fn claim(editor: Res<Editor>, mut typing: ResMut<crate::keys::Typing>) {
-    typing.creating_character = editor.active();
+    typing.set(Holder::CharacterCreate, editor.active());
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]

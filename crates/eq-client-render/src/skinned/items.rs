@@ -58,25 +58,6 @@ pub(crate) enum BagPart {
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Closes(pub(crate) WindowId);
 
-/// The slot a skin's slot number names in this window: the player's own in
-/// the inventory and the bank, a place in the bag in a bag's window.
-fn slot_of(window: WindowId, number: u32) -> Option<(InventorySlot, Option<(InventorySlot, u8)>)> {
-    let number = i32::try_from(number).ok()?;
-    match window {
-        WindowId::Bag(bag) => {
-            let index = u8::try_from(number.checked_sub(30)?).ok()?;
-            let bag = InventorySlot(bag);
-            Some((bag.child(index)?, Some((bag, index))))
-        }
-        // A world container's ten places are 4000 to 4009.
-        WindowId::WorldContainer => {
-            let index = number.checked_sub(30).filter(|index| *index < 10)?;
-            Some((InventorySlot(4000 + index), None))
-        }
-        _ => Some((InventorySlot(number), None)),
-    }
-}
-
 /// An item slot: the skin's empty picture, with the item drawn over it.
 pub(super) fn slot(
     window: &mut ChildSpawnerCommands,
@@ -85,33 +66,14 @@ pub(super) fn slot(
     inside: &Area,
     owner: WindowId,
 ) {
-    if owner == WindowId::Loot {
-        loot_slot(window, art, slot, inside);
+    if owner.skin().slot(window, art, slot, inside, owner) {
         return;
     }
-    if owner == WindowId::Merchant
-        && let Some(place) = slot.slot.and_then(crate::trade::MerchantSlot::from_eq_type)
-    {
-        let area = slot.area_in(inside.width, inside.height);
-        window
-            .spawn((
-                Button,
-                place,
-                at(
-                    inside.x + area.x,
-                    inside.y + area.y,
-                    area.width,
-                    area.height,
-                ),
-            ))
-            .with_children(|cell| {
-                if let Some(piece) = &slot.background {
-                    picture(cell, art, piece, at(0.0, 0.0, area.width, area.height));
-                }
-            });
-        return;
-    }
-    let Some((number, in_bag)) = slot.slot.and_then(|number| slot_of(owner, number)) else {
+    let Some((number, in_bag)) = slot
+        .slot
+        .and_then(|number| i32::try_from(number).ok())
+        .and_then(|number| owner.skin().slot_of(owner, number))
+    else {
         return;
     };
     let area = slot.area_in(inside.width, inside.height);
@@ -121,15 +83,10 @@ pub(super) fn slot(
         area.width,
         area.height,
     );
-    let theirs = number
-        .0
-        .checked_sub(eq_client_core::exchange::THEIR_FIRST_SLOT)
-        .and_then(|index| u8::try_from(index).ok());
+    let theirs = owner.skin().others_slot(owner, number);
     let mut cell = match theirs {
         // The other player's slots are not the player's to fill.
-        Some(index) if owner == WindowId::Trade && index < 8 => {
-            window.spawn((Button, TheirSlot(index), node))
-        }
+        Some(index) => window.spawn((Button, TheirSlot(index), node)),
         // A bag's places past its size are tinted (`contents`) but work
         // like the rest; the network rules say whether the server takes
         // them (`MoveRules::bag_places`).
@@ -153,7 +110,12 @@ pub(super) fn slot(
 /// item there drawn over it (`loot`). Both window styles retain the same
 /// loot action: the input rule sends left press to cursor and a same-cell
 /// right release to inventory.
-fn loot_slot(window: &mut ChildSpawnerCommands, art: &mut Art, slot: &InvSlot, inside: &Area) {
+pub(crate) fn loot_slot(
+    window: &mut ChildSpawnerCommands,
+    art: &mut Art,
+    slot: &InvSlot,
+    inside: &Area,
+) {
     let Some(place) = slot
         .slot
         .and_then(|number| number.checked_sub(FIRST_LOOT_PLACE))
@@ -289,65 +251,6 @@ pub(super) fn figure(
     }
 }
 
-/// Windows with no frame until they open: built when they open and gone
-/// when they close.
-pub(crate) const fn framed_while_open(id: WindowId) -> bool {
-    matches!(
-        id,
-        WindowId::Bank
-            | WindowId::Bag(_)
-            | WindowId::Give
-            | WindowId::Trade
-            | WindowId::Quantity
-            | WindowId::ActionsWindow
-            | WindowId::PetInfo
-            | WindowId::Group
-            | WindowId::Raid
-            | WindowId::RaidOptions
-            | WindowId::ShortEffects
-            | WindowId::CastBar
-            | WindowId::Breath
-            | WindowId::Options
-            | WindowId::AdvancedDisplay
-            | WindowId::Training
-            | WindowId::Skills
-            | WindowId::LoadSkin
-            | WindowId::Confirmation
-            | WindowId::Note
-            | WindowId::Book
-            | WindowId::BugReport
-            | WindowId::Friends
-            | WindowId::Feedback
-            | WindowId::SocialEdit
-            | WindowId::MapToolbar
-            | WindowId::EditLabel
-            | WindowId::ColorPicker
-            | WindowId::Alarm
-            | WindowId::Story
-            | WindowId::Help
-            | WindowId::Tips
-            | WindowId::PlayerNotes
-            | WindowId::MusicPlayer
-            | WindowId::FileSelection
-            | WindowId::WorldContainer
-            | WindowId::Compass
-            | WindowId::Map
-            | WindowId::CharacterSelect
-    )
-}
-
-/// Windows the player closes here, with their close box or Escape, that
-/// nothing toggles: those framed while open, and the track window and the
-/// skills picker, whose own systems give them their frames and follow the
-/// closing ([`crate::tracking::window`], [`crate::abilities::picker`]).
-pub(crate) const fn closes_here(id: WindowId) -> bool {
-    framed_while_open(id)
-        || matches!(
-            id,
-            WindowId::Tracking | WindowId::SkillSelect | WindowId::AlternateAdvancement
-        )
-}
-
 /// Opens and closes the windows that have no frame of their own until then:
 /// a bag's, while it is open and still a bag, the bank's, while it is open
 /// and a banker is in reach, and the give, quantity, Actions, Pet Info,
@@ -384,7 +287,7 @@ pub(crate) fn frames(
     }
     let mut drawn = BTreeSet::new();
     for (frame, id) in &frames {
-        if framed_while_open(*id) {
+        if id.framed_while_open() {
             if shown.displayed(*id) {
                 drawn.insert(*id);
             } else {
@@ -394,7 +297,7 @@ pub(crate) fn frames(
     }
     let wanted: Vec<WindowId> = shown
         .ids()
-        .filter(|id| framed_while_open(*id) && shown.displayed(*id) && !drawn.contains(id))
+        .filter(|id| id.framed_while_open() && shown.displayed(*id) && !drawn.contains(id))
         .collect();
     // A window just opened comes to the front.
     for id in wanted {
@@ -650,7 +553,7 @@ pub(crate) fn close(
     // Closing the give or trade window cancels the exchange; see
     // `give::window`.
     if let crate::escape::Escape::Close(id) = *escape
-        && closes_here(id)
+        && id.closes_here()
     {
         shown.dismiss(id);
     }
@@ -707,6 +610,27 @@ impl super::SkinWindow for BagSkin {
             Element::Listbox(list) => list.id.as_deref() == Some("AugmentList"),
             Element::Label(_) => matches!(name, "Augment_Label" | "AugmentInfoLabel"),
             _ => false,
+        }
+    }
+
+    /// A bag's slot numbers count its places from 30; a world container's
+    /// ten places are the slots 4000 to 4009.
+    fn slot_of(
+        &self,
+        owner: WindowId,
+        number: i32,
+    ) -> Option<(InventorySlot, Option<(InventorySlot, u8)>)> {
+        match owner {
+            WindowId::Bag(bag) => {
+                let index = u8::try_from(number.checked_sub(30)?).ok()?;
+                let bag = InventorySlot(bag);
+                Some((bag.child(index)?, Some((bag, index))))
+            }
+            WindowId::WorldContainer => {
+                let index = number.checked_sub(30).filter(|index| *index < 10)?;
+                Some((InventorySlot(4000 + index), None))
+            }
+            _ => Some((InventorySlot(number), None)),
         }
     }
 
@@ -768,6 +692,14 @@ mod tests {
     use super::*;
     use crate::online::{OnlineState, testing};
     use eq_client_core::inventory::InventoryUpdate;
+
+    /// The slot this window says a skin's slot number names.
+    fn slot_of(
+        window: WindowId,
+        number: i32,
+    ) -> Option<(InventorySlot, Option<(InventorySlot, u8)>)> {
+        window.skin().slot_of(window, number)
+    }
 
     #[test]
     fn a_bags_slot_numbers_name_its_places() {

@@ -339,10 +339,14 @@ fn typing_in_map_search_blocks_gameplay_bindings() {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::KeyQ);
-    app.world_mut().resource_mut::<Typing>().map_search = true;
+    app.world_mut()
+        .resource_mut::<Typing>()
+        .set(Holder::MapSearch, true);
     app.update();
     assert!(!app.world().resource::<Seen>().0);
-    app.world_mut().resource_mut::<Typing>().map_search = false;
+    app.world_mut()
+        .resource_mut::<Typing>()
+        .set(Holder::MapSearch, false);
     app.update();
     assert!(app.world().resource::<Seen>().0);
 }
@@ -457,4 +461,156 @@ fn a_safe_lock_holds_only_the_keys_that_need_the_player_able_to_act() {
     assert!(!super::needs_to_act(Act::Line(
         crate::key_lines::KeyLine::StopCast
     )));
+}
+
+/// Every box, with its place in the set. The match has no wildcard, so a
+/// new [`Holder`] cannot be left out of these tests.
+const HOLDERS: [Holder; 20] = [
+    Holder::Quantity,
+    Holder::Login,
+    Holder::MapSearch,
+    Holder::ColorHex,
+    Holder::Report,
+    Holder::Social,
+    Holder::MapLabel,
+    Holder::Alarm,
+    Holder::Notes,
+    Holder::FileName,
+    Holder::Contacts,
+    Holder::Bazaar,
+    Holder::SpellSearch,
+    Holder::SpellSetName,
+    Holder::GuildNote,
+    Holder::Rebinding,
+    Holder::Script,
+    Holder::Inspect,
+    Holder::Raid,
+    Holder::CharacterCreate,
+];
+
+const fn place(field: Holder) -> usize {
+    match field {
+        Holder::Quantity => 0,
+        Holder::Login => 1,
+        Holder::MapSearch => 2,
+        Holder::ColorHex => 3,
+        Holder::Report => 4,
+        Holder::Social => 5,
+        Holder::MapLabel => 6,
+        Holder::Alarm => 7,
+        Holder::Notes => 8,
+        Holder::FileName => 9,
+        Holder::Contacts => 10,
+        Holder::Bazaar => 11,
+        Holder::SpellSearch => 12,
+        Holder::SpellSetName => 13,
+        Holder::GuildNote => 14,
+        Holder::Rebinding => 15,
+        Holder::Script => 16,
+        Holder::Inspect => 17,
+        Holder::Raid => 18,
+        Holder::CharacterCreate => 19,
+    }
+}
+
+fn holding(field: Holder) -> Typing {
+    let mut typing = Typing::default();
+    typing.set(field, true);
+    typing
+}
+
+#[test]
+fn every_box_takes_the_keyboard_from_the_game_and_from_the_chat_line_alone() {
+    assert!(Typing::default().gameplay_available());
+    assert!(Typing::composing().only_chat_line());
+    assert!(!Typing::composing().gameplay_available());
+    for (index, field) in HOLDERS.into_iter().enumerate() {
+        assert_eq!(place(field), index);
+        assert_eq!(Holders::of(&[field]), Holders(1 << index), "{field:?}");
+        let mut typing = holding(field);
+        assert!(typing.has(field) && typing.any(Holders::ALL), "{field:?}");
+        assert!(!typing.gameplay_available(), "{field:?}");
+        typing.composing = true;
+        assert!(!typing.only_chat_line(), "{field:?}");
+        // Setting one box says nothing about another.
+        for other in HOLDERS.into_iter().filter(|other| *other != field) {
+            assert!(!typing.has(other), "{field:?} set {other:?}");
+        }
+        typing.set(field, false);
+        assert!(typing.only_chat_line(), "{field:?}");
+    }
+    assert_eq!(Holders::of(&HOLDERS), Holders::ALL);
+}
+
+#[test]
+fn the_chat_drops_the_keys_of_the_same_ten_boxes() {
+    let kept: Vec<_> = HOLDERS
+        .into_iter()
+        .filter(|field| holding(*field).any(Holders::KEEP_KEYS_FROM_CHAT))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            Holder::Quantity,
+            Holder::MapSearch,
+            Holder::ColorHex,
+            Holder::Report,
+            Holder::Social,
+            Holder::MapLabel,
+            Holder::Alarm,
+            Holder::Notes,
+            Holder::Contacts,
+            Holder::Bazaar,
+        ]
+    );
+}
+
+#[test]
+fn the_chat_status_reports_the_same_boxes_as_other_text_input() {
+    let left_out: Vec<_> = HOLDERS
+        .into_iter()
+        .filter(|field| !holding(*field).any(Holders::REPORTED_AS_OTHER_INPUT))
+        .collect();
+    assert_eq!(
+        left_out,
+        [Holder::FileName, Holder::Bazaar, Holder::GuildNote]
+    );
+}
+
+#[test]
+fn an_early_escape_outlives_the_routings_reset_once_and_a_late_one_does_not() {
+    let mut typing = Typing::default();
+    // Taken after the routing: seen for the rest of this frame, gone at
+    // the next frame's routing.
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+    typing.take_escape();
+    assert!(typing.escape_taken());
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+
+    // Taken before the routing: the routing keeps it, once.
+    typing.take_escape_early();
+    assert!(typing.escape_taken() && typing.escape_waits());
+    typing.route_escape(false);
+    assert!(typing.escape_taken() && !typing.escape_waits());
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+
+    // An early claim its box retires before the routing saw it is dropped.
+    typing.take_escape_early();
+    typing.retire_early_escape();
+    typing.route_escape(false);
+    assert!(!typing.escape_taken());
+
+    // A tab drag that Escape ended uses the frame's Escape too.
+    typing.route_escape(true);
+    assert!(typing.escape_taken());
+    typing.take_escape_if(false);
+    assert!(typing.escape_taken());
+    typing.release_escape();
+    typing.take_escape_if(false);
+    assert!(!typing.escape_taken());
+    typing.take_escape_if(true);
+    assert!(typing.escape_taken());
 }

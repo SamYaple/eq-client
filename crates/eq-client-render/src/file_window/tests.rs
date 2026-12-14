@@ -251,5 +251,5 @@ fn escape_typed_in_the_box_closes_the_window_in_one_press() {
     let mut files = app.world_mut().resource_mut::<FileWindow>();
     assert!(!files.serving());
     assert_eq!(files.take_answer(), Some(Answer::Cancelled(Mode::Save)));
-    assert!(app.world().resource::<Typing>().escape_consumed);
+    assert!(app.world().resource::<Typing>().escape_taken());
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys::Holder;
 
 #[test]
 fn titanium_window_keys_control_hud_visibility_and_open_floating_windows() {
@@ -291,7 +292,7 @@ fn keys_and_the_selector_open_and_close_the_toggled_windows() {
     app.world_mut().entity_mut(button).despawn();
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
-        .counting = true;
+        .set(Holder::Quantity, true);
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::ControlLeft);
@@ -302,7 +303,9 @@ fn keys_and_the_selector_open_and_close_the_toggled_windows() {
     assert!(!app.world().resource::<Shown>().is_open(WindowId::Spellbook));
     {
         let world = app.world_mut();
-        world.resource_mut::<crate::keys::Typing>().counting = false;
+        world
+            .resource_mut::<crate::keys::Typing>()
+            .set(Holder::Quantity, false);
         world.resource_mut::<crate::keys::Typing>().composing = true;
         world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
     }

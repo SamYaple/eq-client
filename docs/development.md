@@ -81,6 +81,26 @@ The language's tests run without building the renderer:
 cargo test -p eq-client-script --locked
 ```
 
+### Skinned windows
+
+Inside the renderer, the skin toolkit draws what a skin's files describe and
+knows no window by name. The toolkit is five files under
+`crates/eq-client-render/src`: `skinned.rs`, `skinned/tree.rs`,
+`skinned/controls.rs`, `skinned/bindings.rs` and `skinned/presentation.rs`.
+When it draws a button, label, list, slot, text box, tab or frame it asks the
+window what that piece is, through the `SkinWindow` trait
+(`skinned/window.rs`). A window answers from its own module with a
+`pub(crate) struct Skin`, and `WindowId::skin` in `windows/registry.rs` is the
+one table from a window to its module.
+
+A new window, or a new control in an existing one, changes the window's
+module and that table, and not the toolkit. Where the trait has no question
+for what the window needs, add one with a default answer rather than a
+`WindowId` match in the toolkit. A test
+(`skinned/toolkit_rule_tests.rs`) reads the five files and fails on a window
+name or on a feature module it does not already list; its lists are what is
+left to move out, so shorten them and do not add to them.
+
 ## Validation
 
 To run the default Windows checks locally with Rust 1.99.0, use PowerShell.

@@ -341,8 +341,8 @@ pub(crate) fn zone_name(short_name: &str) -> Result<&str, LoadError> {
 
 /// Loads an ordinary zone from an `EverQuest` installation.
 ///
-/// Classic S3D zones are unchanged. Bazaar may select a bounded EQGZ1
-/// geometry/region scene with reduced materials and no packed baked light;
+/// Classic S3D zones are unchanged. A zone installed only as an EQG selects
+/// a bounded EQGZ1 geometry/region scene with reduced materials and no packed baked light;
 /// this is not complete original graphics support. See [`zone_source()`].
 ///
 /// # Errors

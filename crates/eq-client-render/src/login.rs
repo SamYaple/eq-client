@@ -16,6 +16,7 @@ pub(super) use official::{LoginLook, login_screen, read as read_look, worlds_scr
 pub(super) use worlds::{LoginStrings, scroll, worlds};
 
 use super::{online::OnlineState, online::Updates, outbox::Outbox, theme};
+use crate::keys::Holder;
 use bevy::prelude::*;
 use eq_client_assets::spells::Definitions;
 use eq_client_core::{ClientCommand, WorldUpdate};
@@ -703,11 +704,11 @@ pub(super) fn depart(
 
     let has_login = front.has_login();
     front.skip_form_input = has_login;
-    typing.logging_in = has_login;
+    typing.set(Holder::Login, has_login);
     typing.composing = false;
-    typing.counting = false;
-    typing.map_search = false;
-    typing.creating_character = false;
+    typing.set(Holder::Quantity, false);
+    typing.set(Holder::MapSearch, false);
+    typing.set(Holder::CharacterCreate, false);
     if destination == Departure::Desktop || !has_login {
         info!("Exit requested: disconnecting immediately");
         exit.write(AppExit::Success);
@@ -727,8 +728,8 @@ pub(super) fn claim(
     mut typing: ResMut<crate::keys::Typing>,
 ) {
     let up = front.has_login() && matches!(front.screen(&online), Screen::Login | Screen::Servers);
-    if typing.logging_in != up {
-        typing.logging_in = up;
+    if typing.has(Holder::Login) != up {
+        typing.set(Holder::Login, up);
     }
 }
 
