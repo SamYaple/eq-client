@@ -81,6 +81,26 @@ impl Query {
     }
 }
 
+/// Why a move walks as the older capsule and not as the program's body
+/// sphere. The capsule stands in `[I]` wherever no model adapter is read;
+/// each case is named here so that none is a silent fall-through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Capsule {
+    /// The installed program is not Titanium: its body is unread.
+    Generation(InstalledClient),
+    /// The model was loaded for another admission or form.
+    StaleModel,
+    /// The zone's scale flag, the origin's region or the posture is not
+    /// known yet.
+    Unobserved,
+    /// The model's parameters give no body at this scale.
+    NoDimensions,
+    /// No moving adapter is read for this posture: a seated, lying,
+    /// looting or frozen body is not walked, and a seated body's turn
+    /// takes no floor step at all.
+    Posture(PostureState),
+}
+
 impl NativeBody {
     /// Bind the exact selected definition, successful metadata text and native
     /// key to the model's actual admission/form. Unsupported selections stay `[I]`.
@@ -143,32 +163,47 @@ impl NativeBody {
     /// cannot silently become an ordinary native mode or a generic capsule.
     #[must_use]
     pub fn query(self, observed: Observation) -> Option<Query> {
+        self.body(observed).ok()
+    }
+
+    /// The body this move walks as: the program's sphere, or the capsule
+    /// with the reason for it.
+    ///
+    /// # Errors
+    ///
+    /// The reason the capsule stands in.
+    pub fn body(self, observed: Observation) -> Result<Query, Capsule> {
         match observed.client {
             InstalledClient::Titanium => {}
-            InstalledClient::EqMac | InstalledClient::Rof2 => return None,
+            client @ (InstalledClient::EqMac | InstalledClient::Rof2) => {
+                return Err(Capsule::Generation(client));
+            }
         }
         if !self.identity.same(observed.identity) {
-            return None;
+            return Err(Capsule::StaleModel);
         }
         let (race, gender, size) = self.identity.form;
-        let scaled = self.parameters.titanium_player(
-            race,
-            gender,
-            self.identity.class,
-            size,
-            Some(ZoneScale {
-                classic_reduced: observed.zone_scale? != 0,
-            }),
-        )?;
-        let posture = match observed.posture? {
+        let scaled = self
+            .parameters
+            .titanium_player(
+                race,
+                gender,
+                self.identity.class,
+                size,
+                Some(ZoneScale {
+                    classic_reduced: observed.zone_scale.ok_or(Capsule::Unobserved)? != 0,
+                }),
+            )
+            .ok_or(Capsule::NoDimensions)?;
+        let posture = match observed.posture.ok_or(Capsule::Unobserved)? {
             PostureState::Standing => 0x64,
             PostureState::Ducking => 0x6f,
             // [I] No moving adapter for other postures is established here.
-            PostureState::Frozen
+            posture @ (PostureState::Frozen
             | PostureState::Looting
             | PostureState::Sitting
             | PostureState::Lying
-            | PostureState::Unknown(_) => return None,
+            | PostureState::Unknown(_)) => return Err(Capsule::Posture(posture)),
         };
         // eqgame.exe 0x489b0a-0x489b87, 0x43a292-0x43a2cb,
         // 0x47cae6-0x47cb02: origin region -> actor state byte.
@@ -176,7 +211,7 @@ impl NativeBody {
         // other race/mode branches remain [I] at this adapter's admission gate.
         let state = LiftState {
             posture,
-            actor: Some(observed.region?.0),
+            actor: Some(observed.region.ok_or(Capsule::Unobserved)?.0),
             spawn: Some(0),
         };
         let standing_lift = SweepSphere::titanium(
@@ -188,12 +223,15 @@ impl NativeBody {
                 actor: Some(0),
                 spawn: Some(0),
             },
-        )?
+        )
+        .ok_or(Capsule::NoDimensions)?
         .lift;
-        let sphere = SweepSphere::titanium(race, scaled.origin_height, scaled.radius, state)?;
-        let sphere = BodySphere::new(sphere.radius, scaled.origin_height, sphere.lift)?;
+        let sphere = SweepSphere::titanium(race, scaled.origin_height, scaled.radius, state)
+            .ok_or(Capsule::NoDimensions)?;
+        let sphere = BodySphere::new(sphere.radius, scaled.origin_height, sphere.lift)
+            .ok_or(Capsule::NoDimensions)?;
         let stand = scaled.origin_height;
-        Some(Query {
+        Ok(Query {
             sphere,
             scaled,
             standing_lift,

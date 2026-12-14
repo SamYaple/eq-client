@@ -86,14 +86,14 @@ fn a_collision_height_override_preserves_liquid_probes_and_world_snapshots() {
         ducked.origin_in_liquid(Vec3::ZERO, standing)
     );
     assert_eq!(
-        ducked.without_doors(&[]).collision_height,
-        ducked.collision_height
+        ducked.without_doors(&[]).body.height(),
+        ducked.body.height()
     );
     assert_eq!(
-        ducked.near(Vec3::ZERO, 20.0).collision_height,
-        ducked.collision_height
+        ducked.near(Vec3::ZERO, 20.0).body.height(),
+        ducked.body.height()
     );
-    assert!(world.collision_height.is_none());
+    assert!(world.body.height().is_none());
 }
 
 fn floor(y: f32) -> Vec<[[f32; 3]; 3]> {

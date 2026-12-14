@@ -526,7 +526,7 @@ impl CollisionWorld {
         } else if !same_liquids {
             Some("liquids")
         } else if self.swim_origin != other.swim_origin
-            || self.collision_height != other.collision_height
+            || self.body.height() != other.body.height()
             || self.liquid_support != other.liquid_support
             || self.titanium_walking_origin != other.titanium_walking_origin
         {

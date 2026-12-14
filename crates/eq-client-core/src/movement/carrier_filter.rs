@@ -40,7 +40,7 @@ impl CollisionWorld {
         // the foot-level wall sphere (0x43a0a0). A low rope already below
         // that origin must not be turned back into a wall by this query.
         // [I] Retain this client's capsule radius and top as its shape estimate.
-        let height = self.collision_height.unwrap_or(height);
+        let height = self.body.height_or(height);
         self.spawn_obstacles
             .iter()
             .filter(|(_, instance)| instance.spawn_kind == Some(SpawnKind::Npc))

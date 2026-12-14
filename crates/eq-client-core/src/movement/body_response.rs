@@ -104,7 +104,7 @@ impl CollisionWorld {
     /// dimensions. Geometry-only sphere views do not select this mover.
     #[must_use]
     pub fn with_body_room(mut self, probe: HeadroomProbe, need: f32, margin: f32) -> Self {
-        self.body_room = (probe.valid()
+        let room = (probe.valid()
             && need.is_finite()
             && need > 0.0
             && margin.is_finite()
@@ -113,10 +113,11 @@ impl CollisionWorld {
                 probe,
                 need,
                 margin,
-                standing_lift: self.body_sphere.map_or(0.0, super::BodySphere::lift),
+                standing_lift: self.body.sphere().map_or(0.0, super::BodySphere::lift),
                 ducked: false,
                 region: RegionBasis::Fixed,
             });
+        self.body.set_room(room);
         self
     }
 
@@ -125,10 +126,10 @@ impl CollisionWorld {
     #[must_use]
     pub fn with_body_regions(mut self, standing_lift: f32, ducked: bool) -> Self {
         if !standing_lift.is_finite() || standing_lift < 0.0 {
-            self.body_room = None;
+            self.body.set_room(None);
             return self;
         }
-        if let Some(room) = &mut self.body_room {
+        if let Some(room) = self.body.room_mut() {
             room.standing_lift = standing_lift;
             room.ducked = ducked;
             room.region = RegionBasis::Current;
@@ -149,32 +150,34 @@ impl CollisionWorld {
     /// Known candidate-probe dimensions on the complete body view.
     #[must_use]
     pub fn body_probe(&self) -> Option<HeadroomProbe> {
-        self.body_room.map(|room| room.probe)
+        self.body.room().map(|room| room.probe)
     }
 
     /// The named posture's explicit lift basis. This does not classify a point
     /// or grant posture/movement; actual segment starts still refresh regions.
     #[must_use]
     pub fn body_lift(&self, ducked: bool) -> Option<f32> {
-        self.body_room
+        self.body
+            .room()
             .map(|room| if ducked { 0.0 } else { room.standing_lift })
     }
 
     /// A deliberate posture trial preserves width and native standing basis.
     #[must_use]
     pub fn with_body_posture(mut self, ducked: bool) -> Self {
-        if let (Some(body), Some(room)) = (self.body_sphere, &mut self.body_room) {
+        if let Some((body, mut room)) = self.body.coupled() {
             room.ducked = ducked;
             room.need = if ducked {
                 body.origin_height() + 1.0
             } else {
                 2.0 * body.origin_height()
             };
-            self.body_sphere = super::BodySphere::new(
+            self.body.set_room(Some(room));
+            self.body.set_sphere(super::BodySphere::new(
                 body.radius(),
                 body.origin_height(),
                 if ducked { 0.0 } else { room.standing_lift },
-            );
+            ));
         }
         self
     }
@@ -209,7 +212,7 @@ impl CollisionWorld {
             refused: true,
             ceiling_blocked: false,
         };
-        let (Some(body), Some(room)) = (self.body_sphere, self.body_room) else {
+        let Some((body, room)) = self.body.coupled() else {
             return Ok(stopped);
         };
 
@@ -227,7 +230,7 @@ impl CollisionWorld {
                 return Ok(stopped);
             };
             let mut view = self.clone();
-            view.body_sphere = super::BodySphere::new(
+            view.body.set_sphere(super::BodySphere::new(
                 body.radius(),
                 body.origin_height(),
                 if room.ducked || kind >= 5 {
@@ -235,11 +238,11 @@ impl CollisionWorld {
                 } else {
                     room.standing_lift
                 },
-            );
-            view.body_room = Some(Room {
+            ));
+            view.body.set_room(Some(Room {
                 region: RegionBasis::Fixed,
                 ..room
-            });
+            }));
             return view.body_move(feet, delta, height, support, liquids, guarded);
         }
         let Some((candidate, ceiling_blocked)) = self.body_segment_details(feet, delta, height)
@@ -316,7 +319,7 @@ impl CollisionWorld {
     }
 
     fn body_segment_details(&self, feet: Vec3, delta: Vec3, height: f32) -> Option<(Vec3, bool)> {
-        self.body_sphere?;
+        self.body.sphere()?;
         if !height.is_finite() || height < 1.0 {
             return None;
         }

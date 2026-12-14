@@ -59,7 +59,7 @@ impl SwimCollision {
         height == self.height
             && offset == self.offset
             && !world.liquid_support
-            && world.collision_height == self.world.collision_height
+            && world.body.height() == self.world.body.height()
             && world.swim_origin == self.world.swim_origin
             && self.world.same_terrain(&next)
             && same_liquids

@@ -111,18 +111,18 @@ impl CollisionWorld {
     /// native radius. Carrier, swim and static navigation views remain separate.
     #[must_use]
     pub fn with_body_sphere(mut self, body: Option<BodySphere>) -> Self {
-        self.body_sphere = body;
+        self.body.set_sphere(body);
         self
     }
     /// The resolved body query on this view, if supplied by its producer.
     #[must_use]
     pub const fn body_sphere(&self) -> Option<BodySphere> {
-        self.body_sphere
+        self.body.sphere()
     }
     pub(super) fn query_body(&self, feet: Vec3, height: f32) -> (Pose, SharedShape) {
-        self.body_sphere.map_or_else(
+        self.body.sphere().map_or_else(
             || {
-                let (pose, capsule) = super::body(feet, self.collision_height.unwrap_or(height));
+                let (pose, capsule) = super::body(feet, self.body.height_or(height));
                 (pose, SharedShape::new(capsule))
             },
             |sphere| sphere.placed(feet),

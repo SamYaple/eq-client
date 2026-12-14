@@ -651,10 +651,10 @@ fn deliberate_duck_and_stand_trials_preserve_radius_and_restore_standing_lift() 
     let ducked = world.clone().with_body_posture(true);
     assert!((ducked.body_sphere().unwrap().radius() - 2.0).abs() < f32::EPSILON);
     assert!(ducked.body_sphere().unwrap().lift().abs() < f32::EPSILON);
-    assert!((ducked.body_room.unwrap().need - 4.0).abs() < f32::EPSILON);
+    assert!((ducked.body.room().unwrap().need - 4.0).abs() < f32::EPSILON);
     let standing = ducked.with_body_posture(false);
     assert!((standing.body_sphere().unwrap().lift() - 2.0).abs() < f32::EPSILON);
-    assert!((standing.body_room.unwrap().need - 6.0).abs() < f32::EPSILON);
+    assert!((standing.body.room().unwrap().need - 6.0).abs() < f32::EPSILON);
 }
 
 #[test]

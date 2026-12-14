@@ -290,3 +290,48 @@ fn explicit_body_follows_a_supported_slope_without_a_separate_capsule_or_fixed_s
     }
     assert!(feet.x > 9.9 && feet.y > 0.9 && feet.y < 1.1, "{feet:?}");
 }
+
+#[test]
+fn every_case_that_walks_as_the_capsule_says_why() {
+    let reason = |change: fn(&mut Observation)| {
+        let mut seen = observed(5.0);
+        change(&mut seen);
+        model(5.0).body(seen).err()
+    };
+    assert_eq!(
+        reason(|_| ()),
+        None,
+        "a standing Titanium body is the sphere"
+    );
+    assert_eq!(
+        reason(|seen| seen.posture = Some(PostureState::Ducking)),
+        None
+    );
+    for posture in [
+        PostureState::Sitting,
+        PostureState::Lying,
+        PostureState::Looting,
+        PostureState::Frozen,
+    ] {
+        let mut seen = observed(5.0);
+        seen.posture = Some(posture);
+        assert_eq!(model(5.0).body(seen).err(), Some(Capsule::Posture(posture)));
+    }
+    assert_eq!(
+        reason(|seen| seen.client = InstalledClient::EqMac),
+        Some(Capsule::Generation(InstalledClient::EqMac))
+    );
+    assert_eq!(
+        reason(|seen| seen.identity.session = 8),
+        Some(Capsule::StaleModel)
+    );
+    assert_eq!(
+        reason(|seen| seen.zone_scale = None),
+        Some(Capsule::Unobserved)
+    );
+    assert_eq!(reason(|seen| seen.region = None), Some(Capsule::Unobserved));
+    assert_eq!(
+        reason(|seen| seen.posture = None),
+        Some(Capsule::Unobserved)
+    );
+}

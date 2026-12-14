@@ -3,6 +3,7 @@
 mod airborne;
 mod body_response;
 pub use body_response::BodyRoomRefusal;
+mod body;
 mod body_sphere;
 pub use body_sphere::BodySphere;
 mod carrier_filter;
@@ -320,9 +321,7 @@ pub struct CollisionWorld {
     swim_origin: Option<f32>,
     /// A per-move shape override; liquid probes still receive their original
     /// body height and origin. Never part of the static navigation world.
-    collision_height: Option<f32>,
-    body_sphere: Option<BodySphere>,
-    body_room: Option<body_response::Room>,
+    body: body::Body,
     titanium_walking_origin: Option<f32>,
 }
 
@@ -341,9 +340,7 @@ impl CollisionWorld {
             body_regions: None,
             liquid_support: false,
             swim_origin: None,
-            collision_height: None,
-            body_sphere: None,
-            body_room: None,
+            body: body::Body::default(),
             titanium_walking_origin: None,
             observation: None,
             route_exit: None,
@@ -395,7 +392,8 @@ impl CollisionWorld {
     /// shape unchanged. The caller keeps this snapshot local to its move.
     #[must_use]
     pub fn with_collision_height(mut self, height: f32) -> Self {
-        self.collision_height = (height.is_finite() && height >= 1.0).then_some(height);
+        self.body
+            .set_height((height.is_finite() && height >= 1.0).then_some(height));
         self
     }
 
@@ -480,9 +478,7 @@ impl CollisionWorld {
             body_regions: self.body_regions.clone(),
             liquid_support: self.liquid_support,
             swim_origin: self.swim_origin,
-            collision_height: self.collision_height,
-            body_sphere: self.body_sphere,
-            body_room: self.body_room,
+            body: self.body,
             titanium_walking_origin: self.titanium_walking_origin,
             observation: self.observation.clone(),
             route_exit: self.route_exit.clone(),
@@ -515,9 +511,7 @@ impl CollisionWorld {
             body_regions: self.body_regions.clone(),
             liquid_support: self.liquid_support,
             swim_origin: self.swim_origin,
-            collision_height: self.collision_height,
-            body_sphere: self.body_sphere,
-            body_room: self.body_room,
+            body: self.body,
             titanium_walking_origin: self.titanium_walking_origin,
             observation: self.observation.clone(),
             route_exit: self.route_exit.clone(),
@@ -1025,7 +1019,7 @@ impl CollisionWorld {
             self.observe_unknown();
             return None;
         }
-        if self.body_sphere.is_some() {
+        if self.body.sphere().is_some() {
             let (pose, shape) = self.query_body(feet, height);
             self.wall_meshes()
                 .filter_map(|mesh| {
@@ -1036,7 +1030,7 @@ impl CollisionWorld {
                 .map(|contact| contact.dist)
                 .min_by(f32::total_cmp)
         } else {
-            self.capsule_clearance(feet, self.collision_height.unwrap_or(height), range)
+            self.capsule_clearance(feet, self.body.height_or(height), range)
         }
     }
 
@@ -1154,7 +1148,7 @@ impl CollisionWorld {
         liquids: LiquidGuard,
     ) -> Vec3 {
         const STRIDE: f32 = 0.5;
-        if self.body_sphere.is_some() && self.body_room.is_some() {
+        if self.body.coupled().is_some() {
             let guarded = !self.inside_guarded_liquid(feet, height, liquids);
             return self
                 .sphere_stride(feet, displacement, height, support, liquids, guarded)
@@ -1442,7 +1436,7 @@ impl CollisionWorld {
             SweepPurpose::Body
         };
         let hit = self.sweep_for(feet, delta, height, purpose)?;
-        if self.body_sphere.is_some()
+        if self.body.sphere().is_some()
             || drop >= 0.0
             || hit.as_ref().is_none_or(|hit| hit.time_of_impact > 0.0)
         {
@@ -1514,11 +1508,7 @@ impl CollisionWorld {
         // goes deeper; one that stops there would pin the character in every direction.
         let options = ShapeCastOptions {
             max_time_of_impact: 1.0,
-            target_distance: if self.body_sphere.is_some() {
-                0.0
-            } else {
-                SKIN
-            },
+            target_distance: self.body.skin(),
             stop_at_penetration: false,
             compute_impact_geometry_on_penetration: true,
         };
@@ -1526,10 +1516,10 @@ impl CollisionWorld {
         let mut nearest: Option<(Obstacle, parry3d::query::ShapeCastHit)> = None;
         for (obstacle, mesh) in self.labelled_wall_meshes_for(purpose) {
             let velocity = Vector::from_array(delta.to_array());
-            let hit = if let Some(sphere) = self.body_sphere {
+            let hit = if let Some(sphere) = self.body.sphere() {
                 sphere.cast(mesh, &pose, velocity, options)
             } else if matches!(purpose, SweepPurpose::Descending) {
-                let (_, capsule) = body(feet, self.collision_height.unwrap_or(height));
+                let (_, capsule) = body(feet, self.body.height_or(height));
                 mesh.cast_descent(&pose, velocity, &capsule, options)?
             } else {
                 cast_shapes(
@@ -1568,6 +1558,9 @@ pub fn displacement(direction: Vec3, speed: f32, seconds: f32) -> Vec3 {
     }
     direction.normalize_or_zero() * speed.max(0.0) * seconds.clamp(0.0, 0.05)
 }
+
+#[cfg(test)]
+mod characterization_tests;
 
 #[cfg(test)]
 mod floor_support_tests;

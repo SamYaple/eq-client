@@ -290,7 +290,7 @@ impl AirborneController {
         climb: f32,
         height: f32,
     ) -> (Vec3, Option<f32>) {
-        if world.body_sphere.is_some() && world.body_room.is_some() {
+        if world.body.coupled().is_some() {
             let floor = self
                 .body_floor_at(world, feet)
                 .ok()
@@ -457,7 +457,7 @@ impl AirborneController {
         if !valid_step(feet, physics, &input) {
             return feet;
         }
-        if world.body_sphere.is_some() && world.body_room.is_some() {
+        if world.body.coupled().is_some() {
             return self.body_step(world, feet, physics, input, liquids);
         }
         let dt = input.seconds.min(STEP);
@@ -566,7 +566,7 @@ impl AirborneController {
         world: &CollisionWorld,
         feet: Vec3,
     ) -> Result<Option<f32>, parry3d::query::Unsupported> {
-        let body = world.body_sphere.ok_or(parry3d::query::Unsupported)?;
+        let body = world.body.sphere().ok_or(parry3d::query::Unsupported)?;
         let dimensions = (body.radius().to_bits(), body.origin_height().to_bits());
         if let Some(cache) = self
             .body_floor
@@ -694,7 +694,7 @@ impl AirborneController {
         }
         self.rise = stepped.then_some(position.y - feet.y);
         if moved.refreshed
-            && let Some(body) = world.body_sphere
+            && let Some(body) = world.body.sphere()
         {
             self.body_floor = Some(BodyFloor {
                 at: position,
