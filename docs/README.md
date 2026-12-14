@@ -12,6 +12,8 @@
 | [EqMac levels](eqmac-levels.md) | Character level for gates and the own spawn's displayed level |
 | [EqMac abilities](eqmac-abilities.md) | Skill ranks, ability menus and recovery |
 | [Guild roster](guild-roster.md) | Roster data and available guild actions |
+| [Named character deletion](character-deletion.md) | Who owns a deletion request, its confirmation and what a result can establish |
+| [Consider presentation](consider-presentation.md) | Which color and phrase a consider shows, and the unpatched Titanium path |
 | [Terrain materials](terrain-materials.md) | Material sidedness and animated textures |
 | [Settings](settings.md) | Per-character files, display options and quality-of-life choices |
 | [Titanium Options audit](titanium-options-audit.md) | Native tabs, working controls, missing bindings and placement differences |

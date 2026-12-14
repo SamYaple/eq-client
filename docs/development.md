@@ -152,6 +152,18 @@ Keep proprietary assets, raw captures, credentials, account/character identifier
 and official-client text out of public fixtures and reports. Read installed text
 at runtime by its string identifier instead of copying it into tests.
 
+## Lint allowances
+
+Clippy's pedantic group is on for the workspace. An `#[allow(..)]` is a last
+resort and says why, in a `reason` or a comment beside it. Bevy systems take
+their parameters by value, so `clippy::needless_pass_by_value` is allowed once
+for the renderer crate in its `lib.rs`; do not repeat it per system.
+
+`crates/eq-client-assets/tests/lint_allowances.rs` counts every allowance by
+lint name and fails when a count passes its ceiling. A change that needs a new
+allowance raises the ceiling in the same change, where a reviewer sees it; a
+change that removes one lowers it.
+
 ## Changelog
 
 Record a change's changelog entry as a new file in `changelog.d/`, not as an
@@ -172,6 +184,12 @@ The resolved policy and runtime capabilities are the authority; see
 Keep the root README a short starting point. User workflows belong in the linked
 guides, policy/evidence distinctions in SUPPORT, and implementation contracts in
 ARCHITECTURE. Avoid duplicating a long command reference across these pages.
+
+ARCHITECTURE holds rules that outlive a feature: who owns what, how commands
+and asynchronous results flow, how client generations are decided, how errors
+are reported. A section that describes one feature (its windows, its evidence,
+its program addresses) is a feature note: it goes in its own page under `docs/`
+and the index links it.
 
 When behavior changes, check:
 
