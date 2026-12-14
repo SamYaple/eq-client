@@ -30,6 +30,21 @@ fn fixture() -> (App, Receiver<ClientCommand>) {
         .add_message::<KeyboardInput>();
     crate::systems::configure_stages(&mut app);
     install(&mut app);
+    // Keep frame creation, deferred skin updates and disabled-state painting in
+    // the same presentation order as the normal viewer and skin fixtures.
+    app.add_systems(
+        Update,
+        (
+            crate::skinned::apply,
+            crate::skinned::show,
+            crate::skinned::drop_downs,
+            crate::skinned::show_choices,
+            crate::skinned::buttons,
+        )
+            .chain()
+            .after(view::window)
+            .in_set(crate::Stage::Present),
+    );
     app.add_systems(Update, crate::chat::input.in_set(crate::Stage::Typing));
     app.add_systems(
         Update,
