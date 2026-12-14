@@ -101,6 +101,26 @@ for what the window needs, add one with a default answer rather than a
 name or on a feature module it does not already list; its lists are what is
 left to move out, so shorten them and do not add to them.
 
+### Generation rules
+
+A generation is a server's dialect (`GameDialect`: Titanium, the Mac era,
+`RoF2`) or the official client an installation holds (`InstalledClient`, the
+same three). Feature code names neither. Each of `eq-client-core`,
+`eq-client-movement`, `eq-client-render` and the app has one file,
+`src/generations.rs`, holding a table of named yes-or-no rules with one column
+for each generation, and a decision asks a rule by name:
+`crate::generations::dialect(world.generation()).loot_reply_clears_target` or
+`crate::generations::installed(client).water_read`. `eq-client-assets` keeps
+its rules as methods on `InstalledClient`, beside the enum.
+
+A new difference between generations is a new row: name it for what it
+decides, give all three answers, and say in its comment what was read. Use an
+existing rule when the fact is the same one. A rule with a value in place of a
+yes or no is a function in the same file. A test in `eq-client-core`
+(`generations_tests.rs`) reads the workspace and fails on a generation named
+anywhere else; the few files it allows pick a generation without deciding by
+one, and each says why.
+
 ## Validation
 
 To run the default Windows checks locally with Rust 1.99.0, use PowerShell.

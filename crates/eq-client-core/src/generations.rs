@@ -3,7 +3,7 @@
 //! A generation is a server's dialect ([`GameDialect`]). Feature code
 //! asks a named rule here and never names a generation itself, so a new
 //! difference between generations is one more row and a new generation is
-//! one more column. A source test in `eq-client-core`
+//! one more column. A source test in `eq-client-core` (`generations_tests.rs`)
 //! holds every crate to that.
 //!
 //! `RoF2` is a placeholder: each of its answers without a read of its
@@ -210,3 +210,7 @@ const DIALECT_ROF2: Dialect = Dialect {
     verified_trade_rules: false,
     waits_for_ability_reply: false,
 };
+
+#[cfg(test)]
+#[path = "generations_tests.rs"]
+mod tests;
