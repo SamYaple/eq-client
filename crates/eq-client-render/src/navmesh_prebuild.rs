@@ -6,6 +6,9 @@
 //! zone entry's own build never competes with it; every zone finished is
 //! kept, and the next press carries on from there.
 //!
+//! A zone whose files this client can't read can't be entered either, so
+//! it has no mesh to build: it leaves the count and is no failure.
+//!
 //! Every mesh is built on the player's own PC from their own installed
 //! files; nothing is sent to any server.
 use crate::{
@@ -38,9 +41,20 @@ pub(crate) trait Zones: Send + Sync + 'static {
     /// The zones there are to build, in the order they are built.
     fn list(&self) -> Vec<String>;
     /// Whether `zone`'s mesh is kept already.
-    fn present(&self, zone: &str) -> bool;
+    fn held(&self, zone: &str) -> Held;
     /// Builds and keeps `zone`'s mesh, unless `cancel` is set first.
     fn build(&self, zone: &str, cancel: &AtomicBool) -> Built;
+}
+
+/// What there is of one zone before a batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// Its mesh is kept.
+    Kept,
+    /// Its mesh is still to build.
+    Missing,
+    /// Its files can't be read, so there is no mesh to build.
+    Unread,
 }
 
 /// How building one zone ended.
@@ -48,7 +62,10 @@ pub(crate) trait Zones: Send + Sync + 'static {
 pub(crate) enum Built {
     /// Its mesh is kept.
     Kept,
-    /// It couldn't be loaded, built or kept, for this reason.
+    /// Its files couldn't be read, for this reason: there is no zone to
+    /// build a mesh of.
+    Unread(String),
+    /// Its mesh couldn't be built or kept, for this reason.
     Failed(String),
     /// The batch was stopped first; nothing of it is kept.
     Stopped,
@@ -72,7 +89,7 @@ enum State {
     Building(Batch),
 }
 
-/// The zones there are, and those whose meshes aren't kept.
+/// The zones there are to read, and those whose meshes aren't kept.
 struct Counted {
     total: usize,
     missing: Vec<String>,
@@ -93,6 +110,8 @@ struct Batch {
 struct Progress {
     done: AtomicUsize,
     failed: AtomicUsize,
+    /// The zones found unreadable, which leave the batch's total.
+    unread: AtomicUsize,
     current: Mutex<Option<String>>,
 }
 
@@ -176,7 +195,7 @@ impl NavmeshPrebuild {
             ),
             State::Building(batch) => (
                 batch.progress.done.load(Ordering::Relaxed),
-                batch.total,
+                batch.total - batch.progress.unread.load(Ordering::Relaxed),
                 eq_client_core::locks::lock(&batch.progress.current).clone(),
                 batch.progress.failed.load(Ordering::Relaxed),
             ),
@@ -205,13 +224,21 @@ impl NavmeshPrebuild {
         if matches!(self.state, State::Uncounted) {
             let zones = Arc::clone(&self.zones);
             self.state = State::Counting(spawn(move || {
-                let list = zones.list();
-                let total = list.len();
-                let missing = list
-                    .into_iter()
-                    .filter(|zone| !zones.present(zone))
-                    .collect();
-                Counted { total, missing }
+                let mut counted = Counted {
+                    total: 0,
+                    missing: Vec::new(),
+                };
+                for zone in zones.list() {
+                    match zones.held(&zone) {
+                        Held::Kept => counted.total += 1,
+                        Held::Missing => {
+                            counted.total += 1;
+                            counted.missing.push(zone);
+                        }
+                        Held::Unread => debug!(zone, "Navmesh prebuild leaves out an unread zone"),
+                    }
+                }
+                counted
             }));
         }
     }
@@ -284,6 +311,13 @@ fn run(
             Built::Kept => {
                 progress.done.fetch_add(1, Ordering::Relaxed);
             }
+            Built::Unread(reason) => {
+                info!(
+                    zone = zone.as_str(),
+                    reason, "Navmesh prebuild left out a zone it can't read"
+                );
+                progress.unread.fetch_add(1, Ordering::Relaxed);
+            }
             Built::Failed(reason) => {
                 warn!(zone = zone.as_str(), reason, "Navmesh prebuild failed");
                 progress.failed.fetch_add(1, Ordering::Relaxed);
@@ -331,19 +365,19 @@ fn poll(mut prebuild: ResMut<NavmeshPrebuild>, (front, online): (Res<FrontEnd>, 
         State::Building(batch) => {
             if let Some(missing) = block_on(poll_once(&mut batch.task)) {
                 let failed = batch.progress.failed.load(Ordering::Relaxed);
+                let unread = batch.progress.unread.load(Ordering::Relaxed);
+                let total = batch.total - unread;
                 info!(
                     built = batch.progress.done.load(Ordering::Relaxed),
-                    zones = batch.total,
+                    zones = total,
                     failed,
+                    unread,
                     stopped = batch.cancel.load(Ordering::Relaxed),
                     seconds = %format!("{:.1}", batch.started.elapsed().as_secs_f32()),
                     "Navmesh prebuild done"
                 );
                 prebuild.failed = failed;
-                prebuild.state = State::Idle(Counted {
-                    total: batch.total,
-                    missing,
-                });
+                prebuild.state = State::Idle(Counted { total, missing });
             }
         }
         State::Uncounted | State::Idle(_) => (),
@@ -371,33 +405,36 @@ impl Zones for Installed {
         installed_zones(&self.installation)
     }
 
-    fn present(&self, zone: &str) -> bool {
+    fn held(&self, zone: &str) -> Held {
+        let kept = |kept: bool| if kept { Held::Kept } else { Held::Missing };
         let Ok(source) = eq_client_assets::zone_source(&self.installation, zone) else {
-            return false;
+            return Held::Unread;
         };
         if !source.requires_geometry_key() {
-            return cache::present(&self.directory, zone, &self.settings());
+            return kept(cache::present(&self.directory, zone, &self.settings()));
         }
         let Ok(asset) = eq_client_assets::load_zone_collision(&self.installation, zone) else {
-            return false;
+            return Held::Unread;
         };
         let triangles = crate::collision_triangles(&asset);
         let world = crate::collision_world(&asset, triangles.clone(), None);
-        cache::load(
-            &self.directory,
-            zone,
-            &triangles,
-            world.as_ref(),
-            &self.settings(),
+        kept(
+            cache::load(
+                &self.directory,
+                zone,
+                &triangles,
+                world.as_ref(),
+                &self.settings(),
+            )
+            .is_some_and(|mesh| mesh.polygon_count() > 0 && !mesh.incomplete()),
         )
-        .is_some_and(|mesh| mesh.polygon_count() > 0 && !mesh.incomplete())
     }
 
     fn build(&self, zone: &str, cancel: &AtomicBool) -> Built {
         let started = Instant::now();
         let asset = match eq_client_assets::load_zone_collision(&self.installation, zone) {
             Ok(asset) => asset,
-            Err(error) => return Built::Failed(error.to_string()),
+            Err(error) => return Built::Unread(error.to_string()),
         };
         let triangles = crate::collision_triangles(&asset);
         let world = crate::collision_world(&asset, triangles.clone(), None);
@@ -450,6 +487,10 @@ mod tests {
         zones: Vec<&'static str>,
         kept: Mutex<HashSet<String>>,
         failing: HashSet<&'static str>,
+        /// The zones whose files can't be read: `early` ones are known so
+        /// at the count, the others only once a build tries them.
+        unread: HashSet<&'static str>,
+        early: bool,
         held: Mutex<bool>,
         tried: AtomicUsize,
     }
@@ -460,6 +501,8 @@ mod tests {
                 zones: zones.to_vec(),
                 kept: Mutex::new(kept.iter().map(|zone| (*zone).to_owned()).collect()),
                 failing: failing.iter().copied().collect(),
+                unread: HashSet::new(),
+                early: false,
                 held: Mutex::new(false),
                 tried: AtomicUsize::new(0),
             })
@@ -471,8 +514,14 @@ mod tests {
             self.zones.iter().map(|zone| (*zone).to_owned()).collect()
         }
 
-        fn present(&self, zone: &str) -> bool {
-            self.kept.lock().unwrap().contains(zone)
+        fn held(&self, zone: &str) -> Held {
+            if self.early && self.unread.contains(zone) {
+                Held::Unread
+            } else if self.kept.lock().unwrap().contains(zone) {
+                Held::Kept
+            } else {
+                Held::Missing
+            }
         }
 
         fn build(&self, zone: &str, cancel: &AtomicBool) -> Built {
@@ -483,8 +532,11 @@ mod tests {
                 }
                 std::thread::yield_now();
             }
+            if self.unread.contains(zone) {
+                return Built::Unread("no such file form".to_owned());
+            }
             if self.failing.contains(zone) {
-                return Built::Failed("unreadable".to_owned());
+                return Built::Failed("no floor".to_owned());
             }
             self.kept.lock().unwrap().insert(zone.to_owned());
             Built::Kept
@@ -577,6 +629,41 @@ mod tests {
         assert_eq!(line(&app), "Navmeshes: 2 / 3 zones, 1 failed");
         // The failed zone is tried again on the next press.
         assert!(app.world().resource::<NavmeshPrebuild>().usable());
+    }
+
+    /// A batch over `a`, `b` and `c` with `b` unreadable, known so at the
+    /// count or only at its build.
+    fn with_an_unread_zone(early: bool) -> Arc<Fake> {
+        Arc::new(Fake {
+            unread: HashSet::from(["b"]),
+            early,
+            ..Arc::into_inner(Fake::new(&["a", "b", "c"], &[], &[])).unwrap()
+        })
+    }
+
+    #[test]
+    fn a_zone_whose_files_cant_be_read_leaves_the_count_and_is_no_failure() {
+        // Known at the count, it is never counted or tried.
+        let zones = with_an_unread_zone(true);
+        let mut app = app(Arc::clone(&zones));
+        until(&mut app, idle);
+        assert_eq!(line(&app), "Navmeshes: 0 / 2 zones");
+        press(&mut app);
+        until(&mut app, idle);
+        assert_eq!(line(&app), "Navmeshes: 2 / 2 zones");
+        assert_eq!(zones.tried.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_zone_found_unreadable_at_its_build_leaves_the_count_then() {
+        let mut app = app(with_an_unread_zone(false));
+        until(&mut app, idle);
+        assert_eq!(line(&app), "Navmeshes: 0 / 3 zones");
+        press(&mut app);
+        until(&mut app, idle);
+        // No failure, and nothing is left to press for.
+        assert_eq!(line(&app), "Navmeshes: 2 / 2 zones");
+        assert!(!app.world().resource::<NavmeshPrebuild>().usable());
     }
 
     #[test]
