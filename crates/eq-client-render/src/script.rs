@@ -3,6 +3,11 @@
 //! Public-server runs require focus unless background input is explicitly enabled.
 //! Offline and network-constrained local test runs can proceed without focus;
 //! all runs have bounded time and use the ordinary input and action paths.
+
+#![allow(
+    clippy::wildcard_imports,
+    reason = "the executor's modules are one system split across files and share its names"
+)]
 //! Attended clicks wait for the real pointer to leave the window. Explicit
 //! background ownership isolates native UI focus without moving that pointer;
 //! each click
