@@ -103,3 +103,40 @@ fn a_walk_the_ceiling_refuses_ducks_once_on_the_next_frame_where_allowed() {
         );
     }
 }
+
+#[test]
+fn a_seated_player_who_only_turns_is_never_sent_off_their_own_point() {
+    // Each owner in turn: the ground frames a held key gets, and the
+    // sample path a script's keys get.
+    for suppress_ground in [false, true] {
+        let collision = CollisionWorld::new(super::floor(0.0)).unwrap();
+        // A hair over where a still body rests, as a body sphere stands it.
+        let mut bench = Bench::new(collision, Vec3::new(0.0, 3.001, 0.0), 384.0);
+        bench.controls.test.suppress_ground = suppress_ground;
+        let spawn_id = bench.world.player().unwrap().spawn_id;
+        bench.news([WorldEvent::Posture {
+            spawn_id,
+            posture: eq_client_core::PostureState::Sitting,
+        }]);
+        let seat = bench.world.player().unwrap().position;
+        bench.hold(&[Act::TurnLeft]);
+        let frame = Duration::from_micros(16_667);
+        let mut turned = false;
+        for _ in 0..90 {
+            for request in bench.frame(frame).into_iter().filter_map(moved) {
+                let to = request.command.position;
+                assert_eq!(
+                    [to.x, to.y, to.z].map(f32::to_bits),
+                    [seat.x, seat.y, seat.z].map(f32::to_bits),
+                    "suppress_ground {suppress_ground}: {to:?}"
+                );
+                turned |= to.heading.to_bits() != seat.heading.to_bits();
+                bench.accept(&request);
+            }
+        }
+        assert!(
+            turned,
+            "suppress_ground {suppress_ground}: the turn is sent"
+        );
+    }
+}
