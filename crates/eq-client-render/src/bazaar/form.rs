@@ -126,6 +126,11 @@ impl Default for Form {
 }
 
 impl Form {
+    #[cfg(test)]
+    pub(crate) fn editor_input_state(&self) -> (Option<&'static str>, bool) {
+        (self.editing.map(Field::id), self.input.suppress_edges)
+    }
+
     pub(super) fn follow(&mut self, connection: u64, world: &ClientWorld) -> bool {
         let scope = Some((connection, world.session_id()));
         let changed = self.scope != scope;

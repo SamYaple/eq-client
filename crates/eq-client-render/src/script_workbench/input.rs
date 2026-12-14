@@ -165,32 +165,148 @@ mod tests {
         assert!(snapshots(&events, &keys)[0][0]);
     }
 
-    #[test]
-    fn bazaar_native_handoff_precedes_note_forward_and_default_raid_delivery() {
-        use crate::bazaar::{Field, Form};
-        use bevy::input_focus::{FocusCause, InputDispatchPlugin};
-        use bevy::text::{EditableText, TextEdit};
-        for (note, hidden) in [(false, false), (true, false), (false, true), (true, true)] {
-            let mut app = crate::testing::app();
-            app.add_plugins((
-                bevy::input::InputPlugin,
-                InputDispatchPlugin,
-                bevy::input_focus::InputFocusPlugin,
-                bevy::ui_widgets::EditableTextInputPlugin,
-            ))
-            .add_message::<bevy::window::Ime>()
-            .add_message::<bevy::picking::events::Pointer<bevy::picking::events::Release>>()
-            .init_resource::<UiScale>()
-            .insert_resource(crate::bazaar::test_online(std::time::Instant::now()));
-            crate::systems::configure_stages(&mut app);
-            crate::bazaar::install(&mut app);
-            app.add_systems(
-                PreUpdate,
+    #[derive(Debug, Default, Resource)]
+    struct HandoffTrace(Vec<HandoffSnapshot>);
+
+    #[derive(Debug)]
+    struct HandoffSnapshot {
+        phase: &'static str,
+        focus: Option<Entity>,
+        editing: Option<&'static str>,
+        suppressed: bool,
+        keyboard_retained: usize,
+        fresh_mouse: bool,
+    }
+
+    fn handoff_snapshot(phase: &'static str) -> impl FnMut(&mut World) {
+        move |world: &mut World| {
+            let focus = world.resource::<InputFocus>().get();
+            let (editing, suppressed) =
+                world.resource::<crate::bazaar::Form>().editor_input_state();
+            let keyboard_retained = world.resource::<Messages<KeyboardInput>>().len();
+            let fresh_mouse = world
+                .resource::<ButtonInput<MouseButton>>()
+                .just_pressed(MouseButton::Left);
+            world
+                .resource_mut::<HandoffTrace>()
+                .0
+                .push(HandoffSnapshot {
+                    phase,
+                    focus,
+                    editing,
+                    suppressed,
+                    keyboard_retained,
+                    fresh_mouse,
+                });
+        }
+    }
+
+    fn handoff_app() -> App {
+        use bevy::input_focus::InputDispatchPlugin;
+        let mut app = crate::testing::app();
+        app.add_plugins((
+            bevy::input::InputPlugin,
+            InputDispatchPlugin,
+            bevy::input_focus::InputFocusPlugin,
+            bevy::ui_widgets::EditableTextInputPlugin,
+        ))
+        .add_message::<bevy::window::Ime>()
+        .add_message::<bevy::picking::events::Pointer<bevy::picking::events::Release>>()
+        .init_resource::<UiScale>()
+        .init_resource::<HandoffTrace>()
+        .insert_resource(crate::bazaar::test_online(std::time::Instant::now()));
+        crate::systems::configure_stages(&mut app);
+        crate::bazaar::install(&mut app);
+        app.add_systems(
+            PreUpdate,
+            (
+                // Interaction is supplied by this fixture. The real UiPlugin's
+                // focus system supplies this same post-input ordering edge.
+                handoff_snapshot("simulated-ui-focus")
+                    .in_set(bevy::ui::UiSystems::Focus)
+                    .after(bevy::input::InputSystems),
+                handoff_snapshot("before-forward")
+                    .after(crate::bazaar::native_focus)
+                    .before(forward),
                 forward
+                    .after(bevy::input::InputSystems)
                     .after(crate::bazaar::native_focus)
                     .before(bevy::input_focus::InputFocusSystems::Dispatch)
                     .before(crate::script::drive),
+                handoff_snapshot("after-dispatch")
+                    .after(bevy::input_focus::InputFocusSystems::Dispatch),
+            ),
+        );
+        app
+    }
+
+    fn assert_handoff(app: &App, origin: Entity, note: bool, hidden: bool) -> String {
+        use crate::bazaar::{Field, Form};
+        use bevy::text::{EditableText, TextEdit};
+        let trace = &app.world().resource::<HandoffTrace>().0;
+        let diagnostic = format!("note={note} hidden={hidden} trace={trace:?}");
+        assert_eq!(trace.len(), 3, "{diagnostic}");
+        assert_eq!(trace[0].phase, "simulated-ui-focus", "{diagnostic}");
+        assert!(trace[0].fresh_mouse, "{diagnostic}");
+        assert_eq!(trace[0].focus, Some(origin), "{diagnostic}");
+        assert_eq!(trace[1].phase, "before-forward", "{diagnostic}");
+        assert_eq!(trace[2].phase, "after-dispatch", "{diagnostic}");
+        if hidden {
+            assert_eq!(
+                app.world().resource::<Form>().words(Field::Name),
+                "",
+                "{diagnostic}"
             );
+            assert_eq!(
+                app.world().resource::<InputFocus>().get(),
+                Some(origin),
+                "{diagnostic}"
+            );
+            assert_eq!(trace[1].focus, Some(origin), "{diagnostic}");
+            assert!(!trace[1].suppressed, "{diagnostic}");
+            let old = app.world().get::<EditableText>(origin).unwrap();
+            assert_eq!(
+                old.pending_edits
+                    .iter()
+                    .filter(|edit| matches!(edit, TextEdit::Insert(_)))
+                    .count(),
+                1,
+                "{diagnostic}"
+            );
+            continue;
+        }
+        assert_eq!(trace[1].focus, None, "{diagnostic}");
+        assert_eq!(trace[1].editing, Some(Field::Name.id()), "{diagnostic}");
+        assert!(trace[1].suppressed, "{diagnostic}");
+        assert_eq!(trace[2].focus, None, "{diagnostic}");
+        assert_eq!(trace[2].keyboard_retained, 1, "{diagnostic}");
+        assert_eq!(
+            app.world().resource::<Form>().words(Field::Name),
+            "7",
+            "{diagnostic}"
+        );
+        assert!(
+            app.world().resource::<InputFocus>().get().is_none(),
+            "{diagnostic}"
+        );
+        let old = app.world().get::<EditableText>(origin).unwrap();
+        assert_eq!(old.value().to_string(), "Before", "{diagnostic}");
+        assert!(
+            !old.pending_edits
+                .iter()
+                .any(|edit| matches!(edit, TextEdit::Insert(_))),
+            "{diagnostic}"
+        );
+        diagnostic
+    }
+
+    #[test]
+    fn bazaar_native_handoff_precedes_note_forward_and_default_raid_delivery() {
+        use crate::bazaar::{Field, Form};
+        use bevy::input_focus::FocusCause;
+        use bevy::text::EditableText;
+        for (note, hidden) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut app = handoff_app();
             app.world_mut()
                 .resource_mut::<crate::windows::Shown>()
                 .open(crate::windows::WindowId::BazaarSearch);
@@ -228,6 +344,7 @@ mod tests {
                 .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
                 .single(app.world())
                 .unwrap();
+            app.world_mut().resource_mut::<HandoffTrace>().0.clear();
             app.world_mut()
                 .write_message(bevy::input::mouse::MouseButtonInput {
                     button: MouseButton::Left,
@@ -240,30 +357,16 @@ mod tests {
                 ..event(Key::Character("7".into()), ButtonState::Pressed)
             });
             app.update();
+            let diagnostic = assert_handoff(&app, origin, note, hidden);
             if hidden {
-                assert_eq!(app.world().resource::<Form>().words(Field::Name), "");
-                assert_eq!(app.world().resource::<InputFocus>().get(), Some(origin));
-                let old = app.world().get::<EditableText>(origin).unwrap();
-                assert_eq!(
-                    old.pending_edits
-                        .iter()
-                        .filter(|edit| matches!(edit, TextEdit::Insert(_)))
-                        .count(),
-                    1
-                );
                 continue;
             }
-            assert_eq!(app.world().resource::<Form>().words(Field::Name), "7");
-            assert!(app.world().resource::<InputFocus>().get().is_none());
-            let old = app.world().get::<EditableText>(origin).unwrap();
-            assert_eq!(old.value().to_string(), "Before");
-            assert!(
-                !old.pending_edits
-                    .iter()
-                    .any(|edit| matches!(edit, TextEdit::Insert(_)))
-            );
             app.update();
-            assert_eq!(app.world().resource::<Form>().words(Field::Name), "7");
+            assert_eq!(
+                app.world().resource::<Form>().words(Field::Name),
+                "7",
+                "{diagnostic}"
+            );
         }
     }
 
