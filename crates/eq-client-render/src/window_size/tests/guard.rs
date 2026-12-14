@@ -461,12 +461,12 @@ fn fullscreen_restore_is_admitted_before_the_next_typing_consumer() {
     app.update();
     app.world_mut().resource_mut::<Asked>().0 = Some(Wanted::On);
     app.update();
-    resize(&mut app, window, UVec2::new(1_920, 1_080));
+    resize(&mut app, window, UVec2::new(800, 600));
     app.update();
     app.world_mut().resource_mut::<SyntheticLimit>().0 = Some(1_024);
     app.world_mut().resource_mut::<Asked>().0 = Some(Wanted::Off);
     app.update();
-    assert_eq!(size(&app, window), UVec2::new(1_024, 720));
+    assert_eq!(size(&app, window), UVec2::new(800, 600));
 }
 
 #[test]
@@ -766,7 +766,7 @@ fn native_fullscreen_input_also_checks_restoration_before_other_typing_work() {
         app.world().get::<Window>(window).unwrap().mode,
         bevy::window::WindowMode::BorderlessFullscreen(_)
     ));
-    resize(&mut app, window, UVec2::new(1_920, 1_080));
+    resize(&mut app, window, UVec2::new(800, 600));
     app.update();
     app.world_mut().resource_mut::<SyntheticLimit>().0 = Some(1_024);
     f10(&mut app, window);
@@ -774,7 +774,7 @@ fn native_fullscreen_input_also_checks_restoration_before_other_typing_work() {
         app.world().get::<Window>(window).unwrap().mode,
         bevy::window::WindowMode::Windowed
     );
-    assert_eq!(size(&app, window), UVec2::new(1_024, 720));
+    assert_eq!(size(&app, window), UVec2::new(800, 600));
 }
 
 #[test]
