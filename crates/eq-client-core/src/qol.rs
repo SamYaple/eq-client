@@ -980,6 +980,7 @@ mod tests {
     #[test]
     fn existing_qol_file_keys_keep_their_values_when_compass_ordinals_move() {
         use crate::options::Options;
+        use std::fmt::Write as _;
         const LEGACY_KEYS: [&str; 43] = [
             "skip_modified_food",
             "hidden_windows",
@@ -1026,11 +1027,10 @@ mod tests {
             "windows_apart",
         ];
         for invert in [false, true] {
-            let text: String = LEGACY_KEYS
-                .iter()
-                .enumerate()
-                .map(|(index, key)| format!("{key} = {}\n", index.is_multiple_of(2) != invert))
-                .collect();
+            let mut text = String::new();
+            for (index, key) in LEGACY_KEYS.iter().enumerate() {
+                writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
+            }
             let options = Options::read(&text, Options::default());
             assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 1);
             assert!(options.qol.on(Fix::TrackedCompass));
