@@ -97,6 +97,7 @@ impl crate::skinned::SkinWindow for Skin {
 mod tests {
     use super::*;
     use crate::online::testing as session;
+    use bevy::ecs::system::RunSystemOnce;
 
     #[test]
     fn compass_strip_positions_match_the_cardinals_and_wrap() {
@@ -278,7 +279,6 @@ mod tests {
     }
 
     fn tracked_app(files: &WatchFiles) -> App {
-        use bevy::ecs::system::RunSystemOnce;
         let mut app = crate::testing::app();
         app.world_mut()
             .resource_mut::<crate::ViewerSettings>()
@@ -369,10 +369,9 @@ mod tests {
             .spawn((crate::map::Control::Remove("Watched".into()), Button))
             .id();
         crate::clicks::testing::click(&mut app, remove);
-        assert!(markers(&mut app).is_empty());
+        assert_eq!(markers(&mut app), Vec::<(Entity, u16, Vec2)>::new());
         app.world_mut()
             .insert_resource(crate::map::WatchState::default());
-        use bevy::ecs::system::RunSystemOnce;
         app.world_mut()
             .run_system_once(crate::map::persist_watches)
             .unwrap();
@@ -384,7 +383,7 @@ mod tests {
             session::player(1),
         );
         app.update();
-        assert!(markers(&mut app).is_empty());
+        assert_eq!(markers(&mut app), Vec::<(Entity, u16, Vec2)>::new());
         assert!(app.world().get_entity(old).is_err());
     }
 
@@ -482,13 +481,13 @@ mod tests {
             ))
             .id();
         crate::clicks::testing::click(&mut app, checkbox);
-        assert!(markers(&mut app).is_empty());
+        assert_eq!(markers(&mut app), Vec::<(Entity, u16, Vec2)>::new());
         assert_eq!(app.world().get::<Node>(strip).unwrap().left, strip_left);
         crate::clicks::testing::click(&mut app, checkbox);
         assert_eq!(markers(&mut app).len(), 2);
         app.insert_resource(OnlineState::new(true));
         app.update();
-        assert!(markers(&mut app).is_empty());
+        assert_eq!(markers(&mut app), Vec::<(Entity, u16, Vec2)>::new());
     }
 
     #[test]
@@ -496,7 +495,7 @@ mod tests {
         let files = WatchFiles::new();
         let mut app = tracked_app(&files);
         app.update();
-        assert!(markers(&mut app).is_empty());
+        assert_eq!(markers(&mut app), Vec::<(Entity, u16, Vec2)>::new());
         assert_eq!(
             app.world_mut()
                 .query::<&crate::windows::WindowId>()
@@ -521,7 +520,7 @@ mod tests {
                 .get::<Children>(frame)
                 .is_none_or(Children::is_empty)
         );
-        assert!(markers(&mut app).is_empty());
+        assert_eq!(markers(&mut app), Vec::<(Entity, u16, Vec2)>::new());
         app.world_mut()
             .resource_mut::<crate::options::OptionsState>()
             .options
@@ -617,7 +616,6 @@ mod tests {
     /// gains no ignored case. Each installation is supplied explicitly by its caller.
     pub(crate) fn installed_tracked_compass(directory: &std::path::Path) {
         use crate::windows::WindowId;
-        use bevy::ecs::system::RunSystemOnce;
         let files = WatchFiles::new();
         for skin in ["default", "velious"] {
             let mut app = tracked_app(&files);
@@ -691,7 +689,7 @@ mod tests {
                     .qol
                     .set(eq_client_core::qol::Fix::TrackedCompass, false);
                 app.update();
-                assert!(markers(&mut app).is_empty());
+                assert_eq!(markers(&mut app), Vec::<(Entity, u16, Vec2)>::new());
                 let unchanged = artwork(&mut app);
                 assert_eq!(
                     unchanged, strips,
