@@ -16,6 +16,21 @@ pub(super) type Launchers<'w, 's> = Query<
     (With<Launcher>, Without<super::Frame>),
 >;
 
+pub(super) type PackSlots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static crate::inventory::SlotButton,
+        &'static Node,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        Option<&'static InheritedVisibility>,
+        Option<&'static Visibility>,
+    ),
+    Without<super::Frame>,
+>;
+
 /// One window the pass may move while the player has not placed it.
 struct Mover {
     id: WindowId,
@@ -36,7 +51,9 @@ enum Anchor {
 }
 
 enum Avoid {
-    Window(WindowId),
+    Required(WindowId),
+    IfVisible(WindowId),
+    PackSlots,
     Launcher,
     OffScreen,
 }
@@ -54,30 +71,42 @@ enum Obstacles {
 }
 
 // Priority order. Only one move can use the current measured rectangles.
-const MOVERS: [Mover; 2] = [
-    Mover {
-        id: WindowId::ShortEffects,
-        anchor: Anchor::RightTop,
-        off: &[Avoid::Window(WindowId::Group), Avoid::OffScreen],
-        obstacles: Obstacles::DefaultNeighbours {
-            always: &[WindowId::Group, WindowId::Effects],
-            extra: &[WindowId::ActionsWindow],
+fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
+    [
+        Mover {
+            id: WindowId::ShortEffects,
+            anchor: Anchor::RightTop,
+            off: &[Avoid::Required(WindowId::Group), Avoid::OffScreen],
+            obstacles: Obstacles::DefaultNeighbours {
+                always: &[WindowId::Group, WindowId::Effects],
+                extra: &[WindowId::ActionsWindow],
+            },
+            gap: 0.0,
+            while_minimized: true,
+            remember_scale_origin: false,
         },
-        gap: 0.0,
-        while_minimized: true,
-        remember_scale_origin: false,
-    },
-    Mover {
-        id: WindowId::ActionsWindow,
+        Mover {
+            id: WindowId::ActionsWindow,
+            anchor: Anchor::LeftTop,
+            off: &[Avoid::Launcher, Avoid::IfVisible(WindowId::Player)],
+            obstacles: Obstacles::EveryWindow,
+            // Independently rounded UI edges need one physical pixel.
+            gap: 1.0,
+            while_minimized: false,
+            remember_scale_origin: true,
+        },
+    ]
+    .into_iter()
+    .chain((22..=29).filter(move |_| protect_packs).map(|slot| Mover {
+        id: WindowId::Bag(slot),
         anchor: Anchor::LeftTop,
-        off: &[Avoid::Launcher],
+        off: &[Avoid::PackSlots],
         obstacles: Obstacles::EveryWindow,
-        // Independently rounded UI edges need one physical pixel.
         gap: 1.0,
         while_minimized: false,
-        remember_scale_origin: true,
-    },
-];
+        remember_scale_origin: false,
+    }))
+}
 
 struct Seen {
     id: WindowId,
@@ -125,16 +154,21 @@ impl Mover {
         rect: Rect,
         seen: &[Seen],
         launcher: Option<Rect>,
+        packs: &[Rect],
     ) -> Option<Vec2> {
-        // A named reference must be visible even if another trigger fires.
-        // In particular, off-screen Songs still requires the Group frame.
+        // Off-screen Songs still requires Group. Player and the launcher
+        // can independently displace Actions when the other is hidden.
         let mut needed = false;
         for trigger in self.off {
             needed |= match trigger {
-                Avoid::Window(id) => {
+                Avoid::Required(id) => {
                     overlaps(rect, seen.iter().rfind(|other| other.id == *id)?.rect)
                 }
-                Avoid::Launcher => overlaps(rect, launcher?),
+                Avoid::IfVisible(id) => seen
+                    .iter()
+                    .any(|other| other.id == *id && overlaps(rect, other.rect)),
+                Avoid::Launcher => launcher.is_some_and(|button| overlaps(rect, button)),
+                Avoid::PackSlots => packs.iter().any(|&slot| overlaps(rect, slot)),
                 Avoid::OffScreen => !on_screen(rect, viewport),
             };
         }
@@ -161,7 +195,47 @@ impl Mover {
     }
 }
 
-pub(super) fn arrange(viewport: Vec2, launchers: &Launchers, frames: &mut Frames) {
+/// Only the inventory's own visible pack buttons trigger a bag move.
+/// Other windows can also draw buttons for the same inventory slots.
+fn pack_rects(seen: &[Seen], slots: &PackSlots, parents: &Query<&ChildOf>) -> Vec<Rect> {
+    let Some(inventory) = seen
+        .iter()
+        .find(|frame| frame.id == WindowId::Inventory && !frame.minimized)
+    else {
+        return Vec::new();
+    };
+    if !seen
+        .iter()
+        .any(|frame| matches!(frame.id, WindowId::Bag(22..=29)) && !frame.placed)
+    {
+        return Vec::new();
+    }
+    slots
+        .iter()
+        .filter_map(
+            |(entity, slot, node, measured, transform, inherited, visibility)| {
+                if !matches!(slot.0, eq_client_core::inventory::InventorySlot(22..=29))
+                    || !parents
+                        .iter_ancestors(entity)
+                        .any(|id| id == inventory.entity)
+                {
+                    return None;
+                }
+                let rect = visible_rect(node, measured, transform, inherited, visibility)?;
+                let visible = inventory.rect.intersect(rect);
+                (visible.size().min_element() > 0.0).then_some(visible)
+            },
+        )
+        .collect()
+}
+
+pub(super) fn arrange(
+    viewport: Vec2,
+    launchers: &Launchers,
+    slots: &PackSlots,
+    parents: &Query<&ChildOf>,
+    frames: &mut Frames,
+) {
     let launcher =
         launchers
             .single()
@@ -193,7 +267,8 @@ pub(super) fn arrange(viewport: Vec2, launchers: &Launchers, frames: &mut Frames
         });
     }
 
-    for mover in &MOVERS {
+    let packs = pack_rects(&seen, slots, parents);
+    for mover in movers(!packs.is_empty()) {
         let Some(frame) = seen.iter().rfind(|frame| {
             frame.id == mover.id
                 && !frame.placed
@@ -205,7 +280,7 @@ pub(super) fn arrange(viewport: Vec2, launchers: &Launchers, frames: &mut Frames
         if !frame.inverse.is_finite() || frame.inverse <= 0.0 {
             continue;
         }
-        let destination = mover.destination(viewport, frame.rect, &seen, launcher);
+        let destination = mover.destination(viewport, frame.rect, &seen, launcher, &packs);
         let Ok((_, mut node, _, mut state, ..)) = frames.get_mut(frame.entity) else {
             continue;
         };

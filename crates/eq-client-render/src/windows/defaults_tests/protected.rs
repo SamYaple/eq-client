@@ -168,6 +168,8 @@ fn deliberate_overlap(scene: &mut Scene, pack: Rect) -> bool {
 
 fn measure_layout(directory: &std::path::Path, skin: &str, size: UVec2) -> Vec<String> {
     let mut scene = Scene::new(directory, skin, size, 100, 1.0);
+    // Slot visibility follows the real Inventory hierarchy.
+    layout::visibility_tests::install(&mut scene.app);
     carried_bags(&mut scene);
     let player = add(&mut scene, WindowId::Player);
     scene.settle();
