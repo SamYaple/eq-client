@@ -194,9 +194,9 @@ mod tests {
         use tracked::{Hint, bearing};
         for heading in [0.0, 512.0, -512.0] {
             for (target, x) in [
-                (at(0.0, 10.0, 0.0), 47.0),
-                (at(10.0, 0.0, 0.0), 2.0),
-                (at(-10.0, 0.0, 0.0), 92.0),
+                (at(0.0, 10.0, 0.0), 48.5),
+                (at(10.0, 0.0, 0.0), 3.5),
+                (at(-10.0, 0.0, 0.0), 93.5),
             ] {
                 let point = bearing(at(0.0, 0.0, heading), target, 98.0).unwrap();
                 assert_eq!(point.hint, Hint::Tick);
@@ -204,7 +204,7 @@ mod tests {
             }
         }
         let west = at(10.0, 0.0, 0.0);
-        assert_eq!(bearing(at(0.0, 0.0, 128.0), west, 98.0).unwrap().x, 47.0);
+        assert_eq!(bearing(at(0.0, 0.0, 128.0), west, 98.0).unwrap().x, 48.5);
         assert_eq!(
             bearing(at(0.0, 0.0, 0.0), at(0.0, -10.0, 0.0), 98.0)
                 .unwrap()
@@ -225,9 +225,9 @@ mod tests {
         };
         for (heading, expected) in [
             (130.0, Hint::Tick),
-            (132.0, Hint::Left),
-            (-142.0, Hint::Tick),
-            (-144.0, Hint::Right),
+            (136.0, Hint::Left),
+            (-136.0, Hint::Tick),
+            (-140.0, Hint::Right),
             (255.0, Hint::Left),
             (257.0, Hint::Right),
         ] {
@@ -243,7 +243,7 @@ mod tests {
             (1.0, -0.01, 0.01, Hint::Left),
             (97.0, 0.01, -0.01, Hint::Right),
         ] {
-            let boundary = (47.0 - edge) * (512.0 / 180.0);
+            let boundary = (48.5 - edge) * (512.0 / 180.0);
             let inside = bearing(at(0.0, 0.0, 0.0), target(boundary + inner), 98.0).unwrap();
             let outside = bearing(at(0.0, 0.0, 0.0), target(boundary + outer), 98.0).unwrap();
             assert_eq!(inside.hint, Hint::Tick);
@@ -251,7 +251,7 @@ mod tests {
         }
         let point = bearing(at(0.0, 0.0, 511.0), target(1.0), 98.0).unwrap();
         assert_eq!(point.hint, Hint::Tick);
-        assert!((point.x - 47.0).abs() < 2.0);
+        assert!((point.x - 48.5).abs() < 2.0);
     }
 
     struct WatchFiles(std::path::PathBuf);

@@ -35,6 +35,8 @@ pub(super) struct Bearing {
 /// Keep the strip's heading quantization and its north-letter origin.
 /// An off-strip hint names a turn, never a falsely clamped bearing.
 pub(super) fn bearing(player: WorldPosition, target: WorldPosition, width: f32) -> Option<Bearing> {
+    const NORTH_TICK: f32 = 146.5;
+    const POINTER: f32 = 48.5;
     let delta = Vec2::new(target.x - player.x, target.y - player.y);
     if !delta.is_finite()
         || delta.length_squared() <= f32::EPSILON
@@ -48,14 +50,14 @@ pub(super) fn bearing(player: WorldPosition, target: WorldPosition, width: f32) 
     let turn = (player.heading - heading + 256.0).rem_euclid(512.0) - 256.0;
     if (turn.abs() - 256.0).abs() < 0.001 {
         return Some(Bearing {
-            x: 47.0_f32.min(width - 3.0),
+            x: POINTER.min(width - 3.0),
             hint: Hint::Back,
         });
     }
-    let x =
-        (145.0 - heading * (180.0 / 512.0) + Strip::First.left(player.heading)).rem_euclid(180.0);
+    let x = (NORTH_TICK - heading * (180.0 / 512.0) + Strip::First.left(player.heading))
+        .rem_euclid(180.0);
     // Select the same repeat as the visible strip around the fixed pointer.
-    let x = if x > 137.0 { x - 180.0 } else { x };
+    let x = if x > POINTER + 90.0 { x - 180.0 } else { x };
     let (x, hint) = if (1.0..=width - 1.0).contains(&x) {
         (x, Hint::Tick)
     } else if turn < 0.0 {
