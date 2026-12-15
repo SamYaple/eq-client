@@ -78,6 +78,58 @@ fn measured_actions_scale_cycles_keep_a_clear_start_and_explicit_edits() {
     }
 }
 
+#[test]
+fn measured_actions_keep_the_saved_choice_across_fresh_small_and_large_scenes() {
+    let install = Install::new("cycle-reopen", DEFAULTS);
+    saved_reopen(&install.0, "default");
+}
+
+pub(super) fn saved_reopen(directory: &std::path::Path, skin: &str) {
+    let large = UVec2::new(1000, 900);
+    let mut scene = Scene::new(directory, skin, large, 100, 1.0);
+    scene.settle();
+    scene.enable();
+    scene.app.insert_resource(Moves(vec![(
+        WindowId::ActionsWindow,
+        Vec2::new(585.0, 525.0),
+    )]));
+    scene
+        .app
+        .world_mut()
+        .run_system_once(scripted_moves)
+        .unwrap();
+    scene.settle();
+    let initial = scene.rect(scene.actions);
+    let mut saved = scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow];
+    assert!(saved.placed);
+    let canonical = saved.edges;
+    // Fresh apps consume the same Saved representation the profile decoder
+    // restores. This exercises fitting/restoration, not an OS-process relaunch
+    // or a new file format. Untouched first-run defaults are a separate case.
+    for size in [UVec2::new(800, 600), large, UVec2::new(800, 600), large] {
+        saved.entity = Entity::PLACEHOLDER;
+        let mut reopened = Scene::new(directory, skin, size, 100, 1.0);
+        reopened
+            .app
+            .world_mut()
+            .resource_mut::<Layouts>()
+            .0
+            .insert(WindowId::ActionsWindow, saved);
+        reopened.settle();
+        reopened.enable();
+        let rect = reopened.rect(reopened.actions);
+        assert!(rect.min.cmpge(Vec2::ZERO).all());
+        assert!(rect.max.cmple(size.as_vec2() + Vec2::ONE).all());
+        round_trip(&mut reopened);
+        if size == large {
+            same_rect(reopened.rect(reopened.actions), initial);
+        }
+        saved = reopened.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow];
+        assert!(saved.placed);
+        assert_eq!(saved.edges, canonical);
+    }
+}
+
 pub(super) fn round_trip(scene: &mut Scene) {
     let initial = scene.rect(scene.actions);
     let children = scene

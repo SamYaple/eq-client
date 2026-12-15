@@ -25,6 +25,7 @@ fn measured_actions_do_not_invent_space_or_resize_a_crowded_layout() {
     let group_before = scene.rect(group);
     assert!(overlaps(before, scene.rect(scene.launcher)));
     scene.enable();
+    cycles::round_trip(&mut scene);
     assert_eq!(scene.rect(scene.actions), before);
     assert_eq!(scene.rect(group), group_before);
     assert!(
@@ -205,6 +206,7 @@ fn measured_actions_wait_for_a_drag_and_preserve_its_completed_placement() {
         })
         .unwrap();
     scene.settle();
+    cycles::round_trip(&mut scene);
     assert_eq!(scene.edges(scene.actions), before);
     assert!(
         scene

@@ -198,6 +198,7 @@ fn measured_actions_reflow_after_resizing_without_persisting_the_default() {
 fn installed_actions_clear_launcher_and_keep_saved_layouts() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     for skin in ["default", "velious"] {
+        cycles::saved_reopen(&directory, skin);
         for size in [
             UVec2::new(1000, 900),
             UVec2::new(800, 600),
