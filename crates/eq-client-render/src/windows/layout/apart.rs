@@ -95,6 +95,17 @@ fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
             while_minimized: false,
             remember_scale_origin: true,
         },
+        // A first-run file can put the long Effects column over the EQ
+        // button or Group's stats. Keep the arranged right anchor alone.
+        Mover {
+            id: WindowId::Effects,
+            anchor: Anchor::LeftTop,
+            off: &[Avoid::Launcher, Avoid::IfVisible(WindowId::Group)],
+            obstacles: Obstacles::EveryWindow,
+            gap: 1.0,
+            while_minimized: false,
+            remember_scale_origin: true,
+        },
     ]
     .into_iter()
     .chain((22..=29).filter(move |_| protect_packs).map(|slot| Mover {

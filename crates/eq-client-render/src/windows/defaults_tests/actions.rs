@@ -195,6 +195,77 @@ fn measured_actions_reflow_after_resizing_without_persisting_the_default() {
     }
 }
 
+fn effects_clear(scene: &Scene, size: Vec2) {
+    let [group, effects, ..] = scene.neighbors;
+    let rect = scene.rect(effects);
+    assert_eq!(rect.size(), size);
+    assert!(rect.min.cmpge(Vec2::ZERO).all() && rect.max.cmple(scene.screen.as_vec2()).all());
+    for other in [group, scene.launcher] {
+        let obstacle = scene.rect(other);
+        assert!(
+            !overlaps(rect, obstacle),
+            "Effects {rect:?}, obstacle {obstacle:?}"
+        );
+    }
+    assert!(!scene.app.world().get::<Frame>(effects).unwrap().placed());
+}
+
+#[test]
+fn automatic_effects_clear_the_launcher_or_group_on_small_canvases() {
+    for screen in [UVec2::new(1000, 900), UVec2::new(800, 600)] {
+        for launcher in [false, true] {
+            let resolution = format!("{}x{}", screen.x, screen.y);
+            let (left, top) = if launcher {
+                (screen.x - 104, screen.y - 395)
+            } else {
+                (50, 40)
+            };
+            let defaults = format!(
+                "[BuffWindow]\nXPos{resolution}={left}\nYPos{resolution}={top}\n[GroupWindow]\nXPos{resolution}=50\nYPos{resolution}=40\n"
+            );
+            let install = Install::new("effects-gap", &defaults);
+            let mut scene = Scene::new(&install.0, "default", screen, 100, 1.0);
+            scene.settle();
+            let [group, effects, ..] = scene.neighbors;
+            let before = scene.rect(effects);
+            let fixed = [group, scene.launcher].map(|entity| scene.rect(entity));
+            assert_eq!(overlaps(before, fixed[0]), !launcher);
+            assert_eq!(overlaps(before, fixed[1]), launcher);
+            scene.enable();
+            effects_clear(&scene, before.size());
+            assert_eq!(
+                [group, scene.launcher].map(|entity| scene.rect(entity)),
+                fixed
+            );
+            let settled = scene.rect(effects);
+            scene.settle();
+            assert_eq!(scene.rect(effects), settled);
+        }
+    }
+}
+
+#[test]
+fn explicit_effects_placement_may_overlap_the_launcher() {
+    let install = Install::new("effects-explicit", DEFAULTS);
+    let mut scene = Scene::new(&install.0, "default", UVec2::new(800, 600), 100, 1.0);
+    scene.settle();
+    let effects = scene.neighbors[1];
+    scene
+        .app
+        .insert_resource(Moves(vec![(WindowId::Effects, Vec2::new(696.0, 205.0))]));
+    scene
+        .app
+        .world_mut()
+        .run_system_once(scripted_moves)
+        .unwrap();
+    scene.settle();
+    let explicit = scene.rect(effects);
+    assert!(overlaps(explicit, scene.rect(scene.launcher)));
+    scene.enable();
+    assert_eq!(scene.rect(effects), explicit);
+    assert!(scene.app.world().resource::<Layouts>().0[&WindowId::Effects].placed);
+}
+
 #[test]
 #[ignore = "requires EQ_PROBE_INSTALL with the default and Velious Titanium skins"]
 fn installed_actions_clear_launcher_and_keep_saved_layouts() {
@@ -226,10 +297,14 @@ fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hid
         .qol
         .set(eq_client_core::qol::Fix::HiddenWindows, show_hidden);
     scene.settle();
+    let effects_size = scene.rect(scene.neighbors[1]).size();
     let before = scene.rect(scene.actions).size();
     scene.enable();
     scene.clear();
     assert_eq!(scene.rect(scene.actions).size(), before);
+    if size.x <= 1000 {
+        effects_clear(&scene, effects_size);
+    }
     assert!(
         !scene
             .app
