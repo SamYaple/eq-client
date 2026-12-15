@@ -25,6 +25,8 @@ struct Mover {
     /// Physical pixels reserved around each obstacle.
     gap: f32,
     while_minimized: bool,
+    /// Keep the first arrangement as the origin for later UI scale changes.
+    remember_scale_origin: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -63,6 +65,7 @@ const MOVERS: [Mover; 2] = [
         },
         gap: 0.0,
         while_minimized: true,
+        remember_scale_origin: false,
     },
     Mover {
         id: WindowId::ActionsWindow,
@@ -72,6 +75,7 @@ const MOVERS: [Mover; 2] = [
         // Independently rounded UI edges need one physical pixel.
         gap: 1.0,
         while_minimized: false,
+        remember_scale_origin: true,
     },
 ];
 
@@ -221,13 +225,12 @@ pub(super) fn arrange(viewport: Vec2, launchers: &Launchers, frames: &mut Frames
             *edge = side;
             node.top = top;
         }
-        if mover.id == WindowId::ActionsWindow
+        if mover.remember_scale_origin
             && launcher.is_some()
             && let Some(fit) = &mut state.position_fit
         {
             // Include an initially clear or crowded layout. Capturing only a
             // move could instead remember the temporary 150% arrangement.
-            // Songs retains its independent overlap policy and priority.
             fit.remember_arrangement(&node);
         }
         if moved {
