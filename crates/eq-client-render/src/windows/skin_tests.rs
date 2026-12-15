@@ -55,6 +55,7 @@ fn skin_app(directory: &std::path::Path) -> App {
 fn installed_loot_skins_keep_effective_first_open_and_cached_reopen_positions() {
     use eq_client_assets::{sidl::Library, ui::InstalledClient};
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
+    crate::compass::installed_tracked_compass(&directory);
     let defaults = InstalledClient::Titanium
         .settings(&directory)
         .window_defaults();

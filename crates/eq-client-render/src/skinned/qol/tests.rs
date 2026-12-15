@@ -348,3 +348,26 @@ fn wrapped_slider_values_extend_the_sections_and_scroll_extent() {
     );
     assert!(content_height(page).unwrap() >= speed_value.y + speed_value.height + MARGIN);
 }
+
+#[test]
+fn tracked_compass_checkbox_is_in_the_map_section_with_its_persisted_option() {
+    let pages = pages(
+        &[source()],
+        WindowId::Options,
+        Vec2::new(395.0, 432.0),
+        None,
+    );
+    let page = pages.last().unwrap();
+    let id = qol_checkbox_id(Fix::TrackedCompass);
+    let Element::Button(button) = piece(page, &id) else {
+        panic!("compass checkbox")
+    };
+    assert!(button.checkbox);
+    assert_eq!(button.text.as_deref(), Some(Fix::TrackedCompass.label()));
+    assert_eq!(
+        button.tooltip.as_deref(),
+        Some(Fix::TrackedCompass.tooltip())
+    );
+    let map = label(page, "EQC_QoL_MapCaption");
+    assert!(button.area.y > map.area.y);
+}

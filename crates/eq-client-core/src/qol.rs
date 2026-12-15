@@ -205,12 +205,14 @@ pub enum Fix {
     /// corner or along an edge of the screen. The official client opens each
     /// where the UI skin puts it.
     WindowsApart,
+    /// Marks tracked entities on the compass, with turn hints beyond its visible strip.
+    TrackedCompass,
 }
 
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -254,6 +256,7 @@ impl Fix {
         Self::BuffTimeLeft,
         Self::WeaponRatio,
         Self::WindowsApart,
+        Self::TrackedCompass,
     ];
 
     /// The name an options file keeps it under.
@@ -305,6 +308,7 @@ impl Fix {
             Self::BuffTimeLeft => "buff_time_left",
             Self::WeaponRatio => "weapon_ratio",
             Self::WindowsApart => "windows_apart",
+            Self::TrackedCompass => "tracked_compass",
         }
     }
 
@@ -361,6 +365,7 @@ impl Fix {
             Self::BuffTimeLeft => "Show Buff Time Left",
             Self::WeaponRatio => "Show Weapon Ratio",
             Self::WindowsApart => "Open Windows Apart",
+            Self::TrackedCompass => "Tracked Compass Markers",
         }
     }
 
@@ -495,6 +500,9 @@ impl Fix {
                 "Show a weapon's damage divided by its delay under them in the item display."
             }
             Self::WindowsApart => "Open the windows you have not moved where none covers another.",
+            Self::TrackedCompass => {
+                "Mark each tracked entity on the compass. Edge chevrons show which way to turn for bearings outside the strip; a downward chevron means directly behind. Uses only known positions and sends nothing."
+            }
         }
     }
 
@@ -537,6 +545,7 @@ impl Fix {
             | Self::ReadWhileStanding
             | Self::ShowInvisible
             | Self::FloatingCombatText
+            | Self::TrackedCompass
             | Self::ShowFps
             | Self::FrameCap
             | Self::GreyedControls
@@ -598,6 +607,7 @@ impl Fix {
             | Self::BetterWater
             | Self::ShowInvisible
             | Self::FloatingCombatText
+            | Self::TrackedCompass
             | Self::ShowFps
             | Self::FrameCap
             | Self::GreyedControls
@@ -633,7 +643,8 @@ impl Fix {
             | Self::BetterWater
             | Self::FloatingCombatText
             // Adam's choice (11-23): the card, on by default.
-            | Self::DuelAnswerCard => Availability::Setting { default: true },
+            | Self::DuelAnswerCard
+            | Self::TrackedCompass => Availability::Setting { default: true },
             // A comfort the player has to ask for starts as the official
             // client behaves: off.
             Self::HiddenWindows
@@ -844,6 +855,7 @@ mod tests {
                 Fix::DuelAnswerCard,
                 Fix::UsePicksNearest,
                 Fix::ShowFps,
+                Fix::TrackedCompass,
             ]
         );
         // A fix that is always on stays on whatever is asked.
@@ -944,6 +956,24 @@ mod tests {
             assert_eq!(fix.availability(), Availability::Setting { default: false });
             assert!(!settings.on(fix), "{fix:?}");
         }
+    }
+
+    #[test]
+    fn tracked_compass_is_harmless_default_on_and_round_trips_an_off_choice() {
+        use crate::options::Options;
+        assert_eq!(Fix::TrackedCompass.kind(), Kind::Shows);
+        assert_eq!(Fix::TrackedCompass.needs(), None);
+        assert!(!Fix::TrackedCompass.is_unsafe());
+        let mut options = Options::default();
+        assert!(options.qol.on(Fix::TrackedCompass));
+        options.qol.set(Fix::TrackedCompass, false);
+        let loaded = Options::read(&options.text(), Options::default());
+        assert!(!loaded.qol.on(Fix::TrackedCompass));
+        assert!(
+            Options::read("", Options::default())
+                .qol
+                .on(Fix::TrackedCompass)
+        );
     }
 
     #[test]

@@ -351,6 +351,7 @@ windows keep their positions and receive only a temporary reachable fit.
 | Draw Windows the Skin Hides | `hidden_windows` | Off | Supplies a default layout for windows the skin sizes to nothing |
 | Ask Before Deleting Spells | `ask_before_deleting_spells` | On | Confirms deletion where the server offers it |
 | Show Times in Chat | `chat_times` | Off | Shows local arrival times for messages |
+| Tracked Compass Markers | `tracked_compass` | On | Marks known tracked bearings on the compass; edge chevrons show a turn beyond the strip, and a downward chevron means directly behind |
 | Show FPS | `show_fps` | Off | Shows frame rate, mean/worst frame time and hitch count |
 | Flash on Tells | `flash_on_tells` | On | Requests attention for a tell while the client is in the background |
 | Corpses Lie Along the Ground | `corpses_along_ground` | On | Tilts bodies to the floor slope |
