@@ -91,9 +91,9 @@ impl Picker<'_, '_> {
     /// span. Uses local hierarchy transforms so interpolation does not wait
     /// for propagation.
     pub(super) fn pick(&self, root: Entity, ray: Ray3d) -> Pick {
-        let Some(meshes) = self.meshes.as_ref() else {
+        if self.meshes.is_none() {
             return Pick::default();
-        };
+        }
         let frame = self
             .nodes
             .get(root)
@@ -103,6 +103,36 @@ impl Picker<'_, '_> {
         let into_frame = Some(frame.inverse()).filter(Mat4::is_finite);
         let mut nearest: Option<f32> = None;
         let mut bounds: Option<(Vec3, Vec3)> = None;
+        self.visit_drawn(root, |mesh, placed| {
+            if let Some(hit) = triangles_distance(mesh, placed, ray.origin, *ray.direction)
+                && nearest.is_none_or(|previous| hit < previous)
+            {
+                nearest = Some(hit);
+            }
+            if let Some(into_frame) = into_frame {
+                for vertex in placed {
+                    let local = into_frame.transform_point3(*vertex);
+                    bounds = Some(bounds.map_or((local, local), |(low, high)| {
+                        (low.min(local), high.max(local))
+                    }));
+                }
+            }
+        });
+        Pick {
+            hit: nearest,
+            posed: bounds
+                .filter(|(low, high)| low.is_finite() && high.is_finite())
+                .map(|(min, max)| PosedBox { frame, min, max }),
+        }
+    }
+
+    /// Visits only the same locally transformed, visible, available mesh
+    /// buffers used by ordinary picking. No candidates or rays are added to
+    /// manual input; script face sampling calls this separately on demand.
+    fn visit_drawn(&self, root: Entity, mut visit: impl FnMut(&Mesh, &[Vec3])) {
+        let Some(meshes) = self.meshes.as_ref() else {
+            return;
+        };
         let mut pending = vec![(root, Mat4::IDENTITY)];
         while let Some((entity, parent)) = pending.pop() {
             let Ok((transform, children, mesh, visibility, skinned)) = self.nodes.get(entity)
@@ -123,30 +153,20 @@ impl Picker<'_, '_> {
                     Some((mesh, placed))
                 });
             if let Some((mesh, placed)) = drawn {
-                if let Some(hit) = triangles_distance(mesh, &placed, ray.origin, *ray.direction)
-                    && nearest.is_none_or(|previous| hit < previous)
-                {
-                    nearest = Some(hit);
-                }
-                if let Some(into_frame) = into_frame {
-                    for vertex in &placed {
-                        let local = into_frame.transform_point3(*vertex);
-                        bounds = Some(bounds.map_or((local, local), |(low, high)| {
-                            (low.min(local), high.max(local))
-                        }));
-                    }
-                }
+                visit(mesh, &placed);
             }
             if let Some(children) = children {
                 pending.extend(children.iter().map(|child| (child, world)));
             }
         }
-        Pick {
-            hit: nearest,
-            posed: bounds
-                .filter(|(low, high)| low.is_finite() && high.is_finite())
-                .map(|(min, max)| PosedBox { frame, min, max }),
-        }
+    }
+
+    /// Actual faces in the current drawn pose, using the ordinary pick's
+    /// index and visibility rules. Used only after a script's midpoint fails.
+    pub(super) fn drawn_faces(&self, root: Entity, mut visit: impl FnMut([Vec3; 3])) {
+        self.visit_drawn(root, |mesh, vertices| {
+            visit_triangles(mesh, vertices, &mut visit);
+        });
     }
 
     /// A skinned mesh's vertices in the world, placed by their joints,
@@ -235,31 +255,42 @@ fn triangles_distance(
     origin: Vec3,
     direction: Vec3,
 ) -> Option<f32> {
-    if mesh.primitive_topology() != bevy::mesh::PrimitiveTopology::TriangleList {
-        return None;
-    }
     let mut nearest: Option<f32> = None;
-    let mut visit = |indices: [usize; 3]| {
-        let [Some(a), Some(b), Some(c)] = indices.map(|index| vertices.get(index).copied()) else {
-            return;
-        };
-        if let Some(hit) = triangle_distance(origin, direction, [a, b, c], true)
+    visit_triangles(mesh, vertices, |triangle| {
+        if let Some(hit) = triangle_distance(origin, direction, triangle, true)
             && nearest.is_none_or(|previous| hit < previous)
         {
             nearest = Some(hit);
         }
+    });
+    nearest
+}
+
+/// Shared triangle-list/index traversal; malformed or unavailable data is
+/// skipped exactly as it is for an ordinary pick.
+fn visit_triangles(mesh: &Mesh, vertices: &[Vec3], mut visit: impl FnMut([Vec3; 3])) {
+    if mesh.primitive_topology() != bevy::mesh::PrimitiveTopology::TriangleList {
+        return;
+    }
+    let mut indices = |indices: [usize; 3]| {
+        let [Some(a), Some(b), Some(c)] = indices.map(|index| vertices.get(index).copied()) else {
+            return;
+        };
+        visit([a, b, c]);
     };
-    if let Some(indices) = mesh.try_indices_option().ok()? {
-        let mut indices = indices.iter();
-        while let (Some(a), Some(b), Some(c)) = (indices.next(), indices.next(), indices.next()) {
-            visit([a, b, c]);
+    let Ok(index_data) = mesh.try_indices_option() else {
+        return;
+    };
+    if let Some(index_data) = index_data {
+        let mut data = index_data.iter();
+        while let (Some(a), Some(b), Some(c)) = (data.next(), data.next(), data.next()) {
+            indices([a, b, c]);
         }
     } else {
         for base in (0..vertices.len().saturating_sub(2)).step_by(3) {
-            visit([base, base + 1, base + 2]);
+            indices([base, base + 1, base + 2]);
         }
     }
-    nearest
 }
 
 /// Ray intersection with a triangle, optionally excluding its back face.
@@ -570,5 +601,55 @@ mod tests {
         world.get_mut::<Transform>(bone).unwrap().translation.x += 5.0;
         let after = system.get(&world).unwrap().pick(root, ray).posed.unwrap();
         assert!(after.middle().distance(before.middle()) > 0.1);
+    }
+
+    #[test]
+    fn face_visitor_preserves_index_rules_and_rejects_unavailable_data() {
+        let mut mesh = triangle();
+        let vertices = placed(&mesh, Mat4::from_translation(Vec3::X * 3.0)).unwrap();
+        let mut faces = Vec::new();
+        visit_triangles(&mesh, &vertices, |face| faces.push(face));
+        assert_eq!(faces, vec![[vertices[0], vertices[1], vertices[2]]]);
+        mesh.insert_indices(Indices::U32(vec![2, 1, 0, 0, 1, 500, 0]));
+        faces.clear();
+        visit_triangles(&mesh, &vertices, |face| faces.push(face));
+        assert_eq!(faces, vec![[vertices[2], vertices[1], vertices[0]]]);
+        mesh.take_gpu_data().unwrap();
+        faces.clear();
+        visit_triangles(&mesh, &vertices, |face| faces.push(face));
+        assert_eq!(faces, Vec::<[Vec3; 3]>::new());
+    }
+
+    #[test]
+    fn face_visitor_uses_current_skin_pose_and_hidden_hierarchy() {
+        use crate::character::{AnimatedCharacter, testing};
+        let mut world = World::new();
+        testing::stores(&mut world);
+        let prepared = testing::prepared(&mut world);
+        let root = testing::drawn(&mut world, &prepared);
+        let part = world.get::<AnimatedCharacter>(root).unwrap().parts[0].entity;
+        let bone = world.get::<SkinnedMesh>(part).unwrap().joints[1];
+        let mut state = SystemState::<Picker>::new(&mut world);
+        let mut before = Vec::new();
+        state
+            .get(&world)
+            .unwrap()
+            .drawn_faces(root, |face| before.push(face));
+        assert_ne!(before, Vec::<[Vec3; 3]>::new());
+        world.get_mut::<Transform>(bone).unwrap().translation.x += 5.0;
+        let mut after = Vec::new();
+        state
+            .get(&world)
+            .unwrap()
+            .drawn_faces(root, |face| after.push(face));
+        assert_eq!(after.len(), before.len());
+        assert!(before.iter().zip(&after).any(|(a, b)| a != b));
+        world.entity_mut(root).insert(Visibility::Hidden);
+        let mut hidden = Vec::new();
+        state
+            .get(&world)
+            .unwrap()
+            .drawn_faces(root, |face| hidden.push(face));
+        assert_eq!(hidden, Vec::<[Vec3; 3]>::new());
     }
 }

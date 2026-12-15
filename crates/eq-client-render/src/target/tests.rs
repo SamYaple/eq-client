@@ -2708,3 +2708,372 @@ fn viewport_bounds_and_inactive_world_gate_real_scene_picking() {
             .unwrap()
     );
 }
+
+fn corpse_aim_scene(own_body: bool) -> (App, std::sync::mpsc::Receiver<ClientCommand>, Entity) {
+    use crate::online::testing as session;
+    let (mut app, commands, ..) = target_app();
+    scene_camera(&mut app);
+    app.add_systems(Update, aim.after(input));
+    let mut meshes = Assets::<Mesh>::default();
+    let corpse = app
+        .world_mut()
+        .spawn((
+            Transform::IDENTITY,
+            Mesh3d(meshes.add(Cuboid::new(4.0, 0.6, 2.0))),
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<NearbyEntities>()
+        .rendered
+        .insert(42, corpse);
+    if own_body {
+        let player = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(0.0, 0.0, 2.0),
+                Mesh3d(meshes.add(Cuboid::new(1.0, 3.0, 1.0))),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<NearbyEntities>()
+            .rendered
+            .insert(7, player);
+    }
+    app.insert_resource(meshes);
+    let mut spawn = session::pet(42, 99);
+    spawn.kind = SpawnKind::NpcCorpse;
+    spawn.pet_owner = None;
+    session::spawns(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        vec![spawn],
+    );
+    (app, commands, corpse)
+}
+
+fn corpse_cover(app: &mut App, size: Vec2) -> Entity {
+    app.world_mut()
+        .spawn((
+            crate::windows::Frame::default(),
+            ComputedNode { size, ..default() },
+            UiGlobalTransform::from_translation(Vec2::new(400.0, 300.0)),
+            bevy::ui::ComputedStackIndex(1),
+            InheritedVisibility::VISIBLE,
+        ))
+        .id()
+}
+
+fn assert_visible_corpse_triangle(app: &mut App, at: Vec2) {
+    let mut state = bevy::ecs::system::SystemState::<(
+        Scene,
+        Res<OnlineState>,
+        crate::windows::pointer::PointerUi,
+    )>::new(app.world_mut());
+    let (scene, online, ui) = state.get(app.world()).unwrap();
+    assert!(scene.in_view(at));
+    assert!(!ui.covers(at));
+    assert_eq!(
+        scene.pick(&online, at, false).unwrap().choice,
+        Choice::Spawn(42, Found::Triangles)
+    );
+}
+
+fn assert_corpse_right_press(app: &mut App, at: Vec2) {
+    app.world_mut().resource_mut::<ScenePointer>().request = Some(SceneRequest {
+        thing: Thing::Spawn(42),
+        at: Some(at),
+    });
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    assert!(app.world().resource::<ScenePointer>().acted);
+    assert_eq!(
+        app.world()
+            .resource::<crate::trade::TradeState>()
+            .right_clicked(),
+        Some(42)
+    );
+}
+
+#[test]
+fn a_script_finds_a_visible_corpse_face_beside_the_player() {
+    let (mut app, commands, _) = corpse_aim_scene(true);
+    // A known point on the corpse's front face is independently picked,
+    // while the unaltered camera's middle instead meets the player.
+    assert_visible_corpse_triangle(&mut app, Vec2::new(280.0, 300.0));
+    let mut state =
+        bevy::ecs::system::SystemState::<(Scene, Res<OnlineState>)>::new(app.world_mut());
+    let (scene, online) = state.get(app.world()).unwrap();
+    assert!(matches!(
+        scene
+            .pick(&online, Vec2::new(400.0, 300.0), false)
+            .unwrap()
+            .choice,
+        Choice::Spawn(7, _)
+    ));
+    scripted_frame(&mut app, Thing::Spawn(42), None, false);
+    let aimed = app.world_mut().resource_mut::<ScenePointer>().aim.take();
+    let Some(Ok(at)) = aimed else {
+        panic!("visible corpse face: {aimed:?}")
+    };
+    assert_visible_corpse_triangle(&mut app, at);
+    assert!(commands.try_recv().is_err());
+    assert_corpse_right_press(&mut app, at);
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn a_script_finds_a_corpse_face_outside_a_partial_window_cover() {
+    let (mut app, commands, _) = corpse_aim_scene(false);
+    corpse_cover(&mut app, Vec2::new(90.0, 500.0));
+    assert_visible_corpse_triangle(&mut app, Vec2::new(280.0, 300.0));
+    scripted_frame(&mut app, Thing::Spawn(42), None, false);
+    let aimed = app.world_mut().resource_mut::<ScenePointer>().aim.take();
+    let Some(Ok(at)) = aimed else {
+        panic!("uncovered corpse face: {aimed:?}")
+    };
+    assert_visible_corpse_triangle(&mut app, at);
+    assert_corpse_right_press(&mut app, at);
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn a_script_corpse_aim_refuses_full_window_cover_and_rechecks_the_press() {
+    let (mut app, commands, _) = corpse_aim_scene(false);
+    let cover = corpse_cover(&mut app, Vec2::splat(2000.0));
+    scripted_frame(&mut app, Thing::Spawn(42), None, false);
+    assert!(matches!(
+        app.world_mut().resource_mut::<ScenePointer>().aim.take(),
+        Some(Err(_))
+    ));
+    assert!(commands.try_recv().is_err());
+    app.world_mut()
+        .get_mut::<InheritedVisibility>(cover)
+        .unwrap()
+        .clone_from(&InheritedVisibility::HIDDEN);
+    scripted_frame(&mut app, Thing::Spawn(42), None, false);
+    let at = app
+        .world_mut()
+        .resource_mut::<ScenePointer>()
+        .aim
+        .take()
+        .unwrap()
+        .unwrap();
+    app.world_mut()
+        .get_mut::<InheritedVisibility>(cover)
+        .unwrap()
+        .clone_from(&InheritedVisibility::VISIBLE);
+    app.world_mut().resource_mut::<ScenePointer>().request = Some(SceneRequest {
+        thing: Thing::Spawn(42),
+        at: Some(at),
+    });
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    assert!(!app.world().resource::<ScenePointer>().acted);
+    assert_eq!(
+        app.world()
+            .resource::<crate::trade::TradeState>()
+            .right_clicked(),
+        None
+    );
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn corpse_face_sampling_refuses_hidden_offscreen_solid_and_other_identity() {
+    for condition in 0..5 {
+        let (mut app, commands, corpse) = corpse_aim_scene(false);
+        match condition {
+            0 => {
+                app.world_mut()
+                    .entity_mut(corpse)
+                    .insert(Visibility::Hidden);
+            }
+            1 => {
+                app.world_mut()
+                    .get_mut::<Transform>(corpse)
+                    .unwrap()
+                    .translation
+                    .z = 20.0;
+            }
+            2 => {
+                app.world_mut()
+                    .get_mut::<Transform>(corpse)
+                    .unwrap()
+                    .translation
+                    .x = 100.0;
+            }
+            3 => {
+                let wall = eq_client_core::movement::CollisionWorld::new([
+                    [[-10.0, -10.0, 5.0], [10.0, -10.0, 5.0], [10.0, 10.0, 5.0]],
+                    [[-10.0, -10.0, 5.0], [10.0, 10.0, 5.0], [-10.0, 10.0, 5.0]],
+                ])
+                .unwrap();
+                app.insert_resource(crate::Collision(Some(wall)));
+            }
+            4 => {
+                let mut meshes = app.world_mut().resource_mut::<Assets<Mesh>>();
+                let handle = meshes.add(Cuboid::new(8.0, 4.0, 1.0));
+                let foreground = app
+                    .world_mut()
+                    .spawn((Transform::from_xyz(0.0, 0.0, 3.0), Mesh3d(handle)))
+                    .id();
+                app.world_mut()
+                    .resource_mut::<NearbyEntities>()
+                    .rendered
+                    .insert(7, foreground);
+            }
+            _ => unreachable!(),
+        }
+        scripted_frame(&mut app, Thing::Spawn(42), None, false);
+        let aimed = app.world_mut().resource_mut::<ScenePointer>().aim.take();
+        assert!(
+            matches!(aimed, Some(Err(_))),
+            "condition {condition}: {aimed:?}"
+        );
+        assert!(commands.try_recv().is_err());
+        assert_eq!(right_clicked(&app), None);
+    }
+}
+
+#[test]
+fn corpse_face_sampling_uses_the_actual_viewport_without_moving_the_camera() {
+    let (mut app, commands, corpse) = corpse_aim_scene(false);
+    // At depth 10 the right edge is 10 * tan(pi/8) * 4/3, about 5.523.
+    // The midpoint at 6.5 is outside, while the real front-left face at
+    // x=4.5 and depth 9 still shows. The camera stays unchanged.
+    app.world_mut()
+        .get_mut::<Transform>(corpse)
+        .unwrap()
+        .translation
+        .x = 6.5;
+    let mut cameras = app
+        .world_mut()
+        .query_filtered::<&GlobalTransform, With<crate::OrbitCamera>>();
+    let before = *cameras.single(app.world()).unwrap();
+    let mut state = bevy::ecs::system::SystemState::<Scene>::new(app.world_mut());
+    let scene = state.get(app.world()).unwrap();
+    let midpoint = scene.aim(Thing::Spawn(42));
+    assert_eq!(midpoint.len(), 1);
+    assert!(
+        !scene.in_view(midpoint[0]),
+        "midpoint {midpoint:?} must be outside this camera viewport"
+    );
+    scripted_frame(&mut app, Thing::Spawn(42), None, false);
+    let aimed = app.world_mut().resource_mut::<ScenePointer>().aim.take();
+    let Some(Ok(at)) = aimed else {
+        panic!("partly visible corpse: {aimed:?}")
+    };
+    assert_visible_corpse_triangle(&mut app, at);
+    assert_eq!(*cameras.single(app.world()).unwrap(), before);
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn corpse_face_click_rechecks_changed_identity_and_existing_input_ownership() {
+    for covered in [false, true] {
+        let (mut app, commands, corpse) = corpse_aim_scene(false);
+        scripted_frame(&mut app, Thing::Spawn(42), None, false);
+        let at = app
+            .world_mut()
+            .resource_mut::<ScenePointer>()
+            .aim
+            .take()
+            .unwrap()
+            .unwrap();
+        if covered {
+            corpse_cover(&mut app, Vec2::splat(2000.0));
+        } else {
+            // The desired corpse leaves between aim and press; another
+            // identity occupies the same real geometry. It must not act.
+            let mut nearby = app.world_mut().resource_mut::<NearbyEntities>();
+            nearby.rendered.remove(&42);
+            nearby.rendered.insert(7, corpse);
+        }
+        app.world_mut().resource_mut::<ScenePointer>().request = Some(SceneRequest {
+            thing: Thing::Spawn(42),
+            at: Some(at),
+        });
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        app.update();
+        assert!(!app.world().resource::<ScenePointer>().acted);
+        assert_eq!(right_clicked(&app), None);
+        assert!(commands.try_recv().is_err());
+    }
+}
+
+#[test]
+fn corpse_face_sampling_requires_triangles_even_when_the_posed_box_is_visible() {
+    use bevy::{
+        asset::RenderAssetUsages,
+        mesh::{Indices, PrimitiveTopology},
+    };
+    let (mut app, commands, corpse) = corpse_aim_scene(false);
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD,
+    );
+    // Only the rear triangle is drawn. Unindexed positions extend the
+    // ordinary pick's posed box ahead of a solid wall, not its triangles.
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![
+            [-2.0, -0.3, 0.0],
+            [2.0, -0.3, 0.0],
+            [0.0, 0.3, 0.0],
+            [-2.0, -0.3, 8.0],
+            [2.0, 0.3, 8.0],
+        ],
+    );
+    mesh.insert_indices(Indices::U32(vec![0, 1, 2]));
+    let handle = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+    app.world_mut().entity_mut(corpse).insert(Mesh3d(handle));
+    corpse_cover(&mut app, Vec2::new(90.0, 500.0));
+    let wall = eq_client_core::movement::CollisionWorld::new([
+        [[-10.0, -10.0, 5.0], [10.0, -10.0, 5.0], [10.0, 10.0, 5.0]],
+        [[-10.0, -10.0, 5.0], [10.0, 10.0, 5.0], [-10.0, 10.0, 5.0]],
+    ])
+    .unwrap();
+    app.insert_resource(crate::Collision(Some(wall)));
+    let mut state =
+        bevy::ecs::system::SystemState::<(Scene, Res<OnlineState>)>::new(app.world_mut());
+    let (scene, online) = state.get(app.world()).unwrap();
+    assert_eq!(
+        scene
+            .pick(&online, Vec2::new(280.0, 300.0), false)
+            .unwrap()
+            .choice,
+        Choice::Spawn(42, Found::PosedBox)
+    );
+    scripted_frame(&mut app, Thing::Spawn(42), None, false);
+    let aimed = app.world_mut().resource_mut::<ScenePointer>().aim.take();
+    assert!(matches!(aimed, Some(Err(_))), "{aimed:?}");
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn a_small_corpse_aim_uses_free_faces_within_one_old_viewport_cell() {
+    let (mut app, commands, corpse) = corpse_aim_scene(false);
+    *app.world_mut().get_mut::<Transform>(corpse).unwrap() =
+        Transform::from_xyz(-0.7, 0.7, 0.0).with_scale(Vec3::splat(0.15));
+    let mut state = bevy::ecs::system::SystemState::<Scene>::new(app.world_mut());
+    let (middle, extent) = state.get(app.world()).unwrap().spawn_aim(42);
+    let extent = extent.unwrap();
+    let cell = Rect::new(300.0, 200.0, 400.0, 300.0);
+    assert!(cell.contains(extent.min) && cell.contains(extent.max));
+    let panel = corpse_cover(&mut app, Vec2::new(12.0, 30.0));
+    *app.world_mut().get_mut::<UiGlobalTransform>(panel).unwrap() =
+        UiGlobalTransform::from_translation(middle[0]);
+    scripted_frame(&mut app, Thing::Spawn(42), None, false);
+    let aimed = app.world_mut().resource_mut::<ScenePointer>().aim.take();
+    let Some(Ok(at)) = aimed else {
+        panic!("small partially covered corpse: {aimed:?}")
+    };
+    assert_visible_corpse_triangle(&mut app, at);
+    assert_corpse_right_press(&mut app, at);
+    assert!(commands.try_recv().is_err());
+}
