@@ -194,7 +194,7 @@ fn all_known_positions_include_far_invisible_spawns_without_a_count_cap() {
         .unwrap()
         .0;
     assert!(legend.contains("1 players · 349 NPCs"));
-    assert!(legend.contains("No local map lines"));
+    assert!(legend.contains("No zone map data · check the maps folder"));
 }
 
 #[test]
@@ -363,4 +363,29 @@ fn search_dims_nonmatches_but_watch_and_selection_keep_their_emphasis() {
     let tracked = look(npc, world, &view, &watches, false, false);
     assert!(tracked.fill.alpha() > 0.9 && tracked.depth > dim.depth);
     assert_ne!(tracked.border, matched.border);
+}
+
+#[test]
+fn missing_and_empty_zone_maps_have_a_notice_but_lines_and_labels_are_data() {
+    let mut view = MapView::default();
+    let notice = "No zone map data · check the maps folder";
+    assert!(legend_text(&view, [1, 2, 3]).contains(notice));
+    for map in [None, Some(eq_client_assets::maps::ZoneMap::default())] {
+        view.zone = Some(("synthetic".into(), map));
+        let legend = legend_text(&view, [1, 2, 3]);
+        assert!(legend.contains(notice));
+        assert!(legend.contains("1 players · 2 NPCs · 3 corpses / other"));
+    }
+    for source in [
+        "L -10,0,0,10,0,0,10,20,30\n",
+        "P 0,0,0,10,20,30,1,Synthetic_label\n",
+    ] {
+        let mut map = eq_client_assets::maps::ZoneMap::default();
+        map.read(source, 0);
+        view.zone = Some(("synthetic".into(), Some(map)));
+        let legend = legend_text(&view, [1, 2, 3]);
+        assert!(!legend.contains(notice));
+        assert!(legend.contains("Hover for details · click to pin"));
+        assert!(legend.contains("1 players · 2 NPCs · 3 corpses / other"));
+    }
 }

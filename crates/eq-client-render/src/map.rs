@@ -1038,6 +1038,78 @@ mod tests {
     }
 
     #[test]
+    fn local_geometry_draws_whether_the_session_offers_the_map_or_leaves_it_to_the_player() {
+        use crate::online::testing as session;
+        use eq_client_core::{Capability, WorldEvent};
+
+        let root = std::env::temp_dir().join(format!("eq-map-capability-{}", std::process::id()));
+        let folder = root.join("maps");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("gfaydark.txt"), "L -100,0,0,100,0,0,17,45,93\n").unwrap();
+
+        // The map is a choice on P99, offered on EQEmu. Also cover a
+        // session which doesn't announce a map capability at all.
+        for (capabilities, choices) in [
+            (vec![], vec![Capability::Map]),
+            (vec![Capability::Map], vec![]),
+            (vec![], vec![]),
+        ] {
+            let mut online = OnlineState::new(true);
+            session::news(
+                &mut online,
+                [WorldEvent::Entered {
+                    capabilities,
+                    choices,
+                    session_id: 1,
+                    zone: "gfaydark".into(),
+                    player: Box::new(session::player(1)),
+                    far_clip: None,
+                    spell_landing_flag: None,
+                    zone_id: 54,
+                }],
+            );
+            let mut app = App::new();
+            app.insert_resource(online)
+                .init_resource::<crate::ViewerSettings>()
+                .init_resource::<Assets<Image>>()
+                .init_resource::<MapView>()
+                .init_resource::<MapMotion>()
+                .init_resource::<Presentation>()
+                .add_systems(Update, (load, draw).chain());
+            app.world_mut()
+                .resource_mut::<crate::ViewerSettings>()
+                .0
+                .eq_directory = Some(root.clone());
+            let canvas = app
+                .world_mut()
+                .spawn((
+                    MapCanvas,
+                    ImageNode::default(),
+                    ComputedNode {
+                        size: Vec2::splat(500.0),
+                        ..default()
+                    },
+                ))
+                .id();
+            app.update();
+            let world = app.world();
+            let image = &world.get::<ImageNode>(canvas).unwrap().image;
+            let pixels = world
+                .resource::<Assets<Image>>()
+                .get(image)
+                .unwrap()
+                .data
+                .as_ref()
+                .unwrap();
+            assert!(pixels.as_chunks::<4>().0.contains(&[17, 45, 93, 255]));
+        }
+        std::fs::remove_file(folder.join("gfaydark.txt")).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
     fn the_whole_map_fits_and_zoom_and_pan_move_it() {
         let size = Vec2::new(400.0, 200.0);
         let whole = Projection::new(map_bounds(&square()).unwrap(), size, 0, Vec2::ZERO).unwrap();

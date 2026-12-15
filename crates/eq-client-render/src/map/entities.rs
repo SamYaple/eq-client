@@ -526,19 +526,19 @@ fn shape(
 }
 
 fn legend_text(view: &MapView, counts: [usize; 3]) -> String {
-    let geometry = view
-        .zone
-        .as_ref()
-        .is_some_and(|(_, map)| map.as_ref().is_some_and(|map| !map.lines.is_empty()));
+    let data = view.zone.as_ref().is_some_and(|(_, map)| {
+        map.as_ref()
+            .is_some_and(|map| !map.lines.is_empty() || !map.labels.is_empty())
+    });
     format!(
         "{} players · {} NPCs · {} corpses / other\n{}",
         counts[0],
         counts[1],
         counts[2],
-        if geometry {
+        if data {
             "Hover for details · click to pin"
         } else {
-            "No local map lines · showing known positions"
+            "No zone map data · check the maps folder"
         }
     )
 }
