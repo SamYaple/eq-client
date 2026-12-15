@@ -45,6 +45,7 @@ const BY_HAND: SteeringFacts = SteeringFacts {
     look_held: false,
     following: false,
     aim_interrupted: false,
+    camping: false,
 };
 
 const LOOKING: MouseHeadingFacts = MouseHeadingFacts {
@@ -304,6 +305,37 @@ fn a_held_look_takes_guidance_unless_the_script_also_faces() {
             ..guided
         })
         .script_guidance
+    );
+}
+
+#[test]
+fn a_player_sitting_out_a_camp_is_turned_by_an_outright_facing_alone() {
+    assert!(super::camp_holds_facing(true, true));
+    assert!(!super::camp_holds_facing(false, true));
+    assert!(!super::camp_holds_facing(true, false));
+    // Neither the mouse nor a script's turn keys or guidance turn them.
+    let camping = SteeringFacts {
+        camping: true,
+        script_guides: true,
+        script_turns: true,
+        ..BY_HAND
+    };
+    assert_eq!(
+        steering(camping),
+        Steering {
+            script_facing: false,
+            script_guidance: false,
+            script_turn: false,
+            mouse: false
+        }
+    );
+    // A facing written outright still lands.
+    assert!(
+        steering(SteeringFacts {
+            script_faces: true,
+            ..camping
+        })
+        .script_facing
     );
 }
 

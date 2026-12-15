@@ -186,6 +186,51 @@ fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
 }
 
 #[test]
+fn a_camp_s_countdown_holds_a_seated_player_s_facing_against_the_turn_keys() {
+    // The program turns a player who sits out a camp by no turn key; the
+    // held key ends no camp, and letting the camp go frees the turn again.
+    for suppress_ground in [false, true] {
+        let collision = CollisionWorld::new(super::floor(0.0)).unwrap();
+        let mut bench = Bench::new(collision, Vec3::new(0.0, 3.001, 0.0), 384.0);
+        bench.controls.test.suppress_ground = suppress_ground;
+        bench.controls.vertical.airborne = Some(AirborneController::default());
+        let spawn_id = bench.world.player().unwrap().spawn_id;
+        bench.news([
+            WorldEvent::Posture {
+                spawn_id,
+                posture: eq_client_core::PostureState::Sitting,
+            },
+            WorldEvent::Camp(eq_client_core::CampStatus::Preparing),
+        ]);
+        let seat = bench.world.player().unwrap().position;
+        bench.hold(&[Act::TurnLeft]);
+        let frame = Duration::from_micros(16_667);
+        for _ in 0..90 {
+            for step in bench.frame(frame).into_iter().filter_map(super::stepped) {
+                if let eq_client_core::StepCommand::Turn { heading, .. } = step.command {
+                    assert_eq!(
+                        heading.to_bits(),
+                        seat.heading.to_bits(),
+                        "suppress_ground {suppress_ground}: a still update keeps the facing"
+                    );
+                    bench.accept_turn(step.stamp, heading);
+                } else {
+                    panic!("suppress_ground {suppress_ground}: {:?}", step.command);
+                }
+            }
+        }
+        assert!(bench.world.camp().is_some(), "the camp goes on");
+        let held = bench.world.player().unwrap().position;
+        assert_eq!(held.heading.to_bits(), seat.heading.to_bits());
+        assert_eq!(
+            bench.world.posture(PLAYER),
+            Some(PostureState::Sitting),
+            "a held turn key stands nobody"
+        );
+    }
+}
+
+#[test]
 fn a_standing_player_who_only_turns_still_sends_frames() {
     // Only a seated player's turn goes with no point: a standing body is
     // rested each frame, and a lying one turns by its own rule.

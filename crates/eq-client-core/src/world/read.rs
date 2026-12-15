@@ -1093,6 +1093,18 @@ impl ClientWorld {
         self.camping.under_way()
     }
 
+    /// Whether a camp's countdown holds the player's facing: they sit it
+    /// out ([`crate::movement::frame::camp_holds_facing`]).
+    #[must_use]
+    pub fn camp_holds_facing(&self) -> bool {
+        crate::movement::frame::camp_holds_facing(
+            self.player()
+                .and_then(|player| self.posture(player.spawn_id))
+                == Some(crate::PostureState::Sitting),
+            self.camp().is_some(),
+        )
+    }
+
     /// The coins the player carries, as last reported.
     #[must_use]
     pub const fn coins(&self) -> Option<&Coins> {

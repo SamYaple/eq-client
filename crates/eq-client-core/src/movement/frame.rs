@@ -229,6 +229,8 @@ pub struct SteeringFacts {
     pub following: bool,
     /// The mouse aim was interrupted this frame.
     pub aim_interrupted: bool,
+    /// The player sits out a camp's countdown ([`camp_holds_facing`]).
+    pub camping: bool,
 }
 
 /// Who steers the player this frame.
@@ -248,14 +250,25 @@ pub struct Steering {
     pub mouse: bool,
 }
 
+/// Whether a camp's countdown holds the body's facing. The program turns a
+/// player who sits out a camp by no turn key, mouse turn or follow; the
+/// keys' state and the camera stay free, a turn tried ends no camp, and a
+/// facing written outright (a face command, or the server's own direction)
+/// still lands. Read from the Titanium program; taken for every generation.
+#[must_use]
+pub const fn camp_holds_facing(sitting: bool, camping: bool) -> bool {
+    sitting && camping
+}
+
 /// Decides who steers. A lying player is turned by no script, and by the
 /// mouse in the chase views only. A script's facing or turn keys and a
 /// follow each take the heading from the mouse, and a held look takes it
-/// from a script's guidance unless the script also names a facing.
+/// from a script's guidance unless the script also names a facing. A
+/// player sitting out a camp is turned by a script's outright facing alone.
 #[must_use]
 pub const fn steering(facts: SteeringFacts) -> Steering {
     let script_facing = facts.focused && facts.script_faces && !facts.lying;
-    let script_turn = facts.script_turns && !facts.lying;
+    let script_turn = facts.script_turns && !facts.lying && !facts.camping;
     // Mouse look turns a lying player in the chase views only.
     let held_in_view = facts.lying && facts.first_person;
     Steering {
@@ -263,6 +276,7 @@ pub const fn steering(facts: SteeringFacts) -> Steering {
         script_guidance: facts.focused
             && facts.script_guides
             && !facts.lying
+            && !facts.camping
             && (script_facing || !facts.look_held),
         script_turn,
         mouse: facts.focused
@@ -270,6 +284,7 @@ pub const fn steering(facts: SteeringFacts) -> Steering {
             && !script_turn
             && !facts.following
             && !held_in_view
+            && !facts.camping
             && !facts.aim_interrupted,
     }
 }
@@ -519,7 +534,7 @@ pub struct TurnKeysFacts {
     /// The movement keys are the player's this frame ([`Keys::focused`]).
     pub focused: bool,
     /// The player lies where the program holds a lying player still
-    /// ([`Posture::lying`]).
+    /// ([`Posture::lying`]), or sits out a camp ([`camp_holds_facing`]).
     pub lying: bool,
     /// Melee positioning locks the camera.
     pub camera_locked: bool,
@@ -1031,7 +1046,8 @@ pub enum FollowTurn {
 }
 
 /// Decides who moves a followed player. `keys_move` is a movement key held
-/// while the keys are the player's.
+/// while the keys are the player's. A player sitting out a camp waits like
+/// a stunned one: a follow doesn't steer them ([`camp_holds_facing`]).
 #[must_use]
 pub const fn follow_turn(following: bool, stunned: bool, keys_move: bool) -> FollowTurn {
     if !following || stunned {
@@ -1592,7 +1608,7 @@ pub const fn follows_guidance(owner: TurnOwnerFacts) -> bool {
 pub struct KeyTurnFacts {
     /// Who else may have the heading.
     pub owner: TurnOwnerFacts,
-    /// The player lies down.
+    /// The player lies down, or sits out a camp ([`camp_holds_facing`]).
     pub lying: bool,
     /// Melee positioning has the facing.
     pub melee_faces: bool,

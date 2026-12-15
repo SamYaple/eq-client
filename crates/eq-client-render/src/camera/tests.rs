@@ -616,3 +616,73 @@ fn losing_the_focus_ends_the_look() {
         assert_eq!(*app.world().resource::<MouseLook>(), MouseLook::default());
     }
 }
+
+#[test]
+fn a_look_during_a_camp_s_countdown_turns_the_view_and_aims_nothing() {
+    use eq_client_core::{CampStatus, PostureState, WorldEvent};
+    let mut app = App::new();
+    testing::install_look(&mut app);
+    let mut state = online::OnlineState::new(true);
+    online::testing::admit(&mut state, 7, online::testing::player(1));
+    online::testing::news(
+        &mut state,
+        [WorldEvent::Posture {
+            spawn_id: 1,
+            posture: PostureState::Sitting,
+        }],
+    );
+    app.init_resource::<chat::ChatState>()
+        .init_resource::<items::ItemState>()
+        .init_resource::<inventory::InventoryState>()
+        .init_resource::<options::OptionsState>()
+        .init_resource::<Time>()
+        .insert_resource(state)
+        .add_systems(Update, turn);
+    app.world_mut().spawn((
+        Window {
+            focused: true,
+            ..default()
+        },
+        bevy::window::PrimaryWindow,
+    ));
+    let camera = app
+        .world_mut()
+        .spawn((
+            OrbitCamera {
+                focus: Vec3::ZERO,
+                yaw: 0.0,
+                pitch: -0.35,
+                radius: 20.0,
+                pulled: None,
+                view: default(),
+                look: 0.0,
+            },
+            Transform::default(),
+        ))
+        .id();
+    testing::button(&mut app, MouseButton::Right, true);
+    let drag = |app: &mut App| {
+        app.world_mut().write_message(MouseMotion {
+            delta: Vec2::new(40.0, 0.0),
+        });
+        app.update();
+        (
+            app.world().get::<OrbitCamera>(camera).unwrap().yaw,
+            app.world().resource::<MouseAim>().heading,
+        )
+    };
+    // Sitting with no camp, the look aims the body and leaves the view to
+    // follow it.
+    let (yaw, aimed) = drag(&mut app);
+    assert!(
+        yaw.abs() < f32::EPSILON && aimed.is_some(),
+        "{yaw} {aimed:?}"
+    );
+    // The countdown holds the facing: the same drag turns the view alone.
+    online::testing::news(
+        &mut app.world_mut().resource_mut::<online::OnlineState>(),
+        [WorldEvent::Camp(CampStatus::Preparing)],
+    );
+    let (yaw, aimed) = drag(&mut app);
+    assert!(yaw.abs() > 1e-3 && aimed.is_none(), "{yaw} {aimed:?}");
+}

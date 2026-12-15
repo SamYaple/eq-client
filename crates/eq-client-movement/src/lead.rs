@@ -93,6 +93,7 @@ fn follow(
     let Entered { stunned, .. } = *entered;
     let Ready {
         focused,
+        camp_holds_facing,
         heading_snapshots,
         now,
         ..
@@ -108,7 +109,9 @@ fn follow(
     // holds the player where they are, and following goes on after it.
     let follow_turn = frame::follow_turn(
         controls.following.is_some(),
-        stunned,
+        // A camp's countdown holds the facing a follow would steer; the
+        // follow waits it out like a stun.
+        stunned || camp_holds_facing,
         focused && follow::moves(sampled, scripted),
     );
     let follow_step = if follow_turn == frame::FollowTurn::Idle {
@@ -502,7 +505,11 @@ fn hold(
     placement_blocked: bool,
     mut intent: MotionInput,
 ) -> MotionInput {
-    let Ready { lying, .. } = *settled;
+    let Ready {
+        lying,
+        camp_holds_facing,
+        ..
+    } = *settled;
     let InputReads {
         online, auto_stand, ..
     } = reads;
@@ -531,6 +538,10 @@ fn hold(
         intent.diagonal = None;
         intent.turn = 0.0;
         controls.vertical.jump = None;
+    }
+    // A camp's countdown holds the facing only: a step still stands them.
+    if camp_holds_facing {
+        intent.turn = 0.0;
     }
     // Ducking halves a strafe (the Titanium speeds read; the R5 audit's S1).
     // Where the generation moves a ducking player ducked, the session's grant
