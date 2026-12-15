@@ -392,6 +392,97 @@ mod apart {
         [node.left, node.top, node.right, node.bottom]
     }
 
+    fn pack_scene(
+        slot: i32,
+        owner: WindowId,
+        visible: bool,
+        bag_slot: i32,
+        width: u32,
+    ) -> (World, Entity) {
+        let mut world = scene(width, 500);
+        let inventory = frame(
+            &mut world,
+            WindowId::Inventory,
+            Rect::new(0., 0., 300., 500.),
+            1.,
+        );
+        let parent = if owner == WindowId::Inventory {
+            inventory
+        } else {
+            frame(&mut world, owner, Rect::new(0., 0., 300., 500.), 1.)
+        };
+        world.spawn((
+            crate::inventory::SlotButton(eq_client_core::inventory::InventorySlot(slot)),
+            Node::default(),
+            measured(Rect::new(180., 200., 220., 240.), 1.),
+            if visible {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            },
+            ChildOf(parent),
+        ));
+        let bag = frame(
+            &mut world,
+            WindowId::Bag(bag_slot),
+            Rect::new(150., 100., 250., 400.),
+            1.,
+        );
+        world.run_system_once(constrain).unwrap();
+        (world, bag)
+    }
+
+    #[test]
+    fn only_visible_inventory_pack_buttons_displace_an_unplaced_carried_bag() {
+        for slot in 22..=29 {
+            let (world, bag) = pack_scene(slot, WindowId::Inventory, true, slot, 800);
+            assert_eq!(
+                edges(&world, bag),
+                [px(301.), px(100.), Val::Auto, Val::Auto]
+            );
+            assert!(!world.get::<Frame>(bag).unwrap().placed());
+        }
+        for (slot, owner, visible, bag_slot, width) in [
+            (22, WindowId::Player, true, 22, 800),
+            (22, WindowId::Inventory, false, 22, 800),
+            (21, WindowId::Inventory, true, 22, 800),
+            (22, WindowId::Inventory, true, 2000, 800),
+            (22, WindowId::Inventory, true, 22, 300),
+        ] {
+            let (world, bag) = pack_scene(slot, owner, visible, bag_slot, width);
+            assert_eq!(
+                edges(&world, bag),
+                [px(150.), px(100.), Val::Auto, Val::Auto]
+            );
+        }
+    }
+
+    #[test]
+    fn player_can_displace_actions_even_without_a_launcher() {
+        let mut world = scene(800, 500);
+        let player = frame(
+            &mut world,
+            WindowId::Player,
+            Rect::new(0., 0., 150., 100.),
+            1.,
+        );
+        let actions = frame(
+            &mut world,
+            WindowId::ActionsWindow,
+            Rect::new(100., 20., 200., 220.),
+            1.,
+        );
+        world.run_system_once(constrain).unwrap();
+        assert_eq!(
+            edges(&world, actions),
+            [px(151.), px(20.), Val::Auto, Val::Auto]
+        );
+        assert_eq!(
+            edges(&world, player),
+            [px(0.), px(0.), Val::Auto, Val::Auto]
+        );
+    }
+
     #[test]
     fn measured_songs_keep_the_right_anchor_at_both_reported_sizes() {
         for (w, h, group, effects, right, top) in [

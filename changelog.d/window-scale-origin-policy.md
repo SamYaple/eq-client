@@ -1,0 +1,1 @@
+- Keep the rule for remembering the Actions window position alongside its other layout settings.
