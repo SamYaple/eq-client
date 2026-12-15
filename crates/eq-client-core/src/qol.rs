@@ -172,6 +172,8 @@ pub enum Fix {
     UsePicksNearest,
     /// Shows the local frame-rate meter independently of diagnostic logging.
     ShowFps,
+    /// Marks tracked entities on the compass, with turn hints beyond its visible strip.
+    TrackedCompass,
     /// Makes the local map and known entity positions available on every
     /// server, independently of the original client's map support.
     MapEverywhere,
@@ -210,7 +212,7 @@ pub enum Fix {
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -245,6 +247,7 @@ impl Fix {
         Self::DuelAnswerCard,
         Self::UsePicksNearest,
         Self::ShowFps,
+        Self::TrackedCompass,
         Self::MapEverywhere,
         Self::FrameCap,
         Self::GreyedControls,
@@ -305,6 +308,7 @@ impl Fix {
             Self::BuffTimeLeft => "buff_time_left",
             Self::WeaponRatio => "weapon_ratio",
             Self::WindowsApart => "windows_apart",
+            Self::TrackedCompass => "tracked_compass",
         }
     }
 
@@ -361,6 +365,7 @@ impl Fix {
             Self::BuffTimeLeft => "Show Buff Time Left",
             Self::WeaponRatio => "Show Weapon Ratio",
             Self::WindowsApart => "Open Windows Apart",
+            Self::TrackedCompass => "Tracked Compass Markers",
         }
     }
 
@@ -495,6 +500,9 @@ impl Fix {
                 "Show a weapon's damage divided by its delay under them in the item display."
             }
             Self::WindowsApart => "Open the windows you have not moved where none covers another.",
+            Self::TrackedCompass => {
+                "Mark each tracked entity on the compass. Edge chevrons show which way to turn for bearings outside the strip; a downward chevron means directly behind. Uses only known positions and sends nothing."
+            }
         }
     }
 
@@ -537,6 +545,7 @@ impl Fix {
             | Self::ReadWhileStanding
             | Self::ShowInvisible
             | Self::FloatingCombatText
+            | Self::TrackedCompass
             | Self::ShowFps
             | Self::FrameCap
             | Self::GreyedControls
@@ -598,6 +607,7 @@ impl Fix {
             | Self::BetterWater
             | Self::ShowInvisible
             | Self::FloatingCombatText
+            | Self::TrackedCompass
             | Self::ShowFps
             | Self::FrameCap
             | Self::GreyedControls
@@ -633,7 +643,8 @@ impl Fix {
             | Self::BetterWater
             | Self::FloatingCombatText
             // Adam's choice (11-23): the card, on by default.
-            | Self::DuelAnswerCard => Availability::Setting { default: true },
+            | Self::DuelAnswerCard
+            | Self::TrackedCompass => Availability::Setting { default: true },
             // A comfort the player has to ask for starts as the official
             // client behaves: off.
             Self::HiddenWindows
@@ -714,6 +725,7 @@ impl Fix {
 /// Quality-of-life choices, including the player's selected run speed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
+    /// In-memory indices follow [`Fix::ALL`]; option files use [`Fix::key`].
     fixes: [bool; Fix::ALL.len()],
     /// The selected forward running multiplier.
     pub run_speed_multiplier: RunSpeedMultiplier,
@@ -844,6 +856,7 @@ mod tests {
                 Fix::DuelAnswerCard,
                 Fix::UsePicksNearest,
                 Fix::ShowFps,
+                Fix::TrackedCompass,
             ]
         );
         // A fix that is always on stays on whatever is asked.
@@ -943,6 +956,97 @@ mod tests {
         for fix in Fix::settings().filter(|fix| fix.is_unsafe()) {
             assert_eq!(fix.availability(), Availability::Setting { default: false });
             assert!(!settings.on(fix), "{fix:?}");
+        }
+    }
+
+    #[test]
+    fn tracked_compass_is_harmless_default_on_and_round_trips_an_off_choice() {
+        use crate::options::Options;
+        assert_eq!(Fix::TrackedCompass.kind(), Kind::Shows);
+        assert_eq!(Fix::TrackedCompass.needs(), None);
+        assert!(!Fix::TrackedCompass.is_unsafe());
+        let mut options = Options::default();
+        assert!(options.qol.on(Fix::TrackedCompass));
+        options.qol.set(Fix::TrackedCompass, false);
+        let loaded = Options::read(&options.text(), Options::default());
+        assert!(!loaded.qol.on(Fix::TrackedCompass));
+        assert!(
+            Options::read("", Options::default())
+                .qol
+                .on(Fix::TrackedCompass)
+        );
+    }
+
+    #[test]
+    fn existing_qol_file_keys_keep_their_values_when_compass_ordinals_move() {
+        use crate::options::Options;
+        use std::fmt::Write as _;
+        const LEGACY_KEYS: [&str; 43] = [
+            "skip_modified_food",
+            "hidden_windows",
+            "map_where_off",
+            "ask_before_deleting_spells",
+            "chat_times",
+            "flash_on_tells",
+            "ignore_environmental_damage",
+            "gills_for_days",
+            "corpses_along_ground",
+            "long_chase_camera",
+            "free_camera",
+            "clear_view",
+            "rich_lighting",
+            "torch_shadows",
+            "better_water",
+            "walk_while_winded",
+            "move_while_feigned",
+            "stay_sitting_when_hit",
+            "keep_camping_when_hit",
+            "auto_loot",
+            "walk_through_objects",
+            "melee_positioning",
+            "floating_combat_text",
+            "read_while_standing",
+            "memorize_while_standing",
+            "show_invisible",
+            "answer_list_polls",
+            "fly",
+            "jesus_mode",
+            "ignore_roots",
+            "exit_at_once",
+            "zone_anywhere",
+            "duel_answer_card",
+            "use_picks_nearest",
+            "frame_cap",
+            "show_fps",
+            "greyed_controls",
+            "camp_countdown",
+            "quiet_repeats",
+            "hotbar_item_guard",
+            "buff_time_left",
+            "weapon_ratio",
+            "windows_apart",
+        ];
+        for invert in [false, true] {
+            let mut text = String::new();
+            for (index, key) in LEGACY_KEYS.iter().enumerate() {
+                writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
+            }
+            let options = Options::read(&text, Options::default());
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 1);
+            assert!(options.qol.on(Fix::TrackedCompass));
+            for (index, key) in LEGACY_KEYS.iter().enumerate() {
+                let fix = Fix::from_key(key).expect("existing named option");
+                assert_eq!(fix.key(), *key);
+                assert_eq!(
+                    options.qol.on(fix),
+                    !fix.is_setting() || index.is_multiple_of(2) != invert,
+                    "{key}"
+                );
+            }
+            let saved = Options::read(&options.text(), Options::default());
+            for fix in Fix::ALL {
+                assert_eq!(saved.qol.on(fix), options.qol.on(fix), "{fix:?}");
+            }
         }
     }
 

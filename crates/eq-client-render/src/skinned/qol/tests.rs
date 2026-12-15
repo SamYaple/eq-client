@@ -182,6 +182,104 @@ fn slider<'a>(page: &'a Page, id: &str) -> &'a Slider {
     slider
 }
 
+fn check_setting_sections(page: &Page, headings: [&Label; 3], dangerous: &[Fix]) -> f32 {
+    let mut rightmost = headings[0].area.x;
+    for fix in Fix::settings() {
+        let id = qol_checkbox_id(fix);
+        let Element::Button(button) = piece(page, &id) else {
+            panic!("{id} must be a checkbox")
+        };
+        assert!(button.checkbox);
+        assert_eq!(button.id.as_deref(), Some(id.as_str()));
+        assert_eq!(button.text.as_deref(), Some(fix.label()));
+        assert_eq!(button.tooltip.as_deref(), Some(fix.tooltip()));
+        assert_eq!(super::super::bindings::qol_checkbox(&id), Some(fix));
+        rightmost = rightmost.max(button.area.x);
+        let section = if fix == Fix::TrackedCompass {
+            2
+        } else {
+            usize::from(dangerous.contains(&fix))
+        };
+        assert!(button.area.y >= headings[section].area.y + headings[section].area.height);
+        if let Some(next) = headings.get(section + 1) {
+            assert!(button.area.y + button.area.height < next.area.y);
+        }
+    }
+    rightmost
+}
+
+fn check_map_controls(page: &Page, heading: &Label) {
+    let compass_id = qol_checkbox_id(Fix::TrackedCompass);
+    let Element::Button(compass) = piece(page, &compass_id) else {
+        panic!("compass checkbox")
+    };
+    let Element::Button(outline) = piece(page, OUTLINE_TRACKED) else {
+        panic!("outline checkbox")
+    };
+    assert!(outline.checkbox);
+    assert_eq!(outline.id.as_deref(), Some(OUTLINE_TRACKED));
+    assert_eq!(outline.text.as_deref(), Some("Outline tracked names"));
+    assert_eq!(
+        outline.tooltip.as_deref(),
+        Some(crate::map::OUTLINES_TOOLTIP)
+    );
+    assert!(compass.area.y >= heading.area.y + heading.area.height);
+    assert!(outline.area.y >= heading.area.y + heading.area.height);
+    assert!(
+        outline.area.x >= compass.area.x + compass.area.width
+            || outline.area.y >= compass.area.y + compass.area.height
+    );
+    let index = |id: &str| page.pieces.iter().position(|(name, _)| name == id).unwrap();
+    assert!(index(&compass_id) < index(OUTLINE_TRACKED));
+}
+
+fn check_section_sliders(page: &Page, ordinary: &Label, warning: &Label, map: &Label) {
+    for (level, key, prefix, title) in [
+        (
+            Level::UiScale,
+            "ui_scale",
+            "EQC_QoL_UiScale",
+            "Interface scale",
+        ),
+        (
+            Level::RunSpeed,
+            "run_boost",
+            "EQC_QoL_RunSpeed",
+            "Run a Little Faster",
+        ),
+    ] {
+        let caption = label(page, &format!("{prefix}Label"));
+        let slider_id = format!("{prefix}Slider");
+        let slider = slider(page, &slider_id);
+        let value_id = format!("{prefix}ValueLabel");
+        let value = label(page, &value_id);
+        assert_eq!(caption.text, title);
+        assert_eq!(slider.id.as_deref(), Some(slider_id.as_str()));
+        assert_eq!(level.key(), key);
+        assert_eq!(
+            controls::slider_sets(slider.id.as_deref(), WindowId::Options),
+            Some(controls::Sets::Level(level))
+        );
+        assert!(
+            matches!(controls::value_label(&value_id, WindowId::Options), Some(controls::ValueLabel::Shows(bound)) if bound == level)
+        );
+        assert!(
+            slider.area.y >= caption.area.y + caption.area.height
+                || slider.area.x >= caption.area.x + caption.area.width
+        );
+        let (start, end) = if level == Level::UiScale {
+            (ordinary, warning)
+        } else {
+            (warning, map)
+        };
+        assert!(caption.area.y >= start.area.y + start.area.height);
+        assert!(value.area.y >= start.area.y + start.area.height);
+        for area in [caption.area, slider.area, value.area] {
+            assert!(area.y + area.height < end.area.y);
+        }
+    }
+}
+
 #[test]
 fn dangerous_section_groups_the_existing_choices_and_run_speed() {
     let dangerous = [
@@ -209,72 +307,23 @@ fn dangerous_section_groups_the_existing_choices_and_run_speed() {
         let page = made.last().unwrap();
         let ordinary = label(page, "EQC_QoL_SettingsCaption");
         let warning = label(page, "EQC_QoL_UnsafeCaption");
+        let map = label(page, "EQC_QoL_MapCaption");
         assert_eq!(ordinary.text, "Quality of Life");
         assert_eq!(warning.text, "Dangerous");
+        assert_eq!(map.text, "Map");
         assert!((ordinary.area.width - (size.x - 2.0 * MARGIN)).abs() < f32::EPSILON);
-        assert!((warning.area.width - ordinary.area.width).abs() < f32::EPSILON);
-
-        let mut rightmost_checkbox = ordinary.area.x;
-        for fix in Fix::settings() {
-            let id = qol_checkbox_id(fix);
-            let Element::Button(button) = piece(page, &id) else {
-                panic!("{id} must be a checkbox")
-            };
-            assert_eq!(button.id.as_deref(), Some(id.as_str()));
-            let area = button.area;
-            rightmost_checkbox = rightmost_checkbox.max(area.x);
-            if dangerous.contains(&fix) {
-                assert!(area.y >= warning.area.y + warning.area.height);
-            } else {
-                assert!(area.y >= ordinary.area.y + ordinary.area.height);
-                assert!(area.y + area.height < warning.area.y);
-            }
+        for heading in [warning, map] {
+            assert!((heading.area.width - ordinary.area.width).abs() < f32::EPSILON);
         }
-        assert_eq!(rightmost_checkbox > ordinary.area.x, size.x > 200.0);
-
-        for (level, key, prefix, title) in [
-            (
-                Level::UiScale,
-                "ui_scale",
-                "EQC_QoL_UiScale",
-                "Interface scale",
-            ),
-            (
-                Level::RunSpeed,
-                "run_boost",
-                "EQC_QoL_RunSpeed",
-                "Run a Little Faster",
-            ),
-        ] {
-            let caption = label(page, &format!("{prefix}Label"));
-            let slider_id = format!("{prefix}Slider");
-            let slider = slider(page, &slider_id);
-            let value_id = format!("{prefix}ValueLabel");
-            let value = label(page, &value_id);
-            assert_eq!(caption.text, title);
-            assert_eq!(slider.id.as_deref(), Some(slider_id.as_str()));
-            assert_eq!(level.key(), key);
-            assert_eq!(
-                controls::slider_sets(slider.id.as_deref(), WindowId::Options),
-                Some(controls::Sets::Level(level))
-            );
-            assert!(matches!(
-                controls::value_label(&value_id, WindowId::Options),
-                Some(controls::ValueLabel::Shows(bound)) if bound == level
-            ));
-            assert!(
-                slider.area.y >= caption.area.y + caption.area.height
-                    || slider.area.x >= caption.area.x + caption.area.width
-            );
-            if level == Level::UiScale {
-                assert!(caption.area.y >= ordinary.area.y + ordinary.area.height);
-                assert!(slider.area.y + slider.area.height < warning.area.y);
-                assert!(value.area.y + value.area.height < warning.area.y);
-            } else {
-                assert!(caption.area.y >= warning.area.y + warning.area.height);
-                assert!(value.area.y >= warning.area.y + warning.area.height);
-            }
-        }
+        assert!(ordinary.area.y + ordinary.area.height < warning.area.y);
+        assert!(warning.area.y + warning.area.height < map.area.y);
+        let index = |id: &str| page.pieces.iter().position(|(name, _)| name == id).unwrap();
+        assert!(index("EQC_QoL_SettingsCaption") < index("EQC_QoL_UnsafeCaption"));
+        assert!(index("EQC_QoL_UnsafeCaption") < index("EQC_QoL_MapCaption"));
+        let rightmost = check_setting_sections(page, [ordinary, warning, map], &dangerous);
+        assert_eq!(rightmost > ordinary.area.x, size.x > 200.0);
+        check_map_controls(page, map);
+        check_section_sliders(page, ordinary, warning, map);
     }
 }
 
@@ -347,4 +396,23 @@ fn wrapped_slider_values_extend_the_sections_and_scroll_extent() {
             .all(|(id, _)| super::super::color_picker::binding(id).is_none())
     );
     assert!(content_height(page).unwrap() >= speed_value.y + speed_value.height + MARGIN);
+}
+
+#[test]
+fn tracked_compass_checkbox_is_in_the_map_section_with_its_persisted_option() {
+    let authored = [source()];
+    let pages = pages(&authored, WindowId::Options, Vec2::new(395.0, 432.0), None);
+    let page = pages.last().unwrap();
+    let id = qol_checkbox_id(Fix::TrackedCompass);
+    let Element::Button(button) = piece(page, &id) else {
+        panic!("compass checkbox")
+    };
+    assert!(button.checkbox);
+    assert_eq!(button.text.as_deref(), Some(Fix::TrackedCompass.label()));
+    assert_eq!(
+        button.tooltip.as_deref(),
+        Some(Fix::TrackedCompass.tooltip())
+    );
+    let map = label(page, "EQC_QoL_MapCaption");
+    assert!(button.area.y > map.area.y);
 }

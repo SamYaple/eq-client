@@ -377,7 +377,9 @@ impl Control<'_> {
     fn section(self) -> Section {
         match self {
             Self::Checkbox(Choice::Fix(fix)) if fix.is_unsafe() => Section::Dangerous,
-            Self::Checkbox(Choice::OutlineTracked) => Section::Map,
+            Self::Checkbox(Choice::OutlineTracked | Choice::Fix(Fix::TrackedCompass)) => {
+                Section::Map
+            }
             Self::Checkbox(_) => Section::Ordinary,
             Self::Slider { section, .. } => section,
         }

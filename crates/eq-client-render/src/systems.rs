@@ -687,7 +687,7 @@ pub(super) fn install_overlays(app: &mut App) {
             .before(crate::script::drive)
             .before(bevy::ui::UiSystems::Focus),
     );
-    app.add_systems(Update, crate::compass::draw.in_set(crate::Slot::Fill));
+    crate::compass::register(app);
     windows::register_layout(app);
     paperdoll::register(app);
     crate::creation_preview::register(app);

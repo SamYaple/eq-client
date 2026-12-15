@@ -1740,6 +1740,110 @@ fn look_spring_takes_the_skins_checkbox_or_one_of_this_clients() {
     );
 }
 
+fn qol_setting_section(fix: eq_client_core::qol::Fix) -> usize {
+    if fix == eq_client_core::qol::Fix::TrackedCompass {
+        2
+    } else {
+        usize::from(fix.is_unsafe())
+    }
+}
+
+fn qol_page_headings(page: &eq_client_assets::sidl::Page) -> [&eq_client_assets::sidl::Label; 3] {
+    use eq_client_assets::sidl::Element;
+    let mut previous = None;
+    let headings = [
+        ("EQC_QoL_SettingsCaption", "Quality of Life"),
+        ("EQC_QoL_UnsafeCaption", "Dangerous"),
+        ("EQC_QoL_MapCaption", "Map"),
+    ]
+    .map(|(id, expected)| {
+        let (index, (_, element)) = page
+            .pieces
+            .iter()
+            .enumerate()
+            .find(|(_, (name, _))| name == id)
+            .unwrap();
+        let Element::Label(label) = element else {
+            panic!("{id} must be a heading")
+        };
+        assert_eq!(label.text, expected);
+        assert!(previous.is_none_or(|before| before < index));
+        previous = Some(index);
+        label
+    });
+    for pair in headings.windows(2) {
+        assert!(pair[0].area.y + pair[0].area.height < pair[1].area.y);
+        assert!((pair[0].area.width - pair[1].area.width).abs() < f32::EPSILON);
+    }
+    headings
+}
+
+fn check_qol_page_buttons(
+    page: &eq_client_assets::sidl::Page,
+    settings: &[eq_client_core::qol::Fix],
+    tall: bool,
+) {
+    use eq_client_core::{options::Toggle, qol::Fix};
+    let headings = qol_page_headings(page);
+    let buttons = qol_page_checkboxes(page);
+    assert_eq!(buttons.len(), settings.len() + 2);
+    assert!(buttons[0].checkbox);
+    assert_eq!(buttons[0].text.as_deref(), Some("Look Spring"));
+    assert_eq!(
+        does(buttons[0].id.as_deref().unwrap(), WindowId::Options),
+        said(crate::options::OptionCheckbox(Toggle::LookSpring))
+    );
+    let mut above = buttons[0].area;
+    for (checkbox, fix) in buttons[1..=settings.len()]
+        .iter()
+        .zip(settings.iter().copied())
+    {
+        let id = bindings::qol_checkbox_id(fix);
+        assert!(checkbox.checkbox);
+        assert_eq!(checkbox.id.as_deref(), Some(id.as_str()));
+        assert_eq!(checkbox.text.as_deref(), Some(fix.label()));
+        assert_eq!(checkbox.tooltip.as_deref(), Some(fix.tooltip()));
+        assert_eq!(
+            does(checkbox.id.as_deref().unwrap(), WindowId::Options),
+            said(crate::options::OptionCheckbox(Toggle::Qol(fix)))
+        );
+        let section = qol_setting_section(fix);
+        assert!(checkbox.area.y >= headings[section].area.y + headings[section].area.height);
+        if let Some(next) = headings.get(section + 1) {
+            assert!(checkbox.area.y + checkbox.area.height < next.area.y);
+        }
+        if tall {
+            assert!((checkbox.area.x - above.x).abs() < f32::EPSILON);
+            assert!(checkbox.area.y >= above.y + above.height);
+        }
+        above = checkbox.area;
+    }
+    // These are two distinct Map controls: an ordinary setting and the map's own preference.
+    assert_eq!(settings.last(), Some(&Fix::TrackedCompass));
+    let compass = &buttons[settings.len()];
+    let outline = buttons.last().unwrap();
+    assert!(outline.checkbox);
+    assert_eq!(outline.id.as_deref(), Some(qol::OUTLINE_TRACKED));
+    assert_eq!(outline.text.as_deref(), Some("Outline tracked names"));
+    assert_eq!(
+        outline.tooltip.as_deref(),
+        Some(crate::map::OUTLINES_TOOLTIP)
+    );
+    assert_eq!(
+        does(qol::OUTLINE_TRACKED, WindowId::Options),
+        said("OutlineTracked")
+    );
+    assert!(outline.area.y >= headings[2].area.y + headings[2].area.height);
+    assert!(
+        outline.area.x >= compass.area.x + compass.area.width
+            || outline.area.y >= compass.area.y + compass.area.height
+    );
+    if tall {
+        assert!((outline.area.x - compass.area.x).abs() < f32::EPSILON);
+        assert!(outline.area.y >= compass.area.y + compass.area.height);
+    }
+}
+
 #[test]
 fn the_options_window_checkboxes_turn_its_options_on_and_off() {
     use eq_client_core::{options::Toggle, qol::Fix};
@@ -1771,17 +1875,14 @@ fn the_options_window_checkboxes_turn_its_options_on_and_off() {
         does("ODP_SetWindowedButton", WindowId::Options),
         said("Windowed")
     );
-    // The QoL page comes last, a checkbox for each quality-of-life
-    // setting in the skin's own, one under another.
+    // The generated page orders ordinary, Dangerous and Map sections.
     let mut general = options_general_page();
-    // A custom page with no stock destination keeps all choices on the fallback page.
     general.name = "Custom".into();
     general.title = Some("Custom".into());
     let mut settings: Vec<_> = Fix::settings().collect();
-    settings.sort_by_key(|fix| fix.is_unsafe());
-    // A tall page holds every setting in one column, with room for both
-    // headings. The short page below checks the column wrap.
-    let inside = 26.0 * (to_f32(u32::try_from(settings.len()).unwrap_or_default()) + 2.0) + 100.0;
+    settings.sort_by_key(|fix| qol_setting_section(*fix));
+    // A tall page holds all controls in one column, with room for all three headings.
+    let inside = 26.0 * (to_f32(u32::try_from(settings.len()).unwrap_or_default()) + 3.0) + 100.0;
     let pages = with_qol_page(
         std::slice::from_ref(&general),
         WindowId::Options,
@@ -1790,36 +1891,15 @@ fn the_options_window_checkboxes_turn_its_options_on_and_off() {
     );
     assert_eq!(pages.len(), 2);
     assert_eq!(pages[1].title.as_deref(), Some("QoL"));
-    let buttons = qol_page_checkboxes(&pages[1]);
-    // This skin's Mouse page has no Look Spring, so the page leads with it.
-    assert_eq!(buttons.len(), settings.len() + 2);
-    assert_eq!(buttons[0].text.as_deref(), Some("Look Spring"));
-    assert_eq!(
-        does(buttons[0].id.as_deref().unwrap(), WindowId::Options),
-        said(crate::options::OptionCheckbox(Toggle::LookSpring))
-    );
-    let mut above: Option<Area> = Some(buttons[0].area);
-    for (checkbox, fix) in buttons[1..].iter().zip(settings.iter().copied()) {
-        assert!(checkbox.checkbox);
-        assert_eq!(checkbox.text.as_deref(), Some(fix.label()));
-        assert_eq!(checkbox.tooltip.as_deref(), Some(fix.tooltip()));
-        assert_eq!(
-            does(checkbox.id.as_deref().unwrap(), WindowId::Options),
-            said(crate::options::OptionCheckbox(Toggle::Qol(fix)))
-        );
-        if let Some(above) = above {
-            assert!((checkbox.area.x - above.x).abs() < f32::EPSILON);
-            assert!(checkbox.area.y >= above.y + above.height);
-        }
-        above = Some(checkbox.area);
-    }
-    // A page too short for another row goes on in the next column.
+    check_qol_page_buttons(&pages[1], &settings, true);
+    // A page too short for another row goes on in the next column, in each section.
     let short = with_qol_page(
         std::slice::from_ref(&general),
         WindowId::Options,
         Vec2::new(5000.0, 70.0),
         None,
     );
+    check_qol_page_buttons(&short[1], &settings, false);
     let buttons = qol_page_checkboxes(&short[1]);
     assert!(buttons[1].area.x >= buttons[0].area.x + buttons[0].area.width);
     assert!((buttons[1].area.y - buttons[0].area.y).abs() < f32::EPSILON);
