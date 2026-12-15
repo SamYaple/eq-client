@@ -109,11 +109,9 @@ pub enum Fix {
     /// out to end it. A feign by a spell, or a lying posture the server
     /// reports, is unchanged. Recording checklist 6.454.
     MoveWhileFeigned,
-    /// A hit stands a sitting or looting player, as the Titanium program
-    /// does (read R19 b, rechecked 11-10); a lying player is never stood.
-    /// On by default; turning it off is the departure. Recording checklist
-    /// 6.453.
-    StandWhenHit,
+    /// Stay sitting or kneeling to loot when hit instead of standing.
+    /// Off follows the original client; a lying player is never stood.
+    StaySittingWhenHit,
     /// Stay seated through an ordinary hit during the current camp countdown.
     KeepCampingWhenHit,
     /// Opens newly slain nearby NPC corpses naming the player as killer and
@@ -137,9 +135,9 @@ pub enum Fix {
     /// Answers supported P99 presence polls after an application-selected delay.
     /// Joining a list and numeric challenges are separate actions.
     AnswerListPolls,
-    /// Reports supported client-computed hazards. Disabling withholds reports;
-    /// server-generated damage still applies.
-    TakeEnvironmentalDamage,
+    /// Withholds supported client-computed hazard reports when enabled.
+    /// Off reports normally; server-generated damage still applies.
+    IgnoreEnvironmentalDamage,
     /// Disables local air depletion and the Air Remaining window.
     GillsForDays,
     /// Bounded flight using Jump to ascend and Duck to descend, retaining collision.
@@ -227,7 +225,7 @@ impl Fix {
         Self::BetterWater,
         Self::WalkWhileWinded,
         Self::MoveWhileFeigned,
-        Self::StandWhenHit,
+        Self::StaySittingWhenHit,
         Self::KeepCampingWhenHit,
         Self::AutoLoot,
         Self::MeleePositioning,
@@ -237,7 +235,7 @@ impl Fix {
         Self::MemorizeWhileStanding,
         Self::ShowInvisible,
         Self::AnswerListPolls,
-        Self::TakeEnvironmentalDamage,
+        Self::IgnoreEnvironmentalDamage,
         Self::GillsForDays,
         Self::Fly,
         Self::JesusMode,
@@ -270,7 +268,7 @@ impl Fix {
             Self::AskBeforeDeletingSpells => "ask_before_deleting_spells",
             Self::ShowTimesInChat => "chat_times",
             Self::FlashOnTells => "flash_on_tells",
-            Self::TakeEnvironmentalDamage => "take_environmental_damage",
+            Self::IgnoreEnvironmentalDamage => "ignore_environmental_damage",
             Self::GillsForDays => "gills_for_days",
             Self::CorpsesAlongGround => "corpses_along_ground",
             Self::LongChaseCamera => "long_chase_camera",
@@ -281,7 +279,7 @@ impl Fix {
             Self::BetterWater => "better_water",
             Self::WalkWhileWinded => "walk_while_winded",
             Self::MoveWhileFeigned => "move_while_feigned",
-            Self::StandWhenHit => "stand_when_hit",
+            Self::StaySittingWhenHit => "stay_sitting_when_hit",
             Self::KeepCampingWhenHit => "keep_camping_when_hit",
             Self::AutoLoot => "auto_loot",
             Self::WalkThroughObjects => "walk_through_objects",
@@ -326,7 +324,7 @@ impl Fix {
             Self::AskBeforeDeletingSpells => "Ask Before Deleting Spells",
             Self::ShowTimesInChat => "Show Times in Chat",
             Self::FlashOnTells => "Flash on Tells",
-            Self::TakeEnvironmentalDamage => "Take Environmental Damage",
+            Self::IgnoreEnvironmentalDamage => "Ignore Environmental Damage",
             Self::GillsForDays => "Gills for Days",
             Self::CorpsesAlongGround => "Corpses Lie Along the Ground",
             Self::LongChaseCamera => "Long Chase Camera",
@@ -337,7 +335,7 @@ impl Fix {
             Self::BetterWater => "Better Water",
             Self::WalkWhileWinded => "Walk While Winded",
             Self::MoveWhileFeigned => "Move While Feigned",
-            Self::StandWhenHit => "Stand When Hit",
+            Self::StaySittingWhenHit => "Stay Sitting When Hit",
             Self::KeepCampingWhenHit => "Keep Camping When Hit",
             Self::AutoLoot => "Loot Corpses Automatically",
             Self::WalkThroughObjects => "Walk Through Objects and Doors",
@@ -392,8 +390,8 @@ impl Fix {
             Self::FlashOnTells => {
                 "Flash the client's taskbar button when a tell arrives while another window is in front."
             }
-            Self::TakeEnvironmentalDamage => {
-                "Report supported falls, drowning and lava heat. Turning this off departs from the original client's reporting. The air meter keeps running."
+            Self::IgnoreEnvironmentalDamage => {
+                "Ignore supported falls, drowning and lava heat by withholding reports. Off reports normally. The air meter keeps running, and server-generated damage still applies."
             }
             Self::GillsForDays => {
                 "Skip the local breath calculation and hide Air Remaining, so the client sends no drowning reports."
@@ -425,8 +423,8 @@ impl Fix {
             Self::MoveWhileFeigned => {
                 "Feign Death without lying down: the press sends only the feign, and a Feign Death spell landing on you sends nothing, so you stay standing, others see you standing, and you move normally while the server keeps the feign. Your next stand ends it, as a duck or a sit does, and so does your first step if you pressed it sitting. A jump keeps it: it sends no duck or stand of its own. Departs from the original client, which lies you down."
             }
-            Self::StandWhenHit => {
-                "Stand up when a hit lands while you sit or kneel to loot, as the original client does. Turning this off departs from the original client and keeps you seated."
+            Self::StaySittingWhenHit => {
+                "Stay sitting or kneeling to loot when hit. Off stands you up as the original client does; a lying player is never stood."
             }
             Self::KeepCampingWhenHit => {
                 "Stay seated and continue the normal camp countdown when hit. Moving, standing, stun or death can still interrupt camp."
@@ -506,7 +504,7 @@ impl Fix {
         match self {
             Self::SkipModifiedFood
             | Self::AskBeforeDeletingSpells
-            | Self::TakeEnvironmentalDamage
+            | Self::IgnoreEnvironmentalDamage
             | Self::HotbarItemGuard => Kind::Guards,
             // Departures the session takes only where the server type offers
             // them, plus looting, replies and a logout at a different time.
@@ -514,7 +512,7 @@ impl Fix {
             | Self::MemorizeWhileStanding
             | Self::WalkWhileWinded
             | Self::MoveWhileFeigned
-            | Self::StandWhenHit
+            | Self::StaySittingWhenHit
             | Self::KeepCampingWhenHit
             | Self::AutoLoot
             | Self::WalkThroughObjects
@@ -567,12 +565,12 @@ impl Fix {
             Self::SkipModifiedFood => Some(Capability::Meals),
             Self::AskBeforeDeletingSpells => Some(Capability::DeletingSpells),
             Self::FlashOnTells => Some(Capability::Talking),
-            Self::TakeEnvironmentalDamage => Some(Capability::EnvironmentalDamage),
+            Self::IgnoreEnvironmentalDamage => Some(Capability::EnvironmentalDamage),
             // All current server policies offer these opt-ins for testing.
             // The controls can still reflect a policy that withholds them.
             Self::WalkWhileWinded
             | Self::MoveWhileFeigned
-            | Self::StandWhenHit
+            | Self::StaySittingWhenHit
             | Self::KeepCampingWhenHit
             | Self::Fly
             | Self::JesusMode
@@ -628,12 +626,9 @@ impl Fix {
             Self::SkipModifiedFood
             | Self::AskBeforeDeletingSpells
             | Self::FlashOnTells
-            | Self::TakeEnvironmentalDamage
             | Self::CorpsesAlongGround
             | Self::LongChaseCamera
             | Self::FreeCamera
-            // The original client stands a sitter when hit (read R19 b).
-            | Self::StandWhenHit
             | Self::RichLighting
             | Self::BetterWater
             | Self::FloatingCombatText
@@ -642,6 +637,8 @@ impl Fix {
             // A comfort the player has to ask for starts as the official
             // client behaves: off.
             Self::HiddenWindows
+            | Self::StaySittingWhenHit
+            | Self::IgnoreEnvironmentalDamage
             | Self::ShowTimesInChat
             | Self::ClearView
             | Self::TorchShadows
@@ -694,10 +691,10 @@ impl Fix {
                 | Self::WalkThroughObjects
                 | Self::MeleePositioning
                 | Self::MoveWhileFeigned
-                | Self::StandWhenHit
+                | Self::StaySittingWhenHit
                 | Self::KeepCampingWhenHit
                 | Self::MemorizeWhileStanding
-                | Self::TakeEnvironmentalDamage
+                | Self::IgnoreEnvironmentalDamage
                 | Self::GillsForDays
                 | Self::Fly
                 | Self::JesusMode
@@ -827,7 +824,7 @@ mod tests {
                 Fix::BetterWater,
                 Fix::WalkWhileWinded,
                 Fix::MoveWhileFeigned,
-                Fix::StandWhenHit,
+                Fix::StaySittingWhenHit,
                 Fix::KeepCampingWhenHit,
                 Fix::AutoLoot,
                 Fix::MeleePositioning,
@@ -837,7 +834,7 @@ mod tests {
                 Fix::MemorizeWhileStanding,
                 Fix::ShowInvisible,
                 Fix::AnswerListPolls,
-                Fix::TakeEnvironmentalDamage,
+                Fix::IgnoreEnvironmentalDamage,
                 Fix::GillsForDays,
                 Fix::Fly,
                 Fix::JesusMode,
@@ -894,8 +891,8 @@ mod tests {
             Fix::GillsForDays.needs(),
             Some(Capability::GameplayDepartures)
         );
-        assert!(settings.on(Fix::TakeEnvironmentalDamage));
-        assert!(settings.on(Fix::StandWhenHit));
+        assert!(!settings.on(Fix::IgnoreEnvironmentalDamage));
+        assert!(!settings.on(Fix::StaySittingWhenHit));
         // The duel card is Adam's choice, on until the player turns it off.
         assert!(settings.on(Fix::DuelAnswerCard));
         assert_eq!(Fix::DuelAnswerCard.needs(), Some(Capability::Dueling));
@@ -903,15 +900,15 @@ mod tests {
     }
 
     #[test]
-    fn the_worlds_damage_is_taken_until_the_player_turns_it_off() {
+    fn the_worlds_damage_is_taken_unless_ignore_is_enabled() {
         let mut settings = Settings::default();
-        assert!(settings.on(Fix::TakeEnvironmentalDamage));
+        assert!(!settings.on(Fix::IgnoreEnvironmentalDamage));
         // Greyed where the session takes none from the client.
         assert_eq!(
-            Fix::TakeEnvironmentalDamage.needs(),
+            Fix::IgnoreEnvironmentalDamage.needs(),
             Some(Capability::EnvironmentalDamage)
         );
-        assert_eq!(Fix::TakeEnvironmentalDamage.kind(), Kind::Guards);
+        assert_eq!(Fix::IgnoreEnvironmentalDamage.kind(), Kind::Guards);
         // The choices that can raise an eyebrow sit together at the page's end
         // under their caption; the flag lives in the predicate, never in a name.
         assert_eq!(
@@ -921,12 +918,12 @@ mod tests {
             [
                 Fix::WalkWhileWinded,
                 Fix::MoveWhileFeigned,
-                Fix::StandWhenHit,
+                Fix::StaySittingWhenHit,
                 Fix::KeepCampingWhenHit,
                 Fix::MeleePositioning,
                 Fix::WalkThroughObjects,
                 Fix::MemorizeWhileStanding,
-                Fix::TakeEnvironmentalDamage,
+                Fix::IgnoreEnvironmentalDamage,
                 Fix::GillsForDays,
                 Fix::Fly,
                 Fix::JesusMode,
@@ -936,8 +933,17 @@ mod tests {
             ]
         );
         assert!(!Fix::ALL.iter().any(|fix| fix.label().contains("unsafe")));
-        settings.set(Fix::TakeEnvironmentalDamage, false);
-        assert!(!settings.on(Fix::TakeEnvironmentalDamage));
+        settings.set(Fix::IgnoreEnvironmentalDamage, true);
+        assert!(settings.on(Fix::IgnoreEnvironmentalDamage));
+    }
+
+    #[test]
+    fn every_dangerous_option_defaults_off() {
+        let settings = Settings::default();
+        for fix in Fix::settings().filter(|fix| fix.is_unsafe()) {
+            assert_eq!(fix.availability(), Availability::Setting { default: false });
+            assert!(!settings.on(fix), "{fix:?}");
+        }
     }
 
     #[test]

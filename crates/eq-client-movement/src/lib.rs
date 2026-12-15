@@ -3409,7 +3409,7 @@ fn observe_landing(
     said: &mut Vec<Notice>,
 ) -> Option<FallCost> {
     let reports_damage =
-        qol.on(Fix::TakeEnvironmentalDamage) && world.can(Capability::EnvironmentalDamage);
+        !qol.on(Fix::IgnoreEnvironmentalDamage) && world.can(Capability::EnvironmentalDamage);
     if let Some(cost) = landing_cost(client, collision, feet, fall, world) {
         debug!(target: "eq_client_render::motion", fall_distance = fall.fall_distance, impact_speed = fall.impact_speed,
             carried_weight = ?world.fall_weight(), damage = cost.damage, safe_fall = cost.safe_fall, "Landing");
@@ -3507,7 +3507,7 @@ fn say_fall(client: InstalledClient, cost: FallCost, world: &ClientWorld, said: 
 
 /// Tells the server what a landing cost the player, where the session
 /// reports the world's damage and the player takes it
-/// ([`Fix::TakeEnvironmentalDamage`]): Safe Fall's use first, where it was
+/// ([`Fix::IgnoreEnvironmentalDamage`]): Safe Fall's use first, where it was
 /// used, then the damage. A landing that cost nothing sends nothing. Gives
 /// the cost back when the session's queue has no room for it, to tell again
 /// before the next sample.
@@ -3519,7 +3519,7 @@ pub fn report_fall(
 ) -> Option<FallCost> {
     let stamp = outbox.peek(world)?;
     let wanted = (cost.damage > 0 || cost.safe_fall)
-        && qol.on(Fix::TakeEnvironmentalDamage)
+        && !qol.on(Fix::IgnoreEnvironmentalDamage)
         && world.can(Capability::EnvironmentalDamage);
     let told = wanted
         && outbox.tell(

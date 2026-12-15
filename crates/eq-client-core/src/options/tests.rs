@@ -97,15 +97,15 @@ fn options_keep_to_their_file_and_old_files_still_read() {
 }
 
 #[test]
-fn keep_camping_when_hit_round_trips_independently_of_stand_when_hit() {
+fn keep_camping_when_hit_round_trips_independently_of_stay_sitting_when_hit() {
     let keep = Toggle::Qol(Fix::KeepCampingWhenHit);
-    let stand = Toggle::Qol(Fix::StandWhenHit);
+    let stand = Toggle::Qol(Fix::StaySittingWhenHit);
     let mut options = Options::read("stand_when_hit = true\n", Options::default());
     assert!(!options.get(keep));
     options.set(keep, true);
     let restored = Options::read(&options.text(), Options::default());
     assert!(restored.get(keep));
-    assert!(restored.get(stand));
+    assert!(!restored.get(stand));
     assert_eq!(keep.needs(), Some(crate::Capability::GameplayDepartures));
 }
 
@@ -439,4 +439,62 @@ fn raid_class_colors_round_trip_and_bad_values_cannot_replace_known_preferences(
         Options::read(&options.text(), Options::default()).raid_class_colors,
         options.raid_class_colors
     );
+}
+
+#[test]
+fn dangerous_inversions_migrate_each_saved_value_without_changing_behavior() {
+    for (old_key, fix) in [
+        ("stand_when_hit", Fix::StaySittingWhenHit),
+        ("take_environmental_damage", Fix::IgnoreEnvironmentalDamage),
+    ] {
+        for old in [Some(true), Some(false), None] {
+            let text = old.map_or_else(String::new, |on| format!("{old_key} = {on}\n"));
+            let options = Options::read(&text, Options::default());
+            let departure = !old.unwrap_or(true);
+            assert_eq!(options.qol.on(fix), departure, "{old_key}: {old:?}");
+            // The stand choice reaches ordinary movement unchanged; damage
+            // reporting keeps its original positive eligibility predicate.
+            match fix {
+                Fix::StaySittingWhenHit => assert_eq!(
+                    crate::movement::options(&options.qol)
+                        .posture
+                        .stay_seated_when_hit,
+                    departure,
+                ),
+                Fix::IgnoreEnvironmentalDamage => {
+                    assert_eq!(!options.qol.on(fix), old.unwrap_or(true));
+                }
+                _ => unreachable!(),
+            }
+            let saved = options.text();
+            assert!(
+                !saved
+                    .lines()
+                    .any(|line| line.starts_with(&format!("{old_key} =")))
+            );
+            assert!(saved.contains(&format!("{} = {departure}\n", fix.key())));
+            assert_eq!(Options::read(&saved, Options::default()), options);
+        }
+    }
+}
+
+#[test]
+fn current_dangerous_keys_win_over_legacy_keys_in_either_order() {
+    for (old_key, fix) in [
+        ("stand_when_hit", Fix::StaySittingWhenHit),
+        ("take_environmental_damage", Fix::IgnoreEnvironmentalDamage),
+    ] {
+        for on in [false, true] {
+            let old = format!("{old_key} = {on}\n");
+            let new = format!("{} = {on}\n", fix.key());
+            for text in [format!("{old}{new}"), format!("{new}{old}")] {
+                assert_eq!(Options::read(&text, Options::default()).qol.on(fix), on);
+            }
+        }
+        assert!(
+            !Options::read(&format!("{old_key} = invalid\n"), Options::default())
+                .qol
+                .on(fix)
+        );
+    }
 }

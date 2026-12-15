@@ -75,6 +75,24 @@ const TRACK_PLAYERS: &str = "track_players";
 const CHANNEL_AUTOJOIN: &str = "channel_autojoin";
 const PLAYER_TRADE: &str = "player_trade";
 
+fn migrate_legacy_qol(text: &str, settings: &mut qol::Settings) {
+    // Migrate the former positive keys first; a valid current key wins
+    // regardless of file order. Only current keys are written back.
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let fix = match key.trim() {
+            "stand_when_hit" => Fix::StaySittingWhenHit,
+            "take_environmental_damage" => Fix::IgnoreEnvironmentalDamage,
+            _ => continue,
+        };
+        if let Ok(on) = value.trim().parse::<bool>() {
+            settings.set(fix, !on);
+        }
+    }
+}
+
 /// An option the player turns on or off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Toggle {
@@ -1340,6 +1358,7 @@ impl Options {
     #[must_use]
     pub fn read(text: &str, defaults: Self) -> Self {
         let mut options = defaults;
+        migrate_legacy_qol(text, &mut options.qol);
         // The file's Luclin model keys, laid over the seed once read.
         let mut file_models: Option<LuclinModels> = None;
         for line in text.lines() {

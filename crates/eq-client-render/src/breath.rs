@@ -150,7 +150,7 @@ impl AirState {
             self.probe = Some((None, Err(Unavailable::OutOfWorld)));
             return None;
         }
-        let can_report = qol.on(Fix::TakeEnvironmentalDamage) && world.can(Capability::Drowning);
+        let can_report = !qol.on(Fix::IgnoreEnvironmentalDamage) && world.can(Capability::Drowning);
         let scope = (admission, player.spawn_id);
         if movement == LiquidBasis::Unconfirmed {
             self.set_scope(scope, placement);

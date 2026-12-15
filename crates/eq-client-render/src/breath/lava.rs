@@ -54,7 +54,7 @@ impl Heat {
         movement: LiquidBasis,
     ) -> Option<(LiquidHazard, u32)> {
         let world = online.world();
-        let eligible = qol.on(Fix::TakeEnvironmentalDamage)
+        let eligible = !qol.on(Fix::IgnoreEnvironmentalDamage)
             && (world.can(Capability::LavaHeat) || world.can(Capability::ColdWater))
             && world.in_world()
             && !online.scene_loading();
@@ -127,7 +127,7 @@ impl Heat {
     }
 
     fn due(&mut self, now: Instant, contact: Option<(u64, u16, u64)>, qol: &Settings) -> bool {
-        let contact = contact.filter(|_| qol.on(Fix::TakeEnvironmentalDamage));
+        let contact = contact.filter(|_| !qol.on(Fix::IgnoreEnvironmentalDamage));
         if self.contact != contact {
             self.contact = contact;
             self.clock.interrupt();
@@ -165,7 +165,7 @@ mod tests {
         online.regions = ZoneRegions::test_liquid_surface(0.0, Liquid::Lava);
         let spells = SpellNames::default();
         let mut qol = Settings::default();
-        qol.set(Fix::TakeEnvironmentalDamage, true);
+        qol.set(Fix::IgnoreEnvironmentalDamage, false);
         let mut heat = Heat::default();
         let start = Instant::now();
         // The program's tick runs strictly more than a second apart.
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn velious_water_at_the_origin_is_cold_by_resist_on_the_lavas_clock() {
         let mut qol = Settings::default();
-        qol.set(Fix::TakeEnvironmentalDamage, true);
+        qol.set(Fix::IgnoreEnvironmentalDamage, false);
         let all = Capability::ALL.to_vec();
         let vw = RegionKind::VELIOUS_WATER;
         // 50 − 30 / 3: one hazard a tick, on the same clock as lava.
@@ -311,7 +311,7 @@ mod tests {
             .filter(|capability| *capability != Capability::ColdWater)
             .collect();
         assert_eq!(ticks(&feet_at(-1.0, vw, without, (1, 30)), &qol)[1], None);
-        qol.set(Fix::TakeEnvironmentalDamage, false);
+        qol.set(Fix::IgnoreEnvironmentalDamage, true);
         assert_eq!(ticks(&feet_at(-1.0, vw, all, (1, 30)), &qol), [None, None]);
     }
 
@@ -357,9 +357,9 @@ mod tests {
         assert!(!heat.due(at(12), contact, &qol));
         assert!(heat.due(at(13), contact, &qol));
 
-        qol.set(Fix::TakeEnvironmentalDamage, false);
+        qol.set(Fix::IgnoreEnvironmentalDamage, true);
         assert!(!heat.due(at(14), contact, &qol));
-        qol.set(Fix::TakeEnvironmentalDamage, true);
+        qol.set(Fix::IgnoreEnvironmentalDamage, false);
         assert!(!heat.due(at(15), contact, &qol));
         assert!(heat.due(at(16), contact, &qol));
 

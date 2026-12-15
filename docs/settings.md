@@ -370,7 +370,7 @@ on, as before. Only `EQ_FRAME_LOG` enables frame diagnostic logging.
 
 These choices take effect in the current session. Controls are unavailable where
 their required session feature is absent. Walk While Winded, Move While
-Feigned, Stand When Hit (when turned off), Memorize Without Sitting, Run a Little
+Feigned, Stay Sitting When Hit, Memorize Without Sitting, Run a Little
 Faster, Fly, Jesus Mode and Ignore Roots depart from the official client's behaviour, so they are offered only where the server type lists gameplay
 departures; where it does not, they are greyed out and the session keeps the
 official client's movement and memorization whatever the saved settings say.
@@ -386,12 +386,12 @@ The **Dangerous** section sits below the ordinary settings and includes the
 | --- | --- | --- | --- |
 | Walk While Winded | `walk_while_winded` | Off | Allows horizontal movement while stunned; other stun restrictions remain |
 | Move While Feigned | `move_while_feigned` | Off | Feign Death without lying down: the press sends only the feign, and a Feign Death spell landing on you sends nothing, so you stay standing, other players see you standing, and you move normally while the server keeps the feign. Your next stand ends it, as a duck or a sit does, and so does your first step if you pressed it sitting. A jump keeps it: it sends no duck or stand of its own. The original client lies you down |
-| Stand When Hit | `stand_when_hit` | On | A hit stands you up from sitting or kneeling to loot, as the original client does; a lying player is never stood. Turning it off is the departure: you stay seated |
-| Keep Camping When Hit | `keep_camping_when_hit` | Off | Stay seated through an ordinary hit during a normal camp countdown, including `/camp desktop`. Movement, standing, stun or death can still interrupt the countdown. Stand When Hit applies as usual outside camp. |
+| Stay Sitting When Hit | `stay_sitting_when_hit` | Off | Stay seated or kneeling to loot when hit; off stands you up as the original client does. A lying player is never stood |
+| Keep Camping When Hit | `keep_camping_when_hit` | Off | Stay seated through an ordinary hit during a normal camp countdown, including `/camp desktop`. Movement, standing, stun or death can still interrupt the countdown. Stay Sitting When Hit applies as usual outside camp. |
 | Walk Through Objects and Doors | `walk_through_objects` | Off | Walk through placed models (including trees, rocks and structures) and closed doors without opening them. Placed models also cease to support your feet. Zone terrain, lifts and ships retain collision. Changes apply to player movement immediately. |
 | Stay in Melee Range | `melee_positioning` | Off | Approach and face the current valid auto-attack target, then circle it with bound strafe/turn actions. RMB independently rotates the camera while locked. Forward/back, two-button forward and autorun release follow; explicit attack-on, a new target choice or toggling this option rearms it. Jump suspends through landing. Uses ordinary current movement grants and stops at obstacles, zone lines and carriers; never chooses a target or enables attack. The server decides every swing |
 | Memorize Without Sitting | `memorize_while_standing` | Off | Memorizes without automatic sitting or the client preparation pause; scribing keeps its normal rules |
-| Take Environmental Damage | `take_environmental_damage` | On | Reports supported falls, drowning and lava heat. Air continues running with reports off |
+| Ignore Environmental Damage | `ignore_environmental_damage` | Off | Withhold supported falls, drowning and lava heat reports. Off reports normally; air continues running and server damage still applies |
 | Gills for Days | `gills_for_days` | Off | Disables the local air calculation and hides Air Remaining on Titanium sessions that offer gameplay departures |
 | Fly | `fly` | Off | Use Fly only while levitating. Otherwise, other players see you fall and snap back. Bounded flight through Jump and Duck. Collides with solid geometry and passes through mapped water and lava. Turning it off restores gravity. |
 | Jesus Mode | `jesus_mode` | Off | Stand and move on mapped water or lava reached from above, using ordinary ground speed and collision |
@@ -470,13 +470,13 @@ Every Titanium session, EQEmu and Project 1999 alike, takes drowning and lava
 heat reports, as the Titanium program sends them on any server it plays on.
 Characters on public servers can drown and burn. Actual body contact with lava
 drives the heat check independently of the air counter.
-**Take Environmental Damage** controls all supported reports, including falls,
-and is on by default. Turning it off departs from the original client's
+**Ignore Environmental Damage** withholds supported reports, including falls,
+and is off by default. Turning it on departs from the original client's
 reporting. Server health and combat updates remain authoritative. The amounts,
 their timing and the chat lines after each report follow the Titanium
 program (reads R49-3 and R49-3b). Project 1999's handling of the liquid
 reports and their damage records is not yet checked live. With the setting
-off, nothing is reported and no line prints for the player's own reports; a
+on, nothing is reported and no line prints for the player's own reports; a
 record the server sends, such as a trap's, still prints its line.
 
 The two spellbook choices are independent. Enable both to read and memorize
@@ -558,3 +558,8 @@ described in [Controls](controls.md#keyboard).
 All three Fast Purchase options start off and are saved per character.
 
 The **Extra bag slots** swatch on the Colors tab sets the background of the places past a bag's reported size. They default to red. On P99 and EQEmu these places still take items, as they do with the original client and a skin that names bag slots directly; TAKP and Quarm refuse them. Auto-inventory never picks them. Moving or trading a bag keeps what these places hold, as the original client does. P99 keeps them; EQEmu deletes them when it next saves the bag, so empty them first there.
+
+Old saved `stand_when_hit` and `take_environmental_damage` values are inverted
+when read, preserving the chosen behavior. Missing values use the new OFF
+defaults. Saved files use the new keys; a valid new key wins over an old key
+regardless of their order in a file. Every Dangerous option defaults OFF.

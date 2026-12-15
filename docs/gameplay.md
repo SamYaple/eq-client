@@ -360,8 +360,8 @@ resist total can't be worked out yet (a buff's or an item's resist isn't
 known), no lava or cold report goes out, where the program reports by its
 own total: another labelled departure, counted in the gap log each time it
 holds a report back (checklist 6.632). Water's other kinds,
-including slime, report nothing. Take Environmental Damage turns cold off
-with the other hazards.
+including slime, report nothing. Ignore Environmental Damage suppresses cold reports when enabled,
+along with the other supported hazards.
 
 A received placement replaces the local movement projection. A worker can
 accept a movement sample and hold it for pacing. Server position and health

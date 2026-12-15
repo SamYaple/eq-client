@@ -739,7 +739,7 @@ fn prepare_liquid_in(app: &mut App, capabilities: Option<Vec<Capability>>, zone_
         .resource_mut::<OptionsState>()
         .options
         .qol
-        .set(Fix::TakeEnvironmentalDamage, true);
+        .set(Fix::IgnoreEnvironmentalDamage, false);
     placement
 }
 

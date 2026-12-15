@@ -13,8 +13,8 @@ pub const fn options(settings: &Settings) -> MovementOptions {
         fly: settings.on(Fix::Fly),
         posture: PostureOptions {
             feign_standing: settings.on(Fix::MoveWhileFeigned),
-            // On is the original client's stand; off is the departure.
-            stay_seated_when_hit: !settings.on(Fix::StandWhenHit),
+            // Staying seated is an explicit departure from the original stand.
+            stay_seated_when_hit: settings.on(Fix::StaySittingWhenHit),
         },
     }
 }
@@ -67,7 +67,7 @@ mod tests {
         // The defaults are the original client's: lie down, stand when hit.
         assert_eq!(options(&settings).posture, PostureOptions::default());
         settings.set(Fix::MoveWhileFeigned, true);
-        settings.set(Fix::StandWhenHit, false);
+        settings.set(Fix::StaySittingWhenHit, true);
         assert_eq!(
             options(&settings).posture,
             PostureOptions {

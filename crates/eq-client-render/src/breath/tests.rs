@@ -14,7 +14,7 @@ fn a_drowning_record_from_the_server_empties_air_while_the_head_is_under() {
     let mut online = OnlineState::new(true);
     testing::admit(&mut online, 5, testing::player(7));
     let mut qol = Settings::default();
-    qol.set(Fix::TakeEnvironmentalDamage, true);
+    qol.set(Fix::IgnoreEnvironmentalDamage, false);
     let mut state = AirState::default();
     let start = Instant::now();
     let at = |millis| start + Duration::from_millis(millis);
@@ -73,7 +73,7 @@ fn pending_move_cannot_sample_the_old_projection_or_refill_spent_air() {
     let mut online = OnlineState::new(true);
     testing::admit(&mut online, 5, testing::player(7));
     let mut qol = Settings::default();
-    qol.set(Fix::TakeEnvironmentalDamage, true);
+    qol.set(Fix::IgnoreEnvironmentalDamage, false);
     let mut state = AirState::default();
     let start = Instant::now();
     // The program's tick runs strictly more than a second apart.
@@ -149,7 +149,7 @@ fn missing_head_basis_is_reported_and_interrupts_air_without_damage() {
     assert_eq!(state.breath.air().unwrap().remaining, 0);
 
     let mut qol = Settings::default();
-    qol.set(Fix::TakeEnvironmentalDamage, true);
+    qol.set(Fix::IgnoreEnvironmentalDamage, false);
     let spells = SpellNames::default();
     let amount = state.advance(
         now + Duration::from_millis(2_002),
@@ -336,7 +336,7 @@ fn placement_and_admission_changes_do_not_replay_drowning_ticks() {
 /// Environmental Damage off, neither the air counter nor the heat check
 /// reports anything; turned on, both report, so the test is not empty.
 #[test]
-fn take_environmental_damage_off_withholds_drowning_and_lava_on_a_p99_session() {
+fn ignore_environmental_damage_withholds_drowning_and_lava_on_a_p99_session() {
     use crate::online::testing;
     use eq_client_assets::regions::{Liquid, ZoneRegions};
     use eq_client_core::{hazards::TitaniumEnvironment, inventory::InventoryUpdate};
@@ -379,7 +379,7 @@ fn take_environmental_damage_off_withholds_drowning_and_lava_on_a_p99_session() 
     let at = |seconds: u64| start + Duration::from_millis(seconds * 1_001);
 
     let mut qol = eq_client_core::qol::Settings::default();
-    qol.set(Fix::TakeEnvironmentalDamage, false);
+    qol.set(Fix::IgnoreEnvironmentalDamage, true);
     let mut air = AirState::default();
     let mut heat = lava::Heat::default();
     for seconds in 0..5 {
@@ -395,7 +395,7 @@ fn take_environmental_damage_off_withholds_drowning_and_lava_on_a_p99_session() 
         );
     }
 
-    qol.set(Fix::TakeEnvironmentalDamage, true);
+    qol.set(Fix::IgnoreEnvironmentalDamage, false);
     let mut drowned = false;
     let mut burned = false;
     for seconds in 5..10 {
@@ -426,7 +426,7 @@ fn environmental_prevention_leaves_air_running_but_gills_skip_sampling() {
             Ok((Sample::Submerged(NonZeroU32::MIN), Some(80))),
         )
     };
-    qol.set(Fix::TakeEnvironmentalDamage, false);
+    qol.set(Fix::IgnoreEnvironmentalDamage, true);
     for seconds in [0, 1, 2] {
         assert_eq!(
             state.advance(
@@ -441,7 +441,7 @@ fn environmental_prevention_leaves_air_running_but_gills_skip_sampling() {
         );
     }
     assert_eq!(state.breath.air().unwrap().remaining, 0);
-    qol.set(Fix::TakeEnvironmentalDamage, true);
+    qol.set(Fix::IgnoreEnvironmentalDamage, false);
     assert_eq!(
         state.advance(at(3), online.world(), &qol, 1, LiquidBasis::Observed, wet),
         Some(10)

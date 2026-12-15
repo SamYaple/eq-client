@@ -10990,7 +10990,7 @@ fn a_player_who_turns_the_worlds_damage_off_reports_none() {
         .resource_mut::<crate::options::OptionsState>()
         .options
         .qol
-        .set(Fix::TakeEnvironmentalDamage, false);
+        .set(Fix::IgnoreEnvironmentalDamage, true);
     assert_eq!(reported(&mut app, &receiver), None);
 }
 #[test]
