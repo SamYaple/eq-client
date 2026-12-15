@@ -1,0 +1,120 @@
+//! A scale cycle is temporary fitting, not a second initial arrangement.
+use super::*;
+
+#[test]
+fn measured_actions_return_to_the_initial_gap_with_an_open_options_obstacle() {
+    let install = Install::new("cycle-options", DEFAULTS);
+    for screen in [UVec2::new(1000, 900), UVec2::new(800, 600)] {
+        let mut scene = Scene::new(&install.0, "default", screen, 100, 1.0);
+        scene.settle();
+        scene.enable();
+        scene.clear();
+        let initial = scene.rect(scene.actions);
+        let canonical = scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow];
+        // The retained scale script first opens Options. An explicit floating
+        // window may cover Actions; opening it must not commit another Actions
+        // placement. Use measured UI bounds, without claiming stock Options art.
+        let options = scene
+            .app
+            .world_mut()
+            .spawn((
+                WindowId::Options,
+                Frame::default(),
+                InheritedVisibility::VISIBLE,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(initial.min.x),
+                    top: px(initial.min.y),
+                    width: px(initial.width()),
+                    height: px(initial.height()),
+                    ..default()
+                },
+            ))
+            .id();
+        scene.settle();
+        let options_initial = scene.rect(options);
+        assert!(overlaps(initial, options_initial));
+        round_trip(&mut scene);
+        same_rect(scene.rect(options), options_initial);
+        assert_eq!(
+            scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow],
+            canonical,
+        );
+    }
+}
+
+#[test]
+fn measured_actions_scale_cycles_keep_a_clear_start_and_explicit_edits() {
+    let install = Install::new(
+        "cycle-clear",
+        "[ActionsWindow]\nXPos1000x900=600\nYPos1000x900=600\n",
+    );
+    for explicit in [false, true] {
+        let mut scene = Scene::new(&install.0, "default", UVec2::new(1000, 900), 100, 1.0);
+        scene.settle();
+        scene.enable();
+        if explicit {
+            scene.app.insert_resource(Moves(vec![(
+                WindowId::ActionsWindow,
+                Vec2::new(650.0, 620.0),
+            )]));
+            scene
+                .app
+                .world_mut()
+                .run_system_once(scripted_moves)
+                .unwrap();
+            scene.settle();
+        }
+        round_trip(&mut scene);
+        assert_eq!(
+            scene
+                .app
+                .world()
+                .get::<Frame>(scene.actions)
+                .unwrap()
+                .placed(),
+            explicit
+        );
+    }
+}
+
+pub(super) fn round_trip(scene: &mut Scene) {
+    let initial = scene.rect(scene.actions);
+    let children = scene
+        .app
+        .world()
+        .get::<Children>(scene.actions)
+        .unwrap()
+        .iter()
+        .collect::<Vec<_>>();
+    for _ in 0..2 {
+        for percent in [150, 75, 100] {
+            scene.scale(percent);
+            let rect = scene.rect(scene.actions);
+            assert!(rect.min.cmpge(-Vec2::ONE).all());
+            assert!(rect.max.cmple(scene.screen.as_vec2() + Vec2::ONE).all());
+        }
+        same_rect(scene.rect(scene.actions), initial);
+        assert_eq!(
+            scene
+                .app
+                .world()
+                .get::<Children>(scene.actions)
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>(),
+            children,
+        );
+    }
+}
+
+fn same_rect(actual: Rect, expected: Rect) {
+    assert!(
+        (actual.min - expected.min).abs().max_element() <= 1.0,
+        "{actual:?} != {expected:?}"
+    );
+    assert!(
+        (actual.max - expected.max).abs().max_element() <= 1.0,
+        "{actual:?} != {expected:?}"
+    );
+}
