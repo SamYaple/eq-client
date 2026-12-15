@@ -13,6 +13,7 @@ use eq_client_core::{
 };
 
 #[cfg(test)]
+#[path = "distant_tests.rs"]
 mod tests;
 
 #[derive(Component)]
