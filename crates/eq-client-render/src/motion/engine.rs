@@ -233,10 +233,7 @@ pub(crate) fn stop_autorun_after_failed_script(
 pub(crate) fn input(params: InputParams, mut changes: InputChanges) {
     let seated = changes.outbox.take_seat_request(params.online.world());
     if seated {
-        changes.controls.choices.autorun = false;
-        // Sitting also zeros native forward speed (0x483720..0x48379c).
-        // Retire the old ground/playback tail, keeping held keys and gravity.
-        changes.controls.pause_prediction();
+        changes.controls.take_seat();
     }
     let collision = params.collision.view(&params.online);
     let world = params.online.world();

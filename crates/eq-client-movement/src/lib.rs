@@ -1431,6 +1431,18 @@ impl Controls {
         self.sample.last_accepted = self.now();
     }
 
+    /// Takes a seat the player asked for. Sitting zeroes the program's
+    /// forward speed (0x483720..0x48379c): autorun ends and the old ground
+    /// and playback tail retire, with held keys and gravity kept. Travel
+    /// the last sample reported still owes the session its stop
+    /// (`seat_turns`), so that is kept through the pause.
+    pub fn take_seat(&mut self) {
+        let travelling = self.sample.moving;
+        self.choices.autorun = false;
+        self.pause_prediction();
+        self.sample.moving = travelling;
+    }
+
     /// Stops prediction without revoking the session's calibration. A pending
     /// proposal still owns the movement slot until its result or its admission ends.
     pub fn pause_prediction(&mut self) {
@@ -1674,6 +1686,16 @@ impl Controls {
     /// for the program's own spawn speed (+0x48, recording checklist 6.488).
     pub const fn moving(&self) -> bool {
         self.sample.moving
+    }
+
+    /// Whether a seated, still player's sample is a turn that names no
+    /// point. One who sat while travelling (a follower, whom the seat
+    /// holds) still owes the session the stop that ends that travel: the
+    /// first still sample after a moving one is an ordinary sample at the
+    /// point they have, and the turns come after it. The one rule for both
+    /// the ordinary sample and the ground frame.
+    pub(crate) const fn seat_turns(&self) -> bool {
+        !self.sample.moving
     }
 
     /// How fast the player's water step moves it across, in units a

@@ -104,7 +104,7 @@ pub(crate) fn propose(
         && stands(launched.previous_airborne.as_ref())
         && stands(controls.vertical.airborne.as_ref())
         && seated(reads);
-    let turn = still && boat.is_none();
+    let turn = still && boat.is_none() && controls.seat_turns();
     let position = if still { origin } else { position };
     if let Some(plan) = shore.as_mut()
         && position.distance_squared(landing + Vec3::Y * body.feet_offset) > 1e-8
@@ -153,11 +153,12 @@ pub(crate) fn propose(
 
 /// Whether a body stands on its floor. A body that can fall keeps its
 /// controller while it stands: it is in the air only while the controller
-/// has a peak since the feet left the ground, or a speed of its own.
+/// has a peak since the feet left the ground, or a speed up or down. The
+/// speed along the ground is no sign of it: the controller keeps that of
+/// the last step while the feet are down, so a body that has just run
+/// stands as surely as one that never moved.
 fn stands(airborne: Option<&eq_client_core::movement::AirborneController>) -> bool {
-    airborne.is_none_or(|airborne| {
-        airborne.peak().is_none() && airborne.velocity() == 0.0 && airborne.drift() == Vec3::ZERO
-    })
+    airborne.is_none_or(|airborne| airborne.peak().is_none() && airborne.velocity() == 0.0)
 }
 
 /// Whether the player sits.

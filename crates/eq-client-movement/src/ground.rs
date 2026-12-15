@@ -722,6 +722,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         && direction == Vec3::ZERO
         && current.carrier.is_none()
         && current.motion.velocity() == Vec3::ZERO
+        && controls.seat_turns()
         && online.world().player().is_some_and(|player| {
             online.world().posture(player.spawn_id) == Some(eq_client_core::PostureState::Sitting)
         });
