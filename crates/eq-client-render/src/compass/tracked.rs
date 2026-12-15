@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 pub(super) struct Area;
 
 #[derive(Component)]
-struct Fallback;
+pub(super) struct Fallback;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Hint {
