@@ -6,6 +6,8 @@ mod cycles;
 mod guards;
 #[path = "actions_harness.rs"]
 mod harness;
+#[path = "protected.rs"]
+mod protected;
 use harness::{Install, Scene, overlaps};
 
 const DEFAULTS: &str = "[ActionsWindow]\nXPos1920x1200=1776\nYPos1920x1200=1012\nXPos2560x1600=2416\nYPos2560x1600=1412\n";
@@ -211,6 +213,7 @@ fn installed_actions_clear_launcher_and_keep_saved_layouts() {
             }
         }
     }
+    protected::check(&directory);
 }
 
 fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hidden: bool) {
