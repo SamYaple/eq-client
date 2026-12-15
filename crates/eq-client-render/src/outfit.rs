@@ -147,7 +147,11 @@ type Characters<'w, 's> = Query<
         Option<&'static super::entities::RemoteEntity>,
         Option<&'static super::select_preview::Look>,
     ),
-    Without<super::creation_preview::Figure>,
+    (
+        Without<super::creation_preview::Figure>,
+        // A distant mask uses the base model and must never borrow the player's outfit.
+        Without<crate::entities::outline::Distant>,
+    ),
 >;
 
 /// Redraws a character's parts and held items whenever its gear changes:

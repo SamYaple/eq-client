@@ -1,4 +1,4 @@
-//! An isolated view of the meshes already drawn for tracked names. The
+//! An isolated view of the models for tracked names. The
 //! compositor uses its alpha edge over the gameplay camera; scenery and
 //! unrelated entities never participate in the mask.
 use super::NearbyEntities;
@@ -29,6 +29,9 @@ use std::collections::{BTreeMap, HashSet};
 const MASK_LAYER: usize = 3;
 const MAX_MASK_EDGE: u32 = 1536;
 
+mod distant;
+pub(crate) use distant::Distant;
+
 #[cfg(test)]
 mod preview;
 
@@ -57,6 +60,8 @@ struct Composite;
 struct Mask {
     size: UVec2,
     selected: HashSet<Entity>,
+    replaced: HashSet<Entity>,
+    reach: f32,
 }
 
 /// Draw after the normal scene updates, including the model's new pose and gear.
@@ -64,7 +69,7 @@ pub(crate) fn register(app: &mut App) {
     install_shader(app);
     app.add_systems(
         Update,
-        (select, sync_layers, composite)
+        (distant::update, select, sync_layers, composite)
             .chain()
             .in_set(crate::Stage::Present)
             .after(crate::map::control_actions)
@@ -97,6 +102,22 @@ fn remote_roots<'a>(
     })
 }
 
+fn enabled(
+    online: &OnlineState,
+    options: &Presentation,
+    watches: &WatchState,
+    loading: Option<&Loading>,
+) -> bool {
+    options.outlines()
+        && online
+            .world()
+            .can(eq_client_core::Capability::GameplayDepartures)
+        && watches.has_names()
+        && online.world().in_world()
+        && !online.scene_loading()
+        && !loading.is_some_and(Loading::covered)
+}
+
 fn select(
     (online, nearby, options, watches): (
         Res<OnlineState>,
@@ -111,22 +132,20 @@ fn select(
     parts: Query<&Visibility, With<Mesh3d>>,
     mut mask: ResMut<Mask>,
 ) {
-    let wanted = &mut mask.selected;
+    let Mask {
+        selected: wanted,
+        replaced,
+        ..
+    } = &mut *mask;
     wanted.clear();
     let world = online.world();
-    if !options.outlines()
-        || !world.can(eq_client_core::Capability::GameplayDepartures)
-        || !watches.has_names()
-        || !world.in_world()
-        || online.scene_loading()
-        || loading.is_some_and(|loading| loading.covered())
-    {
+    if !enabled(&online, &options, &watches, loading.as_deref()) {
         return;
     }
     let player = world.player().filter(|player| watches.tracks(&player.name));
     let own = player.and_then(|_| own.single().ok());
     let remotes = remote_roots(world, &nearby, |name| watches.tracks(name));
-    for root in remotes.chain(own) {
+    for root in remotes.chain(own).filter(|root| !replaced.contains(root)) {
         let Ok((model, visibility)) = models.get(root) else {
             // The ordinary scene can use a box when a model is missing.
             // Only real model geometry defines the tracking silhouette.
@@ -239,7 +258,7 @@ type OutlineCamera<'w, 's> = Query<
     With<MaskCamera>,
 >;
 
-/// Keep the mask camera at the gameplay camera's pose and clip range.
+/// Keep the gameplay pose and extend only the mask's far plane for distant models.
 /// Its output exists only when a tracked model needs a silhouette.
 fn composite(
     mut commands: Commands,
@@ -257,10 +276,9 @@ fn composite(
     >,
     (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<EdgeMaterial>>),
 ) {
-    let view = main
-        .single()
-        .ok()
-        .filter(|(_, camera, ..)| camera.is_active && !mask.selected.is_empty());
+    let view = main.single().ok().filter(|(_, camera, ..)| {
+        camera.is_active && (!mask.selected.is_empty() || mask.reach > 0.0)
+    });
     let active = view.and_then(|(entity, camera, pose, projection)| {
         let size = camera
             .viewport
@@ -273,7 +291,12 @@ fn composite(
                     .map(|window| UVec2::new(window.physical_width(), window.physical_height()))
             })
             .or_else(|| camera.physical_viewport_size())?;
-        Some((entity, pose, projection, texture_size(size)?))
+        Some((
+            entity,
+            pose,
+            distant::projection(projection, mask.reach),
+            texture_size(size)?,
+        ))
     });
     let Some((main, pose, projection, size)) = active else {
         for (mut camera, ..) in &mut cameras {
@@ -295,7 +318,7 @@ fn composite(
         }
         camera.is_active = true;
         mask_pose.set_if_neq(*pose);
-        mask_projection.clone_from(projection);
+        *mask_projection = projection;
         ui_camera.0 = main;
         visibility.set_if_neq(Visibility::Inherited);
         return;
@@ -316,7 +339,7 @@ fn composite(
         Tonemapping::None,
         Msaa::Off,
         *pose,
-        projection.clone(),
+        projection,
     ));
     commands.spawn((
         Composite,

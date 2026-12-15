@@ -1,4 +1,4 @@
-//! Nearby spawn presentation. Distant entities retain state but own no render objects.
+//! Nearby spawn presentation. Distant tracked silhouettes live only on the outline layer.
 
 mod appearance;
 pub(super) mod outline;
