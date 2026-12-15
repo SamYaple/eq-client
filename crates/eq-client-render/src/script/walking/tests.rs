@@ -740,6 +740,7 @@ fn explicit_grid_only_walk_still_runs_for_a_body_outside_mesh_profiles() {
     }
 }
 
+#[path = "../tests/walking_movement_input.rs"]
 mod movement_input;
 
 #[test]

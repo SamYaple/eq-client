@@ -1,4 +1,5 @@
 //! Actual outbox commands, typed updates, core replies and rendered notices.
+#[path = "../tests/loot_requests_presentation.rs"]
 mod presentation;
 use super::*;
 use crate::trade::{Action, TradeState};

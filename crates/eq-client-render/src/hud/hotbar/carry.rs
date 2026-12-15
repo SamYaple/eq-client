@@ -532,7 +532,9 @@ fn put_down(bindings: &mut Bindings, index: usize, hotkey: Action) -> Option<Act
 }
 
 #[cfg(test)]
+#[path = "../tests/hotbar_carry_pointer_tests.rs"]
 pub(crate) mod pointer_tests;
 
 #[cfg(test)]
+#[path = "../tests/hotbar_carry.rs"]
 mod tests;

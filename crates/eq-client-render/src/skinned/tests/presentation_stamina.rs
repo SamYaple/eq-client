@@ -291,8 +291,11 @@ fn other_dialects_keep_base_stamina_and_titanium_requires_current_inputs() {
     assert_eq!(shown(&online, &names, 6), "~85");
 }
 
+#[path = "presentation_stamina_landings.rs"]
 mod landings;
 
+#[path = "presentation_stamina_estimates.rs"]
 mod estimates;
 
+#[path = "presentation_stamina_self_landing.rs"]
 mod self_landing;

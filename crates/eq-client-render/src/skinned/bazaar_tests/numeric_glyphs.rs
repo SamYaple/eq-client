@@ -16,6 +16,7 @@ use bevy::{
     },
 };
 
+#[path = "numeric_edits.rs"]
 mod edits;
 
 fn shaping(app: &mut App, scale: f32) {

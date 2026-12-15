@@ -458,4 +458,5 @@ fn hud_layout_and_button_focus_survive_a_smaller_world_at_all_scales() {
     }
 }
 
+#[path = "../tests/render_gpu.rs"]
 mod gpu;

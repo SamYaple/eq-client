@@ -2,7 +2,9 @@
 use super::*;
 use bevy::{ecs::system::RunSystemOnce, ui::ComputedStackIndex};
 
+#[path = "first_scale.rs"]
 mod first_scale;
+#[path = "painted_query.rs"]
 mod painted_query;
 
 const FIND: &str = "BZR_FindTraderButton";

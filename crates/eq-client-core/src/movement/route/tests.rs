@@ -396,7 +396,8 @@ fn a_route_searched_off_the_caller_follows_the_same_waypoints_and_doors() {
                 let now = Duration::from_millis(tick);
                 match route.next(&world, start, goal, 256, now) {
                     RouteStep::Searching if Instant::now() < deadline => {
-                        std::thread::sleep(Duration::from_millis(1));
+                        // The simulated tick advances above. Give the worker a turn.
+                        std::thread::yield_now();
                     }
                     RouteStep::Searching => panic!("the search never finished"),
                     step => return step,

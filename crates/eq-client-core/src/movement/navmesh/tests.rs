@@ -2445,6 +2445,7 @@ fn islands_near_the_main_ones_size_count_as_walked_too() {
     assert_eq!(walked.len(), 2);
 }
 
+#[path = "../tests/navmesh_doors.rs"]
 mod doors;
 
 /// A 144-unit floor with ten clusters of one to four small solids, squashed

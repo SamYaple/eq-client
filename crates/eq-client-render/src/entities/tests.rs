@@ -342,7 +342,8 @@ fn a_spawn_drawn_late_is_carried_and_its_corpse_lies_still() {
     let mut walker = testing::pet(5, 0);
     walker.pet_owner = None;
     testing::spawns(&mut online, vec![walker]);
-    let reported = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
+    let now = Instant::now();
+    let reported = now.checked_sub(Duration::from_secs(2)).unwrap();
     testing::news_at(
         &mut online,
         [WorldEvent::Position {
@@ -358,7 +359,8 @@ fn a_spawn_drawn_late_is_carried_and_its_corpse_lies_still() {
         reported,
     );
     let mut app = App::new();
-    app.insert_resource(online)
+    app.insert_resource(crate::real_clock::TestNow(now))
+        .insert_resource(online)
         .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
         .init_resource::<Time>()
         .add_systems(Update, interpolate);
@@ -379,7 +381,7 @@ fn a_spawn_drawn_late_is_carried_and_its_corpse_lies_still() {
     app.world_mut().despawn(walking);
     // It dies; the corpse is drawn anew where the walker had got to,
     // and lies there.
-    testing::news(
+    testing::news_at(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         [WorldEvent::Death(Death {
             spawn_id: 5,
@@ -388,10 +390,11 @@ fn a_spawn_drawn_late_is_carried_and_its_corpse_lies_still() {
             bind_zone_id: 0,
             corpse_name: None,
         })],
+        now,
     );
     let (corpse, fell) = drawn(&mut app);
     assert!(fell.x > 22.0 && fell.x < 24.5, "{fell:?}");
-    std::thread::sleep(Duration::from_millis(50));
+    app.insert_resource(crate::real_clock::TestNow(now + Duration::from_millis(50)));
     app.update();
     let lies = app.world().get::<Transform>(corpse).unwrap().translation;
     let lies = eq_client_core::world_position(lies.to_array(), 0.0);
@@ -413,7 +416,8 @@ fn a_rider_is_carried_with_its_boat_between_reports() {
     // floats off its side, both last reported 2 s ago, with no motion
     // of their own. The program carries a linked rider with the boat
     // between reports (read R49-27 (d), (e), 6.611).
-    let reported = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
+    let now = Instant::now();
+    let reported = now.checked_sub(Duration::from_secs(2)).unwrap();
     let mut online = OnlineState::new(true);
     testing::admit(&mut online, 1, testing::player(7));
     let mut boat = testing::pet(8, 0);
@@ -492,7 +496,8 @@ fn a_rider_is_carried_with_its_boat_between_reports() {
         std::sync::Arc::new(CollisionMesh::new(deck(0.0)).unwrap()),
     )]);
     let mut app = App::new();
-    app.insert_resource(online)
+    app.insert_resource(crate::real_clock::TestNow(now))
+        .insert_resource(online)
         .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
         .insert_resource(super::super::Collision(Some(collision)))
         .init_resource::<Time>()
@@ -520,14 +525,14 @@ fn a_rider_is_carried_with_its_boat_between_reports() {
         forward: 0.0,
         turn: 0.0,
     };
-    let updates = carriers.observe(&sailed, GameDialect::Titanium, Instant::now());
-    testing::news(
+    let updates = carriers.observe(&sailed, GameDialect::Titanium, now);
+    testing::news_at(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         [sailed, WorldEvent::Carriers(updates)],
+        now,
     );
     app.update();
     // Where the boat has carried the rider's point on its deck.
-    let now = Instant::now();
     let pose = carriers.latest(8).unwrap().pose(now);
     assert!(pose.x > 30.0, "{pose:?}");
     let local = carrier_local(
@@ -550,17 +555,18 @@ fn a_rider_is_carried_with_its_boat_between_reports() {
     assert!((swimmer.x - 60.0).abs() < 0.01, "{swimmer:?}");
     // The boat is gone: the rider goes on in the world from where it
     // last had it, and is not carried further.
-    testing::news(
+    testing::news_at(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         [WorldEvent::Carriers(carriers.observe(
             &WorldEvent::Despawn(8),
             GameDialect::Titanium,
-            Instant::now(),
+            now,
         ))],
+        now,
     );
     app.update();
     let left = drawn(&app, on_deck);
-    std::thread::sleep(Duration::from_millis(50));
+    app.insert_resource(crate::real_clock::TestNow(now + Duration::from_millis(50)));
     app.update();
     let still = drawn(&app, on_deck);
     assert!(

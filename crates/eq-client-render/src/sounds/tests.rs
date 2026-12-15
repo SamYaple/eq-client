@@ -36,6 +36,7 @@ fn install(tag: &str) -> PathBuf {
 #[test]
 fn a_sound_plays_or_the_missing_output_is_logged_without_ending_the_app() {
     use bevy::time::TimeUpdateStrategy;
+    use std::time::{Duration, Instant};
     let output = rodio::DeviceSinkBuilder::open_default_sink().is_ok();
     let folder = install("output");
     let files = eq_client_assets::sounds::SoundFiles {
@@ -49,9 +50,7 @@ fn a_sound_plays_or_the_missing_output_is_logged_without_ending_the_app() {
         AssetPlugin::default(),
         bevy::audio::AudioPlugin::default(),
     ))
-    .insert_resource(TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::from_millis(100),
-    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
     .insert_resource(Sounds {
         bank: Some(Arc::new(Mutex::new(
             SoundBank::open(&folder, files).unwrap(),
@@ -64,19 +63,24 @@ fn a_sound_plays_or_the_missing_output_is_logged_without_ending_the_app() {
     app.world_mut()
         .resource_mut::<Sounds>()
         .play("SWING.WAV", None);
-    // The file is read off the frame; wait for it in real time.
+    // Freeze playback time during the asynchronous file read. The wall
+    // clock only bounds a hung worker.
+    let deadline = Instant::now() + Duration::from_secs(1);
     let mut started = false;
-    for _ in 0..200 {
+    while Instant::now() < deadline {
         app.update();
         let mut playing = app.world_mut().query::<&Playing>();
         if playing.iter(app.world()).next().is_some() {
             started = true;
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::yield_now();
     }
     assert!(started, "the sound was never started");
     // Well past the sound's length and the grace after it.
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        100,
+    )));
     for _ in 0..30 {
         app.update();
     }

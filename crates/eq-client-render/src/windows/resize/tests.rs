@@ -1,6 +1,7 @@
 use super::super::{DragHandle, DragState, Frame, PositionLocked, input};
 use super::*;
 
+#[path = "../tests/resize_off_axis.rs"]
 mod off_axis;
 
 fn fixture(scale: f32, sizable: bool) -> (App, Entity) {

@@ -1,5 +1,7 @@
 //! Synthetic control requests through the production receiver and driver.
+#[path = "../tests/control_checklist.rs"]
 mod checklist;
+#[path = "../tests/control_scope.rs"]
 mod scope;
 
 use super::*;

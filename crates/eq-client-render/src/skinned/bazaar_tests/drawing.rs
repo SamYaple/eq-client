@@ -2,6 +2,7 @@
 use super::*;
 use bevy::ui::CalculatedClip;
 
+#[path = "resizing.rs"]
 mod resizing;
 
 fn layout(app: &mut App) {

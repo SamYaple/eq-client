@@ -20,8 +20,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "../tests/headroom_aft.rs"]
 mod aft;
+#[path = "../tests/headroom_forward.rs"]
 mod forward;
+#[path = "../tests/headroom_ship_fixture.rs"]
 mod ship_fixture;
 
 const HUMAN: PlayerBody = PlayerBody {

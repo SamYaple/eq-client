@@ -183,4 +183,5 @@ fn add_buffs(world: &ClientWorld, names: &SpellNames, bonuses: &mut Bonuses) -> 
 }
 
 #[cfg(test)]
+#[path = "../tests/presentation_stamina.rs"]
 mod tests;

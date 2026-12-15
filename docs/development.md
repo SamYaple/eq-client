@@ -152,6 +152,24 @@ Keep proprietary assets, raw captures, credentials, account/character identifier
 and official-client text out of public fixtures and reports. Read installed text
 at runtime by its string identifier instead of copying it into tests.
 
+## Tests
+
+Test game and layout rules with plain functions that take values and return
+values. For movement, follow the [movement bench](../crates/eq-client-movement/src/bench.rs).
+
+- Build a Bevy `App` only to test wiring. Use the first comment line to name
+  what the test checks, such as system order, a resource registered by a
+  plugin, or an observer firing.
+- For a pixel or drawn-layout test, explain in its doc comment what a plain
+  function cannot verify.
+- Never sleep in a test. Control time through the clock the code reads, such
+  as `RealClock`, a `now` argument or a manually advanced `Time`.
+- Mark tests that need an install, a GPU or audio hardware with
+  `#[ignore = "requires ..."]`. Read their inputs from `EQ_PROBE_*` variables
+  and keep them out of the default suite.
+- Keep test files at most one folder below the module they test, for example
+  `feature/tests/<topic>.rs`.
+
 ## Lint allowances
 
 Clippy's pedantic group is on for the workspace. An `#[allow(..)]` is a last

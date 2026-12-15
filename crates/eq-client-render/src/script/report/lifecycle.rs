@@ -189,4 +189,5 @@ fn bounded(report: &Value) -> String {
 }
 
 #[cfg(test)]
+#[path = "../tests/report_lifecycle.rs"]
 mod tests;

@@ -11,6 +11,7 @@ use eq_client_core::{SpellbookCommand, stamp::Stamped};
 use std::time::Instant;
 
 #[cfg(test)]
+#[path = "../tests/sets_apply.rs"]
 mod tests;
 
 pub(super) struct Apply {

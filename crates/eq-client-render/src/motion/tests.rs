@@ -4412,7 +4412,8 @@ fn move_from_with_surface(
     let origin = feet + Vec3::Y * 3.75;
     let placement = world_position(origin.to_array(), heading);
     // The session bounds every sample as a Titanium server's would.
-    let start = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+    let mut now = Instant::now();
+    let start = now.checked_sub(Duration::from_secs(1)).unwrap();
     let mut session = eq_network_game::movement::MotionSession::new(11, 7, placement, start)
         .unwrap()
         .with_swimming(true)
@@ -4507,7 +4508,8 @@ fn move_from_with_surface(
     }
     let mut seen = Vec::new();
     for _ in 0..samples * 8 {
-        std::thread::sleep(Duration::from_millis(17));
+        now += Duration::from_millis(17);
+        sample_clock(&mut app, now);
         app.update();
         while let Ok(command) = receiver.try_recv() {
             if let ClientCommand::Motion(Stamped {
@@ -4523,9 +4525,7 @@ fn move_from_with_surface(
             }) = command
             {
                 let request = stamp.on(request);
-                if let Err(error) =
-                    session.send_move_sample(request.as_ref(), Instant::now(), |_| Ok(()))
-                {
+                if let Err(error) = session.send_move_sample(request.as_ref(), now, |_| Ok(())) {
                     return Err(format!(
                         "{:?} {:?} at {:?}: {error}; before {seen:?}",
                         request.command.mode,
@@ -9380,23 +9380,24 @@ fn stalled_frames_are_capped_and_only_one_proposal_can_be_in_flight() {
     assert!((resumed.position.x - request.command.position.x).abs() < 0.0001);
 }
 
+fn sample_clock(app: &mut App, now: Instant) {
+    app.world_mut().resource_mut::<Controls>().test.now = Some(now);
+    app.world_mut()
+        .resource_mut::<crate::outbox::Outbox>()
+        .set_test_time(now);
+}
+
 #[test]
 fn a_held_key_covers_the_grant_with_each_round_trip_included() {
     // Keep the production input/outbox/answer path, with one clock for the
     // sampler and request stamps. CPU time spent in app.update is not a
     // simulated part of the 40 ms round trip or 100 ms acceptance gate.
     let (mut app, receiver) = app();
-    let clock = |app: &mut App, now| {
-        app.world_mut().resource_mut::<Controls>().test.now = Some(now);
-        app.world_mut()
-            .resource_mut::<crate::outbox::Outbox>()
-            .set_test_time(now);
-    };
     let start = Instant::now();
     let gate = Duration::from_millis(100);
     let round_trip = Duration::from_millis(40);
     let cycle = gate + round_trip;
-    clock(&mut app, start);
+    sample_clock(&mut app, start);
     app.world_mut()
         .resource_mut::<Controls>()
         .sample
@@ -9406,7 +9407,7 @@ fn a_held_key_covers_the_grant_with_each_round_trip_included() {
     let mut sample_at = start + gate;
     let mut elapsed = 0.0_f32;
     while held < 1.0 {
-        clock(&mut app, sample_at);
+        sample_clock(&mut app, sample_at);
         app.update();
         let ClientCommand::Step(Stamped {
             stamp,
@@ -9428,7 +9429,7 @@ fn a_held_key_covers_the_grant_with_each_round_trip_included() {
         assert!(moved <= 6.0 * elapsed + 0.0001);
 
         // The outstanding request still owns the slot before its answer.
-        clock(
+        sample_clock(
             &mut app,
             (sample_at + round_trip)
                 .checked_sub(Duration::from_millis(1))
@@ -9441,14 +9442,14 @@ fn a_held_key_covers_the_grant_with_each_round_trip_included() {
             Some(Held::Waiting)
         );
         let answered_at = sample_at + round_trip;
-        clock(&mut app, answered_at);
+        sample_clock(&mut app, answered_at);
         accept_now(&mut app, &request);
         let controls = app.world().resource::<Controls>();
         assert_eq!(controls.sample.last_accepted, answered_at);
         assert_eq!(controls.sample.last_sent, Some(sample_at));
         assert!(controls.sample.pending.is_none());
         // The next sample is still gated one millisecond before 100 ms.
-        clock(
+        sample_clock(
             &mut app,
             (answered_at + gate)
                 .checked_sub(Duration::from_millis(1))

@@ -1,6 +1,8 @@
 //! Untouched Actions and the real client launcher, through measured UI layout.
 use super::*;
+#[path = "actions_guards.rs"]
 mod guards;
+#[path = "actions_harness.rs"]
 mod harness;
 use harness::{Install, Scene, overlaps};
 

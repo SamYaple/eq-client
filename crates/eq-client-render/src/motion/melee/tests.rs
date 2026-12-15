@@ -9,9 +9,13 @@ use eq_client_core::{ClientCommand, SpawnState, WorldEvent, qol::Fix};
 use eq_client_core::{combat::CombatCommand, stamp::Stamped};
 use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 
+#[path = "../tests/melee_cadence.rs"]
 mod cadence;
+#[path = "../tests/melee_lock.rs"]
 mod lock;
+#[path = "../tests/melee_stand_off.rs"]
 mod stand_off;
+#[path = "../tests/melee_transitions.rs"]
 mod transitions;
 
 fn spawn(distance: f32) -> SpawnState {

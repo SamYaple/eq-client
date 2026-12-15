@@ -444,4 +444,5 @@ pub(crate) fn presentation(
 }
 
 #[cfg(test)]
+#[path = "../tests/hotbar_scripts.rs"]
 pub(crate) mod tests;

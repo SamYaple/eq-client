@@ -3,6 +3,7 @@
 use super::*;
 use eq_client_assets::sidl::{Border, TitleBar, WindowTemplate};
 
+#[path = "grid_controls.rs"]
 mod grid_controls;
 
 fn painted_app(

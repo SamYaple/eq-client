@@ -1,4 +1,5 @@
 //! Production receive, reconciliation and both presentation branches, frame by frame.
+#[path = "loot_requests_presentation_range.rs"]
 mod range;
 use super::*;
 use crate::{outbox::Outbox, skinned::Skinned, trade::Panel, windows::WindowId};

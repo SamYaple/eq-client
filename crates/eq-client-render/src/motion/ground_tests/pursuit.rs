@@ -4,6 +4,7 @@ use crate::keys::Act;
 use eq_client_core::{SpawnKind, WorldEvent, WorldPosition, qol::Fix};
 use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 
+#[path = "pursuit_background.rs"]
 mod background;
 
 fn pursuit(known: bool, bridge: bool) -> Scene {
@@ -323,4 +324,5 @@ fn pursuit_6716_manual_native_ground_keeps_its_owner_until_release() {
     assert!(proposals > 0 && travel > 1.);
 }
 
+#[path = "pursuit_script_walk.rs"]
 mod script_walk;

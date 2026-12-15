@@ -2,6 +2,7 @@ use super::*;
 use eq_client_assets::path_style::LoadedFrame;
 use std::time::Duration;
 
+#[path = "../tests/presentation_offscreen.rs"]
 mod offscreen;
 
 fn synthetic_style() -> Style {

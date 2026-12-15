@@ -104,7 +104,8 @@ fn follow(from: Vec3, goal: Vec3, limit: usize) -> (Vec3, f32, bool) {
     let mut feet = from;
     let (mut peak, mut routed) = (0.0_f32, false);
     let started = Instant::now();
-    for frame in 0..limit {
+    let mut frame = 0;
+    while frame < limit {
         let toward = aim(
             &mut script,
             &online,
@@ -144,10 +145,10 @@ fn follow(from: Vec3, goal: Vec3, limit: usize) -> (Vec3, f32, bool) {
             .as_ref()
             .is_some_and(eq_client_core::movement::Route::is_searching)
         {
-            // Let the real background planner finish between simulated frames.
-            std::thread::sleep(Duration::from_millis(1));
-        } else {
+            // Background polls do not spend simulated movement frames.
             std::thread::yield_now();
+        } else {
+            frame += 1;
         }
     }
     panic!(
@@ -200,6 +201,7 @@ fn a_chase_without_a_grounded_path_can_still_use_a_harmless_drop() {
     script.chase_needs_route = true;
     let target = online.world().spawn(9).unwrap().state.position;
     let start = Instant::now();
+    let mut now = Duration::ZERO;
     loop {
         let next = aim(
             &mut script,
@@ -211,7 +213,7 @@ fn a_chase_without_a_grounded_path_can_still_use_a_harmless_drop() {
             Some(&AirborneController::default()),
             target,
             1.,
-            start.elapsed(),
+            now,
         )
         .unwrap();
         if next.is_some() {
@@ -220,7 +222,8 @@ fn a_chase_without_a_grounded_path_can_still_use_a_harmless_drop() {
             break;
         }
         assert!(start.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(1));
+        now += Duration::from_millis(1);
+        std::thread::yield_now();
     }
 }
 
@@ -276,6 +279,7 @@ fn an_isolated_platform_refuses_before_an_unconsented_descent() {
     let target = online.world().spawn(9).unwrap().state.position;
     let mut feet = Vec3::new(9.0, 53.0, 0.0);
     let started = Instant::now();
+    let mut now = Duration::ZERO;
     loop {
         let result = aim(
             &mut script,
@@ -287,7 +291,7 @@ fn an_isolated_platform_refuses_before_an_unconsented_descent() {
             Some(&AirborneController::default()),
             target,
             1.0,
-            started.elapsed(),
+            now,
         );
         match result {
             Err(reason) => {
@@ -317,13 +321,8 @@ fn an_isolated_platform_refuses_before_an_unconsented_descent() {
             started.elapsed() < Duration::from_secs(30),
             "unsafe chase never reported its refusal"
         );
-        if script
-            .route
-            .as_ref()
-            .is_some_and(eq_client_core::movement::Route::is_searching)
-        {
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        now += Duration::from_millis(1);
+        std::thread::yield_now();
     }
 }
 

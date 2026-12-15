@@ -15,6 +15,7 @@ use bevy::{prelude::*, text::LineBreak};
 use std::{fmt::Write as _, time::Instant};
 
 #[cfg(test)]
+#[path = "../tests/sets_ui.rs"]
 mod tests;
 
 #[derive(Default)]
