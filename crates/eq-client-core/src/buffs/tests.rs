@@ -536,6 +536,103 @@ fn songs_are_modelled_into_the_short_window_and_unknown_bands_stay_unplaced() {
 }
 
 #[test]
+fn unplaced_effects_fill_only_free_buttons_in_their_own_window() {
+    use EffectWindow::{Long, Short};
+
+    let mut state = BuffTracker::default();
+    state.replace_snapshot(BTreeMap::from([(0, buff(10)), (25, buff(11))]), 25, now());
+    let short = lands(Some(Band {
+        beneficial: true,
+        short: true,
+        last: false,
+    }));
+    state.observe_effect(effect(12), &short, now());
+    assert_eq!(state.slot_of(12), Some(26));
+
+    // Unknown occupancy keeps the later effects unslotted in both bands.
+    state.observe_effect(effect(13), &lands(None), now());
+    for spell in [14, 15, 14] {
+        state.observe_effect(effect(spell), &short, now());
+        assert_eq!(state.unplaced_reason(spell), Some(NoSlot::OccupancyUnknown));
+    }
+    assert_eq!(state.revision(), 1);
+    assert_eq!(state.unslotted().count(), 3);
+    assert!(matches!(state.in_window(Long, 0), Some(Shown::Slot(0, _))));
+    assert!(matches!(
+        state.in_window(Short, 0),
+        Some(Shown::Slot(25, _))
+    ));
+    assert!(matches!(
+        state.in_window(Short, 1),
+        Some(Shown::Modelled(26, _))
+    ));
+    for (window, button, id) in [(Long, 1, 13), (Short, 2, 14), (Short, 3, 15)] {
+        assert!(matches!(state.in_window(window, button),
+            Some(Shown::Unplaced(effect)) if effect.spell_id == id));
+        assert_eq!(state.slot_of(id), None);
+        assert!(state.modelled_record(id).is_none());
+    }
+    assert_eq!(state.in_window(Long, 2), None);
+    assert_eq!(state.in_window(Short, 4), None);
+    assert_eq!(state.in_window(Short, u32::MAX), None);
+    // A received long slot overrides the short display hint immediately.
+    state.apply(titanium(Applies::BySpell, 4, 14, Some(buff(14))), now());
+    assert_eq!(state.unplaced_reason(14), None);
+    assert!(matches!(state.in_window(Long, 4), Some(Shown::Slot(4, b)) if b.spell_id == 14));
+    assert!(matches!(state.in_window(Short, 2), Some(Shown::Unplaced(e)) if e.spell_id == 15));
+    assert_eq!(state.in_window(Short, 3), None);
+}
+
+#[test]
+fn an_unplaced_short_effect_opens_only_until_a_fade_correction_or_new_admission() {
+    let short = lands(Some(Band {
+        beneficial: true,
+        short: true,
+        last: false,
+    }));
+    let mut state = BuffTracker::default();
+    for update in [
+        Some(titanium(Applies::FadeBySpell, 25, 52, None)),
+        Some(titanium(Applies::BySpell, 2, 52, Some(buff(52)))),
+        None,
+    ] {
+        state.replace_snapshot(BTreeMap::new(), 25, now());
+        state.observe_effect(effect(51), &lands(None), now());
+        state.observe_effect(effect(52), &short, now());
+        assert!(state.has_short());
+        if let Some(update) = update {
+            state.apply(update, now());
+        } else {
+            state.replace_snapshot(BTreeMap::new(), 25, now());
+        }
+        assert!(!state.has_short());
+        assert_eq!(state.in_window(EffectWindow::Short, 0), None);
+        assert_eq!(state.unplaced_reason(52), None);
+    }
+}
+
+#[test]
+fn a_short_flag_alone_cannot_move_an_unplaced_effect_to_songs() {
+    for (beneficial, finder) in [(false, true), (true, false)] {
+        let mut state = BuffTracker::default();
+        state.replace_snapshot(BTreeMap::new(), 25, now());
+        state.observe_effect(effect(51), &lands(None), now());
+        let mut landing = lands(Some(Band {
+            beneficial,
+            short: true,
+            last: false,
+        }));
+        if !finder {
+            landing.finder = None;
+        }
+        state.observe_effect(effect(52), &landing, now());
+        assert!(!state.has_short());
+        assert!(matches!(state.in_window(EffectWindow::Long, 1),
+            Some(Shown::Unplaced(effect)) if effect.spell_id == 52));
+    }
+}
+
+#[test]
 fn a_recast_after_its_fade_takes_the_lowest_empty_slot_as_the_program_does() {
     // R20 (f): A in 0, B in 1; A fades; B is recast, and the server's
     // fade of B comes first. The program puts B in 0.

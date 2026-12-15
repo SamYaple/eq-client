@@ -351,6 +351,36 @@ fn right_click_an_unslotted_effect_explains_why_without_submitting() {
 }
 
 #[test]
+fn a_short_window_button_for_an_unplaced_effect_does_not_authorize_cancellation() {
+    use eq_client_core::buffs::{EffectWindow, Shown};
+
+    let (mut app, button, receiver) = cancellation_fixture(true, Some(true));
+    let mut slots = vec![None; 25];
+    // The absent definition for this held buff prevents a stacking comparison.
+    slots[0] = Some(synthetic_buff(11));
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [eq_client_core::WorldEvent::BuffSnapshot(slots)],
+    );
+    app.insert_resource(constructed_buff(true, "1"));
+    app.world_mut()
+        .entity_mut(button)
+        .insert(Shows::Buff(EffectWindow::Short, 0));
+    lands(&mut app, 4);
+    let tracker = app.world().resource::<OnlineState>().world().buffs();
+    assert!(matches!(tracker.in_window(EffectWindow::Short, 0),
+        Some(Shown::Unplaced(effect)) if effect.spell_id == 42));
+    assert_eq!(tracker.slot_of(42), None);
+    right_press(&mut app);
+    right_release(&mut app);
+    assert_eq!(
+        app.world().resource::<crate::chat::ChatState>().newest(),
+        "Cannot cancel Constructed buff: its current buff slot is unknown."
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
 fn a_buff_says_about_how_long_it_has_left() {
     use std::time::Duration;
     let about = |seconds| time_left_label(TimeLeft::About(Duration::from_secs(seconds)));

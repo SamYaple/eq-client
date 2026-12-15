@@ -67,9 +67,8 @@ pub enum Shown<'a> {
     /// An effect without a full received record, placed by the slot finder
     /// or a bounded association with a real named fade.
     Modelled(u32, &'a SpellEffect),
-    /// An effect the server has given no slot and no slot could be
-    /// modelled for, which takes one of the long window's empty buttons, in
-    /// the order the effects landed.
+    /// An effect without a received or modelled slot. Its window and
+    /// button are for display only.
     Unplaced(&'a SpellEffect),
 }
 
@@ -147,6 +146,24 @@ pub struct Landing {
     pub keeps_record: Option<bool>,
 }
 
+impl Landing {
+    // The slot finder can lack a stacking value even when the spell's
+    // display band is known. Keep the long window for unknown bands and
+    // generations without a slot finder.
+    fn unplaced_window(&self) -> EffectWindow {
+        if self.finder.is_some()
+            && self
+                .spell
+                .band
+                .is_some_and(|band| band.beneficial && band.short)
+        {
+            EffectWindow::Short
+        } else {
+            EffectWindow::Long
+        }
+    }
+}
+
 /// A landing held in a modelled slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Model {
@@ -221,8 +238,8 @@ pub struct BuffTracker {
     placed: BTreeMap<u32, u16>,
     /// The record of each landed effect in a modelled slot, by spell.
     models: BTreeMap<u16, Model>,
-    /// Why each landed effect without a modelled slot has none.
-    unplaced: BTreeMap<u16, NoSlot>,
+    /// The failure and display window for each landing without a slot.
+    unplaced: BTreeMap<u16, (NoSlot, EffectWindow)>,
     /// How many times in this admission the server's word disagreed with
     /// the slots as held: a fade or update naming a slot other than the
     /// one the spell is held in, an update for a spell held nowhere, or a
@@ -282,40 +299,37 @@ impl BuffTracker {
         !self.uncertain.contains(&slot)
     }
 
-    /// What a window's button shows: the long window's buttons are the
-    /// table's slots in order, the short window's the slots after them. A
-    /// received buff shows in its slot, then a landed effect in the slot
-    /// modelled for it. An effect that has neither takes the long window's
-    /// first button that holds nothing and that no earlier one took.
+    /// A received or modelled slot owns its button. Other effects fill
+    /// empty buttons in landing order within their respective windows.
     #[must_use]
     pub fn in_window(&self, window: EffectWindow, button: u32) -> Option<Shown<'_>> {
         let slots = self.slots.as_ref()?;
-        let at = |slot: u32| {
-            slots
-                .get(&slot)
-                .map(|buff| Shown::Slot(slot, buff))
-                .or_else(|| {
-                    let spell = self.placed.get(&slot)?;
-                    self.effects
-                        .get(spell)
-                        .map(|effect| Shown::Modelled(slot, effect))
-                })
+        let first = match window {
+            EffectWindow::Short => self.long_slots,
+            EffectWindow::Long if button >= self.long_slots => return None,
+            EffectWindow::Long => 0,
         };
-        match window {
-            EffectWindow::Short => at(self.long_slots.checked_add(button)?),
-            EffectWindow::Long if button >= self.long_slots => None,
-            EffectWindow::Long => at(button).or_else(|| {
-                let earlier = (0..button)
-                    .filter(|slot| !slots.contains_key(slot) && !self.placed.contains_key(slot))
-                    .count();
-                let spell = self
-                    .landed
-                    .iter()
-                    .filter(|spell| self.slot_of(**spell).is_none())
-                    .nth(earlier)?;
-                self.effects.get(spell).map(Shown::Unplaced)
-            }),
+        let slot = first.checked_add(button)?;
+        if let Some(buff) = slots.get(&slot) {
+            return Some(Shown::Slot(slot, buff));
         }
+        if let Some(spell) = self.placed.get(&slot) {
+            return self
+                .effects
+                .get(spell)
+                .map(|effect| Shown::Modelled(slot, effect));
+        }
+        let mut waiting = self.landed.iter().filter(|spell| {
+            self.unplaced
+                .get(*spell)
+                .is_some_and(|&(_, band)| band == window)
+        });
+        for earlier in first..slot {
+            if !slots.contains_key(&earlier) && !self.placed.contains_key(&earlier) {
+                waiting.next()?;
+            }
+        }
+        self.effects.get(waiting.next()?).map(Shown::Unplaced)
     }
 
     /// The slot modelled for a landed effect.
@@ -330,7 +344,7 @@ impl BuffTracker {
     /// Why a landed effect has no modelled slot.
     #[must_use]
     pub fn unplaced_reason(&self, spell: u16) -> Option<NoSlot> {
-        self.unplaced.get(&spell).copied()
+        self.unplaced.get(&spell).map(|&(reason, _)| reason)
     }
 
     /// How many times the server contradicted a modelled slot in this
@@ -369,13 +383,16 @@ impl BuffTracker {
         self.long_slots
     }
 
-    /// Whether the player has a short effect, such as a song, received or
-    /// modelled.
+    /// Whether the short window has an effect to show, even if its slot is unknown.
     #[must_use]
     pub fn has_short(&self) -> bool {
         self.slots.as_ref().is_some_and(|slots| {
             slots.range(self.long_slots..).next().is_some()
                 || self.placed.range(self.long_slots..).next().is_some()
+                || self
+                    .unplaced
+                    .values()
+                    .any(|&(_, window)| window == EffectWindow::Short)
         })
     }
 
@@ -588,7 +605,8 @@ impl BuffTracker {
                 self.models.insert(spell, model);
             }
             Some(Err(why)) => {
-                self.unplaced.insert(spell, why);
+                self.unplaced
+                    .insert(spell, (why, landing.unplaced_window()));
             }
             None => {}
         }
