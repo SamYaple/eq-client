@@ -179,8 +179,7 @@ impl eq_client_core::world::SpellCatalog for SpellNames {
         let (short, last) = definition.buff_band?;
         Some(eq_client_core::buffs::Band {
             beneficial: definition.beneficial?,
-            short: short
-                || (!last && !self.0.has_short_buff_flags && regeneration_song(definition)),
+            short: short || (!last && !self.0.has_short_buff_flags && short_bard_pulse(definition)),
             last,
         })
     }
@@ -244,10 +243,11 @@ pub(crate) struct DisciplineSpell {
 pub(super) struct SpellNames(super::spell_provider::Provider);
 
 // Some Titanium spell tables leave the entire short-window column clear.
-// Infer the first placement of short Bard regeneration pulses in those
-// tables only. This is a server-order estimate, never a received slot.
-// Keep travel songs and other long effects out of this inference.
-fn regeneration_song(spell: &eq_client_assets::spells::Definition) -> bool {
+// Estimate the first window only when the whole short column is empty.
+// In the local EQEmu spell table, beneficial Bard pulses through level
+// 70 use the short band except movement speed and invulnerability.
+// Titanium itself uses flags. A received slot always wins this estimate.
+fn short_bard_pulse(spell: &eq_client_assets::spells::Definition) -> bool {
     const BARD: usize = 7;
     spell.beneficial == Some(true)
         && matches!(spell.class_levels[BARD], Some(1..=70))
@@ -263,8 +263,12 @@ fn regeneration_song(spell: &eq_client_assets::spells::Definition) -> bool {
         && spell.mechanics.as_ref().is_some_and(|data| {
             data.duration_formula == 5
                 && data.duration_cap == 3
-                && data.effects.iter().any(|e| e.id == 0 && e.base > 0)
-                && !data.effects.iter().any(|e| e.id == 3)
+                && data.effects.iter().any(|effect| effect.id != 254)
+                && !data.effects.iter().any(|effect| {
+                    // Speed and Divine Aura stay long. A damaging HP pulse
+                    // conflicts with the beneficial flag.
+                    matches!(effect.id, 3 | 40) || (effect.id == 0 && effect.base <= 0)
+                })
         })
 }
 

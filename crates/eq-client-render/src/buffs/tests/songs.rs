@@ -37,20 +37,45 @@ fn land(spell_id: u16) -> WorldEvent {
     })
 }
 
-fn check_song(names: &SpellNames, spell_id: u16) {
+fn landing(
+    names: &SpellNames,
+    spell_id: u16,
+    caster: eq_client_core::PlayerState,
+    first: Option<eq_client_core::Buff>,
+) -> OnlineState {
     let mut online = OnlineState::new(true);
-    testing::admit(&mut online, 1, testing::player(7));
+    testing::admit(&mut online, 1, caster);
     let mut table = vec![None; 25];
-    table[0] = Some(synthetic_buff(202));
+    table[0] = first;
     table[2] = Some(synthetic_buff(11));
     testing::news_with(
         &mut online,
         [WorldEvent::BuffSnapshot(table), land(spell_id)],
         names,
     );
+    online
+}
+
+fn check_song(names: &SpellNames, spell_id: u16) {
+    let online = landing(
+        names,
+        spell_id,
+        testing::player(7),
+        Some(synthetic_buff(202)),
+    );
+    check_slots(names, spell_id, online);
+}
+
+fn check_slots(names: &SpellNames, spell_id: u16, mut online: OnlineState) {
     let check = |online: &OnlineState| {
         let tracker = online.world().buffs();
-        assert!(tracker.has_short());
+        assert_eq!(tracker.slot_mismatches(), 0);
+        assert!(
+            tracker.has_short(),
+            "spell {spell_id}, modelled {:?}, unplaced {:?}",
+            tracker.slot_of(spell_id),
+            tracker.unplaced_reason(spell_id)
+        );
         assert_eq!(tracker.slot_of(spell_id), Some(25));
         assert!(tracker.in_window(EffectWindow::Long, 1).is_none());
         assert!(matches!(tracker.in_window(EffectWindow::Short, 0),
@@ -98,23 +123,57 @@ fn regeneration_song_uses_short_window_before_first_named_update() {
 }
 
 #[test]
+fn battle_song_starts_in_songs_and_accepts_the_server_slot() {
+    let ordinary = |id| song(&[(0, id), (111, "255"), (86, "254")]);
+    let names = SpellNames::parse(
+        &[
+            song(&[
+                (20, "5"),
+                (21, "5"),
+                (22, "5"),
+                (86, "1"),
+                (87, "4"),
+                (88, "5"),
+                (111, "1"),
+            ]),
+            ordinary("202"),
+            ordinary("11"),
+        ]
+        .join("\n"),
+    );
+    check_song(&names, 7000);
+}
+
+#[test]
 fn song_inference_respects_table_flags_and_excludes_non_pulses_and_travel() {
-    for change in [
-        (111, "255"),
-        (104, "1"),
-        (83, "0"),
-        (168, "1"),
-        (17, "30"),
-        (16, "11"),
-        (19, "3"),
-        (15, "1500"),
-        (86, "3"),
-        (87, "3"),
-        (20, "-1"),
-        (111, "bad"),
-    ] {
-        let names = SpellNames::parse(&song(&[change]));
-        assert!(!names.buff_band(7000).unwrap().short, "{change:?}");
+    type Case<'a> = (&'a [(usize, &'a str)], bool);
+    let cases: &[Case<'_>] = &[
+        (&[], true),
+        (&[(86, "1"), (87, "4"), (88, "5")], true),
+        (&[(86, "11")], true),
+        (&[(86, "50"), (87, "47"), (88, "46")], true),
+        (&[(86, "124"), (98, "3"), (111, "70")], true),
+        (&[(111, "255")], false),
+        (&[(111, "71")], false),
+        (&[(111, "bad")], false),
+        (&[(104, "1")], false),
+        (&[(83, "0")], false),
+        (&[(168, "1")], false),
+        (&[(17, "30")], false),
+        (&[(16, "11")], false),
+        (&[(19, "3")], false),
+        (&[(14, "1500")], false),
+        (&[(15, "1500")], false),
+        (&[(86, "3")], false),
+        (&[(87, "3")], false),
+        (&[(86, "40")], false),
+        (&[(88, "40")], false),
+        (&[(86, "254")], false),
+        (&[(20, "-1")], false),
+    ];
+    for &(changes, short) in cases {
+        let names = SpellNames::parse(&song(changes));
+        assert_eq!(names.buff_band(7000).unwrap().short, short, "{changes:?}");
     }
     let names = SpellNames::parse(&[song(&[]), song(&[(0, "7001"), (154, "1")])].join("\n"));
     assert!(!names.buff_band(7000).unwrap().short);
@@ -130,6 +189,41 @@ fn installed_hymn_starts_in_songs_and_travel_stays_long() {
     let path = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     let names =
         SpellNames::from_definitions(Definitions::read(&path, &Layout::TITANIUM).unwrap().into());
-    assert!(!names.buff_band(717).unwrap().short);
+    for id in [717, 1749, 1750] {
+        assert!(!names.buff_band(id).unwrap().short, "spell {id}");
+    }
     check_song(&names, 7);
+    check_installed_battle_song(&names);
+}
+
+fn check_installed_battle_song(names: &SpellNames) {
+    use eq_client_core::buffs::{
+        NoSlot,
+        placement::{Rule, Unplaced},
+    };
+
+    assert!(names.buff_band(700).unwrap().short);
+    // Courage and Chant both start with armor class. The admitted level-one
+    // caster loses that comparison even when the action reports level 55.
+    let courage = || Some(synthetic_buff(202));
+    let weak = landing(names, 700, testing::player(7), courage());
+    assert_eq!(
+        weak.world().buffs().unplaced_reason(700),
+        Some(NoSlot::Unplaceable(Unplaced::Refused(Rule::Weaker)))
+    );
+    let mut stronger = testing::player(7);
+    stronger.level = 55;
+    check_slots(names, 700, landing(names, 700, stronger, courage()));
+
+    // The Bard's effective level for stacking is unknown. Keep that case
+    // separate from an ordinary first landing without a competing effect.
+    let mut bard = testing::player(7);
+    bard.class = Some(8);
+    bard.level = 12;
+    let unknown = landing(names, 700, bard.clone(), courage());
+    assert_eq!(
+        unknown.world().buffs().unplaced_reason(700),
+        Some(NoSlot::Unplaceable(Unplaced::ValueUnknown))
+    );
+    check_slots(names, 700, landing(names, 700, bard, None));
 }
