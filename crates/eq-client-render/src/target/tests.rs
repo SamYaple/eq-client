@@ -5,6 +5,49 @@ use eq_client_core::{SpawnState, WorldPosition};
 use eq_client_core::{exchange::TradeCommand, stamp::Stamp, stamp::Stamped};
 use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 
+fn named_list(entries: &[(u16, &str, f32, f32)]) -> OnlineState {
+    use crate::online::testing;
+    let mut online = OnlineState::new(false);
+    testing::enter(&mut online, 1, testing::player(1), Some(325.0));
+    for &(id, name, x, z) in entries {
+        let mut spawn = testing::pet(id, 0);
+        spawn.name = name.into();
+        spawn.position = WorldPosition {
+            x,
+            z,
+            ..WorldPosition::default()
+        };
+        testing::spawn_entry(&mut online, id, spawn);
+    }
+    online
+}
+
+#[test]
+fn titanium_full_name_in_another_case_precedes_a_nearer_prefix() {
+    let online = named_list(&[(2, "Pixie001", 3.0, 0.0), (3, "Pixie", 18.0, 0.0)]);
+    for query in ["Pixie", "pixie", "PIXIE"] {
+        assert_eq!(nearest_named(&[2, 3], &online, query), Some(3));
+    }
+    assert_eq!(nearest_named(&[2], &online, "pixie"), Some(2));
+}
+
+#[test]
+fn titanium_prefix_keeps_the_article_and_chooses_the_nearest_in_three_dimensions() {
+    let online = named_list(&[
+        (2, "a_pixie001", 2.0, 12.0),
+        (3, "#a_pixie002", 5.0, 0.0),
+        (4, "a_pixie003", -5.0, 0.0),
+    ]);
+    let query = crate::chat::target_request("/target A_piX")
+        .unwrap()
+        .unwrap();
+    assert_eq!(nearest_named(&[2, 3, 4], &online, &query), Some(3));
+    assert_eq!(nearest_named(&[2, 4, 3], &online, "a pixie"), Some(4));
+    assert_eq!(nearest_named(&[2, 3, 4], &online, "a pixie001"), Some(2));
+    assert_eq!(nearest_named(&[2, 3, 4], &online, "pixie"), None);
+    assert_eq!(nearest_named(&[2, 3, 4], &online, "unicorn"), None);
+}
+
 #[test]
 fn named_corpses_accept_either_possessive_spelling() {
     use crate::online::testing;
@@ -238,7 +281,7 @@ fn takp_targets_the_shortest_cleaned_name_at_any_range() {
         named(TargetByName::Nearest, &[3, 4], &online, "A BAT"),
         Some(3)
     );
-    // Exact is exact: another case falls back to the nearest prefix.
+    // Full server names also match in another case.
     assert_eq!(
         named(TargetByName::Nearest, &[3, 4], &online, "A BAT003"),
         Some(4)

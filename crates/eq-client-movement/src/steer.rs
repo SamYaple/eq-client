@@ -55,6 +55,22 @@ pub(crate) fn steer(
         movement_keys,
         ownership_keys,
     } = sample(reads, writes, entered, settled);
+    // A fresh turn press ends follow even when a seat holds the facing
+    // or the last movement step still needs an answer. Keep the ordinary
+    // turn ramp and the pending step intact.
+    if settled.focused
+        && writes.controls.following.is_some()
+        && keyboard
+            .fresh(ActSet::of(&[Act::TurnLeft, Act::TurnRight]))
+            .next()
+            .is_some()
+    {
+        super::follow::finish(
+            writes.controls,
+            &mut writes.said,
+            super::follow::End::Stopped,
+        );
+    }
     let own = own(reads, writes, settled, &ownership_keys);
     let Yielded {
         orbit_input_paused,

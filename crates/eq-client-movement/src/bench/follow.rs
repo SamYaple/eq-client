@@ -46,6 +46,82 @@ fn bench(distance: f32) -> Bench {
     bench
 }
 
+fn stop_count(bench: &Bench) -> usize {
+    bench
+        .said
+        .iter()
+        .filter(|line| {
+            matches!(line,
+                eq_client_core::chat::Notice::LineOr { id: 12694, arguments, .. }
+                    if arguments.len() == 1 && arguments[0] == "FollowFixture"
+            )
+        })
+        .count()
+}
+
+#[test]
+fn a_turn_press_ends_follow_even_before_the_pending_move_is_answered() {
+    for turn in [Act::TurnLeft, Act::TurnRight] {
+        for seated in [false, true] {
+            let mut player = bench(87.0);
+            let span = Duration::from_millis(50);
+            let outstanding = player.frames_to_move(span, 30);
+            assert!(player.controls.following.is_some());
+            if seated {
+                let spawn_id = player.world.player().unwrap().spawn_id;
+                player.news([
+                    WorldEvent::Posture {
+                        spawn_id,
+                        posture: eq_client_core::PostureState::Sitting,
+                    },
+                    WorldEvent::Camp(eq_client_core::CampStatus::Preparing),
+                ]);
+            }
+            assert_eq!(stop_count(&player), 0);
+            player.hold(&[turn]);
+            let sent = player.frame(Duration::from_millis(1));
+            assert!(!sent.into_iter().any(|command| moved(command).is_some()));
+            assert!(
+                player.controls.following.is_none(),
+                "{turn:?}, seated={seated}"
+            );
+            assert_eq!(stop_count(&player), 1);
+            assert_eq!(player.world.camp().is_some(), seated);
+            player.release();
+            // A late answer to the old step cannot restart the follow or
+            // generate a second cancellation message.
+            player.accept(&outstanding);
+            let _ = player.frame(span);
+            assert!(player.controls.following.is_none());
+            assert_eq!(stop_count(&player), 1);
+        }
+    }
+}
+
+#[test]
+fn turning_without_a_follow_does_not_report_a_stop() {
+    let mut player = bench(87.0);
+    player.follow_asked = None;
+    for act in [Act::TurnLeft, Act::TurnRight] {
+        player.hold(&[act]);
+        let _ = player.frame(Duration::from_millis(50));
+        player.release();
+        assert!(player.controls.following.is_none());
+        assert_eq!(stop_count(&player), 0);
+    }
+}
+
+#[test]
+fn a_turn_outside_keyboard_focus_keeps_the_follow() {
+    let mut player = bench(87.0);
+    let _ = player.frames_to_move(Duration::from_millis(50), 30);
+    player.focused = false;
+    player.hold(&[Act::TurnLeft]);
+    let _ = player.frame(Duration::from_millis(1));
+    assert!(player.controls.following.is_some());
+    assert_eq!(stop_count(&player), 0);
+}
+
 #[test]
 fn npc_follow_moves_at_both_live_distances_on_each_client() {
     let span = Duration::from_millis(50);

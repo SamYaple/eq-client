@@ -130,6 +130,15 @@ pub(crate) fn moves(
     .any(|act| held.held(act) || keys.held(act) || scripted.contains(act))
 }
 
+/// Finish once, whether the press or the next movement sample ended pursuit.
+pub(crate) fn finish(controls: &mut crate::Controls, said: &mut Vec<Notice>, end: End) {
+    if let Some(following) = controls.following.take() {
+        said.push(ended(end, following.name()));
+        // The program's end leaves the player running.
+        controls.choices.walking = false;
+    }
+}
+
 /// The line that says following ended.
 pub(crate) fn ended(end: End, name: &str) -> Notice {
     let (id, fallback) = match end {
