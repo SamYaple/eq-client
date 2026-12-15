@@ -338,6 +338,11 @@ The Interface scale slider appears with the ordinary settings. A drag on it
 shows the size it chooses, and the windows take that size when you let go.
 Right-click the slider to return to 100%, or type `/uiscale 150` (any 5% step
 from 50 to 200) or `/uiscale` alone for 100% when the slider is hard to reach.
+Windows that need fitting at a larger scale keep their intended positions, so
+returning to the previous scale restores those positions. Dragging or scripting
+a new position makes that the new choice. A physical window resize refreshes
+untouched skin defaults from the cached layout for that canvas; saved or moved
+windows keep their positions and receive only a temporary reachable fit.
 
 | Setting | File key | Default | Effect |
 | --- | --- | --- | --- |

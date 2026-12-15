@@ -4,6 +4,8 @@ use bevy::prelude::*;
 use std::collections::BTreeMap;
 
 mod apart;
+mod position;
+pub(super) use position::Fit;
 
 type Frames<'w, 's> = Query<
     'w,
@@ -12,7 +14,7 @@ type Frames<'w, 's> = Query<
         Entity,
         &'static mut Node,
         &'static ComputedNode,
-        &'static Frame,
+        &'static mut Frame,
         Option<&'static super::WindowId>,
         Option<&'static UiGlobalTransform>,
         Option<&'static InheritedVisibility>,
@@ -63,6 +65,17 @@ impl Layouts {
     }
 }
 
+/// Consume current inherited visibility, including a frame's first visible
+/// update, without changing the existing post-layout projection contract.
+pub(super) fn install_constraint(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        constrain
+            .after(bevy::ui::UiSystems::Layout)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+    );
+}
+
 /// Keeps explicitly placed panels reachable after resizing or UI scale changes.
 pub(crate) fn constrain(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -78,33 +91,29 @@ pub(crate) fn constrain(
     if viewport.min_element() <= 0.0 {
         return;
     }
-    for (entity, mut node, computed, ..) in &mut frames {
+    let mut changed = false;
+    for (entity, mut node, computed, mut state, _, _, inherited, visible, _) in &mut frames {
         if drag.as_ref().is_some_and(|drag| {
             drag.active
                 .as_ref()
                 .is_some_and(|active| active.frame == entity)
-        }) {
-            continue;
-        }
-        // Leave responsive default anchors and hidden/unlaid-out panels alone.
-        let (Val::Px(left), Val::Px(top)) = (node.left, node.top) else {
-            continue;
-        };
-        if node.position_type != PositionType::Absolute
-            || node.right != Val::Auto
-            || node.bottom != Val::Auto
-            || node.margin != UiRect::ZERO
+        }) || node.display == Display::None
+            || visible == Some(&Visibility::Hidden)
+            || inherited.is_some_and(|visible| !visible.get())
+            || !computed.size().is_finite()
             || computed.size().min_element() <= 0.0
+            || !computed.inverse_scale_factor().is_finite()
+            || computed.inverse_scale_factor() <= 0.0
         {
             continue;
         }
-        let maximum =
-            ((viewport - computed.size()) * computed.inverse_scale_factor()).max(Vec2::ZERO);
-        let position = Vec2::new(left, top).clamp(Vec2::ZERO, maximum);
-        if position != Vec2::new(left, top) {
-            node.left = px(position.x);
-            node.top = px(position.y);
-        }
+        let fit = state.position_fit.get_or_insert_with(|| Fit::new(&node));
+        changed |= fit.project(&mut node, computed, viewport);
+    }
+    // The transforms still describe the previous projection. Measure it before
+    // any overlap policy uses the new positions as physical obstacles.
+    if changed {
+        return;
     }
     if options.as_ref().is_some_and(|options| {
         options
@@ -114,6 +123,11 @@ pub(crate) fn constrain(
     }) && drag.as_ref().is_none_or(|drag| drag.active.is_none())
     {
         apart::arrange(viewport, &launchers, &mut frames);
+    }
+    for (_, node, _, mut state, ..) in &mut frames {
+        if let Some(fit) = &mut state.position_fit {
+            fit.record(&node);
+        }
     }
 }
 
@@ -143,6 +157,7 @@ pub(crate) fn remember(
                 [node.left, node.top, node.right, node.bottom] = saved.edges;
                 node.margin = saved.margin;
                 node.position_type = saved.position_type;
+                frame.position_fit = None;
             }
             frame.placed |= saved.placed;
             frame.size = saved.size.filter(|size| size.valid());
@@ -166,13 +181,20 @@ pub(crate) fn remember(
                 }
             }
         }
+        let position = frame
+            .position_fit
+            .as_ref()
+            .map_or_else(|| position::Position::read(&node), |fit| fit.intent(&node));
+        if !position.valid() {
+            continue;
+        }
         layouts.0.insert(
             key.0,
             Saved {
                 entity: handle.0,
-                edges: [node.left, node.top, node.right, node.bottom],
-                margin: node.margin,
-                position_type: node.position_type,
+                edges: position.edges,
+                margin: position.margin,
+                position_type: position.kind,
                 minimized: frame.minimized,
                 placed: frame.placed,
                 size: frame.size,
@@ -183,3 +205,12 @@ pub(crate) fn remember(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod adaptive_tests;
+
+#[cfg(test)]
+pub(super) mod visibility_tests;
+
+#[cfg(test)]
+pub(super) use adaptive_tests::installed_position_round_trips_preserve_children_choices_and_the_full_window_launcher;

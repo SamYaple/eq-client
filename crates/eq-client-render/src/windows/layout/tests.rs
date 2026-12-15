@@ -90,6 +90,7 @@ fn a_window_keeps_its_place_while_a_full_window_screen_lays_out_in_pixels() {
                 ..default()
             },
             Frame::default(),
+            InheritedVisibility::VISIBLE,
         ))
         .id();
     let laid_out = |app: &mut App, scale: f32| {
@@ -172,6 +173,7 @@ fn resizing_keeps_moved_panels_reachable_without_changing_default_anchors() {
                 ..default()
             },
             Frame::default(),
+            InheritedVisibility::VISIBLE,
         ))
         .id();
     let anchored = app
@@ -184,6 +186,7 @@ fn resizing_keeps_moved_panels_reachable_without_changing_default_anchors() {
             },
             ComputedNode::default(),
             Frame::default(),
+            InheritedVisibility::VISIBLE,
         ))
         .id();
     app.update();

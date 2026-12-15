@@ -85,10 +85,7 @@ pub(super) fn register_layout(app: &mut App) {
             .chain()
             .before(bevy::ui::UiSystems::Layout),
     );
-    app.add_systems(
-        PostUpdate,
-        layout::constrain.after(bevy::ui::UiSystems::Layout),
-    );
+    layout::install_constraint(app);
 }
 
 /// The window a drag surface belongs to, which keys its saved placement.
@@ -213,6 +210,10 @@ pub(super) struct Frame {
     resize_scope: Option<u64>,
     layout_revision: u64,
     authored_size: Option<Vec2>,
+    /// Canonical position versus the last temporary measured projection.
+    position_fit: Option<layout::Fit>,
+    /// Physical canvas used by this instance's cached automatic skin position.
+    placement_canvas: Option<UVec2>,
 }
 
 #[derive(Component)]
@@ -261,9 +262,29 @@ impl Frame {
         self.placed
     }
 
+    /// Physical resizing may refresh cached defaults; UI scale alone may not.
+    pub(crate) fn placement_canvas_changed(&mut self, canvas: Option<UVec2>) -> bool {
+        let Some(canvas) = canvas else {
+            return false;
+        };
+        self.placement_canvas
+            .replace(canvas)
+            .is_some_and(|previous| previous != canvas)
+    }
+
+    pub(crate) fn clear_position_fit(&mut self) {
+        self.position_fit = None;
+    }
+
     /// Notes where a window just drawn from the skin is cut off when
     /// minimized, and cuts it off there if it is minimized already.
     pub(crate) fn drawn_from_skin(&mut self, node: &mut Node, title_bottom: Option<f32>) {
+        if self.placed
+            && let Some(fit) = self.position_fit.take()
+        {
+            fit.restore(node);
+        }
+        self.position_fit = None;
         self.title_bottom = title_bottom;
         self.restored_height = None;
         if self.minimized {
@@ -298,6 +319,7 @@ fn put(node: &mut Node, frame: &mut Frame, position: Vec2, room: Vec2) {
     node.bottom = Val::Auto;
     node.margin = UiRect::ZERO;
     frame.placed = true;
+    frame.position_fit = None;
 }
 
 /// Moves the windows a script names, as a drag moves them, so that their
@@ -343,6 +365,8 @@ pub(crate) fn reset_skin_placements(world: &mut World) {
     {
         if id.official().is_some() {
             frame.placed = false;
+            frame.position_fit = None;
+            frame.placement_canvas = None;
             frame.clear_size(&mut node);
             id.describe().placement.apply(&mut node);
             rebuild.push(entity);
@@ -668,6 +692,7 @@ pub(super) fn input(
                     dimensions: resized.size(),
                 });
                 frame.placed = true;
+                frame.position_fit = None;
             }
         } else {
             let position = active.origin + (cursor - active.cursor_physical) * active.inverse_scale;

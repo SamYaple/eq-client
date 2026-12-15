@@ -111,8 +111,9 @@ fn measured_layout(app: &mut App, desktop: f32) {
             PropagateSet::<ComputedUiRenderTargetInfo>::default()
                 .after(propagate_ui_target_cameras)
                 .before(ui_layout_system),
-        )
-        .add_systems(PostUpdate, layout::constrain.after(ui_layout_system));
+        );
+    layout::visibility_tests::install(app);
+    layout::install_constraint(app);
     app.world_mut().spawn((
         Camera2d,
         Camera {
@@ -247,4 +248,89 @@ fn hidden_game_defaults_use_intended_scale_before_and_after_the_official_screen_
         );
         measured(&app, entity, expected, 1.5);
     }
+}
+
+#[test]
+fn physical_canvas_refresh_uses_cached_defaults_without_rebuilding_or_reselecting_on_scale() {
+    let install = Install::new("canvas-refresh", DEFAULTS);
+    let (mut app, entity) = app(&install, 1.0, 100, false);
+    measured_layout(&mut app, 1.0);
+    for _ in 0..4 {
+        app.update();
+    }
+    let children = app
+        .world()
+        .get::<Children>(entity)
+        .unwrap()
+        .iter()
+        .collect::<Vec<_>>();
+    assert_eq!(position(&app, entity), (px(1700), px(1000)));
+    // Both subsequent source selections must use the entries loaded above.
+    std::fs::remove_file(install.0.join("defaults.ini")).unwrap();
+    std::fs::remove_file(install.0.join("uifiles/default/EQUI_LootWnd.xml")).unwrap();
+    for size in [UVec2::new(1280, 800), UVec2::new(1920, 1200)] {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&mut Window, With<PrimaryWindow>>()
+            .single_mut(world)
+            .unwrap()
+            .resolution
+            .set_physical_resolution(size.x, size.y);
+        world
+            .query::<&mut Camera>()
+            .single_mut(world)
+            .unwrap()
+            .computed
+            .target_info
+            .as_mut()
+            .unwrap()
+            .physical_size = size;
+        for _ in 0..4 {
+            app.update();
+        }
+        let expected = if size.x == 1280 {
+            (px(1111), px(666))
+        } else {
+            (px(1700), px(1000))
+        };
+        assert_eq!(position(&app, entity), expected);
+        assert_eq!(
+            app.world()
+                .get::<Children>(entity)
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>(),
+            children
+        );
+    }
+    for (scale, percent) in [(1.5, 150), (0.75, 75), (1.0, 100)] {
+        app.world_mut().resource_mut::<UiScale>().0 = scale;
+        app.world_mut()
+            .resource_mut::<crate::options::OptionsState>()
+            .options
+            .set_level(eq_client_core::options::Level::UiScale, percent);
+        for _ in 0..4 {
+            app.update();
+        }
+        let inverse = app
+            .world()
+            .get::<ComputedNode>(entity)
+            .unwrap()
+            .inverse_scale_factor();
+        let (Val::Px(left), Val::Px(top)) = position(&app, entity) else {
+            panic!("expected explicit automatic source coordinates");
+        };
+        measured(&app, entity, Vec2::new(left, top), inverse.recip());
+        let saved = app.world().resource::<Layouts>().0[&WindowId::Loot];
+        assert_eq!(saved.edges, [px(1700), px(1000), Val::Auto, Val::Auto]);
+    }
+    assert_eq!(position(&app, entity), (px(1700), px(1000)));
+    assert_eq!(
+        app.world()
+            .get::<Children>(entity)
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        children
+    );
 }
