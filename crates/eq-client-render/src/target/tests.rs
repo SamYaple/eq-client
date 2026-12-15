@@ -277,7 +277,7 @@ fn takp_targets_the_shortest_cleaned_name_at_any_range() {
         named(TargetByName::Nearest, &[3, 4], &online, "A BAT"),
         Some(3)
     );
-    // Exact is exact: another case falls back to the nearest prefix.
+    // Full server names also match in another case.
     assert_eq!(
         named(TargetByName::Nearest, &[3, 4], &online, "A BAT003"),
         Some(4)

@@ -1236,16 +1236,19 @@ const TARGET_CLEARED_WORDS: &str = "You no longer have a target.";
 const EMPTY_TARGET_COLOUR: u32 = 0x111;
 const EMPTY_TARGET_NAME: &str = "Use /target Name";
 
-/// Titanium (read R49-33 b): a spawn whose full server name is exactly
-/// `query` (underscores read as spaces) first; otherwise the nearest whose
-/// shown name, or full server name such as `a_whiskered_bat002`, starts
-/// with `query`, ignoring case. `ids` are the spawns it may pick.
+/// Titanium checks the full server name first, ignoring ASCII case.
+/// Otherwise it takes the nearest prefix match, including names with
+/// a numeric suffix. The caller supplies eligible spawns and reads
+/// underscores in the query as spaces.
 fn nearest_named(ids: &[u16], online: &OnlineState, query: &str) -> Option<u16> {
     if let Some(exact) = ids.iter().copied().find(|id| {
-        online
-            .world()
-            .spawn(*id)
-            .is_some_and(|spawn| spawn.state.name.replace('_', " ") == query)
+        online.world().spawn(*id).is_some_and(|spawn| {
+            spawn
+                .state
+                .name
+                .replace('_', " ")
+                .eq_ignore_ascii_case(query)
+        })
     }) {
         return Some(exact);
     }
