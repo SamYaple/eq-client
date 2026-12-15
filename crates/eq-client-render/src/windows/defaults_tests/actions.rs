@@ -1,5 +1,7 @@
 //! Untouched Actions and the real client launcher, through measured UI layout.
 use super::*;
+#[path = "actions_cycles.rs"]
+mod cycles;
 #[path = "actions_guards.rs"]
 mod guards;
 #[path = "actions_harness.rs"]
@@ -196,6 +198,8 @@ fn measured_actions_reflow_after_resizing_without_persisting_the_default() {
 fn installed_actions_clear_launcher_and_keep_saved_layouts() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     for skin in ["default", "velious"] {
+        cycles::automatic_reopen(&directory, skin);
+        cycles::saved_reopen(&directory, skin);
         for size in [
             UVec2::new(1000, 900),
             UVec2::new(800, 600),
@@ -232,6 +236,8 @@ fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hid
             .placed()
     );
     assert!(!scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow].placed);
+    cycles::round_trip(&mut scene);
+    scene.clear();
     // A later explicit choice is authoritative even if it overlaps again.
     let position = scene.rect(scene.launcher).min / scene.app.world().resource::<UiScale>().0;
     scene
@@ -243,6 +249,7 @@ fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hid
         .run_system_once(scripted_moves)
         .unwrap();
     scene.settle();
+    cycles::round_trip(&mut scene);
     let saved = scene.edges(scene.actions);
     assert!(
         scene

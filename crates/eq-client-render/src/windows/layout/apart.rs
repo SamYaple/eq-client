@@ -201,25 +201,35 @@ pub(super) fn arrange(viewport: Vec2, launchers: &Launchers, frames: &mut Frames
         if !frame.inverse.is_finite() || frame.inverse <= 0.0 {
             continue;
         }
-        let Some(position) = mover.destination(viewport, frame.rect, &seen, launcher) else {
+        let destination = mover.destination(viewport, frame.rect, &seen, launcher);
+        let Ok((_, mut node, _, mut state, ..)) = frames.get_mut(frame.entity) else {
             continue;
         };
-        let Ok((_, mut node, ..)) = frames.get_mut(frame.entity) else {
-            continue;
-        };
-        let node = &mut *node;
-        let (edge, x) = match mover.anchor {
-            Anchor::RightTop => (
-                &mut node.right,
-                viewport.x - position.x - frame.rect.width(),
-            ),
-            Anchor::LeftTop => (&mut node.left, position.x),
-        };
-        let side = px(x * frame.inverse);
-        let top = px(position.y * frame.inverse);
-        let moved = *edge != side || node.top != top;
-        *edge = side;
-        node.top = top;
+        let mut moved = false;
+        if let Some(position) = destination {
+            let node = &mut *node;
+            let (edge, x) = match mover.anchor {
+                Anchor::RightTop => (
+                    &mut node.right,
+                    viewport.x - position.x - frame.rect.width(),
+                ),
+                Anchor::LeftTop => (&mut node.left, position.x),
+            };
+            let side = px(x * frame.inverse);
+            let top = px(position.y * frame.inverse);
+            moved = *edge != side || node.top != top;
+            *edge = side;
+            node.top = top;
+        }
+        if mover.id == WindowId::ActionsWindow
+            && launcher.is_some()
+            && let Some(fit) = &mut state.position_fit
+        {
+            // Include an initially clear or crowded layout. Capturing only a
+            // move could instead remember the temporary 150% arrangement.
+            // Songs retains its independent overlap policy and priority.
+            fit.remember_arrangement(&node);
+        }
         if moved {
             // Wait for the next measurement before choosing another gap.
             return;

@@ -127,6 +127,16 @@ impl Scene {
         }
     }
 
+    pub(super) fn scale(&mut self, percent: u16) {
+        self.app.world_mut().resource_mut::<UiScale>().0 = f32::from(percent) / 100.0;
+        self.app
+            .world_mut()
+            .resource_mut::<crate::options::OptionsState>()
+            .options
+            .set_level(eq_client_core::options::Level::UiScale, percent);
+        self.settle();
+    }
+
     pub(super) fn enable(&mut self) {
         self.app
             .add_systems(PostUpdate, layout::constrain.after(ui_layout_system));

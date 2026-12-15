@@ -33,18 +33,19 @@ pub(crate) enum Wanted {
 
 pub(crate) fn buttons(
     clicks: crate::clicks::Clicks<SetFullscreen>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     mut windowed: ResMut<Windowed>,
     mut buttons: Query<(&SetFullscreen, &mut Node)>,
     mut asked: ResMut<Asked>,
+    mut bounds: crate::window_size::Bounds,
 ) {
-    let Ok(mut window) = windows.single_mut() else {
+    let Ok((entity, mut window)) = windows.single_mut() else {
         return;
     };
     if let Some(choice) = clicks.iter().next()
         && choice.0 == (window.mode == WindowMode::Windowed)
     {
-        windowed.toggle(&mut window);
+        windowed.toggle(&mut window, |window, size| bounds.set(entity, window, size));
     }
     // `/fullscreen` changes the mode only where it differs, as the
     // program does (0x42e08d).
@@ -56,7 +57,7 @@ pub(crate) fn buttons(
             Wanted::Toggle => true,
         };
         if change {
-            windowed.toggle(&mut window);
+            windowed.toggle(&mut window, |window, size| bounds.set(entity, window, size));
         }
     }
     for (choice, mut node) in &mut buttons {
@@ -69,7 +70,7 @@ pub(crate) fn buttons(
 }
 
 impl Windowed {
-    fn toggle(&mut self, window: &mut Window) {
+    fn toggle(&mut self, window: &mut Window, set_size: impl FnOnce(&mut Window, UVec2)) {
         if window.mode == WindowMode::Windowed {
             self.0 = Some(Placement {
                 position: window.position,
@@ -80,9 +81,7 @@ impl Windowed {
             window.mode = WindowMode::Windowed;
             if let Some(placement) = self.0.take() {
                 window.position = placement.position;
-                window
-                    .resolution
-                    .set_physical_resolution(placement.size.x, placement.size.y);
+                set_size(window, placement.size);
             }
         }
     }
@@ -93,7 +92,7 @@ type DesktopInput<'w, 's> = ParamSet<
     's,
     (
         Keys<'static, 'static>,
-        Query<'static, 'static, &'static mut Window, With<PrimaryWindow>>,
+        Query<'static, 'static, (Entity, &'static mut Window), With<PrimaryWindow>>,
         ResMut<'static, ButtonInput<KeyCode>>,
     ),
 >;
@@ -105,6 +104,7 @@ pub(crate) fn input(
     mut keyboard: MessageReader<KeyboardInput>,
     mut input: DesktopInput<'_, '_>,
     mut windowed: ResMut<Windowed>,
+    mut bounds: crate::window_size::Bounds,
 ) {
     let events: Vec<_> = keyboard.read().collect();
     let (claimed, toggle) = {
@@ -116,8 +116,8 @@ pub(crate) fn input(
     for key in claimed {
         input.p2().clear_just_pressed(key);
     }
-    if toggle && let Ok(mut window) = input.p1().single_mut() {
-        windowed.toggle(&mut window);
+    if toggle && let Ok((entity, mut window)) = input.p1().single_mut() {
+        windowed.toggle(&mut window, |window, size| bounds.set(entity, window, size));
     }
 }
 
@@ -128,6 +128,7 @@ pub(crate) struct WindowModePlugin;
 
 impl Plugin for WindowModePlugin {
     fn build(&self, app: &mut App) {
+        crate::window_size::protect(app);
         app.add_systems(
             Update,
             (input, buttons)
@@ -150,6 +151,7 @@ mod tests {
 
     fn app() -> (App, Entity) {
         let mut app = App::new();
+        crate::window_size::protect(&mut app);
         crate::keys::testing::install(&mut app);
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<Key>>()
@@ -227,6 +229,9 @@ mod tests {
 
     #[test]
     fn fullscreen_returns_to_the_latest_windowed_physical_bounds() {
+        fn unbounded(window: &mut Window, size: UVec2) {
+            window.resolution.set_physical_resolution(size.x, size.y);
+        }
         let mut window = Window {
             position: WindowPosition::At(IVec2::new(-1600, 90)),
             resolution: WindowResolution::new(1200, 800).with_scale_factor_override(1.5),
@@ -239,7 +244,7 @@ mod tests {
         ] {
             window.position = WindowPosition::At(position);
             window.resolution.set_physical_resolution(size.x, size.y);
-            saved.toggle(&mut window);
+            saved.toggle(&mut window, unbounded);
             assert_eq!(
                 window.mode,
                 WindowMode::BorderlessFullscreen(MonitorSelection::Current)
@@ -247,7 +252,7 @@ mod tests {
             // The desktop reports the fullscreen monitor's position and size.
             window.position = WindowPosition::At(IVec2::new(-1920, 0));
             window.resolution.set_physical_resolution(1920, 1080);
-            saved.toggle(&mut window);
+            saved.toggle(&mut window, unbounded);
             assert_eq!(window.mode, WindowMode::Windowed);
             assert_eq!(window.position, WindowPosition::At(position));
             assert_eq!(window.resolution.physical_size(), size);
