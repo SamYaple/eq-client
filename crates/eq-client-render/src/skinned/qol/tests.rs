@@ -351,12 +351,8 @@ fn wrapped_slider_values_extend_the_sections_and_scroll_extent() {
 
 #[test]
 fn tracked_compass_checkbox_is_in_the_map_section_with_its_persisted_option() {
-    let pages = pages(
-        &[source()],
-        WindowId::Options,
-        Vec2::new(395.0, 432.0),
-        None,
-    );
+    let authored = [source()];
+    let pages = pages(&authored, WindowId::Options, Vec2::new(395.0, 432.0), None);
     let page = pages.last().unwrap();
     let id = qol_checkbox_id(Fix::TrackedCompass);
     let Element::Button(button) = piece(page, &id) else {
