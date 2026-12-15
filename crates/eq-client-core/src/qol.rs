@@ -172,6 +172,8 @@ pub enum Fix {
     UsePicksNearest,
     /// Shows the local frame-rate meter independently of diagnostic logging.
     ShowFps,
+    /// Marks tracked entities on the compass, with turn hints beyond its visible strip.
+    TrackedCompass,
     /// Makes the local map and known entity positions available on every
     /// server, independently of the original client's map support.
     MapEverywhere,
@@ -205,8 +207,6 @@ pub enum Fix {
     /// corner or along an edge of the screen. The official client opens each
     /// where the UI skin puts it.
     WindowsApart,
-    /// Marks tracked entities on the compass, with turn hints beyond its visible strip.
-    TrackedCompass,
 }
 
 impl Fix {
@@ -247,6 +247,7 @@ impl Fix {
         Self::DuelAnswerCard,
         Self::UsePicksNearest,
         Self::ShowFps,
+        Self::TrackedCompass,
         Self::MapEverywhere,
         Self::FrameCap,
         Self::GreyedControls,
@@ -256,7 +257,6 @@ impl Fix {
         Self::BuffTimeLeft,
         Self::WeaponRatio,
         Self::WindowsApart,
-        Self::TrackedCompass,
     ];
 
     /// The name an options file keeps it under.
@@ -725,6 +725,7 @@ impl Fix {
 /// Quality-of-life choices, including the player's selected run speed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
+    /// In-memory indices follow [`Fix::ALL`]; option files use [`Fix::key`].
     fixes: [bool; Fix::ALL.len()],
     /// The selected forward running multiplier.
     pub run_speed_multiplier: RunSpeedMultiplier,
@@ -974,6 +975,79 @@ mod tests {
                 .qol
                 .on(Fix::TrackedCompass)
         );
+    }
+
+    #[test]
+    fn existing_qol_file_keys_keep_their_values_when_compass_ordinals_move() {
+        use crate::options::Options;
+        const LEGACY_KEYS: [&str; 43] = [
+            "skip_modified_food",
+            "hidden_windows",
+            "map_where_off",
+            "ask_before_deleting_spells",
+            "chat_times",
+            "flash_on_tells",
+            "ignore_environmental_damage",
+            "gills_for_days",
+            "corpses_along_ground",
+            "long_chase_camera",
+            "free_camera",
+            "clear_view",
+            "rich_lighting",
+            "torch_shadows",
+            "better_water",
+            "walk_while_winded",
+            "move_while_feigned",
+            "stay_sitting_when_hit",
+            "keep_camping_when_hit",
+            "auto_loot",
+            "walk_through_objects",
+            "melee_positioning",
+            "floating_combat_text",
+            "read_while_standing",
+            "memorize_while_standing",
+            "show_invisible",
+            "answer_list_polls",
+            "fly",
+            "jesus_mode",
+            "ignore_roots",
+            "exit_at_once",
+            "zone_anywhere",
+            "duel_answer_card",
+            "use_picks_nearest",
+            "frame_cap",
+            "show_fps",
+            "greyed_controls",
+            "camp_countdown",
+            "quiet_repeats",
+            "hotbar_item_guard",
+            "buff_time_left",
+            "weapon_ratio",
+            "windows_apart",
+        ];
+        for invert in [false, true] {
+            let text: String = LEGACY_KEYS
+                .iter()
+                .enumerate()
+                .map(|(index, key)| format!("{key} = {}\n", index.is_multiple_of(2) != invert))
+                .collect();
+            let options = Options::read(&text, Options::default());
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 1);
+            assert!(options.qol.on(Fix::TrackedCompass));
+            for (index, key) in LEGACY_KEYS.iter().enumerate() {
+                let fix = Fix::from_key(key).expect("existing named option");
+                assert_eq!(fix.key(), *key);
+                assert_eq!(
+                    options.qol.on(fix),
+                    !fix.is_setting() || index.is_multiple_of(2) != invert,
+                    "{key}"
+                );
+            }
+            let saved = Options::read(&options.text(), Options::default());
+            for fix in Fix::ALL {
+                assert_eq!(saved.qol.on(fix), options.qol.on(fix), "{fix:?}");
+            }
+        }
     }
 
     #[test]
