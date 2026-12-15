@@ -177,12 +177,17 @@ fn prebuild_bazaar_rechecks_geometry_even_when_a_stale_cache_is_counted_present(
         &mesh,
     )
     .unwrap();
-    assert!(installed.present("bazaar"));
+    assert_eq!(installed.held("bazaar"), Held::Kept);
     write_eqg(&directory.0, 32.0);
     assert!(cache::present(&installed.directory, "bazaar", &settings));
-    assert!(!installed.present("bazaar"));
+    assert_eq!(installed.held("bazaar"), Held::Missing);
     std::fs::write(directory.0.join("bazaar.eqg"), b"invalid selected archive").unwrap();
-    assert!(!installed.present("bazaar"));
+    // An archive the reader refuses is no zone to build a mesh of.
+    assert_eq!(installed.held("bazaar"), Held::Unread);
+    assert!(matches!(
+        installed.build("bazaar", &AtomicBool::new(false)),
+        Built::Unread(_)
+    ));
 }
 
 #[test]
