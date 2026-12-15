@@ -133,10 +133,11 @@ fn aa_effects(
         match (need, effect.id) {
             (_, WATER_BREATHING) => combined.water_breathing += i64::from(effect.value),
             (Need::Air, SET_BREATH_LEVEL) => combined.breath_level += i64::from(effect.value),
-            // The full effective-STA/cap and invulnerability paths need a
-            // separate port. These never obstruct a resolved breathing
-            // predicate, but cannot silently disappear from capacity/damage.
-            (Need::Air, 7 | 159 | 262 | 40) if effect.value != 0 => {
+            (Need::Air, 7 | 159) => combined.stamina += i64::from(effect.value),
+            // Cap modifiers and invulnerability still need separate handling.
+            // They never obstruct a resolved breathing predicate, but cannot
+            // silently disappear from capacity or damage.
+            (Need::Air, 262 | 40) if effect.value != 0 => {
                 return Err(Unavailable::AlternateAdvancement);
             }
             _ => (),
