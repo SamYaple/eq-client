@@ -618,19 +618,12 @@ fn losing_the_focus_ends_the_look() {
 }
 
 #[test]
-fn a_look_during_a_camp_s_countdown_turns_the_view_and_aims_nothing() {
-    use eq_client_core::{CampStatus, PostureState, WorldEvent};
+fn a_look_turns_the_view_round_a_seated_player_and_aims_nothing() {
+    use eq_client_core::{PostureState, WorldEvent};
     let mut app = App::new();
     testing::install_look(&mut app);
     let mut state = online::OnlineState::new(true);
     online::testing::admit(&mut state, 7, online::testing::player(1));
-    online::testing::news(
-        &mut state,
-        [WorldEvent::Posture {
-            spawn_id: 1,
-            posture: PostureState::Sitting,
-        }],
-    );
     app.init_resource::<chat::ChatState>()
         .init_resource::<items::ItemState>()
         .init_resource::<inventory::InventoryState>()
@@ -671,17 +664,19 @@ fn a_look_during_a_camp_s_countdown_turns_the_view_and_aims_nothing() {
             app.world().resource::<MouseAim>().heading,
         )
     };
-    // Sitting with no camp, the look aims the body and leaves the view to
-    // follow it.
+    // Standing, the look aims the body and leaves the view to follow it.
     let (yaw, aimed) = drag(&mut app);
     assert!(
         yaw.abs() < f32::EPSILON && aimed.is_some(),
         "{yaw} {aimed:?}"
     );
-    // The countdown holds the facing: the same drag turns the view alone.
+    // The seat holds the facing: the same drag turns the view alone.
     online::testing::news(
         &mut app.world_mut().resource_mut::<online::OnlineState>(),
-        [WorldEvent::Camp(CampStatus::Preparing)],
+        [WorldEvent::Posture {
+            spawn_id: 1,
+            posture: PostureState::Sitting,
+        }],
     );
     let (yaw, aimed) = drag(&mut app);
     assert!(yaw.abs() > 1e-3 && aimed.is_none(), "{yaw} {aimed:?}");

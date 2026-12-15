@@ -90,8 +90,8 @@ pub(crate) fn propose(
     } else {
         stop_at_zone_line(online.regions, origin, landing + Vec3::Y * body.feet_offset)
     };
-    // The program's turn keys only rotate a seated player (eqgame.exe
-    // 0x4a2019, 0x4a2347): the body is not rested again. A seated player
+    // The program's keys neither move nor turn a seated player (eqgame.exe
+    // 0x4a1e42, 0x4a1e50): the body is not rested again. A seated player
     // asked to go nowhere, whom no lift carries and who stood before the
     // step and stands after it, keeps the point it has: on a boat that is
     // where the boat has carried them, so the sample reports the boat's

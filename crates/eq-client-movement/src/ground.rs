@@ -118,8 +118,8 @@ impl Frame {
     }
 
     /// Makes this the frame of a body that only turns where the session
-    /// has it. The program's turn keys only rotate a seated player
-    /// (eqgame.exe 0x4a2019, 0x4a2347), so nothing rests the body again
+    /// has it. The program's keys neither move nor turn a seated player
+    /// (eqgame.exe 0x4a1e42, 0x4a1e50), so nothing rests the body again
     /// and the frame stands at the session's point with its own heading.
     fn turning_at(mut self, held: WorldPosition) -> Self {
         self.position = WorldPosition {
@@ -714,8 +714,8 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     } else {
         intent.direction
     };
-    // The program's turn keys only rotate a seated player (eqgame.exe
-    // 0x4a2019, 0x4a2347): a seated body that is asked to go nowhere and
+    // The program's keys neither move nor turn a seated player (eqgame.exe
+    // 0x4a1e42, 0x4a1e50): a seated body that is asked to go nowhere and
     // has no speed of its own takes no floor step at all, and its frame is
     // a turn. A seated rider keeps the carrier's own path.
     let turns = eligible

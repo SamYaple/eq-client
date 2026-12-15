@@ -341,9 +341,9 @@ pub(super) fn turn(
                 .is_some_and(|controller| controller.melee_camera_locked(online.world()))
         {
             camera.yaw += yaw;
-        } else if online.enabled && online.world().camp_holds_facing() {
-            // A camp's countdown holds the body's facing; the look turns
-            // the view round them and aims nothing.
+        } else if online.enabled && online.world().seat_holds_facing() {
+            // A seat holds the body's facing; the look turns the view
+            // round them and aims nothing.
             camera.yaw += yaw;
         } else if online.enabled {
             aim.horizontal = Some(yaw);
@@ -543,7 +543,7 @@ pub(super) fn orbit_camera(
                 .as_deref()
                 .is_some_and(|controller| controller.melee_camera_locked(online.world()))
             && !online.world().generation().supports_heading_snapshots()
-            && !online.world().camp_holds_facing()
+            && !online.world().seat_holds_facing()
             && look.held
             && let Some((_, player)) = player
         {

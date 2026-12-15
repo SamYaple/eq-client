@@ -24,8 +24,8 @@ pub(crate) struct Ready {
     pub posture: Option<eq_client_core::PostureState>,
     pub standing: bool,
     pub lying: bool,
-    /// The player sits out a camp, whose countdown holds the body's facing.
-    pub camp_holds_facing: bool,
+    /// The player sits, and the seat holds the body's facing.
+    pub seat_holds_facing: bool,
     /// The posture is a duck the generation moves in.
     pub moves_ducked: bool,
     /// The facing a script holds, where it steers.
@@ -77,7 +77,7 @@ pub(crate) fn ready(
         posture,
         standing,
         lying,
-        camp_holds_facing,
+        seat_holds_facing,
         moves_ducked,
         scripted_facing,
         script_guidance,
@@ -91,7 +91,7 @@ pub(crate) fn ready(
         posture,
         standing,
         lying,
-        camp_holds_facing,
+        seat_holds_facing,
         moves_ducked,
         scripted_facing,
         script_guidance,
@@ -128,7 +128,7 @@ struct Stance {
     posture: Option<eq_client_core::PostureState>,
     standing: bool,
     lying: bool,
-    camp_holds_facing: bool,
+    seat_holds_facing: bool,
     moves_ducked: bool,
     posture_changed: bool,
     may_latch: bool,
@@ -218,10 +218,10 @@ fn stance(reads: &InputReads, writes: &mut InputWrites, focused: bool) -> Stance
         may_latch,
     } = frame::posture(posture_facts);
     let first_person = viewing.is_some_and(|camera| camera.is_first_person());
-    // A camp's countdown holds a sitting player's facing against the turn
-    // keys, the mouse and a follow; the camera stays free.
-    let camp_holds_facing = online.world().camp_holds_facing();
-    if lying || camp_holds_facing {
+    // A seat holds the player's facing against the turn keys, the mouse
+    // and a follow; the camera stays free.
+    let seat_holds_facing = online.world().seat_holds_facing();
+    if lying || seat_holds_facing {
         controls.turn.facing = None;
     }
     let scripted = keys.scripted();
@@ -239,7 +239,7 @@ fn stance(reads: &InputReads, writes: &mut InputWrites, focused: bool) -> Stance
         look_held: look.as_ref().is_some_and(|look| look.held),
         following: controls.following.is_some(),
         aim_interrupted: aim.as_ref().is_some_and(|aim| aim.interrupted),
-        camping: camp_holds_facing,
+        seated: seat_holds_facing,
     });
     let scripted_facing = offered_facing.filter(|_| steering.script_facing);
     let script_guidance = offered_guidance.filter(|_| steering.script_guidance);
@@ -248,7 +248,7 @@ fn stance(reads: &InputReads, writes: &mut InputWrites, focused: bool) -> Stance
         posture,
         standing,
         lying,
-        camp_holds_facing,
+        seat_holds_facing,
         moves_ducked,
         posture_changed,
         may_latch,

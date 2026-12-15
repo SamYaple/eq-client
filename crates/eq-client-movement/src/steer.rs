@@ -215,7 +215,7 @@ fn sample(
         native_focused,
         focused,
         lying,
-        camp_holds_facing,
+        seat_holds_facing,
         now,
         locked_camera,
         ..
@@ -237,7 +237,7 @@ fn sample(
         locked_camera && settled.melee_available && !keys.script_orbit_keys.is_empty();
     let turn_keys = frame::turn_keys(frame::TurnKeysFacts {
         focused: focused || authored_orbit,
-        lying: lying || camp_holds_facing,
+        lying: lying || seat_holds_facing,
         camera_locked: locked_camera,
         look_held: look.is_some_and(|look| look.held),
     });
@@ -524,7 +524,7 @@ fn face(
     let Ready {
         focused,
         lying,
-        camp_holds_facing,
+        seat_holds_facing,
         scripted_facing,
         now,
         ..
@@ -572,7 +572,7 @@ fn face(
         };
         let own = frame::owns_key_turn(frame::KeyTurnFacts {
             owner,
-            lying: lying || camp_holds_facing,
+            lying: lying || seat_holds_facing,
             melee_faces: controls.melee.owns_facing(),
             script_faces: scripted_facing.is_some(),
             free: intent.preserve_facing || intent.direction == Vec3::ZERO,

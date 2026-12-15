@@ -45,7 +45,7 @@ const BY_HAND: SteeringFacts = SteeringFacts {
     look_held: false,
     following: false,
     aim_interrupted: false,
-    camping: false,
+    seated: false,
 };
 
 const LOOKING: MouseHeadingFacts = MouseHeadingFacts {
@@ -309,19 +309,18 @@ fn a_held_look_takes_guidance_unless_the_script_also_faces() {
 }
 
 #[test]
-fn a_player_sitting_out_a_camp_is_turned_by_an_outright_facing_alone() {
-    assert!(super::camp_holds_facing(true, true));
-    assert!(!super::camp_holds_facing(false, true));
-    assert!(!super::camp_holds_facing(true, false));
+fn a_seated_player_is_turned_by_an_outright_facing_alone() {
+    assert!(super::seat_holds_facing(true));
+    assert!(!super::seat_holds_facing(false));
     // Neither the mouse nor a script's turn keys or guidance turn them.
-    let camping = SteeringFacts {
-        camping: true,
+    let seated = SteeringFacts {
+        seated: true,
         script_guides: true,
         script_turns: true,
         ..BY_HAND
     };
     assert_eq!(
-        steering(camping),
+        steering(seated),
         Steering {
             script_facing: false,
             script_guidance: false,
@@ -333,7 +332,7 @@ fn a_player_sitting_out_a_camp_is_turned_by_an_outright_facing_alone() {
     assert!(
         steering(SteeringFacts {
             script_faces: true,
-            ..camping
+            ..seated
         })
         .script_facing
     );

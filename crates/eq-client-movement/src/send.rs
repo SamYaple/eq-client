@@ -423,8 +423,8 @@ fn post(
                     controls: Box::new(controls),
                 }))
             }
-            // The program's turn keys only rotate a seated player
-            // (eqgame.exe 0x4a2019, 0x4a2347): the session keeps its point.
+            // The program's keys neither move nor turn a seated player
+            // (eqgame.exe 0x4a1e42, 0x4a1e50): the session keeps its point.
             None if turn => ClientCommand::Step(request.map(|request| StepCommand::Turn {
                 heading: request.position.heading,
                 update: request.heading,

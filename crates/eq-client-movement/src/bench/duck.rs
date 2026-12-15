@@ -106,10 +106,12 @@ fn a_walk_the_ceiling_refuses_ducks_once_on_the_next_frame_where_allowed() {
 }
 
 #[test]
-fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
-    // The program's turn keys only rotate a seated player (eqgame.exe
-    // 0x4a2019, 0x4a2347). Each owner in turn: the ground frames a held
-    // key gets, and the sample path a script's keys get.
+fn a_seat_holds_the_facing_against_the_turn_keys_and_its_still_frames_name_no_point() {
+    // The program's keys neither move nor turn a seated player (eqgame.exe
+    // 0x4a1e42, 0x4a1e50): a held turn key turns nothing, and the still
+    // updates meanwhile are turns that name no point. Each owner in turn:
+    // the ground frames a held key gets, and the sample path a script's
+    // keys get.
     for (suppress_ground, sphere) in [(false, false), (true, false), (false, true), (true, true)] {
         let collision = CollisionWorld::new(super::floor(0.0)).unwrap();
         let collision = if sphere {
@@ -145,8 +147,7 @@ fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
         let seat = bench.world.player().unwrap().position;
         bench.hold(&[Act::TurnLeft]);
         let frame = Duration::from_micros(16_667);
-        let mut turned = false;
-        for _ in 0..90 {
+        for _ in 0..180 {
             for step in bench.frame(frame).into_iter().filter_map(super::stepped) {
                 let eq_client_core::StepCommand::Turn { heading, .. } = step.command else {
                     panic!(
@@ -154,41 +155,32 @@ fn a_seated_player_who_only_turns_sends_turns_and_names_no_point() {
                         step.command
                     );
                 };
-                turned |= heading.to_bits() != seat.heading.to_bits();
+                assert_eq!(
+                    heading.to_bits(),
+                    seat.heading.to_bits(),
+                    "suppress_ground {suppress_ground} sphere {sphere}: the facing is held"
+                );
                 bench.accept_turn(step.stamp, heading);
             }
         }
-        assert!(
-            turned,
-            "suppress_ground {suppress_ground} sphere {sphere}: the turn is sent"
-        );
         let held = bench.world.player().unwrap().position;
         assert_eq!(
-            [held.x, held.y, held.z].map(f32::to_bits),
-            [seat.x, seat.y, seat.z].map(f32::to_bits),
+            [held.x, held.y, held.z, held.heading].map(f32::to_bits),
+            [seat.x, seat.y, seat.z, seat.heading].map(f32::to_bits),
             "suppress_ground {suppress_ground} sphere {sphere}: the seat is kept"
         );
-        assert_ne!(held.heading.to_bits(), seat.heading.to_bits());
-        // Let go: the still updates after the turn name no point either.
-        bench.release();
-        for _ in 0..90 {
-            for step in bench.frame(frame).into_iter().filter_map(super::stepped) {
-                let eq_client_core::StepCommand::Turn { heading, .. } = step.command else {
-                    panic!(
-                        "suppress_ground {suppress_ground} sphere {sphere}: {:?}",
-                        step.command
-                    );
-                };
-                bench.accept_turn(step.stamp, heading);
-            }
-        }
+        assert_eq!(
+            bench.world.posture(PLAYER),
+            Some(PostureState::Sitting),
+            "suppress_ground {suppress_ground} sphere {sphere}: a turn key stands nobody"
+        );
     }
 }
 
 #[test]
-fn a_camp_s_countdown_holds_a_seated_player_s_facing_against_the_turn_keys() {
-    // The program turns a player who sits out a camp by no turn key; the
-    // held key ends no camp, and letting the camp go frees the turn again.
+fn a_turn_key_held_through_a_camp_s_countdown_ends_no_camp() {
+    // The seat holds the facing, camping or not, and the held key ends no
+    // camp.
     for suppress_ground in [false, true] {
         let collision = CollisionWorld::new(super::floor(0.0)).unwrap();
         let mut bench = Bench::new(collision, Vec3::new(0.0, 3.001, 0.0), 384.0);

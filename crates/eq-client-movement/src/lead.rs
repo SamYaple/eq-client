@@ -93,7 +93,7 @@ fn follow(
     let Entered { stunned, .. } = *entered;
     let Ready {
         focused,
-        camp_holds_facing,
+        seat_holds_facing,
         heading_snapshots,
         now,
         ..
@@ -107,13 +107,16 @@ fn follow(
     // Following turns and goes by itself until a movement key moves the
     // player; it then ends, and the keys move them this sample. A stun
     // holds the player where they are, and following goes on after it.
-    let follow_turn = frame::follow_turn(
+    let follow_turn = match frame::follow_turn(
         controls.following.is_some(),
-        // A camp's countdown holds the facing a follow would steer; the
-        // follow waits it out like a stun.
-        stunned || camp_holds_facing,
+        stunned,
         focused && follow::moves(sampled, scripted),
-    );
+    ) {
+        // The program neither steers nor drives a seated follower, and
+        // sitting ends no follow: it waits until they stand.
+        frame::FollowTurn::Steps if seat_holds_facing => frame::FollowTurn::Idle,
+        turn => turn,
+    };
     let follow_step = if follow_turn == frame::FollowTurn::Idle {
         None
     } else {
@@ -507,7 +510,7 @@ fn hold(
 ) -> MotionInput {
     let Ready {
         lying,
-        camp_holds_facing,
+        seat_holds_facing,
         ..
     } = *settled;
     let InputReads {
@@ -539,8 +542,8 @@ fn hold(
         intent.turn = 0.0;
         controls.vertical.jump = None;
     }
-    // A camp's countdown holds the facing only: a step still stands them.
-    if camp_holds_facing {
+    // A seat holds the facing only: a step still stands them.
+    if seat_holds_facing {
         intent.turn = 0.0;
     }
     // Ducking halves a strafe (the Titanium speeds read; the R5 audit's S1).
