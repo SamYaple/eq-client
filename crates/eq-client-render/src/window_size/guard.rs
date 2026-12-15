@@ -206,7 +206,6 @@ fn check(entity: Entity, window: &mut Mut<'_, Window>, bounds: &mut Bounds<'_>) 
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn incoming(mut bounds: Bounds, mut windows: Query<(Entity, &mut Window)>) {
     #[cfg(test)]
     {
@@ -233,14 +232,12 @@ fn incoming(mut bounds: Bounds, mut windows: Query<(Entity, &mut Window)>) {
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn inserted(event: On<Insert, Window>, mut bounds: Bounds, mut windows: Query<&mut Window>) {
     if let Ok(mut window) = windows.get_mut(event.entity) {
         check(event.entity, &mut window, &mut bounds);
     }
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn removed(event: On<Remove, Window>, mut history: ResMut<History>) {
     // Immediate cleanup works even without a device and before a same-entity
     // reinsertion. No per-frame retain scan or delayed stale cleanup is needed.

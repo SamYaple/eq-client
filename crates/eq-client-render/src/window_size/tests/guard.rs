@@ -24,31 +24,8 @@ struct Seen(Vec<(&'static str, Entity, UVec2)>);
 struct RenderProbe;
 
 #[derive(Resource, Default)]
-struct LateResize(Option<(Entity, UVec2)>);
-
-#[derive(Resource, Default)]
 struct Payloads(Vec<WindowResized>);
 
-#[allow(clippy::needless_pass_by_value)]
-fn late_resize(
-    mut pending: ResMut<LateResize>,
-    mut windows: Query<&mut Window>,
-    mut resized: MessageWriter<WindowResized>,
-) {
-    if let Some((entity, extent)) = pending.0.take() {
-        let mut window = windows.get_mut(entity).unwrap();
-        window
-            .resolution
-            .set_physical_resolution(extent.x, extent.y);
-        resized.write(WindowResized {
-            window: entity,
-            width: window.width(),
-            height: window.height(),
-        });
-    }
-}
-
-#[allow(clippy::needless_pass_by_value)]
 fn payloads(mut events: MessageReader<WindowResized>, mut seen: ResMut<Payloads>) {
     seen.0.extend(events.read().cloned());
 }
@@ -94,7 +71,6 @@ fn record(
 
 macro_rules! observer {
     ($name:ident, $phase:literal, $camera_updated:literal) => {
-        #[allow(clippy::needless_pass_by_value)]
         fn $name(
             windows: Query<(Entity, &Window)>,
             cameras: Query<&Camera>,
@@ -124,7 +100,6 @@ fn fixture(size: UVec2, limit: Option<u32>, asked: Option<UVec2>) -> (App, Entit
     crate::systems::configure_stages(&mut app);
     app.insert_resource(SyntheticLimit(limit))
         .init_resource::<Seen>()
-        .init_resource::<LateResize>()
         .init_resource::<Payloads>()
         .init_resource::<ManualTextureViews>()
         .add_message::<WindowCreated>()
@@ -147,9 +122,8 @@ fn fixture(size: UVec2, limit: Option<u32>, asked: Option<UVec2>) -> (App, Entit
                 layout.in_set(UiSystems::Layout).after(CameraUpdateSystems),
             ),
         )
-        .add_systems(Last, late_resize)
         .add_systems(PostUpdate, payloads.after(CameraUpdateSystems));
-    let mut render_probe = SubApp::new();
+    let mut render_probe = SubApp::default();
     render_probe.set_extract(|main, _| {
         main.run_system_once(extraction).unwrap();
     });
@@ -299,10 +273,6 @@ fn windows_keep_separate_history_and_a_closed_window_cannot_supply_a_replacement
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact binary scale factors must survive unchanged"
-)]
 fn dpi_uses_physical_sizes_and_preserves_backend_and_override_factors() {
     let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
     app.update();
@@ -321,7 +291,10 @@ fn dpi_uses_physical_sizes_and_preserves_backend_and_override_factors() {
     app.update();
     let window = app.world().get::<Window>(window).unwrap();
     assert_eq!(window.resolution.physical_size(), UVec2::new(1_200, 900));
-    assert_eq!(window.resolution.base_scale_factor(), 1.5);
+    assert_eq!(
+        window.resolution.base_scale_factor().to_bits(),
+        1.5_f32.to_bits()
+    );
     assert_eq!(window.resolution.scale_factor_override(), Some(2.0));
 }
 
@@ -360,26 +333,18 @@ fn no_device_limit_does_not_invent_a_size_and_an_ordinary_800_by_600_stays_uncha
 }
 
 #[test]
-#[allow(
-    clippy::float_cmp,
-    reason = "Exact integer-valued logical event payloads are the contract"
-)]
 fn correcting_a_resize_notifies_cameras_without_rewriting_the_received_payload() {
     let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
     app.update();
     resize(&mut app, window, UVec2::new(900, 65_496));
     app.update();
     let payloads = &app.world().resource::<Payloads>().0;
-    assert!(
-        payloads.iter().any(|event| event.window == window
-            && event.width == 900.0
-            && event.height == 65_496.0)
-    );
-    assert!(
-        payloads
-            .iter()
-            .any(|event| event.window == window && event.width == 800.0 && event.height == 600.0)
-    );
+    assert!(payloads.iter().any(|event| event.window == window
+        && event.width.to_bits() == 900.0_f32.to_bits()
+        && event.height.to_bits() == 65_496.0_f32.to_bits()));
+    assert!(payloads.iter().any(|event| event.window == window
+        && event.width.to_bits() == 800.0_f32.to_bits()
+        && event.height.to_bits() == 600.0_f32.to_bits()));
     assert_eq!(size(&app, window), UVec2::new(800, 600));
 }
 
@@ -416,18 +381,51 @@ fn a_zero_axis_cannot_mask_an_oversized_other_axis() {
     assert_eq!(size(&app, window), UVec2::new(800, 600));
 }
 
-mod unsupported {
-    use super::*;
-
-    #[test]
-    #[ignore = "Diagnostic only: arbitrary Last mutation remains unsupported; the original extraction assertion must fail"]
-    fn an_arbitrary_last_field_write_is_outside_the_admission_contract() {
-        let (mut app, window) = fixture(UVec2::new(800, 600), Some(8_192), None);
+// Exercise the actual client-area height from the failure, an outer-size
+// sentinel and a width-only transition. No native surface is allocated.
+#[test]
+fn a_bad_desktop_resize_keeps_the_camera_and_extracted_pair_until_the_next_valid_event() {
+    let prior = UVec2::new(1000, 900);
+    let (mut app, window) = fixture(prior, Some(32_768), None);
+    app.update();
+    for requested in [
+        UVec2::new(800, 65_496),
+        UVec2::new(800, 65_535),
+        UVec2::new(65_535, prior.y),
+    ] {
+        app.world_mut().resource_mut::<Seen>().0.clear();
+        resize(&mut app, window, requested);
         app.update();
-        app.world_mut().resource_mut::<LateResize>().0 = Some((window, UVec2::new(900, 65_496)));
-        app.update();
-        assert_eq!(size(&app, window), UVec2::new(800, 600));
+        assert_eq!(size(&app, window), prior);
+        let seen = &app.world().resource::<Seen>().0;
+        for phase in [
+            "input UI",
+            "camera and UI layout",
+            "extraction/configuration seam",
+        ] {
+            assert!(seen.contains(&(phase, window, prior)), "{phase}: {seen:?}");
+        }
+        assert_eq!(
+            app.world_mut()
+                .query::<&Camera>()
+                .single(app.world())
+                .unwrap()
+                .physical_target_size(),
+            Some(prior)
+        );
     }
+    let valid = UVec2::new(800, prior.y);
+    resize(&mut app, window, valid);
+    app.update();
+    assert_eq!(size(&app, window), valid);
+    assert_eq!(
+        app.world_mut()
+            .query::<&Camera>()
+            .single(app.world())
+            .unwrap()
+            .physical_target_size(),
+        Some(valid)
+    );
 }
 
 observer!(project_consumer, "checked project write", false);
@@ -667,7 +665,6 @@ fn replacement_of_a_present_window_uses_that_entitys_current_safe_pair() {
 #[derive(Resource, Default)]
 struct NewWindow(Option<Entity>);
 
-#[allow(clippy::needless_pass_by_value)]
 fn add_secondary(mut commands: Commands, mut result: ResMut<NewWindow>) {
     if result.0.is_none() {
         result.0 = Some(
