@@ -79,6 +79,59 @@ fn measured_actions_scale_cycles_keep_a_clear_start_and_explicit_edits() {
 }
 
 #[test]
+fn measured_automatic_actions_reopen_consistently_for_the_same_visible_layout() {
+    let install = Install::new("cycle-default-reopen", DEFAULTS);
+    automatic_reopen(&install.0, "default");
+}
+
+pub(super) fn automatic_reopen(directory: &std::path::Path, skin: &str) {
+    for group_visible in [false, true] {
+        let mut initial = None;
+        for screen in [
+            UVec2::new(1000, 900),
+            UVec2::new(800, 600),
+            UVec2::new(1000, 900),
+        ] {
+            let mut scene = Scene::new(directory, skin, screen, 100, 1.0);
+            scene.settle();
+            // The retained relaunch sequence changed the Group placement and
+            // visibility. Compare matching cases, without making them equal.
+            scene
+                .app
+                .insert_resource(Moves(vec![(WindowId::Group, Vec2::new(300.0, 200.0))]));
+            scene
+                .app
+                .world_mut()
+                .run_system_once(scripted_moves)
+                .unwrap();
+            scene
+                .app
+                .world_mut()
+                .entity_mut(scene.neighbors[0])
+                .insert(if group_visible {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                });
+            scene.settle();
+            scene.enable();
+            let rect = scene.rect(scene.actions);
+            assert!(rect.min.cmpge(Vec2::ZERO).all());
+            assert!(rect.max.cmple(screen.as_vec2() + Vec2::ONE).all());
+            assert!(!overlaps(rect, scene.rect(scene.launcher)));
+            assert!(!scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow].placed);
+            if screen.x == 1000 {
+                if let Some(before) = initial {
+                    same_rect(rect, before);
+                } else {
+                    initial = Some(rect);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn measured_actions_keep_the_saved_choice_across_fresh_small_and_large_scenes() {
     let install = Install::new("cycle-reopen", DEFAULTS);
     saved_reopen(&install.0, "default");
