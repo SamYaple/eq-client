@@ -13,6 +13,34 @@ use eq_client_core::{
 /// column shows. The official client's row height is not checked yet.
 const ROW_HEIGHT: f32 = 20.0;
 
+/// Identity of the received ware actually drawn under a selection press.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WareChoice {
+    slot: u32,
+    session: u64,
+    merchant: u16,
+    revision: u64,
+}
+
+impl WareChoice {
+    pub(super) fn read(world: &ClientWorld, slot: u32) -> Option<Self> {
+        Some(Self {
+            slot,
+            session: world.session_id()?,
+            merchant: world.merchant()?.merchant_id,
+            revision: world.merchant_slot_revision(slot)?,
+        })
+    }
+
+    pub(super) fn current(self, world: &ClientWorld) -> bool {
+        world.in_world() && Self::read(world, self.slot) == Some(self)
+    }
+
+    pub(super) fn selects(self, world: &ClientWorld, slot: u32) -> bool {
+        self.slot == slot && self.current(world)
+    }
+}
+
 /// The skin's list of the merchant's wares: each column's width, and the
 /// rows last drawn.
 #[derive(Component, Debug)]
@@ -65,6 +93,7 @@ impl MerchantRows {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Row {
     slot: u32,
+    ware: Option<WareChoice>,
     icon: Option<u32>,
     name: String,
     quantity: u32,
@@ -83,6 +112,7 @@ fn rows(world: &ClientWorld, trade: &TradeState) -> Vec<Row> {
                 .values()
                 .map(|ware| Row {
                     slot: ware.slot,
+                    ware: WareChoice::read(world, ware.slot),
                     icon: ware.item.details.icon,
                     name: ware.item.details.name.clone(),
                     quantity: ware.quantity,
@@ -193,6 +223,9 @@ fn fill_lists(
                     ChildOf(entity),
                 ))
                 .id();
+            if let Some(ware) = row.ware {
+                commands.entity(line).insert(ware);
+            }
             let mut widths = list.columns.iter();
             if let Some(width) = widths.next() {
                 let cell = commands
@@ -266,12 +299,17 @@ fn fill_slots(
                 Action::Choose(ware.slot),
                 crate::outbox::Needs::Capability(super::needs(Action::Choose(ware.slot))),
             ));
+            if let Some(choice) = WareChoice::read(world, ware.slot) {
+                commands.entity(entity).insert(choice);
+            } else {
+                commands.entity(entity).remove::<WareChoice>();
+            }
         } else {
             // A removed or empty cell is neither a purchase nor an inventory
             // operation, and cannot retain its previous selection action.
             commands
                 .entity(entity)
-                .remove::<(Action, crate::outbox::Needs)>();
+                .remove::<(Action, crate::outbox::Needs, WareChoice)>();
         }
         crate::skinned::draw_item(commands, art, entity, node, ware.map(|ware| &ware.item));
     }

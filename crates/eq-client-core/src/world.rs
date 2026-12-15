@@ -673,6 +673,7 @@ impl ClientWorld {
 
     /// The player is done trading.
     pub fn close_shop(&mut self) {
+        self.zone.trade.merchant_slots.clear();
         if self.zone.trade.merchant.take().is_some() {
             self.merchant_revision = self.merchant_revision.wrapping_add(1);
         }

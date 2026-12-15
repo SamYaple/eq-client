@@ -504,7 +504,11 @@ pub(super) fn input(
     outbox: ResMut<crate::outbox::Outbox>,
     mut trade: ResMut<TradeState>,
     (mut chat, mut shown): (ResMut<super::chat::ChatState>, ResMut<windows::Shown>),
-    (buttons, mut loot_buttons): (crate::clicks::Clicks<Action>, loot_clicks::Buttons),
+    (buttons, mut loot_buttons, wares): (
+        crate::clicks::Clicks<Action>,
+        loot_clicks::Buttons,
+        crate::clicks::Clicks<merchant::WareChoice>,
+    ),
     escape: Res<super::escape::Escape>,
     (settings, messages, mut inventory, skinned): (
         Res<crate::ViewerSettings>,
@@ -755,7 +759,7 @@ pub(super) fn input(
                 let current = !matches!(action, Action::BuyChosen | Action::SellChosen)
                     || trade
                         .merchant_choice
-                        .is_none_or(|selection| selection.current(&trade, online.world()));
+                        .is_none_or(|selection| selection.choice_current(&trade, online.world()));
                 if !current {
                     chat.refuse("Merchant or inventory changed; choose the item again".to_owned());
                     continue;
@@ -972,6 +976,9 @@ pub(super) fn input(
                 }
             }
             Action::Choose(slot) => {
+                if !wares.iter().any(|ware| ware.selects(online.world(), slot)) {
+                    continue;
+                }
                 if online
                     .world()
                     .merchant()

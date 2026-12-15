@@ -185,6 +185,7 @@ impl Exchange {
 pub(super) struct Trade {
     pub loot: Option<Loot>,
     pub merchant: Option<Merchant>,
+    pub(super) merchant_slots: BTreeMap<u32, u64>,
     pub exchange: Option<Exchange>,
 }
 
@@ -231,7 +232,7 @@ impl Trade {
     /// answering the player's request, or refuses; the stock and the close
     /// are news of the merchant open. The session takes a purchase's price
     /// from the purse. False when the news is of no open merchant.
-    pub(super) fn merchant(&mut self, update: &MerchantUpdate) -> bool {
+    pub(super) fn merchant(&mut self, update: &MerchantUpdate, revision: u64) -> bool {
         if let MerchantUpdate::Opened {
             merchant_id,
             accepted,
@@ -240,6 +241,7 @@ impl Trade {
         {
             // Only the server's answer opens a merchant; a request it
             // ignores, as one out of its range, opens nothing.
+            self.merchant_slots.clear();
             self.merchant = accepted.then(|| Merchant {
                 merchant_id: *merchant_id,
                 stock: BTreeMap::new(),
@@ -252,12 +254,21 @@ impl Trade {
         };
         match update {
             MerchantUpdate::Item(entry) => {
+                // Replaying exactly the same received record preserves the row.
+                // A changed record gets a new stamp even if it later changes back.
+                if merchant.stock.get(&entry.slot) != Some(entry.as_ref()) {
+                    self.merchant_slots.insert(entry.slot, revision);
+                }
                 merchant.stock.insert(entry.slot, (**entry).clone());
             }
             MerchantUpdate::Removed { slot } => {
+                self.merchant_slots.remove(slot);
                 merchant.stock.remove(slot);
             }
-            MerchantUpdate::Closed => self.merchant = None,
+            MerchantUpdate::Closed => {
+                self.merchant_slots.clear();
+                self.merchant = None;
+            }
             // The session moves the purse and the inventory.
             MerchantUpdate::Opened { .. }
             | MerchantUpdate::Bought { .. }

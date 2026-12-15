@@ -1069,6 +1069,16 @@ impl ClientWorld {
         self.zone.trade.merchant.as_ref()
     }
 
+    /// A stamp for the current received stock entry, scoped to this world
+    /// admission. An unchanged replay preserves it; changing, removing or
+    /// reopening the entry invalidates it. Removed keys are not retained.
+    /// This identifies a displayed selection, not permission to purchase.
+    #[must_use]
+    pub fn merchant_slot_revision(&self, slot: u32) -> Option<u64> {
+        self.merchant()?.stock.get(&slot)?;
+        self.zone.trade.merchant_slots.get(&slot).copied()
+    }
+
     /// An item's definition, when the server sent it this admission.
     #[must_use]
     pub fn item(&self, id: u32) -> Option<&crate::ItemDetails> {

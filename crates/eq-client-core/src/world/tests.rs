@@ -9193,3 +9193,48 @@ fn zone_unavailable_creates_a_selection_dialog_only_for_a_restored_titanium_list
         );
     }
 }
+
+#[test]
+fn merchant_entry_stamps_ignore_other_rows_but_never_reuse_a_removed_identity() {
+    use crate::merchant::{MerchantItem, MerchantUpdate};
+    let mut world = admitted();
+    game(&mut world, shop_opened(8));
+    let original = MerchantItem {
+        slot: 3,
+        price: 10,
+        quantity: 0,
+        item: chest(),
+    };
+    let listed = |item| WorldEvent::Merchant(MerchantUpdate::Item(Box::new(item)));
+    game(&mut world, listed(original.clone()));
+    let first = world.merchant_slot_revision(3).unwrap();
+    game(&mut world, listed(original.clone()));
+    assert_eq!(world.merchant_slot_revision(3), Some(first));
+    let mut other = original.clone();
+    other.slot = 9;
+    game(&mut world, listed(other));
+    assert_eq!(world.merchant_slot_revision(3), Some(first));
+    let mut changed = original.clone();
+    changed.price += 1;
+    game(&mut world, listed(changed));
+    assert_ne!(world.merchant_slot_revision(3), Some(first));
+    game(&mut world, listed(original.clone()));
+    assert_ne!(world.merchant_slot_revision(3), Some(first));
+    let restored = world.merchant_slot_revision(3).unwrap();
+    game(
+        &mut world,
+        WorldEvent::Merchant(MerchantUpdate::Removed { slot: 3 }),
+    );
+    assert_eq!(world.merchant_slot_revision(3), None);
+    assert!(!world.zone.trade.merchant_slots.contains_key(&3));
+    game(&mut world, listed(original.clone()));
+    assert_ne!(world.merchant_slot_revision(3), Some(restored));
+    let before_open = world.merchant_slot_revision(3).unwrap();
+    game(&mut world, shop_opened(8));
+    assert!(world.zone.trade.merchant_slots.is_empty());
+    game(&mut world, listed(original));
+    assert_ne!(world.merchant_slot_revision(3), Some(before_open));
+    world.close_shop();
+    assert!(world.zone.trade.merchant_slots.is_empty());
+    assert_eq!(world.merchant_slot_revision(3), None);
+}

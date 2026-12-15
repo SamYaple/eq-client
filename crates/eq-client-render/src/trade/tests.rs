@@ -898,6 +898,14 @@ fn the_skins_merchant_window_buys_and_sells_what_it_has_chosen() {
             .world_mut()
             .spawn((Button, action, Interaction::None))
             .id();
+        if let Action::Choose(slot) = action {
+            let choice = super::merchant::WareChoice::read(
+                app.world().resource::<crate::online::OnlineState>().world(),
+                slot,
+            )
+            .unwrap();
+            app.world_mut().entity_mut(button).insert(choice);
+        }
         crate::clicks::testing::click(app, button);
         app.world_mut().despawn(button);
     };

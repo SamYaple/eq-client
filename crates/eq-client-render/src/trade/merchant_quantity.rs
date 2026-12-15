@@ -14,6 +14,7 @@ pub(crate) struct Selection {
     inventory: u64,
     choice_revision: u64,
     pub(super) chosen: Chosen,
+    ware: Option<super::merchant::WareChoice>,
 }
 
 #[cfg(test)]
@@ -49,6 +50,20 @@ impl Selection {
                 .merchant()
                 .is_some_and(|open| open.merchant_id == self.merchant)
     }
+    /// A fresh Buy press can survive unrelated redraws of the shop or
+    /// settled inventory. Once its quantity picker opens, `current()` keeps
+    /// the original strict replica checks for the committed quantity.
+    pub(super) fn choice_current(self, trade: &TradeState, world: &ClientWorld) -> bool {
+        match self.chosen {
+            Chosen::Ware(_) => {
+                self.same_shop(world)
+                    && trade.chosen() == Some(self.chosen)
+                    && self.ware.is_some_and(|ware| ware.current(world))
+            }
+            Chosen::Carried(_) => self.current(trade, world),
+        }
+    }
+
     pub(crate) fn current(self, trade: &TradeState, world: &ClientWorld) -> bool {
         world.in_world()
             && world.session_id() == Some(self.session)
@@ -138,6 +153,10 @@ impl TradeState {
             inventory: world.inventory().revision(),
             choice_revision: self.revision,
             chosen: self.chosen()?,
+            ware: match self.chosen()? {
+                Chosen::Ware(slot) => super::merchant::WareChoice::read(world, slot),
+                Chosen::Carried(_) => None,
+            },
         })
     }
 

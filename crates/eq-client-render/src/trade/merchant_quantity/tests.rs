@@ -975,3 +975,96 @@ fn pending_asks_worker_sale_refusal_only_settles_the_matching_merchant_and_admis
         assert_eq!(trade.merchant_pending.is_some(), remains_pending);
     }
 }
+
+#[test]
+fn a_buy_row_choice_matches_its_entry_not_an_unrelated_redraw() {
+    for cause in 0..11 {
+        let (mut online, mut trade, _, _) = fixture();
+        let selection = trade.quantity_selection(online.world()).unwrap();
+        let original = online.world().merchant().unwrap().stock[&3].clone();
+        match cause {
+            0 => {
+                let mut other = original.clone();
+                other.slot = 9;
+                testing::news(
+                    &mut online,
+                    [WorldEvent::Merchant(MerchantUpdate::Item(Box::new(other)))],
+                );
+            }
+            1 => testing::news(
+                &mut online,
+                [WorldEvent::Merchant(MerchantUpdate::Item(Box::new(
+                    original,
+                )))],
+            ),
+            2 => {
+                let mut changed = original;
+                changed.price += 1;
+                testing::news(
+                    &mut online,
+                    [WorldEvent::Merchant(MerchantUpdate::Item(Box::new(
+                        changed,
+                    )))],
+                );
+            }
+            3 => testing::news(
+                &mut online,
+                [
+                    WorldEvent::Merchant(MerchantUpdate::Removed { slot: 3 }),
+                    WorldEvent::Merchant(MerchantUpdate::Item(Box::new(original))),
+                ],
+            ),
+            4 => testing::news(
+                &mut online,
+                [
+                    WorldEvent::Merchant(MerchantUpdate::Opened {
+                        merchant_id: 8,
+                        accepted: true,
+                        rate: 1.0,
+                    }),
+                    WorldEvent::Merchant(MerchantUpdate::Item(Box::new(original))),
+                ],
+            ),
+            5 => testing::admit(&mut online, 2, testing::player(7)),
+            6 => trade.changed(),
+            7 => {
+                let received = online.world().inventory().items()[&InventorySlot(23)].clone();
+                testing::inventory(&mut online, InventoryUpdate::Set(vec![received]));
+            }
+            8 | 9 => {
+                let mut changed = original;
+                if cause == 8 {
+                    changed.quantity = 2;
+                } else {
+                    changed.item.details.id += 1;
+                }
+                testing::news(
+                    &mut online,
+                    [WorldEvent::Merchant(MerchantUpdate::Item(Box::new(
+                        changed,
+                    )))],
+                );
+            }
+            _ => {
+                let mut changed = original.clone();
+                changed.price += 1;
+                testing::news(
+                    &mut online,
+                    [
+                        WorldEvent::Merchant(MerchantUpdate::Item(Box::new(changed))),
+                        WorldEvent::Merchant(MerchantUpdate::Item(Box::new(original))),
+                    ],
+                );
+            }
+        }
+        assert_eq!(
+            selection.choice_current(&trade, online.world()),
+            matches!(cause, 0 | 1 | 6 | 7),
+            "cause={cause}"
+        );
+        assert!(
+            !selection.current(&trade, online.world()),
+            "picker stamp must stay strict, cause={cause}"
+        );
+    }
+}
