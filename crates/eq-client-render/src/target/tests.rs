@@ -12,7 +12,11 @@ fn named_list(entries: &[(u16, &str, f32, f32)]) -> OnlineState {
     for &(id, name, x, z) in entries {
         let mut spawn = testing::pet(id, 0);
         spawn.name = name.into();
-        spawn.position = WorldPosition { x, y: 0.0, z };
+        spawn.position = WorldPosition {
+            x,
+            z,
+            ..WorldPosition::default()
+        };
         testing::spawn_entry(&mut online, id, spawn);
     }
     online
