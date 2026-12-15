@@ -168,11 +168,7 @@ fn follow(
                 Some(step)
             }
             Err(end) => {
-                if let Some(following) = controls.following.take() {
-                    said.push(follow::ended(end, following.name()));
-                }
-                // The program's end leaves the player running.
-                controls.choices.walking = false;
+                follow::finish(controls, said, end);
                 None
             }
         }
