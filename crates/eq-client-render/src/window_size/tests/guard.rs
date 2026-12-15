@@ -13,7 +13,7 @@ use bevy::{
     window::{WindowRef, WindowResized, WindowScaleFactorChanged},
 };
 
-/// Only tests can supply this in place of creating a real RenderDevice.
+/// Only tests can supply this in place of creating a real `RenderDevice`.
 #[derive(Resource)]
 pub(crate) struct SyntheticLimit(pub(crate) Option<u32>);
 
@@ -577,7 +577,10 @@ fn unchanged_and_metadata_only_updates_do_not_rewrite_safe_history() {
     assert_eq!(after.entry_writes, before.entry_writes);
     assert_eq!(after.history_writes, before.history_writes);
     assert_eq!(after.repairs, before.repairs);
-    assert!(app.world().resource::<Payloads>().0.is_empty());
+    assert_eq!(
+        app.world().resource::<Payloads>().0,
+        [] as [WindowResized; 0]
+    );
 }
 
 #[test]
