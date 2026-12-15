@@ -412,9 +412,10 @@ presentation only, not item data sent to the server.
 - Left-click an item to pick it up onto the real EQ cursor, then click a slot to
   place, swap or merge it. Escape does not discard the cursor item.
 - With an empty cursor, click a stack or its count to choose a quantity.
-  Shift-click takes the whole stack; Ctrl-click takes one (also with Shift).
-  These are this client's controls; official modifier parity is unverified
-  (inferred, recording checklist 6.382).
+  The picker starts at the full stack. Shift-click takes the whole stack and
+  Ctrl-click takes one, skipping the picker. Shift wins if both are held.
+  In the merchant skin, clicking an eligible item selects it for sale
+  even with these keys held. Selling takes a separate action.
   The quantity picker supports its slider, number input and confirmation/cancellation.
 - **Auto inventory** fills compatible stacks and then empty carried slots. It
   waits between requests and stops on manual intervention or an error.

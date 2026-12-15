@@ -370,10 +370,16 @@ impl InventoryState {
                 .get(&slot)
                 .and_then(|item| item.stack_count)
                 .is_some_and(|count| count > 1);
+        // A stack already offered for trade isn't a source for a split.
+        // A held item still follows the normal placement path.
+        if stack && slot.is_trade() {
+            return;
+        }
         if stack && !whole && !one {
             self.select_split(slot, inventory);
         } else {
-            self.click_slot(slot, stack && one, online, sender);
+            // Shift takes precedence when both shortcuts are held.
+            self.click_slot(slot, stack && one && !whole, online, sender);
         }
     }
 
@@ -413,7 +419,7 @@ impl InventoryState {
             self.actions.split = Some(SplitSelection {
                 picked: Picked::Stack(slot),
                 revision: inventory.revision(),
-                amount: 1,
+                amount: available,
                 available,
             });
         } else {

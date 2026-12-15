@@ -424,16 +424,7 @@ pub(super) fn input(
         .iter()
         .find(|(interaction, _)| **interaction == Interaction::Pressed)
     {
-        if online
-            .world()
-            .inventory()
-            .items()
-            .contains_key(&InventorySlot::CURSOR)
-        {
-            state.click_slot(stack.0, false, &mut online, &sender);
-        } else {
-            state.select_split(stack.0, online.world().inventory());
-        }
+        state.left_click_slot(stack.0, shift, ctrl, &mut online, &sender);
         return;
     }
     if store.any() {
@@ -478,9 +469,7 @@ pub(super) fn input(
     // A slot a hold picks up from is clicked when its quick press is let go
     // (`crate::clicks::Clicks`).
     if let Some(SlotButton(slot)) = clicks.iter().next() {
-        if !shift
-            && !ctrl
-            && skinned.has(super::windows::WindowId::Merchant)
+        if skinned.has(super::windows::WindowId::Merchant)
             && !online
                 .world()
                 .inventory()
@@ -488,13 +477,11 @@ pub(super) fn input(
                 .contains_key(&InventorySlot::CURSOR)
             && trade.offer(slot.0)
         {
-            // With the skin's merchant window open, a click on a carried
-            // item chooses it to sell, as its one place for a chosen item
-            // and its Sell button suggest; the official client's click there
-            // is not checked yet.
-        } else {
-            state.left_click_slot(*slot, shift, ctrl, &mut online, &sender);
+            // Choosing a sale item precedes the pickup shortcuts. Only
+            // the separate Sell action can request a sale.
+            return;
         }
+        state.left_click_slot(*slot, shift, ctrl, &mut online, &sender);
     }
 }
 

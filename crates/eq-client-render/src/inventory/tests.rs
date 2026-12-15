@@ -258,6 +258,109 @@ fn pending_asks_leave_the_stack_and_cursor_unchanged_and_open_no_quantity_picker
 }
 
 #[test]
+fn stack_pickup_shortcuts_work_on_the_count_and_the_item_face() {
+    for (modifier, expected) in [
+        (KeyCode::ControlLeft, 1),
+        (KeyCode::ControlRight, 1),
+        (KeyCode::ShiftLeft, 20),
+        (KeyCode::ShiftRight, 20),
+    ] {
+        for count in [false, true] {
+            let mut app = crate::testing::app();
+            app.add_systems(Update, (input, settle).chain());
+            app.world_mut().resource_mut::<InventoryState>().demo = true;
+            crate::online::testing::inventory(
+                &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+                InventoryUpdate::Snapshot(
+                    crate::preview::items()
+                        .into_iter()
+                        .filter(|item| item.slot != InventorySlot::CURSOR)
+                        .collect(),
+                ),
+            );
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(modifier);
+            let slot = InventorySlot(251);
+            app.world_mut()
+                .spawn((Button, SlotButton(slot), crate::clicks::OnPress));
+            if count {
+                app.world_mut()
+                    .spawn((SplitStack(slot), Interaction::Pressed));
+            }
+            press_slot(&mut app, slot.0);
+            assert!(app.world().resource::<InventoryState>().picked().is_none());
+            assert_eq!(
+                items(&app).items()[&InventorySlot::CURSOR].stack_count,
+                Some(expected)
+            );
+            assert_eq!(
+                items(&app)
+                    .items()
+                    .get(&slot)
+                    .and_then(|item| item.stack_count),
+                (expected == 1).then_some(19)
+            );
+        }
+    }
+}
+
+#[test]
+fn stack_pickup_shortcuts_select_a_merchant_offer_without_moving_or_selling() {
+    use crate::{
+        online::{OnlineState, testing},
+        trade::TradeState,
+        windows::WindowId,
+    };
+    use eq_client_core::{WorldEvent, merchant::MerchantUpdate};
+    for modifier in [KeyCode::ShiftLeft, KeyCode::ControlRight] {
+        let mut app = crate::testing::app();
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 1, testing::player(7));
+        let mut stack = crate::preview::items()
+            .into_iter()
+            .find(|item| item.slot == InventorySlot(251))
+            .unwrap();
+        stack.slot = InventorySlot(23);
+        testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![stack]));
+        testing::news(
+            &mut online,
+            [WorldEvent::Merchant(MerchantUpdate::Opened {
+                merchant_id: 8,
+                accepted: true,
+                rate: 1.0,
+            })],
+        );
+        let mut trade = TradeState::default();
+        trade.follow(online.world());
+        let (tx, rx) = std::sync::mpsc::sync_channel(2);
+        app.insert_resource(online)
+            .insert_resource(trade)
+            .insert_resource(crate::outbox::Outbox::new(Some(tx)))
+            .insert_resource(crate::skinned::Skinned::of(&[WindowId::Merchant]))
+            .add_systems(Update, input);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(modifier);
+        app.world_mut().spawn((
+            Button,
+            SlotButton(InventorySlot(23)),
+            crate::clicks::OnPress,
+        ));
+        press_slot(&mut app, 23);
+        let world = app.world();
+        assert!(
+            world
+                .resource::<TradeState>()
+                .selected_sale(world.resource::<OnlineState>().world(), 23)
+        );
+        assert!(world.resource::<InventoryState>().picked().is_none());
+        assert!(!items(&app).items().contains_key(&InventorySlot::CURSOR));
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
 fn plain_click_opens_picker_and_buttons_pick_up_the_selected_quantity() {
     let mut app = app();
     crate::online::testing::inventory(
@@ -278,22 +381,19 @@ fn plain_click_opens_picker_and_buttons_pick_up_the_selected_quantity() {
     }
     app.update();
     press_slot(&mut app, 251);
-    assert!(
-        app.world()
-            .resource::<InventoryState>()
-            .actions
-            .split
-            .is_some()
+    assert_eq!(
+        app.world().resource::<InventoryState>().picked(),
+        Some((20, 20))
     );
-    for choose_more in [true, false] {
+    for choose_less in [true, false] {
         let world = app.world_mut();
         let button = world
             .query::<(Entity, &interaction::SplitAction)>()
             .iter(world)
             .find(|(_, action)| {
                 matches!(
-                    (choose_more, action),
-                    (true, interaction::SplitAction::More)
+                    (choose_less, action),
+                    (true, interaction::SplitAction::Less)
                         | (false, interaction::SplitAction::Confirm)
                 )
             })
@@ -309,8 +409,8 @@ fn plain_click_opens_picker_and_buttons_pick_up_the_selected_quantity() {
             .is_none()
     );
     let items = items(&app);
-    assert_eq!(items.items()[&InventorySlot::CURSOR].stack_count, Some(2));
-    assert_eq!(items.items()[&InventorySlot(251)].stack_count, Some(18));
+    assert_eq!(items.items()[&InventorySlot::CURSOR].stack_count, Some(19));
+    assert_eq!(items.items()[&InventorySlot(251)].stack_count, Some(1));
 }
 
 #[test]

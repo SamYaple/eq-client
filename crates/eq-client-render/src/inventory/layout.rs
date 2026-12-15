@@ -494,7 +494,7 @@ mod tests {
             (selection.picked, selection.amount),
             (
                 super::super::interaction::Picked::Stack(InventorySlot(251)),
-                1
+                20
             )
         );
         // With an item on the cursor, the count is a placement target like its icon.

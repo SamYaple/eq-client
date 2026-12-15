@@ -333,10 +333,10 @@ fn plain_stack_click_waits_for_quantity_before_posting_a_move() {
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
     let sender = Outbox::new(Some(tx));
     state.left_click_slot(InventorySlot(251), false, false, online, &sender);
-    assert_eq!(state.picked(), Some((1, available)));
+    assert_eq!(state.picked(), Some((available, available)));
     assert_eq!(online.world().inventory(), &before);
     assert!(rx.try_recv().is_err());
-    state.erase_digit();
+    state.clear_amount();
     state.type_digit(2);
     state.split_action(SplitAction::Confirm, online, &sender);
     let ClientCommand::Inventory(Stamped {
@@ -362,6 +362,56 @@ fn plain_stack_click_waits_for_quantity_before_posting_a_move() {
 }
 
 #[test]
+fn stack_pickup_accepts_the_received_count_in_a_pack_bag_or_open_bank() {
+    for slot in [InventorySlot(23), InventorySlot(251), InventorySlot(2000)] {
+        let mut bench = Bench::demo(7);
+        let mut items: Vec<_> = bench
+            .data()
+            .items()
+            .values()
+            .filter(|item| item.slot != slot)
+            .cloned()
+            .collect();
+        let mut stack = bench.data().items()[&InventorySlot(251)].clone();
+        stack.slot = slot;
+        stack.stack_count = Some(13);
+        items.push(stack);
+        bench.tell(InventoryUpdate::Snapshot(items));
+        bench.state.bank_open = slot.is_personal_bank();
+        bench
+            .state
+            .left_click_slot(slot, false, false, &mut bench.online, &Outbox::new(None));
+        assert_eq!(bench.state.picked(), Some((13, 13)));
+        assert!(!bench.data().items().contains_key(&InventorySlot::CURSOR));
+        bench.split(SplitAction::Confirm);
+        assert_eq!(
+            bench.data().items()[&InventorySlot::CURSOR].stack_count,
+            Some(13)
+        );
+        assert!(!bench.data().items().contains_key(&slot));
+    }
+}
+
+#[test]
+fn stack_pickup_never_splits_an_existing_trade_offer() {
+    let mut bench = Bench::demo(7);
+    let mut item = bench.data().items()[&InventorySlot(251)].clone();
+    let offered = InventorySlot(3000);
+    item.slot = offered;
+    bench.tell(InventoryUpdate::Snapshot(vec![item]));
+    let before = bench.data().clone();
+    for (whole, one) in [(false, false), (true, false), (false, true), (true, true)] {
+        bench
+            .state
+            .left_click_slot(offered, whole, one, &mut bench.online, &Outbox::new(None));
+        bench.settle();
+        assert!(bench.state.picked().is_none());
+        assert_eq!(bench.data(), &before);
+        assert_eq!(bench.state.refused, Vec::<String>::new());
+    }
+}
+
+#[test]
 fn stack_modifiers_post_whole_or_one_without_a_quantity_picker() {
     for (whole, one) in [(true, false), (false, true), (true, true)] {
         let mut bench = Bench::demo(7);
@@ -383,15 +433,15 @@ fn stack_modifiers_post_whole_or_one_without_a_quantity_picker() {
         };
         assert_eq!(
             request.quantity,
-            if one {
-                MoveQuantity::Count(NonZeroU32::MIN)
-            } else {
+            if whole {
                 MoveQuantity::Whole
+            } else {
+                MoveQuantity::Count(NonZeroU32::MIN)
             }
         );
         assert_eq!(
             online.world().inventory().items()[&InventorySlot::CURSOR].stack_count,
-            Some(if one { 1 } else { available })
+            Some(if whole { available } else { 1 })
         );
         assert!(rx.try_recv().is_err());
     }
@@ -449,6 +499,7 @@ fn stack_modifiers_preserve_cursor_placement_and_single_items() {
 fn quantity_picker_moves_selected_count_and_rejects_stale_selections() {
     let mut bench = Bench::demo(7);
     bench.select_split(251);
+    bench.split(SplitAction::Minimum);
     bench.split(SplitAction::More);
     bench.split(SplitAction::More);
     bench.split(SplitAction::Confirm);
@@ -511,9 +562,11 @@ fn the_quantity_windows_slider_and_number_set_the_amount() {
     let mut bench = Bench::demo(7);
     bench.select_split(251);
     let state = &mut bench.state;
-    assert_eq!(state.picked(), Some((1, 20)));
-    assert_eq!(state.amount_along(), Some(0.0));
+    assert_eq!(state.picked(), Some((20, 20)));
+    assert_eq!(state.amount_along(), Some(1.0));
     // The slider runs from one at its left end to all at its right.
+    state.slide_amount(0.0);
+    assert_eq!(state.amount_along(), Some(0.0));
     state.slide_amount(1.0);
     assert_eq!(state.picked(), Some((20, 20)));
     state.slide_amount(0.5);
