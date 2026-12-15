@@ -253,3 +253,28 @@ fn installed_bazaar_ordinary_render_collision_matches_texture_free_source() {
         cache::key(&bare, solid_world.as_ref(), &settings)
     );
 }
+
+#[test]
+fn a_classic_zone_that_wont_load_is_a_failure_to_show_not_a_zone_left_out() {
+    let directory = Install::new();
+    std::fs::write(directory.0.join("qeynos.s3d"), b"a damaged archive").unwrap();
+    let installed = Installed {
+        installation: directory.0.clone(),
+        directory: directory.0.join("settings"),
+        client: eq_client_assets::ui::InstalledClient::Titanium,
+    };
+    // The same holds where a newer archive is installed beside the classic
+    // one the loader takes.
+    std::fs::write(directory.0.join("arena.s3d"), b"a damaged archive").unwrap();
+    std::fs::write(directory.0.join("arena.eqg"), b"a newer archive").unwrap();
+    for zone in ["qeynos", "arena"] {
+        assert_eq!(installed.held(zone), Held::Missing, "{zone}");
+        assert!(
+            matches!(
+                installed.build(zone, &AtomicBool::new(false)),
+                Built::Failed(_)
+            ),
+            "{zone}"
+        );
+    }
+}

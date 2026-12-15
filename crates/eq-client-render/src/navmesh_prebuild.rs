@@ -413,8 +413,11 @@ impl Zones for Installed {
         if !source.requires_geometry_key() {
             return kept(cache::present(&self.directory, zone, &self.settings()));
         }
-        let Ok(asset) = eq_client_assets::load_zone_collision(&self.installation, zone) else {
-            return Held::Unread;
+        let asset = match eq_client_assets::load_zone_collision(&self.installation, zone) {
+            Ok(asset) => asset,
+            Err(error) if refused(source.is_eqg(), &error) => return Held::Unread,
+            // Its build says what went wrong.
+            Err(_) => return Held::Missing,
         };
         let triangles = crate::collision_triangles(&asset);
         let world = crate::collision_world(&asset, triangles.clone(), None);
@@ -434,7 +437,15 @@ impl Zones for Installed {
         let started = Instant::now();
         let asset = match eq_client_assets::load_zone_collision(&self.installation, zone) {
             Ok(asset) => asset,
-            Err(error) => return Built::Unread(error.to_string()),
+            Err(error) => {
+                let eqg = eq_client_assets::zone_source(&self.installation, zone)
+                    .is_ok_and(|source| source.is_eqg());
+                return if refused(eqg, &error) {
+                    Built::Unread(error.to_string())
+                } else {
+                    Built::Failed(error.to_string())
+                };
+            }
         };
         let triangles = crate::collision_triangles(&asset);
         let world = crate::collision_world(&asset, triangles.clone(), None);
@@ -460,6 +471,14 @@ impl Zones for Installed {
             Err(error) => Built::Failed(error.to_string()),
         }
     }
+}
+
+/// Whether a zone's load `error` is the reader refusing a file form it
+/// doesn't take, which only the newer EQG archives meet: such a zone can't
+/// be entered, so it has no mesh to build. A classic zone that won't load,
+/// or an archive that won't open, is a fault to show instead.
+fn refused(eqg: bool, error: &eq_client_assets::LoadError) -> bool {
+    eqg && !matches!(error, eq_client_assets::LoadError::OpenArchive { .. })
 }
 
 /// The zone table's installed ordinary archive candidates, in zone-number
