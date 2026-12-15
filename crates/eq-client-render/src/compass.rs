@@ -13,7 +13,10 @@ pub(crate) fn register(app: &mut App) {
         Update,
         (draw, tracked::fallback, tracked::draw)
             .chain()
-            .in_set(crate::Slot::Fill),
+            .in_set(crate::Slot::Fill)
+            .after(crate::map::sample_movement)
+            .after(crate::map::persist_watches)
+            .after(crate::map::control_actions),
     );
 }
 

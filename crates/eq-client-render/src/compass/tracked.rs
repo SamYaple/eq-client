@@ -31,8 +31,8 @@ pub(super) struct Bearing {
     pub(super) hint: Hint,
 }
 
-/// X increases to the west in world coordinates, and toward the right on the
-/// compass. Keep the strip's heading quantization and its north-letter origin.
+/// World X increases to the west; strip positions increase to the right.
+/// Keep the strip's heading quantization and its north-letter origin.
 /// An off-strip hint names a turn, never a falsely clamped bearing.
 pub(super) fn bearing(player: WorldPosition, target: WorldPosition, width: f32) -> Option<Bearing> {
     let delta = Vec2::new(target.x - player.x, target.y - player.y);
