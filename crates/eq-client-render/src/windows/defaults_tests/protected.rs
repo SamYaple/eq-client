@@ -63,7 +63,110 @@ fn drawn(scene: &Scene, entity: Entity) -> bool {
         && scene.rect(entity).size().min_element() > 0.0
 }
 
-fn layout(directory: &std::path::Path, skin: &str, size: UVec2) -> Vec<String> {
+fn saved(x: f32, y: f32) -> layout::Saved {
+    layout::Saved {
+        entity: Entity::PLACEHOLDER,
+        edges: [px(x), px(y), Val::Auto, Val::Auto],
+        margin: UiRect::ZERO,
+        position_type: PositionType::Absolute,
+        minimized: false,
+        placed: true,
+        size: None,
+    }
+}
+
+// Isolate the Player overlap from the launcher. These coordinates reproduce
+// the reported shape without assuming which positions a character saved.
+fn player_case(name: &str, placed: bool, hidden: bool) -> (Scene, Entity) {
+    let install = Install::new(
+        name,
+        "[ActionsWindow]\nXPos1280x720=1075\nYPos1280x720=520\n",
+    );
+    std::fs::write(
+        install.0.join("uifiles/default/EQUI_PlayerWindow.xml"),
+        r#"<XML><Screen item="PlayerWindow"><Location><X>516</X><Y>0</Y></Location><Size><CX>147</CX><CY>92</CY></Size></Screen></XML>"#,
+    ).unwrap();
+    let mut scene = Scene::new(&install.0, "default", UVec2::new(1280, 720), 100, 1.0);
+    let player = add(&mut scene, WindowId::Player);
+    {
+        let mut layouts = scene.app.world_mut().resource_mut::<Layouts>();
+        layouts.0.insert(WindowId::Player, saved(1133.0, 600.0));
+        if placed {
+            layouts
+                .0
+                .insert(WindowId::ActionsWindow, saved(1075.0, 520.0));
+        }
+    }
+    scene.settle();
+    assert!(drawn(&scene, player));
+    assert!(drawn(&scene, scene.actions));
+    let actions = scene.rect(scene.actions);
+    let gauges = scene.rect(player);
+    assert!(overlaps(actions, gauges));
+    assert!(!overlaps(actions, scene.rect(scene.launcher)));
+    if hidden {
+        scene
+            .app
+            .world_mut()
+            .entity_mut(player)
+            .insert(Visibility::Hidden);
+    }
+    scene.enable();
+    assert_eq!(scene.rect(player), gauges);
+    assert_eq!(scene.rect(scene.actions).size(), actions.size());
+    assert_eq!(
+        scene
+            .app
+            .world()
+            .get::<Frame>(scene.actions)
+            .unwrap()
+            .placed(),
+        placed
+    );
+    if placed || hidden {
+        assert_eq!(scene.rect(scene.actions), actions);
+    }
+    (scene, player)
+}
+
+#[test]
+fn automatic_actions_clear_a_saved_player_without_a_launcher_collision() {
+    let (scene, player) = player_case("player-automatic", false, false);
+    assert!(!overlaps(scene.rect(scene.actions), scene.rect(player)));
+    assert!(!overlaps(
+        scene.rect(scene.actions),
+        scene.rect(scene.launcher)
+    ));
+}
+
+#[test]
+fn explicit_actions_or_a_hidden_player_keep_the_existing_positions() {
+    player_case("player-explicit", true, false);
+    player_case("player-hidden", false, true);
+}
+
+fn deliberate_overlap(scene: &mut Scene, pack: Rect) -> bool {
+    let id = WindowId::Bag(22);
+    let bag = add(scene, id);
+    scene.settle();
+    scene.app.insert_resource(Moves(vec![(id, pack.min)]));
+    scene
+        .app
+        .world_mut()
+        .run_system_once(scripted_moves)
+        .unwrap();
+    scene.settle();
+    let position = scene.rect(bag);
+    scene.app.world_mut().entity_mut(bag).despawn();
+    scene.settle();
+    let reopened = add(scene, id);
+    scene.settle();
+    overlaps(position, pack)
+        && scene.rect(reopened) == position
+        && scene.app.world().get::<Frame>(reopened).unwrap().placed()
+}
+
+fn measure_layout(directory: &std::path::Path, skin: &str, size: UVec2) -> Vec<String> {
     let mut scene = Scene::new(directory, skin, size, 100, 1.0);
     carried_bags(&mut scene);
     let player = add(&mut scene, WindowId::Player);
@@ -115,6 +218,13 @@ fn layout(directory: &std::path::Path, skin: &str, size: UVec2) -> Vec<String> {
         scene.app.world_mut().entity_mut(bag).despawn();
         scene.settle();
     }
+    if let Some(&(_, pack)) = packs.first()
+        && !deliberate_overlap(&mut scene, pack)
+    {
+        failures.push(format!(
+            "{skin} {size:?} explicit bag overlap lost on reopen"
+        ));
+    }
     failures
 }
 
@@ -122,7 +232,7 @@ pub(super) fn check(directory: &std::path::Path) {
     let mut failures = Vec::new();
     for skin in ["default", "velious"] {
         for size in [UVec2::new(1000, 900), UVec2::new(1280, 720)] {
-            failures.extend(layout(directory, skin, size));
+            failures.extend(measure_layout(directory, skin, size));
         }
     }
     assert_eq!(failures, [] as [String; 0]);
