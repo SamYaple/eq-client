@@ -57,6 +57,8 @@ pub(in crate::windows) struct Fit {
     intent: Position,
     display: Position,
     arranged: Option<Position>,
+    arranged_basis: Option<Basis>,
+    arranged_triggers: Option<Vec<Option<Rect>>>,
     basis: Option<Basis>,
 }
 
@@ -67,6 +69,8 @@ impl Fit {
             intent,
             display: intent,
             arranged: None,
+            arranged_basis: None,
+            arranged_triggers: None,
             basis: None,
         }
     }
@@ -93,7 +97,7 @@ impl Fit {
         }
         if current != self.display {
             self.intent = current;
-            self.arranged = None;
+            self.clear_arrangement();
             self.basis = None;
         }
         let basis = Basis {
@@ -105,7 +109,7 @@ impl Fit {
             return false;
         }
         if self.basis.is_some_and(|previous| previous.canvas != canvas) {
-            self.arranged = None;
+            self.clear_arrangement();
         }
         self.basis = Some(basis);
         self.arranged.unwrap_or(self.intent).apply(node);
@@ -126,10 +130,49 @@ impl Fit {
         self.display != current
     }
 
-    /// The first automatic arrangement is the scale-cycle origin for this
-    /// canvas. It never replaces canonical intent or becomes a saved choice.
+    /// A settled arrangement can advance at its original measured basis.
+    /// It never replaces canonical intent or becomes a saved choice.
     pub fn remember_arrangement(&mut self, node: &Node) {
-        self.arranged.get_or_insert_with(|| Position::read(node));
+        let Some(basis) = self.basis else { return };
+        let original = self.arranged_basis.get_or_insert(basis);
+        if *original == basis {
+            self.arranged = Some(Position::read(node));
+        }
+    }
+
+    /// Only changed mover triggers establish a new settled origin. Other
+    /// obstacles still constrain the projection but cannot commit it.
+    pub fn remember_triggered_arrangement(&mut self, node: &Node, triggers: &[Option<Rect>]) {
+        if self.arranged_triggers.as_deref() != Some(triggers) {
+            self.remember_arrangement(node);
+            if self.basis.is_some() && self.arranged_basis == self.basis {
+                self.arranged_triggers = Some(triggers.to_vec());
+            }
+        }
+    }
+
+    /// The caller must check this physical candidate against every current
+    /// obstacle, including temporary windows, before restoring it.
+    pub fn preferred_arrangement(&self, node: &Node, triggers: &[Option<Rect>]) -> Option<Vec2> {
+        if !Position::read(node).valid() {
+            return None;
+        }
+        let basis = self.basis?;
+        if self.arranged_basis != Some(basis) || self.arranged_triggers.as_deref() != Some(triggers)
+        {
+            return None;
+        }
+        let position = self.arranged?;
+        let [Val::Px(left), Val::Px(top), Val::Auto, Val::Auto] = position.edges else {
+            return None;
+        };
+        Some(Vec2::new(left, top) / basis.inverse)
+    }
+
+    fn clear_arrangement(&mut self) {
+        self.arranged = None;
+        self.arranged_basis = None;
+        self.arranged_triggers = None;
     }
 
     pub fn record(&mut self, node: &Node) {
@@ -231,5 +274,88 @@ mod tests {
                 [px(500), px(650), Val::Auto, Val::Auto]
             );
         }
+    }
+    #[test]
+    fn a_later_same_scale_obstacle_displacement_keeps_its_settled_origin() {
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            left: px(600),
+            top: px(600),
+            ..default()
+        };
+        let mut fit = Fit::new(&node);
+        let canonical = Position::read(&node);
+        let measured = ComputedNode {
+            size: Vec2::new(124.0, 187.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        };
+        let canvas = Vec2::new(1000.0, 900.0);
+        fit.project(&mut node, &measured, canvas);
+        fit.remember_arrangement(&node);
+        fit.record(&node);
+        // Two completed obstacle moves at the original scale. These are
+        // automatic Actions displacements, not edits to Actions' intent.
+        for left in [475, 350] {
+            node.left = px(left);
+            fit.remember_arrangement(&node);
+            fit.record(&node);
+        }
+        let settled = Position::read(&node);
+        let scaled = ComputedNode {
+            size: measured.size * 1.5,
+            inverse_scale_factor: 1.0 / 1.5,
+            ..default()
+        };
+        fit.project(&mut node, &scaled, canvas);
+        fit.project(&mut node, &measured, canvas);
+        assert_eq!(fit.intent(&node), canonical);
+        assert_eq!(Position::read(&node), settled, "{fit:?}");
+    }
+
+    #[test]
+    fn unchanged_triggers_do_not_promote_temporary_projections_to_the_origin() {
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            left: px(600),
+            top: px(600),
+            ..default()
+        };
+        let mut fit = Fit::new(&node);
+        let canonical = Position::read(&node);
+        let measured = ComputedNode {
+            size: Vec2::new(124., 187.),
+            inverse_scale_factor: 1.,
+            ..default()
+        };
+        let canvas = Vec2::new(1000., 900.);
+        let trigger = [Some(Rect::new(600., 600., 740., 740.))];
+        fit.project(&mut node, &measured, canvas);
+        node.left = px(475);
+        fit.remember_triggered_arrangement(&node, &trigger);
+        fit.record(&node);
+        let stable = Position::read(&node);
+        let scaled = ComputedNode {
+            size: measured.size * 1.5,
+            inverse_scale_factor: 1. / 1.5,
+            ..default()
+        };
+        fit.project(&mut node, &scaled, canvas);
+        node.left = px(200);
+        fit.remember_triggered_arrangement(&node, &[None]);
+        fit.record(&node);
+        fit.project(&mut node, &measured, canvas);
+        assert_eq!(Position::read(&node), stable);
+        node.left = px(300);
+        fit.remember_triggered_arrangement(&node, &trigger);
+        fit.record(&node);
+        assert_eq!(
+            fit.preferred_arrangement(&node, &trigger),
+            Some(Vec2::new(475., 600.))
+        );
+        assert_eq!(fit.preferred_arrangement(&node, &[None]), None);
+        assert_eq!(fit.intent(&node), canonical);
+        node.left = px(f32::NAN);
+        assert_eq!(fit.preferred_arrangement(&node, &trigger), None);
     }
 }
