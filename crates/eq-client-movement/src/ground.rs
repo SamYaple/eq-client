@@ -926,6 +926,81 @@ mod height_tests;
 #[cfg(test)]
 mod walk_budget_tests {
     use super::*;
+
+    fn receipt_controls(start: Instant, posted: Instant) -> (Controls, Frame) {
+        let sample = frame(posted, 0.);
+        let mut controls = Controls::default();
+        controls.sample.last_accepted = start;
+        controls.sample.last_sent = Some(posted);
+        controls.sample.moving = true;
+        controls.ground.start(7, &frame(start, 0.));
+        controls.ground.observe(Some(&sample));
+        controls.ground.sent.push_back(Sent {
+            session: 7,
+            frame: sample,
+        });
+        (controls, sample)
+    }
+
+    #[test]
+    fn accepted_ground_receipts_anchor_ordinary_spans_at_the_creation_time() {
+        for delay in [20, 400] {
+            let start = Instant::now();
+            let posted = start + Duration::from_secs(2);
+            let received = posted + Duration::from_millis(delay);
+            let (mut controls, sample) = receipt_controls(start, posted);
+            controls.test.now = Some(received);
+            assert!(controls.ground_result(Some(7), posted, sample.position, None));
+            assert_eq!(controls.sample.last_accepted, posted);
+            assert_eq!(controls.ground.admitted(), Some(posted));
+            let next = received + Duration::from_millis(40);
+            let expected = next.duration_since(posted).as_secs_f32().min(0.25);
+            assert!((controls.next_span(next) - expected).abs() < 0.000_001);
+            assert!(!controls.ground_result(Some(7), posted, sample.position, None));
+            assert_eq!(controls.sample.last_accepted, posted);
+        }
+    }
+
+    #[test]
+    fn unadmitted_ground_receipts_cannot_advance_the_sampling_anchor() {
+        for kind in ["refused", "changed", "foreign", "unposted", "retired"] {
+            let start = Instant::now();
+            let posted = start + Duration::from_secs(2);
+            let (mut controls, sample) = receipt_controls(start, posted);
+            controls.test.now = Some(posted + Duration::from_millis(20));
+            let mut position = sample.position;
+            if kind == "changed" {
+                position.x += 1.;
+            }
+            if kind == "unposted" {
+                controls.ground.sent.clear();
+            }
+            if kind == "retired" {
+                controls.ground.retire();
+            }
+            let handled = controls.ground_result(
+                Some(if kind == "foreign" { 8 } else { 7 }),
+                posted,
+                position,
+                (kind == "refused").then_some("refused by owner"),
+            );
+            assert_eq!(handled, !matches!(kind, "foreign" | "unposted"));
+            assert_eq!(controls.sample.last_accepted, start, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_ground_receipt_never_regresses_a_newer_ordinary_sampling_anchor() {
+        let start = Instant::now();
+        let posted = start + Duration::from_secs(2);
+        let newer = posted + Duration::from_millis(50);
+        let (mut controls, sample) = receipt_controls(start, posted);
+        controls.sample.last_accepted = newer;
+        controls.test.now = Some(newer + Duration::from_millis(20));
+        assert!(controls.ground_result(Some(7), posted, sample.position, None));
+        assert_eq!(controls.sample.last_accepted, newer);
+    }
+
     fn frame(at: Instant, height: f32) -> Frame {
         Frame::observed(
             at,

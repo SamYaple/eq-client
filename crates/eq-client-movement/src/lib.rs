@@ -1845,8 +1845,9 @@ impl Controls {
             .resolved(session, created, refused, &mut self.water.wet);
     }
 
-    /// Native current-state receipts retire observation identities only.
-    /// Their already drawn distance never becomes a playback segment.
+    /// Native current-state receipts retire observation identities and retain
+    /// their confirmed creation time for ordinary sampling. Their already
+    /// drawn distance never becomes a playback segment.
     pub fn ground_result(
         &mut self,
         session: Option<u64>,
@@ -1860,6 +1861,12 @@ impl Controls {
             .reconcile(session, created, position, refused.is_some(), received)
         {
             return false;
+        }
+        if refused.is_none() && self.ground.admitted() == Some(created) {
+            // Ordinary sampling may take over after any control seam. This
+            // interval already belongs to the confirmed ground prefix, not
+            // to a fresh ordinary step or the receipt's arrival time.
+            self.sample.last_accepted = self.sample.last_accepted.max(created);
         }
         self.sample.last_answer = Some(self.now());
         self.sample.refused = refused.map(str::to_owned);

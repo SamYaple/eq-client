@@ -136,6 +136,7 @@ struct Scene {
     ordinary_stops: usize,
     ordinary_modes: Vec<MovementMode>,
     ordinary_supports: Vec<Option<Support>>,
+    speed_trace: Option<Vec<SpeedSample>>,
 }
 
 #[derive(Clone)]
@@ -1532,6 +1533,7 @@ impl Scene {
             ordinary_stops: 0,
             ordinary_modes: Vec::new(),
             ordinary_supports: Vec::new(),
+            speed_trace: None,
         };
         scene.step(false);
         scene
@@ -1593,20 +1595,52 @@ impl Scene {
     }
 
     fn publish(&mut self, command: ClientCommand, now: Instant) {
-        match command {
+        let before = self.speed_trace.as_ref().and_then(|_| match &command {
+            ClientCommand::Step(Stamped { stamp, command }) => match command {
+                StepCommand::Ground { request, .. } | StepCommand::Move(request) => Some((
+                    *stamp,
+                    request.mode,
+                    self.owner.position(),
+                    self.owner.sampled(),
+                    matches!(command, StepCommand::Move(_))
+                        .then_some(self.app.world().resource::<Controls>().sample.sent_span),
+                )),
+                _ => None,
+            },
+            _ => None,
+        });
+        let outcome = match command {
             ClientCommand::Step(Stamped {
                 stamp,
                 command: StepCommand::Ground { request, state },
-            }) => self.publish_ground(&stamp.on(request), state, now),
+            }) => Some(self.publish_ground(&stamp.on(request), state, now)),
             ClientCommand::Step(Stamped {
                 stamp,
                 command: StepCommand::Move(request),
-            }) => self.publish_move(&stamp.on(request), now),
+            }) => {
+                self.publish_move(&stamp.on(request), now);
+                Some(SpeedOutcome::Accepted)
+            }
             ClientCommand::Motion(Stamped {
                 command: MotionCommand::ClimbReach { per_step },
                 ..
-            }) => self.climb(per_step),
-            _ => (),
+            }) => {
+                self.climb(per_step);
+                None
+            }
+            _ => None,
+        };
+        if let Some((stamp, mode, from, sampled, ordinary_span)) = before {
+            self.speed_trace.as_mut().unwrap().push(SpeedSample {
+                stamp,
+                mode,
+                from,
+                sampled,
+                accepted: self.owner.position(),
+                accepted_at: self.owner.sampled(),
+                ordinary_span,
+                outcome: outcome.expect("a measured Step has its SDK outcome"),
+            });
         }
     }
 
@@ -1615,7 +1649,7 @@ impl Scene {
         request: &Stamped<MovementRequest>,
         state: eq_client_core::GroundState,
         now: Instant,
-    ) {
+    ) -> SpeedOutcome {
         if self.early_refuse {
             self.news
                 .send(eq_client_core::WorldUpdate::Game(
@@ -1628,7 +1662,7 @@ impl Scene {
                     }),
                 ))
                 .unwrap();
-            return;
+            return SpeedOutcome::Refused;
         }
         self.observations += 1;
         let independent =
@@ -1666,13 +1700,16 @@ impl Scene {
                     now,
                 )
                 .unwrap();
+            SpeedOutcome::Waiting
         } else if let Err(error) = result {
             self.refusals += 1;
             self.reply(request.stamp.created, Some(error.to_string()));
+            SpeedOutcome::Refused
         } else {
             assert!(matches!(result, Ok(GroundSampleResult::Accepted)));
             self.admissions += 1;
             self.reply(request.stamp.created, None);
+            SpeedOutcome::Accepted
         }
     }
 
@@ -1850,6 +1887,587 @@ impl Scene {
             .unwrap(),
         )));
     }
+}
+
+// These observations do not grant movement. Scene still submits through both
+// session owners, their unchanged guards and the actual packet encoder.
+#[derive(Debug)]
+struct SpeedSample {
+    stamp: eq_client_core::stamp::Stamp,
+    mode: MovementMode,
+    from: eq_client_core::WorldPosition,
+    sampled: Instant,
+    accepted: eq_client_core::WorldPosition,
+    accepted_at: Instant,
+    ordinary_span: Option<f32>,
+    outcome: SpeedOutcome,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpeedOutcome {
+    Accepted,
+    Waiting,
+    Refused,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpeedOrigin {
+    AuthoredMove,
+    PhysicalForward,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpeedOwner {
+    Ordinary,
+    CompletedFrame,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SpeedInput {
+    at: Duration,
+    origin: SpeedOrigin,
+    mode: MovementMode,
+    rate: f32,
+    walking: bool,
+    straddling: bool,
+    owner: SpeedOwner,
+}
+
+#[derive(Default, Resource)]
+struct SpeedInputs(Vec<SpeedInput>);
+
+fn observe_script_speed(
+    keys: crate::keys::Keys,
+    controls: Res<Controls>,
+    navigation: Res<crate::navigation::NavigationKeys>,
+    time: Res<Time<Real>>,
+    mut observed: ResMut<SpeedInputs>,
+) {
+    let keyboard = crate::keys::movement::chorded_keyboard(
+        &keys.map,
+        &navigation.sample(&keys.input),
+        &|key| keys.presses.in_chord(key),
+    );
+    // Both fixtures keep a fixed heading and have no mouse look. Re-read the
+    // production selector after ready/settle, without changing any controller.
+    let intent = controls.intent(
+        &keyboard,
+        crate::keys::movement::commands(keys.scripted()),
+        keys.focused(),
+        (0., 0.),
+        None,
+    );
+    if intent.direction != Vec3::ZERO {
+        let row = SpeedInput {
+            at: time.elapsed(),
+            origin: if keys.scripted().is_empty() {
+                SpeedOrigin::PhysicalForward
+            } else {
+                SpeedOrigin::AuthoredMove
+            },
+            mode: intent.mode,
+            rate: intent.speed,
+            walking: controls.choices.walking,
+            straddling: controls.granted.straddle.is_some(),
+            owner: if controls.ground.active() {
+                SpeedOwner::CompletedFrame
+            } else {
+                SpeedOwner::Ordinary
+            },
+        };
+        if observed.0.last().is_none_or(|previous| {
+            (previous.rate - row.rate).abs() > 0.000_1
+                || previous.straddling != row.straddling
+                || previous.owner != row.owner
+        }) {
+            println!("script-speed input boundary {row:?}");
+        }
+        observed.0.push(row);
+    }
+}
+
+fn script_speed_scene() -> Scene {
+    let mut scene = Scene::with_speed(0, true, 29.866_667);
+    // The first real-clock update seeds its origin without advancing elapsed.
+    // Match the Scene clock already advanced by its constructor's first frame.
+    let mut clock = Time::<Real>::new(scene.base);
+    clock.update_with_instant(scene.base);
+    clock.update_with_instant(scene.now());
+    assert_eq!(clock.elapsed(), scene.elapsed);
+    assert_eq!(
+        scene
+            .app
+            .world()
+            .resource::<online::OnlineState>()
+            .world()
+            .session_id(),
+        Some(11)
+    );
+    crate::keys::testing::bind(
+        &mut scene.app,
+        Act::Walk,
+        crate::keys::Chord::key(KeyCode::F8),
+    );
+    scene
+        .app
+        .init_resource::<crate::windows::Moves>()
+        .insert_resource(clock)
+        .init_resource::<SpeedInputs>()
+        .add_message::<AppExit>()
+        .add_message::<bevy::window::WindowFocused>()
+        .add_systems(
+            PreUpdate,
+            crate::script::drive.after(crate::keys::presses::capture),
+        )
+        .add_systems(
+            Update,
+            observe_script_speed
+                .after(input)
+                .in_set(crate::systems::Stage::Input),
+        );
+    let world = scene.app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+        .single(world)
+        .unwrap();
+    assert!(world.get::<Window>(window).unwrap().focused);
+    // The attended driver requires the backend report as well as the flag;
+    // it records this event even before an executor is installed.
+    assert!(
+        world
+            .write_message(bevy::window::WindowFocused {
+                window,
+                focused: true,
+            })
+            .is_some()
+    );
+    scene.speed_trace = Some(Vec::new());
+    scene
+}
+
+const SPEED_FRAME: Duration = Duration::from_millis(20);
+const SPEED_BEFORE: (f32, f32) = (29.866_667, 12.800_001);
+const SPEED_AFTER: (f32, f32) = (46.293_335, 29.226_667);
+
+fn script_speed_frame(scene: &mut Scene, held: bool) -> Row {
+    {
+        let mut clock = scene.app.world_mut().resource_mut::<Time<Real>>();
+        let next = clock.startup() + scene.elapsed + SPEED_FRAME;
+        clock.update_with_instant(next);
+    }
+    let row = scene.step_for(held, SPEED_FRAME);
+    assert_eq!(
+        scene.app.world().resource::<Time<Real>>().elapsed(),
+        scene.elapsed,
+        "driver and accepted-movement samples use the same elapsed boundary"
+    );
+    row
+}
+
+fn script_speed_grant(scene: &mut Scene, (run, walk): (f32, f32)) {
+    let at = scene.now() + SPEED_FRAME;
+    let calibration = eq_client_core::MotionCalibration {
+        units_per_second: run,
+        velocity_scale: 1.,
+        animation: 12,
+        walk: Some(eq_network_game::movement::WalkCalibration {
+            units_per_second: walk,
+            velocity_scale: 1.,
+            animation: 12,
+        }),
+        strafe: None,
+        backward: None,
+        diagonal: DiagonalRates::default(),
+        swim: None,
+        swim_backward_units_per_second: None,
+    };
+    scene.owner.calibrate(calibration, at).unwrap();
+    scene.independent_owner.calibrate(calibration, at).unwrap();
+    scene
+        .news
+        .send(eq_client_core::WorldUpdate::Game(
+            eq_client_core::WorldEvent::MotionAnswer(Admitted {
+                session_id: 11,
+                event: MotionAnswer::State {
+                    units_per_second: Some(run),
+                    walk_units_per_second: Some(walk),
+                    backward_units_per_second: None,
+                    strafe_units_per_second: None,
+                    strafe_walk_units_per_second: None,
+                    swim_backward_units_per_second: None,
+                    swim: None,
+                    diagonal: DiagonalRates::default(),
+                    falls: true,
+                    jump_factor: 1.,
+                },
+            }),
+        ))
+        .unwrap();
+}
+
+fn settle_script_speed(scene: &mut Scene, rates: (f32, f32)) {
+    script_speed_grant(scene, rates);
+    for _ in 0..110 {
+        script_speed_frame(scene, false);
+    }
+    let controls = scene.app.world().resource::<Controls>();
+    assert!(controls.granted.straddle.is_none());
+    assert!((controls.granted.speed.unwrap() - rates.0).abs() < 0.000_1);
+    assert!((controls.granted.walk_speed.unwrap() - rates.1).abs() < 0.000_1);
+}
+
+fn speed_distance(from: eq_client_core::WorldPosition, to: eq_client_core::WorldPosition) -> f32 {
+    (to.x - from.x).hypot(to.y - from.y)
+}
+
+fn speed_leg_result(scene: &Scene, origin: SpeedOrigin, walking: bool, last: Row) -> f32 {
+    let rows = &scene.app.world().resource::<SpeedInputs>().0;
+    assert_ne!(rows.as_slice(), &[] as &[SpeedInput]);
+    let expected = if walking {
+        MovementMode::Walk
+    } else {
+        MovementMode::Forward
+    };
+    for row in rows {
+        assert_eq!(
+            (row.origin, row.walking, row.mode),
+            (origin, walking, expected)
+        );
+        assert!(row.rate.is_finite() && row.rate > 0.);
+        if origin == SpeedOrigin::AuthoredMove || walking {
+            assert_eq!(
+                row.owner,
+                SpeedOwner::Ordinary,
+                "authored acts and explicit Walk retain their ordinary owner"
+            );
+        }
+    }
+    let mut travelled = 0.;
+    let mut accepted_span = Duration::ZERO;
+    let mut ordinary_span = 0.;
+    let mut ground_samples = 0;
+    for sample in scene.speed_trace.as_ref().unwrap() {
+        let distance = speed_distance(sample.from, sample.accepted);
+        if distance > 0.000_1 {
+            assert_eq!(sample.mode, expected);
+            assert_eq!(sample.accepted_at, sample.stamp.created);
+            travelled += distance;
+            accepted_span += sample.accepted_at.saturating_duration_since(sample.sampled);
+            if let Some(span) = sample.ordinary_span {
+                assert!(span.is_finite() && span > 0. && span <= 0.250_01);
+                ordinary_span += span;
+            } else {
+                ground_samples += 1;
+            }
+        }
+    }
+    println!(
+        "script-speed origin={origin:?} walk={walking} first={:?} last={:?} active_frames={} active_span={:?} travel={travelled} accepted_span={accepted_span:?} ordinary_sent_span={ordinary_span} ground_samples={ground_samples} accepted={:?} shown={:?}",
+        rows.first(),
+        rows.last(),
+        rows.len(),
+        SPEED_FRAME * u32::try_from(rows.len()).unwrap(),
+        last.accepted,
+        last.shown,
+    );
+    if origin == SpeedOrigin::PhysicalForward && !walking {
+        assert!(
+            rows.iter()
+                .any(|row| row.owner == SpeedOwner::CompletedFrame),
+            "physical Forward must exercise the completed-frame owner"
+        );
+        assert!(ground_samples > 0);
+    }
+    assert!(travelled > 1.);
+    assert_eq!(scene.refusals, 0);
+    travelled
+}
+
+fn script_speed_held(scene: &Scene) -> bool {
+    scene
+        .app
+        .world()
+        .get_resource::<crate::script::Script>()
+        .is_some_and(|script| script.acts().contains(&Act::Forward))
+}
+
+fn script_speed_driver_diagnostic(scene: &mut Scene) {
+    let world = scene.app.world_mut();
+    let window = world
+        .query_filtered::<(Entity, &Window), With<bevy::window::PrimaryWindow>>()
+        .single(world)
+        .ok()
+        .map(|(entity, window)| (entity, window.focused));
+    let online = world.resource::<online::OnlineState>();
+    let script = world.get_resource::<crate::script::Script>();
+    let status = script
+        .map(crate::script::Script::status)
+        .or_else(|| world.get_resource::<crate::script::RunStatus>());
+    println!(
+        "script-speed driver window={window:?} enabled={} connected={} in_world={} \
+         session={:?} player={} scene_elapsed={:?} driver_elapsed={:?} acts={:?}",
+        online.enabled,
+        online.world().connected(),
+        online.world().in_world(),
+        online.world().session_id(),
+        online.world().player().is_some(),
+        scene.elapsed,
+        world.resource::<Time<Real>>().elapsed(),
+        script.map(crate::script::Script::acts),
+    );
+    if let Some(status) = status {
+        println!(
+            "script-speed status phase={:?} progress={:?} elapsed={:?} line={:?}",
+            status.phase(),
+            status.progress(),
+            status.elapsed(),
+            status.line(),
+        );
+        for event in status.events().iter().rev().take(3) {
+            let message: String = event.message.chars().take(160).collect();
+            println!("script-speed recent line={:?}: {message}", event.line);
+        }
+    }
+}
+
+fn paired_script_speed_leg(pair: &mut [Scene; 2], walking: bool, crossing: bool) -> [f32; 2] {
+    let steps =
+        crate::script::parse::parse("move(\"forward\", 1500)", std::path::Path::new(".")).unwrap();
+    assert!(
+        matches!(steps.as_slice(), [crate::script::Step::Move(crate::script::parse::MoveCommand::Forward, duration)] if *duration == Duration::from_millis(1500))
+    );
+    pair[0]
+        .app
+        .insert_resource(crate::script::Script::new(steps));
+    for scene in &mut *pair {
+        scene.speed_trace.as_mut().unwrap().clear();
+        scene
+            .app
+            .world_mut()
+            .resource_mut::<SpeedInputs>()
+            .0
+            .clear();
+    }
+    let mut active = false;
+    let mut last = None;
+    for frame in 0..120 {
+        if crossing && frame == 30 {
+            if !script_speed_held(&pair[0]) {
+                script_speed_driver_diagnostic(&mut pair[0]);
+            }
+            assert!(script_speed_held(&pair[0]));
+            for scene in &mut *pair {
+                script_speed_grant(scene, SPEED_AFTER);
+            }
+        }
+        let authored = script_speed_frame(&mut pair[0], false);
+        let held = script_speed_held(&pair[0]);
+        active |= held;
+        last = Some([authored, script_speed_frame(&mut pair[1], held)]);
+    }
+    if !active {
+        script_speed_driver_diagnostic(&mut pair[0]);
+    }
+    assert!(active, "the parsed Move must actually execute");
+    assert_eq!(
+        pair[0]
+            .app
+            .world()
+            .get_resource::<crate::script::Script>()
+            .map_or(&[] as &[Act], crate::script::Script::acts),
+        &[] as &[Act],
+    );
+    // Normal completion retires the executor and keeps its real final status.
+    assert!(
+        pair[0]
+            .app
+            .world()
+            .get_resource::<crate::script::Script>()
+            .is_none()
+    );
+    assert_eq!(
+        pair[0]
+            .app
+            .world()
+            .resource::<crate::script::RunStatus>()
+            .phase(),
+        crate::script::Phase::Completed,
+    );
+    assert_eq!(
+        pair[0].app.world().resource::<SpeedInputs>().0.len(),
+        pair[1].app.world().resource::<SpeedInputs>().0.len()
+    );
+    let [authored, physical] = last.unwrap();
+    [
+        speed_leg_result(&pair[0], SpeedOrigin::AuthoredMove, walking, authored),
+        speed_leg_result(&pair[1], SpeedOrigin::PhysicalForward, walking, physical),
+    ]
+}
+
+#[test]
+fn parsed_forward_and_held_forward_select_live_run_and_walk_grants() {
+    let mut boosted = Vec::new();
+    for walking in [false, true] {
+        let mut pair = [script_speed_scene(), script_speed_scene()];
+        for scene in &mut pair {
+            settle_script_speed(scene, SPEED_BEFORE);
+            if walking {
+                latency_tests::key(&mut scene.app, KeyCode::F8, true);
+                script_speed_frame(scene, false);
+                latency_tests::key(&mut scene.app, KeyCode::F8, false);
+                script_speed_frame(scene, false);
+            }
+            assert_eq!(
+                scene.app.world().resource::<Controls>().choices.walking,
+                walking
+            );
+        }
+        let before = paired_script_speed_leg(&mut pair, walking, false);
+        let before_frames = pair[0].app.world().resource::<SpeedInputs>().0.len();
+        for scene in &pair {
+            let expected = if walking {
+                SPEED_BEFORE.1
+            } else {
+                SPEED_BEFORE.0
+            };
+            assert!(
+                scene
+                    .app
+                    .world()
+                    .resource::<SpeedInputs>()
+                    .0
+                    .iter()
+                    .all(|row| !row.straddling && (row.rate - expected).abs() < 0.000_1)
+            );
+        }
+        for scene in &mut pair {
+            settle_script_speed(scene, SPEED_AFTER);
+        }
+        let after = paired_script_speed_leg(&mut pair, walking, false);
+        assert_eq!(
+            before_frames,
+            pair[0].app.world().resource::<SpeedInputs>().0.len()
+        );
+        for (index, scene) in pair.iter().enumerate() {
+            let expected = if walking {
+                SPEED_AFTER.1
+            } else {
+                SPEED_AFTER.0
+            };
+            for row in &scene.app.world().resource::<SpeedInputs>().0 {
+                assert!(!row.straddling && (row.rate - expected).abs() < 0.000_1);
+            }
+            // Same observed input frames, not an assumed 1.5 s travel budget.
+            assert!(
+                after[index] > before[index] * 1.35,
+                "accepted travel must respond to the higher grant: {before:?} -> {after:?}"
+            );
+        }
+        boosted.push(after);
+    }
+    for index in 0..2 {
+        assert!(
+            boosted[1][index] < boosted[0][index] * 0.8,
+            "explicit Walk must remain distinct from Run: {boosted:?}"
+        );
+    }
+}
+
+#[test]
+fn parsed_forward_grant_crossing_settles_in_the_running_leg() {
+    let mut pair = [script_speed_scene(), script_speed_scene()];
+    for scene in &mut pair {
+        settle_script_speed(scene, SPEED_BEFORE);
+    }
+    let grant_at = pair[0].elapsed + SPEED_FRAME * 31;
+    paired_script_speed_leg(&mut pair, false, true);
+    for scene in &pair {
+        let rows = &scene.app.world().resource::<SpeedInputs>().0;
+        assert!((rows.first().unwrap().rate - SPEED_BEFORE.0).abs() < 0.000_1);
+        let last = rows.last().unwrap();
+        assert!(!last.straddling && (last.rate - SPEED_AFTER.0).abs() < 0.000_1);
+        let mut settled = rows
+            .iter()
+            .filter(|row| row.at >= grant_at + Duration::from_millis(300))
+            .peekable();
+        assert!(
+            settled.peek().is_some(),
+            "the leg must still be active after the crossing window"
+        );
+        for row in settled {
+            assert!(!row.straddling && (row.rate - SPEED_AFTER.0).abs() < 0.000_1);
+        }
+    }
+}
+
+#[test]
+fn native_ground_a_grant_hands_ordinary_motion_only_the_unspent_accepted_interval() {
+    let mut scene = script_speed_scene();
+    settle_script_speed(&mut scene, SPEED_BEFORE);
+    for _ in 0..30 {
+        script_speed_frame(&mut scene, true);
+    }
+    assert!(scene.app.world().resource::<Controls>().ground.active());
+    let accepted = scene.owner.position();
+    let sampled = scene.owner.sampled();
+    let first = scene.speed_trace.as_ref().unwrap().len();
+    script_speed_grant(&mut scene, SPEED_AFTER);
+    script_speed_frame(&mut scene, true);
+    let controls = scene.app.world().resource::<Controls>();
+    assert!(!controls.ground.active());
+    assert!(controls.granted.straddle.is_some());
+    assert_eq!(controls.granted.speed, Some(SPEED_BEFORE.0));
+    assert!(!controls.choices.walking);
+    let mut ordinary = None;
+    for frame in 0..5 {
+        if frame != 0 {
+            script_speed_frame(&mut scene, true);
+        }
+        let speed_samples = scene.speed_trace.as_ref().unwrap();
+        for (index, sample) in speed_samples.iter().enumerate().skip(first) {
+            if sample.ordinary_span.is_some() {
+                ordinary = Some(index);
+                break;
+            }
+            // Posting a completed frame is not a new local acceptance.
+            println!("ordinary-handoff pre-Move {sample:?}");
+            assert_eq!(sample.outcome, SpeedOutcome::Waiting, "{sample:?}");
+            assert_eq!(sample.accepted_at, sample.sampled);
+            assert_eq!(sample.accepted, sample.from);
+        }
+        if ordinary.is_some() {
+            break;
+        }
+        assert_eq!(scene.owner.position(), accepted);
+        assert_eq!(scene.owner.sampled(), sampled);
+    }
+    let handoff = &scene.speed_trace.as_ref().unwrap()
+        [ordinary.expect("the first ordinary Move must be produced within 100 ms")];
+    let controls = scene.app.world().resource::<Controls>();
+    assert!(!controls.ground.active());
+    assert!(controls.granted.straddle.is_some());
+    assert_eq!(controls.granted.speed, Some(SPEED_BEFORE.0));
+    assert!(!controls.choices.walking);
+    assert_eq!(handoff.outcome, SpeedOutcome::Accepted);
+    let interval = handoff.stamp.created.duration_since(sampled).as_secs_f32();
+    assert!(interval > 0.0 && interval < 0.25);
+    assert_eq!(handoff.from, accepted);
+    assert_eq!(handoff.sampled, sampled);
+    assert_eq!(handoff.accepted_at, handoff.stamp.created);
+    assert_eq!(handoff.mode, MovementMode::Forward);
+    assert!((handoff.ordinary_span.unwrap() - interval).abs() < 0.000_001);
+    assert!(speed_distance(accepted, handoff.accepted) <= SPEED_BEFORE.0 * interval + 0.01);
+    for _ in 0..20 {
+        script_speed_frame(&mut scene, true);
+    }
+    let controls = scene.app.world().resource::<Controls>();
+    assert!(controls.granted.straddle.is_none());
+    assert_eq!(controls.granted.speed, Some(SPEED_AFTER.0));
+    assert!(!controls.choices.walking);
+    for _ in 0..30 {
+        script_speed_frame(&mut scene, false);
+    }
+    assert_eq!(scene.refusals, 0);
 }
 
 #[test]
