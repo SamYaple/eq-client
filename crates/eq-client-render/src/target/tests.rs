@@ -4477,4 +4477,57 @@ mod producer_pending {
             }
         }
     }
+
+    fn released_without_result(producer: Producer, enabled: bool) {
+        let (mut app, rx) = app(producer, enabled, 8);
+        let submitted = submit(&mut app, &rx, producer);
+        pending(&mut app, producer, &submitted);
+        app.update();
+        assert!(rx.try_recv().is_err());
+        receive_cast_answer(
+            &mut app,
+            submitted.stamp.session_id,
+            CastAnswer::Pending {
+                spell_id: None,
+                gem: None,
+            },
+        );
+        // Keep the release in its own receive frame. Do not manufacture a
+        // Begin, terminal result, or cast state to bridge this boundary.
+        app.update();
+        let casting = app.world().resource::<OnlineState>().world().casting();
+        assert!(casting.pending.is_none());
+        assert!(casting.cast.is_none());
+        expect_cast_loot_gate(&mut app, &rx, false);
+    }
+
+    #[test]
+    fn item_release_before_result_keeps_loot_held_with_default_policy() {
+        released_without_result(Producer::Item, false);
+    }
+
+    #[test]
+    fn item_release_before_result_keeps_loot_held_with_enabled_policy() {
+        released_without_result(Producer::Item, true);
+    }
+
+    #[test]
+    fn discipline_release_before_result_keeps_loot_held_with_default_policy() {
+        released_without_result(Producer::Discipline, false);
+    }
+
+    #[test]
+    fn discipline_release_before_result_keeps_loot_held_with_enabled_policy() {
+        released_without_result(Producer::Discipline, true);
+    }
+
+    #[test]
+    fn knight_release_before_result_keeps_loot_held_with_default_policy() {
+        released_without_result(Producer::Knight, false);
+    }
+
+    #[test]
+    fn knight_release_before_result_keeps_loot_held_with_enabled_policy() {
+        released_without_result(Producer::Knight, true);
+    }
 }
