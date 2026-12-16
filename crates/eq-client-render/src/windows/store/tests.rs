@@ -250,6 +250,8 @@ fn player(name: &str) -> eq_client_core::PlayerState {
         name: name.into(),
         titanium_environment: None,
         titanium_profile_type: None,
+        titanium_profile_expansions: None,
+        titanium_aa_game_master: None,
         base_attributes: None,
         deity: None,
         class: Some(1),

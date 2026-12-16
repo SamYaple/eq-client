@@ -351,6 +351,8 @@ pub(crate) fn toggle(
     let typed = chat.toggled.take();
     let pressed = WindowId::ALL.into_iter().filter(|id| {
         id.describe().toggle != Toggle::Never
+            && (*id != WindowId::AlternateAdvancement
+                || crate::purchases::aa_window_available(online.world()))
             && (keys.pressed(crate::keys::Act::Toggle(*id))
                 || typed == Some(*id)
                 || buttons

@@ -72,6 +72,11 @@ fn fixture(
     let mut app = crate::testing::app();
     let mut online = OnlineState::new(true);
     testing::generation(&mut online, generation);
+    let mut own = testing::player(10);
+    if crate::generations::dialect(generation).aa_profile_window {
+        own.titanium_profile_expansions = Some(eq_client_core::rules::Expansions(4));
+        own.titanium_aa_game_master = Some(false);
+    }
     testing::news(
         &mut online,
         [WorldEvent::Entered {
@@ -79,7 +84,7 @@ fn fixture(
             choices: Vec::new(),
             session_id: 7,
             zone: "test".into(),
-            player: Box::new(testing::player(10)),
+            player: Box::new(own),
             far_clip: None,
             spell_landing_flag: None,
             zone_id: 0,
@@ -715,7 +720,6 @@ fn aa_skin_keeps_the_fallback_after_an_incomplete_skin_and_respects_admission_av
     let button = one::<purchases::BuyButton>(&mut app);
     assert!(app.world().get::<SkinButton>(button).is_none());
     for (generation, capabilities) in [
-        (GameDialect::Titanium, vec![]),
         (GameDialect::EqMac, vec![Capability::AlternateAdvancement]),
         (GameDialect::Rof2, vec![Capability::AlternateAdvancement]),
     ] {
@@ -729,6 +733,52 @@ fn aa_skin_keeps_the_fallback_after_an_incomplete_skin_and_respects_admission_av
                 .count(),
             0
         );
+    }
+    for mask in [None, Some(0)] {
+        let (mut unavailable, _) = fixture(
+            GameDialect::Titanium,
+            vec![Capability::AlternateAdvancement],
+        );
+        let mut player = testing::player(10);
+        player.titanium_profile_expansions = mask.map(eq_client_core::rules::Expansions);
+        player.titanium_aa_game_master = Some(false);
+        testing::admit(
+            &mut unavailable.world_mut().resource_mut::<OnlineState>(),
+            8,
+            player,
+        );
+        unavailable.update();
+        assert!(!unavailable.world().resource::<Shown>().is_open(AA));
+        assert_eq!(
+            unavailable
+                .world_mut()
+                .query::<&purchases::Frame>()
+                .iter(unavailable.world())
+                .count(),
+            0
+        );
+    }
+}
+
+#[test]
+fn aa_profile_opening_without_transaction_offers_stays_read_only_in_skin_and_fallback() {
+    let (mut app, receiver) = fixture(GameDialect::Titanium, Vec::new());
+    app.update();
+    assert!(app.world().resource::<Shown>().displayed(AA));
+    assert!(app.world().resource::<Skinned>().has(AA));
+    for skin in ["custom", "incomplete"] {
+        crate::windows::reset_skin_placements(app.world_mut());
+        app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = skin.into();
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Skinned>().has(AA), skin == "custom");
+        let button = one::<purchases::BuyButton>(&mut app);
+        click(&mut app, button);
+        assert_eq!(app.world().resource::<Asked>().question(), None);
+        assert!(receiver.try_recv().is_err());
+        assert!(!purchases::aa_available(
+            app.world().resource::<OnlineState>().world()
+        ));
     }
 }
 

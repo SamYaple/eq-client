@@ -431,6 +431,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn aa_command_default_remap_and_explicit_clear_round_trip() {
+        let client = eq_client_assets::ui::InstalledClient::Titanium;
+        let act = Act::Toggle(crate::windows::WindowId::AlternateAdvancement);
+        let mut map = KeyMap::for_client(client);
+        assert_eq!(map.chords(act), [Chord::key(KeyCode::KeyV)]);
+        let cell = Assignment { act, slot: 0 };
+        map.assign(cell, Some(Chord::key(KeyCode::F6)));
+        let mut read = KeyMap::read(&map.text(), KeyMap::for_client(client)).unwrap();
+        assert_eq!(read.chords(act), [Chord::key(KeyCode::F6)]);
+        assert!(!read.chords(act).contains(&Chord::key(KeyCode::KeyV)));
+        read.assign(cell, None);
+        let cleared = KeyMap::read(&read.text(), KeyMap::for_client(client)).unwrap();
+        assert_eq!(cleared.chords(act), [] as [Chord; 0]);
+    }
+
     fn cell() -> Assignment {
         Assignment {
             act: Act::FreeCamera,

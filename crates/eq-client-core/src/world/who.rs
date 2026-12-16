@@ -115,8 +115,10 @@ pub(super) fn relist_own(
         && let ListingChange::Level(level) = change
     {
         *displayed_level = Some(level);
+    } else if let ListingChange::Level(level) = change {
+        player.level = level;
     } else {
-        relist(change, &mut player.level, &mut player.listing);
+        player.apply_own_listing(change);
     }
 }
 

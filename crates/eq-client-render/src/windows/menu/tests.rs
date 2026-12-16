@@ -1,5 +1,230 @@
 use super::*;
 
+fn aa_enter(app: &mut App, session: u64, mask: Option<u32>, gm: Option<bool>, listed: bool) {
+    let mut player = crate::online::testing::player(7);
+    player.titanium_profile_expansions = mask.map(eq_client_core::rules::Expansions);
+    player.titanium_aa_game_master = gm;
+    player.listing.game_master = listed;
+    let mut online = app.world_mut().resource_mut::<crate::online::OnlineState>();
+    online.enabled = true;
+    crate::online::testing::news(
+        &mut online,
+        [eq_client_core::WorldEvent::Entered {
+            capabilities: Vec::new(),
+            choices: Vec::new(),
+            session_id: session,
+            zone: "fixture".into(),
+            player: Box::new(player),
+            far_clip: None,
+            spell_landing_flag: None,
+            zone_id: 0,
+        }],
+    );
+    crate::online::testing::connect(&mut online, true);
+}
+
+fn aa_window_fixture(
+    mask: Option<u32>,
+    gm: Option<bool>,
+    listed: bool,
+) -> (
+    App,
+    std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+    Entity,
+) {
+    let mut app = crate::testing::app();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    app.insert_resource(crate::outbox::Outbox::new(Some(sender)))
+        .init_resource::<crate::purchases::PurchaseState>()
+        .add_systems(Startup, spawn)
+        .add_systems(
+            Update,
+            (
+                super::super::stack::toggle,
+                crate::purchases::input,
+                crate::purchases::window,
+                input,
+                present,
+            )
+                .chain(),
+        );
+    aa_enter(&mut app, 7, mask, gm, listed);
+    app.update();
+    let world = app.world_mut();
+    let entry = world
+        .query::<(Entity, &Entry)>()
+        .iter(world)
+        .find_map(|(entity, entry)| (entry.0 == WindowId::AlternateAdvancement).then_some(entity))
+        .unwrap();
+    (app, receiver, entry)
+}
+
+fn aa_key(app: &mut App, key: KeyCode) {
+    {
+        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        input.reset_all();
+        input.press(key);
+    }
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear();
+}
+
+fn aa_key_routes(app: &mut App, allowed: bool) {
+    let aa = WindowId::AlternateAdvancement;
+    aa_key(app, KeyCode::KeyV);
+    assert_eq!(app.world().resource::<Shown>().displayed(aa), allowed);
+    app.update();
+    assert_eq!(
+        app.world().resource::<Shown>().displayed(aa),
+        allowed,
+        "held key is not another press"
+    );
+    aa_key(app, KeyCode::KeyV);
+    assert!(!app.world().resource::<Shown>().is_open(aa));
+    crate::keys::testing::bind(
+        app,
+        crate::keys::Act::Toggle(aa),
+        crate::keys::Chord::key(KeyCode::F6),
+    );
+    aa_key(app, KeyCode::KeyV);
+    assert!(!app.world().resource::<Shown>().is_open(aa));
+    aa_key(app, KeyCode::F6);
+    assert_eq!(app.world().resource::<Shown>().displayed(aa), allowed);
+    aa_key(app, KeyCode::F6);
+}
+
+fn aa_menu_routes(app: &mut App, entry: Entity, allowed: bool) {
+    let aa = WindowId::AlternateAdvancement;
+    app.world_mut().resource_mut::<Menu>().open = true;
+    crate::clicks::testing::click(app, entry);
+    assert_eq!(app.world().resource::<Shown>().displayed(aa), allowed);
+    if allowed {
+        let world = app.world_mut();
+        let button = world
+            .query_filtered::<Entity, With<crate::purchases::BuyButton>>()
+            .single(world)
+            .unwrap();
+        crate::clicks::testing::click(app, button);
+        assert_eq!(
+            app.world().resource::<crate::confirm::Asked>().question(),
+            None
+        );
+    }
+    app.world_mut().resource_mut::<Shown>().close(aa);
+    app.world_mut()
+        .resource_mut::<crate::chat::ChatState>()
+        .toggled = Some(aa);
+    app.update();
+    assert_eq!(app.world().resource::<Shown>().displayed(aa), allowed);
+}
+
+#[test]
+fn aa_key_menu_and_typed_toggle_share_current_profile_evidence() {
+    use eq_client_core::GameDialect::{EqMac, Rof2, Titanium};
+    let aa = WindowId::AlternateAdvancement;
+    for (generation, mask, gm, listed, allowed) in [
+        (Titanium, None, None, true, false),
+        (Titanium, None, Some(false), true, false),
+        (Titanium, Some(0), Some(false), true, false),
+        (Titanium, Some(1), Some(false), false, false),
+        (Titanium, Some(4), Some(false), false, true),
+        (Titanium, Some(u32::MAX), None, false, true),
+        (Titanium, None, Some(true), false, true),
+        (EqMac, Some(4), Some(true), true, false),
+        (Rof2, Some(4), Some(true), true, false),
+    ] {
+        let (mut app, receiver, entry) = aa_window_fixture(mask, gm, listed);
+        {
+            let mut online = app.world_mut().resource_mut::<crate::online::OnlineState>();
+            crate::online::testing::generation(&mut online, generation);
+            crate::online::testing::news(
+                &mut online,
+                [eq_client_core::WorldEvent::Expansions(
+                    eq_client_core::rules::Expansions(u32::MAX),
+                )],
+            );
+        }
+        app.update();
+        assert_eq!(
+            super::super::selector::allowed(
+                aa,
+                app.world().resource::<crate::online::OnlineState>().world()
+            ),
+            allowed
+        );
+        aa_key_routes(&mut app, allowed);
+        aa_menu_routes(&mut app, entry, allowed);
+        assert!(
+            receiver.try_recv().is_err(),
+            "opening never grants transactions"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<crate::chat::ChatState>()
+                .history
+                .lines(eq_client_core::chat::ChatTab::All)
+                .len(),
+            0
+        );
+    }
+}
+
+#[test]
+fn aa_opening_respects_focus_and_replaces_profile_evidence_without_carryover() {
+    let aa = WindowId::AlternateAdvancement;
+    let (mut app, receiver, _) = aa_window_fixture(Some(4), Some(false), false);
+    app.world_mut()
+        .resource_mut::<crate::keys::Typing>()
+        .composing = true;
+    aa_key(&mut app, KeyCode::KeyV);
+    assert!(!app.world().resource::<Shown>().is_open(aa));
+    app.world_mut()
+        .resource_mut::<crate::keys::Typing>()
+        .composing = false;
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+        .single(world)
+        .unwrap();
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    aa_key(&mut app, KeyCode::KeyV);
+    assert!(!app.world().resource::<Shown>().is_open(aa));
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+    aa_key(&mut app, KeyCode::KeyV);
+    assert!(app.world().resource::<Shown>().displayed(aa));
+    for (session, mask) in [(8, Some(0)), (9, None)] {
+        aa_enter(&mut app, session, mask, Some(false), true);
+        app.update();
+        assert!(!app.world().resource::<Shown>().is_open(aa));
+        aa_key(&mut app, KeyCode::KeyV);
+        assert!(!app.world().resource::<Shown>().is_open(aa));
+    }
+    aa_enter(&mut app, 10, None, Some(true), false);
+    aa_key(&mut app, KeyCode::KeyV);
+    assert!(app.world().resource::<Shown>().displayed(aa));
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [eq_client_core::WorldEvent::Listing {
+            spawn_id: 7,
+            change: eq_client_core::listing::ListingChange::GameMaster(false),
+        }],
+    );
+    app.update();
+    assert!(!app.world().resource::<Shown>().is_open(aa));
+    aa_enter(&mut app, 11, Some(4), Some(false), false);
+    aa_key(&mut app, KeyCode::KeyV);
+    assert!(app.world().resource::<Shown>().displayed(aa));
+    crate::online::testing::connect(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        false,
+    );
+    app.update();
+    assert!(!app.world().resource::<Shown>().is_open(aa));
+    assert!(receiver.try_recv().is_err());
+}
+
 #[test]
 fn launcher_stays_translucent_below_movable_windows() {
     for layer in [

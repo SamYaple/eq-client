@@ -559,6 +559,8 @@ fn nearby_doors_reuse_meshes_and_disappear_on_disconnect_or_model_change() {
             name: "Example".into(),
             titanium_environment: None,
             titanium_profile_type: None,
+            titanium_profile_expansions: None,
+            titanium_aa_game_master: None,
             base_attributes: None,
             spawn_id: 1,
             race: 1,

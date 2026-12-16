@@ -41,6 +41,9 @@ impl Gate {
 
 /// Other selector entries keep their ordinary availability.
 pub(super) fn allowed(target: WindowId, world: &ClientWorld) -> bool {
+    if target == WindowId::AlternateAdvancement {
+        return crate::purchases::aa_window_available(world);
+    }
     Gate::for_target(target).is_none_or(|gate| gate.offered(world))
 }
 
