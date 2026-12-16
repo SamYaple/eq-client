@@ -4530,4 +4530,32 @@ mod producer_pending {
     fn knight_release_before_result_keeps_loot_held_with_enabled_policy() {
         released_without_result(Producer::Knight, true);
     }
+
+    #[test]
+    fn instant_knight_rank_alias_without_begin_leaves_loot_available() {
+        for enabled in [false, true] {
+            let (mut app, rx) = app(Producer::Knight, enabled, 8);
+            let submitted = submit(&mut app, &rx, Producer::Knight);
+            pending(&mut app, Producer::Knight, &submitted);
+            receive_cast_answer(
+                &mut app,
+                submitted.stamp.session_id,
+                CastAnswer::Pending {
+                    spell_id: None,
+                    gem: None,
+                },
+            );
+            // The SDK's Knight source accepts this rank's terminal Mana even
+            // without Begin. Keep this distinct from the release-only reds.
+            crate::online::testing::spell(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                eq_client_core::SpellUpdate::Mana {
+                    spell_id: 2821,
+                    keep_casting: false,
+                },
+            );
+            assert_idle(&app);
+            expect_cast_loot_gate(&mut app, &rx, true);
+        }
+    }
 }
