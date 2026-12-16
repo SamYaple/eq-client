@@ -466,3 +466,17 @@ fn released_cast_wait_expires_without_losing_a_late_alias_or_an_active_cast() {
     assert_eq!(casting.cast, Some((93, later, Duration::from_secs(3))));
     assert!(casting.holds_actions());
 }
+
+#[test]
+fn a_non_gem_request_releases_normally_even_after_a_gem() {
+    let mut casting = Casting::default();
+    let now = Instant::now();
+    for gem in [Some(0), None] {
+        casting.receive_pending(Some(14), gem, now);
+        assert!(casting.holds_actions());
+        casting.receive_pending(None, None, now);
+        assert_eq!(casting.holds_courtesy(), gem.is_some());
+        assert_eq!(casting.holds_actions(), gem.is_some());
+        assert_eq!(casting.next_requested, Some(14));
+    }
+}
