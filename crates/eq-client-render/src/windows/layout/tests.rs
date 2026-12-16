@@ -531,6 +531,90 @@ mod apart {
     }
 
     #[test]
+    fn visible_chat_and_target_each_displace_only_automatic_effects() {
+        for (id, obstacle, origin, destination) in [
+            (
+                WindowId::Chat,
+                Rect::new(175., 400., 596., 600.),
+                Vec2::new(184., 225.),
+                Vec2::new(184., 24.),
+            ),
+            (
+                WindowId::Target,
+                Rect::new(730., 662., 1000., 727.),
+                Vec2::new(745., 525.),
+                Vec2::new(529., 525.),
+            ),
+        ] {
+            for placed in [false, true] {
+                let mut world = if id == WindowId::Chat {
+                    scene(800, 600)
+                } else {
+                    scene(1000, 900)
+                };
+                let other = frame(&mut world, id, obstacle, 1.);
+                world.get_mut::<Frame>(other).unwrap().placed = true;
+                let fixed = edges(&world, other);
+                let column = Rect::from_corners(origin, origin + Vec2::new(200., 375.));
+                let effects = frame(&mut world, WindowId::Effects, column, 1.);
+                world.get_mut::<Frame>(effects).unwrap().placed = placed;
+                let before = edges(&world, effects);
+                world.entity_mut(other).insert(Visibility::Hidden);
+                world.run_system_once(constrain).unwrap();
+                assert_eq!(edges(&world, effects), before);
+                world.entity_mut(other).insert(Visibility::Inherited);
+                world.run_system_once(constrain).unwrap();
+                let at = if placed { origin } else { destination };
+                assert_eq!(
+                    edges(&world, effects),
+                    [px(at.x), px(at.y), Val::Auto, Val::Auto]
+                );
+                assert_eq!(edges(&world, other), fixed);
+                assert_eq!(world.get::<Frame>(effects).unwrap().placed(), placed);
+            }
+        }
+    }
+
+    #[test]
+    fn the_full_effects_frame_waits_for_room_between_other_windows() {
+        let mut world = scene(800, 600);
+        // The numbered strip occupies only the right edge of the full frame.
+        let column = Rect::new(184., 225., 384., 600.);
+        let effects = frame(&mut world, WindowId::Effects, column, 1.);
+        let actions = frame(
+            &mut world,
+            WindowId::ActionsWindow,
+            Rect::new(384., 224., 528., 399.),
+            1.,
+        );
+        for (id, rect) in [
+            (WindowId::Player, Rect::new(530., 0., 800., 65.)),
+            (WindowId::Group, Rect::new(544., 138., 800., 353.)),
+            (WindowId::Target, Rect::new(530., 362., 800., 427.)),
+            (WindowId::Chat, Rect::new(175., 400., 596., 600.)),
+            (WindowId::Actions, Rect::new(0., 290., 215., 505.)),
+            (WindowId::Spells, Rect::new(0., 25., 130., 240.)),
+        ] {
+            frame(&mut world, id, rect, 1.);
+        }
+        let launcher = Rect::new(746., 546., 788., 588.);
+        world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+        let before = edges(&world, effects);
+        world.run_system_once(constrain).unwrap();
+        assert_eq!(edges(&world, effects), before);
+        world.entity_mut(actions).insert(Visibility::Hidden);
+        world.run_system_once(constrain).unwrap();
+        let [Val::Px(x), Val::Px(y), ..] = edges(&world, effects) else {
+            panic!("Effects lost its top-left anchor");
+        };
+        let moved = Rect::from_corners(Vec2::new(x, y), Vec2::new(x, y) + column.size());
+        assert!(on_screen(moved, Vec2::new(800., 600.)));
+        assert!(!overlaps(moved, Rect::new(175., 400., 596., 600.)));
+        assert!(!overlaps(moved, Rect::new(0., 290., 215., 505.)));
+        assert!(!world.get::<Frame>(effects).unwrap().placed());
+    }
+
+    #[test]
     fn player_can_displace_actions_even_without_a_launcher() {
         let mut world = scene(800, 500);
         let player = frame(

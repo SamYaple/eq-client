@@ -272,6 +272,7 @@ fn installed_actions_clear_launcher_and_keep_saved_layouts() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     for skin in ["default", "velious"] {
         for size in [UVec2::new(800, 600), UVec2::new(1000, 900)] {
+            installed_effects_neighbours(&directory, skin, size);
             installed_compass(&directory, skin, size);
         }
         cycles::automatic_reopen(&directory, skin);
@@ -361,6 +362,57 @@ fn installed_compass(directory: &std::path::Path, skin: &str, screen: UVec2) {
     assert!(!scene.app.world().get::<Frame>(compass).unwrap().placed());
     scene.settle();
     assert_eq!(scene.rect(compass), result);
+}
+
+fn installed_effects_neighbours(directory: &std::path::Path, skin: &str, screen: UVec2) {
+    // A focused layout with space for the whole column, including its transparent area.
+    let mut scene = Scene::new(directory, skin, screen, 100, 1.0);
+    layout::visibility_tests::install(&mut scene.app);
+    let [chat, target] = scene
+        .app
+        .world_mut()
+        .run_system_once(|mut commands: Commands| {
+            [WindowId::Chat, WindowId::Target].map(|id| frame(&mut commands, id, Node::default()))
+        })
+        .unwrap();
+    scene.settle();
+    let effects = scene.neighbors[1];
+    for entity in [chat, target, effects] {
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<crate::skinned::Drawn>(entity)
+                .is_some()
+        );
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<InheritedVisibility>(entity)
+                .unwrap()
+                .get()
+        );
+        assert!(scene.rect(entity).size().min_element() > 0.);
+    }
+    let size = scene.rect(effects).size();
+    let fixed = fitted_pair(&mut scene, skin, [chat, target]);
+    scene.enable();
+    effects_clear(&scene, size);
+    let settled = scene.rect(effects);
+    assert_eq!(
+        [chat, target].map(|entity| scene.rect(entity)),
+        fixed,
+        "{skin} {screen:?} neighbours changed during arrangement"
+    );
+    for other in fixed {
+        assert!(
+            !overlaps(settled, other),
+            "{skin} {screen:?} Effects {settled:?}, neighbour {other:?}"
+        );
+    }
+    scene.settle();
+    assert_eq!(scene.rect(effects), settled);
 }
 
 fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hidden: bool) {

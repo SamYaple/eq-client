@@ -95,12 +95,17 @@ fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
             while_minimized: false,
             remember_scale_origin: true,
         },
-        // A first-run file can put the long Effects column over the EQ
-        // button or Group's stats. Keep the arranged right anchor alone.
+        // First-run positions can put the Effects column over other HUD
+        // windows. Keep the arranged right anchor alone.
         Mover {
             id: WindowId::Effects,
             anchor: Anchor::LeftTop,
-            off: &[Avoid::Launcher, Avoid::IfVisible(WindowId::Group)],
+            off: &[
+                Avoid::Launcher,
+                Avoid::IfVisible(WindowId::Group),
+                Avoid::IfVisible(WindowId::Chat),
+                Avoid::IfVisible(WindowId::Target),
+            ],
             obstacles: Obstacles::EveryWindow,
             gap: 1.0,
             while_minimized: false,
