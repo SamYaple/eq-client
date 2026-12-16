@@ -919,7 +919,7 @@ pub(crate) fn action_pending(world: &ClientWorld) -> bool {
 /// Bard is singing ([I], read R49-48 a): the program's answer leaves the
 /// song alone (R49-21c).
 pub(crate) fn memorize_pending(world: &ClientWorld) -> bool {
-    world.casting().holds_courtesy() || book_answer_pending(world)
+    world.holds_spellbook(eq_client_core::SpellbookAction::Memorize) || book_answer_pending(world)
 }
 
 /// Book-slot edits retain independent request/answer holds, not an active cast.
@@ -929,11 +929,7 @@ pub(crate) fn book_edit_pending(world: &ClientWorld) -> bool {
 
 /// Scribing retains its stricter song rule with either option setting.
 pub(crate) fn scribe_pending(world: &ClientWorld) -> bool {
-    let casting = world.casting();
-    let song = casting
-        .cast
-        .is_some_and(|(spell, ..)| casting.singing == Some(u32::from(spell)));
-    song || casting.holds_courtesy() || book_answer_pending(world)
+    world.holds_spellbook(eq_client_core::SpellbookAction::Scribe) || book_answer_pending(world)
 }
 
 /// Titanium's update-driven memorization remains active while standing or

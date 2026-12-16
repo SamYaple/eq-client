@@ -2,10 +2,10 @@
 use bevy::prelude::*;
 use eq_client_core::movement::MotionCommand;
 use eq_client_core::settings::SettingCommand;
+use eq_client_core::stamp::Stamp;
 use eq_client_core::{
     Capability, ClientCommand, movement::MovementOptions, qol::Fix, world::ClientWorld,
 };
-use eq_client_core::{SpellbookCommand, stamp::Stamp};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -232,7 +232,6 @@ impl MovementSync {
 
 #[derive(Default)]
 pub(crate) struct Told {
-    book: Option<(u64, bool)>,
     polls: Option<(u64, bool)>,
 }
 
@@ -255,18 +254,13 @@ pub(crate) fn tell(
     // never held waiting for a choice the server type refuses.
     let movement = eq_client_core::movement::offered_options(&state.options.qol, world);
     movement_sync.tell(world, &outbox, movement, real.now());
-    let memorize_without_sitting = state.options.qol.on(Fix::MemorizeWhileStanding);
-    if world.can(Capability::GameplayDepartures)
-        && told.book != Some((session_id, memorize_without_sitting))
-        && outbox.tell(
-            world,
-            ClientCommand::Spellbook(Stamp::now(session_id).on(SpellbookCommand::SetOptions {
-                memorize_without_sitting,
-            })),
-        )
-    {
-        told.book = Some((session_id, memorize_without_sitting));
-    }
+    let now = real.now();
+    online.tell_book_options(
+        &outbox,
+        state.options.qol.on(Fix::MemorizeWhileStanding),
+        now,
+    );
+    let world = online.world();
     let enabled = state.options.qol.on(Fix::AnswerListPolls);
     if world.can(Capability::AnsweringListPolls)
         && told.polls != Some((session_id, enabled))
@@ -279,7 +273,6 @@ pub(crate) fn tell(
     {
         told.polls = Some((session_id, enabled));
     }
-    let now = real.now();
     if let Some(command) =
         online.casting_options_request(state.options.qol.on(Fix::ActWhileCasting), now)
     {

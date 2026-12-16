@@ -106,8 +106,10 @@ pub use eq_network_game::spells::CastCommand;
 pub use eq_network_game::spells::CastingOptions;
 pub use eq_network_game::spells::SpellBook;
 pub use eq_network_game::spells::SpellUpdate;
-pub use eq_network_game::spells::SpellbookCommand;
 pub use eq_network_game::spells::{BardMemorization, MemorizationInputs, MemorizationProgress};
+pub use eq_network_game::spells::{
+    SpellbookAction, SpellbookAnswer, SpellbookCommand, SpellbookOptions,
+};
 /// The places on the spellbook's two open pages, eight on each, as the
 /// official client's window numbers them (`SBW_Spell0` to `SBW_Spell15`).
 pub const BOOK_PLACES: usize = 16;

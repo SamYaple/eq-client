@@ -94,6 +94,14 @@ fn manual_courtesy_preserves_song_pending_and_automatic_book_holds() {
                 duration_ms: 1000,
             },
         );
+        // The ordinary cast can release both manual actions while seated.
+        testing::news(
+            &mut online,
+            [WorldEvent::Posture {
+                spawn_id: 1,
+                posture: eq_client_core::PostureState::Sitting,
+            }],
+        );
         testing::casting_options(&mut online, enabled);
         assert!(
             action_pending(online.world()),
