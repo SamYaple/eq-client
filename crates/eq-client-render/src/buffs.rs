@@ -608,6 +608,81 @@ fn time_left_label(left: TimeLeft) -> String {
     }
 }
 
+/// The buff window owns its normal picture instead of the XML's sample.
+#[derive(Component)]
+struct BuffFrame(eq_client_assets::sidl::ButtonLook);
+
+/// Unknown spell data must not inherit a sample's beneficial or harmful art.
+const fn normal_frame(beneficial: Option<bool>) -> Option<&'static str> {
+    match beneficial {
+        Some(true) => Some("BlueIconBackground"),
+        Some(false) => Some("RedIconBackground"),
+        None => None,
+    }
+}
+
+/// Custom interaction states take precedence over the semantic normal picture.
+fn frame_state(
+    look: &eq_client_assets::sidl::ButtonLook,
+    interaction: Interaction,
+    greyed: bool,
+) -> Option<&eq_client_assets::sidl::Piece> {
+    if greyed {
+        look.disabled.as_ref()
+    } else {
+        match interaction {
+            Interaction::Pressed => look.pressed_flyby.as_ref().or(look.pressed.as_ref()),
+            Interaction::Hovered => look.flyby.as_ref(),
+            Interaction::None => None,
+        }
+    }
+}
+
+type BuffFrames<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Shows,
+        &'static BuffFrame,
+        &'static Interaction,
+        Has<crate::skinned::Greyed>,
+        &'static mut ImageNode,
+    ),
+>;
+
+/// Resolves the current buff's normal art independently of slot provenance.
+/// Only texture/rectangle change; tint, alpha, layout and child icons are retained.
+fn frames(
+    online: Res<OnlineState>,
+    names: Res<SpellNames>,
+    mut art: crate::sheets::Art,
+    mut buttons: BuffFrames,
+) {
+    for (shows, BuffFrame(look), interaction, greyed, mut image) in &mut buttons {
+        let Shows::Buff(window, index) = *shows else {
+            continue;
+        };
+        let normal = normal_frame(
+            online
+                .world()
+                .buffs()
+                .in_window(window, index)
+                .and_then(|shown| names.beneficial(shown.spell_id())),
+        );
+        let wanted = frame_state(look, *interaction, greyed)
+            .and_then(|piece| art.cut(piece))
+            .or_else(|| normal.and_then(|name| art.named(name)))
+            .unwrap_or_else(|| ImageNode {
+                image: bevy::image::TRANSPARENT_IMAGE_HANDLE,
+                ..default()
+            });
+        if image.image != wanted.image || image.rect != wanted.rect {
+            image.image = wanted.image;
+            image.rect = wanted.rect;
+        }
+    }
+}
+
 /// Names the buff under the pointer in the skin's effects windows, as the
 /// client's own window does.
 pub(super) fn skinned_details(
@@ -752,6 +827,14 @@ impl Plugin for BuffsPlugin {
                 .before(crate::options::tell_session)
                 .in_set(crate::Stage::Present),
         );
+        // The normal art follows skin construction and button states. It must
+        // not join the earlier buff group, which precedes spell icon updates.
+        app.add_systems(
+            Update,
+            frames
+                .in_set(crate::Slot::Fill)
+                .in_set(crate::Stage::Present),
+        );
     }
 }
 
@@ -792,14 +875,21 @@ impl crate::skinned::SkinWindow for Skin {
         let window = self.0;
         let index = id.strip_prefix("Buff")?.parse::<u32>().ok()?;
         Some(
-            Bound::new(("Buff", window, index), move |drawn, _| {
+            Bound::new(("Buff", window, index), move |drawn, site| {
                 drawn.insert((
                     Shows::Buff(window, index),
+                    BuffFrame(site.button.look.clone()),
+                    ImageNode {
+                        image: bevy::image::TRANSPARENT_IMAGE_HANDLE,
+                        image_mode: NodeImageMode::Stretch,
+                        ..default()
+                    },
                     Visibility::Hidden,
                     Interaction::default(),
                     crate::tooltip::Tooltip::default(),
                 ));
             })
+            .look(crate::skinned::Look::Bare)
             .stacked(Some(index))
             .sets_picture()
             .inside(move |inner, site, _| {

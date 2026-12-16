@@ -200,6 +200,7 @@ fn installed_hymn_starts_in_songs_and_travel_stays_long() {
     check_installed_battle_song(&names);
     check_repeated_landing(&names, 202, 700, EffectWindow::Short);
     check_short_first(&names, 700, 202);
+    super::installed_buff_frames(&path, &names);
 }
 
 fn check_installed_battle_song(names: &SpellNames) {

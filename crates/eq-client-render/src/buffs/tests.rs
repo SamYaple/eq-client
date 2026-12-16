@@ -606,3 +606,424 @@ fn updates_keep_the_frame_and_remove_faded_icons_and_stale_admissions() {
     );
     assert!(app.world().get_entity(frame).is_err());
 }
+
+fn frame_names(flag: &str) -> SpellNames {
+    let mut fields = vec!["0"; 203];
+    fields[0] = "42";
+    fields[1] = "Constructed buff";
+    fields[16] = "3";
+    fields[17] = "30";
+    fields[83] = flag;
+    SpellNames::parse(&fields.join("^"))
+}
+
+fn frame_piece(x: u32) -> eq_client_assets::sidl::Piece {
+    eq_client_assets::sidl::Piece {
+        texture: "spells01.tga".into(),
+        x,
+        y: 0,
+        width: 8,
+        height: 8,
+    }
+}
+
+fn frame_fixture() -> (
+    App,
+    Entity,
+    std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+) {
+    let (mut app, button, receiver) = cancellation_fixture(true, Some(true));
+    crate::sheets::testing::blank(&mut app);
+    for file in ["spells01.tga", "spells02.tga"] {
+        crate::sheets::testing::sheet(
+            &mut app,
+            file,
+            image::RgbaImage::from_pixel(80, 8, image::Rgba([255; 4])),
+        );
+    }
+    crate::sheets::testing::definitions(
+        &mut app,
+        "<XML><Ui2DAnimation item=\"BlueIconBackground\"><Frames><Texture>spells02.tga</Texture>\
+        <Location><X>10</X><Y>0</Y></Location><Size><CX>8</CX><CY>8</CY></Size></Frames></Ui2DAnimation>\
+        <Ui2DAnimation item=\"RedIconBackground\"><Frames><Texture>spells01.tga</Texture>\
+        <Location><X>20</X><Y>0</Y></Location><Size><CX>8</CX><CY>8</CY></Size></Frames></Ui2DAnimation></XML>",
+    );
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some("synthetic-install".into());
+    app.world_mut().entity_mut(button).insert((
+        BuffFrame(eq_client_assets::sidl::ButtonLook {
+            normal: Some(frame_piece(20)),
+            flyby: Some(frame_piece(30)),
+            pressed: Some(frame_piece(40)),
+            pressed_flyby: Some(frame_piece(50)),
+            disabled: Some(frame_piece(60)),
+        }),
+        Interaction::None,
+        ImageNode {
+            color: Color::srgba(0.2, 0.4, 0.6, 0.35),
+            ..default()
+        },
+    ));
+    app.add_systems(Update, frames);
+    (app, button, receiver)
+}
+
+fn frame_rect(app: &App, button: Entity) -> Option<Rect> {
+    app.world().get::<ImageNode>(button).unwrap().rect
+}
+
+fn assert_neutral_frame(app: &App, button: Entity) {
+    let image = app.world().get::<ImageNode>(button).unwrap();
+    assert_eq!(image.image, bevy::image::TRANSPARENT_IMAGE_HANDLE);
+    assert_eq!(image.rect, None);
+}
+
+#[test]
+fn buff_normal_frames_distinguish_positive_detrimental_and_unknown_flags() {
+    for (flag, expected) in [
+        ("0", Some("RedIconBackground")),
+        ("1", Some("BlueIconBackground")),
+        ("2", Some("BlueIconBackground")),
+        ("bad", None),
+    ] {
+        assert_eq!(
+            normal_frame(frame_names(flag).beneficial(42)),
+            expected,
+            "{flag}"
+        );
+    }
+    assert_eq!(normal_frame(SpellNames::default().beneficial(42)), None);
+}
+
+fn frame_provenance(app: &mut App, button: Entity, kind: u8) {
+    use eq_client_core::buffs::{EffectWindow, Shown};
+    if kind != 0 {
+        if kind == 1 {
+            clear_buffs(app);
+        } else {
+            // Partial received occupancy cannot prove the landing's slot.
+            crate::online::testing::buffs(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                BTreeMap::from([(3, synthetic_buff(11))]),
+            );
+        }
+        lands(app, 4);
+        app.world_mut()
+            .entity_mut(button)
+            .insert(Shows::Buff(EffectWindow::Long, 0));
+    }
+    let index = if kind == 0 { 3 } else { 0 };
+    let shown = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .buffs()
+        .in_window(EffectWindow::Long, index);
+    assert!(
+        match kind {
+            0 => matches!(shown, Some(Shown::Slot(_, _))),
+            1 => matches!(shown, Some(Shown::Modelled(_, _))),
+            _ => matches!(shown, Some(Shown::Unplaced(_))),
+        },
+        "provenance {kind}: {shown:?}"
+    );
+}
+
+#[test]
+fn buff_frames_classify_received_modelled_and_unplaced_effects_alike() {
+    for kind in 0..3 {
+        for (flag, x) in [("1", Some(10.0)), ("0", Some(20.0)), ("bad", None)] {
+            let (mut app, button, receiver) = frame_fixture();
+            frame_provenance(&mut app, button, kind);
+            if flag == "0" {
+                // The reverse contradiction: harmful data over sample blue.
+                app.world_mut()
+                    .get_mut::<BuffFrame>(button)
+                    .unwrap()
+                    .0
+                    .normal = Some(eq_client_assets::sidl::Piece {
+                    texture: "spells02.tga".into(),
+                    ..frame_piece(10)
+                });
+            }
+            app.insert_resource(frame_names(flag));
+            app.update();
+            if let Some(x) = x {
+                assert_eq!(
+                    frame_rect(&app, button),
+                    Some(Rect::new(x, 0.0, x + 8.0, 8.0))
+                );
+            } else {
+                assert_neutral_frame(&app, button);
+            }
+            assert!(receiver.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
+fn buff_frames_refresh_and_clear_without_changing_alpha_icons_or_hit_geometry() {
+    let (mut app, button, receiver) = frame_fixture();
+    let child = app
+        .world_mut()
+        .spawn((Node::default(), ImageNode::default()))
+        .id();
+    app.world_mut().entity_mut(button).add_child(child);
+    let original = app.world().get::<Node>(button).unwrap().clone();
+    let tint = app.world().get::<ImageNode>(button).unwrap().color;
+    let icon = app.world().get::<ImageNode>(child).unwrap().clone();
+    for flag in ["1", "0", "bad", "1"] {
+        app.insert_resource(frame_names(flag));
+        app.update();
+        assert_eq!(app.world().get::<Node>(button).unwrap(), &original);
+        assert_eq!(app.world().get::<ImageNode>(button).unwrap().color, tint);
+        assert_eq!(
+            app.world().get::<ImageNode>(child).unwrap().image,
+            icon.image
+        );
+        if flag == "bad" {
+            assert_neutral_frame(&app, button);
+        } else {
+            assert_eq!(
+                frame_rect(&app, button).unwrap().min.x,
+                if flag == "1" { 10.0 } else { 20.0 }
+            );
+        }
+    }
+    app.insert_resource(SpellNames::default());
+    app.update();
+    assert_neutral_frame(&app, button);
+    let mut pending = frame_names("1");
+    pending.bind(eq_client_core::spell_tables::Binding::new(
+        eq_client_core::spell_tables::Policy::Project1999,
+    ));
+    app.insert_resource(pending);
+    app.update();
+    assert_neutral_frame(&app, button);
+    app.insert_resource(frame_names("1"));
+    // Caster metadata and a known slot do not select another frame.
+    let mut buff = synthetic_buff(42);
+    buff.caster_id = 99;
+    crate::online::testing::buffs(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        BTreeMap::from([(3, buff)]),
+    );
+    app.update();
+    assert_eq!(frame_rect(&app, button).unwrap().min.x, 10.0);
+    app.world_mut()
+        .get_mut::<ImageNode>(button)
+        .unwrap()
+        .color
+        .set_alpha(0.0);
+    app.update();
+    assert_eq!(
+        app.world().get::<ImageNode>(button).unwrap().color.alpha(),
+        0.0
+    );
+    clear_buffs(&mut app);
+    app.update();
+    assert_neutral_frame(&app, button);
+    crate::online::testing::admit(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        6,
+        crate::online::testing::player(7),
+    );
+    app.update();
+    assert_neutral_frame(&app, button);
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn buff_frames_preserve_custom_states_and_clear_missing_semantic_art() {
+    let (mut app, button, _) = frame_fixture();
+    for (interaction, greyed, x) in [
+        (Interaction::Hovered, false, 30.0),
+        (Interaction::Pressed, false, 50.0),
+        (Interaction::Pressed, true, 60.0),
+        (Interaction::None, false, 10.0),
+    ] {
+        *app.world_mut().get_mut::<Interaction>(button).unwrap() = interaction;
+        if greyed {
+            app.world_mut()
+                .entity_mut(button)
+                .insert(crate::skinned::Greyed);
+        } else {
+            app.world_mut()
+                .entity_mut(button)
+                .remove::<crate::skinned::Greyed>();
+        }
+        app.update();
+        assert_eq!(frame_rect(&app, button).unwrap().min.x, x);
+    }
+    app.world_mut()
+        .get_mut::<BuffFrame>(button)
+        .unwrap()
+        .0
+        .pressed_flyby = None;
+    *app.world_mut().get_mut::<Interaction>(button).unwrap() = Interaction::Pressed;
+    app.update();
+    assert_eq!(frame_rect(&app, button).unwrap().min.x, 40.0);
+    *app.world_mut().get_mut::<Interaction>(button).unwrap() = Interaction::None;
+    app.insert_resource(SpellNames::default());
+    *app.world_mut().get_mut::<Interaction>(button).unwrap() = Interaction::Hovered;
+    app.update();
+    assert_eq!(frame_rect(&app, button).unwrap().min.x, 30.0);
+    *app.world_mut().get_mut::<Interaction>(button).unwrap() = Interaction::None;
+    app.update();
+    assert_neutral_frame(&app, button);
+    app.insert_resource(frame_names("1"));
+    crate::sheets::testing::definitions(&mut app, "<XML/>");
+    app.update();
+    assert_neutral_frame(&app, button);
+    // No installation must not revive the authored sample either.
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = None;
+    app.update();
+    assert_neutral_frame(&app, button);
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some("synthetic-install".into());
+    app.insert_resource(crate::skin::UiSkin("replacement".into()));
+    crate::sheets::testing::sheet(
+        &mut app,
+        "replacement.tga",
+        image::RgbaImage::from_pixel(80, 8, image::Rgba([255; 4])),
+    );
+    crate::sheets::testing::definitions(
+        &mut app,
+        "<XML><Ui2DAnimation item=\"BlueIconBackground\"><Frames><Texture>replacement.tga</Texture>        <Location><X>70</X><Y>0</Y></Location><Size><CX>8</CX><CY>8</CY></Size></Frames></Ui2DAnimation></XML>",
+    );
+    app.update();
+    assert_eq!(frame_rect(&app, button).unwrap().min.x, 70.0);
+}
+
+#[test]
+fn buff_frames_leave_harmful_unknown_and_uncertain_cancellation_closed() {
+    for kind in 0..3 {
+        for flag in ["0", "bad"] {
+            let (mut app, button, receiver) = frame_fixture();
+            frame_provenance(&mut app, button, kind);
+            app.insert_resource(frame_names(flag));
+            right_press(&mut app);
+            right_release(&mut app);
+            assert!(
+                receiver.try_recv().is_err(),
+                "provenance {kind}, flag {flag}"
+            );
+        }
+    }
+    let (mut app, button, receiver) = frame_fixture();
+    frame_provenance(&mut app, button, 2);
+    app.update();
+    assert_eq!(frame_rect(&app, button).unwrap().min.x, 10.0);
+    right_press(&mut app);
+    right_release(&mut app);
+    assert!(receiver.try_recv().is_err(), "blue is not slot authority");
+    let (mut app, _, receiver) = frame_fixture();
+    let mut fields = vec!["0"; 203];
+    fields[0] = "42";
+    fields[83] = "1";
+    fields[86] = "101";
+    app.insert_resource(SpellNames::parse(&fields.join("^")));
+    right_press(&mut app);
+    right_release(&mut app);
+    assert!(
+        receiver.try_recv().is_err(),
+        "a protected beneficial effect stays protected"
+    );
+}
+
+/// Uses the existing installed buff probe; actual skins and textures stay local.
+fn installed_buff_frames(path: &std::path::Path, names: &SpellNames) {
+    use eq_client_assets::sidl::Library;
+    use eq_client_core::buffs::EffectWindow;
+    for skin in ["default", "velious"] {
+        let library = Library::read(path, skin).unwrap();
+        let screen = library
+            .window(path, skin, "EQUI_BuffWindow.xml", "BuffWindow")
+            .unwrap();
+        assert!(
+            screen.pieces.iter().any(|(_, piece)| {
+                matches!(piece, eq_client_assets::sidl::Element::Button(button)
+                if button.id.as_deref() == Some("Buff0"))
+            }),
+            "{skin} has the authored buff control"
+        );
+        let (mut app, old, receiver) = cancellation_fixture(true, Some(true));
+        app.world_mut().entity_mut(old).despawn();
+        app.insert_resource(SpellNames::from_definitions(
+            eq_client_assets::spells::Definitions::read(
+                path,
+                &eq_client_assets::spells::Layout::TITANIUM,
+            )
+            .unwrap()
+            .into(),
+        ))
+        .insert_resource(crate::skin::UiSkin(skin.into()))
+        .insert_resource(crate::skinned::Skinned::of(&[windows::WindowId::Effects]));
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .eq_directory = Some(path.to_owned());
+        app.world_mut()
+            .resource_mut::<windows::Shown>()
+            .open(windows::WindowId::Effects);
+        app.add_systems(
+            Update,
+            (update, crate::skinned::apply, crate::skinned::show, frames).chain(),
+        );
+        for ids in [[717, 312, 278, 202, 14], [14, 278, 312, 717, 202]] {
+            let mut table = vec![None; 25];
+            for (index, spell) in ids.into_iter().enumerate() {
+                table[index] = Some(synthetic_buff(spell));
+            }
+            crate::online::testing::news(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                [eq_client_core::WorldEvent::BuffSnapshot(table)],
+            );
+            app.update();
+            for (index, spell) in ids.into_iter().enumerate() {
+                let beneficial = names.beneficial(spell).unwrap();
+                assert_eq!(beneficial, spell != 14, "installed spell {spell}");
+                let wanted = library
+                    .named_piece(normal_frame(Some(beneficial)).unwrap())
+                    .unwrap();
+                let shown = Shows::Buff(EffectWindow::Long, u32::try_from(index).unwrap());
+                let world = app.world_mut();
+                let mut buttons = world.query::<(&Shows, &BuffFrame, &ImageNode)>();
+                let (_, _, image) = buttons
+                    .iter(world)
+                    .find(|(value, _, _)| **value == shown)
+                    .unwrap();
+                assert_ne!(
+                    image.image,
+                    bevy::image::TRANSPARENT_IMAGE_HANDLE,
+                    "{skin} {spell}"
+                );
+                let float = |value| f32::from(u16::try_from(value).unwrap());
+                assert_eq!(
+                    image.rect,
+                    Some(Rect::new(
+                        float(wanted.x),
+                        float(wanted.y),
+                        float(wanted.x + wanted.width),
+                        float(wanted.y + wanted.height)
+                    )),
+                    "{skin} {spell}"
+                );
+                assert!(
+                    world
+                        .resource::<Assets<Image>>()
+                        .get(&image.image)
+                        .is_some()
+                );
+            }
+        }
+        assert!(receiver.try_recv().is_err());
+    }
+}
