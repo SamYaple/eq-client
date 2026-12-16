@@ -27,6 +27,65 @@ pub(super) struct Unplaced(u16);
 #[derive(Component)]
 pub(super) struct Hint;
 
+/// One ordinary own-buff display resolution, separate from spell authority.
+pub(super) struct Presentation<'a> {
+    names: &'a SpellNames,
+    spell: u32,
+    missing: bool,
+}
+
+pub(super) enum Icon {
+    Spell(u32),
+    Missing,
+}
+
+impl Icon {
+    pub(super) fn image(self, art: &mut crate::sheets::Art) -> Option<ImageNode> {
+        match self {
+            Self::Spell(index) => art.spell(index),
+            Self::Missing => art.unknown_buff(),
+        }
+    }
+}
+
+impl Presentation<'_> {
+    pub(super) fn label(&self) -> String {
+        if self.missing {
+            "Unknown Spell".into()
+        } else {
+            self.names.label(self.spell)
+        }
+    }
+
+    pub(super) fn icon(&self) -> Option<Icon> {
+        if self.missing {
+            Some(Icon::Missing)
+        } else {
+            self.names.icon(self.spell).map(Icon::Spell)
+        }
+    }
+
+    fn beneficial(&self) -> Option<bool> {
+        if self.missing {
+            Some(false)
+        } else {
+            self.names.beneficial(self.spell)
+        }
+    }
+}
+
+fn resolve(names: &SpellNames, spell: u32, received: bool) -> Presentation<'_> {
+    Presentation {
+        names,
+        spell,
+        missing: received && (1..10_000).contains(&spell) && names.missing_buff_definition(spell),
+    }
+}
+
+pub(super) fn presentation<'a>(names: &'a SpellNames, shown: Shown<'_>) -> Presentation<'a> {
+    resolve(names, shown.spell_id(), matches!(shown, Shown::Slot(..)))
+}
+
 /// A right press binds the effect and its available cancellation evidence.
 /// Releasing over a replacement, another control or another admission drops it.
 #[derive(Resource, Default)]
@@ -565,7 +624,7 @@ fn details(
     };
     format!(
         "{}\n{duration}{}",
-        names.label(buff.spell_id),
+        resolve(names, buff.spell_id, true).label(),
         resource_hint(
             names.mechanics(buff.spell_id),
             Some(u16::from(buff.caster_level))
@@ -612,7 +671,7 @@ fn time_left_label(left: TimeLeft) -> String {
 #[derive(Component)]
 struct BuffFrame(eq_client_assets::sidl::ButtonLook);
 
-/// Unknown spell data must not inherit a sample's beneficial or harmful art.
+/// Unresolved spell classification must not inherit the XML sample's colour.
 const fn normal_frame(beneficial: Option<bool>) -> Option<&'static str> {
     match beneficial {
         Some(true) => Some("BlueIconBackground"),
@@ -667,7 +726,7 @@ fn frames(
                 .world()
                 .buffs()
                 .in_window(window, index)
-                .and_then(|shown| names.beneficial(shown.spell_id())),
+                .and_then(|shown| presentation(&names, shown).beneficial()),
         );
         let wanted = frame_state(look, *interaction, greyed)
             .and_then(|piece| art.cut(piece))
@@ -679,6 +738,28 @@ fn frames(
         if image.image != wanted.image || image.rect != wanted.rect {
             image.image = wanted.image;
             image.rect = wanted.rect;
+        }
+    }
+}
+
+/// Fills the effects windows' numbered buff-name labels through the feature's
+/// presentation pass. The skin toolkit leaves these words to their owner.
+fn skinned_labels(
+    online: Res<OnlineState>,
+    names: Res<SpellNames>,
+    mut labels: Query<(&Shows, &mut Text)>,
+) {
+    for (shows, mut text) in &mut labels {
+        let Shows::BuffName(window, index) = *shows else {
+            continue;
+        };
+        let wanted = online
+            .world()
+            .buffs()
+            .in_window(window, index)
+            .map_or_else(String::new, |shown| presentation(&names, shown).label());
+        if text.0 != wanted {
+            text.0 = wanted;
         }
     }
 }
@@ -831,7 +912,7 @@ impl Plugin for BuffsPlugin {
         // not join the earlier buff group, which precedes spell icon updates.
         app.add_systems(
             Update,
-            frames
+            (frames, skinned_labels)
                 .in_set(crate::Slot::Fill)
                 .in_set(crate::Stage::Present),
         );

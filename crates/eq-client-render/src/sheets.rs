@@ -84,6 +84,12 @@ impl Art<'_> {
         self.cut(&cell)
     }
 
+    /// The ordinary unknown buff's decal, frame zero of the skin's buff grid.
+    pub(crate) fn unknown_buff(&mut self) -> Option<ImageNode> {
+        let cell = self.library()?.named_grid("BuffIcons")?.cell(0)?;
+        self.cut(&cell)
+    }
+
     /// A picture the official program resolves by animation name, such as
     /// the spellbook's empty-slot frame.
     pub(crate) fn named(&mut self, name: &str) -> Option<ImageNode> {

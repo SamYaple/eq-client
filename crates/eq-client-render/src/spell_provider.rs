@@ -196,6 +196,11 @@ impl Provider {
         if self.ready() { self.current(id) } else { None }
     }
 
+    /// Presentation only; never inserts a definition or supplies mechanics.
+    pub(super) fn missing_buff_definition(&self, id: u32) -> bool {
+        self.ready() && self.base.has_readable_id_index() && self.current(id).is_none()
+    }
+
     fn current(&self, id: u32) -> Option<&Definition> {
         self.effective.get(&id).or_else(|| self.base.get(id))
     }

@@ -465,3 +465,56 @@ fn an_effect_total_sums_the_spells_values_at_the_casters_level() {
     // A spell the file lacks gives 0.
     assert_eq!(sight.effect_total(99, 10, false, 0xe7), 0);
 }
+
+#[test]
+fn missing_buff_presentation_requires_a_ready_effective_provider() {
+    let mut provider = provider();
+    assert!(!provider.missing_buff_definition(71));
+    register(&mut provider, &[]);
+    assert!(!provider.missing_buff_definition(71));
+    pending(&mut provider);
+    replay(&mut provider, 11, &[]);
+    assert!(provider.missing_buff_definition(71));
+    assert!(!provider.missing_buff_definition(1));
+    register(&mut provider, &[2]);
+    replay(&mut provider, 11, &[(1, 2)]);
+    assert!(!provider.missing_buff_definition(1));
+    assert_eq!(provider.get(1).unwrap().icon, Some(6));
+    assert_eq!(provider.get(1).unwrap().beneficial, Some(false));
+    assert!(provider.get(71).is_none(), "display adds no definition");
+    pending(&mut provider);
+    assert!(!provider.missing_buff_definition(71));
+    replay(&mut provider, 12, &[]);
+    assert!(provider.missing_buff_definition(71));
+    fact(&mut provider, Fact::RunUnavailable { attempt: 2 });
+    assert!(!provider.missing_buff_definition(71));
+}
+
+#[test]
+fn missing_buff_presentation_does_not_certify_empty_or_skipped_indexes() {
+    for text in ["", "42^Known\nbad^Skipped"] {
+        let definitions = Definitions::parse(text, &eq_client_assets::spells::Layout::TITANIUM);
+        for policy in [Policy::Installed, Policy::Project1999] {
+            let mut provider = Provider::new(Binding::new(policy), definitions.clone().into());
+            if policy.requires_server_tables() {
+                fact(
+                    &mut provider,
+                    Fact::RunStarted {
+                        run_id: 7,
+                        attempt: 1,
+                    },
+                );
+                register(&mut provider, &[]);
+                pending(&mut provider);
+                replay(&mut provider, 11, &[]);
+            }
+            assert!(provider.ready());
+            assert!(!provider.missing_buff_definition(71));
+            assert!(provider.get(71).is_none());
+        }
+    }
+    let definitions = Definitions::parse("71^Partial", &eq_client_assets::spells::Layout::TITANIUM);
+    let provider = Provider::new(Binding::new(Policy::Installed), definitions.into());
+    assert!(!provider.missing_buff_definition(71));
+    assert_eq!(provider.get(71).unwrap().beneficial, None);
+}

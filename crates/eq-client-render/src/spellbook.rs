@@ -451,6 +451,11 @@ impl SpellNames {
         self.spell(id)?.mana
     }
 
+    /// Whether the ready provider can identify an absent buff definition for display.
+    pub(super) fn missing_buff_definition(&self, id: u32) -> bool {
+        self.0.missing_buff_definition(id)
+    }
+
     pub(super) fn icon(&self, id: u32) -> Option<u32> {
         self.spell(id)?.icon
     }

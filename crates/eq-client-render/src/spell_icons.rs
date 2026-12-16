@@ -22,7 +22,7 @@ pub(super) enum Source {
 #[derive(Component)]
 pub(super) struct Artwork {
     source: Source,
-    shown: Option<u32>,
+    shown: Option<(u32, bool)>,
     initialized: bool,
     gem: Option<GemArtwork>,
 }
@@ -141,6 +141,21 @@ pub(super) fn gem_artwork(index: usize, gem: &SpellGem, skin: Option<String>) ->
     (artwork, image, node, focus)
 }
 
+fn own_buff<'a>(
+    source: &Source,
+    online: &'a super::online::OnlineState,
+) -> Option<eq_client_core::buffs::Shown<'a>> {
+    let buffs = online.world().buffs();
+    match *source {
+        Source::Buff(slot) => buffs
+            .slots()?
+            .get(&slot)
+            .map(|buff| eq_client_core::buffs::Shown::Slot(slot, buff)),
+        Source::Window(window, button) => buffs.in_window(window, button),
+        _ => None,
+    }
+}
+
 pub(super) fn update(
     online: Res<super::online::OnlineState>,
     names: Res<super::spellbook::SpellNames>,
@@ -151,6 +166,7 @@ pub(super) fn update(
     mut icons: Query<(&mut Artwork, &mut ImageNode, &mut Node)>,
 ) {
     for (mut artwork, mut image, mut node) in &mut icons {
+        let buff = own_buff(&artwork.source, &online);
         let spell = match artwork.source {
             Source::Effect(id) => online
                 .world()
@@ -158,37 +174,36 @@ pub(super) fn update(
                 .effects()
                 .get(&id)
                 .map(|effect| u32::from(effect.spell_id)),
-            Source::Buff(slot) => online
-                .world()
-                .buffs()
-                .slots()
-                .as_ref()
-                .and_then(|buffs| buffs.get(&slot))
-                .map(|buff| buff.spell_id),
+            Source::Buff(_) | Source::Window(..) => {
+                buff.map(eq_client_core::buffs::Shown::spell_id)
+            }
             Source::PetBuff(slot) => online
                 .world()
                 .pet_buffs()
                 .and_then(|buffs| buffs.slots.get(slot).copied().flatten())
                 .map(|buff| buff.spell_id),
-            Source::Window(window, button) => online
-                .world()
-                .buffs()
-                .in_window(window, button)
-                .map(eq_client_core::buffs::Shown::spell_id),
             Source::Gem(index) => online.world().gem(index),
             Source::Action(index) => bindings.gem(index).and_then(|gem| online.world().gem(gem)),
             Source::BookPlace(place) => book.spell(online.world().spell_book(), place),
             Source::Book(index) => book.row_spell(online.world().spell_book(), index),
         };
+        // The same ID changing from a received slot to an unplaced effect
+        // must retire its received-only missing-definition presentation.
+        let shown = spell.map(|id| {
+            (
+                id,
+                matches!(buff, Some(eq_client_core::buffs::Shown::Slot(..))),
+            )
+        });
         if artwork.initialized
-            && artwork.shown == spell
+            && artwork.shown == shown
             && !art.skin_changed()
             && !names.is_changed()
         {
             continue;
         }
         artwork.initialized = true;
-        artwork.shown = spell;
+        artwork.shown = shown;
         node.display = Display::None;
         if let (Source::Gem(index), Some(gem), Some(spell)) = (&artwork.source, &artwork.gem, spell)
         {
@@ -204,10 +219,16 @@ pub(super) fn update(
             }
             continue;
         }
-        let Some(icon) = spell.and_then(|spell| names.icon(spell)) else {
-            continue;
+        let picture = if let Some(buff) = buff {
+            crate::buffs::presentation(&names, buff)
+                .icon()
+                .and_then(|icon| icon.image(&mut art))
+        } else {
+            spell
+                .and_then(|spell| names.icon(spell))
+                .and_then(|icon| art.spell(icon))
         };
-        if let Some(piece) = art.spell(icon) {
+        if let Some(piece) = picture {
             image.image = piece.image;
             image.rect = piece.rect;
             node.display = Display::Flex;

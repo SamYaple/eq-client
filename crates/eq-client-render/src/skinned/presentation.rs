@@ -156,13 +156,6 @@ fn show_labels(
                 label_text(world, hud.resource_estimate, load, kind, names),
                 None,
             ),
-            Shows::BuffName(window, index) => (
-                world
-                    .buffs()
-                    .in_window(window, index)
-                    .map_or_else(String::new, |shown| names.label(shown.spell_id())),
-                None,
-            ),
             Shows::GemName(gem) => (gem_name(world, names, gem), None),
             Shows::Coins(place, coin) => (crate::coins::shown(world, place, coin), None),
             Shows::Offered(coin) => (
@@ -221,6 +214,7 @@ fn show_labels(
             | Shows::WhilePlayerSits(_)
             | Shows::PetBuff(_)
             | Shows::Buff(..)
+            | Shows::BuffName(..)
             | Shows::WhileSelling(_)
             | Shows::Pet
             | Shows::Member(_)
