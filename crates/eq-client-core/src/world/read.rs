@@ -535,6 +535,15 @@ impl ClientWorld {
         self.moving.options_result()
     }
 
+    /// Latest matched feedback about the admission's local casting policy.
+    /// Queue admission does not establish installation or server acceptance.
+    #[must_use]
+    pub const fn casting_options_result(
+        &self,
+    ) -> Option<&(u64, Result<crate::CastingOptions, String>)> {
+        self.casting.options_result()
+    }
+
     /// When this admission first established own death, for the avatar's
     /// death animation. This does not establish a corpse in the entity map.
     #[must_use]

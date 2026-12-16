@@ -13,20 +13,28 @@ use eq_client_core::{
 
 use super::hud::messages::Messages;
 
-/// Only the explicit forms are established here. Bare `/attack` keeps the
-/// slash parser's existing refusal; malformed words never become a toggle.
-fn explicit_attack(input: &str) -> Option<Result<bool, String>> {
+/// A toggle is resolved once by the combat owner, after earlier requests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AttackChoice {
+    Toggle,
+    Set(bool),
+}
+
+/// Bare `/attack` toggles; malformed words never become a toggle.
+fn attack_request(input: &str) -> Option<Result<AttackChoice, String>> {
     let mut words = input.strip_prefix('/')?.split_whitespace();
     if !words.next()?.eq_ignore_ascii_case("attack") {
         return None;
     }
-    let argument = words.next()?;
+    let Some(argument) = words.next() else {
+        return Some(Ok(AttackChoice::Toggle));
+    };
     Some(if words.next().is_some() {
         Err("Use /attack on or /attack off".into())
     } else if argument.eq_ignore_ascii_case("on") {
-        Ok(true)
+        Ok(AttackChoice::Set(true))
     } else if argument.eq_ignore_ascii_case("off") {
-        Ok(false)
+        Ok(AttackChoice::Set(false))
     } else {
         Err("Use /attack on or /attack off".into())
     })
@@ -50,9 +58,9 @@ pub(super) fn request(
             chat.consider_asked.push((stamp, world.target().selected));
         }));
     }
-    Some(explicit_attack(input)?.and_then(|enabled| {
+    Some(attack_request(input)?.and_then(|choice| {
         let stamp = request_stamp(world, outbox)?;
-        chat.attack_asked.push((stamp, enabled));
+        chat.attack_asked.push((stamp, choice));
         Ok(())
     }))
 }
@@ -376,8 +384,12 @@ pub(super) fn input(
         chat.history.push(toggle_line(toggle, true, &messages));
     }
     if live {
-        for (stamp, enabled) in requests {
+        for (stamp, choice) in requests {
             if Some(stamp.session_id) == world.session_id() {
+                let enabled = match choice {
+                    AttackChoice::Toggle => !combat.auto_attack,
+                    AttackChoice::Set(enabled) => enabled,
+                };
                 set_attack(
                     enabled,
                     Some(stamp),

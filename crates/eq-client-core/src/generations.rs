@@ -101,6 +101,8 @@ pub(crate) struct Dialect {
     pub(crate) verified_trade_rules: bool,
     /// Input waits while an ability's reply is outstanding in the zone.
     pub(crate) waits_for_ability_reply: bool,
+    /// Verified input-origin casting rules for the Bind Wound controls.
+    pub(crate) bandage_input_rules: bool,
 }
 
 /// Titanium's column.
@@ -137,6 +139,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     tracks_hinges: false,
     verified_trade_rules: true,
     waits_for_ability_reply: true,
+    bandage_input_rules: true,
 };
 
 /// The Mac-era client's column.
@@ -173,6 +176,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
     tracks_hinges: true,
     verified_trade_rules: false,
     waits_for_ability_reply: false,
+    bandage_input_rules: false,
 };
 
 /// `RoF2`'s column.
@@ -209,6 +213,7 @@ const DIALECT_ROF2: Dialect = Dialect {
     tracks_hinges: false,
     verified_trade_rules: false,
     waits_for_ability_reply: false,
+    bandage_input_rules: false,
 };
 
 #[cfg(test)]

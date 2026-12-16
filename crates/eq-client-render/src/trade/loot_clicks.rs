@@ -121,7 +121,7 @@ impl Buttons<'_, '_> {
         let over = hovered.and_then(|(entity, action, ..)| target(world, entity, *action));
         match pressed.0.action(mouse, now, over) {
             Some(Right::Tap(start))
-                if !world.casting().holds_actions()
+                if !world.casting().holds_courtesy()
                     && !self.keys.as_deref().is_some_and(|keys| {
                         keys.any_pressed([
                             KeyCode::ShiftLeft,

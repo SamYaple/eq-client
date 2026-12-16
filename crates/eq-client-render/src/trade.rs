@@ -109,7 +109,7 @@ impl TradeState {
             || world.combining().is_some()
             || world.training().is_some()
             || world.inventory_moves_pending()
-            || world.casting().holds_actions()
+            || world.casting().holds_courtesy()
         {
             return;
         }

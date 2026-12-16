@@ -176,6 +176,85 @@ fn loot_uses_only_selected_corpses_ignores_words_and_does_not_toggle_or_bulk_loo
 }
 
 #[test]
+fn manual_loot_courtesy_still_consumes_refused_input_without_cast_end_replay() {
+    let (mut app, rx) = app(4);
+    target(&mut app, SpawnKind::NpcCorpse);
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        testing::spell(
+            &mut online,
+            eq_client_core::SpellUpdate::Began {
+                caster_id: 7,
+                spell_id: 14,
+                duration_ms: 1000,
+            },
+        );
+        testing::casting_options(&mut online, true);
+        testing::pending_cast(&mut online, Some(15));
+    }
+    line(&mut app, "/loot", true).unwrap();
+    app.update();
+    assert!(rx.try_recv().is_err());
+    testing::pending_cast(&mut app.world_mut().resource_mut::<OnlineState>(), None);
+    app.update();
+    assert!(rx.try_recv().is_err());
+    line(&mut app, "/loot", false).unwrap();
+    app.update();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ClientCommand::Looting(Stamped {
+            command: LootCommand::Open { corpse_id: 42, .. },
+            ..
+        }))
+    ));
+    app.update();
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn cast_courtesy_does_not_queue_a_gem_hotbutton_until_the_cast_ends() {
+    let (mut app, rx) = app(4);
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        testing::spell(
+            &mut online,
+            eq_client_core::SpellUpdate::Began {
+                caster_id: 7,
+                spell_id: 14,
+                duration_ms: 1000,
+            },
+        );
+        testing::casting_options(&mut online, true);
+    }
+    line(&mut app, "/cast 1", true).unwrap();
+    app.update();
+    assert!(rx.try_recv().is_err());
+    testing::spell(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        eq_client_core::SpellUpdate::Mana {
+            spell_id: 14,
+            keep_casting: false,
+        },
+    );
+    app.update();
+    assert!(rx.try_recv().is_err());
+    line(&mut app, "/cast 1", true).unwrap();
+    app.update();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ClientCommand::Casting(Stamped {
+            command: CastCommand::Spell {
+                gem: 0,
+                spell_id: 14,
+                ..
+            },
+            ..
+        }))
+    ));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn living_targets_never_trade_and_no_target_uses_the_native_line() {
     let (mut app, rx) = app(4);
     line(&mut app, "/loot", false).unwrap();

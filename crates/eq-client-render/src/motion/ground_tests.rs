@@ -1575,7 +1575,7 @@ impl Scene {
             .world_mut()
             .resource_mut::<crate::chat::ChatState>()
             .attack_asked
-            .push((stamp, true));
+            .push((stamp, crate::combat::AttackChoice::Set(true)));
         self.step(false);
     }
 

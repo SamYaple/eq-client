@@ -121,6 +121,23 @@ impl OnlineState {
         self.loading.pending(self.world.session_id())
     }
 
+    /// Propose the current casting choice without changing applied permission.
+    pub(super) fn casting_options_request(
+        &mut self,
+        enabled: bool,
+        now: std::time::Instant,
+    ) -> Option<eq_client_core::CastCommand> {
+        self.world.casting_options_request(enabled, now)
+    }
+
+    pub(super) fn casting_options_submitted(
+        &mut self,
+        command: &eq_client_core::CastCommand,
+        now: std::time::Instant,
+    ) {
+        self.world.casting_options_submitted(command, now);
+    }
+
     /// What the server has told the client.
     pub(super) fn world(&self) -> &ClientWorld {
         &self.world

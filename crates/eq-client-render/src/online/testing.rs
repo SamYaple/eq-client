@@ -356,3 +356,28 @@ pub(crate) fn pending_cast(state: &mut OnlineState, spell_id: Option<u32>) {
         })],
     );
 }
+
+/// Settle a real proposed local casting choice; never set policy optimistically.
+pub(crate) fn casting_options(state: &mut OnlineState, enabled: bool) {
+    let now = std::time::Instant::now();
+    let Some(command) = state.casting_options_request(enabled, now) else {
+        return;
+    };
+    state.casting_options_submitted(&command, now);
+    let eq_client_core::CastCommand::SetOptions { request_id, .. } = command else {
+        panic!("a casting choice");
+    };
+    let session_id = state.world().session_id().unwrap();
+    news(
+        state,
+        [WorldEvent::CastAnswer(Admitted {
+            session_id,
+            event: CastAnswer::OptionsApplied {
+                request_id,
+                options: eq_client_core::CastingOptions {
+                    act_while_casting: enabled,
+                },
+            },
+        })],
+    );
+}

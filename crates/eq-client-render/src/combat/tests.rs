@@ -305,9 +305,10 @@ fn explicit_attack_keeps_order_and_the_original_request_stamp() {
 }
 
 #[test]
-fn bare_attack_stays_unhandled_and_malformed_arguments_never_toggle() {
-    assert_eq!(explicit_attack("/attack"), None);
-    assert_eq!(explicit_attack("/attack   "), None);
+fn bare_attack_is_a_toggle_and_malformed_arguments_never_toggle() {
+    assert_eq!(attack_request("/attack"), Some(Ok(AttackChoice::Toggle)));
+    assert_eq!(attack_request("/attack   "), Some(Ok(AttackChoice::Toggle)));
+    assert_eq!(attack_request("/say attack"), None);
     for line in [
         "/attack yes",
         "/attack 1",
@@ -320,10 +321,107 @@ fn bare_attack_stays_unhandled_and_malformed_arguments_never_toggle() {
         assert_eq!(sent(&rx), None);
         assert!(!app.world().resource::<CombatState>().auto_attack);
     }
-    let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
-    assert!(attack_line(&mut app, "/attack", false).is_err());
+}
+
+#[test]
+fn bare_attack_shares_key_and_typed_dispatch_without_replay() {
+    for button in [false, true] {
+        let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
+        attack_line(&mut app, "/attack", button).unwrap();
+        app.update();
+        assert_eq!(sent(&rx), Some(true));
+        app.update();
+        assert!(rx.try_recv().is_err());
+        press(&mut app);
+        assert_eq!(sent(&rx), Some(false));
+        attack_line(&mut app, "/attack   ", button).unwrap();
+        app.update();
+        assert_eq!(sent(&rx), Some(true));
+    }
+}
+
+#[test]
+fn queued_attack_toggles_resolve_in_order_with_explicit_choices_and_original_stamps() {
+    for (commands, expected) in [
+        (vec!["/attack", "/attack"], vec![true, false]),
+        (
+            vec!["/attack on", "/attack", "/attack off", "/attack"],
+            vec![true, false, true],
+        ),
+        (
+            vec!["/attack", "/attack on", "/attack off", "/attack"],
+            vec![true, false, true],
+        ),
+    ] {
+        let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
+        let made = std::time::Instant::now();
+        app.world_mut()
+            .resource_mut::<crate::outbox::Outbox>()
+            .set_test_time(made);
+        for command in commands {
+            attack_line(&mut app, command, false).unwrap();
+        }
+        app.world_mut()
+            .resource_mut::<crate::outbox::Outbox>()
+            .set_test_time(made + std::time::Duration::from_secs(1));
+        app.update();
+        for enabled in expected {
+            assert!(matches!(rx.try_recv(), Ok(ClientCommand::Combat(Stamped {
+                stamp: Stamp { session_id: 7, created },
+                command: CombatCommand::AutoAttack { enabled: actual }
+            })) if enabled == actual && created == made));
+        }
+        assert!(rx.try_recv().is_err());
+        app.update();
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn bare_attack_refusals_do_not_mutate_or_replay_after_target_or_admission_changes() {
+    use crate::online::testing;
+    for away in [false, true] {
+        let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
+        app.world_mut()
+            .resource_mut::<crate::online::OnlineState>()
+            .select_target(Some(12));
+        attack_line(&mut app, "/attack", false).unwrap();
+        app.update();
+        assert!(rx.try_recv().is_err());
+        assert_eq!(newest(&app).0, "Self.");
+        assert!(!app.world().resource::<CombatState>().auto_attack);
+        app.world_mut()
+            .resource_mut::<crate::online::OnlineState>()
+            .select_target(Some(30));
+        app.update();
+        assert!(rx.try_recv().is_err());
+        attack_line(&mut app, "/attack", false).unwrap();
+        if away {
+            testing::admit(
+                &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+                8,
+                testing::player(12),
+            );
+        } else {
+            app.world_mut()
+                .resource_mut::<crate::chat::ChatState>()
+                .forget_admission();
+        }
+        app.update();
+        assert!(rx.try_recv().is_err());
+        assert!(!app.world().resource::<CombatState>().auto_attack);
+    }
+    let (mut app, _rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
+    let (sender, full) = std::sync::mpsc::sync_channel(0);
+    app.insert_resource(crate::outbox::Outbox::new(Some(sender)));
+    attack_line(&mut app, "/attack", false).unwrap();
     app.update();
-    assert_eq!(sent(&rx), None);
+    assert!(full.try_recv().is_err());
+    assert!(!app.world().resource::<CombatState>().auto_attack);
+    let (sender, healthy) = std::sync::mpsc::sync_channel(4);
+    app.insert_resource(crate::outbox::Outbox::new(Some(sender)));
+    app.update();
+    assert!(healthy.try_recv().is_err());
 }
 
 #[test]

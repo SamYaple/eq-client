@@ -1773,6 +1773,9 @@ impl ClientWorld {
         if reason != Reset::Died {
             self.camping.interrupt();
         }
+        if matches!(reason, Reset::Lost { .. } | Reset::Zoning { .. }) {
+            self.casting.suspend_options();
+        }
         match reason {
             Reset::Entered => {
                 self.camping.forget_completion();

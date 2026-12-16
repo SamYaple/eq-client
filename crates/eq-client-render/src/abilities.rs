@@ -87,6 +87,35 @@ pub(crate) fn use_ability(
     });
 }
 
+/// Bind Wound's distinct UI callers share the verified SDK predicate before
+/// becoming the same request. Other skills never pass through this restriction.
+pub(crate) fn bandage_refusal(
+    origin: eq_client_core::bind_wound::BandageInput,
+    world: &ClientWorld,
+    names: Option<&crate::spellbook::SpellNames>,
+    messages: Option<&crate::hud::messages::Messages>,
+) -> Option<crate::chat::Said> {
+    let exempt = world.player().and_then(|player| player.class) == Some(8)
+        && world.casting().cast.is_some_and(|(spell, ..)| {
+            names.is_some_and(|names| names.installed_bard_cast_exempt(u32::from(spell)))
+        });
+    let id = world.bandage_input_refusal(origin, exempt)?;
+    let empty = crate::hud::messages::Messages::default();
+    Some(
+        messages
+            .unwrap_or(&empty)
+            .said_text(id, "You can't use that command while casting...")
+            .typed(273),
+    )
+}
+
+struct PressInput<'a> {
+    origin: eq_client_core::bind_wound::BandageInput,
+    in_liquid: bool,
+    names: Option<&'a crate::spellbook::SpellNames>,
+    messages: Option<&'a crate::hud::messages::Messages>,
+}
+
 /// Keeps what each ability button needs in step with the ability it holds:
 /// one the server type does not list is veiled, with the reason on hover.
 pub(crate) fn needs(
@@ -160,11 +189,18 @@ fn press(
     outbox: &Outbox,
     chat: &mut crate::chat::ChatState,
     choices: &Choices,
-    in_liquid: bool,
+    input: PressInput<'_>,
 ) {
     match assigned(online.world(), choices, button) {
         Some(Binding::Ability(ability)) => {
-            use_ability(ability, online, outbox, in_liquid);
+            if ability == Ability::BindWound
+                && let Some(said) =
+                    bandage_refusal(input.origin, online.world(), input.names, input.messages)
+            {
+                chat.history.push(crate::chat::system_line(said));
+            } else {
+                use_ability(ability, online, outbox, input.in_liquid);
+            }
         }
         Some(Binding::KnightAbility(ability)) => {
             let Ok(stamp) = outbox.stamp(online.world()) else {
@@ -186,6 +222,13 @@ fn press(
     }
 }
 
+type AbilityInputs<'w> = (
+    Res<'w, Choices>,
+    ResMut<'w, picker::Picker>,
+    Option<Res<'w, crate::hud::messages::Messages>>,
+    Option<Res<'w, crate::spellbook::SpellNames>>,
+);
+
 /// A clicked ability button uses its ability; an empty one opens the
 /// skills picker for it, and one holding what the client cannot use does
 /// nothing (6.449). `/doability N` presses the same button, except that an
@@ -196,11 +239,7 @@ pub(crate) fn input(
     mut chat: ResMut<crate::chat::ChatState>,
     buttons: crate::clicks::Clicks<AbilityButton>,
     liquid: crate::motion::Liquid,
-    (choices, mut picker, messages): (
-        Res<Choices>,
-        ResMut<picker::Picker>,
-        Option<Res<crate::hud::messages::Messages>>,
-    ),
+    (choices, mut picker, messages, names): AbilityInputs,
 ) {
     let in_liquid = || liquid.feet_in(online.world());
     for button in buttons.iter() {
@@ -209,12 +248,36 @@ pub(crate) fn input(
             picker.ask(*button);
             continue;
         }
-        press(*button, &online, &outbox, &mut chat, &choices, in_liquid());
+        press(
+            *button,
+            &online,
+            &outbox,
+            &mut chat,
+            &choices,
+            PressInput {
+                origin: eq_client_core::bind_wound::BandageInput::SkillButton,
+                in_liquid: in_liquid(),
+                names: names.as_deref(),
+                messages: messages.as_deref(),
+            },
+        );
     }
     if let Some(words) = chat.doability.take() {
         match numbered(&words) {
             Some(button) if choices::empty(online.world(), &choices, button) => {}
-            Some(button) => press(button, &online, &outbox, &mut chat, &choices, in_liquid()),
+            Some(button) => press(
+                button,
+                &online,
+                &outbox,
+                &mut chat,
+                &choices,
+                PressInput {
+                    origin: eq_client_core::bind_wound::BandageInput::DoAbility,
+                    in_liquid: in_liquid(),
+                    names: names.as_deref(),
+                    messages: messages.as_deref(),
+                },
+            ),
             None => {
                 let empty = crate::hud::messages::Messages::default();
                 let messages = messages.as_deref().unwrap_or(&empty);

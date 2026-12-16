@@ -84,7 +84,7 @@ fn available(world: &ClientWorld, locked: bool) -> bool {
         && !world.is_dead()
         && !world.is_stunned()
         && !world.is_unconscious()
-        && !world.casting().holds_actions()
+        && !world.casting().holds_courtesy()
 }
 
 fn member(world: &ClientWorld, name: &str) -> bool {

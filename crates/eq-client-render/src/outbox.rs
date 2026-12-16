@@ -566,6 +566,9 @@ impl Outbox {
                 }) | ClientCommand::Spellbook(Stamped {
                     command: SpellbookCommand::SetOptions { .. },
                     ..
+                }) | ClientCommand::Casting(Stamped {
+                    command: CastCommand::SetOptions { .. },
+                    ..
                 }) | ClientCommand::Setting(Stamped {
                     command: SettingCommand::ListPolls { .. },
                     ..

@@ -298,6 +298,7 @@ fn dangerous_section_groups_the_existing_choices_and_run_speed() {
         Fix::IgnoreRoots,
         Fix::ExitAtOnce,
         Fix::ZoneAnywhere,
+        Fix::ActWhileCasting,
     ];
     for size in [Vec2::new(640.0, 220.0), Vec2::new(180.0, 100.0)] {
         let mut skin = source();

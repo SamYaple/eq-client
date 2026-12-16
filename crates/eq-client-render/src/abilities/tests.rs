@@ -3,6 +3,188 @@ use crate::online::testing;
 use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 use eq_client_core::{stamp::Stamped, targets::TargetCommand};
 
+fn bandage_app(class: u32) -> (App, Entity, std::sync::mpsc::Receiver<ClientCommand>) {
+    let mut online = OnlineState::new(true);
+    testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
+    let mut player = testing::player(7);
+    player.class = Some(class);
+    testing::admit(&mut online, 1, player);
+    let button = AbilityButton {
+        page: Page::Abilities,
+        index: 0,
+    };
+    let mut choices = Choices::default();
+    choices.choose(online.world(), button, choices::Slot::Skill(9));
+    let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+    let mut app = crate::testing::app();
+    app.insert_resource(online)
+        .insert_resource(Outbox::new(Some(sender)))
+        .insert_resource(choices)
+        .init_resource::<picker::Picker>()
+        .init_resource::<crate::chat::ChatState>()
+        .insert_resource(crate::hud::messages::Messages::parse(
+            "EQST0002\n0 0\n12938 Cast active\n",
+        ))
+        .add_systems(Update, input);
+    let row = app
+        .world_mut()
+        .spawn((Button, button, Interaction::None))
+        .id();
+    (app, row, receiver)
+}
+
+fn bandage_line(app: &mut App, line: &str) {
+    let world = app.world_mut();
+    let mut online = world.remove_resource::<OnlineState>().unwrap();
+    let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
+    let outbox = world.remove_resource::<Outbox>().unwrap();
+    crate::chat::submit_typed_line(
+        line,
+        &mut chat,
+        &mut online,
+        &outbox,
+        &eq_client_core::qol::Settings::default(),
+    )
+    .unwrap();
+    world.insert_resource(online);
+    world.insert_resource(chat);
+    world.insert_resource(outbox);
+    app.update();
+}
+
+fn a_bandage_command(receiver: &std::sync::mpsc::Receiver<ClientCommand>) -> bool {
+    matches!(
+        receiver.try_recv(),
+        Ok(ClientCommand::Skill(Stamped {
+            command: SkillCommand::Use {
+                ability: Ability::BindWound,
+                ..
+            },
+            ..
+        }))
+    )
+}
+
+#[test]
+fn direct_bandage_and_typed_doability_keep_distinct_cast_inputs() {
+    for (active, pending) in [(false, false), (false, true), (true, false), (true, true)] {
+        for enabled in [false, true] {
+            for direct in [false, true] {
+                let (mut app, row, receiver) = bandage_app(2);
+                {
+                    let mut online = app.world_mut().resource_mut::<OnlineState>();
+                    testing::casting_options(&mut online, enabled);
+                    if active {
+                        testing::spell(
+                            &mut online,
+                            eq_client_core::SpellUpdate::Began {
+                                caster_id: 7,
+                                spell_id: 42,
+                                duration_ms: 1000,
+                            },
+                        );
+                    }
+                    testing::pending_cast(&mut online, pending.then_some(43));
+                }
+                if direct {
+                    crate::clicks::testing::click(&mut app, row);
+                } else {
+                    bandage_line(&mut app, "/doability 1");
+                }
+                let refused = !direct && active && !enabled;
+                assert_eq!(
+                    a_bandage_command(&receiver),
+                    !refused,
+                    "{direct}/{active}/{pending}/{enabled}"
+                );
+                assert!(receiver.try_recv().is_err());
+                if refused {
+                    assert_eq!(
+                        app.world().resource::<crate::chat::ChatState>().newest(),
+                        "Cast active"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn doability_exempts_only_a_verified_installed_class_eight_spell() {
+    for (class, flag, exempt) in [
+        (8, "0", true),
+        (8, "1", false),
+        (8, "", false),
+        (2, "0", false),
+    ] {
+        let (mut app, _, receiver) = bandage_app(class);
+        let mut fields = vec!["0"; 169];
+        fields[0] = "42";
+        fields[111] = "1";
+        fields[168] = flag;
+        app.insert_resource(crate::spellbook::SpellNames::parse(&fields.join("^")));
+        testing::spell(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            eq_client_core::SpellUpdate::Began {
+                caster_id: 7,
+                spell_id: 42,
+                duration_ms: 1000,
+            },
+        );
+        bandage_line(&mut app, "/doability 1");
+        assert_eq!(a_bandage_command(&receiver), exempt);
+        assert!(receiver.try_recv().is_err());
+    }
+}
+
+#[test]
+fn non_titanium_and_unrelated_skill_producers_do_not_acquire_a_bandage_cast_rule() {
+    let (mut app, _, receiver) = bandage_app(2);
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        testing::generation(&mut online, eq_client_core::GameDialect::EqMac);
+        testing::spell(
+            &mut online,
+            eq_client_core::SpellUpdate::Began {
+                caster_id: 7,
+                spell_id: 42,
+                duration_ms: 1000,
+            },
+        );
+    }
+    bandage_line(&mut app, "/doability 1");
+    assert!(
+        a_bandage_command(&receiver),
+        "unchanged producer, not proof of Mac encoding"
+    );
+    testing::generation(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        eq_client_core::GameDialect::Titanium,
+    );
+    let state = app.world().resource::<OnlineState>().world();
+    let mut choices = Choices::default();
+    choices.choose(
+        state,
+        AbilityButton {
+            page: Page::Abilities,
+            index: 0,
+        },
+        choices::Slot::Skill(29),
+    );
+    app.insert_resource(choices);
+    bandage_line(&mut app, "/doability 1");
+    assert!(matches!(
+        receiver.try_recv(),
+        Ok(ClientCommand::Skill(Stamped {
+            command: SkillCommand::Use {
+                ability: Ability::Hide,
+                ..
+            },
+            ..
+        }))
+    ));
+}
+
 /// An admitted monk with every strike, taunt, feign death and mend.
 fn monk() -> OnlineState {
     let mut online = OnlineState::new(true);

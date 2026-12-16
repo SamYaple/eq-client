@@ -1,5 +1,5 @@
 //! Availability feedback uses the same validation as the scribe action.
-use super::{ScribeCursor, SpellNames, action_pending, prepare_scribe};
+use super::{ScribeCursor, SpellNames, prepare_scribe};
 use crate::theme;
 use bevy::prelude::*;
 use eq_client_core::{SpellbookCommand, stamp::Stamped};
@@ -15,7 +15,7 @@ pub(crate) fn presentation(
     mut labels: Query<(&mut Text, &mut TextColor), With<Label>>,
 ) {
     let world = crate::online::world(online.as_deref());
-    let available = if action_pending(world) {
+    let available = if super::scribe_pending(world) {
         Err(anyhow::anyhow!("Wait for the current spell action"))
     } else {
         let stamp = outbox.as_deref().and_then(|outbox| outbox.peek(world));
