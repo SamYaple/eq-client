@@ -40,7 +40,7 @@ struct Mover {
     /// Physical pixels reserved around each obstacle.
     gap: f32,
     while_minimized: bool,
-    /// Keep the first arrangement as the origin for later UI scale changes.
+    /// Keep the latest settled origin for matching original-scale triggers.
     remember_scale_origin: bool,
 }
 
@@ -178,6 +178,22 @@ impl Obstacles {
 }
 
 impl Mover {
+    // Preserve trigger identity/order and absence. A temporary window may
+    // block a destination without becoming a reason to replace its origin.
+    fn trigger_rects(&self, seen: &[Seen], launcher: Option<Rect>) -> Vec<Option<Rect>> {
+        self.off
+            .iter()
+            .map(|trigger| match trigger {
+                Avoid::Required(id) | Avoid::IfVisible(id) => seen
+                    .iter()
+                    .rfind(|other| other.id == *id)
+                    .map(|other| other.rect),
+                Avoid::Launcher => launcher,
+                Avoid::PackSlots | Avoid::OffScreen => None,
+            })
+            .collect()
+    }
+
     fn destination(
         &self,
         viewport: Vec2,
@@ -185,6 +201,7 @@ impl Mover {
         seen: &[Seen],
         launcher: Option<Rect>,
         packs: &[Rect],
+        preferred: Option<Vec2>,
     ) -> Option<Vec2> {
         // Off-screen Songs still requires Group. Each visible trigger can
         // independently displace Actions when the others are hidden.
@@ -204,7 +221,7 @@ impl Mover {
                 Avoid::OffScreen => !on_screen(rect, viewport),
             };
         }
-        if !needed {
+        if !needed && preferred.is_none() {
             return None;
         }
         let mut obstacles = Vec::new();
@@ -223,7 +240,76 @@ impl Mover {
                 obstacle.max += padding;
             }
         }
-        free_position(viewport, rect, &obstacles)
+        if let Some(position) = preferred {
+            let candidate = Rect::from_corners(position, position + rect.size());
+            if on_screen(candidate, viewport)
+                && !obstacles
+                    .iter()
+                    .any(|obstacle| overlaps(candidate, *obstacle))
+            {
+                return Some(position);
+            }
+        }
+        if needed {
+            free_position(viewport, rect, &obstacles)
+        } else {
+            None
+        }
+    }
+
+    fn apply(
+        &self,
+        viewport: Vec2,
+        frame: &Seen,
+        seen: &[Seen],
+        launcher: Option<Rect>,
+        packs: &[Rect],
+        frames: &mut Frames,
+    ) -> bool {
+        let Ok((_, mut node, _, mut state, ..)) = frames.get_mut(frame.entity) else {
+            return false;
+        };
+        let remember = self.remember_scale_origin && launcher.is_some();
+        let triggers = if remember {
+            self.trigger_rects(seen, launcher)
+        } else {
+            Vec::new()
+        };
+        let preferred = if remember {
+            state
+                .position_fit
+                .as_ref()
+                .and_then(|fit| fit.preferred_arrangement(&node, &triggers))
+                .filter(|&position| position != frame.rect.min)
+        } else {
+            None
+        };
+        let destination = self.destination(viewport, frame.rect, seen, launcher, packs, preferred);
+        let mut moved = false;
+        if let Some(position) = destination {
+            let node = &mut *node;
+            let (edge, x) = match self.anchor {
+                Anchor::RightTop => (
+                    &mut node.right,
+                    viewport.x - position.x - frame.rect.width(),
+                ),
+                Anchor::LeftTop => (&mut node.left, position.x),
+            };
+            let side = px(x * frame.inverse);
+            let top = px(position.y * frame.inverse);
+            moved = *edge != side || node.top != top;
+            *edge = side;
+            node.top = top;
+        }
+        if remember
+            && !moved
+            && let Some(fit) = &mut state.position_fit
+        {
+            // Wait for fresh measurements before committing a new trigger's
+            // settled projection. Canonical intent and Saved stay untouched.
+            fit.remember_triggered_arrangement(&node, &triggers);
+        }
+        moved
     }
 }
 
@@ -312,34 +398,7 @@ pub(super) fn arrange(
         if !frame.inverse.is_finite() || frame.inverse <= 0.0 {
             continue;
         }
-        let destination = mover.destination(viewport, frame.rect, &seen, launcher, &packs);
-        let Ok((_, mut node, _, mut state, ..)) = frames.get_mut(frame.entity) else {
-            continue;
-        };
-        let mut moved = false;
-        if let Some(position) = destination {
-            let node = &mut *node;
-            let (edge, x) = match mover.anchor {
-                Anchor::RightTop => (
-                    &mut node.right,
-                    viewport.x - position.x - frame.rect.width(),
-                ),
-                Anchor::LeftTop => (&mut node.left, position.x),
-            };
-            let side = px(x * frame.inverse);
-            let top = px(position.y * frame.inverse);
-            moved = *edge != side || node.top != top;
-            *edge = side;
-            node.top = top;
-        }
-        if mover.remember_scale_origin
-            && launcher.is_some()
-            && let Some(fit) = &mut state.position_fit
-        {
-            // Include an initially clear or crowded layout. Capturing only a
-            // move could instead remember the temporary 150% arrangement.
-            fit.remember_arrangement(&node);
-        }
+        let moved = mover.apply(viewport, frame, &seen, launcher, &packs, frames);
         if moved {
             // Wait for the next measurement before choosing another gap.
             return;
