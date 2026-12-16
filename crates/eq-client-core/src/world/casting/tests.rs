@@ -480,3 +480,19 @@ fn a_non_gem_request_releases_normally_even_after_a_gem() {
         assert_eq!(casting.next_requested, Some(14));
     }
 }
+
+#[test]
+fn a_queued_gem_holds_loot_but_cannot_cancel_a_song_stop_press() {
+    let mut casting = Casting::default();
+    let now = Instant::now();
+    casting.queued_gem(14, now);
+    casting.singing = Some(73);
+    casting.cast = Some((73, now, Duration::from_secs(1)));
+    assert!(casting.holds_courtesy());
+    assert!(casting.gem_stops_song());
+    casting.cast = Some((15, now, Duration::from_secs(1)));
+    assert!(!casting.gem_stops_song());
+    casting.cast = None;
+    casting.receive_pending(Some(14), Some(0), now);
+    assert!(!casting.gem_stops_song());
+}

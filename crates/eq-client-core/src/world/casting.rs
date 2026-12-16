@@ -245,6 +245,8 @@ pub struct Casting {
     choices: options::Choices,
     /// Successful gem enqueues awaiting a worker decision, in submission order.
     queued_gems: Vec<(u32, Instant)>,
+    /// Source of the worker request, retained across its ordered release.
+    gem_request: bool,
     /// The worker released its wait before forwarding the corresponding answer.
     released_at: Option<Instant>,
     /// The cast in progress: spell, when it began and how long it takes.
@@ -291,7 +293,7 @@ impl Casting {
     fn unanswered(&self) -> bool {
         !self.queued_gems.is_empty()
             || self.pending.is_some()
-            || (self.released_at.is_some() && self.next_requested.is_some())
+            || (self.gem_request && self.released_at.is_some() && self.next_requested.is_some())
     }
 
     pub(super) fn queued_gem(&mut self, spell: u32, now: Instant) {
@@ -322,10 +324,19 @@ impl Casting {
     /// (read R49-21d); an item cast alongside one holds as any cast.
     #[must_use]
     pub fn holds_actions(&self) -> bool {
-        self.unanswered()
-            || self
-                .cast
-                .is_some_and(|(spell, ..)| self.singing != Some(u32::from(spell)))
+        self.unanswered() || self.casting_other_than_song()
+    }
+
+    fn casting_other_than_song(&self) -> bool {
+        self.cast
+            .is_some_and(|(spell, ..)| self.singing != Some(u32::from(spell)))
+    }
+
+    /// A gem press can ask the session to stop a song even while a local
+    /// enqueue awaits its decision. A worker hold or another cast still wins.
+    #[must_use]
+    pub fn gem_stops_song(&self) -> bool {
+        self.singing.is_some() && self.pending.is_none() && !self.casting_other_than_song()
     }
 
     /// Whether an approved manual action still waits for casting. An
@@ -464,7 +475,8 @@ impl Casting {
 
     pub(super) fn receive_pending(&mut self, spell: Option<u32>, gem: Option<u8>, now: Instant) {
         if let Some(id) = spell {
-            if gem.is_some() {
+            self.gem_request = gem.is_some();
+            if self.gem_request {
                 self.decided_gem(id);
             }
             self.released_at = None;
