@@ -99,6 +99,7 @@ fn fixture_xml(
 }
 
 mod drawing;
+mod geometry_probe;
 mod member_controls;
 
 fn named(app: &mut App, owner: WindowId, name: &str) -> Entity {
@@ -272,15 +273,15 @@ fn raid_return_installed_default_and_velious_build_options_and_editable_notes() 
                 .qol
                 .set(Fix::HiddenWindows, false);
             app.update();
+            let visible = geometry_probe::authored_raid_visible(&mut app, &directory, skin);
             assert_eq!(
                 app.world_mut()
                     .query::<&details::Field>()
                     .iter(app.world())
                     .count(),
-                0
+                if visible { 2 } else { 0 },
+                "nonhidden authored editors remain; hidden input borrows none"
             );
-            let frame = frame_for(&mut app, WindowId::Raid).unwrap();
-            assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(0));
         }
     }
 }

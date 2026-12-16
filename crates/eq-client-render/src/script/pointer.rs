@@ -45,13 +45,29 @@ pub(super) struct Glide {
 /// How far inside a list's edge the script pointer rests to turn the wheel.
 pub(super) const EDGE: f32 = 4.0;
 
-/// The wheel turning over a list until the control a step names shows whole
-/// in it: the list, and how far it was scrolled before the last notch, so a
-/// notch that moves it no further is noticed.
+/// The wheel turning over a list until the target is reachable. Retain the
+/// last two offsets to detect an unchanged notch or an alternating edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Scrolling {
     pub(super) list: Entity,
     pub(super) before: Option<f32>,
+    pub(super) previous: Option<f32>,
+}
+
+impl Scrolling {
+    /// Remember a fresh offset, refusing a stationary or alternating wheel.
+    pub(super) fn stalled(&mut self, at: f32) -> bool {
+        if [self.before, self.previous]
+            .into_iter()
+            .flatten()
+            .any(|before| before.to_bits() == at.to_bits())
+        {
+            return true;
+        }
+        self.previous = self.before;
+        self.before = Some(at);
+        false
+    }
 }
 
 /// Where a glide from `from` to `to` has reached `elapsed` into it: slow to
@@ -183,12 +199,22 @@ impl Aim<'_, '_> {
     pub(super) fn clickable(&self, entity: Entity) -> Option<Vec2> {
         const TRIED: [f32; 4] = [0.25, 0.75, 0.1, 0.9];
         let middle = self.middle(entity)?;
-        if self.under(middle) == Some(entity) {
-            return Some(middle);
-        }
-        let Some(rect) = self.rect(entity) else {
+        let Some(mut rect) = self.rect(entity) else {
             return Some(middle);
         };
+        // A row taller than its wheel viewport can never fit whole. Try the
+        // visible slice, still subject to the ordinary topmost/clipping test.
+        if let Some(view) = self.wheel_list(entity).and_then(|list| self.rect(list))
+            && rect.height() > view.height() + 1.0
+        {
+            rect = rect.intersect(view);
+        }
+        if rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return Some(middle);
+        }
+        if self.under(rect.center()) == Some(entity) {
+            return Some(rect.center());
+        }
         let shown = TRIED
             .into_iter()
             .flat_map(|y| [0.5, 0.25, 0.75, 0.1, 0.9].map(|x| Vec2::new(x, y)))
@@ -253,6 +279,26 @@ impl Aim<'_, '_> {
             ?blocker, blocker_window = ?blocker.and_then(owner), blocker_name,
             blocker_rect = ?blocker.and_then(|entity| self.rect(entity)), ?at,
             "Script click refused by UI hit test");
+    }
+
+    /// Test-only observation of the normal spatial aim and clipping path.
+    #[cfg(test)]
+    pub(crate) fn measurement_hit(
+        &self,
+        entity: Entity,
+        at: Vec2,
+    ) -> (Option<Rect>, Option<Entity>, Option<Entity>, bool) {
+        (
+            self.rect(entity),
+            self.top(at).map(|(entity, _)| entity),
+            self.under(at),
+            bevy::ui::clip_check_recursive(
+                at * self.scale(),
+                entity,
+                &self.clipping,
+                &self.parents,
+            ),
+        )
     }
 
     fn top(&self, at: Vec2) -> Option<(Entity, bool)> {

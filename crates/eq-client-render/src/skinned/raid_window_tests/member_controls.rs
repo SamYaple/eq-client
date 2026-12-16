@@ -210,8 +210,9 @@ fn raid_member_controls_keep_selected_loot_mode_and_p99_capability_gates() {
 
 #[test]
 #[ignore = "requires EQ_PROBE_INSTALL with the default and Velious Titanium skins"]
-fn raid_member_controls_installed_default_hides_motd_update_and_velious_stays_zero_without_opt_in()
-{
+fn raid_member_controls_installed_motd_and_authored_velious_without_opt_in() {
+    super::geometry_probe::raid_list_geometry_installed_default_authored_and_resized();
+    super::geometry_probe::raid_list_geometry_installed_velious_keeps_the_selected_authored_size();
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     let (mut app, receiver) = fixture(&directory, "default", false);
     drawing::prepare(&mut app);
@@ -226,26 +227,23 @@ fn raid_member_controls_installed_default_hides_motd_update_and_velious_stays_ze
     );
     click(&mut app, update);
     assert!(receiver.try_recv().is_err());
-    // Existing QoL opt-in is tested elsewhere; ordinary Velious must not acquire
-    // a new fallback size or borrow Default's controls implicitly.
-    let (mut app, _) = fixture(&directory, "velious", false);
+    // Ordinary Velious uses its selected XML, whether hidden or nonhidden;
+    // it must neither acquire a forced size nor borrow Default's controls.
+    let (mut app, receiver) = fixture(&directory, "velious", false);
+    drawing::prepare(&mut app);
+    drawing::leader(&mut app, "Friend");
     app.world_mut()
         .resource_mut::<crate::options::OptionsState>()
         .options
         .qol
         .set(Fix::HiddenWindows, false);
     app.update();
-    let frame = frame_for(&mut app, WindowId::Raid).unwrap();
-    let node = app.world().get::<Node>(frame).unwrap();
-    assert_eq!(node.width, px(0));
-    assert_eq!(node.height, px(0));
-    assert!(
-        app.world_mut()
-            .query::<&Control>()
-            .iter(app.world())
-            .next()
-            .is_none()
-    );
+    if super::geometry_probe::authored_raid_visible(&mut app, &directory, "velious") {
+        members(&mut app);
+        choose_notes(&mut app);
+        state(&mut app, "UpdateMOTDButton", false, false);
+    }
+    assert!(receiver.try_recv().is_err());
 }
 
 /// This single-window synthetic fixture uses disjoint sibling rectangles. Give
