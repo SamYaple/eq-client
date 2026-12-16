@@ -1229,7 +1229,7 @@ mod apart {
                     let launcher = ready_launcher(&mut world);
                     match case {
                         "unmeasured" => {
-                            world.get_mut::<ComputedNode>(launcher).unwrap().size = Vec2::ZERO
+                            world.get_mut::<ComputedNode>(launcher).unwrap().size = Vec2::ZERO;
                         }
                         "hidden" => {
                             world.entity_mut(launcher).insert(Visibility::Hidden);
