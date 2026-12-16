@@ -104,9 +104,8 @@ impl ClientWorld {
     /// A reservation alone does not hold input or imply submission.
     #[must_use]
     pub fn reserve_cast_producer_id(&self) -> Option<u64> {
-        (self.in_world() && !self.dying.dead())
-            .then(|| self.casting.reserve_producer_id())
-            .flatten()
+        self.session_id()?;
+        self.casting.reserve_producer_id()
     }
 
     /// Whether this dialect's discipline path enters the SDK cast wait.
