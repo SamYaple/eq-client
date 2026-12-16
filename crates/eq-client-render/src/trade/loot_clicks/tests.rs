@@ -552,3 +552,185 @@ fn holding_a_corpse_cell_shows_its_details_without_looting_on_release() {
     );
     assert!(rx.try_recv().is_err());
 }
+
+fn loot_casting_begin(app: &mut App, enabled: bool, pending: bool, song: bool) {
+    use crate::online::{OnlineState, testing};
+    let mut online = app.world_mut().resource_mut::<OnlineState>();
+    testing::casting_options(&mut online, enabled);
+    testing::spell(
+        &mut online,
+        eq_client_core::SpellUpdate::Began {
+            caster_id: 7,
+            spell_id: 42,
+            duration_ms: 10000,
+        },
+    );
+    if song {
+        testing::news(
+            &mut online,
+            [WorldEvent::CastAnswer(eq_client_core::stamp::Admitted {
+                session_id: 5,
+                event: eq_client_core::CastAnswer::Singing { spell_id: Some(42) },
+            })],
+        );
+    }
+    testing::pending_cast(&mut online, pending.then_some(43));
+}
+
+#[test]
+fn loot_casting_right_take_waits_but_left_take_keeps_its_previous_eligibility() {
+    for skin in [false, true] {
+        for right in [false, true] {
+            for (enabled, pending, song) in [
+                (false, false, false),
+                (true, false, false),
+                (true, true, false),
+                (false, false, true),
+            ] {
+                let (mut app, rx, cells) = fixture(skin, false);
+                loot_casting_begin(&mut app, enabled, pending, song);
+                if right {
+                    right_press(&mut app, cells[0], false);
+                    right_release(&mut app, Some(cells[0]));
+                } else {
+                    crate::clicks::testing::click(&mut app, cells[0]);
+                }
+                if !right || ((enabled || song) && !pending) {
+                    request(&app, &rx, right);
+                } else {
+                    assert!(rx.try_recv().is_err());
+                    assert!(
+                        app.world()
+                            .resource::<TradeState>()
+                            .loot
+                            .as_ref()
+                            .unwrap()
+                            .pending
+                            .is_none()
+                    );
+                    crate::online::testing::casting_options(
+                        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+                        true,
+                    );
+                    crate::online::testing::pending_cast(
+                        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+                        None,
+                    );
+                    app.update();
+                    assert!(rx.try_recv().is_err(), "no refused click replay");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn loot_casting_confirmation_retains_the_original_button_and_rechecks_right_take() {
+    for right in [false, true] {
+        let (mut app, rx, cells) = fixture(false, true);
+        app.world_mut()
+            .resource_mut::<crate::options::OptionsState>()
+            .options
+            .loot_no_drop = eq_client_core::no_drop::LootNoDrop::Ask;
+        if right {
+            right_press(&mut app, cells[0], false);
+            right_release(&mut app, Some(cells[0]));
+        } else {
+            crate::clicks::testing::click(&mut app, cells[0]);
+        }
+        assert!(
+            app.world()
+                .resource::<crate::confirm::Asked>()
+                .question()
+                .is_some()
+        );
+        loot_casting_begin(&mut app, false, false, false);
+        app.world_mut()
+            .resource_mut::<crate::confirm::Asked>()
+            .give(true);
+        app.update();
+        if !right {
+            request(&app, &rx, false);
+            continue;
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(
+            app.world()
+                .resource::<TradeState>()
+                .loot
+                .as_ref()
+                .unwrap()
+                .pending
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn loot_casting_take_all_waits_with_work_intact_even_with_manual_opt_in() {
+    use crate::online::{OnlineState, testing};
+    for (enabled, automatic, song) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, false),
+        (true, true, true),
+    ] {
+        let (mut app, rx, _) = fixture(false, false);
+        if automatic {
+            app.world_mut()
+                .resource_mut::<crate::options::OptionsState>()
+                .options
+                .qol
+                .set(eq_client_core::qol::Fix::AutoLoot, true);
+            app.world_mut()
+                .resource_mut::<TradeState>()
+                .automatic
+                .active = Some((5, 9));
+        }
+        loot_casting_begin(&mut app, enabled, false, song);
+        if automatic {
+            app.world_mut()
+                .resource_mut::<TradeState>()
+                .loot
+                .as_mut()
+                .unwrap()
+                .loot_all = true;
+            app.update();
+        } else {
+            let all = app
+                .world_mut()
+                .spawn((Button, Action::TakeAll, Interaction::None))
+                .id();
+            crate::clicks::testing::click(&mut app, all);
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(
+            app.world()
+                .resource::<TradeState>()
+                .loot
+                .as_ref()
+                .unwrap()
+                .loot_all
+        );
+        assert!(
+            app.world()
+                .resource::<TradeState>()
+                .loot
+                .as_ref()
+                .unwrap()
+                .pending
+                .is_none()
+        );
+        testing::spell(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            eq_client_core::SpellUpdate::Interrupted {
+                caster_id: 7,
+                message_id: 0,
+                caster_name: None,
+            },
+        );
+        app.update();
+        request(&app, &rx, true);
+    }
+}

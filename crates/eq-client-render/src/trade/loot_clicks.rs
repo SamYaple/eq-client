@@ -68,19 +68,21 @@ pub(crate) struct Buttons<'w, 's> {
 }
 
 impl Buttons<'_, '_> {
+    /// The second result identifies only this frame's real right-button take;
+    /// the wire destination flag alone is not input provenance.
     pub(super) fn actions(
         &mut self,
         world: &ClientWorld,
         pressed: &mut Press,
         now: std::time::Instant,
-    ) -> Vec<Action> {
+    ) -> (Vec<Action>, bool) {
         let Some(mouse) = self.mouse.as_deref() else {
             pressed.0.cancel_if(|_| true);
-            return Vec::new();
+            return (Vec::new(), false);
         };
         if mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left) {
             pressed.0.cancel_if(|_| true);
-            return if mouse.just_pressed(MouseButton::Left) {
+            let actions = if mouse.just_pressed(MouseButton::Left) {
                 self.controls
                     .iter()
                     .filter_map(|(_, action, interaction, _)| match action {
@@ -96,6 +98,7 @@ impl Buttons<'_, '_> {
             } else {
                 Vec::new()
             };
+            return (actions, false);
         }
         let hovered = if mouse.just_pressed(MouseButton::Right) {
             self.controls
@@ -133,10 +136,13 @@ impl Buttons<'_, '_> {
                         ])
                     }) =>
             {
-                return vec![Action::Take {
-                    place: start.place,
-                    auto: true,
-                }];
+                return (
+                    vec![Action::Take {
+                        place: start.place,
+                        auto: true,
+                    }],
+                    true,
+                );
             }
             Some(Right::Inspect(start)) => {
                 if let Some(items) = self.items.as_deref_mut()
@@ -152,6 +158,6 @@ impl Buttons<'_, '_> {
             }
             _ => {}
         }
-        Vec::new()
+        (Vec::new(), false)
     }
 }
