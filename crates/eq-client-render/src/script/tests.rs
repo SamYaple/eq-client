@@ -5757,10 +5757,10 @@ fn scripted_gem_take_phase(enabled: bool, auto: bool, phase: LootGemPhase) {
     let (mut presses, mut releases) = (0, 0);
     for ms in [30, 120, 250, 400, 550, 700, 850, 1000] {
         loot_gem_frame(&mut app, ms);
-        let (row, pressed, released) = gem_take_observation(&app, ms, button);
+        let (row, row_presses, row_releases) = gem_take_observation(&app, ms, button);
         trace.push(row);
-        presses += pressed;
-        releases += released;
+        presses += row_presses;
+        releases += row_releases;
     }
     let commands: Vec<_> = rx.try_iter().collect();
     let evidence = format!(
