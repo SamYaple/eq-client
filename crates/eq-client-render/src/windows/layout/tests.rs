@@ -1076,4 +1076,113 @@ mod apart {
         }
         assert!(free_position(viewport, effects, &raw).is_some());
     }
+
+    // Default-open owners create these roots, but only supplied measurements
+    // participate in this plain geometry control; no skin/layout is installed.
+    fn assert_unmeasured_owner_defaults(world: &mut World) {
+        let mut unmeasured: Vec<_> = world
+            .query_filtered::<(&WindowId, &ComputedNode), With<Frame>>()
+            .iter(world)
+            .filter(|(_, measured)| measured.size().min_element() <= 0.)
+            .map(|(id, _)| *id)
+            .collect();
+        unmeasured.sort_unstable();
+        let mut expected = [WindowId::ActionsWindow, WindowId::Group, WindowId::Compass];
+        expected.sort_unstable();
+        assert_eq!(unmeasured, expected);
+    }
+
+    #[test]
+    fn real_frame_owner_removes_closed_songs_without_ignoring_visible_hud_obstacles() {
+        let mut world = scene(800, 600);
+        world.init_resource::<crate::ViewerSettings>();
+        world.init_resource::<crate::windows::Shown>();
+        world.init_resource::<crate::windows::Stack>();
+        world.init_resource::<crate::inventory::InventoryState>();
+        world.insert_resource(crate::online::OnlineState::new(false));
+        // This owner requires a configured directory but reads no assets.
+        world.resource_mut::<crate::ViewerSettings>().0.eq_directory = Some(std::env::temp_dir());
+        world
+            .resource_mut::<crate::windows::Shown>()
+            .open(WindowId::ShortEffects);
+        let initial = Rect::new(655., 145., 800., 540.);
+        let effects = frame(&mut world, WindowId::Effects, initial, 1.);
+        let chat = frame(
+            &mut world,
+            WindowId::Chat,
+            Rect::new(88., 363., 509., 563.),
+            1.,
+        );
+        let songs = frame(
+            &mut world,
+            WindowId::ShortEffects,
+            Rect::new(655., 76., 800., 236.),
+            1.,
+        );
+        let target = frame(
+            &mut world,
+            WindowId::Target,
+            Rect::new(656., 382., 800., 432.),
+            1.,
+        );
+        let viewport = Vec2::new(800., 600.);
+        world.run_system_once(crate::skinned::frames).unwrap();
+        assert_unmeasured_owner_defaults(&mut world);
+        assert!(
+            world.get_entity(songs).is_ok(),
+            "open Songs remains an actual frame"
+        );
+        assert_eq!(
+            WindowId::Chat.describe().toggle,
+            crate::windows::Toggle::Never
+        );
+        assert!(
+            !world
+                .resource::<crate::windows::Shown>()
+                .is_open(WindowId::Chat)
+        );
+        let obstacles = [chat, songs, target].map(|entity| projected(&world, entity, viewport));
+        let padded =
+            obstacles.map(|rect| Rect::from_corners(rect.min - Vec2::ONE, rect.max + Vec2::ONE));
+        assert!(free_position(viewport, initial, &padded).is_none());
+        let before = edges(&world, effects);
+        let retained = [chat, target].map(|entity| edges(&world, entity));
+        world.run_system_once(constrain).unwrap();
+        assert_eq!(
+            edges(&world, effects),
+            before,
+            "both visible obstacles leave no room"
+        );
+        world
+            .resource_mut::<crate::windows::Shown>()
+            .close(WindowId::ShortEffects);
+        world.run_system_once(crate::skinned::frames).unwrap();
+        assert_unmeasured_owner_defaults(&mut world);
+        assert!(
+            world.get_entity(songs).is_err(),
+            "normal close removes Songs"
+        );
+        assert!(
+            !world
+                .resource::<crate::windows::Shown>()
+                .is_open(WindowId::ShortEffects)
+        );
+        assert!(world.get_entity(chat).is_ok() && world.get_entity(target).is_ok());
+        world.run_system_once(constrain).unwrap();
+        let result = projected(&world, effects, viewport);
+        assert!(on_screen(result, viewport));
+        assert_eq!(result.size(), initial.size());
+        for entity in [chat, target] {
+            let obstacle = projected(&world, entity, viewport);
+            assert!(
+                !overlaps(
+                    result,
+                    Rect::from_corners(obstacle.min - Vec2::ONE, obstacle.max + Vec2::ONE)
+                ),
+                "Effects {result:?} must clear visible {entity:?}: {obstacle:?}"
+            );
+        }
+        assert_eq!([chat, target].map(|entity| edges(&world, entity)), retained);
+        assert!(!world.get::<Frame>(effects).unwrap().placed());
+    }
 }
