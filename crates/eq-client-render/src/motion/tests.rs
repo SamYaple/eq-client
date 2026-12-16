@@ -594,6 +594,7 @@ fn unconscious_hp_holds_voluntary_motion_even_with_movement_departures() {
         for fix in [
             Fix::WalkWhileWinded,
             Fix::MoveWhileFeigned,
+            Fix::MoveWhileBandaging,
             Fix::Fly,
             Fix::JesusMode,
         ] {
@@ -6537,6 +6538,11 @@ fn titanium_holds_a_lying_player_still_against_every_key_and_script() {
         assert!(!standing.is_empty(), "{attempt:?} standing sent nothing");
         let lying = attempt_sends(GameDialect::Titanium, PostureState::Lying, attempt);
         assert!(lying.is_empty(), "{attempt:?} lying sent {lying:?}");
+        let kneeling = attempt_sends(GameDialect::Titanium, PostureState::Bandaging, attempt);
+        assert!(
+            kneeling.is_empty(),
+            "{attempt:?} bandaging sent {kneeling:?}"
+        );
     }
 }
 

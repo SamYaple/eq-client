@@ -285,6 +285,7 @@ fn dangerous_section_groups_the_existing_choices_and_run_speed() {
     let dangerous = [
         Fix::WalkWhileWinded,
         Fix::MoveWhileFeigned,
+        Fix::MoveWhileBandaging,
         Fix::StaySittingWhenHit,
         Fix::KeepCampingWhenHit,
         Fix::MeleePositioning,

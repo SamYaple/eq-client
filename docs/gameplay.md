@@ -395,6 +395,14 @@ their own validation.
 
 ## Bind Wound
 
+On Titanium, starting Bind Wound while standing makes you kneel. Normal
+movement pauses until a result arrives or the 12-second wait expires.
+If you are still kneeling then, you stand up. If you start seated, you
+stay seated. Movement keys and damage do not cancel the attempt locally.
+
+To skip the kneel, turn on **Move While Bandaging** under Dangerous.
+The server can still interrupt the attempt if you move.
+
 On Project 1999, select your own character to use Bind Wound. The current
 policy covers self-bandaging, with an eleven-second button wait. If an
 attempt expires, the notice distinguishes missing stock evidence from a

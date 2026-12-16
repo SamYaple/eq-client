@@ -198,6 +198,7 @@ impl NativeBody {
             // [I] No moving adapter for other postures is established here.
             posture @ (PostureState::Frozen
             | PostureState::Looting
+            | PostureState::Bandaging
             | PostureState::Sitting
             | PostureState::Lying
             | PostureState::Unknown(_)) => return Err(Capsule::Posture(posture)),

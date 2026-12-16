@@ -269,6 +269,12 @@ not bypass gameplay capabilities or attended-run restrictions.
 
 ## Evidence and remaining boundaries
 
+Titanium Bind Wound reports a kneel when started from standing. The
+**Move While Bandaging** option skips that change where gameplay
+departures are offered. It defaults to off. An unanswered attempt
+releases the kneel after 12 seconds without confirming a heal or a
+stock update. Server behavior during movement still needs a live check.
+
 A previous successful login/chat or individual action test is useful evidence for
 that scenario and revision, not a full current-client certification. Synthetic
 protocol/reducer tests, official-client observations, offline asset renders and
