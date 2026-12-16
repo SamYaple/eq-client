@@ -846,7 +846,7 @@ pub(super) const fn toggled_seat(
     match posture {
         None | Some(PostureState::Standing | PostureState::Ducking) => Some(Posture::Sitting),
         Some(PostureState::Sitting) => Some(Posture::Standing),
-        Some(PostureState::Lying | PostureState::Looting)
+        Some(PostureState::Lying | PostureState::Looting | PostureState::Bandaging)
             if generation.sit_toggle().stands_lying_and_looting =>
         {
             Some(Posture::Standing)

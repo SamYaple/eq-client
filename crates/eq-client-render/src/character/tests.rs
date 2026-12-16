@@ -829,6 +829,7 @@ fn a_swing_plays_once_over_the_stance_and_walk_but_not_over_a_posture() {
         (PostureState::Sitting, ("P02", true)),
         (PostureState::Lying, ("D05", true)),
         (PostureState::Looting, ("P05", true)),
+        (PostureState::Bandaging, ("P05", true)),
         (PostureState::Ducking, ("L08", true)),
     ] {
         assert_eq!(

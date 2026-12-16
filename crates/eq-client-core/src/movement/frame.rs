@@ -172,8 +172,8 @@ impl PostureFacts {
 pub struct Posture {
     /// The player stands, or the world doesn't know their posture.
     pub standing: bool,
-    /// The player lies where the program holds a lying player still: the
-    /// keys neither move nor turn them, nor jump.
+    /// The same input hold covers lying still and kneeling for a bandage.
+    /// The keys neither move nor turn the player, nor jump.
     pub lying: bool,
     /// The player ducks where the program moves a ducking player ducked.
     pub ducked: bool,
@@ -191,7 +191,10 @@ pub struct Posture {
 #[must_use]
 pub const fn posture(facts: PostureFacts) -> Posture {
     let standing = matches!(facts.posture, None | Some(PostureState::Standing));
-    let lying = facts.holds_lying_still && matches!(facts.posture, Some(PostureState::Lying));
+    let lying = match facts.posture {
+        Some(stance) => stance.movement_refusal(facts.holds_lying_still).is_some(),
+        None => false,
+    };
     let ducked = facts.moves_ducked && matches!(facts.posture, Some(PostureState::Ducking));
     Posture {
         standing,
@@ -199,7 +202,9 @@ pub const fn posture(facts: PostureFacts) -> Posture {
         ducked,
         changed: facts.changes != facts.seen_changes
             || (facts.seen.is_some() && facts.posture.is_none()),
-        may_latch: standing || lying || ducked,
+        may_latch: standing
+            || (lying && matches!(facts.posture, Some(PostureState::Lying)))
+            || ducked,
     }
 }
 

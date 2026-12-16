@@ -8308,6 +8308,22 @@ fn a_jump_takes_its_cost_off_the_shown_endurance_until_the_next_report() {
 }
 
 #[test]
+fn a_kneel_echo_keeps_only_an_uninterrupted_local_bandage() {
+    let mut world = admitted();
+    let spawn_id = world.player().unwrap().spawn_id;
+    for (posture, expected, changes) in [
+        (PostureState::Bandaging, PostureState::Bandaging, 1),
+        (PostureState::from(105), PostureState::Bandaging, 1),
+        (PostureState::Standing, PostureState::Standing, 2),
+        (PostureState::from(105), PostureState::Looting, 3),
+    ] {
+        game(&mut world, WorldEvent::Posture { spawn_id, posture });
+        assert_eq!(world.posture(spawn_id), Some(expected));
+        assert_eq!(world.player_posture_changes(), changes);
+    }
+}
+
+#[test]
 fn the_players_posture_changes_are_counted_but_not_a_first_standing() {
     let mut world = admitted();
     let player = world.player().unwrap().spawn_id;

@@ -149,6 +149,20 @@ fn a_standing_or_unknown_posture_stands_and_keeps_the_latch() {
 }
 
 #[test]
+fn a_bandage_holds_input_without_latching_autorun_or_claiming_a_loot_kneel() {
+    let pose = |stance| {
+        super::posture(PostureFacts {
+            posture: Some(stance),
+            ..UPRIGHT
+        })
+    };
+    let kneeling = pose(PostureState::Bandaging);
+    assert!(kneeling.lying && !kneeling.may_latch && !kneeling.standing);
+    assert!(!pose(PostureState::Looting).lying);
+    assert!(pose(PostureState::Standing).may_latch);
+}
+
+#[test]
 fn lying_holds_still_only_where_the_program_holds_a_lying_player() {
     let lying = PostureFacts {
         posture: Some(PostureState::Lying),

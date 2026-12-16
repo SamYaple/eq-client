@@ -441,6 +441,7 @@ const fn posture_word(posture: eq_client_core::PostureState) -> Option<&'static 
         PostureState::Standing => "standing",
         PostureState::Frozen => "frozen",
         PostureState::Looting => "looting",
+        PostureState::Bandaging => "bandaging",
         PostureState::Sitting => "sitting",
         PostureState::Ducking => "ducking",
         PostureState::Lying => "lying",

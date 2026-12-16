@@ -1360,6 +1360,7 @@ fn posed(posture: Option<eq_client_core::PostureState>) -> bool {
             PostureState::Sitting
                 | PostureState::Lying
                 | PostureState::Looting
+                | PostureState::Bandaging
                 | PostureState::Ducking
         )
     )
@@ -1933,7 +1934,7 @@ fn posture_clip(
         Some(PostureState::Sitting) => SITTING_CLIP,
         Some(PostureState::Ducking) if moving => ("L06", false),
         Some(PostureState::Ducking) => ("L08", true),
-        Some(PostureState::Looting) => ("P05", true),
+        Some(PostureState::Looting | PostureState::Bandaging) => ("P05", true),
         Some(PostureState::Lying) => ("D05", true),
         _ if moving => ("L01", false),
         _ => (STANDING_CLIP, false),

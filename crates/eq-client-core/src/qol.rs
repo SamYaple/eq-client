@@ -109,6 +109,8 @@ pub enum Fix {
     /// out to end it. A feign by a spell, or a lying posture the server
     /// reports, is unchanged. Recording checklist 6.454.
     MoveWhileFeigned,
+    /// Start Bind Wound from standing without kneeling on Titanium.
+    MoveWhileBandaging,
     /// Stay sitting or kneeling to loot when hit instead of standing.
     /// Off follows the original client; a lying player is never stood.
     StaySittingWhenHit,
@@ -212,7 +214,7 @@ pub enum Fix {
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -227,6 +229,7 @@ impl Fix {
         Self::BetterWater,
         Self::WalkWhileWinded,
         Self::MoveWhileFeigned,
+        Self::MoveWhileBandaging,
         Self::StaySittingWhenHit,
         Self::KeepCampingWhenHit,
         Self::AutoLoot,
@@ -282,6 +285,7 @@ impl Fix {
             Self::BetterWater => "better_water",
             Self::WalkWhileWinded => "walk_while_winded",
             Self::MoveWhileFeigned => "move_while_feigned",
+            Self::MoveWhileBandaging => "move_while_bandaging",
             Self::StaySittingWhenHit => "stay_sitting_when_hit",
             Self::KeepCampingWhenHit => "keep_camping_when_hit",
             Self::AutoLoot => "auto_loot",
@@ -339,6 +343,7 @@ impl Fix {
             Self::BetterWater => "Better Water",
             Self::WalkWhileWinded => "Walk While Winded",
             Self::MoveWhileFeigned => "Move While Feigned",
+            Self::MoveWhileBandaging => "Move While Bandaging",
             Self::StaySittingWhenHit => "Stay Sitting When Hit",
             Self::KeepCampingWhenHit => "Keep Camping When Hit",
             Self::AutoLoot => "Loot Corpses Automatically",
@@ -427,6 +432,9 @@ impl Fix {
             }
             Self::MoveWhileFeigned => {
                 "Feign Death without lying down: the press sends only the feign, and a Feign Death spell landing on you sends nothing, so you stay standing, others see you standing, and you move normally while the server keeps the feign. Your next stand ends it, as a duck or a sit does, and so does your first step if you pressed it sitting. A jump keeps it: it sends no duck or stand of its own. Departs from the original client, which lies you down."
+            }
+            Self::MoveWhileBandaging => {
+                "On Titanium, stay standing when you start Bind Wound so you can move. The server can still interrupt bandaging. If you start seated, you stay seated."
             }
             Self::StaySittingWhenHit => {
                 "Stay sitting or kneeling to loot when hit. Off stands you up as the original client does; a lying player is never stood."
@@ -520,6 +528,7 @@ impl Fix {
             | Self::MemorizeWhileStanding
             | Self::WalkWhileWinded
             | Self::MoveWhileFeigned
+            | Self::MoveWhileBandaging
             | Self::StaySittingWhenHit
             | Self::KeepCampingWhenHit
             | Self::AutoLoot
@@ -579,6 +588,7 @@ impl Fix {
             // The controls can still reflect a policy that withholds them.
             Self::WalkWhileWinded
             | Self::MoveWhileFeigned
+            | Self::MoveWhileBandaging
             | Self::StaySittingWhenHit
             | Self::KeepCampingWhenHit
             | Self::Fly
@@ -655,6 +665,7 @@ impl Fix {
             | Self::TorchShadows
             | Self::WalkWhileWinded
             | Self::MoveWhileFeigned
+            | Self::MoveWhileBandaging
             | Self::KeepCampingWhenHit
             | Self::AutoLoot
             | Self::WalkThroughObjects
@@ -702,6 +713,7 @@ impl Fix {
                 | Self::WalkThroughObjects
                 | Self::MeleePositioning
                 | Self::MoveWhileFeigned
+                | Self::MoveWhileBandaging
                 | Self::StaySittingWhenHit
                 | Self::KeepCampingWhenHit
                 | Self::MemorizeWhileStanding
@@ -836,6 +848,7 @@ mod tests {
                 Fix::BetterWater,
                 Fix::WalkWhileWinded,
                 Fix::MoveWhileFeigned,
+                Fix::MoveWhileBandaging,
                 Fix::StaySittingWhenHit,
                 Fix::KeepCampingWhenHit,
                 Fix::AutoLoot,
@@ -874,6 +887,7 @@ mod tests {
             Fix::TorchShadows,
             Fix::WalkWhileWinded,
             Fix::MoveWhileFeigned,
+            Fix::MoveWhileBandaging,
             Fix::KeepCampingWhenHit,
             Fix::AutoLoot,
             Fix::MeleePositioning,
@@ -931,6 +945,7 @@ mod tests {
             [
                 Fix::WalkWhileWinded,
                 Fix::MoveWhileFeigned,
+                Fix::MoveWhileBandaging,
                 Fix::StaySittingWhenHit,
                 Fix::KeepCampingWhenHit,
                 Fix::MeleePositioning,
@@ -1032,8 +1047,9 @@ mod tests {
                 writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
             }
             let options = Options::read(&text, Options::default());
-            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 1);
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 2);
             assert!(options.qol.on(Fix::TrackedCompass));
+            assert!(!options.qol.on(Fix::MoveWhileBandaging));
             for (index, key) in LEGACY_KEYS.iter().enumerate() {
                 let fix = Fix::from_key(key).expect("existing named option");
                 assert_eq!(fix.key(), *key);

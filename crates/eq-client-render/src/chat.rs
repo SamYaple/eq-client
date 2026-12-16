@@ -3325,7 +3325,11 @@ fn sit_command(world: &eq_client_core::world::ClientWorld) -> eq_client_core::Po
         .and_then(|player| world.posture(player.spawn_id));
     if matches!(
         posture,
-        Some(eq_client_core::PostureState::Lying | eq_client_core::PostureState::Looting)
+        Some(
+            eq_client_core::PostureState::Lying
+                | eq_client_core::PostureState::Looting
+                | eq_client_core::PostureState::Bandaging
+        )
     ) && world.generation().sit_toggle().stands_lying_and_looting
     {
         eq_client_core::Posture::Standing

@@ -1120,13 +1120,14 @@ impl ClientWorld {
                 // stays unknown after it, a first stand after a zone-in no
                 // longer ends autorun as it did before.
                 let before = self.zone.player_posture;
+                let next = if player { posture.reported_over(before) } else { *posture };
                 if player
-                    && before != Some(*posture)
-                    && !(before.is_none() && *posture == PostureState::Standing)
+                    && before != Some(next)
+                    && !(before.is_none() && next == PostureState::Standing)
                 {
                     self.player_posture_changes = self.player_posture_changes.wrapping_add(1);
                 }
-                self.zone.posture(*spawn_id, *posture, player);
+                self.zone.posture(*spawn_id, next, player);
             }
             WorldEvent::FeignHeld(held) => self.zone.feign_held = *held,
             WorldEvent::HealthPercent { spawn_id, percent } => {
