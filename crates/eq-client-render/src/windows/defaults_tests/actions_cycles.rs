@@ -223,3 +223,255 @@ fn same_rect(actual: Rect, expected: Rect) {
         "{actual:?} != {expected:?}"
     );
 }
+
+#[test]
+fn measured_actions_keep_the_latest_player_displacement_across_scale_cycles() {
+    let install = Install::new(
+        "player-origin",
+        "[ActionsWindow]\nXPos1000x900=600\nYPos1000x900=600\n",
+    );
+    for moves in [1, 2] {
+        player_displacement_cycle(&install.0, "default", moves);
+    }
+}
+
+pub(super) fn player_displacement_cycle(directory: &std::path::Path, skin: &str, moves: u8) {
+    let mut scene = Scene::new(directory, skin, UVec2::new(1000, 900), 100, 1.0);
+    let player = player_frame(&mut scene);
+    scene.settle();
+    completed_obstacle_move(&mut scene, player, Vec2::new(100.0, 100.0));
+    scene.enable();
+    let canonical = scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow];
+    for _ in 0..moves {
+        let previous = scene.rect(scene.actions);
+        // The common completion routine is the same one manual drag uses.
+        // This is not a claim that physical pointer events were replayed.
+        completed_obstacle_move(&mut scene, player, previous.min);
+        assert!(
+            overlaps(previous, scene.rect(player)),
+            "Player did not cover prior Actions: {skin}"
+        );
+        assert!(!overlaps(scene.rect(scene.actions), scene.rect(player)));
+        scene.clear();
+    }
+    let before = scene.rect(scene.actions);
+    let player_before = scene.rect(player);
+    let saved_player = scene.app.world().resource::<Layouts>().0[&WindowId::Player];
+    let mut samples = Vec::new();
+    for percent in [150, 100, 150, 100] {
+        scene.scale(percent);
+        samples.push((percent, scene.rect(scene.actions), scene.rect(player)));
+    }
+    assert!(saved_player.placed);
+    assert_eq!(
+        scene.app.world().resource::<Layouts>().0[&WindowId::Player],
+        saved_player
+    );
+    assert_eq!(
+        scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow],
+        canonical
+    );
+    assert!(
+        !scene
+            .app
+            .world()
+            .get::<Frame>(scene.actions)
+            .unwrap()
+            .placed()
+    );
+    same_rect(scene.rect(player), player_before);
+    for (percent, actual, _) in &samples {
+        if *percent == 100 {
+            assert!(
+                (actual.min - before.min).abs().max_element() <= 1.0
+                    && (actual.max - before.max).abs().max_element() <= 1.0,
+                "{skin}, Player moves={moves}, before={before:?}, samples={samples:?}, fit={:?}",
+                scene
+                    .app
+                    .world()
+                    .get::<Frame>(scene.actions)
+                    .unwrap()
+                    .position_fit
+            );
+        }
+    }
+}
+
+fn completed_obstacle_move(scene: &mut Scene, player: Entity, position: Vec2) {
+    let canvas = scene.screen.as_vec2();
+    scene
+        .app
+        .world_mut()
+        .run_system_once(
+            move |mut frames: Query<(&mut Node, &ComputedNode, &mut Frame)>| {
+                let (mut node, measured, mut state) = frames.get_mut(player).unwrap();
+                let room = (canvas - measured.size()) * measured.inverse_scale_factor();
+                put(&mut node, &mut state, position, room);
+            },
+        )
+        .unwrap();
+    scene.settle();
+}
+
+fn player_frame(scene: &mut Scene) -> Entity {
+    scene
+        .app
+        .world_mut()
+        .run_system_once(|mut commands: Commands| {
+            let entity = frame(
+                &mut commands,
+                WindowId::Player,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(100),
+                    top: px(100),
+                    width: px(140),
+                    height: px(140),
+                    ..default()
+                },
+            );
+            drag_anywhere(&mut commands, entity, WindowId::Player);
+            commands.entity(entity).insert(InheritedVisibility::VISIBLE);
+            entity
+        })
+        .unwrap()
+}
+
+#[test]
+fn measured_player_origin_survives_real_options_before_away_and_on_return() {
+    let install = Install::new(
+        "player-options-origin",
+        "[ActionsWindow]\nXPos1000x900=600\nYPos1000x900=600\n",
+    );
+    std::fs::write(install.0.join("uifiles/default/EQUI_OptionsWindow.xml"),
+        r#"<XML><Screen item="OptionsWindow"><Location><X>0</X><Y>0</Y></Location><Size><CX>270</CX><CY>240</CY></Size></Screen></XML>"#).unwrap();
+    for when in [None, Some("before"), Some("away"), Some("return")] {
+        real_options_cycle(&install.0, when);
+    }
+}
+
+fn real_options_cycle(directory: &std::path::Path, when: Option<&str>) {
+    let mut scene = Scene::new(directory, "default", UVec2::new(1000, 900), 100, 1.0);
+    layout::visibility_tests::install(&mut scene.app);
+    scene
+        .app
+        .add_systems(Update, crate::skinned::frames.before(crate::skinned::apply));
+    let player = player_frame(&mut scene);
+    scene.settle();
+    completed_obstacle_move(&mut scene, player, Vec2::new(100., 100.));
+    scene.enable();
+    let canonical = scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow];
+    for _ in 0..2 {
+        let previous = scene.rect(scene.actions);
+        completed_obstacle_move(&mut scene, player, previous.min);
+        assert!(overlaps(previous, scene.rect(player)));
+        assert!(!overlaps(scene.rect(scene.actions), scene.rect(player)));
+    }
+    let stable = scene.rect(scene.actions);
+    let saved_player = scene.app.world().resource::<Layouts>().0[&WindowId::Player];
+    assert!(scene.app.world().get_entity(scene.neighbors[2]).is_err());
+    if when.is_some() {
+        // Establish a real saved placement at the original scale. A later
+        // reopen at 150% must fit it temporarily, not save the fitted clamp.
+        let options = open_options(&mut scene);
+        completed_obstacle_move(&mut scene, options, stable.min);
+        close_options(&mut scene, options);
+        same_rect(scene.rect(scene.actions), stable);
+    }
+    for phase in ["before", "away", "return"] {
+        if phase == "away" {
+            scene.scale(150);
+        }
+        if phase == "return" {
+            scene.scale(100);
+        }
+        if when == Some(phase) {
+            open_options(&mut scene);
+        }
+    }
+    if when.is_some() {
+        let options = options_frame(&mut scene);
+        assert!(
+            overlaps(stable, scene.rect(options)),
+            "the returned Options must obstruct the origin"
+        );
+        close_options(&mut scene, options);
+    }
+    same_rect(scene.rect(scene.actions), stable);
+    for percent in [150, 100, 150, 100] {
+        scene.scale(percent);
+        assert!(!overlaps(scene.rect(scene.actions), scene.rect(player)));
+        assert!(!overlaps(
+            scene.rect(scene.actions),
+            scene.rect(scene.launcher)
+        ));
+        if percent == 100 {
+            same_rect(scene.rect(scene.actions), stable);
+        }
+    }
+    assert!(saved_player.placed);
+    assert_eq!(
+        scene.app.world().resource::<Layouts>().0[&WindowId::Player],
+        saved_player
+    );
+    assert_eq!(
+        scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow],
+        canonical
+    );
+    assert!(
+        !scene
+            .app
+            .world()
+            .get::<Frame>(scene.actions)
+            .unwrap()
+            .placed()
+    );
+}
+
+fn options_frame(scene: &mut Scene) -> Entity {
+    let world = scene.app.world_mut();
+    let frames: Vec<_> = world
+        .query::<(Entity, &WindowId)>()
+        .iter(world)
+        .filter_map(|(entity, id)| (*id == WindowId::Options).then_some(entity))
+        .collect();
+    assert_eq!(frames.len(), 1, "one real Options owner frame");
+    frames[0]
+}
+
+fn open_options(scene: &mut Scene) -> Entity {
+    scene
+        .app
+        .world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::Options);
+    scene.settle();
+    let options = options_frame(scene);
+    assert!(
+        scene
+            .app
+            .world()
+            .get::<crate::skinned::Drawn>(options)
+            .is_some()
+    );
+    assert!(
+        scene
+            .app
+            .world()
+            .get::<InheritedVisibility>(options)
+            .unwrap()
+            .get()
+    );
+    assert!(scene.rect(options).size().min_element() > 0.);
+    options
+}
+
+fn close_options(scene: &mut Scene, options: Entity) {
+    scene
+        .app
+        .world_mut()
+        .resource_mut::<Shown>()
+        .close(WindowId::Options);
+    scene.settle();
+    assert!(scene.app.world().get_entity(options).is_err());
+}

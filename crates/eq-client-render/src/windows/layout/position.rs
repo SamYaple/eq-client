@@ -232,4 +232,41 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn a_later_same_scale_obstacle_displacement_keeps_its_settled_origin() {
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            left: px(600),
+            top: px(600),
+            ..default()
+        };
+        let mut fit = Fit::new(&node);
+        let canonical = Position::read(&node);
+        let measured = ComputedNode {
+            size: Vec2::new(124.0, 187.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        };
+        let canvas = Vec2::new(1000.0, 900.0);
+        fit.project(&mut node, &measured, canvas);
+        fit.remember_arrangement(&node);
+        fit.record(&node);
+        // Two completed obstacle moves at the original scale. These are
+        // automatic Actions displacements, not edits to Actions' intent.
+        for left in [475, 350] {
+            node.left = px(left);
+            fit.remember_arrangement(&node);
+            fit.record(&node);
+        }
+        let settled = Position::read(&node);
+        let scaled = ComputedNode {
+            size: measured.size * 1.5,
+            inverse_scale_factor: 1.0 / 1.5,
+            ..default()
+        };
+        fit.project(&mut node, &scaled, canvas);
+        fit.project(&mut node, &measured, canvas);
+        assert_eq!(fit.intent(&node), canonical);
+        assert_eq!(Position::read(&node), settled, "{fit:?}");
+    }
 }
