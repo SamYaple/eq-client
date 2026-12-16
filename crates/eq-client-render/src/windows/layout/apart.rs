@@ -106,6 +106,16 @@ fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
             while_minimized: false,
             remember_scale_origin: true,
         },
+        // Some skins open the compass over the spell bar's first gem.
+        Mover {
+            id: WindowId::Compass,
+            anchor: Anchor::LeftTop,
+            off: &[Avoid::IfVisible(WindowId::Spells)],
+            obstacles: Obstacles::EveryWindow,
+            gap: 1.0,
+            while_minimized: false,
+            remember_scale_origin: false,
+        },
     ]
     .into_iter()
     .chain((22..=29).filter(move |_| protect_packs).map(|slot| Mover {
