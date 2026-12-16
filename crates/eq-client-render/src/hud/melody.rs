@@ -33,7 +33,7 @@ pub(crate) fn melody(
         && let Some(gem) = start(&words, &mut chat, &mut online, &outbox)
     {
         super::press_gem(
-            super::GemPress::Cast(gem),
+            super::GemIntent::Cast(gem),
             (&mut chat, &mut online, &outbox),
             definitions,
             (&map, options.as_deref()),
@@ -44,9 +44,9 @@ pub(crate) fn melody(
         let stopped = stop_song(&online, &outbox);
         super::press_gem(
             if stopped {
-                super::GemPress::AfterStop(gem)
+                super::GemIntent::AfterStop(gem)
             } else {
-                super::GemPress::Cast(gem)
+                super::GemIntent::Cast(gem)
             },
             (&mut chat, &mut online, &outbox),
             definitions,

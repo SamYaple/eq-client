@@ -560,7 +560,7 @@ impl GemRightClick<'_, '_> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum GemPress {
+pub(super) enum GemIntent {
     Cast(u8),
     Forget(u8),
     /// A melody step already queued its separate song stop.
@@ -571,7 +571,7 @@ pub(super) enum GemPress {
 /// does: the cast or forget goes when the checks pass, else its refusal is
 /// said. The melody's steps press here too.
 pub(super) fn press_gem(
-    press: GemPress,
+    press: GemIntent,
     (chat, online, outbox): (
         &mut super::chat::ChatState,
         &mut super::online::OnlineState,
@@ -590,8 +590,8 @@ pub(super) fn press_gem(
     let Some(player) = world.player() else {
         return false;
     };
-    let (GemPress::Cast(gem) | GemPress::Forget(gem) | GemPress::AfterStop(gem)) = press;
-    let forgetting = matches!(press, GemPress::Forget(_));
+    let (GemIntent::Cast(gem) | GemIntent::Forget(gem) | GemIntent::AfterStop(gem)) = press;
+    let forgetting = matches!(press, GemIntent::Forget(_));
     let spell = world.gem(usize::from(gem));
     let checks = requests::CastChecks {
         spell_level: spell
@@ -623,7 +623,7 @@ pub(super) fn press_gem(
     // An ordinary press during singing only asks to stop the song.
     if sent
         && !forgetting
-        && (world.casting().singing.is_none() || matches!(press, GemPress::AfterStop(_)))
+        && (world.casting().singing.is_none() || matches!(press, GemIntent::AfterStop(_)))
         && let Some(spell) = spell
     {
         online.queued_gem(spell, now);
@@ -729,9 +729,9 @@ pub(super) fn actions(
         }
         press_gem(
             if forget.is_some() {
-                GemPress::Forget(gem)
+                GemIntent::Forget(gem)
             } else {
-                GemPress::Cast(gem)
+                GemIntent::Cast(gem)
             },
             (&mut chat, &mut online, &outbox),
             (&definitions.0, &definitions.1, &definitions.2),

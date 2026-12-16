@@ -118,7 +118,7 @@ pub(super) fn run(
                 online.clear_melody();
                 let bound = outbox.for_request(stamp);
                 sent_cast = crate::hud::press_gem(
-                    crate::hud::GemPress::Cast(gem),
+                    crate::hud::GemIntent::Cast(gem),
                     (&mut chat, &mut online, &bound),
                     (&names, &messages, &settings),
                     (&map, Some(&options)),
