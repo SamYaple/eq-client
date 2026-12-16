@@ -378,6 +378,11 @@ impl OnlineState {
         self.world.start_melody(gems)
     }
 
+    /// Keeps manual actions behind a gem cast until the worker responds.
+    pub(super) fn queued_gem(&mut self, spell: u32, now: std::time::Instant) {
+        self.world.queued_gem(spell, now);
+    }
+
     /// Clears the melody list.
     pub(super) fn clear_melody(&mut self) {
         self.world.clear_melody();

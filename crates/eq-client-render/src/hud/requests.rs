@@ -162,8 +162,7 @@ pub(super) fn check(
     // While a Bard sings and no other cast is under way, a gem press stops
     // the song whatever its timers, and casts nothing (0x4ecb56, read
     // R49-21c). The session decides it.
-    let singing = world.casting().singing.is_some() && !world.casting().holds_actions();
-    if singing {
+    if world.casting().gem_stops_song() {
         return Ok(pass(spell_id));
     }
     // The gem click (0x4ecb56, read R49-34 h): while a cast is under way or

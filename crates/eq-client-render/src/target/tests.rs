@@ -3577,3 +3577,401 @@ fn common_escape_menu_consumption_preserves_the_window_and_target() {
     assert_eq!(common_escape_target(&app), Some(2));
     assert!(received.try_recv().is_err());
 }
+
+// A successful local /cast submission and controlled, source-matched worker
+// events. These witnesses do not run the SDK worker or mutate Casting fields.
+#[derive(Clone, Copy, Debug)]
+enum SubmissionPhase {
+    BeforeNotice,
+    Pending,
+    Released,
+    Confirmed,
+}
+
+fn submission_app(
+    enabled: bool,
+    capacity: usize,
+) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+    let mut app = crate::testing::app();
+    let mut online = OnlineState::new(true);
+    crate::online::testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
+    let mut player = crate::online::testing::player(7);
+    player.class = Some(2);
+    player.memorized_spells = [Some(14); 8];
+    player.spell_refresh_ms = Some([0; 8]);
+    crate::online::testing::admit(&mut online, 1, player);
+    crate::online::testing::casting_options(&mut online, enabled);
+    let (tx, rx) = std::sync::mpsc::sync_channel(capacity);
+    app.insert_resource(online)
+        .insert_resource(Outbox::new(Some(tx)))
+        .add_systems(
+            Update,
+            (crate::cast_loot::run, input, crate::trade::input).chain(),
+        );
+    crate::keys::testing::install(&mut app);
+    crate::keys::testing::bind(&mut app, Act::Loot, crate::keys::Chord::key(KeyCode::KeyL));
+    scene_camera(&mut app);
+    body_at_origin(&mut app, 42, SpawnKind::NpcCorpse);
+    (app, rx)
+}
+
+fn submit_gem_command(app: &mut App) {
+    let world = app.world_mut();
+    let mut online = world.remove_resource::<OnlineState>().unwrap();
+    let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
+    let outbox = world.remove_resource::<Outbox>().unwrap();
+    crate::chat::submit_typed_line(
+        "/cast 1",
+        &mut chat,
+        &mut online,
+        &outbox,
+        &eq_client_core::qol::Settings::default(),
+    )
+    .unwrap();
+    world.insert_resource(online);
+    world.insert_resource(chat);
+    world.insert_resource(outbox);
+    app.update();
+}
+
+fn submitted_gem_stamp(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientCommand>) -> Stamp {
+    submit_gem_command(app);
+    let sent = rx
+        .try_recv()
+        .expect("the real cast owner must submit before the witness");
+    let ClientCommand::Casting(Stamped {
+        stamp,
+        command:
+            eq_client_core::CastCommand::Spell {
+                gem: 0,
+                spell_id: 14,
+                target_id: 7,
+            },
+    }) = sent
+    else {
+        panic!("wrong submitted command: {sent:?}")
+    };
+    assert_eq!(stamp.session_id, 1);
+    assert!(rx.try_recv().is_err());
+    stamp
+}
+
+fn receive_cast_answer(app: &mut App, session_id: u64, event: eq_client_core::CastAnswer) {
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [eq_client_core::WorldEvent::CastAnswer(Admitted {
+            session_id,
+            event,
+        })],
+    );
+}
+
+fn advance_cast_phase(app: &mut App, stamp: Stamp, phase: SubmissionPhase) {
+    if matches!(phase, SubmissionPhase::BeforeNotice) {
+        return;
+    }
+    receive_cast_answer(
+        app,
+        stamp.session_id,
+        eq_client_core::CastAnswer::Pending {
+            spell_id: Some(14),
+            gem: Some(0),
+        },
+    );
+    assert_eq!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .casting()
+            .pending,
+        Some(14)
+    );
+    if matches!(phase, SubmissionPhase::Pending) {
+        return;
+    }
+    receive_cast_answer(
+        app,
+        stamp.session_id,
+        eq_client_core::CastAnswer::Pending {
+            spell_id: None,
+            gem: None,
+        },
+    );
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .casting()
+            .pending
+            .is_none()
+    );
+    if matches!(phase, SubmissionPhase::Confirmed) {
+        crate::online::testing::spell(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            eq_client_core::SpellUpdate::Began {
+                caster_id: 7,
+                spell_id: 14,
+                duration_ms: 2000,
+            },
+        );
+    }
+}
+
+fn press_loot_after_cast(
+    app: &mut App,
+    rx: &std::sync::mpsc::Receiver<ClientCommand>,
+) -> Vec<ClientCommand> {
+    app.world_mut()
+        .resource_mut::<OnlineState>()
+        .select_target(Some(42));
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyL);
+    app.update();
+    {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::KeyL);
+        keys.clear();
+    }
+    rx.try_iter().collect()
+}
+
+fn expect_cast_loot_gate(
+    app: &mut App,
+    rx: &std::sync::mpsc::Receiver<ClientCommand>,
+    allowed: bool,
+) {
+    // Deliver the actual key before any expected hold assertion can panic.
+    let held = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .casting()
+        .holds_actions();
+    let courtesy = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .casting()
+        .holds_courtesy();
+    let sent = press_loot_after_cast(app, rx);
+    let current = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .session_id()
+        .unwrap();
+    if allowed {
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [ClientCommand::Looting(Stamped {
+                    command: eq_client_core::loot::LootCommand::Open { corpse_id: 42 },
+                    stamp
+                })] if stamp.session_id == current),
+            "fresh Loot key must publish exactly one current-admission open: {sent:?}"
+        );
+    } else {
+        assert!(
+            sent.is_empty(),
+            "unanswered cast leaked the real Loot key: held={held} courtesy={courtesy} sent={sent:?}"
+        );
+        assert!(
+            held && courtesy,
+            "unanswered cast must hold with either option"
+        );
+    }
+    assert_eq!(
+        app.world()
+            .resource::<crate::trade::TradeState>()
+            .has_loot_window(),
+        allowed
+    );
+    app.update();
+    assert!(rx.try_recv().is_err(), "the consumed key must never replay");
+}
+
+fn expect_unanswered_cast(enabled: bool, phase: SubmissionPhase) {
+    let (mut app, rx) = submission_app(enabled, 8);
+    let stamp = submitted_gem_stamp(&mut app, &rx);
+    advance_cast_phase(&mut app, stamp, phase);
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .casting()
+            .cast
+            .is_none()
+    );
+    expect_cast_loot_gate(&mut app, &rx, false);
+}
+
+#[test]
+fn pending_cast_before_notice_blocks_loot_with_default_policy() {
+    expect_unanswered_cast(false, SubmissionPhase::BeforeNotice);
+}
+
+#[test]
+fn pending_cast_before_notice_blocks_loot_with_enabled_policy() {
+    expect_unanswered_cast(true, SubmissionPhase::BeforeNotice);
+}
+
+#[test]
+fn pending_cast_release_before_begin_blocks_loot_with_default_policy() {
+    expect_unanswered_cast(false, SubmissionPhase::Released);
+}
+
+#[test]
+fn pending_cast_release_before_begin_blocks_loot_with_enabled_policy() {
+    expect_unanswered_cast(true, SubmissionPhase::Released);
+}
+
+#[test]
+fn pending_cast_received_notice_and_confirmed_cast_keep_existing_loot_policy() {
+    for enabled in [false, true] {
+        for phase in [SubmissionPhase::Pending, SubmissionPhase::Confirmed] {
+            let (mut app, rx) = submission_app(enabled, 8);
+            let stamp = submitted_gem_stamp(&mut app, &rx);
+            advance_cast_phase(&mut app, stamp, phase);
+            expect_cast_loot_gate(
+                &mut app,
+                &rx,
+                enabled && matches!(phase, SubmissionPhase::Confirmed),
+            );
+        }
+    }
+}
+
+#[test]
+fn pending_cast_refusal_before_notice_does_not_leave_a_hold() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            eq_client_core::CastAnswer::Rejected {
+                spell_id: 14,
+                reason: "controlled worker refusal".into(),
+                string_id: None,
+            },
+        );
+        assert!(
+            !app.world()
+                .resource::<OnlineState>()
+                .world()
+                .casting()
+                .holds_actions()
+        );
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
+}
+
+#[test]
+fn pending_cast_worker_unconfirmed_notice_releases_without_a_begin() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        advance_cast_phase(&mut app, stamp, SubmissionPhase::Pending);
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            eq_client_core::CastAnswer::RequestUnconfirmed { spell_id: 14 },
+        );
+        assert!(
+            !app.world()
+                .resource::<OnlineState>()
+                .world()
+                .casting()
+                .holds_actions()
+        );
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
+}
+
+#[test]
+fn pending_cast_rejected_send_does_not_create_a_hold() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 0);
+        submit_gem_command(&mut app);
+        assert!(rx.try_recv().is_err());
+        let casting = app.world().resource::<OnlineState>().world().casting();
+        assert!(!casting.holds_actions() && !casting.holds_courtesy());
+        assert!(casting.pending.is_none() && casting.cast.is_none());
+    }
+}
+
+#[test]
+fn pending_cast_old_admission_notice_cannot_hold_the_new_player() {
+    let (mut app, rx) = submission_app(false, 8);
+    let stamp = submitted_gem_stamp(&mut app, &rx);
+    advance_cast_phase(&mut app, stamp, SubmissionPhase::Pending);
+    crate::online::testing::admit(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        2,
+        crate::online::testing::player(8),
+    );
+    body_at_origin(&mut app, 42, SpawnKind::NpcCorpse);
+    receive_cast_answer(
+        &mut app,
+        stamp.session_id,
+        eq_client_core::CastAnswer::Pending {
+            spell_id: Some(14),
+            gem: Some(0),
+        },
+    );
+    assert!(
+        !app.world()
+            .resource::<OnlineState>()
+            .world()
+            .casting()
+            .holds_actions()
+    );
+    expect_cast_loot_gate(&mut app, &rx, true);
+}
+
+#[test]
+fn pending_cast_stale_or_unrelated_refusals_cannot_clear_the_received_hold() {
+    let (mut app, rx) = submission_app(true, 8);
+    let stamp = submitted_gem_stamp(&mut app, &rx);
+    advance_cast_phase(&mut app, stamp, SubmissionPhase::Pending);
+    for (session_id, spell_id) in [(0, 14), (stamp.session_id, 99)] {
+        receive_cast_answer(
+            &mut app,
+            session_id,
+            eq_client_core::CastAnswer::Rejected {
+                spell_id,
+                reason: "unrelated worker refusal".into(),
+                string_id: None,
+            },
+        );
+    }
+    receive_cast_answer(
+        &mut app,
+        stamp.session_id,
+        eq_client_core::CastAnswer::RequestUnconfirmed { spell_id: 99 },
+    );
+    expect_cast_loot_gate(&mut app, &rx, false);
+}
+
+#[test]
+fn pending_cast_release_followed_by_clear_does_not_stick() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        advance_cast_phase(&mut app, stamp, SubmissionPhase::Released);
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            eq_client_core::CastAnswer::Cleared { spell_id: 14 },
+        );
+        assert!(
+            !app.world()
+                .resource::<OnlineState>()
+                .world()
+                .casting()
+                .holds_actions()
+        );
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
+}

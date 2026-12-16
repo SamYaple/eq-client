@@ -33,18 +33,22 @@ pub(crate) fn melody(
         && let Some(gem) = start(&words, &mut chat, &mut online, &outbox)
     {
         super::press_gem(
-            (gem, false),
-            (&mut chat, &online, &outbox),
+            super::GemIntent::Cast(gem),
+            (&mut chat, &mut online, &outbox),
             definitions,
             (&map, options.as_deref()),
             real.now(),
         );
     }
     if let Some(gem) = online.take_melody_step() {
-        stop_song(&online, &outbox);
+        let stopped = stop_song(&online, &outbox);
         super::press_gem(
-            (gem, false),
-            (&mut chat, &online, &outbox),
+            if stopped {
+                super::GemIntent::AfterStop(gem)
+            } else {
+                super::GemIntent::Cast(gem)
+            },
+            (&mut chat, &mut online, &outbox),
             definitions,
             (&map, options.as_deref()),
             real.now(),
@@ -85,16 +89,18 @@ fn start(
 }
 
 /// The program's song stop, as `/stopsong` sends it.
-fn stop_song(online: &crate::online::OnlineState, outbox: &crate::outbox::Outbox) {
-    let _ = outbox.post(online.world(), |stamp| {
-        ClientCommand::Casting(
-            Stamp {
-                session_id: stamp.session_id,
-                created: stamp.created,
-            }
-            .on(CastCommand::StopSong),
-        )
-    });
+fn stop_song(online: &crate::online::OnlineState, outbox: &crate::outbox::Outbox) -> bool {
+    outbox
+        .post(online.world(), |stamp| {
+            ClientCommand::Casting(
+                Stamp {
+                    session_id: stamp.session_id,
+                    created: stamp.created,
+                }
+                .on(CastCommand::StopSong),
+            )
+        })
+        .is_ok()
 }
 
 #[cfg(test)]
