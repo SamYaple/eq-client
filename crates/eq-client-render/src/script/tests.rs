@@ -5506,3 +5506,376 @@ fn viewport_slash_changes_the_same_local_state_and_world_aim_stays_inside_it() {
         None
     );
 }
+
+#[derive(Clone, Copy, Debug)]
+enum LootGemPhase {
+    Queued,
+    Pending,
+    Released,
+    Began,
+}
+
+fn loot_gem_answer(app: &mut App, event: eq_client_core::CastAnswer) {
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [eq_client_core::WorldEvent::CastAnswer(Admitted {
+            session_id: 5,
+            event,
+        })],
+    );
+}
+
+fn loot_gem_began(app: &mut App) {
+    crate::online::testing::spell(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        eq_client_core::SpellUpdate::Began {
+            caster_id: 7,
+            spell_id: 14,
+            duration_ms: 10000,
+        },
+    );
+}
+
+fn loot_gem_world(enabled: bool) -> crate::online::OnlineState {
+    use crate::online::{OnlineState, testing};
+    let mut online = OnlineState::new(true);
+    testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
+    let mut player = testing::player(7);
+    player.class = Some(2);
+    player.memorized_spells[0] = Some(14);
+    player.spell_refresh_ms = Some([0; 8]);
+    testing::admit(&mut online, 5, player);
+    testing::casting_options(&mut online, enabled);
+    testing::inventory(
+        &mut online,
+        eq_client_core::inventory::InventoryUpdate::Snapshot(Vec::new()),
+    );
+    let mut corpse = testing::pet(9, 7);
+    corpse.kind = eq_client_core::SpawnKind::NpcCorpse;
+    corpse.name = "Test corpse".into();
+    testing::spawns(&mut online, vec![corpse]);
+    online.select_target(Some(9));
+    online
+}
+
+// The original cast samples remain relative to the real gem submission,
+// after the ordinary Loot and Target Self keys establish their owners.
+const LOOT_GEM_AT: u64 = 250;
+
+fn scripted_gem_loot_setup(
+    enabled: bool,
+    auto: bool,
+) -> (
+    App,
+    std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+) {
+    use eq_client_core::{ClientCommand, targets::TargetCommand};
+    let target = ClickTarget::Trade(TradeClick::Take(0));
+    let (mut app, _) = background(vec![
+        Step::Press(vec![KeyCode::KeyL]),
+        Step::Wait(Duration::from_millis(100)),
+        Step::Press(vec![KeyCode::F1]),
+        Step::Wait(Duration::from_millis(100)),
+        Step::Press(vec![KeyCode::KeyG]),
+        Step::Wait(Duration::from_millis(100)),
+        if auto {
+            Step::RightClick(target)
+        } else {
+            Step::Click(target)
+        },
+        Step::Wait(Duration::from_secs(2)),
+    ]);
+    let rx = scripted_loot_input(&mut app, loot_gem_world(enabled));
+    // Match target selection and the production trade-before-HUD edge;
+    // neither the loot window nor the gem hold is injected by the fixture.
+    app.init_resource::<crate::entities::NearbyEntities>()
+        .add_systems(Update, crate::target::input.before(crate::trade::input))
+        .add_systems(
+            Update,
+            crate::hud::actions.after(crate::trade::no_drop::confirm),
+        );
+    for (act, key) in [(Act::TargetSelf, KeyCode::F1), (Act::Gem(0), KeyCode::KeyG)] {
+        crate::keys::testing::bind(&mut app, act, crate::keys::Chord::key(key));
+    }
+    frame_at(&mut app, 0);
+    let opened = rx.try_recv().unwrap();
+    assert!(
+        matches!(
+            opened,
+            ClientCommand::Looting(Stamped {
+                stamp: Stamp { session_id: 5, .. },
+                command: LootCommand::Open { corpse_id: 9 },
+            })
+        ),
+        "the Loot key must establish the real window: {opened:?}"
+    );
+    assert!(
+        app.world()
+            .resource::<crate::trade::TradeState>()
+            .has_loot_window()
+    );
+    assert!(rx.try_recv().is_err());
+    scripted_loot_listing(&mut app, 0, false);
+    frame_at(&mut app, 10);
+    assert!(rx.try_recv().is_err());
+    frame_at(&mut app, 120);
+    let selected = rx.try_recv().unwrap();
+    assert!(
+        matches!(
+            selected,
+            ClientCommand::Target(Stamped {
+                stamp: Stamp { session_id: 5, .. },
+                command: TargetCommand::Select {
+                    spawn_id: Some(7),
+                    ..
+                },
+            })
+        ),
+        "Target Self must restore the gem's real target: {selected:?}"
+    );
+    assert_eq!(
+        app.world()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .target()
+            .selected,
+        Some(7)
+    );
+    assert!(rx.try_recv().is_err());
+    frame_at(&mut app, 130);
+    assert!(rx.try_recv().is_err());
+    (app, rx)
+}
+
+fn loot_gem_frame(app: &mut App, ms: u64) {
+    frame_at(app, LOOT_GEM_AT + ms);
+}
+
+fn gem_take_observation(app: &App, ms: u64, button: MouseButton) -> (String, usize, usize) {
+    let world = app.world();
+    let script = world.resource::<Script>();
+    let mouse = world.resource::<ButtonInput<MouseButton>>();
+    let online = world.resource::<crate::online::OnlineState>().world();
+    let cell = script.pressed.map(|entity| {
+        (
+            entity,
+            world.get::<crate::trade::Action>(entity),
+            world.get::<Interaction>(entity),
+            world.get::<crate::tooltip::ScriptPressed>(entity).is_some(),
+        )
+    });
+    let pressed = mouse.just_pressed(button);
+    let released = mouse.just_released(button);
+    let trace = format!(
+        "gem+{ms}: step={:?} owner={} pointer={:?} cell={cell:?} clicked={:?} mouse={}/{pressed}/{released} window={} ability_pending={} cursor={} casting={:?} options={:?} loot={:?}",
+        script.current,
+        script.background_owns_input(),
+        world.get_resource::<ScriptPointer>(),
+        script.clicked,
+        mouse.pressed(button),
+        world
+            .resource::<crate::trade::TradeState>()
+            .has_loot_window(),
+        online.ability_reply_pending(),
+        online
+            .inventory()
+            .items()
+            .contains_key(&eq_client_core::inventory::InventorySlot::CURSOR),
+        online.casting(),
+        online.casting_options_result(),
+        online
+            .loot()
+            .map(|loot| (loot.corpse_id, loot.items.contains_key(&0))),
+    );
+    if pressed {
+        assert_eq!(script.clicked, Some(button), "{trace}");
+        assert!(
+            matches!(
+                cell,
+                Some((
+                    _,
+                    Some(crate::trade::Action::Take { place: 0, .. }),
+                    Some(Interaction::Pressed),
+                    true
+                ))
+            ),
+            "a real press must reach the original Take cell: {trace}"
+        );
+    }
+    (trace, usize::from(pressed), usize::from(released))
+}
+
+fn scripted_gem_take_phase(enabled: bool, auto: bool, phase: LootGemPhase) {
+    use eq_client_core::ClientCommand;
+    let (mut app, rx) = scripted_gem_loot_setup(enabled, auto);
+    loot_gem_frame(&mut app, 0);
+    let gem = rx.try_recv().unwrap();
+    assert!(
+        matches!(
+            gem,
+            ClientCommand::Casting(Stamped {
+                stamp: Stamp { session_id: 5, .. },
+                command: eq_client_core::CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 14,
+                    target_id: 7
+                },
+            })
+        ),
+        "the real scripted key must submit first: {gem:?}"
+    );
+    assert!(rx.try_recv().is_err());
+    if !matches!(phase, LootGemPhase::Queued) {
+        loot_gem_answer(
+            &mut app,
+            eq_client_core::CastAnswer::Pending {
+                spell_id: Some(14),
+                gem: Some(0),
+            },
+        );
+    }
+    loot_gem_frame(&mut app, 10);
+    if matches!(phase, LootGemPhase::Released | LootGemPhase::Began) {
+        loot_gem_answer(
+            &mut app,
+            eq_client_core::CastAnswer::Pending {
+                spell_id: None,
+                gem: None,
+            },
+        );
+    }
+    loot_gem_frame(&mut app, 20);
+    if matches!(phase, LootGemPhase::Began) {
+        loot_gem_began(&mut app);
+    }
+    let button = if auto {
+        MouseButton::Right
+    } else {
+        MouseButton::Left
+    };
+    let mut trace = Vec::new();
+    let (mut presses, mut releases) = (0, 0);
+    for ms in [30, 120, 250, 400, 550, 700, 850, 1000] {
+        loot_gem_frame(&mut app, ms);
+        let (row, pressed, released) = gem_take_observation(&app, ms, button);
+        trace.push(row);
+        presses += pressed;
+        releases += released;
+    }
+    let commands: Vec<_> = rx.try_iter().collect();
+    let evidence = format!(
+        "enabled={enabled} auto={auto} phase={phase:?} commands={commands:?}\n{}",
+        trace.join("\n")
+    );
+    assert_eq!(
+        (presses, releases),
+        (1, 1),
+        "one actual gesture: {evidence}"
+    );
+    if enabled && matches!(phase, LootGemPhase::Began) {
+        assert!(
+            matches!(commands.as_slice(), [ClientCommand::Looting(Stamped {
+            stamp: Stamp { session_id: 5, .. },
+            command: LootCommand::Take { corpse_id: 9, own_id: 7, place: 0, auto: sent },
+        })] if *sent == auto),
+            "only the fresh post-Began take: {evidence}"
+        );
+    } else {
+        assert!(commands.is_empty(), "{evidence}");
+        finish_refused_gem_take(&mut app, &rx, enabled, phase);
+    }
+}
+
+fn finish_refused_gem_take(
+    app: &mut App,
+    rx: &std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+    enabled: bool,
+    phase: LootGemPhase,
+) {
+    if matches!(phase, LootGemPhase::Queued) {
+        loot_gem_answer(
+            app,
+            eq_client_core::CastAnswer::Pending {
+                spell_id: Some(14),
+                gem: Some(0),
+            },
+        );
+    }
+    loot_gem_frame(app, 1050);
+    if matches!(phase, LootGemPhase::Queued | LootGemPhase::Pending) {
+        loot_gem_answer(
+            app,
+            eq_client_core::CastAnswer::Pending {
+                spell_id: None,
+                gem: None,
+            },
+        );
+    }
+    loot_gem_frame(app, 1075);
+    loot_gem_began(app);
+    loot_gem_frame(app, 1100);
+    assert_eq!(
+        app.world()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .casting()
+            .holds_courtesy(),
+        !enabled,
+        "the real decision must clear the independent submission hold"
+    );
+    crate::online::testing::spell(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        eq_client_core::SpellUpdate::Interrupted {
+            caster_id: 7,
+            message_id: 0,
+            caster_name: None,
+        },
+    );
+    for ms in [1300, 1600] {
+        loot_gem_frame(app, ms);
+    }
+    assert!(
+        !app.world()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .casting()
+            .holds_courtesy()
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "a refused script click cannot replay after the hold clears"
+    );
+    assert!(
+        app.world()
+            .resource::<crate::confirm::Asked>()
+            .question()
+            .is_none()
+    );
+}
+
+#[test]
+fn scripted_trade_take_waits_for_real_gem_decisions_without_replay() {
+    let mut failed = Vec::new();
+    for enabled in [false, true] {
+        for auto in [false, true] {
+            for phase in [
+                LootGemPhase::Queued,
+                LootGemPhase::Pending,
+                LootGemPhase::Released,
+                LootGemPhase::Began,
+            ] {
+                // Keep every assertion and panic output, but still measure all
+                // sixteen independent fixtures when an earlier variant fails.
+                if std::panic::catch_unwind(|| scripted_gem_take_phase(enabled, auto, phase))
+                    .is_err()
+                {
+                    failed.push((enabled, auto, phase));
+                }
+            }
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "failed scripted Take variants: {failed:?}"
+    );
+}
