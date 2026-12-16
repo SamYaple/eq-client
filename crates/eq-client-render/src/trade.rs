@@ -109,7 +109,6 @@ impl TradeState {
             || world.combining().is_some()
             || world.training().is_some()
             || world.inventory_moves_pending()
-            || world.casting().holds_courtesy()
         {
             return;
         }
@@ -165,6 +164,11 @@ impl TradeState {
         self.right_clicked.map(|(_, id)| id)
     }
 
+    #[cfg(test)]
+    pub(crate) const fn has_loot_window(&self) -> bool {
+        self.loot.is_some()
+    }
+
     fn open_loot(
         &mut self,
         online: &mut OnlineState,
@@ -173,8 +177,8 @@ impl TradeState {
         corpse_id: u16,
         name: String,
     ) -> Result<(), &'static str> {
-        if online.world().ability_reply_pending() {
-            return Ok(());
+        if online.world().ability_reply_pending() || online.world().casting().holds_courtesy() {
+            return Err("Wait for the current action");
         }
         outbox
             .send(
@@ -605,7 +609,9 @@ pub(super) fn input(
         .filter(|action| !matches!(action, Action::Take { .. }))
         .copied()
         .collect();
-    clicked.extend(loot_buttons.actions(online.world(), &mut trade.loot_press, real.now()));
+    let (takes, right_take) =
+        loot_buttons.actions(online.world(), &mut trade.loot_press, real.now());
+    clicked.extend(takes);
     match *escape {
         super::escape::Escape::Close(windows::WindowId::Loot) => clicked.push(Action::EndLoot),
         super::escape::Escape::Close(windows::WindowId::Merchant) => {
@@ -841,7 +847,7 @@ pub(super) fn input(
                 if let Some(question) =
                     no_drop::question(online.world(), session_id, place, auto, loot_no_drop)
                 {
-                    trade.no_drop.want(question);
+                    trade.no_drop.want(question, right_take);
                     continue;
                 }
                 if let Some(window) = trade
@@ -1020,6 +1026,9 @@ pub(super) fn input(
         .loot
         .as_ref()
         .filter(|window| window.loot_all && window.pending.is_none())
+        // Both explicit Loot All and automatic continuation retain their work
+        // through casting, independently of the manual courtesy choice.
+        .filter(|_| !crate::spellbook::action_pending(online.world()))
         .filter(|_| !online.world().ability_reply_pending())
         .filter(|_| !trade.range.closing(online.world()))
         .filter(|_| loot_clicks::cursor_empty(online.world()))

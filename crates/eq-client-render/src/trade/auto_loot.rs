@@ -254,4 +254,43 @@ mod tests {
             assert!(rx.try_recv().is_err(), "case {case}");
         }
     }
+
+    #[test]
+    fn loot_casting_automatic_open_keeps_the_candidate_until_casting_finishes() {
+        for enabled in [false, true] {
+            let (mut online, mut state, outbox, rx, stamp) = fixture();
+            testing::casting_options(&mut online, enabled);
+            testing::spell(
+                &mut online,
+                eq_client_core::SpellUpdate::Began {
+                    caster_id: 7,
+                    spell_id: 42,
+                    duration_ms: 10000,
+                },
+            );
+            state.follow_automatic(online.world(), true, Instant::now());
+            state.open_automatic(&mut online, &outbox, stamp);
+            assert!(rx.try_recv().is_err());
+            assert_eq!(state.automatic.candidates.len(), 1);
+            assert!(state.automatic.active.is_none());
+            testing::spell(
+                &mut online,
+                eq_client_core::SpellUpdate::Interrupted {
+                    caster_id: 7,
+                    message_id: 0,
+                    caster_name: None,
+                },
+            );
+            state.open_automatic(&mut online, &outbox, stamp);
+            assert!(matches!(
+                rx.try_recv().unwrap(),
+                ClientCommand::Looting(Stamped {
+                    command: LootCommand::Open { corpse_id: 9 },
+                    ..
+                })
+            ));
+            assert!(rx.try_recv().is_err());
+            assert!(state.automatic.candidates.is_empty());
+        }
+    }
 }

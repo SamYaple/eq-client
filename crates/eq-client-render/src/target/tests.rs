@@ -1103,6 +1103,143 @@ fn scene_camera(app: &mut App) {
     ));
 }
 
+fn loot_casting_input_app(
+    enabled: bool,
+    pending: bool,
+    song: bool,
+) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+    let mut app = crate::testing::app();
+    let mut online = OnlineState::new(true);
+    let mut player = crate::online::testing::player(7);
+    player.class = Some(if song { 8 } else { 2 });
+    crate::online::testing::admit(&mut online, 1, player);
+    crate::online::testing::casting_options(&mut online, enabled);
+    crate::online::testing::spell(
+        &mut online,
+        eq_client_core::SpellUpdate::Began {
+            caster_id: 7,
+            spell_id: 42,
+            duration_ms: 10000,
+        },
+    );
+    if song {
+        crate::online::testing::news(
+            &mut online,
+            [eq_client_core::WorldEvent::CastAnswer(Admitted {
+                session_id: 1,
+                event: eq_client_core::CastAnswer::Singing { spell_id: Some(42) },
+            })],
+        );
+    }
+    crate::online::testing::pending_cast(&mut online, pending.then_some(43));
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    app.insert_resource(online)
+        .insert_resource(Outbox::new(Some(tx)))
+        .add_systems(Update, (input, crate::trade::input).chain());
+    crate::keys::testing::install(&mut app);
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .installed_client = eq_client_assets::ui::InstalledClient::Titanium;
+    scene_camera(&mut app);
+    body_at_origin(&mut app, 42, SpawnKind::NpcCorpse);
+    app.world_mut()
+        .resource_mut::<OnlineState>()
+        .select_target(Some(42));
+    (app, rx)
+}
+
+#[test]
+fn loot_casting_real_right_click_and_loot_key_share_the_applied_gate() {
+    for right in [false, true] {
+        for (enabled, pending, song) in [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (false, false, true),
+        ] {
+            let (mut app, rx) = loot_casting_input_app(enabled, pending, song);
+            if right {
+                let world = app.world_mut();
+                let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+                windows
+                    .single_mut(world)
+                    .unwrap()
+                    .set_cursor_position(Some(Vec2::new(400.0, 300.0)));
+                app.world_mut()
+                    .resource_mut::<ButtonInput<MouseButton>>()
+                    .press(MouseButton::Right);
+                app.update();
+                app.world_mut()
+                    .resource_mut::<ButtonInput<MouseButton>>()
+                    .clear();
+                app.world_mut()
+                    .resource_mut::<ButtonInput<MouseButton>>()
+                    .release(MouseButton::Right);
+            } else {
+                crate::keys::testing::bind(
+                    &mut app,
+                    Act::Loot,
+                    crate::keys::Chord::key(KeyCode::KeyL),
+                );
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(KeyCode::KeyL);
+            }
+            app.update();
+            let sent: Vec<_> = rx.try_iter().collect();
+            let opens = sent
+                .iter()
+                .filter(|command| {
+                    matches!(
+                        command,
+                        ClientCommand::Looting(Stamped {
+                            stamp: Stamp { session_id: 1, .. },
+                            command: eq_client_core::loot::LootCommand::Open { corpse_id: 42 }
+                        })
+                    )
+                })
+                .count();
+            let allowed = !pending && (enabled || song);
+            assert_eq!(
+                opens,
+                usize::from(allowed),
+                "right={right} enabled={enabled} pending={pending} song={song}: {sent:?}"
+            );
+            assert!(
+                sent.iter().all(|command| matches!(
+                    command,
+                    ClientCommand::Looting(Stamped {
+                        command: eq_client_core::loot::LootCommand::Open { corpse_id: 42 },
+                        ..
+                    }) | ClientCommand::Target(Stamped {
+                        command: TargetCommand::Select {
+                            spawn_id: Some(42),
+                            ..
+                        },
+                        ..
+                    })
+                )),
+                "{sent:?}"
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<crate::trade::TradeState>()
+                    .has_loot_window(),
+                allowed
+            );
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .clear();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear();
+            app.update();
+            assert!(rx.try_recv().is_err(), "no held replay");
+        }
+    }
+}
+
 #[test]
 fn a_native_spawn_click_queues_one_offer_and_keeps_the_outbox_feedback() {
     use crate::online::testing as session;

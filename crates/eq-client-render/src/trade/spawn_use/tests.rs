@@ -448,3 +448,46 @@ fn right_click_consider_keeps_the_normal_combat_capability_guard() {
     assert!(rx.try_recv().is_err());
     unchanged_target(&app);
 }
+
+#[test]
+fn loot_casting_script_open_never_reports_a_send_when_held() {
+    for enabled in [false, true] {
+        for pending in [false, true] {
+            let mut corpse = actor(Some(1), 3.0);
+            corpse.kind = SpawnKind::NpcCorpse;
+            let (mut app, rx) = app(corpse, None);
+            app.world_mut()
+                .resource_scope(|world, mut online: Mut<OnlineState>| {
+                    online.select_target(Some(8));
+                    testing::casting_options(&mut online, enabled);
+                    testing::spell(
+                        &mut online,
+                        eq_client_core::SpellUpdate::Began {
+                            caster_id: 7,
+                            spell_id: 42,
+                            duration_ms: 10000,
+                        },
+                    );
+                    testing::pending_cast(&mut online, pending.then_some(43));
+                    let revision = online.world().spawn(8).unwrap().revision;
+                    let result = TradeState::default().script_interact(
+                        &mut online,
+                        world.resource::<Outbox>(),
+                        &mut Shown::default(),
+                        InstalledClient::Titanium,
+                        (1, 8, revision),
+                    );
+                    assert_eq!(result.is_ok(), enabled && !pending, "{result:?}");
+                });
+            let commands = sent(&rx);
+            assert_eq!(commands.len(), usize::from(enabled && !pending));
+            assert!(commands.iter().all(|command| matches!(
+                command,
+                ClientCommand::Looting(Stamped {
+                    command: LootCommand::Open { corpse_id: 8 },
+                    ..
+                })
+            )));
+        }
+    }
+}
