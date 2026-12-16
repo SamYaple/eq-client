@@ -559,14 +559,22 @@ impl GemRightClick<'_, '_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum GemPress {
+    Cast(u8),
+    Forget(u8),
+    /// A melody step already queued its separate song stop.
+    AfterStop(u8),
+}
+
 /// Presses a gem through the one request path, as a click or its key
 /// does: the cast or forget goes when the checks pass, else its refusal is
 /// said. The melody's steps press here too.
 pub(super) fn press_gem(
-    (gem, forgetting): (u8, bool),
+    press: GemPress,
     (chat, online, outbox): (
         &mut super::chat::ChatState,
-        &super::online::OnlineState,
+        &mut super::online::OnlineState,
         &crate::outbox::Outbox,
     ),
     (names, messages, settings): (
@@ -582,6 +590,8 @@ pub(super) fn press_gem(
     let Some(player) = world.player() else {
         return false;
     };
+    let (GemPress::Cast(gem) | GemPress::Forget(gem) | GemPress::AfterStop(gem)) = press;
+    let forgetting = matches!(press, GemPress::Forget(_));
     let spell = world.gem(usize::from(gem));
     let checks = requests::CastChecks {
         spell_level: spell
@@ -594,7 +604,7 @@ pub(super) fn press_gem(
         }),
         auto_stand: options.is_none_or(|options| options.options.allow_auto_stand),
     };
-    requests::spell_at(
+    let sent = requests::spell_at(
         chat,
         world,
         player,
@@ -609,7 +619,16 @@ pub(super) fn press_gem(
         (messages, map),
         || super::invisibility::drop_before_cast(world, outbox, names, settings.0.installed_client),
         now,
-    )
+    );
+    // An ordinary press during singing only asks to stop the song.
+    if sent
+        && !forgetting
+        && (world.casting().singing.is_none() || matches!(press, GemPress::AfterStop(_)))
+        && let Some(spell) = spell
+    {
+        online.queued_gem(spell, now);
+    }
+    sent
 }
 
 /// Sends fresh admitted spell/posture requests; server events determine results.
@@ -709,8 +728,12 @@ pub(super) fn actions(
             online.clear_melody();
         }
         press_gem(
-            (gem, forget.is_some()),
-            (&mut chat, &online, &outbox),
+            if forget.is_some() {
+                GemPress::Forget(gem)
+            } else {
+                GemPress::Cast(gem)
+            },
+            (&mut chat, &mut online, &outbox),
             (&definitions.0, &definitions.1, &definitions.2),
             (&keys.map, options.as_deref()),
             real.now(),

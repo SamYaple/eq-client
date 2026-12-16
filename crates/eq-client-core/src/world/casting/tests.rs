@@ -362,3 +362,107 @@ fn a_cast_begun_under_another_spell_ends_with_the_requested_ones_result() {
     assert_eq!(casting.observe(7, &gems, &ended(42), now), None);
     assert!(casting.cast.is_some());
 }
+
+#[test]
+fn queued_gem_decisions_account_for_one_press_without_releasing_a_worker_hold() {
+    let now = Instant::now();
+    let mut casting = Casting::default();
+    casting.queued_gem(14, now);
+    casting.queued_gem(14, now + Duration::from_secs(1));
+    casting.decided_gem(99);
+    assert_eq!(casting.queued_gems.len(), 2);
+    assert_eq!(casting.pending, None);
+    assert!(casting.holds_courtesy());
+    casting.receive_pending(Some(14), Some(0), now);
+    assert_eq!(casting.queued_gems, [(14, now + Duration::from_secs(1))]);
+    casting.decided_gem(14);
+    assert_eq!(casting.queued_gems, []);
+    assert_eq!(casting.pending, Some(14));
+    casting.expire_local_waits(now + Duration::from_secs(7));
+    assert!(casting.holds_actions());
+    assert!(casting.holds_courtesy());
+}
+
+#[test]
+fn queued_gem_expiry_and_reset_do_not_create_a_cast_or_recovery() {
+    let now = Instant::now();
+    let mut casting = Casting::default();
+    casting.queued_gem(14, now);
+    casting.expire_local_waits(now + Duration::from_millis(5999));
+    assert!(casting.holds_actions());
+    casting.expire_local_waits(now + Duration::from_secs(6));
+    assert!(!casting.holds_actions());
+    assert_eq!(casting.cast, None);
+    assert_eq!(casting.cooldowns.remaining(14, now), Duration::ZERO);
+    casting.queued_gem(14, now);
+    casting.drop_actions();
+    assert!(!casting.holds_courtesy());
+    casting.queued_gem(14, now);
+    casting.reset_cooldowns();
+    assert!(!casting.holds_actions());
+}
+
+#[test]
+fn released_cast_wait_ends_on_instant_result_without_losing_another_request() {
+    let now = Instant::now();
+    let mut casting = Casting::default();
+    let gems = [Some(14); 8];
+    for result in [
+        SpellUpdate::Mana {
+            spell_id: 14,
+            keep_casting: false,
+        },
+        SpellUpdate::BarRefresh {
+            slot: 0,
+            spell_id: 14,
+            reduction_ms: 0,
+        },
+    ] {
+        casting.receive_pending(Some(14), Some(0), now);
+        casting.receive_pending(None, None, now);
+        assert!(casting.holds_courtesy());
+        assert!(!casting.release_hold(15));
+        casting.observe(
+            7,
+            &gems,
+            &SpellUpdate::Mana {
+                spell_id: 15,
+                keep_casting: false,
+            },
+            now,
+        );
+        assert!(casting.holds_courtesy());
+        casting.queued_gem(15, now);
+        casting.observe(7, &gems, &result, now);
+        assert!(casting.holds_actions());
+        casting.decided_gem(15);
+        assert!(!casting.holds_actions());
+    }
+}
+
+#[test]
+fn released_cast_wait_expires_without_losing_a_late_alias_or_an_active_cast() {
+    let now = Instant::now();
+    let mut casting = Casting::default();
+    casting.receive_pending(Some(14), Some(0), now);
+    casting.receive_pending(None, None, now);
+    casting.expire_local_waits(now + Duration::from_secs(6));
+    assert!(!casting.holds_courtesy());
+    let later = now + Duration::from_secs(7);
+    casting.observe(
+        7,
+        &[None; 8],
+        &SpellUpdate::Began {
+            caster_id: 7,
+            spell_id: 93,
+            duration_ms: 3000,
+        },
+        later,
+    );
+    assert_eq!(casting.requested, Some(14));
+    casting.receive_pending(Some(15), None, later);
+    casting.receive_pending(None, None, later);
+    assert!(casting.release_hold(15));
+    assert_eq!(casting.cast, Some((93, later, Duration::from_secs(3))));
+    assert!(casting.holds_actions());
+}

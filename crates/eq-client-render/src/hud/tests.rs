@@ -475,6 +475,10 @@ fn titanium_locked_gem_clicks_each_print_once_without_casting_or_echoing_a_song_
             ..
         }))
     ));
+    assert!(
+        !world(&app).casting().holds_actions(),
+        "a song stop queues no new cast"
+    );
     assert!(rx.try_recv().is_err());
 }
 
