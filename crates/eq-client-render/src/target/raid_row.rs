@@ -4,9 +4,9 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use eq_client_core::world::ClientWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Actor {
-    id: u16,
-    incarnation: u64,
+enum Actor {
+    Own { id: u16, incarnation: Option<u64> },
+    Spawn { id: u16, incarnation: u64 },
 }
 
 #[derive(Debug)]
@@ -101,10 +101,20 @@ fn member(world: &ClientWorld, name: &str) -> bool {
 fn actor(online: &OnlineState, name: &str, rule: TargetByName) -> Option<Actor> {
     let ids = targetable(online.world().spawns().keys().copied(), online);
     let id = named(rule, &ids, online, name)?;
-    Some(Actor {
-        id,
-        incarnation: online.world().spawn(id)?.incarnation,
-    })
+    let world = online.world();
+    if world.is_player(id) {
+        // Admission identifies the player even without an extra spawn record.
+        // When present, that record still participates in freshness checks.
+        Some(Actor::Own {
+            id,
+            incarnation: world.spawn(id).map(|spawn| spawn.incarnation),
+        })
+    } else {
+        Some(Actor::Spawn {
+            id,
+            incarnation: world.spawn(id)?.incarnation,
+        })
+    }
 }
 
 impl Request {

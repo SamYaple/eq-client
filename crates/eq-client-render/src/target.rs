@@ -1328,6 +1328,14 @@ const EMPTY_TARGET_NAME: &str = "Use /target Name";
 /// a numeric suffix. The caller supplies eligible spawns and reads
 /// underscores in the query as spaces.
 fn nearest_named(ids: &[u16], online: &OnlineState, query: &str) -> Option<u16> {
+    // The admitted actor need not also have an entry in the zone's spawn map.
+    // Only the full current name gets this route; other prefixes use the list.
+    if let Some(player) = online.world().player().filter(|player| {
+        player.name.replace('_', " ").eq_ignore_ascii_case(query)
+            && unavailable(online, player.spawn_id).is_none()
+    }) {
+        return Some(player.spawn_id);
+    }
     if let Some(exact) = ids.iter().copied().find(|id| {
         online.world().spawn(*id).is_some_and(|spawn| {
             spawn
