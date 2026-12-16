@@ -275,6 +275,41 @@ departures are offered. It defaults to off. An unanswered attempt
 releases the kneel after 12 seconds without confirming a heal or a
 stock update. Server behavior during movement still needs a live check.
 
+**Act While Casting** is an off-by-default Dangerous choice where gameplay
+departures are offered. Only a matching local worker application enables the
+manual courtesy override; a queued setting does not. It covers manual
+memorizing, scribing, bag opening, book reading, ground dropping, looting and
+Raid-row targeting without queuing a hotkey to fire after the cast. Unanswered
+cast requests, item/gem casts, strikes, ranged actions, independent inventory/book
+work and existing Bard song rules keep their holds. Automatic looting, book-opening
+posture and saved spell-set automation keep their original behavior. Ordinary
+spellbook-slot Swap/Delete do not acquire a cast hold, independently of the
+option; gem Forget retains its pending-request checks. Bandolier has no client
+command/UI implementation here. Worker admission and local UI activity do not
+establish server acceptance or that an ongoing cast survives an action; the
+attended P99 checks remain separate.
+
+Hotbuttons and bound socials remain usable during casting, even while a cast
+request awaits acknowledgement, with either Act While Casting setting. This
+is an intentional departure from Titanium's general mid-cast hotbutton hold.
+Each dispatched command still enforces its own hard restrictions; this does
+not queue a refused gem, item cast, strike or ranged action for later. The
+independent outstanding Begging/Pick Pockets ability-reply guard still holds
+hotbar input and is not a casting guard. Pet orders, auto-attack toggles and
+ordinary chat can therefore run from a social while the current cast continues.
+Bare `/attack` toggles through the ordinary combat owner in request order;
+`/attack on` and `/attack off` remain explicit, idempotent choices. Refusals
+never queue a toggle to replay later.
+
+On Titanium, Bind Wound keeps separate input rules: a direct Actions skill
+button and its hotbutton have no casting veto, while `/doability` checks the
+active spell, the verified installed class-8
+exception and Act While Casting. Other skills and generations keep their
+existing behavior. Missing installed spell metadata never grants an exemption.
+No broader native pending-counter lifetime is inferred. Inventory and target
+admission remain the worker's responsibility; attended server checks are
+separate from local dispatch.
+
 A previous successful login/chat or individual action test is useful evidence for
 that scenario and revision, not a full current-client certification. Synthetic
 protocol/reducer tests, official-client observations, offline asset renders and

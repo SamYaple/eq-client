@@ -356,10 +356,9 @@ impl SpellNames {
     /// spell's class levels in them, where the session falls back to its
     /// memorized test (6.542).
     ///
-    /// Labelled: the program also needs the spell's byte +0x1c4 to be 0.
-    /// That byte isn't mapped to a spells file field yet (read R49-48c), so
-    /// a spell of the class's with it set counts as a song here and not in
-    /// the program.
+    /// This legacy item/song classification remains level-only. The verified
+    /// input exception additionally requires the installed discipline flag
+    /// to be known clear; see `installed_bard_cast_exempt`.
     pub(crate) fn installed_class_spell(&self, id: u32, class: u32) -> Option<bool> {
         if !matches!(
             self.0.readiness(),
@@ -370,6 +369,17 @@ impl SpellNames {
         let index = usize::try_from(class.checked_sub(1)?).ok()?;
         let level = (*self.spell(id)?.class_levels.get(index)?)?;
         Some(level != 0 && level != u8::MAX)
+    }
+
+    /// The installed spell qualifies for the input-specific class-8 exception.
+    /// The caller must also verify the actor's class. Missing metadata grants
+    /// no exemption and does not change the legacy item/song classifier.
+    pub(crate) fn installed_bard_cast_exempt(&self, id: u32) -> bool {
+        self.installed_class_spell(id, 8) == Some(true)
+            && self
+                .spell(id)
+                .and_then(eq_client_assets::spells::Definition::discipline)
+                == Some(false)
     }
 
     /// Group from an installed definition. Replayed definitions have no
@@ -644,7 +654,7 @@ pub(super) fn update(
         selection.deletion.cancel();
         return;
     }
-    let pending = action_pending(world) || selection.deletion.queued;
+    let pending = scribe_pending(world) || selection.deletion.queued;
     if !pending && accepts_input && scribe.any() {
         selection.message = match request_scribe(
             online.as_deref(),
@@ -705,15 +715,20 @@ pub(super) fn update(
     if searching {
         selection.deletion.cancel();
     } else {
+        let edit_pending = book_edit_pending(world) || selection.deletion.queued;
         delete_input(
             &deletion_clicks,
             &mut selection,
             (world, outbox.as_deref()),
             &names,
-            (accepts_input && !pending, asks),
+            (accepts_input && !edit_pending, asks),
         );
     }
-    refresh_actions(&mut deletion, &selection.deletion, !searching);
+    refresh_actions(
+        &mut deletion,
+        &selection.deletion,
+        !searching && !book_edit_pending(world),
+    );
     let clicked_gems: Vec<u8> = gem_clicks.iter().map(|GemChoice(gem)| *gem).collect();
     let (requested, gem_hint) = refresh_gems(
         (&mut gems, &clicked_gems),
@@ -899,7 +914,21 @@ pub(crate) fn action_pending(world: &ClientWorld) -> bool {
 /// Bard is singing ([I], read R49-48 a): the program's answer leaves the
 /// song alone (R49-21c).
 pub(crate) fn memorize_pending(world: &ClientWorld) -> bool {
-    world.casting().holds_actions() || book_answer_pending(world)
+    world.casting().holds_courtesy() || book_answer_pending(world)
+}
+
+/// Book-slot edits retain independent request/answer holds, not an active cast.
+pub(crate) fn book_edit_pending(world: &ClientWorld) -> bool {
+    world.casting().pending.is_some() || book_answer_pending(world)
+}
+
+/// Scribing retains its stricter song rule with either option setting.
+pub(crate) fn scribe_pending(world: &ClientWorld) -> bool {
+    let casting = world.casting();
+    let song = casting
+        .cast
+        .is_some_and(|(spell, ..)| casting.singing == Some(u32::from(spell)));
+    song || casting.holds_courtesy() || book_answer_pending(world)
 }
 
 /// Titanium's update-driven memorization remains active while standing or
@@ -1051,8 +1080,10 @@ fn book_label(
     }
     if world.casting().pending.is_some() {
         label.push_str("\nWaiting for cast acknowledgement");
-    } else if world.casting().cast.is_some() {
-        label.push_str("\nFinish or interrupt casting before changing spells");
+    } else if world.casting().cast.is_some() && memorize_pending(world) {
+        label.push_str(
+            "\nFinish or interrupt casting before memorizing; book edits remain available",
+        );
     } else if !selection.message.is_empty() {
         label.push('\n');
         label.push_str(&selection.message);
@@ -1369,7 +1400,7 @@ fn titanium_press(
     place: Option<usize>,
     names: &SpellNames,
 ) -> Result<(), ScribeRefusal> {
-    if action_pending(world) {
+    if scribe_pending(world) {
         return Err(ScribeRefusal::Busy);
     }
     // Check 3 is unread: with nothing on the cursor the later guards answer.

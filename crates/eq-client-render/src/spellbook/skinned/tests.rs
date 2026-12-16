@@ -685,6 +685,105 @@ fn the_delete_key_asks_first_and_only_while_no_box_has_the_keyboard() {
 }
 
 #[test]
+fn a_cast_does_not_stop_book_deletion_or_waive_its_real_consent() {
+    use crate::online::testing;
+    for enabled in [false, true] {
+        let (mut app, sent) = book_app();
+        let own = app
+            .world()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .player()
+            .unwrap()
+            .spawn_id;
+        {
+            let mut online = app.world_mut().resource_mut::<crate::online::OnlineState>();
+            testing::spell(
+                &mut online,
+                SpellUpdate::Began {
+                    caster_id: own,
+                    spell_id: 42,
+                    duration_ms: 1000,
+                },
+            );
+            testing::casting_options(&mut online, enabled);
+        }
+        press_delete(&mut app);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Asked>().question(),
+            Some(Question::DeleteSpell { slot: 1, spell: 42 })
+        );
+        assert!(sent.try_recv().is_err());
+        answer_dialog(&mut app, true);
+        app.update();
+        assert!(matches!(
+            sent.try_recv(),
+            Ok(ClientCommand::Spellbook(Stamped {
+                command: SpellbookCommand::Delete {
+                    slot: 1,
+                    spell_id: 42
+                },
+                ..
+            }))
+        ));
+        app.update();
+        assert!(sent.try_recv().is_err());
+    }
+}
+
+#[test]
+fn book_swapping_during_a_cast_still_requires_current_slots_and_no_pending_answer() {
+    use crate::online::testing;
+    let mut online = online();
+    let own = online.world().player().unwrap().spawn_id;
+    testing::spell(
+        &mut online,
+        SpellUpdate::Began {
+            caster_id: own,
+            spell_id: 42,
+            duration_ms: 1000,
+        },
+    );
+    let (queue, sent) = std::sync::mpsc::sync_channel(2);
+    let outbox = crate::outbox::Outbox::new(Some(queue));
+    let messages = crate::hud::messages::Messages::default();
+    let mut hand = BookHand::default();
+    choose(
+        (1, Some(42)),
+        &mut hand,
+        (online.world(), &outbox),
+        (&messages, None),
+    );
+    testing::pending_cast(&mut online, Some(43));
+    choose(
+        (9, None),
+        &mut hand,
+        (online.world(), &outbox),
+        (&messages, None),
+    );
+    assert!(sent.try_recv().is_err());
+    assert_eq!(hand.chosen, Some(Entry { slot: 1, spell: 42 }));
+    testing::pending_cast(&mut online, None);
+    choose(
+        (9, None),
+        &mut hand,
+        (online.world(), &outbox),
+        (&messages, None),
+    );
+    assert_eq!(
+        book(sent.try_recv().unwrap()),
+        SpellbookCommand::Swap {
+            from: 1,
+            to: 9,
+            from_spell: 42,
+            to_spell: None,
+        }
+    );
+    assert!(sent.try_recv().is_err());
+}
+
+#[test]
 fn with_asking_turned_off_the_delete_key_deletes_at_once() {
     let (mut app, sent) = book_app();
     app.world_mut()

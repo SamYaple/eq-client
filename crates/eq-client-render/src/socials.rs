@@ -71,6 +71,24 @@ struct Run {
 }
 
 impl State {
+    /// Seed a bound social for normal input-system tests without profile writes.
+    #[cfg(test)]
+    pub(crate) fn bound_for_test(text: &str) -> (Self, Bindings) {
+        let Request::Set(entry) = Request::parse(text).unwrap().unwrap() else {
+            panic!("social definition");
+        };
+        let mut state = Self::default();
+        state.catalog.set(entry).unwrap();
+        let id = state.catalog.named("Test").unwrap();
+        state.file.profile = Some(profile_files::CharacterProfile {
+            character: "Example".into(),
+            world: "Fixture".into(),
+        });
+        let mut bindings = Bindings::default();
+        bindings.0[0] = Some(Action::Social(id));
+        (state, bindings)
+    }
+
     pub(crate) fn imported_id(&self, slot: u8) -> Option<u32> {
         self.catalog.imported_id(slot)
     }

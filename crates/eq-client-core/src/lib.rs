@@ -103,6 +103,7 @@ pub use eq_network_game::socials;
 pub use eq_network_game::spells::BookActionStatus;
 pub use eq_network_game::spells::CastAnswer;
 pub use eq_network_game::spells::CastCommand;
+pub use eq_network_game::spells::CastingOptions;
 pub use eq_network_game::spells::SpellBook;
 pub use eq_network_game::spells::SpellUpdate;
 pub use eq_network_game::spells::SpellbookCommand;

@@ -716,16 +716,9 @@ pub(super) fn actions(
             real.now(),
         );
     }
-    if let Some(hotbar::Action::Ability(ability)) = bar_action {
-        super::abilities::use_ability(ability, &online, &outbox, liquid.feet_in(online.world()));
-    }
-    // The same use as `/discipline` and the Combat Abilities window.
-    if let Some(hotbar::Action::Discipline(spell)) = bar_action {
-        chat.disciplines.push(super::disciplines::Asked::Use(spell));
-    }
-    // Reuse the group acceptance handler or the binding's slash route.
     run_hotbar_command(
         bar_action,
+        &liquid,
         (&keys, &bar_clicks),
         (script.as_deref(), authored.as_deref(), options.as_deref()),
         (&mut online, &outbox, &mut chat),
@@ -753,6 +746,7 @@ pub(super) fn actions(
 
 fn run_hotbar_command(
     action: Option<hotbar::Action>,
+    liquid: &crate::motion::Liquid<'_, '_>,
     (keys, clicks): (&super::keys::Keys, &crate::clicks::Clicks<hotbar::Slot>),
     (script, authored, options): (
         Option<&crate::script::Script>,
@@ -766,6 +760,16 @@ fn run_hotbar_command(
     ),
 ) {
     let Some(action) = action else { return };
+    if let hotbar::Action::Ability(ability) = action {
+        super::abilities::use_ability(ability, online, outbox, liquid.feet_in(online.world()));
+        return;
+    }
+    // The same use as `/discipline` and the Combat Abilities window.
+    if let hotbar::Action::Discipline(spell) = action {
+        chat.disciplines.push(super::disciplines::Asked::Use(spell));
+        return;
+    }
+    // Reuse the group acceptance handler or the binding's slash route.
     let command = hotbar::command(action);
     if command.is_none() && action != hotbar::Action::AcceptGroup {
         return;

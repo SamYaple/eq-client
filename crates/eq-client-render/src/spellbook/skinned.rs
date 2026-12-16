@@ -8,7 +8,7 @@
 //! two, and the Delete key deletes the chosen spell, each where the session
 //! offers it; the client asks first unless the player turned that off
 //! ([`Fix::AskBeforeDeletingSpells`]).
-use super::{BookView, ScribeRefusal, SpellNames, action_pending, note, prepare_scribe};
+use super::{BookView, ScribeRefusal, SpellNames, note, prepare_scribe};
 use crate::chat::{ChatState, Said, system_line};
 use crate::confirm::{Asked, Question};
 use crate::hud::action_bar::{ActionRequests, BookChange};
@@ -405,7 +405,7 @@ fn choose(
     match hand.chosen.take() {
         Some(chosen) if chosen.slot == slot => Vec::new(),
         Some(chosen) => {
-            if action_pending(world) {
+            if super::book_edit_pending(world) {
                 hand.chosen = Some(chosen);
                 return vec![(Said::own(BUSY), true)];
             }
@@ -492,7 +492,7 @@ fn ask_deleting(
     asked: &mut Asked,
 ) -> Option<Said> {
     let chosen = hand.chosen?;
-    if action_pending(world) {
+    if super::book_edit_pending(world) {
         return Some(Said::own(BUSY));
     }
     // A question already waiting stays: this one, as when Delete is pressed
@@ -540,7 +540,7 @@ fn delete(
     requests: Option<&mut ActionRequests>,
 ) -> Option<Said> {
     let chosen = hand.chosen?;
-    if action_pending(world) {
+    if super::book_edit_pending(world) {
         return Some(Said::own(BUSY));
     }
     hand.chosen = None;
@@ -630,7 +630,7 @@ fn scribe(
         if book.is_some_and(|book| book.slots().contains(&Some(scroll))) {
             return ScribeRefusal::AlreadyScribed(names.label(scroll)).said(messages);
         }
-        if action_pending(world) {
+        if super::scribe_pending(world) {
             return Some(Said::own(ScribeRefusal::Busy.to_string()));
         }
     }

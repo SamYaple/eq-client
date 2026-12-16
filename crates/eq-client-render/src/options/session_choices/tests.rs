@@ -6,6 +6,147 @@ use eq_client_core::{WorldEvent, WorldUpdate, ZoneOffer, ZoneRejection, options:
 use eq_client_core::{ZoningAnswer, stamp::Admitted};
 use std::sync::{Mutex, mpsc};
 
+fn choose_casting(app: &mut App, enabled: bool) {
+    app.world_mut()
+        .resource_mut::<super::super::OptionsState>()
+        .options
+        .qol
+        .set(Fix::ActWhileCasting, enabled);
+}
+
+fn courtesy_held(app: &App) -> bool {
+    app.world()
+        .resource::<OnlineState>()
+        .world()
+        .casting()
+        .holds_courtesy()
+}
+
+fn next_casting(receiver: &mpsc::Receiver<ClientCommand>) -> (u64, u64, bool) {
+    receiver
+        .try_iter()
+        .find_map(|command| match command {
+            ClientCommand::Casting(Stamped {
+                stamp,
+                command:
+                    eq_client_core::CastCommand::SetOptions {
+                        request_id,
+                        act_while_casting,
+                    },
+            }) => Some((stamp.session_id, request_id, act_while_casting)),
+            _ => None,
+        })
+        .expect("an absolute local casting choice, not a spell cast")
+}
+
+fn casting_application(app: &mut App, session_id: u64, request_id: u64, enabled: bool) {
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::CastAnswer(Admitted {
+            session_id,
+            event: eq_client_core::CastAnswer::OptionsApplied {
+                request_id,
+                options: eq_client_core::CastingOptions {
+                    act_while_casting: enabled,
+                },
+            },
+        })],
+    );
+}
+
+fn casting_fixture(capacity: usize) -> (App, mpsc::Receiver<ClientCommand>) {
+    let (mut app, receiver) = fixture(capacity);
+    testing::spell(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        eq_client_core::SpellUpdate::Began {
+            caster_id: 7,
+            spell_id: 42,
+            duration_ms: 10000,
+        },
+    );
+    choose_casting(&mut app, true);
+    (app, receiver)
+}
+
+#[test]
+fn casting_choice_waits_for_application_and_a_refused_toggle_keeps_prior_state() {
+    let (mut app, receiver) = casting_fixture(8);
+    app.update();
+    let (admission, id, enabled) = next_casting(&receiver);
+    assert_eq!((admission, enabled), (1, true));
+    assert!(courtesy_held(&app));
+    casting_application(&mut app, admission, id, true);
+    app.update();
+    assert!(!courtesy_held(&app));
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .casting()
+            .holds_actions()
+    );
+    choose_casting(&mut app, false);
+    app.update();
+    let (_, id, enabled) = next_casting(&receiver);
+    assert!(!enabled);
+    assert!(courtesy_held(&app));
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::CastAnswer(Admitted {
+            session_id: admission,
+            event: eq_client_core::CastAnswer::OptionsRefused {
+                request_id: id,
+                reason: "Refused".into(),
+            },
+        })],
+    );
+    app.update();
+    assert!(courtesy_held(&app));
+    choose_casting(&mut app, true);
+    app.update();
+    assert!(
+        !courtesy_held(&app),
+        "previous acknowledged setting survived refusal"
+    );
+    testing::admit(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        2,
+        testing::player(7),
+    );
+    app.update();
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .casting_options_result()
+            .is_none()
+    );
+    assert_eq!(next_casting(&receiver).0, 2);
+}
+
+#[test]
+fn a_full_queue_does_not_drop_the_latest_casting_choice_or_enable_it_optimistically() {
+    let (mut app, receiver) = casting_fixture(1);
+    set_run_speed(&mut app, 120);
+    app.update();
+    assert!(courtesy_held(&app));
+    assert!(matches!(receiver.try_recv(), Ok(ClientCommand::Motion(_))));
+    app.update();
+    assert!(matches!(
+        receiver.try_recv(),
+        Ok(ClientCommand::Spellbook(_))
+    ));
+    app.update();
+    assert!(matches!(receiver.try_recv(), Ok(ClientCommand::Setting(_))));
+    app.update();
+    let (session, id, enabled) = next_casting(&receiver);
+    assert!(enabled);
+    assert!(courtesy_held(&app));
+    casting_application(&mut app, session, id, enabled);
+    app.update();
+    assert!(!courtesy_held(&app));
+}
+
 fn set_run_speed(app: &mut App, percent: u16) {
     app.world_mut()
         .resource_mut::<super::super::OptionsState>()

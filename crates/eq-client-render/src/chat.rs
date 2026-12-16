@@ -283,8 +283,8 @@ pub(super) struct ChatState {
     pub asked: Option<super::whereabouts::Asked>,
     /// A `/yell` or `/stopcast` waiting for its line and send.
     pub(crate) slash: Option<super::slash::Asked>,
-    /// Explicit attack requests retain the admission and time they were made.
-    pub(crate) attack_asked: Vec<(crate::outbox::Stamp, bool)>,
+    /// Attack choices retain their admission, time and input order until consumed.
+    pub(crate) attack_asked: Vec<(crate::outbox::Stamp, super::combat::AttackChoice)>,
     /// Argument-free Consider requests retain their admission, time and target.
     pub(crate) consider_asked: Vec<(crate::outbox::Stamp, Option<u16>)>,
     pub(crate) cast_loot: Vec<crate::cast_loot::Asked>,

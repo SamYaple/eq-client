@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod options;
+
 /// The Bard's class number.
 pub(super) const BARD: u32 = 8;
 
@@ -240,6 +242,7 @@ pub enum CastNews {
 /// The player's own casting.
 #[derive(Clone, Debug, Default)]
 pub struct Casting {
+    choices: options::Choices,
     /// The cast in progress: spell, when it began and how long it takes.
     pub cast: Option<(u16, Instant, Duration)>,
     /// A cast request the session has not had answered yet.
@@ -291,6 +294,36 @@ impl Casting {
             || self
                 .cast
                 .is_some_and(|(spell, ..)| self.singing != Some(u32::from(spell)))
+    }
+
+    /// Whether an approved manual action still waits for casting. An
+    /// unacknowledged cast is independent of the acknowledged courtesy option.
+    #[must_use]
+    pub fn holds_courtesy(&self) -> bool {
+        self.pending.is_some()
+            || self
+                .choices
+                .effective()
+                .holds_courtesy(self.holds_actions())
+    }
+
+    pub(super) const fn options_result(
+        &self,
+    ) -> Option<&(u64, Result<crate::CastingOptions, String>)> {
+        self.choices.result()
+    }
+
+    pub(super) fn options_answered(
+        &mut self,
+        request_id: u64,
+        result: Result<crate::CastingOptions, String>,
+        now: Instant,
+    ) -> bool {
+        self.choices.answered(request_id, result, now)
+    }
+
+    pub(super) fn suspend_options(&mut self) {
+        self.choices.suspend();
     }
 
     /// Time left on knight recovery. A missing profile field

@@ -176,6 +176,8 @@ pub enum Fix {
     ShowFps,
     /// Marks tracked entities on the compass, with turn hints beyond its visible strip.
     TrackedCompass,
+    /// Opt in to the approved manual actions during an acknowledged cast.
+    ActWhileCasting,
     /// Makes the local map and known entity positions available on every
     /// server, independently of the original client's map support.
     MapEverywhere,
@@ -214,7 +216,7 @@ pub enum Fix {
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -251,6 +253,7 @@ impl Fix {
         Self::UsePicksNearest,
         Self::ShowFps,
         Self::TrackedCompass,
+        Self::ActWhileCasting,
         Self::MapEverywhere,
         Self::FrameCap,
         Self::GreyedControls,
@@ -286,6 +289,7 @@ impl Fix {
             Self::WalkWhileWinded => "walk_while_winded",
             Self::MoveWhileFeigned => "move_while_feigned",
             Self::MoveWhileBandaging => "move_while_bandaging",
+            Self::ActWhileCasting => "act_while_casting",
             Self::StaySittingWhenHit => "stay_sitting_when_hit",
             Self::KeepCampingWhenHit => "keep_camping_when_hit",
             Self::AutoLoot => "auto_loot",
@@ -344,6 +348,7 @@ impl Fix {
             Self::WalkWhileWinded => "Walk While Winded",
             Self::MoveWhileFeigned => "Move While Feigned",
             Self::MoveWhileBandaging => "Move While Bandaging",
+            Self::ActWhileCasting => "Act While Casting",
             Self::StaySittingWhenHit => "Stay Sitting When Hit",
             Self::KeepCampingWhenHit => "Keep Camping When Hit",
             Self::AutoLoot => "Loot Corpses Automatically",
@@ -435,6 +440,9 @@ impl Fix {
             }
             Self::MoveWhileBandaging => {
                 "On Titanium, stay standing when you start Bind Wound so you can move. The server can still interrupt bandaging. If you start seated, you stay seated."
+            }
+            Self::ActWhileCasting => {
+                "Allow manual memorizing, scribing, bag opening, book reading, ground dropping, looting and Raid-row targeting during an acknowledged cast. Gem and item casts, strikes, ranged actions, unresolved requests and Bard song rules keep their normal holds. Hotbuttons themselves remain usable with either setting. The server still decides outcomes."
             }
             Self::StaySittingWhenHit => {
                 "Stay sitting or kneeling to loot when hit. Off stands you up as the original client does; a lying player is never stood."
@@ -529,6 +537,7 @@ impl Fix {
             | Self::WalkWhileWinded
             | Self::MoveWhileFeigned
             | Self::MoveWhileBandaging
+            | Self::ActWhileCasting
             | Self::StaySittingWhenHit
             | Self::KeepCampingWhenHit
             | Self::AutoLoot
@@ -589,6 +598,7 @@ impl Fix {
             Self::WalkWhileWinded
             | Self::MoveWhileFeigned
             | Self::MoveWhileBandaging
+            | Self::ActWhileCasting
             | Self::StaySittingWhenHit
             | Self::KeepCampingWhenHit
             | Self::Fly
@@ -666,6 +676,7 @@ impl Fix {
             | Self::WalkWhileWinded
             | Self::MoveWhileFeigned
             | Self::MoveWhileBandaging
+            | Self::ActWhileCasting
             | Self::KeepCampingWhenHit
             | Self::AutoLoot
             | Self::WalkThroughObjects
@@ -714,6 +725,7 @@ impl Fix {
                 | Self::MeleePositioning
                 | Self::MoveWhileFeigned
                 | Self::MoveWhileBandaging
+                | Self::ActWhileCasting
                 | Self::StaySittingWhenHit
                 | Self::KeepCampingWhenHit
                 | Self::MemorizeWhileStanding
@@ -870,6 +882,7 @@ mod tests {
                 Fix::UsePicksNearest,
                 Fix::ShowFps,
                 Fix::TrackedCompass,
+                Fix::ActWhileCasting,
             ]
         );
         // A fix that is always on stays on whatever is asked.
@@ -957,7 +970,8 @@ mod tests {
                 Fix::JesusMode,
                 Fix::IgnoreRoots,
                 Fix::ExitAtOnce,
-                Fix::ZoneAnywhere
+                Fix::ZoneAnywhere,
+                Fix::ActWhileCasting
             ]
         );
         assert!(!Fix::ALL.iter().any(|fix| fix.label().contains("unsafe")));
@@ -1047,9 +1061,10 @@ mod tests {
                 writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
             }
             let options = Options::read(&text, Options::default());
-            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 2);
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 3);
             assert!(options.qol.on(Fix::TrackedCompass));
             assert!(!options.qol.on(Fix::MoveWhileBandaging));
+            assert!(!options.qol.on(Fix::ActWhileCasting));
             for (index, key) in LEGACY_KEYS.iter().enumerate() {
                 let fix = Fix::from_key(key).expect("existing named option");
                 assert_eq!(fix.key(), *key);

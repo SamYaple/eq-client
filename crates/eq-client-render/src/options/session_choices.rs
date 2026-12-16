@@ -238,7 +238,7 @@ pub(crate) struct Told {
 
 pub(crate) fn tell(
     state: Res<super::OptionsState>,
-    online: Res<crate::online::OnlineState>,
+    mut online: ResMut<crate::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
     mut movement_sync: ResMut<MovementSync>,
     mut told: Local<Told>,
@@ -278,6 +278,24 @@ pub(crate) fn tell(
         )
     {
         told.polls = Some((session_id, enabled));
+    }
+    let now = real.now();
+    if let Some(command) =
+        online.casting_options_request(state.options.qol.on(Fix::ActWhileCasting), now)
+    {
+        let submitted = outbox.tell(
+            online.world(),
+            ClientCommand::Casting(
+                Stamp {
+                    session_id,
+                    created: now,
+                }
+                .on(command.clone()),
+            ),
+        );
+        if submitted {
+            online.casting_options_submitted(&command, now);
+        }
     }
 }
 

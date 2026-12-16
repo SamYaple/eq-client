@@ -886,6 +886,21 @@ impl ClientWorld {
             return;
         };
         match event {
+            CastAnswer::OptionsApplied {
+                request_id,
+                options,
+            } => {
+                news.ignored = !self.connected
+                    || !self
+                        .casting
+                        .options_answered(*request_id, Ok(*options), now);
+            }
+            CastAnswer::OptionsRefused { request_id, reason } => {
+                news.ignored = !self.connected
+                    || !self
+                        .casting
+                        .options_answered(*request_id, Err(reason.clone()), now);
+            }
             // A Bard's song stopped, with the program's line for the stop
             // (0x40f06d, read R49-21).
             CastAnswer::SongStopped {

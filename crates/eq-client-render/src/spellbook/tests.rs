@@ -80,6 +80,55 @@ fn an_aliased_cast_result_releases_only_the_cast_fence() {
 }
 
 #[test]
+fn manual_courtesy_preserves_song_pending_and_automatic_book_holds() {
+    use crate::online::{OnlineState, testing};
+    use eq_client_core::{BookActionStatus, CastAnswer, SpellUpdate, WorldEvent, stamp::Admitted};
+    for enabled in [false, true] {
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 7, testing::player(1));
+        testing::spell(
+            &mut online,
+            SpellUpdate::Began {
+                caster_id: 1,
+                spell_id: 42,
+                duration_ms: 1000,
+            },
+        );
+        testing::casting_options(&mut online, enabled);
+        assert!(
+            action_pending(online.world()),
+            "automatic paths stay strict"
+        );
+        assert!(
+            !book_edit_pending(online.world()),
+            "book slot edits are always-on parity"
+        );
+        assert_eq!(memorize_pending(online.world()), !enabled);
+        assert_eq!(scribe_pending(online.world()), !enabled);
+        testing::news(
+            &mut online,
+            [WorldEvent::CastAnswer(Admitted {
+                session_id: 7,
+                event: CastAnswer::Singing { spell_id: Some(42) },
+            })],
+        );
+        assert!(!memorize_pending(online.world()));
+        assert!(
+            scribe_pending(online.world()),
+            "the stricter existing song rule remains"
+        );
+        testing::pending_cast(&mut online, Some(43));
+        assert!(memorize_pending(online.world()));
+        assert!(book_edit_pending(online.world()));
+        testing::pending_cast(&mut online, None);
+        testing::book_action(&mut online, BookActionStatus::AwaitingReply);
+        assert!(book_edit_pending(online.world()));
+        assert!(memorize_pending(online.world()));
+        assert!(scribe_pending(online.world()));
+    }
+}
+
+#[test]
 fn gem_hints_show_current_occupant_replacement_and_busy_state() {
     let names = SpellNames::parse("42^Example spell\n43^Replacement spell");
     let mut spells = [None; 8];
@@ -244,6 +293,33 @@ fn the_song_test_reads_the_classs_level_neither_0_nor_255() {
     );
     names.bind(Binding::new(Policy::Project1999));
     assert_eq!(names.installed_class_spell(73, 1), None);
+}
+
+#[test]
+fn input_bard_exception_requires_installed_level_and_a_known_clear_flag() {
+    let mut fields = vec!["0"; 169];
+    fields[0] = "73";
+    for level in ["0", "1", "254", "255", ""] {
+        fields[111] = level;
+        for flag in ["0", "1", ""] {
+            fields[168] = flag;
+            let names = SpellNames::parse(&fields.join("^"));
+            assert_eq!(
+                names.installed_bard_cast_exempt(73),
+                matches!(level, "1" | "254") && flag == "0",
+                "{level}/{flag}"
+            );
+            assert!(!names.installed_bard_cast_exempt(74));
+        }
+    }
+    fields[111] = "1";
+    let missing_flag = SpellNames::parse(&fields[..120].join("^"));
+    assert!(!missing_flag.installed_bard_cast_exempt(73));
+    assert_eq!(
+        missing_flag.installed_class_spell(73, 8),
+        Some(true),
+        "the pre-existing item/song classifier stays level-only"
+    );
 }
 
 #[test]

@@ -1907,6 +1907,280 @@ fn pending_asks_hold_hotbuttons_but_direct_gems_are_silent_and_release_is_admitt
     ));
 }
 
+fn casting_hotbar_fixture(
+    enabled: bool,
+    pending: bool,
+) -> (App, std::sync::mpsc::Receiver<ClientCommand>, Entity) {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    let mut app = bar_app(sender);
+    crate::clicks::testing::install(&mut app);
+    app.init_resource::<crate::options::OptionsState>();
+    app.world_mut()
+        .resource_mut::<crate::options::OptionsState>()
+        .options
+        .qol
+        .set(eq_client_core::qol::Fix::ActWhileCasting, enabled);
+    testing::generation(&mut online(&mut app), eq_client_core::GameDialect::Titanium);
+    testing::admit(&mut online(&mut app), 7, caster());
+    testing::casting_options(&mut online(&mut app), enabled);
+    testing::spell(
+        &mut online(&mut app),
+        SpellUpdate::Began {
+            caster_id: 12,
+            spell_id: 73,
+            duration_ms: 10000,
+        },
+    );
+    testing::pending_cast(&mut online(&mut app), pending.then_some(74));
+    let cell = app
+        .world_mut()
+        .spawn((hotbar::Slot(0), Interaction::None))
+        .id();
+    (app, receiver, cell)
+}
+
+fn trigger_hotbar(app: &mut App, cell: Entity, mouse: bool) {
+    if mouse {
+        crate::clicks::testing::click(app, cell);
+    } else {
+        tap(app, KeyCode::Digit1);
+    }
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+}
+
+fn social_casting_fixture(
+    enabled: bool,
+    pending: bool,
+) -> (App, std::sync::mpsc::Receiver<ClientCommand>, Entity) {
+    let (mut app, receiver, cell) = casting_hotbar_fixture(enabled, pending);
+    let (social, bindings) = crate::socials::State::bound_for_test(
+        "/social set Test | /pet attack | /attack | /say Cast social control",
+    );
+    app.insert_resource(social)
+        .insert_resource(bindings)
+        .init_resource::<Time<Real>>()
+        .init_resource::<crate::combat::CombatState>()
+        .add_systems(
+            Update,
+            (crate::socials::update, crate::combat::input)
+                .chain()
+                .after(actions),
+        );
+    {
+        let mut state = online(&mut app);
+        testing::spawn_entry(&mut state, 200, testing::pet(200, 12));
+        let mut target = testing::pet(201, 0);
+        target.kind = eq_client_core::SpawnKind::Npc;
+        testing::spawn_entry(&mut state, 201, target);
+        testing::news(
+            &mut state,
+            [WorldEvent::PetAnswer(Admitted {
+                session_id: 7,
+                event: eq_client_core::pets::PetAnswer::Own {
+                    pet: Some(eq_client_core::pets::PetIdentity {
+                        spawn_id: 200,
+                        revision: 1,
+                    }),
+                },
+            })],
+        );
+        let request_id = state.world().next_target_request();
+        state.select_target(Some(201));
+        assert_eq!(state.world().target_intent(), None);
+        testing::news(
+            &mut state,
+            [WorldEvent::TargetAnswer(Admitted {
+                session_id: 7,
+                event: eq_client_core::targets::TargetAnswer::Sent {
+                    request_id,
+                    state: eq_client_core::targets::TargetState {
+                        revision: 1,
+                        spawn_id: Some(201),
+                        available: true,
+                    },
+                },
+            })],
+        );
+    }
+    assert!(world(&app).pet_intent().is_some());
+    assert_eq!(world(&app).target_intent().unwrap().spawn_id, Some(201));
+    (app, receiver, cell)
+}
+
+#[test]
+fn a_bound_social_hotkey_runs_pet_attack_autoattack_and_say_once_during_casting() {
+    use crate::real_clock::TestNow;
+    use eq_client_core::{
+        OutboundChat,
+        combat::CombatCommand,
+        pets::{PetCommand, PetRequest},
+    };
+    for enabled in [false, true] {
+        for pending in [false, true] {
+            for mouse in [false, true] {
+                let (mut app, receiver, cell) = social_casting_fixture(enabled, pending);
+                let cast = world(&app).casting().cast;
+                let cast_pending = world(&app).casting().pending;
+                let pet = world(&app).pet_intent();
+                let target = world(&app).target_intent();
+                let start = std::time::Instant::now();
+                app.insert_resource(TestNow(start));
+                trigger_hotbar(&mut app, cell, mouse);
+                for ms in [100, 200, 500, 1000] {
+                    app.insert_resource(TestNow(start + std::time::Duration::from_millis(ms)));
+                    app.update();
+                }
+                let sent: Vec<_> = receiver.try_iter().collect();
+                assert!(matches!(sent.as_slice(), [
+                    ClientCommand::Pet(Stamped { stamp: Stamp { session_id: 7, .. },
+                        command: PetRequest::Order { command: PetCommand::Attack, pet: asked_pet, target: asked_target } }),
+                    ClientCommand::Combat(Stamped { stamp: Stamp { session_id: 7, .. },
+                        command: CombatCommand::AutoAttack { enabled: true } }),
+                    ClientCommand::SendChat(OutboundChat::Say(words)),
+                ] if asked_pet.as_ref() == pet.as_ref() && asked_target.as_ref() == target.as_ref()
+                    && words == "Cast social control"));
+                assert_eq!(world(&app).casting().cast, cast);
+                assert_eq!(world(&app).casting().pending, cast_pending);
+                app.update();
+                assert!(
+                    receiver.try_recv().is_err(),
+                    "each social line ran exactly once"
+                );
+            }
+        }
+    }
+}
+
+fn install_casting_hotbar_item(app: &mut App) -> hotbar::Action {
+    use eq_client_core::inventory::{ClickEffect, ClickKind, InventorySlot, InventoryUpdate};
+    let mut item = crate::preview::items().remove(0);
+    item.slot = InventorySlot(23);
+    item.bag_slots = 0;
+    item.book = None;
+    item.activation.effect = Some(ClickEffect {
+        spell_id: 45,
+        kind: ClickKind::Click,
+        required_level: 1,
+        effect_level: 1,
+        cast_time_ms: 1000,
+        recast_delay_seconds: 0,
+        recast_type: 0,
+    });
+    let action = hotbar::Action::Item {
+        slot: item.slot,
+        id: item.details.id,
+    };
+    testing::inventory(&mut online(app), InventoryUpdate::Snapshot(vec![item]));
+    action
+}
+
+#[test]
+fn usable_hotbuttons_keep_gem_and_item_cast_refusals_and_never_replay_them() {
+    for enabled in [false, true] {
+        for pending in [false, true] {
+            for item in [false, true] {
+                for mouse in [false, true] {
+                    let (mut app, receiver, cell) = casting_hotbar_fixture(enabled, pending);
+                    app.init_resource::<crate::inventory::InventoryState>()
+                        .add_systems(
+                            Update,
+                            (hotbar::item_actions, crate::inventory::say_refusals)
+                                .chain()
+                                .after(actions),
+                        );
+                    let binding = if item {
+                        install_casting_hotbar_item(&mut app)
+                    } else {
+                        hotbar::Action::Gem(0)
+                    };
+                    app.world_mut().resource_mut::<hotbar::Bindings>().0[0] = Some(binding);
+                    trigger_hotbar(&mut app, cell, mouse);
+                    assert!(receiver.try_recv().is_err());
+                    let chat = app.world().resource::<ChatState>();
+                    if item {
+                        assert!(chat.newest().contains("current cast"));
+                    } else if !pending {
+                        assert!(chat.newest().contains("Already casting"));
+                    }
+                    testing::pending_cast(&mut online(&mut app), None);
+                    testing::spell(
+                        &mut online(&mut app),
+                        SpellUpdate::Mana {
+                            spell_id: 73,
+                            keep_casting: false,
+                        },
+                    );
+                    app.update();
+                    assert!(
+                        receiver.try_recv().is_err(),
+                        "a refused cast is not buffered"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bandage_hotbuttons_allow_pending_casts_but_keep_unrelated_ability_reply_holds() {
+    for enabled in [false, true] {
+        for mouse in [false, true] {
+            for asks in [false, true] {
+                let (mut app, rx, cell) = casting_hotbar_fixture(enabled, true);
+                let cast = world(&app).casting().cast;
+                testing::pending_asks(&mut online(&mut app), 7, u32::from(asks));
+                app.insert_resource(messages::Messages::parse(
+                    "EQST0002\n0 0\n12084 Button pending\n",
+                ));
+                app.world_mut().resource_mut::<hotbar::Bindings>().0[0] = Some(
+                    hotbar::Action::Ability(eq_client_core::abilities::Ability::BindWound),
+                );
+                trigger_hotbar(&mut app, cell, mouse);
+                if asks {
+                    assert!(rx.try_recv().is_err());
+                    let chat = app.world().resource::<ChatState>();
+                    assert_eq!(chat.newest(), "Button pending");
+                    assert_eq!(
+                        chat.history.lines(eq_client_core::chat::ChatTab::All).len(),
+                        1
+                    );
+                } else {
+                    assert!(matches!(
+                        rx.try_recv(),
+                        Ok(ClientCommand::Skill(Stamped {
+                            command: eq_client_core::abilities::SkillCommand::Use {
+                                ability: eq_client_core::abilities::Ability::BindWound,
+                                ..
+                            },
+                            ..
+                        }))
+                    ));
+                    assert_eq!(
+                        app.world()
+                            .resource::<ChatState>()
+                            .history
+                            .lines(eq_client_core::chat::ChatTab::All)
+                            .len(),
+                        0
+                    );
+                }
+                assert!(rx.try_recv().is_err());
+                assert_eq!(world(&app).casting().cast, cast);
+                assert_eq!(world(&app).casting().pending, Some(74));
+                testing::pending_cast(&mut online(&mut app), None);
+                testing::pending_asks(&mut online(&mut app), 7, 0);
+                app.update();
+                assert!(
+                    rx.try_recv().is_err(),
+                    "no refused or accepted press replays"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn pending_asks_clear_on_admission_and_only_hold_titanium_book_actions() {
     use eq_client_core::GameDialect::{EqMac, Rof2, Titanium};

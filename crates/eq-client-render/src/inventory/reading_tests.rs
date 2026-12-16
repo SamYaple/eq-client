@@ -21,6 +21,7 @@ fn online(reading: bool) -> OnlineState {
                     Capability::Reading,
                     Capability::Inventory,
                     Capability::Meals,
+                    Capability::GameplayDepartures,
                 ]
             } else {
                 Vec::new()
@@ -327,6 +328,71 @@ fn right_tap_does_nothing_during_a_non_song_cast() {
     assert!(source.world().casting().holds_actions());
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
     click(&source, &Outbox::new(Some(tx)), &mut Shown::default());
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn right_tap_courtesy_reads_once_but_keeps_pending_and_hard_item_use_holds() {
+    let mut source = online(true);
+    testing::spell(
+        &mut source,
+        eq_client_core::SpellUpdate::Began {
+            caster_id: 9,
+            spell_id: 10,
+            duration_ms: 1000,
+        },
+    );
+    testing::casting_options(&mut source, true);
+    assert!(source.world().casting().holds_actions());
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    let sender = Outbox::new(Some(tx));
+    click(&source, &sender, &mut Shown::default());
+    assert!(matches!(rx.try_recv(), Ok(ClientCommand::Item(Stamped {
+        command: ItemCommand::Read { selection, .. }, ..
+    })) if selection.slot() == InventorySlot(23)));
+    assert!(source.world().reading().is_none());
+    testing::pending_cast(&mut source, Some(11));
+    click(&source, &sender, &mut Shown::default());
+    assert!(rx.try_recv().is_err());
+    testing::pending_cast(&mut source, None);
+    let mut meal = crate::preview::items().remove(0);
+    meal.slot = InventorySlot(23);
+    meal.bag_slots = 0;
+    meal.book = None;
+    meal.rules.item_type = 14;
+    testing::inventory(&mut source, InventoryUpdate::Snapshot(vec![meal]));
+    click(&source, &sender, &mut Shown::default());
+    assert!(
+        rx.try_recv().is_err(),
+        "meal use did not inherit book permission"
+    );
+}
+
+#[test]
+fn right_tap_courtesy_opens_the_current_bag_without_a_worker_request() {
+    let mut source = online(true);
+    let mut bag = crate::preview::items().remove(0);
+    bag.slot = InventorySlot(23);
+    bag.bag_slots = 4;
+    bag.book = None;
+    testing::inventory(&mut source, InventoryUpdate::Snapshot(vec![bag]));
+    testing::spell(
+        &mut source,
+        eq_client_core::SpellUpdate::Began {
+            caster_id: 9,
+            spell_id: 10,
+            duration_ms: 1000,
+        },
+    );
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let sender = Outbox::new(Some(tx));
+    let mut shown = Shown::default();
+    let before = shown.is_open(WindowId::Bag(23));
+    click(&source, &sender, &mut shown);
+    assert_eq!(shown.is_open(WindowId::Bag(23)), before);
+    testing::casting_options(&mut source, true);
+    click(&source, &sender, &mut shown);
+    assert_ne!(shown.is_open(WindowId::Bag(23)), before);
     assert!(rx.try_recv().is_err());
 }
 

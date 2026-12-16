@@ -259,6 +259,33 @@ fn raid_row_cast_or_safe_lock_discards_instead_of_replaying() {
 }
 
 #[test]
+fn raid_row_courtesy_targets_once_but_keeps_unacknowledged_casts_held() {
+    for list in [RaidList::Grouped, RaidList::Ungrouped, RaidList::Notes] {
+        let (mut app, row, receiver) = fixture(list);
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            testing::spell(
+                &mut online,
+                eq_client_core::SpellUpdate::Began {
+                    caster_id: 7,
+                    spell_id: 42,
+                    duration_ms: 1000,
+                },
+            );
+            testing::casting_options(&mut online, true);
+            testing::pending_cast(&mut online, Some(43));
+        }
+        click(&mut app, row);
+        assert!(receiver.try_recv().is_err());
+        testing::pending_cast(&mut app.world_mut().resource_mut::<OnlineState>(), None);
+        app.update();
+        assert!(receiver.try_recv().is_err(), "refused input was consumed");
+        click(&mut app, row);
+        exactly_target(&receiver);
+    }
+}
+
+#[test]
 fn raid_row_queue_refusal_keeps_target_and_does_not_replay() {
     let (mut app, row, old_receiver) = fixture(RaidList::Grouped);
     let (sender, receiver) = mpsc::sync_channel(0);

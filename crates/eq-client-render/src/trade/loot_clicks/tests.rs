@@ -341,6 +341,51 @@ fn real_ordinary_and_skinned_cells_keep_both_button_destinations() {
 }
 
 #[test]
+fn right_loot_courtesy_uses_the_real_release_and_keeps_no_drop_consent() {
+    use crate::online::{OnlineState, testing};
+    for skin in [false, true] {
+        for scripted in [false, true] {
+            let (mut app, rx, cells) = fixture(skin, true);
+            {
+                let mut online = app.world_mut().resource_mut::<OnlineState>();
+                testing::spell(
+                    &mut online,
+                    eq_client_core::SpellUpdate::Began {
+                        caster_id: 7,
+                        spell_id: 42,
+                        duration_ms: 1000,
+                    },
+                );
+            }
+            right_press(&mut app, cells[0], scripted);
+            right_release(&mut app, Some(cells[0]));
+            assert!(rx.try_recv().is_err());
+            assert!(
+                app.world()
+                    .resource::<crate::confirm::Asked>()
+                    .question()
+                    .is_none()
+            );
+            testing::casting_options(&mut app.world_mut().resource_mut::<OnlineState>(), true);
+            app.update();
+            assert!(rx.try_recv().is_err(), "the refused release was not queued");
+            right_press(&mut app, cells[0], scripted);
+            right_release(&mut app, Some(cells[0]));
+            assert!(matches!(
+                app.world().resource::<crate::confirm::Asked>().question(),
+                Some(crate::confirm::Question::LootNoDrop { auto: true, .. })
+            ));
+            assert!(rx.try_recv().is_err());
+            app.world_mut()
+                .resource_mut::<crate::confirm::Asked>()
+                .give(true);
+            app.update();
+            request(&app, &rx, true);
+        }
+    }
+}
+
+#[test]
 fn right_release_off_cell_stale_item_and_script_cancellation_queue_nothing() {
     for skin in [false, true] {
         for outcome in [0, 1, 2, 3, 4, 5] {

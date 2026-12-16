@@ -302,7 +302,8 @@ pub(crate) fn requested(
     bindings.0.get(slot).copied().flatten()
 }
 
-/// Returns an actionable press. The HUD displays Titanium's one refusal per press.
+/// Returns a fresh hotbar press. Only the independent ability-reply guard
+/// holds the bar; active and pending casts are checked by each command's row.
 pub(crate) fn action_slot(
     world: &eq_client_core::world::ClientWorld,
     keys: &crate::keys::Keys,

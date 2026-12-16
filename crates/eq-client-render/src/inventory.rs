@@ -528,7 +528,14 @@ fn right_click(
     let Some(item) = online.world().inventory().items().get(&slot) else {
         return;
     };
-    if online.world().casting().holds_actions() || (8000..=8031).contains(&slot.0) {
+    let casting = online.world().casting();
+    let held = if item.bag_slots > 0 || item.book.is_some() {
+        casting.holds_courtesy()
+    } else {
+        // Poison, food and click casts keep their ordinary hard cast hold.
+        casting.holds_actions()
+    };
+    if held || (8000..=8031).contains(&slot.0) {
         return;
     }
     if item.bag_slots > 0 {
