@@ -531,6 +531,90 @@ mod apart {
     }
 
     #[test]
+    fn visible_chat_and_target_each_displace_only_automatic_effects() {
+        for (id, obstacle, origin, destination) in [
+            (
+                WindowId::Chat,
+                Rect::new(175., 400., 596., 600.),
+                Vec2::new(184., 225.),
+                Vec2::new(184., 24.),
+            ),
+            (
+                WindowId::Target,
+                Rect::new(730., 662., 1000., 727.),
+                Vec2::new(745., 525.),
+                Vec2::new(529., 525.),
+            ),
+        ] {
+            for placed in [false, true] {
+                let mut world = if id == WindowId::Chat {
+                    scene(800, 600)
+                } else {
+                    scene(1000, 900)
+                };
+                let other = frame(&mut world, id, obstacle, 1.);
+                world.get_mut::<Frame>(other).unwrap().placed = true;
+                let fixed = edges(&world, other);
+                let column = Rect::from_corners(origin, origin + Vec2::new(200., 375.));
+                let effects = frame(&mut world, WindowId::Effects, column, 1.);
+                world.get_mut::<Frame>(effects).unwrap().placed = placed;
+                let before = edges(&world, effects);
+                world.entity_mut(other).insert(Visibility::Hidden);
+                world.run_system_once(constrain).unwrap();
+                assert_eq!(edges(&world, effects), before);
+                world.entity_mut(other).insert(Visibility::Inherited);
+                world.run_system_once(constrain).unwrap();
+                let at = if placed { origin } else { destination };
+                assert_eq!(
+                    edges(&world, effects),
+                    [px(at.x), px(at.y), Val::Auto, Val::Auto]
+                );
+                assert_eq!(edges(&world, other), fixed);
+                assert_eq!(world.get::<Frame>(effects).unwrap().placed(), placed);
+            }
+        }
+    }
+
+    #[test]
+    fn the_full_effects_frame_waits_for_room_between_other_windows() {
+        let mut world = scene(800, 600);
+        // The numbered strip occupies only the right edge of the full frame.
+        let column = Rect::new(184., 225., 384., 600.);
+        let effects = frame(&mut world, WindowId::Effects, column, 1.);
+        let actions = frame(
+            &mut world,
+            WindowId::ActionsWindow,
+            Rect::new(384., 224., 528., 399.),
+            1.,
+        );
+        for (id, rect) in [
+            (WindowId::Player, Rect::new(530., 0., 800., 65.)),
+            (WindowId::Group, Rect::new(544., 138., 800., 353.)),
+            (WindowId::Target, Rect::new(530., 362., 800., 427.)),
+            (WindowId::Chat, Rect::new(175., 400., 596., 600.)),
+            (WindowId::Actions, Rect::new(0., 290., 215., 505.)),
+            (WindowId::Spells, Rect::new(0., 25., 130., 240.)),
+        ] {
+            frame(&mut world, id, rect, 1.);
+        }
+        let launcher = Rect::new(746., 546., 788., 588.);
+        world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+        let before = edges(&world, effects);
+        world.run_system_once(constrain).unwrap();
+        assert_eq!(edges(&world, effects), before);
+        world.entity_mut(actions).insert(Visibility::Hidden);
+        world.run_system_once(constrain).unwrap();
+        let [Val::Px(x), Val::Px(y), ..] = edges(&world, effects) else {
+            panic!("Effects lost its top-left anchor");
+        };
+        let moved = Rect::from_corners(Vec2::new(x, y), Vec2::new(x, y) + column.size());
+        assert!(on_screen(moved, Vec2::new(800., 600.)));
+        assert!(!overlaps(moved, Rect::new(175., 400., 596., 600.)));
+        assert!(!overlaps(moved, Rect::new(0., 290., 215., 505.)));
+        assert!(!world.get::<Frame>(effects).unwrap().placed());
+    }
+
+    #[test]
     fn player_can_displace_actions_even_without_a_launcher() {
         let mut world = scene(800, 500);
         let player = frame(
@@ -791,5 +875,314 @@ mod apart {
             Some(songs.min)
         );
         assert!(free_position(Vec2::new(100.0, 100.0), songs, &[]).is_none());
+    }
+
+    fn projected(world: &World, entity: Entity, viewport: Vec2) -> Rect {
+        let node = world.get::<Node>(entity).unwrap();
+        let measured = world.get::<ComputedNode>(entity).unwrap();
+        let scale = measured.inverse_scale_factor().recip();
+        let x = match (node.left, node.right) {
+            (Val::Px(x), Val::Auto) => x * scale,
+            (Val::Auto, Val::Px(right)) => viewport.x - right * scale - measured.size().x,
+            _ => panic!("fixture requires an absolute horizontal anchor"),
+        };
+        let Val::Px(top) = node.top else {
+            panic!("fixture requires a top anchor")
+        };
+        Rect::from_corners(
+            Vec2::new(x, top * scale),
+            Vec2::new(x, top * scale) + measured.size(),
+        )
+    }
+
+    #[test]
+    fn fitted_group_displaces_actions_only_after_the_fit_is_measured() {
+        for (original, fitted) in [
+            (
+                Rect::new(672., 432., 819., 636.),
+                Rect::new(653., 396., 800., 600.),
+            ),
+            (
+                Rect::new(672., 432., 816., 582.),
+                Rect::new(656., 432., 800., 582.),
+            ),
+        ] {
+            for (width, height, scale) in [(800, 600, 1.), (1200, 900, 1.5)] {
+                let mut world = scene(width, height);
+                let scaled = |rect: Rect| Rect::from_corners(rect.min * scale, rect.max * scale);
+                let group = frame(&mut world, WindowId::Group, scaled(original), scale);
+                let initial = scaled(Rect::new(549., 411., 673., 598.));
+                let actions = frame(&mut world, WindowId::ActionsWindow, initial, scale);
+                let launcher = scaled(Rect::new(746., 546., 788., 588.));
+                world.spawn((Launcher, Node::default(), measured(launcher, scale)));
+                let before = edges(&world, actions);
+                world.run_system_once(constrain).unwrap();
+                assert_eq!(
+                    edges(&world, actions),
+                    before,
+                    "fit must wait for fresh geometry"
+                );
+                let fixed = [px(fitted.min.x), px(fitted.min.y), Val::Auto, Val::Auto];
+                assert_eq!(edges(&world, group), fixed);
+                *world.get_mut::<UiGlobalTransform>(group).unwrap() =
+                    UiGlobalTransform::from_translation(scaled(fitted).center());
+                world.run_system_once(constrain).unwrap();
+                let result = projected(&world, actions, UVec2::new(width, height).as_vec2());
+                assert!(
+                    !overlaps(result, scaled(fitted)),
+                    "Actions {result:?}, Group {fitted:?}"
+                );
+                assert!(!overlaps(result, launcher));
+                assert!(on_screen(result, UVec2::new(width, height).as_vec2()));
+                assert_eq!(result.size(), initial.size());
+                assert_eq!(edges(&world, group), fixed);
+                assert_eq!(edges(&world, actions)[2..], [Val::Auto, Val::Auto]);
+                assert!(!world.get::<Frame>(actions).unwrap().placed());
+            }
+        }
+    }
+
+    #[test]
+    fn group_trigger_preserves_protected_clear_hidden_and_crowded_actions() {
+        for case in [
+            "placed",
+            "minimized",
+            "hidden",
+            "hidden_group",
+            "clear",
+            "crowded",
+            "anchor",
+            "placed_group",
+        ] {
+            let mut world = scene(800, 600);
+            let group_rect = Rect::new(653., 396., 800., 600.);
+            let group = frame(&mut world, WindowId::Group, group_rect, 1.);
+            let initial = if case == "clear" {
+                Rect::new(400., 400., 524., 587.)
+            } else {
+                Rect::new(549., 411., 673., 598.)
+            };
+            let actions = frame(&mut world, WindowId::ActionsWindow, initial, 1.);
+            match case {
+                "placed" => world.get_mut::<Frame>(actions).unwrap().placed = true,
+                "minimized" => world.get_mut::<Frame>(actions).unwrap().minimized = true,
+                "hidden" => {
+                    world.entity_mut(actions).insert(Visibility::Hidden);
+                }
+                "hidden_group" => {
+                    world.entity_mut(group).insert(Visibility::Hidden);
+                }
+                "crowded" => {
+                    frame(
+                        &mut world,
+                        WindowId::Chat,
+                        Rect::new(0., 0., 800., 600.),
+                        1.,
+                    );
+                }
+                "anchor" => world.get_mut::<Node>(actions).unwrap().margin = UiRect::all(px(1)),
+                "placed_group" => world.get_mut::<Frame>(group).unwrap().placed = true,
+                _ => {}
+            }
+            let before = edges(&world, actions);
+            let fixed = edges(&world, group);
+            world.run_system_once(constrain).unwrap();
+            if case == "placed_group" {
+                assert!(!overlaps(
+                    projected(&world, actions, Vec2::new(800., 600.)),
+                    group_rect
+                ));
+            } else {
+                assert_eq!(edges(&world, actions), before, "{case}");
+            }
+            assert_eq!(edges(&world, group), fixed, "Group remains fixed: {case}");
+            assert_eq!(
+                world.get::<Frame>(actions).unwrap().placed(),
+                case == "placed"
+            );
+        }
+    }
+
+    #[test]
+    fn group_then_effects_arrange_within_five_fresh_measurements() {
+        for (group_rect, effects_rect, short_rect) in [
+            (
+                Rect::new(653., 396., 800., 600.),
+                Rect::new(663., 145., 800., 540.),
+                Rect::new(653., 76., 800., 283.),
+            ),
+            (
+                Rect::new(656., 432., 800., 582.),
+                Rect::new(655., 145., 800., 540.),
+                Rect::new(655., 76., 800., 236.),
+            ),
+        ] {
+            let mut world = scene(800, 600);
+            let group = frame(&mut world, WindowId::Group, group_rect, 1.);
+            let effects = frame(&mut world, WindowId::Effects, effects_rect, 1.);
+            let short = frame(&mut world, WindowId::ShortEffects, short_rect, 1.);
+            let actions = frame(
+                &mut world,
+                WindowId::ActionsWindow,
+                Rect::new(549., 411., 673., 598.),
+                1.,
+            );
+            let launcher = Rect::new(746., 546., 788., 588.);
+            world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+            let viewport = Vec2::new(800., 600.);
+            for _ in 0..5 {
+                world.run_system_once(constrain).unwrap();
+                for entity in [group, effects, short, actions] {
+                    let result = projected(&world, entity, viewport);
+                    *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                        UiGlobalTransform::from_translation(result.center());
+                }
+            }
+            let settled =
+                [group, effects, short, actions].map(|entity| projected(&world, entity, viewport));
+            assert_eq!(settled[0], group_rect);
+            for (index, rect) in settled.iter().enumerate() {
+                assert!(on_screen(*rect, viewport));
+                if index != 0 {
+                    assert!(!overlaps(*rect, launcher));
+                }
+                for other in &settled[index + 1..] {
+                    assert!(!overlaps(*rect, *other), "{settled:?}");
+                }
+            }
+            assert_eq!(settled[1].size(), effects_rect.size());
+            assert_eq!(settled[2].size(), short_rect.size());
+            let before = [group, effects, short, actions].map(|entity| edges(&world, entity));
+            world.run_system_once(constrain).unwrap();
+            assert_eq!(
+                [group, effects, short, actions].map(|entity| edges(&world, entity)),
+                before
+            );
+        }
+    }
+
+    #[test]
+    fn full_effects_column_invents_no_gap_between_two_active_obstacles() {
+        let viewport = Vec2::new(800., 600.);
+        let effects = Rect::new(655., 145., 800., 540.);
+        let raw = [
+            Rect::new(88., 363., 509., 563.),
+            Rect::new(655., 76., 800., 236.),
+        ];
+        let padded = raw.map(|rect| Rect::from_corners(rect.min - Vec2::ONE, rect.max + Vec2::ONE));
+        assert!(free_position(viewport, effects, &padded).is_none());
+        for obstacle in padded {
+            assert!(free_position(viewport, effects, &[obstacle]).is_some());
+        }
+        assert!(free_position(viewport, effects, &raw).is_some());
+    }
+
+    // Default-open owners create these roots, but only supplied measurements
+    // participate in this plain geometry control; no skin/layout is installed.
+    fn assert_unmeasured_owner_defaults(world: &mut World) {
+        let mut unmeasured: Vec<_> = world
+            .query_filtered::<(&WindowId, &ComputedNode), With<Frame>>()
+            .iter(world)
+            .filter(|(_, measured)| measured.size().min_element() <= 0.)
+            .map(|(id, _)| *id)
+            .collect();
+        unmeasured.sort_unstable();
+        let mut expected = [WindowId::ActionsWindow, WindowId::Group, WindowId::Compass];
+        expected.sort_unstable();
+        assert_eq!(unmeasured, expected);
+    }
+
+    #[test]
+    fn real_frame_owner_removes_closed_songs_without_ignoring_visible_hud_obstacles() {
+        let mut world = scene(800, 600);
+        world.init_resource::<crate::ViewerSettings>();
+        world.init_resource::<crate::windows::Shown>();
+        world.init_resource::<crate::windows::Stack>();
+        world.init_resource::<crate::inventory::InventoryState>();
+        world.insert_resource(crate::online::OnlineState::new(false));
+        // This owner requires a configured directory but reads no assets.
+        world.resource_mut::<crate::ViewerSettings>().0.eq_directory = Some(std::env::temp_dir());
+        world
+            .resource_mut::<crate::windows::Shown>()
+            .open(WindowId::ShortEffects);
+        let initial = Rect::new(655., 145., 800., 540.);
+        let effects = frame(&mut world, WindowId::Effects, initial, 1.);
+        let chat = frame(
+            &mut world,
+            WindowId::Chat,
+            Rect::new(88., 363., 509., 563.),
+            1.,
+        );
+        let songs = frame(
+            &mut world,
+            WindowId::ShortEffects,
+            Rect::new(655., 76., 800., 236.),
+            1.,
+        );
+        let target = frame(
+            &mut world,
+            WindowId::Target,
+            Rect::new(656., 382., 800., 432.),
+            1.,
+        );
+        let viewport = Vec2::new(800., 600.);
+        world.run_system_once(crate::skinned::frames).unwrap();
+        assert_unmeasured_owner_defaults(&mut world);
+        assert!(
+            world.get_entity(songs).is_ok(),
+            "open Songs remains an actual frame"
+        );
+        assert_eq!(
+            WindowId::Chat.describe().toggle,
+            crate::windows::Toggle::Never
+        );
+        assert!(
+            !world
+                .resource::<crate::windows::Shown>()
+                .is_open(WindowId::Chat)
+        );
+        let obstacles = [chat, songs, target].map(|entity| projected(&world, entity, viewport));
+        let padded =
+            obstacles.map(|rect| Rect::from_corners(rect.min - Vec2::ONE, rect.max + Vec2::ONE));
+        assert!(free_position(viewport, initial, &padded).is_none());
+        let before = edges(&world, effects);
+        let retained = [chat, target].map(|entity| edges(&world, entity));
+        world.run_system_once(constrain).unwrap();
+        assert_eq!(
+            edges(&world, effects),
+            before,
+            "both visible obstacles leave no room"
+        );
+        world
+            .resource_mut::<crate::windows::Shown>()
+            .close(WindowId::ShortEffects);
+        world.run_system_once(crate::skinned::frames).unwrap();
+        assert_unmeasured_owner_defaults(&mut world);
+        assert!(
+            world.get_entity(songs).is_err(),
+            "normal close removes Songs"
+        );
+        assert!(
+            !world
+                .resource::<crate::windows::Shown>()
+                .is_open(WindowId::ShortEffects)
+        );
+        assert!(world.get_entity(chat).is_ok() && world.get_entity(target).is_ok());
+        world.run_system_once(constrain).unwrap();
+        let result = projected(&world, effects, viewport);
+        assert!(on_screen(result, viewport));
+        assert_eq!(result.size(), initial.size());
+        for entity in [chat, target] {
+            let obstacle = projected(&world, entity, viewport);
+            assert!(
+                !overlaps(
+                    result,
+                    Rect::from_corners(obstacle.min - Vec2::ONE, obstacle.max + Vec2::ONE)
+                ),
+                "Effects {result:?} must clear visible {entity:?}: {obstacle:?}"
+            );
+        }
+        assert_eq!([chat, target].map(|entity| edges(&world, entity)), retained);
+        assert!(!world.get::<Frame>(effects).unwrap().placed());
     }
 }

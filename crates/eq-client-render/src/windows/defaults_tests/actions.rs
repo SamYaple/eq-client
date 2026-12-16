@@ -272,6 +272,7 @@ fn installed_actions_clear_launcher_and_keep_saved_layouts() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     for skin in ["default", "velious"] {
         for size in [UVec2::new(800, 600), UVec2::new(1000, 900)] {
+            installed_effects_neighbours(&directory, skin, size);
             installed_compass(&directory, skin, size);
         }
         cycles::automatic_reopen(&directory, skin);
@@ -361,6 +362,127 @@ fn installed_compass(directory: &std::path::Path, skin: &str, screen: UVec2) {
     assert!(!scene.app.world().get::<Frame>(compass).unwrap().placed());
     scene.settle();
     assert_eq!(scene.rect(compass), result);
+}
+
+fn installed_effects_neighbours(directory: &std::path::Path, skin: &str, screen: UVec2) {
+    // A focused layout with space for the whole column, including its transparent area.
+    let mut scene = Scene::new(directory, skin, screen, 100, 1.0);
+    layout::visibility_tests::install(&mut scene.app);
+    scene
+        .app
+        .add_systems(Update, crate::skinned::frames.before(crate::skinned::apply));
+    let [chat, target] = scene
+        .app
+        .world_mut()
+        .run_system_once(|mut commands: Commands| {
+            [WindowId::Chat, WindowId::Target].map(|id| frame(&mut commands, id, Node::default()))
+        })
+        .unwrap();
+    scene.settle();
+    let effects = scene.neighbors[1];
+    let compass = effects_neighbour_frames(&mut scene);
+    for entity in [chat, target, effects, compass] {
+        let world = scene.app.world();
+        assert_ne!(world.get::<Node>(entity).unwrap().display, Display::None);
+        assert_ne!(world.get::<Visibility>(entity), Some(&Visibility::Hidden));
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<crate::skinned::Drawn>(entity)
+                .is_some()
+        );
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<InheritedVisibility>(entity)
+                .unwrap()
+                .get()
+        );
+        assert!(scene.rect(entity).size().min_element() > 0.);
+    }
+    let size = scene.rect(effects).size();
+    let fixed = fitted_pair(&mut scene, skin, [chat, target]);
+    let compass_fixed = scene.rect(compass);
+    scene.enable();
+    effects_clear(&scene, size);
+    let settled = scene.rect(effects);
+    assert_eq!(
+        [chat, target].map(|entity| scene.rect(entity)),
+        fixed,
+        "{skin} {screen:?} neighbours changed during arrangement"
+    );
+    for other in fixed {
+        assert!(
+            !overlaps(settled, other),
+            "{skin} {screen:?} Effects {settled:?}, neighbour {other:?}"
+        );
+    }
+    scene.settle();
+    assert_eq!(scene.rect(effects), settled);
+    assert_eq!(effects_neighbour_frames(&mut scene), compass);
+    assert_eq!(
+        scene.rect(compass),
+        compass_fixed,
+        "{skin} {screen:?} compass changed"
+    );
+}
+
+// Check lifecycle ownership, not logical Shown flags for permanent HUD roots.
+fn effects_neighbour_frames(scene: &mut Scene) -> Entity {
+    assert!(
+        !scene
+            .app
+            .world()
+            .resource::<Shown>()
+            .is_open(WindowId::ShortEffects)
+    );
+    assert!(
+        scene.app.world().get_entity(scene.neighbors[2]).is_err(),
+        "the real frame owner must remove the closed Songs instance"
+    );
+    let world = scene.app.world_mut();
+    let frames: Vec<_> = world
+        .query_filtered::<(Entity, &WindowId), With<Frame>>()
+        .iter(world)
+        .map(|(entity, id)| (entity, *id))
+        .collect();
+    let mut actual: Vec<_> = frames.iter().map(|(_, id)| *id).collect();
+    actual.sort_unstable();
+    let mut expected = [
+        WindowId::ActionsWindow,
+        WindowId::Group,
+        WindowId::Effects,
+        WindowId::Status,
+        WindowId::Chat,
+        WindowId::Target,
+        WindowId::Compass,
+    ];
+    expected.sort_unstable();
+    assert_eq!(
+        actual, expected,
+        "unexpected focused frame-owner roots: {frames:?}"
+    );
+    for (entity, id) in &frames {
+        if matches!(id, WindowId::Chat | WindowId::Target) {
+            assert_ne!(world.get::<Node>(*entity).unwrap().display, Display::None);
+            assert_ne!(world.get::<Visibility>(*entity), Some(&Visibility::Hidden));
+            assert!(world.get::<InheritedVisibility>(*entity).unwrap().get());
+            assert!(
+                world
+                    .get::<ComputedNode>(*entity)
+                    .unwrap()
+                    .size()
+                    .min_element()
+                    > 0.
+            );
+        }
+    }
+    frames
+        .into_iter()
+        .find_map(|(entity, id)| (id == WindowId::Compass).then_some(entity))
+        .expect("the default-open Compass is built by the real frame owner")
 }
 
 fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hidden: bool) {

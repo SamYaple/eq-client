@@ -88,19 +88,28 @@ fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
         Mover {
             id: WindowId::ActionsWindow,
             anchor: Anchor::LeftTop,
-            off: &[Avoid::Launcher, Avoid::IfVisible(WindowId::Player)],
+            off: &[
+                Avoid::Launcher,
+                Avoid::IfVisible(WindowId::Player),
+                Avoid::IfVisible(WindowId::Group),
+            ],
             obstacles: Obstacles::EveryWindow,
             // Independently rounded UI edges need one physical pixel.
             gap: 1.0,
             while_minimized: false,
             remember_scale_origin: true,
         },
-        // A first-run file can put the long Effects column over the EQ
-        // button or Group's stats. Keep the arranged right anchor alone.
+        // First-run positions can put the Effects column over other HUD
+        // windows. Keep the arranged right anchor alone.
         Mover {
             id: WindowId::Effects,
             anchor: Anchor::LeftTop,
-            off: &[Avoid::Launcher, Avoid::IfVisible(WindowId::Group)],
+            off: &[
+                Avoid::Launcher,
+                Avoid::IfVisible(WindowId::Group),
+                Avoid::IfVisible(WindowId::Chat),
+                Avoid::IfVisible(WindowId::Target),
+            ],
             obstacles: Obstacles::EveryWindow,
             gap: 1.0,
             while_minimized: false,
@@ -177,8 +186,8 @@ impl Mover {
         launcher: Option<Rect>,
         packs: &[Rect],
     ) -> Option<Vec2> {
-        // Off-screen Songs still requires Group. Player and the launcher
-        // can independently displace Actions when the other is hidden.
+        // Off-screen Songs still requires Group. Each visible trigger can
+        // independently displace Actions when the others are hidden.
         let mut needed = false;
         for trigger in self.off {
             needed |= match trigger {
