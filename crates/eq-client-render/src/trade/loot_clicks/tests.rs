@@ -578,13 +578,15 @@ fn loot_casting_begin(app: &mut App, enabled: bool, pending: bool, song: bool) {
 }
 
 #[test]
-fn loot_casting_right_take_waits_but_left_take_keeps_its_previous_eligibility() {
+fn loot_casting_both_take_buttons_share_the_manual_initiation_gate() {
     for skin in [false, true] {
         for right in [false, true] {
             for (enabled, pending, song) in [
                 (false, false, false),
                 (true, false, false),
+                (false, true, false),
                 (true, true, false),
+                (true, true, true),
                 (false, false, true),
             ] {
                 let (mut app, rx, cells) = fixture(skin, false);
@@ -595,10 +597,16 @@ fn loot_casting_right_take_waits_but_left_take_keeps_its_previous_eligibility() 
                 } else {
                     crate::clicks::testing::click(&mut app, cells[0]);
                 }
-                if !right || ((enabled || song) && !pending) {
+                if (enabled || song) && !pending {
                     request(&app, &rx, right);
                 } else {
                     assert!(rx.try_recv().is_err());
+                    assert!(
+                        app.world()
+                            .resource::<crate::confirm::Asked>()
+                            .question()
+                            .is_none()
+                    );
                     assert!(
                         app.world()
                             .resource::<TradeState>()
@@ -618,6 +626,12 @@ fn loot_casting_right_take_waits_but_left_take_keeps_its_previous_eligibility() 
                     );
                     app.update();
                     assert!(rx.try_recv().is_err(), "no refused click replay");
+                    assert!(
+                        app.world()
+                            .resource::<crate::confirm::Asked>()
+                            .question()
+                            .is_none()
+                    );
                 }
             }
         }
@@ -732,5 +746,148 @@ fn loot_casting_take_all_waits_with_work_intact_even_with_manual_opt_in() {
         );
         app.update();
         request(&app, &rx, true);
+    }
+}
+
+#[test]
+fn loot_casting_refused_take_never_asks_no_drop_after_the_hold_clears() {
+    use crate::online::{OnlineState, testing};
+    for skin in [false, true] {
+        for right in [false, true] {
+            for (enabled, pending) in [(false, false), (true, true)] {
+                let (mut app, rx, cells) = fixture(skin, true);
+                app.world_mut()
+                    .resource_mut::<crate::options::OptionsState>()
+                    .options
+                    .loot_no_drop = eq_client_core::no_drop::LootNoDrop::Ask;
+                loot_casting_begin(&mut app, enabled, pending, false);
+                if right {
+                    right_press(&mut app, cells[0], false);
+                    right_release(&mut app, Some(cells[0]));
+                } else {
+                    crate::clicks::testing::click(&mut app, cells[0]);
+                }
+                assert!(rx.try_recv().is_err());
+                assert!(
+                    app.world()
+                        .resource::<crate::confirm::Asked>()
+                        .question()
+                        .is_none()
+                );
+                assert!(!app.world().resource::<TradeState>().no_drop.active());
+                {
+                    let mut online = app.world_mut().resource_mut::<OnlineState>();
+                    testing::spell(
+                        &mut online,
+                        eq_client_core::SpellUpdate::Interrupted {
+                            caster_id: 7,
+                            message_id: 0,
+                            caster_name: None,
+                        },
+                    );
+                    testing::pending_cast(&mut online, None);
+                }
+                app.update();
+                assert!(
+                    rx.try_recv().is_err(),
+                    "cast completion cannot replay a take"
+                );
+                assert!(
+                    app.world()
+                        .resource::<crate::confirm::Asked>()
+                        .question()
+                        .is_none(),
+                    "cast completion cannot create deferred consent"
+                );
+                assert!(!app.world().resource::<TradeState>().no_drop.active());
+            }
+        }
+    }
+}
+
+#[test]
+fn loot_casting_left_hold_and_release_never_replay_a_refused_press() {
+    use crate::online::{OnlineState, testing};
+    for skin in [false, true] {
+        for no_drop in [false, true] {
+            let (mut app, rx, cells) = fixture(skin, no_drop);
+            loot_casting_begin(&mut app, false, false, false);
+            crate::clicks::testing::press(&mut app, Some(cells[0]));
+            assert!(rx.try_recv().is_err());
+            assert!(
+                app.world()
+                    .resource::<crate::confirm::Asked>()
+                    .question()
+                    .is_none()
+            );
+            testing::spell(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                eq_client_core::SpellUpdate::Interrupted {
+                    caster_id: 7,
+                    message_id: 0,
+                    caster_name: None,
+                },
+            );
+            app.update();
+            assert!(rx.try_recv().is_err(), "holding is not a new press");
+            crate::clicks::testing::release(&mut app, Some(cells[0]));
+            assert!(
+                rx.try_recv().is_err(),
+                "release cannot replay the refused press"
+            );
+            assert!(
+                app.world()
+                    .resource::<crate::confirm::Asked>()
+                    .question()
+                    .is_none()
+            );
+            assert!(
+                app.world()
+                    .resource::<TradeState>()
+                    .loot
+                    .as_ref()
+                    .unwrap()
+                    .pending
+                    .is_none()
+            );
+        }
+    }
+}
+
+#[test]
+fn loot_casting_hold_inspect_is_independent_of_the_take_gate() {
+    for skin in [false, true] {
+        for (enabled, pending) in [(false, false), (true, true)] {
+            let (mut app, rx, cells) = fixture(skin, false);
+            loot_casting_begin(&mut app, enabled, pending, false);
+            let since = std::time::Instant::now();
+            app.insert_resource(crate::real_clock::TestNow(since));
+            right_press(&mut app, cells[1], false);
+            app.insert_resource(crate::real_clock::TestNow(
+                since + std::time::Duration::from_millis(751),
+            ));
+            app.update();
+            assert!(
+                app.world()
+                    .resource::<crate::items::ItemState>()
+                    .selected()
+                    .is_some()
+            );
+            assert!(rx.try_recv().is_err());
+            right_release(&mut app, Some(cells[1]));
+            assert!(
+                app.world()
+                    .resource::<crate::items::ItemState>()
+                    .selected()
+                    .is_none()
+            );
+            assert!(rx.try_recv().is_err());
+            assert!(
+                app.world()
+                    .resource::<crate::confirm::Asked>()
+                    .question()
+                    .is_none()
+            );
+        }
     }
 }
