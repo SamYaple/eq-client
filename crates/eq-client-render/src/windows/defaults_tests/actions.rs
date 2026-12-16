@@ -270,6 +270,7 @@ fn explicit_effects_placement_may_overlap_the_launcher() {
 #[ignore = "requires EQ_PROBE_INSTALL with the default and Velious Titanium skins"]
 fn installed_actions_clear_launcher_and_keep_saved_layouts() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
+    installed_launcher_readiness(&directory, "velious", UVec2::new(800, 600));
     for skin in ["default", "velious"] {
         for size in [UVec2::new(800, 600), UVec2::new(1000, 900)] {
             installed_effects_neighbours(&directory, skin, size);
@@ -537,4 +538,123 @@ fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hid
     );
     scene.settle();
     assert_eq!(scene.edges(scene.actions), saved);
+}
+
+// Exercise a cold launcher measurement against real installed frame sizes.
+fn installed_launcher_readiness(directory: &std::path::Path, skin: &str, screen: UVec2) {
+    let mut scene = Scene::new(directory, skin, screen, 100, 1.0);
+    layout::visibility_tests::install(&mut scene.app);
+    scene
+        .app
+        .add_systems(Update, crate::skinned::frames.before(crate::skinned::apply));
+    scene.settle();
+    let initial = scene.rect(scene.actions);
+    let group = scene.rect(scene.neighbors[0]);
+    let launcher = scene.rect(scene.launcher);
+    let measured_launcher = *scene
+        .app
+        .world()
+        .get::<ComputedNode>(scene.launcher)
+        .unwrap();
+    assert!(initial.size().min_element() > 0. && launcher.size().min_element() > 0.);
+    assert!(
+        overlaps(initial, group),
+        "readiness precondition: {skin} {screen:?}, Actions {initial:?}, Group {group:?}, launcher {launcher:?}"
+    );
+    let fitted = initial.min.clamp(
+        Vec2::ZERO,
+        (screen.as_vec2() - initial.size()).max(Vec2::ZERO),
+    );
+    // Each pass first obtains fresh UI layout. Only the launcher size is then
+    // made unavailable, modelling a query with no usable launcher measurement.
+    for _ in 0..5 {
+        scene.app.update();
+        scene
+            .app
+            .world_mut()
+            .get_mut::<ComputedNode>(scene.launcher)
+            .unwrap()
+            .size = Vec2::ZERO;
+        scene
+            .app
+            .world_mut()
+            .run_system_once(layout::constrain)
+            .unwrap();
+        assert_eq!(
+            &scene.edges(scene.actions)[..2],
+            &[px(fitted.x), px(fitted.y)],
+            "unready launcher: {skin} {screen:?}, initial {initial:?}, Group {group:?}, launcher {launcher:?}"
+        );
+        assert!(
+            !scene
+                .app
+                .world()
+                .get::<Frame>(scene.actions)
+                .unwrap()
+                .placed()
+        );
+    }
+    // Restore the actual previously obtained measurement. Normal layout then
+    // continues; no timing assumption about a cached layout is needed here.
+    scene
+        .app
+        .world_mut()
+        .entity_mut(scene.launcher)
+        .insert(measured_launcher);
+    scene.enable();
+    assert_eq!(scene.rect(scene.launcher), launcher);
+    assert_eq!(scene.rect(scene.actions).size(), initial.size());
+    assert!(
+        !scene
+            .app
+            .world()
+            .resource::<Shown>()
+            .is_open(WindowId::ShortEffects)
+    );
+    assert!(scene.app.world().get_entity(scene.neighbors[2]).is_err());
+    assert_actions_avoid_measured_obstacles(&mut scene);
+    let settled = scene.rect(scene.actions);
+    scene.settle();
+    assert_eq!(scene.rect(scene.actions), settled);
+    assert_actions_avoid_measured_obstacles(&mut scene);
+}
+
+fn assert_actions_avoid_measured_obstacles(scene: &mut Scene) {
+    let actions = scene.rect(scene.actions);
+    assert!(actions.min.cmpge(Vec2::ZERO).all() && actions.max.cmple(scene.screen.as_vec2()).all());
+    assert!(
+        !overlaps(actions, scene.rect(scene.launcher)),
+        "Actions {actions:?}, launcher {:?}",
+        scene.rect(scene.launcher)
+    );
+    let world = scene.app.world_mut();
+    for (entity, id, node, measured, transform, inherited, visible) in world
+        .query_filtered::<(
+            Entity,
+            &WindowId,
+            &Node,
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&InheritedVisibility>,
+            Option<&Visibility>,
+        ), With<Frame>>()
+        .iter(world)
+    {
+        if entity == scene.actions
+            || node.display == Display::None
+            || visible == Some(&Visibility::Hidden)
+            || inherited.is_some_and(|value| !value.get())
+            || !measured.size().is_finite()
+            || measured.size().min_element() <= 0.
+            || !transform.translation.is_finite()
+        {
+            continue;
+        }
+        let other = Rect::from_center_size(transform.translation, measured.size());
+        assert!(
+            !overlaps(actions, other),
+            "Actions {actions:?}, measured {id:?} {entity:?}: {other:?}"
+        );
+    }
+    assert!(!world.get::<Frame>(scene.actions).unwrap().placed());
 }

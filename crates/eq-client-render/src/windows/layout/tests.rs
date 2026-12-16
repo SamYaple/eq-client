@@ -560,6 +560,7 @@ mod apart {
                 world.get_mut::<Frame>(effects).unwrap().placed = placed;
                 let before = edges(&world, effects);
                 world.entity_mut(other).insert(Visibility::Hidden);
+                ready_launcher(&mut world);
                 world.run_system_once(constrain).unwrap();
                 assert_eq!(edges(&world, effects), before);
                 world.entity_mut(other).insert(Visibility::Inherited);
@@ -615,7 +616,7 @@ mod apart {
     }
 
     #[test]
-    fn player_can_displace_actions_even_without_a_launcher() {
+    fn player_waits_for_a_measured_launcher_before_displacing_actions() {
         let mut world = scene(800, 500);
         let player = frame(
             &mut world,
@@ -629,6 +630,14 @@ mod apart {
             Rect::new(100., 20., 200., 220.),
             1.,
         );
+        let before = edges(&world, actions);
+        world.run_system_once(constrain).unwrap();
+        assert_eq!(
+            edges(&world, actions),
+            before,
+            "no unmeasured-launcher move"
+        );
+        ready_launcher(&mut world);
         world.run_system_once(constrain).unwrap();
         assert_eq!(
             edges(&world, actions),
@@ -877,6 +886,16 @@ mod apart {
         assert!(free_position(Vec2::new(100.0, 100.0), songs, &[]).is_none());
     }
 
+    fn ready_launcher(world: &mut World) -> Entity {
+        world
+            .spawn((
+                Launcher,
+                Node::default(),
+                measured(Rect::new(0., 0., 16., 16.), 1.),
+            ))
+            .id()
+    }
+
     fn projected(world: &World, entity: Entity, viewport: Vec2) -> Rect {
         let node = world.get::<Node>(entity).unwrap();
         let measured = world.get::<ComputedNode>(entity).unwrap();
@@ -986,6 +1005,7 @@ mod apart {
             }
             let before = edges(&world, actions);
             let fixed = edges(&world, group);
+            ready_launcher(&mut world);
             world.run_system_once(constrain).unwrap();
             if case == "placed_group" {
                 assert!(!overlaps(
@@ -1147,6 +1167,7 @@ mod apart {
         assert!(free_position(viewport, initial, &padded).is_none());
         let before = edges(&world, effects);
         let retained = [chat, target].map(|entity| edges(&world, entity));
+        ready_launcher(&mut world);
         world.run_system_once(constrain).unwrap();
         assert_eq!(
             edges(&world, effects),
@@ -1184,5 +1205,55 @@ mod apart {
         }
         assert_eq!([chat, target].map(|entity| edges(&world, entity)), retained);
         assert!(!world.get::<Frame>(effects).unwrap().placed());
+    }
+
+    #[test]
+    fn launcher_avoiding_movers_wait_for_one_visible_measured_launcher() {
+        for id in [WindowId::ActionsWindow, WindowId::Effects] {
+            for case in [
+                "absent",
+                "unmeasured",
+                "hidden",
+                "inherited_hidden",
+                "duplicate",
+            ] {
+                let mut world = scene(800, 600);
+                let group = frame(
+                    &mut world,
+                    WindowId::Group,
+                    Rect::new(100., 100., 300., 300.),
+                    1.,
+                );
+                let mover = frame(&mut world, id, Rect::new(150., 150., 250., 350.), 1.);
+                if case != "absent" {
+                    let launcher = ready_launcher(&mut world);
+                    match case {
+                        "unmeasured" => {
+                            world.get_mut::<ComputedNode>(launcher).unwrap().size = Vec2::ZERO
+                        }
+                        "hidden" => {
+                            world.entity_mut(launcher).insert(Visibility::Hidden);
+                        }
+                        "inherited_hidden" => {
+                            world
+                                .entity_mut(launcher)
+                                .insert(InheritedVisibility::HIDDEN);
+                        }
+                        "duplicate" => {
+                            ready_launcher(&mut world);
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                let before = [mover, group].map(|entity| edges(&world, entity));
+                world.run_system_once(constrain).unwrap();
+                assert_eq!(
+                    [mover, group].map(|entity| edges(&world, entity)),
+                    before,
+                    "{id:?} {case}"
+                );
+                assert!(!world.get::<Frame>(mover).unwrap().placed());
+            }
+        }
     }
 }
