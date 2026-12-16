@@ -197,7 +197,9 @@ impl Mover {
                 Avoid::IfVisible(id) => seen
                     .iter()
                     .any(|other| other.id == *id && overlaps(rect, other.rect)),
-                Avoid::Launcher => launcher.is_some_and(|button| overlaps(rect, button)),
+                // Any mover avoiding the launcher needs its measured bounds,
+                // even when another visible trigger is the reason to move.
+                Avoid::Launcher => overlaps(rect, launcher?),
                 Avoid::PackSlots => packs.iter().any(|&slot| overlaps(rect, slot)),
                 Avoid::OffScreen => !on_screen(rect, viewport),
             };
