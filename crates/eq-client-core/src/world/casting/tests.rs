@@ -496,3 +496,81 @@ fn a_queued_gem_holds_loot_but_cannot_cancel_a_song_stop_press() {
     casting.receive_pending(Some(14), Some(0), now);
     assert!(!casting.gem_stops_song());
 }
+
+#[test]
+fn non_gem_producer_keys_settle_independently_without_spell_or_source_guessing() {
+    use crate::CastProducerKey;
+    let mut casting = Casting::default();
+    let keys = [
+        CastProducerKey::ItemUse { request_id: 1 },
+        CastProducerKey::BeltUse { request_id: 1 },
+        CastProducerKey::Discipline { request_id: 1 },
+        CastProducerKey::KnightAbility { request_id: 1 },
+    ];
+    for key in keys {
+        assert!(casting.queued_producer(key));
+        assert!(
+            !casting.queued_producer(key),
+            "duplicate local identity is not another intent"
+        );
+    }
+    assert!(!casting.producer_settled(CastProducerKey::ItemUse { request_id: 2 }));
+    casting.receive_pending(Some(88), None, Instant::now());
+    for key in keys {
+        assert!(casting.producer_settled(key));
+        assert!(
+            casting.holds_actions(),
+            "key settlement never releases the worker hold"
+        );
+    }
+    assert_eq!(casting.pending, Some(88));
+    assert!(casting.cast.is_none());
+    casting.receive_pending(None, None, Instant::now());
+    assert!(!casting.holds_actions());
+}
+
+#[test]
+fn non_gem_waits_have_no_ttl_and_world_clones_do_not_share_settlement() {
+    let now = Instant::now();
+    let mut casting = Casting::default();
+    let key = crate::CastProducerKey::Discipline { request_id: 7 };
+    casting.queued_producer(key);
+    let snapshot = casting.clone();
+    casting.expire_local_waits(now + Duration::from_secs(1000));
+    assert!(casting.holds_courtesy());
+    assert!(casting.producer_settled(key));
+    assert!(!casting.holds_actions());
+    assert!(snapshot.holds_actions());
+    assert!(snapshot.producer_settled(key));
+    assert!(!snapshot.holds_actions());
+}
+
+#[test]
+fn non_gem_identity_reservations_do_not_hold_and_lifecycle_keeps_ids_unique() {
+    let mut casting = Casting::default();
+    assert_eq!(casting.reserve_producer_id(), Some(1));
+    assert!(!casting.holds_actions());
+    casting.queued_producer(crate::CastProducerKey::KnightAbility { request_id: 1 });
+    casting.drop_actions();
+    assert!(!casting.holds_actions());
+    assert_eq!(casting.reserve_producer_id(), Some(2));
+    casting.queued_producer(crate::CastProducerKey::KnightAbility { request_id: 2 });
+    casting.reset_cooldowns();
+    assert!(!casting.holds_actions());
+    assert_eq!(casting.reserve_producer_id(), Some(3));
+}
+
+#[test]
+fn settling_one_producer_never_retires_another_queued_intent() {
+    let casting = Casting::default();
+    let item = crate::CastProducerKey::ItemUse { request_id: 1 };
+    let knight = crate::CastProducerKey::KnightAbility { request_id: 1 };
+    casting.queued_producer(item);
+    casting.queued_producer(knight);
+    assert!(casting.producer_settled(item));
+    assert!(casting.holds_actions());
+    assert!(!casting.producer_settled(item));
+    assert!(casting.holds_actions());
+    assert!(casting.producer_settled(knight));
+    assert!(!casting.holds_actions());
+}

@@ -32,6 +32,8 @@ pub(crate) struct Dialect {
     pub(crate) builds_track_list: bool,
     /// Spell damage is described to the player it lands on or comes from.
     pub(crate) describes_spell_impacts: bool,
+    /// Discipline commands use the SDK's ordinary cast wait.
+    pub(crate) discipline_cast_wait: bool,
     /// The displayed weight is the program's own sum with carried coins; elsewhere it is the
     /// movement weight.
     pub(crate) display_weight_read: bool,
@@ -110,6 +112,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     bazaar_search_window: true,
     builds_track_list: false,
     describes_spell_impacts: true,
+    discipline_cast_wait: true,
     display_weight_read: true,
     displays_stealth: true,
     door_use_built: true,
@@ -147,6 +150,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
     bazaar_search_window: false,
     builds_track_list: true,
     describes_spell_impacts: false,
+    discipline_cast_wait: false,
     display_weight_read: false,
     displays_stealth: false,
     door_use_built: true,
@@ -184,6 +188,7 @@ const DIALECT_ROF2: Dialect = Dialect {
     bazaar_search_window: false,
     builds_track_list: false,
     describes_spell_impacts: false,
+    discipline_cast_wait: false,
     display_weight_read: false,
     displays_stealth: false,
     door_use_built: false,

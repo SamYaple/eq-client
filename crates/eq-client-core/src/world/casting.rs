@@ -11,6 +11,7 @@ use std::{
 };
 
 mod options;
+mod producers;
 
 /// The Bard's class number.
 pub(super) const BARD: u32 = 8;
@@ -246,6 +247,8 @@ pub struct Casting {
     book_choices: options::Choices<crate::SpellbookOptions>,
     /// Successful gem enqueues awaiting a worker decision, in submission order.
     queued_gems: Vec<(u32, Instant)>,
+    /// Exact non-gem intents; only keyed settlement or lifecycle clears them.
+    producers: producers::Producers,
     /// Source of the worker request, retained across its ordered release.
     gem_request: bool,
     /// The worker released its wait before forwarding the corresponding answer.
@@ -293,8 +296,21 @@ impl Casting {
     }
     fn unanswered(&self) -> bool {
         !self.queued_gems.is_empty()
+            || self.producers.held()
             || self.pending.is_some()
             || (self.gem_request && self.released_at.is_some() && self.next_requested.is_some())
+    }
+
+    pub(super) fn reserve_producer_id(&self) -> Option<u64> {
+        self.producers.reserve()
+    }
+
+    pub(super) fn queued_producer(&self, key: crate::CastProducerKey) -> bool {
+        self.producers.queued(key)
+    }
+
+    pub(super) fn producer_settled(&self, key: crate::CastProducerKey) -> bool {
+        self.producers.settled(key)
     }
 
     pub(super) fn queued_gem(&mut self, spell: u32, now: Instant) {
@@ -684,6 +700,7 @@ impl Casting {
     /// Drops what was in flight: the cast, the request and the interruption.
     pub(super) fn drop_actions(&mut self) {
         self.queued_gems.clear();
+        self.producers.clear();
         self.released_at = None;
         self.p99_gems.clear_attempt();
         self.cast = None;
@@ -697,6 +714,7 @@ impl Casting {
     /// Forgets the request in flight and every timer.
     pub(super) fn reset_cooldowns(&mut self) {
         self.queued_gems.clear();
+        self.producers.clear();
         self.released_at = None;
         self.pending = None;
         self.requested = None;

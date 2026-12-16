@@ -107,6 +107,7 @@ pub use eq_network_game::spells::CastingOptions;
 pub use eq_network_game::spells::SpellBook;
 pub use eq_network_game::spells::SpellUpdate;
 pub use eq_network_game::spells::{BardMemorization, MemorizationInputs, MemorizationProgress};
+pub use eq_network_game::spells::{CastProducerKey, CastProducerOutcome};
 pub use eq_network_game::spells::{
     SpellbookAction, SpellbookAnswer, SpellbookCommand, SpellbookOptions,
 };

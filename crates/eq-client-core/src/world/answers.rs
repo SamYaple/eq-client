@@ -908,6 +908,17 @@ impl ClientWorld {
             return;
         };
         match event {
+            CastAnswer::ProducerSettled { producer, outcome } => {
+                use crate::CastProducerOutcome;
+                match outcome {
+                    CastProducerOutcome::Refused { .. }
+                    | CastProducerOutcome::StatePublished
+                    | CastProducerOutcome::NoCastWait
+                    | CastProducerOutcome::Unconfirmed => {
+                        news.ignored = !self.connected || !self.casting.producer_settled(*producer);
+                    }
+                }
+            }
             CastAnswer::OptionsApplied {
                 request_id,
                 options,
