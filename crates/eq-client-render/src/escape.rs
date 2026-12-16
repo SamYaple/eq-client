@@ -1,12 +1,8 @@
-//! Who an Escape press belongs to. The official client peels one layer per
-//! press: an inventory action under way is cancelled first, then the
-//! frontmost open window that Escape closes, and only with nothing else open
-//! does Escape drop the target. Before the world, at the login screens and
-//! character select, the last layer goes back one screen instead (Adam
-//! 11-01, from the live client), and on the login screen itself, with
-//! nothing logging in, it quits the game (Adam 11-23, 6.601). Each of those
-//! reads this decision instead of the key, so one press never does two
-//! things.
+//! Routes Escape after earlier input owners. In the world an eligible ordinary
+//! window close also permits target clearing on the same press; popup, text,
+//! menu and inventory-action owners retain their own decision. A separately
+//! bound Close Top Window closes only. Before the world, Escape keeps the
+//! existing login and character-selection back/quit behavior.
 use super::windows::{Stack, WindowId};
 use bevy::prelude::*;
 
@@ -42,6 +38,11 @@ pub(crate) enum Escape {
     Quit,
 }
 
+/// Whether this routed press also permits target clearing after an ordinary
+/// window close. The target consumer retains its independent safety guards.
+#[derive(Resource, Default)]
+pub(crate) struct TargetClear(pub(crate) bool);
+
 /// The windows' frames, by window.
 type Frames<'w, 's> =
     Query<'w, 's, (&'static WindowId, &'static Node), With<super::windows::Frame>>;
@@ -58,13 +59,14 @@ pub(super) fn route(
         Option<Res<super::hud::hotbar::carry::Carry>>,
         Option<Res<super::hud::hotbar::carry::Presses>>,
     ),
-    mut escape: ResMut<Escape>,
+    (mut escape, mut target_clear): (ResMut<Escape>, ResMut<TargetClear>),
     (menu, context): (
         Res<super::windows::menu::Menu>,
         Option<Res<super::windows::context::ContextMenu>>,
     ),
 ) {
     use super::login::Screen;
+    target_clear.0 = false;
     let screen = front.screen(&online);
     let key = keys.input.just_pressed(KeyCode::Escape);
     if !key && keys.pressed(super::keys::Act::CloseTopWindow) {
@@ -138,6 +140,10 @@ pub(super) fn route(
             None => Escape::Unused,
         },
     };
+    target_clear.0 = screen == Screen::World
+        && matches!(*escape, Escape::Close(id)
+            if id.describe().layer == super::windows::Layer::Floating)
+        && online.world().loot().is_none_or(|loot| loot.granted);
 }
 
 /// Resolve the server dialog's fixed layer before the movable inspectors
@@ -183,6 +189,35 @@ mod tests {
         app.world_mut()
             .spawn((id, Node::default(), super::super::windows::Frame::default()))
             .id()
+    }
+
+    #[test]
+    fn target_clear_is_only_for_ordinary_world_closes_and_resets_for_explicit_close() {
+        for id in [WindowId::Inventory, WindowId::Item, WindowId::ServerDialog] {
+            let mut app = app();
+            crate::online::testing::admit(
+                &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+                1,
+                crate::online::testing::player(1),
+            );
+            window(&mut app, id);
+            assert_eq!(press(&mut app), Escape::Close(id));
+            assert_eq!(
+                app.world().resource::<TargetClear>().0,
+                id.describe().layer == super::super::windows::Layer::Floating
+            );
+            crate::keys::testing::bind(
+                &mut app,
+                crate::keys::Act::CloseTopWindow,
+                crate::keys::Chord::key(KeyCode::KeyK),
+            );
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyK);
+            app.update();
+            assert_eq!(*app.world().resource::<Escape>(), Escape::Close(id));
+            assert!(!app.world().resource::<TargetClear>().0);
+        }
     }
 
     #[test]

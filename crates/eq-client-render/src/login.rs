@@ -949,6 +949,7 @@ pub(crate) mod testing {
             .init_resource::<crate::windows::Stack>()
             .init_resource::<crate::windows::menu::Menu>()
             .init_resource::<crate::escape::Escape>()
+            .init_resource::<crate::escape::TargetClear>()
             .add_systems(PreUpdate, crate::escape::route.after(crate::clicks::track));
     }
 

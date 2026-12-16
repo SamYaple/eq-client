@@ -133,9 +133,10 @@ pub(super) fn input(
     mut online: ResMut<OnlineState>,
     mut chat: ResMut<super::chat::ChatState>,
     outbox: ResMut<Outbox>,
-    (ui, escape, presses, mut trade, messages, options): (
+    (ui, escape, target_clear, presses, mut trade, messages, options): (
         super::windows::pointer::PointerUi,
         Res<super::escape::Escape>,
+        Option<Res<super::escape::TargetClear>>,
         Res<super::hud::hotbar::carry::Presses>,
         ResMut<super::trade::TradeState>,
         Option<Res<super::hud::messages::Messages>>,
@@ -386,7 +387,9 @@ pub(super) fn input(
         }
     } else if let Some(id) = assisted {
         proposal = Some(Some(id));
-    } else if (*escape == super::escape::Escape::Target && !keys.safe_locked())
+    } else if ((*escape == super::escape::Escape::Target
+        || target_clear.as_ref().is_some_and(|clear| clear.0))
+        && !keys.safe_locked())
         || keys.pressed(Act::ClearTarget)
     {
         // Titanium's key 200 says its line only when it drops a target

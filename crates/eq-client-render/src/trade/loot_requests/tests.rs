@@ -44,6 +44,7 @@ impl Host {
             .init_resource::<crate::sounds::Sounds>()
             .init_resource::<crate::windows::Shown>()
             .init_resource::<crate::escape::Escape>()
+            .init_resource::<crate::escape::TargetClear>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Assets<Image>>()
             .init_resource::<Assets<Mesh>>()

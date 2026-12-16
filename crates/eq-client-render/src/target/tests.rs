@@ -1061,6 +1061,7 @@ fn target_app() -> (
         .init_resource::<super::super::chat::ChatState>()
         .init_resource::<super::super::trade::TradeState>()
         .init_resource::<super::super::escape::Escape>()
+        .init_resource::<super::super::escape::TargetClear>()
         .init_resource::<super::super::hud::hotbar::carry::Presses>()
         .init_resource::<super::ScenePointer>()
         .init_resource::<crate::inventory::InventoryState>()
@@ -3078,4 +3079,364 @@ fn a_small_corpse_aim_uses_free_faces_within_one_old_viewport_cell() {
     assert_visible_corpse_triangle(&mut app, at);
     assert_corpse_right_press(&mut app, at);
     assert!(commands.try_recv().is_err());
+}
+
+// Common-window Escape witnesses use the real router and window owners.
+fn common_escape_app(
+    open: Option<crate::windows::WindowId>,
+) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+    use crate::windows::{Shown, WindowId};
+    let mut app = crate::testing::app();
+    let mut online = OnlineState::new(true);
+    crate::online::testing::admit(&mut online, 1, crate::online::testing::player(1));
+    crate::online::testing::spawn_entry(&mut online, 2, crate::online::testing::pet(2, 0));
+    crate::online::testing::inventory(
+        &mut online,
+        eq_client_core::inventory::InventoryUpdate::Snapshot(crate::preview::items()),
+    );
+    online.select_target(Some(2));
+    let (sender, received) = std::sync::mpsc::sync_channel(8);
+    app.insert_resource(online)
+        .insert_resource(Outbox::new(Some(sender)))
+        .add_systems(Startup, |mut commands: Commands| {
+            crate::inventory::spawn(&mut commands);
+        })
+        .add_systems(
+            Update,
+            (
+                crate::escape::route,
+                crate::windows::toggle,
+                crate::inventory::input,
+                input,
+                crate::skinned::close,
+                crate::inventory::update,
+                crate::skinned::frames,
+            )
+                .chain(),
+        );
+    // The bag factory needs an installation choice, not a real asset read.
+    // This is its existing portable frame-lifecycle setup, without skin art.
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some("installation".into());
+    {
+        let mut shown = app.world_mut().resource_mut::<Shown>();
+        for id in shown.ids().collect::<Vec<_>>() {
+            shown.close(id);
+        }
+        if let Some(id) = open {
+            shown.open(id);
+        }
+    }
+    if open == Some(WindowId::Target) {
+        app.add_systems(Startup, |mut commands: Commands| spawn(&mut commands));
+    }
+    let entity = app.world_mut().spawn(Transform::default()).id();
+    app.world_mut()
+        .resource_mut::<NearbyEntities>()
+        .rendered
+        .insert(2, entity);
+    app.update();
+    assert_eq!(common_escape_target(&app), Some(2));
+    if let Some(id) = open {
+        assert!(common_escape_visible(&mut app, id), "initial {id:?}");
+    }
+    assert!(received.try_recv().is_err(), "setup must not send");
+    (app, received)
+}
+
+fn common_escape_target(app: &App) -> Option<u16> {
+    app.world()
+        .resource::<OnlineState>()
+        .world()
+        .target()
+        .selected
+}
+
+fn common_escape_visible(app: &mut App, id: crate::windows::WindowId) -> bool {
+    let world = app.world_mut();
+    let mut frames = world.query::<(&crate::windows::WindowId, &Node)>();
+    frames
+        .iter(world)
+        .any(|(window, node)| *window == id && node.display != Display::None)
+}
+
+fn common_escape_key(app: &mut App, key: KeyCode, down: bool) {
+    {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.clear();
+        if down {
+            keys.press(key);
+        } else {
+            keys.release(key);
+        }
+    }
+    app.update();
+}
+
+fn common_escape_cleared(received: &std::sync::mpsc::Receiver<ClientCommand>) {
+    assert!(matches!(
+        received.try_recv(),
+        Ok(ClientCommand::Target(Stamped {
+            stamp: Stamp { session_id: 1, .. },
+            command: TargetCommand::Select { spawn_id: None, .. },
+        }))
+    ));
+    assert!(
+        received.try_recv().is_err(),
+        "only one target clear may be sent"
+    );
+}
+
+#[test]
+fn common_escape_closes_inventory_and_clears_the_target_on_the_same_press() {
+    use crate::windows::{Shown, WindowId};
+    let (mut app, received) = common_escape_app(Some(WindowId::Inventory));
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert!(!app.world().resource::<Shown>().is_open(WindowId::Inventory));
+    assert!(!common_escape_visible(&mut app, WindowId::Inventory));
+    assert_eq!(
+        common_escape_target(&app),
+        None,
+        "ordinary close must not consume target clear"
+    );
+    common_escape_cleared(&received);
+}
+
+#[test]
+fn common_escape_closes_a_bag_and_clears_the_target_on_the_same_press() {
+    use crate::windows::{Shown, WindowId};
+    let (mut app, received) = common_escape_app(Some(WindowId::Bag(22)));
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert!(!app.world().resource::<Shown>().is_open(WindowId::Bag(22)));
+    assert!(!common_escape_visible(&mut app, WindowId::Bag(22)));
+    assert_eq!(
+        common_escape_target(&app),
+        None,
+        "ordinary bag close must not consume target clear"
+    );
+    common_escape_cleared(&received);
+}
+
+#[test]
+fn common_escape_without_a_window_clears_the_target_once() {
+    let (mut app, received) = common_escape_app(None);
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert_eq!(common_escape_target(&app), None);
+    common_escape_cleared(&received);
+}
+
+#[test]
+fn common_escape_keeps_the_real_target_hud_while_clearing_its_target() {
+    use crate::windows::WindowId;
+    let (mut app, received) = common_escape_app(Some(WindowId::Target));
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert!(common_escape_visible(&mut app, WindowId::Target));
+    assert_eq!(common_escape_target(&app), None);
+    common_escape_cleared(&received);
+}
+
+#[test]
+fn common_escape_rebound_close_alone_does_not_clear_the_target() {
+    use crate::windows::WindowId;
+    for id in [WindowId::Inventory, WindowId::Bag(22)] {
+        let (mut app, received) = common_escape_app(Some(id));
+        crate::keys::testing::bind(
+            &mut app,
+            Act::CloseTopWindow,
+            crate::keys::Chord::key(KeyCode::KeyK),
+        );
+        common_escape_key(&mut app, KeyCode::KeyK, true);
+        assert!(!common_escape_visible(&mut app, id), "{id:?}");
+        assert_eq!(common_escape_target(&app), Some(2));
+        assert!(received.try_recv().is_err());
+    }
+}
+
+#[test]
+fn common_escape_rebound_clear_alone_does_not_close_the_window() {
+    use crate::windows::WindowId;
+    for id in [WindowId::Inventory, WindowId::Bag(22)] {
+        let (mut app, received) = common_escape_app(Some(id));
+        crate::keys::testing::bind(
+            &mut app,
+            Act::ClearTarget,
+            crate::keys::Chord::key(KeyCode::KeyK),
+        );
+        common_escape_key(&mut app, KeyCode::KeyK, true);
+        assert!(common_escape_visible(&mut app, id), "{id:?}");
+        assert_eq!(common_escape_target(&app), None);
+        common_escape_cleared(&received);
+    }
+}
+
+#[test]
+fn common_escape_held_and_release_do_not_clear_a_reselected_target() {
+    let (mut app, received) = common_escape_app(None);
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    common_escape_cleared(&received);
+    app.world_mut()
+        .resource_mut::<OnlineState>()
+        .select_target(Some(2));
+    // Clear only edge flags: Escape remains held for this second update.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear();
+    app.update();
+    assert_eq!(common_escape_target(&app), Some(2));
+    assert!(received.try_recv().is_err());
+    common_escape_key(&mut app, KeyCode::Escape, false);
+    assert_eq!(common_escape_target(&app), Some(2));
+    assert!(received.try_recv().is_err());
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert_eq!(common_escape_target(&app), None);
+    common_escape_cleared(&received);
+}
+
+#[test]
+fn common_escape_text_claim_and_lost_focus_preserve_window_and_target() {
+    use crate::windows::WindowId;
+    for id in [WindowId::Inventory, WindowId::Bag(22)] {
+        for owner in 0..3 {
+            let (mut app, received) = common_escape_app(Some(id));
+            match owner {
+                0 => {
+                    app.world_mut()
+                        .resource_mut::<crate::keys::Typing>()
+                        .composing = true;
+                }
+                1 => app
+                    .world_mut()
+                    .resource_mut::<crate::keys::Typing>()
+                    .take_escape(),
+                _ => {
+                    let world = app.world_mut();
+                    let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+                    windows.single_mut(world).unwrap().focused = false;
+                }
+            }
+            common_escape_key(&mut app, KeyCode::Escape, true);
+            assert!(common_escape_visible(&mut app, id), "{id:?}, owner {owner}");
+            assert_eq!(common_escape_target(&app), Some(2));
+            assert!(received.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
+fn common_escape_confirmation_and_pending_answer_keep_the_target() {
+    use crate::confirm::{Asked, Question};
+    for answered in [false, true] {
+        let (mut app, received) = common_escape_app(None);
+        {
+            let mut asked = app.world_mut().resource_mut::<Asked>();
+            assert!(asked.ask(Question::DeleteSpell {
+                slot: 0,
+                spell: 202
+            }));
+            if answered {
+                asked.give(false);
+            }
+        }
+        common_escape_key(&mut app, KeyCode::Escape, true);
+        assert_eq!(common_escape_target(&app), Some(2));
+        assert!(received.try_recv().is_err());
+        let asked = app.world().resource::<Asked>();
+        assert_eq!(asked.has_pending_answer(), answered);
+        assert_eq!(asked.question().is_some(), !answered);
+    }
+}
+
+#[test]
+fn common_escape_safe_lock_allows_close_but_never_target_clear() {
+    use crate::windows::WindowId;
+    for open in [None, Some(WindowId::Inventory), Some(WindowId::Bag(22))] {
+        let (mut app, received) = common_escape_app(open);
+        app.insert_resource(crate::safe_lock::SafeLocked(true));
+        common_escape_key(&mut app, KeyCode::Escape, true);
+        if let Some(id) = open {
+            assert!(!common_escape_visible(&mut app, id), "{id:?}");
+        }
+        assert_eq!(common_escape_target(&app), Some(2));
+        assert!(received.try_recv().is_err());
+    }
+}
+
+#[test]
+fn common_escape_cancels_inventory_quantity_before_window_or_target() {
+    use crate::windows::WindowId;
+    let (mut app, received) = common_escape_app(Some(WindowId::Inventory));
+    app.world_mut()
+        .resource_mut::<crate::inventory::InventoryState>()
+        .select_coins(
+            eq_client_core::money::CoinPlace::Purse,
+            eq_client_core::money::Coin::Gold,
+            12,
+        );
+    assert!(
+        app.world()
+            .resource::<crate::inventory::InventoryState>()
+            .splitting()
+    );
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert!(
+        !app.world()
+            .resource::<crate::inventory::InventoryState>()
+            .splitting()
+    );
+    assert!(common_escape_visible(&mut app, WindowId::Inventory));
+    assert_eq!(common_escape_target(&app), Some(2));
+    assert!(received.try_recv().is_err());
+}
+
+#[test]
+fn common_escape_window_clear_does_not_leak_into_hold_release_or_text_claim() {
+    use crate::windows::{Shown, WindowId};
+    let (mut app, received) = common_escape_app(Some(WindowId::Inventory));
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    common_escape_cleared(&received);
+    assert!(app.world().resource::<crate::escape::TargetClear>().0);
+    app.world_mut()
+        .resource_mut::<OnlineState>()
+        .select_target(Some(2));
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::Inventory);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear();
+    app.update();
+    assert!(!app.world().resource::<crate::escape::TargetClear>().0);
+    assert!(common_escape_visible(&mut app, WindowId::Inventory));
+    assert_eq!(common_escape_target(&app), Some(2));
+    common_escape_key(&mut app, KeyCode::Escape, false);
+    assert!(!app.world().resource::<crate::escape::TargetClear>().0);
+    assert_eq!(common_escape_target(&app), Some(2));
+    app.world_mut()
+        .resource_mut::<crate::keys::Typing>()
+        .take_escape();
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert!(!app.world().resource::<crate::escape::TargetClear>().0);
+    assert!(common_escape_visible(&mut app, WindowId::Inventory));
+    assert_eq!(common_escape_target(&app), Some(2));
+    assert!(received.try_recv().is_err());
+}
+
+#[test]
+fn common_escape_menu_consumption_preserves_the_window_and_target() {
+    use crate::windows::WindowId;
+    let (mut app, received) = common_escape_app(Some(WindowId::Inventory));
+    app.world_mut()
+        .resource_mut::<crate::windows::menu::Menu>()
+        .open = true;
+    common_escape_key(&mut app, KeyCode::Escape, true);
+    assert_eq!(
+        *app.world().resource::<crate::escape::Escape>(),
+        crate::escape::Escape::Close(WindowId::Selector)
+    );
+    assert!(!app.world().resource::<crate::escape::TargetClear>().0);
+    assert!(common_escape_visible(&mut app, WindowId::Inventory));
+    assert_eq!(common_escape_target(&app), Some(2));
+    assert!(received.try_recv().is_err());
 }
