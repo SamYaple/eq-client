@@ -50,6 +50,7 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<crate::breath::State>()
         .init_resource::<trade::TradeState>()
         .init_resource::<escape::Escape>()
+        .init_resource::<escape::TargetClear>()
         .init_resource::<windows::pointer::Wheel>()
         .init_resource::<skin::UiSkin>()
         .init_resource::<hud::hotbar::Bindings>()
