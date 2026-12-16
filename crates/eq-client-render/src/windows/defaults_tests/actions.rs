@@ -271,6 +271,9 @@ fn explicit_effects_placement_may_overlap_the_launcher() {
 fn installed_actions_clear_launcher_and_keep_saved_layouts() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     for skin in ["default", "velious"] {
+        for size in [UVec2::new(800, 600), UVec2::new(1000, 900)] {
+            installed_compass(&directory, skin, size);
+        }
         cycles::automatic_reopen(&directory, skin);
         cycles::saved_reopen(&directory, skin);
         for size in [
@@ -285,6 +288,79 @@ fn installed_actions_clear_launcher_and_keep_saved_layouts() {
         }
     }
     protected::check(&directory);
+}
+
+// The viewport fit runs before overlap handling and can move any frame.
+// These installed scenes use one physical pixel per logical pixel.
+fn fitted_pair(scene: &mut Scene, skin: &str, pair: [Entity; 2]) -> [Rect; 2] {
+    let screen = scene.screen;
+    let initial = pair.map(|entity| scene.rect(entity));
+    scene
+        .app
+        .world_mut()
+        .resource_scope(|world, _: Mut<crate::options::OptionsState>| {
+            world.run_system_once(layout::constrain).unwrap();
+        });
+    scene.settle();
+    let fitted = pair.map(|entity| scene.rect(entity));
+    for (before, after) in initial.into_iter().zip(fitted) {
+        let limit = (screen.as_vec2() - before.size()).max(Vec2::ZERO);
+        assert_eq!(after.size(), before.size(), "{skin} {screen:?} {before:?}");
+        assert_eq!(
+            after.min,
+            before.min.clamp(Vec2::ZERO, limit),
+            "{skin} {screen:?} viewport fit for {before:?}"
+        );
+    }
+    fitted
+}
+
+fn installed_compass(directory: &std::path::Path, skin: &str, screen: UVec2) {
+    let mut scene = Scene::new(directory, skin, screen, 100, 1.0);
+    layout::visibility_tests::install(&mut scene.app);
+    let [compass, spells] = scene
+        .app
+        .world_mut()
+        .run_system_once(|mut commands: Commands| {
+            [WindowId::Compass, WindowId::Spells]
+                .map(|id| frame(&mut commands, id, Node::default()))
+        })
+        .unwrap();
+    scene.settle();
+    for entity in [compass, spells] {
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<crate::skinned::Drawn>(entity)
+                .is_some()
+        );
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<InheritedVisibility>(entity)
+                .unwrap()
+                .get()
+        );
+        assert!(scene.rect(entity).size().min_element() > 0.);
+    }
+    let [initial, bar] = fitted_pair(&mut scene, skin, [compass, spells]);
+    scene.enable();
+    let result = scene.rect(compass);
+    assert!(
+        !overlaps(result, bar),
+        "{skin} {screen:?} compass {result:?}, gems {bar:?}"
+    );
+    assert!(result.min.cmpge(Vec2::ZERO).all() && result.max.cmple(screen.as_vec2()).all());
+    assert_eq!(scene.rect(spells), bar, "{skin} {screen:?} spell bar moved");
+    assert_eq!(initial.size(), result.size());
+    if !overlaps(initial, bar) {
+        assert_eq!(result, initial, "{skin} {screen:?} clear compass moved");
+    }
+    assert!(!scene.app.world().get::<Frame>(compass).unwrap().placed());
+    scene.settle();
+    assert_eq!(scene.rect(compass), result);
 }
 
 fn installed_case(directory: &std::path::Path, skin: &str, size: UVec2, show_hidden: bool) {

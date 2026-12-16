@@ -458,6 +458,79 @@ mod apart {
     }
 
     #[test]
+    fn untouched_compass_clears_the_spell_bar_by_one_physical_pixel() {
+        for (width, height, scale) in [(800, 600, 1.), (1000, 900, 1.), (1200, 900, 1.5)] {
+            let mut world = scene(width, height);
+            let panel =
+                |w, h, y| Rect::from_corners(Vec2::new(0., y) * scale, Vec2::new(w, h) * scale);
+            let spells = frame(&mut world, WindowId::Spells, panel(130., 240., 25.), scale);
+            let compass = frame(&mut world, WindowId::Compass, panel(106., 56., 24.), scale);
+            let fixed = edges(&world, spells);
+            world.run_system_once(constrain).unwrap();
+            assert_eq!(
+                edges(&world, compass),
+                [
+                    px((130. * scale + 1.) * scale.recip()),
+                    px(24),
+                    Val::Auto,
+                    Val::Auto
+                ]
+            );
+            assert_eq!(edges(&world, spells), fixed);
+            assert!(!world.get::<Frame>(compass).unwrap().placed());
+        }
+    }
+
+    #[test]
+    fn compass_keeps_explicit_clear_hidden_or_crowded_positions() {
+        for case in [
+            "placed",
+            "minimized",
+            "clear",
+            "hidden",
+            "crowded",
+            "disabled",
+        ] {
+            let mut world = scene(800, 600);
+            let y = if case == "clear" { 235. } else { 25. };
+            let spells = frame(
+                &mut world,
+                WindowId::Spells,
+                Rect::new(0., y, 130., y + 215.),
+                1.,
+            );
+            let compass = frame(
+                &mut world,
+                WindowId::Compass,
+                Rect::new(0., 24., 106., 56.),
+                1.,
+            );
+            match case {
+                "placed" => world.get_mut::<Frame>(compass).unwrap().placed = true,
+                "minimized" => world.get_mut::<Frame>(compass).unwrap().minimized = true,
+                "hidden" => {
+                    world.entity_mut(spells).insert(Visibility::Hidden);
+                }
+                "crowded" => {
+                    frame(
+                        &mut world,
+                        WindowId::Chat,
+                        Rect::new(0., 0., 800., 600.),
+                        1.,
+                    );
+                }
+                "disabled" => {
+                    world.remove_resource::<crate::options::OptionsState>();
+                }
+                _ => {}
+            }
+            let before = edges(&world, compass);
+            world.run_system_once(constrain).unwrap();
+            assert_eq!(edges(&world, compass), before, "{case}");
+        }
+    }
+
+    #[test]
     fn player_can_displace_actions_even_without_a_launcher() {
         let mut world = scene(800, 500);
         let player = frame(
