@@ -88,7 +88,11 @@ fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
         Mover {
             id: WindowId::ActionsWindow,
             anchor: Anchor::LeftTop,
-            off: &[Avoid::Launcher, Avoid::IfVisible(WindowId::Player)],
+            off: &[
+                Avoid::Launcher,
+                Avoid::IfVisible(WindowId::Player),
+                Avoid::IfVisible(WindowId::Group),
+            ],
             obstacles: Obstacles::EveryWindow,
             // Independently rounded UI edges need one physical pixel.
             gap: 1.0,
@@ -182,8 +186,8 @@ impl Mover {
         launcher: Option<Rect>,
         packs: &[Rect],
     ) -> Option<Vec2> {
-        // Off-screen Songs still requires Group. Player and the launcher
-        // can independently displace Actions when the other is hidden.
+        // Off-screen Songs still requires Group. Each visible trigger can
+        // independently displace Actions when the others are hidden.
         let mut needed = false;
         for trigger in self.off {
             needed |= match trigger {
