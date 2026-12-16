@@ -43,11 +43,12 @@ pub(super) fn glide(
 
 /// One frame of scrolling `target` into view in the nearest list above it
 /// that the wheel scrolls, as a player scrolls a list before clicking a row
-/// it hides: true once the control shows whole in the list, at once when it
-/// already does or lies in no such list. The script pointer first glides
-/// just inside the list's edge nearest the control, then the wheel turns a
-/// notch a frame toward it; a notch that leaves the list where it was, with
-/// the control still not whole in view, is why the script stops.
+/// it hides: true once the control shows whole, or an oversized row has a
+/// reachable point in the list; at once when it lies in no such list. The
+/// script pointer first glides just inside the list's edge nearest the
+/// control, then the wheel turns a
+/// notch a frame toward it. An unchanged offset or a repeated two-offset
+/// cycle without a reachable target stops the script.
 pub(super) fn scroll_to(
     script: &mut Script,
     (target, now): (Entity, Duration),
@@ -67,6 +68,21 @@ pub(super) fn scroll_to(
     // The wheel scrolls up and down, so only how high the control lies counts.
     let shows = row.min.y >= view.min.y - 0.5 && row.max.y <= view.max.y + 0.5;
     let up = row.min.y < view.min.y;
+    if aim.wheel_list(target) != Some(list) {
+        return Err("the target's scroll owner changed".to_owned());
+    }
+    if row.height() > view.height() + 1.0
+        && aim
+            .clickable(target)
+            .is_some_and(|at| view.contains(at) && aim.under(at) == Some(target))
+    {
+        script.scrolling = None;
+        if script.glide.is_some_and(|glide| glide.target == list) {
+            script.glide = None;
+        }
+        script.notch = script.notch.filter(|(owner, _)| *owner != list);
+        return Ok(true);
+    }
     if script.scrolling.is_none() {
         if shows {
             return Ok(true);
@@ -81,7 +97,11 @@ pub(super) fn scroll_to(
         } else {
             view.max.y - pointer::EDGE
         };
-        script.scrolling = Some(pointer::Scrolling { list, before: None });
+        script.scrolling = Some(pointer::Scrolling {
+            list,
+            before: None,
+            previous: None,
+        });
         script.glide = Some(pointer::Glide {
             from: aim.at(),
             began: now,
@@ -105,13 +125,9 @@ pub(super) fn scroll_to(
     let Some(scrolling) = script.scrolling.as_mut() else {
         return Ok(true);
     };
-    if scrolling
-        .before
-        .is_some_and(|before| before.to_bits() == scrolled.to_bits())
-    {
+    if scrolling.stalled(scrolled) {
         return Err("the target can't be scrolled into view".to_owned());
     }
-    scrolling.before = Some(scrolled);
     let pixels = crate::windows::pointer::LINE_PIXELS;
     script.notch = Some((list, if up { pixels } else { -pixels }));
     Ok(false)
