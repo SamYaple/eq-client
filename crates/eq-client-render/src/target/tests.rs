@@ -3953,3 +3953,25 @@ fn pending_cast_stale_or_unrelated_refusals_cannot_clear_the_received_hold() {
     );
     expect_cast_loot_gate(&mut app, &rx, false);
 }
+
+#[test]
+fn pending_cast_release_followed_by_clear_does_not_stick() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        advance_cast_phase(&mut app, stamp, SubmissionPhase::Released);
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            eq_client_core::CastAnswer::Cleared { spell_id: 14 },
+        );
+        assert!(
+            !app.world()
+                .resource::<OnlineState>()
+                .world()
+                .casting()
+                .holds_actions()
+        );
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
+}
