@@ -453,3 +453,356 @@ fn raid_row_programmatic_choice_change_sends_no_target() {
         None
     );
 }
+
+fn own_member(app: &mut App, row: Entity, list: RaidList) {
+    let mut online = app.world_mut().resource_mut::<OnlineState>();
+    let name = online.world().player().unwrap().name.clone();
+    testing::news(
+        &mut online,
+        [
+            WorldEvent::Raid(RaidUpdate::Created {
+                leader: name.clone(),
+            }),
+            WorldEvent::Raid(RaidUpdate::Listed(RaidMember {
+                name: name.clone(),
+                group: (list != RaidList::Ungrouped).then_some(0),
+                class: 1,
+                level: 1,
+                group_leader: false,
+            })),
+        ],
+    );
+    let identity = (online.world().session_id(), online.world().raid_revision());
+    let mut row = app.world_mut().get_mut::<RaidRow>(row).unwrap();
+    row.name = name;
+    row.identity = identity;
+}
+
+fn own_fixture(list: RaidList, extra_spawn: bool) -> (App, Entity, mpsc::Receiver<ClientCommand>) {
+    let (mut app, row, receiver) = unstarted(list);
+    own_member(&mut app, row, list);
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .spawn(7)
+            .is_none()
+    );
+    if extra_spawn {
+        let mut actor = testing::pet(7, 0);
+        actor.name = "Example".into();
+        actor.kind = SpawnKind::Player;
+        testing::spawn_entry(&mut app.world_mut().resource_mut::<OnlineState>(), 7, actor);
+    }
+    app.update();
+    (app, row, receiver)
+}
+
+fn typed_target(app: &mut App, line: &str) {
+    let world = app.world_mut();
+    let mut online = world.remove_resource::<OnlineState>().unwrap();
+    let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
+    let result = crate::chat::submit_typed_line(
+        line,
+        &mut chat,
+        &mut online,
+        world.resource::<Outbox>(),
+        &eq_client_core::qol::Settings::default(),
+    );
+    world.insert_resource(online);
+    world.insert_resource(chat);
+    assert_eq!(result, Ok(()));
+}
+
+fn exactly_selected(receiver: &mpsc::Receiver<ClientCommand>, expected: Option<u16>) {
+    let command = receiver.try_recv().unwrap();
+    assert!(
+        matches!(command, ClientCommand::Target(ref stamped)
+        if stamped.stamp.session_id == 1 && matches!(stamped.command,
+            TargetCommand::Select { spawn_id, .. } if spawn_id == expected)),
+        "expected target {expected:?}, received {command:?}"
+    );
+    assert!(
+        receiver.try_recv().is_err(),
+        "one input must submit at most once"
+    );
+}
+
+#[test]
+fn raid_own_name_rows_target_the_admitted_player_without_a_rendered_self() {
+    for list in [RaidList::Grouped, RaidList::Ungrouped, RaidList::Notes] {
+        for extra_spawn in [false, true] {
+            let (mut app, row, receiver) = own_fixture(list, extra_spawn);
+            assert!(
+                !app.world()
+                    .resource::<crate::entities::NearbyEntities>()
+                    .rendered
+                    .contains_key(&7)
+            );
+            click(&mut app, row);
+            exactly_selected(&receiver, Some(7));
+            assert_eq!(
+                app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .target()
+                    .selected,
+                Some(7)
+            );
+            assert_eq!(
+                app.world().resource::<RaidChoice>().0.as_deref(),
+                Some("Example")
+            );
+            click(&mut app, row);
+            app.update();
+            assert!(
+                receiver.try_recv().is_err(),
+                "selected own actor must not clear or resubmit"
+            );
+        }
+    }
+}
+
+#[test]
+fn typed_own_name_targets_the_profile_before_another_prefix() {
+    use eq_client_assets::ui::InstalledClient;
+    for client in [InstalledClient::Titanium, InstalledClient::Rof2] {
+        for extra_spawn in [false, true] {
+            let (mut app, _, receiver) = own_fixture(RaidList::Grouped, extra_spawn);
+            app.world_mut()
+                .resource_mut::<crate::ViewerSettings>()
+                .0
+                .installed_client = client;
+            let mut other = testing::pet(9, 0);
+            other.name = "Example_Other".into();
+            other.kind = SpawnKind::Player;
+            testing::spawn_entry(&mut app.world_mut().resource_mut::<OnlineState>(), 9, other);
+            typed_target(&mut app, "/target eXaMpLe");
+            app.update();
+            exactly_selected(&receiver, Some(7));
+            typed_target(&mut app, "/target Example");
+            app.update();
+            assert!(receiver.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
+fn own_name_lookup_does_not_add_a_profile_prefix_or_literal_self_alias() {
+    for (line, expected) in [("/target Exam", Some(9)), ("/target self", None)] {
+        let (mut app, _, receiver) = own_fixture(RaidList::Grouped, false);
+        let mut other = testing::pet(9, 0);
+        other.name = "Example_Other".into();
+        other.kind = SpawnKind::Player;
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        testing::spawn_entry(&mut online, 9, other);
+        online.select_target(Some(8));
+        typed_target(&mut app, line);
+        app.update();
+        exactly_selected(&receiver, expected);
+    }
+}
+
+#[test]
+fn raid_own_row_preserves_typed_precedence_without_row_replay() {
+    let (mut app, row, receiver) = own_fixture(RaidList::Grouped, false);
+    typed_target(&mut app, "/target Friend");
+    click(&mut app, row);
+    exactly_selected(&receiver, Some(8));
+    app.update();
+    assert!(receiver.try_recv().is_err());
+    click(&mut app, row);
+    exactly_selected(&receiver, Some(7));
+}
+
+#[test]
+fn own_name_selection_keeps_the_eqmac_shortest_rule() {
+    for extra_spawn in [false, true] {
+        let (mut app, row, receiver) = own_fixture(RaidList::Grouped, extra_spawn);
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .installed_client = eq_client_assets::ui::InstalledClient::EqMac;
+        app.world_mut()
+            .resource_mut::<OnlineState>()
+            .select_target(Some(8));
+        click(&mut app, row);
+        if extra_spawn {
+            exactly_selected(&receiver, Some(7));
+        } else {
+            assert!(receiver.try_recv().is_err());
+        }
+        assert_eq!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .target()
+                .selected,
+            Some(if extra_spawn { 7 } else { 8 })
+        );
+        typed_target(&mut app, "/target Example");
+        app.update();
+        assert!(receiver.try_recv().is_err());
+    }
+}
+
+#[test]
+fn raid_own_rows_reject_changed_roster_admission_rule_and_incarnation() {
+    for change in 0..5 {
+        let (mut app, row, receiver) = own_fixture(RaidList::Grouped, change == 3);
+        app.world_mut()
+            .resource_mut::<OnlineState>()
+            .select_target(Some(8));
+        before_dispatch(&mut app, move |world| match change {
+            0 => testing::news(
+                &mut world.resource_mut::<OnlineState>(),
+                [WorldEvent::Raid(RaidUpdate::Removed {
+                    member: "Example".into(),
+                })],
+            ),
+            1 => testing::admit(
+                &mut world.resource_mut::<OnlineState>(),
+                2,
+                testing::player(7),
+            ),
+            2 => {
+                world
+                    .resource_mut::<crate::ViewerSettings>()
+                    .0
+                    .installed_client = eq_client_assets::ui::InstalledClient::EqMac;
+            }
+            _ => {
+                let mut actor = testing::pet(7, 0);
+                actor.name = "Example".into();
+                actor.kind = SpawnKind::Player;
+                testing::spawn_entry(&mut world.resource_mut::<OnlineState>(), 7, actor);
+            }
+        });
+        click(&mut app, row);
+        assert!(
+            receiver.try_recv().is_err(),
+            "stale own row change {change}"
+        );
+        app.update();
+        assert!(receiver.try_recv().is_err());
+        if change >= 3 {
+            assert_eq!(
+                app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .target()
+                    .selected,
+                Some(8)
+            );
+            click(&mut app, row);
+            exactly_selected(&receiver, Some(7));
+        }
+    }
+}
+
+#[test]
+fn raid_own_row_courtesy_keeps_pending_independent_and_never_replays() {
+    for (enabled, pending, song) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, false),
+        (false, false, true),
+        (true, true, true),
+    ] {
+        let (mut app, row, receiver) = own_fixture(RaidList::Grouped, false);
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            testing::casting_options(&mut online, enabled);
+            testing::spell(
+                &mut online,
+                eq_client_core::SpellUpdate::Began {
+                    caster_id: 7,
+                    spell_id: 42,
+                    duration_ms: 10000,
+                },
+            );
+            if song {
+                testing::news(
+                    &mut online,
+                    [WorldEvent::CastAnswer(eq_client_core::stamp::Admitted {
+                        session_id: 1,
+                        event: eq_client_core::CastAnswer::Singing { spell_id: Some(42) },
+                    })],
+                );
+            }
+            testing::pending_cast(&mut online, pending.then_some(43));
+        }
+        click(&mut app, row);
+        if (enabled || song) && !pending {
+            exactly_selected(&receiver, Some(7));
+        } else {
+            assert!(receiver.try_recv().is_err());
+        }
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            testing::casting_options(&mut online, true);
+            testing::pending_cast(&mut online, None);
+        }
+        app.update();
+        assert!(receiver.try_recv().is_err());
+    }
+}
+
+#[test]
+fn own_name_lookup_keeps_target_capability_and_queue_refusals() {
+    for full in [false, true] {
+        let (mut app, row, old_receiver) = own_fixture(RaidList::Grouped, false);
+        let mut alternate = None;
+        if full {
+            let (sender, receiver) = mpsc::sync_channel(0);
+            app.insert_resource(Outbox::new(Some(sender)));
+            alternate = Some(receiver);
+        } else {
+            testing::enter_with(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                1,
+                testing::player(7),
+                None,
+                eq_client_core::Capability::ALL
+                    .iter()
+                    .copied()
+                    .filter(|capability| *capability != eq_client_core::Capability::Targeting)
+                    .collect(),
+            );
+            own_member(&mut app, row, RaidList::Grouped);
+            assert!(
+                !app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .can(eq_client_core::Capability::Targeting)
+            );
+        }
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            let mut friend = testing::pet(8, 0);
+            friend.name = "Friend".into();
+            friend.kind = SpawnKind::Player;
+            testing::spawn_entry(&mut online, 8, friend);
+            online.select_target(Some(8));
+        }
+        click(&mut app, row);
+        typed_target(&mut app, "/target Example");
+        app.update();
+        assert!(old_receiver.try_recv().is_err());
+        assert!(
+            alternate
+                .as_ref()
+                .is_none_or(|receiver| receiver.try_recv().is_err())
+        );
+        assert_eq!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .target()
+                .selected,
+            Some(8)
+        );
+        app.update();
+        assert!(old_receiver.try_recv().is_err());
+    }
+}
