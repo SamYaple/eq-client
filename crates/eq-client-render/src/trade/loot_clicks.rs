@@ -80,9 +80,11 @@ impl Buttons<'_, '_> {
             pressed.0.cancel_if(|_| true);
             return (Vec::new(), false);
         };
+        // Only a fresh manual take uses this choice; hold inspection still runs.
+        let take_allowed = !world.casting().holds_courtesy();
         if mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left) {
             pressed.0.cancel_if(|_| true);
-            let actions = if mouse.just_pressed(MouseButton::Left) {
+            let actions = if mouse.just_pressed(MouseButton::Left) && take_allowed {
                 self.controls
                     .iter()
                     .filter_map(|(_, action, interaction, _)| match action {
@@ -124,7 +126,7 @@ impl Buttons<'_, '_> {
         let over = hovered.and_then(|(entity, action, ..)| target(world, entity, *action));
         match pressed.0.action(mouse, now, over) {
             Some(Right::Tap(start))
-                if !world.casting().holds_courtesy()
+                if take_allowed
                     && !self.keys.as_deref().is_some_and(|keys| {
                         keys.any_pressed([
                             KeyCode::ShiftLeft,
