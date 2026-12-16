@@ -487,6 +487,7 @@ const fn act_for(command: eq_client_assets::keys::Command) -> Option<Act> {
         Command::HotButton(slot) => Act::Slot(slot),
         Command::HotbarPage(page) if page < 10 => Act::HotbarPage(page),
         Command::ActionsWindow => Act::Toggle(WindowId::ActionsWindow),
+        Command::AlternateAdvancement => Act::Toggle(WindowId::AlternateAdvancement),
         Command::Who => Act::Line(KeyLine::Who),
         Command::InviteFollow => Act::Line(KeyLine::InviteFollow),
         Command::Disband => Act::Line(KeyLine::Disband),

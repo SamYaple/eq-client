@@ -63,6 +63,42 @@ fn an_aa_step_posts_one_command_for_this_admission() {
 }
 
 #[test]
+fn a_read_only_aa_window_never_grants_script_train_activate_or_split() {
+    for (mask, gm) in [(Some(4), Some(false)), (Some(0), Some(true))] {
+        let mut online = crate::online::OnlineState::new(true);
+        let mut own = crate::online::testing::player(7);
+        own.titanium_profile_expansions = mask.map(eq_client_core::rules::Expansions);
+        own.titanium_aa_game_master = gm;
+        crate::online::testing::news(
+            &mut online,
+            [eq_client_core::WorldEvent::Entered {
+                capabilities: Vec::new(),
+                choices: Vec::new(),
+                session_id: 9,
+                zone: "fixture".into(),
+                player: Box::new(own),
+                far_clip: None,
+                spell_landing_flag: None,
+                zone_id: 0,
+            }],
+        );
+        crate::online::testing::connect(&mut online, true);
+        assert!(crate::purchases::aa_window_available(online.world()));
+        assert!(!crate::purchases::aa_available(online.world()));
+        let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+        let outbox = crate::outbox::Outbox::new(Some(sender));
+        for request in [
+            parse::AaRequest::Train(11),
+            parse::AaRequest::Activate(11),
+            parse::AaRequest::Split(25),
+        ] {
+            assert!(aa_request(request, Some(9), &outbox, &online).is_err());
+            assert!(receiver.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
 fn station_steps_require_the_station_offer_even_when_carried_combines_are_offered() {
     use eq_client_core::{
         Capability, WorldEvent,

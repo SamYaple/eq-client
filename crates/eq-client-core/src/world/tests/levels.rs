@@ -11,6 +11,60 @@ fn profile(world: &mut ClientWorld, session_id: u64, level: u8) {
     game(world, event);
 }
 
+#[test]
+fn aa_profile_gm_changes_only_for_known_own_updates_and_resets_with_admission() {
+    for original in [Some(false), Some(true), None] {
+        let mut world = admitted();
+        world.carry_as(GameDialect::Titanium);
+        let mut entry = entered(2);
+        if let WorldEvent::Entered { player, .. } = &mut entry {
+            player.titanium_profile_expansions = Some(crate::rules::Expansions(4));
+            player.titanium_aa_game_master = original;
+            player.listing.game_master = !original.unwrap_or(false);
+        }
+        game(&mut world, entry);
+        let own = world.player().unwrap().spawn_id;
+        assert_eq!(world.player().unwrap().titanium_aa_game_master, original);
+        game(&mut world, WorldEvent::Spawns(vec![spawn(8)]));
+        game(
+            &mut world,
+            WorldEvent::Listing {
+                spawn_id: 8,
+                change: ListingChange::GameMaster(true),
+            },
+        );
+        assert!(world.spawn(8).unwrap().state.listing.game_master);
+        assert_eq!(world.player().unwrap().titanium_aa_game_master, original);
+        for on in [true, false] {
+            game(
+                &mut world,
+                WorldEvent::Listing {
+                    spawn_id: own,
+                    change: ListingChange::GameMaster(on),
+                },
+            );
+            assert_eq!(world.player().unwrap().listing.game_master, on);
+            assert_eq!(
+                world.player().unwrap().titanium_aa_game_master,
+                original.map(|_| on)
+            );
+        }
+        game(
+            &mut world,
+            WorldEvent::Listing {
+                spawn_id: own,
+                change: ListingChange::Level(55),
+            },
+        );
+        assert_eq!(world.player().unwrap().level, 55);
+        world.restart();
+        assert!(world.player().is_none());
+        game(&mut world, entered(3));
+        assert_eq!(world.player().unwrap().titanium_profile_expansions, None);
+        assert_eq!(world.player().unwrap().titanium_aa_game_master, None);
+    }
+}
+
 fn eqmac(level: u8) -> ClientWorld {
     let mut world = admitted();
     world.carry_as(GameDialect::EqMac);

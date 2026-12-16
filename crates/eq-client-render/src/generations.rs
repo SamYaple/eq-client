@@ -71,6 +71,8 @@ pub(crate) const fn merchant_reach(
     reason = "a table of yes-or-no rules, one column for each generation"
 )]
 pub(crate) struct Dialect {
+    /// AA window opening uses the admitted profile's expansion/GM evidence.
+    pub(crate) aa_profile_window: bool,
     /// Alternate advancement purchases are offered.
     pub(crate) aa_purchases: bool,
     /// An arrival on a boat sweeps down by the read depth; elsewhere by the old fixed drop.
@@ -185,6 +187,7 @@ pub(crate) struct Dialect {
 
 /// Titanium's column.
 const DIALECT_TITANIUM: Dialect = Dialect {
+    aa_profile_window: true,
     aa_purchases: true,
     boat_sweep_depth_read: true,
     body_sphere: true,
@@ -240,6 +243,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
 
 /// The Mac-era client's column.
 const DIALECT_EQMAC: Dialect = Dialect {
+    aa_profile_window: false,
     aa_purchases: false,
     boat_sweep_depth_read: false,
     body_sphere: false,
@@ -295,6 +299,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
 
 /// `RoF2`'s column.
 const DIALECT_ROF2: Dialect = Dialect {
+    aa_profile_window: false,
     aa_purchases: false,
     boat_sweep_depth_read: false,
     body_sphere: false,

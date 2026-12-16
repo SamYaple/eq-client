@@ -1,10 +1,10 @@
-//! Read the selected Titanium installation's numeric movement and posture bindings.
+//! Read the selected Titanium installation's supported numeric key bindings.
 use super::{Act, Chord, KeyMap, scan_key};
 use bevy::log::warn;
 use std::{collections::BTreeMap, path::Path};
 
-/// Movement command names in Titanium's numeric key mapping table.
-const COMMANDS: [(Act, &str); 11] = [
+/// Supported command names in Titanium's numeric key mapping table.
+const COMMANDS: [(Act, &str); 12] = [
     (Act::Forward, "FORWARD"),
     (Act::Back, "BACK"),
     (Act::TurnLeft, "LEFT"),
@@ -16,6 +16,10 @@ const COMMANDS: [(Act, &str); 11] = [
     (Act::Walk, "RUN_WALK"),
     (Act::Jump, "JUMP"),
     (Act::Autorun, "AUTORUN"),
+    (
+        Act::Toggle(super::WindowId::AlternateAdvancement),
+        "TOGGLE_ALTADVWIN",
+    ),
 ];
 
 impl KeyMap {
@@ -85,7 +89,7 @@ impl KeyMap {
         }
         if skipped_legacy + skipped_modified + skipped_scan > 0 {
             warn!(
-                "Left Titanium movement/posture slots unbound ({skipped_legacy} legacy, {skipped_modified} modified movement, {skipped_scan} unsupported scan codes)"
+                "Left Titanium key slots unbound ({skipped_legacy} legacy, {skipped_modified} modified movement, {skipped_scan} unsupported scan codes)"
             );
         }
     }
@@ -154,6 +158,7 @@ mod tests {
             keymapping_forward_1=17suffix\nKEYMAPPING_FORWARD_1=31\n\
             KEYMAPPING_BACK_1=31\nKEYMAPPING_LEFT_1=30\nKEYMAPPING_RIGHT_1=32\nKEYMAPPING_RIGHT_2=-1\n\
             KEYMAPPING_DUCK_1=45\nKEYMAPPING_SIT_STAND_1=536870930\n\
+            KEYMAPPING_TOGGLE_ALTADVWIN_1=64\nKEYMAPPING_TOGGLE_ALTADVWIN_2=65\n\
             KEYMAPPING_STRAFE_RIGHT_1=1073741841\nKEYMAP_FORWARD_2=CONTROL+w\n\
             KEYMAPPING_FORWARD_2=44\nKEYMAP_BACK_2=NOKEY\n[KeyMaps]\nKEYMAPPING_RIGHT_1=20\n";
         std::fs::write(directory.join("defaults.ini"), defaults).unwrap();
@@ -165,6 +170,10 @@ mod tests {
             ..default()
         };
         let map = KeyMap::for_settings(&settings);
+        assert_eq!(
+            map.chords(Act::Toggle(super::super::WindowId::AlternateAdvancement)),
+            [Chord::key(KeyCode::F6), Chord::key(KeyCode::F7)]
+        );
         assert_eq!(map.chords(Act::Forward), [Chord::key(KeyCode::KeyW)]);
         assert_eq!(map.chords(Act::Back), [Chord::key(KeyCode::KeyS)]);
         assert_eq!(map.chords(Act::TurnLeft), [Chord::key(KeyCode::KeyA)]);

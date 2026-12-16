@@ -553,6 +553,10 @@ described in [Controls](controls.md#keyboard).
   Alternate Advancement in the EQ menu. This requires a Titanium session with
   rank training enabled. The worker still checks the current rank, points,
   level and class. Explicit scripted training keeps its existing behavior.
+  V or the EQ menu opens the Titanium AA window when the current character
+  profile includes Luclin or the received own-player GM flag is set. Opening
+  the window does not enable training, activation or Set Split without their
+  separate session permissions.
 - **Fast Advanced Merchant Purchase** skips the question when you select a
   server-listed item from a Titanium EQEmu adventure merchant. Right-click or
   interact with a nearby adventure merchant to request its offers. The client

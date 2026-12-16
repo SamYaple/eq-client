@@ -135,6 +135,8 @@ pub enum Command {
     /// Opens or closes the Actions window (163, `TOGGLE_MAINMENUWIN`:
     /// 0x850c44 is the Actions window).
     ActionsWindow,
+    /// Opens or closes Alternate Advancement (164).
+    AlternateAdvancement,
     /// `/rtarget`: targets whoever last sent a tell (166).
     ReplyTarget,
     /// `/stopcast` (217, the handler 0x46a75a).
@@ -424,7 +426,7 @@ pub const TITANIUM: &[DefaultKey] = &[
     reserved(161, false, 0x12, 1),
     reserved(162, false, 0x31, 1),
     modified(Command::ActionsWindow, ScanKey::alt(0x32)), // 163: Alt+M
-    reserved(164, false, 0x2f, 0),
+    primary(Command::AlternateAdvancement, 0x2f),         // 164: V
     reserved(165, false, 0x17, 4),
     modified(Command::ReplyTarget, ScanKey::ctrl(0x14)), // 166: Ctrl+T
     modified(Command::Friends, ScanKey::alt(0x21)),
@@ -653,6 +655,27 @@ pub const EQMAC: &[DefaultKey] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alternate_advancement_identifies_titaniums_reserved_command_164_as_v() {
+        let entries: Vec<_> = TITANIUM
+            .iter()
+            .filter(|entry| entry.command == Command::AlternateAdvancement)
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].key, ScanKey::plain(0x2f));
+        assert!(!entries[0].alternate);
+        assert!(
+            !TITANIUM
+                .iter()
+                .any(|entry| entry.command == Command::Reserved(164))
+        );
+        assert!(
+            !EQMAC
+                .iter()
+                .any(|entry| entry.command == Command::AlternateAdvancement)
+        );
+    }
 
     #[test]
     fn bazaar_search_adds_only_the_titanium_alt_a_command() {

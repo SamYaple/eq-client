@@ -191,6 +191,20 @@ pub(crate) fn aa_available(world: &ClientWorld) -> bool {
     titanium && world.connected() && world.can(Capability::AlternateAdvancement)
 }
 
+/// Opening the AA window never grants permission to train or activate a rank.
+pub(crate) fn aa_window_available(world: &ClientWorld) -> bool {
+    if !crate::generations::dialect(world.generation()).aa_profile_window {
+        return aa_available(world);
+    }
+    world.in_world()
+        && world.player().is_some_and(|player| {
+            player
+                .titanium_profile_expansions
+                .is_some_and(|mask| mask.0 & 0x04 != 0)
+                || player.titanium_aa_game_master == Some(true)
+        })
+}
+
 pub(crate) fn aa_trainable(
     world: &ClientWorld,
     rank: &eq_client_core::alternate_advancement::Rank,
@@ -548,7 +562,11 @@ pub(crate) fn window(
         shown.close(WindowId::AdventureMerchant);
     }
     for window in WINDOWS {
-        let supported = available(world, window);
+        let supported = if window == WindowId::AlternateAdvancement {
+            aa_window_available(world)
+        } else {
+            available(world, window)
+        };
         shown.available(window, supported);
         if !supported || (window == WindowId::AdventureMerchant && catalog.is_none()) {
             shown.close(window);
