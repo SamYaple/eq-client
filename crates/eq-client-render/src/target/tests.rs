@@ -4910,3 +4910,93 @@ mod producer_pending {
         }
     }
 }
+
+// These are frames in which the exact disposition of the submitted press
+// has not arrived. A legacy notice names a spell, not the local press.
+#[test]
+fn gem_disposition_same_spell_refusal_alone_cannot_release_the_press() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            eq_client_core::CastAnswer::Rejected {
+                spell_id: 14,
+                reason: "same spell, request not identified".into(),
+                string_id: None,
+            },
+        );
+        expect_cast_loot_gate(&mut app, &rx, false);
+    }
+}
+
+#[test]
+fn gem_disposition_worker_timeout_alone_is_not_a_keyed_reply() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        advance_cast_phase(&mut app, stamp, SubmissionPhase::Pending);
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            eq_client_core::CastAnswer::RequestUnconfirmed { spell_id: 14 },
+        );
+        assert_eq!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .casting()
+                .pending,
+            None
+        );
+        expect_cast_loot_gate(&mut app, &rx, false);
+    }
+}
+
+#[test]
+fn gem_disposition_pre_notice_wait_does_not_expire_on_the_host_clock() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        let later = stamp.created + std::time::Duration::from_secs(7);
+        app.world_mut()
+            .resource_mut::<OnlineState>()
+            .tick(later, &crate::spellbook::SpellNames::default());
+        let casting = app.world().resource::<OnlineState>().world().casting();
+        assert_eq!(casting.pending, None);
+        assert_eq!(casting.cast, None);
+        expect_cast_loot_gate(&mut app, &rx, false);
+    }
+}
+
+#[test]
+fn gem_disposition_an_instant_result_cannot_identify_the_press() {
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let stamp = submitted_gem_stamp(&mut app, &rx);
+        advance_cast_phase(&mut app, stamp, SubmissionPhase::Released);
+        crate::online::testing::spell(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            eq_client_core::SpellUpdate::Mana {
+                spell_id: 14,
+                keep_casting: false,
+            },
+        );
+        assert_eq!(
+            app.world().resource::<OnlineState>().world().casting().cast,
+            None
+        );
+        expect_cast_loot_gate(&mut app, &rx, false);
+    }
+}
+
+#[test]
+fn gem_disposition_enabled_courtesy_still_waits_between_begin_and_receipt() {
+    let (mut app, rx) = submission_app(true, 8);
+    let stamp = submitted_gem_stamp(&mut app, &rx);
+    advance_cast_phase(&mut app, stamp, SubmissionPhase::Confirmed);
+    let casting = app.world().resource::<OnlineState>().world().casting();
+    assert_eq!(casting.cast.map(|(spell, ..)| spell), Some(14));
+    expect_cast_loot_gate(&mut app, &rx, false);
+}
