@@ -121,6 +121,32 @@ impl OnlineState {
         self.loading.pending(self.world.session_id())
     }
 
+    pub(super) fn tell_book_options(
+        &mut self,
+        outbox: &crate::outbox::Outbox,
+        no_sit: bool,
+        now: std::time::Instant,
+    ) {
+        let Some(session_id) = self.world.session_id() else {
+            return;
+        };
+        let Some(command) = self.world.book_options_request(no_sit, now) else {
+            return;
+        };
+        if outbox.tell(
+            &self.world,
+            eq_client_core::ClientCommand::Spellbook(
+                Stamp {
+                    session_id,
+                    created: now,
+                }
+                .on(command.clone()),
+            ),
+        ) {
+            self.world.book_options_submitted(&command, now);
+        }
+    }
+
     /// Propose the current casting choice without changing applied permission.
     pub(super) fn casting_options_request(
         &mut self,

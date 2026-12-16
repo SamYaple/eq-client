@@ -242,7 +242,8 @@ pub enum CastNews {
 /// The player's own casting.
 #[derive(Clone, Debug, Default)]
 pub struct Casting {
-    choices: options::Choices,
+    choices: options::Choices<crate::CastingOptions>,
+    book_choices: options::Choices<crate::SpellbookOptions>,
     /// Successful gem enqueues awaiting a worker decision, in submission order.
     queued_gems: Vec<(u32, Instant)>,
     /// Source of the worker request, retained across its ordered release.
@@ -365,8 +366,18 @@ impl Casting {
         self.choices.answered(request_id, result, now)
     }
 
+    pub(super) fn book_options_answered(
+        &mut self,
+        request_id: u64,
+        result: Result<crate::SpellbookOptions, String>,
+        now: Instant,
+    ) -> bool {
+        self.book_choices.answered(request_id, result, now)
+    }
+
     pub(super) fn suspend_options(&mut self) {
         self.choices.suspend();
+        self.book_choices.suspend();
     }
 
     /// Time left on knight recovery. A missing profile field

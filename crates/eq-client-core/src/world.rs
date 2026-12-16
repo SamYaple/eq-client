@@ -744,6 +744,7 @@ impl ClientWorld {
         let news = &mut changes;
         match event {
             WorldEvent::HazardAnswer(answer) => self.hazard_answer(answer, news),
+            WorldEvent::SpellbookAnswer(answer) => self.spellbook_answer(answer, news, now),
             WorldEvent::CastAnswer(answer) => self.cast_answer(answer, news, now, spells),
             WorldEvent::PlayedTime(played) => self.played = Some((*played, now)),
             // The connection, the characters on offer and the admission.

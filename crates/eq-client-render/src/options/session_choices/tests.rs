@@ -1,5 +1,6 @@
 use super::*;
 use crate::online::{OnlineState, testing};
+use eq_client_core::SpellbookCommand;
 use eq_client_core::movement::MotionAnswer;
 use eq_client_core::stamp::Stamped;
 use eq_client_core::{WorldEvent, WorldUpdate, ZoneOffer, ZoneRejection, options::Level};
@@ -756,4 +757,204 @@ fn disabling_poll_replies_can_reach_the_session_while_dead() {
             ..
         })
     )));
+}
+
+fn casting_with_book_choice(posture: Option<eq_client_core::PostureState>, no_sit: bool) -> App {
+    let (mut app, receiver) = casting_fixture(8);
+    if let Some(posture) = posture {
+        testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [WorldEvent::Posture {
+                spawn_id: 7,
+                posture,
+            }],
+        );
+    }
+    app.world_mut()
+        .resource_mut::<super::super::OptionsState>()
+        .options
+        .qol
+        .set(Fix::MemorizeWhileStanding, no_sit);
+    app.update();
+    let commands: Vec<_> = receiver.try_iter().collect();
+    assert!(
+        commands.iter().any(|command| matches!(command,
+            ClientCommand::Spellbook(Stamped {
+                stamp: Stamp { session_id: 1, .. },
+                command: SpellbookCommand::SetOptions { memorize_without_sitting, .. },
+            }) if *memorize_without_sitting == no_sit
+        )),
+        "expected the submitted book preference: {commands:?}"
+    );
+    let id = commands
+        .iter()
+        .find_map(|command| match command {
+            ClientCommand::Casting(Stamped {
+                stamp: Stamp { session_id: 1, .. },
+                command:
+                    eq_client_core::CastCommand::SetOptions {
+                        request_id,
+                        act_while_casting: true,
+                    },
+            }) => Some(*request_id),
+            _ => None,
+        })
+        .expect("the separate casting choice");
+    casting_application(&mut app, 1, id, true);
+    app.update();
+    let world = app.world().resource::<OnlineState>().world();
+    assert_eq!(world.posture(7), posture);
+    assert!(!courtesy_held(&app));
+    assert!(world.casting().holds_actions());
+    assert!(crate::spellbook::action_pending(world));
+    app
+}
+
+#[test]
+fn book_cast_standing_memorize_waits_without_the_no_sit_choice() {
+    let app = casting_with_book_choice(Some(eq_client_core::PostureState::Standing), false);
+    assert!(crate::spellbook::memorize_pending(
+        app.world().resource::<OnlineState>().world()
+    ));
+}
+
+#[test]
+fn book_cast_standing_memorize_waits_for_application_even_after_enqueue() {
+    let app = casting_with_book_choice(Some(eq_client_core::PostureState::Standing), true);
+    assert!(crate::spellbook::memorize_pending(
+        app.world().resource::<OnlineState>().world()
+    ));
+}
+
+#[test]
+fn book_cast_standing_scribe_stays_held_with_either_preference() {
+    for no_sit in [false, true] {
+        let app = casting_with_book_choice(Some(eq_client_core::PostureState::Standing), no_sit);
+        assert!(crate::spellbook::scribe_pending(
+            app.world().resource::<OnlineState>().world()
+        ));
+    }
+}
+
+#[test]
+fn book_cast_sitting_releases_both_manual_actions() {
+    for no_sit in [false, true] {
+        let app = casting_with_book_choice(Some(eq_client_core::PostureState::Sitting), no_sit);
+        let world = app.world().resource::<OnlineState>().world();
+        assert!(!crate::spellbook::memorize_pending(world));
+        assert!(!crate::spellbook::scribe_pending(world));
+    }
+}
+
+#[test]
+fn book_cast_unknown_posture_does_not_count_as_seated() {
+    let app = casting_with_book_choice(None, false);
+    let world = app.world().resource::<OnlineState>().world();
+    assert!(crate::spellbook::memorize_pending(world));
+    assert!(crate::spellbook::scribe_pending(world));
+}
+
+fn book_choice_id(receiver: &mpsc::Receiver<ClientCommand>, expected: bool) -> u64 {
+    receiver
+        .try_iter()
+        .find_map(|command| match command {
+            ClientCommand::Spellbook(Stamped {
+                stamp: Stamp { session_id: 1, .. },
+                command:
+                    SpellbookCommand::SetOptions {
+                        request_id,
+                        memorize_without_sitting,
+                    },
+            }) => {
+                assert_eq!(memorize_without_sitting, expected);
+                Some(request_id)
+            }
+            _ => None,
+        })
+        .expect("submitted book preference")
+}
+
+fn book_reply(app: &mut App, session_id: u64, request_id: u64, value: Option<bool>) {
+    use eq_client_core::{SpellbookAnswer, SpellbookOptions};
+    let event = match value {
+        Some(memorize_without_sitting) => SpellbookAnswer::OptionsApplied {
+            request_id,
+            options: SpellbookOptions {
+                memorize_without_sitting,
+            },
+        },
+        None => SpellbookAnswer::OptionsRefused {
+            request_id,
+            reason: "Refused".into(),
+        },
+    };
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::SpellbookAnswer(Admitted { session_id, event })],
+    );
+}
+
+fn standing_cast_with_no_sit_request() -> (App, mpsc::Receiver<ClientCommand>, u64) {
+    let (mut app, receiver) = casting_fixture(8);
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::Posture {
+            spawn_id: 7,
+            posture: eq_client_core::PostureState::Standing,
+        }],
+    );
+    app.world_mut()
+        .resource_mut::<super::super::OptionsState>()
+        .options
+        .qol
+        .set(Fix::MemorizeWhileStanding, true);
+    app.update();
+    let request_id = book_choice_id(&receiver, true);
+    let (session, id, enabled) = next_casting(&receiver);
+    assert_eq!((session, enabled), (1, true));
+    casting_application(&mut app, session, id, enabled);
+    (app, receiver, request_id)
+}
+
+fn assert_standing_book_hold(app: &App, held: bool) {
+    let world = app.world().resource::<OnlineState>().world();
+    assert_eq!(crate::spellbook::memorize_pending(world), held);
+    assert!(crate::spellbook::scribe_pending(world));
+    assert!(crate::spellbook::action_pending(world));
+    assert!(world.casting().holds_actions());
+    assert!(!world.casting().holds_courtesy());
+}
+
+#[test]
+fn book_cast_only_matching_application_releases_standing_memorize() {
+    let (mut app, receiver, id) = standing_cast_with_no_sit_request();
+    assert_standing_book_hold(&app, true);
+    book_reply(&mut app, 2, id, Some(true));
+    book_reply(&mut app, 1, id + 1, Some(true));
+    assert_standing_book_hold(&app, true);
+    book_reply(&mut app, 1, id, Some(true));
+    assert_standing_book_hold(&app, false);
+    app.world_mut()
+        .resource_mut::<super::super::OptionsState>()
+        .options
+        .qol
+        .set(Fix::MemorizeWhileStanding, false);
+    app.update();
+    let disable = book_choice_id(&receiver, false);
+    assert!(disable > id);
+    assert_standing_book_hold(&app, true);
+    book_reply(&mut app, 1, id, Some(true));
+    assert_standing_book_hold(&app, true);
+    book_reply(&mut app, 1, disable, Some(false));
+    assert_standing_book_hold(&app, true);
+}
+
+#[test]
+fn book_cast_refused_or_mismatched_no_sit_answer_cannot_release_memorize() {
+    for value in [None, Some(false)] {
+        let (mut app, _receiver, id) = standing_cast_with_no_sit_request();
+        book_reply(&mut app, 1, id, value);
+        book_reply(&mut app, 1, id, Some(true));
+        assert_standing_book_hold(&app, true);
+    }
 }

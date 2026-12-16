@@ -874,6 +874,28 @@ impl ClientWorld {
         }
     }
 
+    pub(super) fn spellbook_answer(
+        &mut self,
+        answer: &Admitted<crate::SpellbookAnswer>,
+        news: &mut Changes,
+        now: Instant,
+    ) {
+        use crate::SpellbookAnswer;
+        let Some(event) = self.admitted(answer, news) else {
+            return;
+        };
+        let (id, result) = match event {
+            SpellbookAnswer::OptionsApplied {
+                request_id,
+                options,
+            } => (*request_id, Ok(*options)),
+            SpellbookAnswer::OptionsRefused { request_id, reason } => {
+                (*request_id, Err(reason.clone()))
+            }
+        };
+        news.ignored = !self.connected || !self.casting.book_options_answered(id, result, now);
+    }
+
     /// The session's answers about the player's own casting and songs.
     pub(super) fn cast_answer(
         &mut self,
