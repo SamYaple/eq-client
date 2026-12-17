@@ -1,1 +1,2 @@
-On Titanium you now kneel while bandaging from standing, unless you enable Move While Bandaging in Dangerous settings.
+- On Titanium, Bind Wound now makes a standing character kneel. The
+  Move While Bandaging option has been removed.

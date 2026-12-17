@@ -13,7 +13,6 @@ pub const fn options(settings: &Settings) -> MovementOptions {
         fly: settings.on(Fix::Fly),
         posture: PostureOptions {
             feign_standing: settings.on(Fix::MoveWhileFeigned),
-            bandage_standing: settings.on(Fix::MoveWhileBandaging),
             // Staying seated is an explicit departure from the original stand.
             stay_seated_when_hit: settings.on(Fix::StaySittingWhenHit),
         },
@@ -63,20 +62,21 @@ mod tests {
     }
 
     #[test]
-    fn move_while_bandaging_is_an_independent_persisted_opt_in() {
-        use crate::options::Options;
-        let mut options_file = Options::default();
-        let fix = Fix::MoveWhileBandaging;
-        assert!(!options_file.qol.on(fix));
-        options_file.qol.set(fix, true);
-        let restored = Options::read(&options_file.text(), Options::default());
-        assert_eq!(
-            options(&restored.qol).posture,
-            PostureOptions {
-                bandage_standing: true,
-                ..PostureOptions::default()
+    fn posture_choices_remain_independent_after_retiring_standing_bandages() {
+        for feign in [false, true] {
+            for seat in [false, true] {
+                let mut settings = Settings::default();
+                settings.set(Fix::MoveWhileFeigned, feign);
+                settings.set(Fix::StaySittingWhenHit, seat);
+                assert_eq!(
+                    options(&settings).posture,
+                    PostureOptions {
+                        feign_standing: feign,
+                        stay_seated_when_hit: seat,
+                    }
+                );
             }
-        );
+        }
     }
 
     #[test]
@@ -90,7 +90,6 @@ mod tests {
             options(&settings).posture,
             PostureOptions {
                 feign_standing: true,
-                bandage_standing: false,
                 stay_seated_when_hit: true,
             }
         );
@@ -101,7 +100,8 @@ mod tests {
         let mut settings = Settings::default();
         settings.run_speed_multiplier = RunSpeedMultiplier::MAX;
         settings.set(Fix::Fly, true);
-        settings.set(Fix::MoveWhileBandaging, true);
+        settings.set(Fix::MoveWhileFeigned, true);
+        settings.set(Fix::StaySittingWhenHit, true);
         let world = ClientWorld::default();
         assert!(!world.can(Capability::GameplayDepartures));
         assert_eq!(

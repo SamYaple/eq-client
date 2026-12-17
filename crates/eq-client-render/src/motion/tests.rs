@@ -594,7 +594,6 @@ fn unconscious_hp_holds_voluntary_motion_even_with_movement_departures() {
         for fix in [
             Fix::WalkWhileWinded,
             Fix::MoveWhileFeigned,
-            Fix::MoveWhileBandaging,
             Fix::Fly,
             Fix::JesusMode,
         ] {

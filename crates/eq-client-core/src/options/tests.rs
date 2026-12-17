@@ -22,6 +22,39 @@ fn fixed_qol_retired_settings_preserve_the_rest_of_an_old_file() {
 }
 
 #[test]
+fn retired_bandage_values_preserve_neighbour_settings_through_the_file_roundtrip() {
+    for retired in [false, true] {
+        for neighbour in [false, true] {
+            let old = format!(
+                "move_while_bandaging = {retired}\nmove_while_feigned = {neighbour}\nstay_sitting_when_hit = {}\ntracked_compass = {neighbour}\nact_while_casting = {}\ninvert_y = true\nclip_plane = 42\n",
+                !neighbour, !neighbour,
+            );
+            let loaded = Options::read(&old, Options::default());
+            assert!(loaded.invert_y);
+            assert_eq!(loaded.clip_plane, 42);
+            for (fix, expected) in [
+                (Fix::MoveWhileFeigned, neighbour),
+                (Fix::StaySittingWhenHit, !neighbour),
+                (Fix::TrackedCompass, neighbour),
+                (Fix::ActWhileCasting, !neighbour),
+            ] {
+                assert_eq!(loaded.qol.on(fix), expected, "{fix:?}");
+            }
+            let saved = loaded.text();
+            assert!(!saved.contains("move_while_bandaging"));
+            assert_eq!(Fix::from_key("move_while_bandaging"), None);
+            assert!(!Toggle::all().any(|toggle| toggle.key() == "move_while_bandaging"));
+            assert!(
+                !Fix::ALL
+                    .iter()
+                    .any(|fix| fix.label() == "Move While Bandaging")
+            );
+            assert_eq!(Options::read(&saved, Options::default()), loaded);
+        }
+    }
+}
+
+#[test]
 fn options_keep_to_their_file_and_old_files_still_read() {
     let mut options = Options::default();
     options.set(Toggle::InvertY, true);
