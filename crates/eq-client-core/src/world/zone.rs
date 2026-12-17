@@ -343,6 +343,9 @@ impl Zone {
                 }
                 spawn.state.position = spawn.carried(dialect, now);
                 spawn.reported = now;
+                if crate::generations::dialect(dialect).corpse_conversion_clears_flight {
+                    spawn.state.appearance.fly_mode = crate::outfit::FlyMode::Off;
+                }
             }
             spawn.state.kind = kind;
             spawn.state.pet_owner = None;
