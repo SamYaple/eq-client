@@ -109,8 +109,7 @@ fn a_zone_entry_corpse_lands_on_the_first_solid_level_below_its_report() {
     assert!((drawn.height - 60.).abs() < 0.001);
 }
 
-#[test]
-fn zone_entry_corpse_water_and_explicit_flight_keep_the_reported_height() {
+fn immerse(app: &mut App) {
     use eq_client_core::movement::{Liquid, Liquids};
     struct Water;
     impl Liquids for Water {
@@ -125,12 +124,17 @@ fn zone_entry_corpse_water_and_explicit_flight_keep_the_reported_height() {
         }
     }
 
+    let mut collision = app.world_mut().resource_mut::<crate::Collision>();
+    collision.0 = collision.0.take().map(|world| world.with_liquids(Water));
+}
+
+#[test]
+fn zone_entry_corpse_water_and_explicit_flight_keep_the_reported_height() {
     for (mode, submerged) in [(3, true), (1, false), (2, false), (255, false)] {
         let spawn = zone_entry_spawn(2, mode, 39);
         let (mut app, entity) = spawn_scene(InstalledClient::Titanium, spawn);
         if submerged {
-            let mut collision = app.world_mut().resource_mut::<crate::Collision>();
-            collision.0 = collision.0.take().map(|world| world.with_liquids(Water));
+            immerse(&mut app);
         }
         for _ in 0..300 {
             frame(&mut app);
@@ -391,4 +395,155 @@ fn a_new_remote_position_replaces_the_old_fall_and_a_landing_stays_put() {
         })),
         0.001
     ));
+}
+
+fn death() -> WorldEvent {
+    WorldEvent::Death(eq_client_core::Death {
+        spawn_id: 5,
+        killer_id: 0,
+        corpse_id: 5,
+        bind_zone_id: 0,
+        corpse_name: None,
+    })
+}
+
+#[test]
+fn witnessed_flying_npc_corpses_settle_without_rewriting_the_stored_position() {
+    for race in [34, 109] {
+        for mode in [FlyMode::Flying, FlyMode::Levitating] {
+            for placement_first in [false, true] {
+                let (mut app, entity) =
+                    scene(InstalledClient::Titanium, mode, SpawnKind::Npc, race);
+                position(&mut app, 0., 40.);
+                for _ in 0..30 {
+                    frame(&mut app);
+                }
+                assert!(
+                    (height(&app, entity) - 40.).abs() < 0.001,
+                    "living {race} {mode:?}"
+                );
+                let before = app
+                    .world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .player()
+                    .cloned();
+                let placed = WorldEvent::BecameCorpse {
+                    spawn_id: 5,
+                    position: [7., 0., 90. + FEET],
+                };
+                let events = if placement_first {
+                    [placed, death()]
+                } else {
+                    [death(), placed]
+                };
+                testing::news(&mut app.world_mut().resource_mut::<OnlineState>(), events);
+                for _ in 0..300 {
+                    frame(&mut app);
+                }
+                assert!(
+                    height(&app, entity).abs() < 0.001,
+                    "{race} {mode:?} placement_first={placement_first}: {}",
+                    height(&app, entity)
+                );
+                let world = app.world().resource::<OnlineState>().world();
+                let corpse = world.spawn(5).unwrap();
+                assert_eq!(corpse.state.kind, SpawnKind::NpcCorpse);
+                assert_eq!(corpse.state.appearance.fly_mode, FlyMode::Off);
+                assert_eq!(corpse.state.position.z.to_bits(), (90. + FEET).to_bits());
+                assert_eq!(world.player(), before.as_ref());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_later_corpse_flight_update_survives_duplicate_death_and_stops_the_fall() {
+    use eq_network_game::appearance::AppearanceChange;
+    let (mut app, entity) = scene(
+        InstalledClient::Titanium,
+        FlyMode::Flying,
+        SpawnKind::Npc,
+        34,
+    );
+    position(&mut app, 0., 40.);
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [death()],
+    );
+    for _ in 0..20 {
+        frame(&mut app);
+    }
+    let before = height(&app, entity);
+    assert!(
+        before < 38.,
+        "the witnessed corpse must actually start falling: {before}"
+    );
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::Appearance {
+            spawn_id: 5,
+            change: AppearanceChange::FlyMode(FlyMode::Flying),
+        }],
+    );
+    frame(&mut app);
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [death()],
+    );
+    for _ in 0..120 {
+        frame(&mut app);
+        assert!((height(&app, entity) - before).abs() < 0.001);
+    }
+    assert_eq!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .spawn(5)
+            .unwrap()
+            .state
+            .appearance
+            .fly_mode,
+        FlyMode::Flying
+    );
+}
+
+#[test]
+fn witnessed_death_keeps_liquid_and_existing_gravity_exclusions() {
+    for (race, submerged) in [
+        (34, true),
+        (72, false),
+        (73, false),
+        (141, false),
+        (404, false),
+    ] {
+        let (mut app, entity) = scene(
+            InstalledClient::Titanium,
+            FlyMode::Flying,
+            SpawnKind::Npc,
+            race,
+        );
+        position(&mut app, 0., 40.);
+        if submerged {
+            immerse(&mut app);
+        }
+        testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [death()],
+        );
+        for _ in 0..300 {
+            frame(&mut app);
+        }
+        let world = app.world().resource::<OnlineState>().world();
+        let corpse = &world.spawn(5).unwrap().state;
+        assert_eq!(corpse.appearance.fly_mode, FlyMode::Off);
+        assert!(
+            (height(&app, entity) - 40.).abs() < 0.001,
+            "race={race} submerged={submerged}"
+        );
+        assert_eq!(
+            rise(eq_client_core::GameDialect::Titanium, corpse, Some(0x47)),
+            None
+        );
+    }
 }
