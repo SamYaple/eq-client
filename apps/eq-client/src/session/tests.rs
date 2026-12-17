@@ -218,6 +218,7 @@ fn full_event_queue_does_not_block_worker_shutdown() {
         worker: Some(worker),
         reason: Arc::new(Mutex::new(Some("The zone server stopped answering".into()))),
         closed,
+        receive_clock: freshness::ReceiveBridge::default(),
         wake: eq_network::client::Wake::new(),
     };
     // The viewer finds the stream closed: the worker closed it, and its
@@ -452,4 +453,63 @@ fn identity_fields_are_short_ascii() {
         "DESKTOP-ABCDEFG"
     );
     assert_eq!(super::identity_field(None, "EQCLIENT"), "EQCLIENT");
+}
+
+/// A controlled live producer uses the exact same infallible callback registered
+/// with Client; it performs no login, transport receive or gameplay operation.
+fn worker_with_receive_clock() -> (SessionWorker, mpsc::Sender<()>) {
+    let receive_clock = freshness::ReceiveBridge::default();
+    let producer = receive_clock.clone();
+    let (release, released) = mpsc::channel();
+    let (ready, started) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let _exit = producer.on_exit();
+        producer.observer()(eq_network::client::TransportFreshness {
+            run_id: 31,
+            clock: eq_network::client::ReceiveClock::Active {
+                session_id: 7,
+                received_at: std::time::Instant::now(),
+            },
+        });
+        ready.send(()).unwrap();
+        released.recv().unwrap();
+    });
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    (
+        SessionWorker {
+            cancel: CancellationToken::default(),
+            worker: Some(worker),
+            reason: Arc::new(Mutex::new(None)),
+            closed: Arc::new(AtomicBool::new(false)),
+            receive_clock,
+            wake: eq_network::client::Wake::new(),
+        },
+        release,
+    )
+}
+
+#[test]
+fn worker_receive_getter_requires_a_live_uncancelled_unclosed_producer() {
+    use eq_client_render::Worker;
+    for ending in 0..4 {
+        let (mut owner, release) = worker_with_receive_clock();
+        let clock = owner.transport_freshness().unwrap();
+        assert_eq!((clock.run_id, clock.session_id), (31, 7));
+        assert!(clock.age_at(Some(8), clock.received_at).is_none());
+        match ending {
+            0 => owner.stop(),
+            1 => owner.closed.store(true, Ordering::Release),
+            2 => owner.cancel.cancel(),
+            _ => {
+                release.send(()).unwrap();
+                owner.worker.take().unwrap().join().unwrap();
+            }
+        }
+        assert!(owner.transport_freshness().is_none());
+        assert!(owner.receive_clock.latest().is_none());
+        if ending < 3 {
+            release.send(()).unwrap();
+        }
+        drop(owner);
+    }
 }

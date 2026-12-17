@@ -178,9 +178,11 @@ impl TransportFreshness {
         admission: Option<u64>,
         now: std::time::Instant,
     ) -> Option<std::time::Duration> {
-        (admission == Some(self.session_id))
-            .then(|| now.checked_duration_since(self.received_at))
-            .flatten()
+        if admission == Some(self.session_id) {
+            now.checked_duration_since(self.received_at)
+        } else {
+            None
+        }
     }
 }
 

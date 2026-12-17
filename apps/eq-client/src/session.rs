@@ -1,6 +1,7 @@
 //! The sessions the graphical client runs, each on its own thread: what one
 //! logs in with, and the thread's ownership.
 mod effect_trace;
+mod freshness;
 mod machine;
 mod relay;
 
@@ -140,6 +141,8 @@ pub struct SessionWorker {
     reason: Arc<Mutex<Option<String>>>,
     /// Whether the thread closed its updates itself as it ended.
     closed: Arc<AtomicBool>,
+    /// Latest exact observation, bound to this worker rather than its FIFO.
+    receive_clock: freshness::ReceiveBridge,
     /// Ends the zone session's wait for a packet, so it takes the requests
     /// queued for it at once.
     wake: eq_network::client::Wake,
@@ -166,7 +169,10 @@ impl SessionWorker {
         // The window wakes the session at the end of each frame, so a zone
         // takes the frame's requests then and not at its next packet.
         let wake = eq_network::client::Wake::new();
-        let client = client(login, options)?.with_wake(wake.clone());
+        let receive_clock = freshness::ReceiveBridge::default();
+        let client = client(login, options)?
+            .with_wake(wake.clone())
+            .with_transport_freshness(receive_clock.observer());
         let classic_npc_consider = client.consider_npcs_by_level();
         let chat_link_expansion = client.titanium_chat_link_expansion();
         let inventory_move_rules = client.inventory_move_rules();
@@ -188,9 +194,11 @@ impl SessionWorker {
         let ended = reason.clone();
         let closed = Arc::new(AtomicBool::new(false));
         let closing = closed.clone();
+        let worker_clock = receive_clock.clone();
         let (sender, receiver) = relay::start();
         let (commands, command_queue) = mpsc::sync_channel(32);
         let worker = thread::spawn(move || {
+            let _receive_clock_exit = worker_clock.on_exit();
             tracing::debug!(
                 elapsed_ms = login_began.elapsed().as_millis(),
                 "Login worker started"
@@ -336,6 +344,8 @@ impl SessionWorker {
                     Ok(())
                 })
             };
+            // Retire before terminal delivery; the guard also covers unwinding.
+            worker_clock.retire();
             crate::gaps::end();
             eq_client_crash::network_in_zone(false);
             if let Err(error) = result {
@@ -362,6 +372,7 @@ impl SessionWorker {
                 worker: Some(worker),
                 reason,
                 closed,
+                receive_clock,
                 wake,
             }),
         })
@@ -437,6 +448,7 @@ impl SpellBridge {
 
 impl eq_client_render::Worker for SessionWorker {
     fn stop(&self) {
+        self.receive_clock.retire();
         self.cancel.cancel();
     }
 
@@ -450,6 +462,18 @@ impl eq_client_render::Worker for SessionWorker {
 
     fn closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
+    }
+
+    fn transport_freshness(&self) -> Option<eq_client_core::TransportFreshness> {
+        let latest = self.receive_clock.latest();
+        // Check after the read so a finished/cancelled producer cannot leave
+        // its last active value looking live behind ordered teardown news.
+        if self.cancel.is_cancelled() || self.finished() || self.closed() {
+            self.receive_clock.retire();
+            None
+        } else {
+            latest
+        }
     }
 
     fn wake(&self) {
@@ -691,6 +715,7 @@ fn identity_field(value: Option<String>, fallback: &str) -> String {
 
 impl Drop for SessionWorker {
     fn drop(&mut self) {
+        self.receive_clock.retire();
         self.cancel.cancel();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
