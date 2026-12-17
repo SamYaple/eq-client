@@ -340,6 +340,156 @@ mod tests {
         assert!(world.get::<bevy::picking::Pickable>(entity).is_some());
     }
 
+    fn check_chevron_paint(world: &World, entity: Entity, physical_scale: f32) {
+        let root = world.get::<Node>(entity).unwrap();
+        assert_eq!((root.width, root.height), (px(3), px(3)));
+        assert_eq!(
+            root.border,
+            UiRect::ZERO,
+            "paint layers do not inset the marker"
+        );
+        let children = world
+            .get::<Children>(entity)
+            .expect("contrasting chevron layers");
+        assert_eq!(children.len(), 2);
+        let mut strokes = Vec::new();
+        for (index, expected) in [Color::BLACK, crate::map::TRACKED_INK]
+            .into_iter()
+            .enumerate()
+        {
+            let child = children[index];
+            let node = world.get::<Node>(child).unwrap();
+            assert_eq!(
+                (node.left, node.top, node.width, node.height),
+                (px(0), px(0), px(3), px(3))
+            );
+            assert_eq!(node.border.left, node.border.bottom);
+            assert_eq!((node.border.top, node.border.right), (px(0), px(0)));
+            let Val::Px(stroke) = node.border.left else {
+                panic!("logical chevron stroke")
+            };
+            strokes.push(stroke);
+            assert_eq!(
+                world.get::<BorderColor>(child),
+                Some(&BorderColor::all(expected))
+            );
+            assert_eq!(
+                world.get::<BackgroundColor>(child),
+                Some(&BackgroundColor(Color::NONE))
+            );
+            assert_eq!(
+                world.get::<bevy::ui::FocusPolicy>(child),
+                Some(&bevy::ui::FocusPolicy::Pass)
+            );
+            assert!(world.get::<bevy::picking::Pickable>(child).is_some());
+            assert!(world.get::<Interaction>(child).is_none());
+            assert_eq!(
+                world.get::<ZIndex>(child),
+                Some(&ZIndex(i32::try_from(index).unwrap()))
+            );
+        }
+        assert!(
+            strokes[0] > strokes[1] && strokes[0] <= 3.0,
+            "dark inner edge stays in the same bounds"
+        );
+        assert!(
+            strokes[1] * physical_scale >= 1.0 - 0.001,
+            "colored stroke must retain one physical pixel"
+        );
+        if physical_scale >= 0.75 {
+            assert_eq!(
+                strokes[1].to_bits(),
+                1.5_f32.to_bits(),
+                "retain the existing colored stroke"
+            );
+        }
+    }
+
+    fn watched_positions(app: &mut App, edges: bool) {
+        for (id, x) in [(2, 20.0), (3, -20.0)] {
+            session::news(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                [eq_client_core::WorldEvent::Position {
+                    spawn_id: id,
+                    position: if edges {
+                        at(x, -20.0, 0.0)
+                    } else {
+                        at(0.0, 20.0, 0.0)
+                    },
+                    velocity: [0.0; 3],
+                    forward: 0.0,
+                    turn: 0.0,
+                }],
+            );
+        }
+        app.update();
+    }
+
+    #[test]
+    fn offscreen_chevrons_keep_contrast_and_a_physical_stroke_without_growing_or_capturing_input() {
+        let files = WatchFiles::new();
+        let mut app = tracked_app(&files);
+        app.world_mut().spawn((
+            tracked::Area,
+            Node {
+                width: px(98),
+                height: px(24),
+                ..default()
+            },
+        ));
+        watched_positions(&mut app, true);
+        for scale in [0.5, 0.75, 1.0, 1.5, 2.0] {
+            app.insert_resource(UiScale(scale));
+            app.update();
+            for (entity, _, _) in markers(&mut app) {
+                check_chevron_paint(app.world(), entity, scale);
+            }
+        }
+        // The deterministic directly-behind hint uses the same paint rule.
+        session::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [eq_client_core::WorldEvent::Position {
+                spawn_id: 2,
+                position: at(0.0, -20.0, 0.0),
+                velocity: [0.0; 3],
+                forward: 0.0,
+                turn: 0.0,
+            }],
+        );
+        app.update();
+        for (entity, id, _) in markers(&mut app) {
+            check_chevron_paint(app.world(), entity, 2.0);
+            if id == 2 {
+                assert_eq!(
+                    app.world().get::<UiTransform>(entity).unwrap().rotation,
+                    Rot2::degrees(-45.0)
+                );
+            }
+        }
+        let old: Vec<_> = markers(&mut app).into_iter().map(|(e, _, _)| e).collect();
+        let children: Vec<_> = old
+            .iter()
+            .flat_map(|e| {
+                app.world()
+                    .get::<Children>(*e)
+                    .unwrap()
+                    .into_iter()
+                    .copied()
+            })
+            .collect();
+        app.world_mut()
+            .resource_mut::<crate::options::OptionsState>()
+            .options
+            .qol
+            .set(eq_client_core::qol::Fix::TrackedCompass, false);
+        app.update();
+        assert!(
+            old.into_iter()
+                .chain(children)
+                .all(|e| app.world().get_entity(e).is_err())
+        );
+    }
+
     #[test]
     fn tracked_markers_follow_live_and_corpse_positions_and_clear_on_stop_despawn_and_admission() {
         let files = WatchFiles::new();
@@ -439,17 +589,26 @@ mod tests {
         }
         app.update();
         let world = app.world_mut();
-        let mut query = world.query::<(&tracked::Marker, &Node, &UiTransform, &BackgroundColor)>();
+        let mut query = world.query::<(
+            Entity,
+            &tracked::Marker,
+            &Node,
+            &UiTransform,
+            &BackgroundColor,
+        )>();
         assert_eq!(query.iter(world).count(), 2);
-        for (marker, node, transform, background) in query.iter(world) {
+        for (entity, marker, node, transform, background) in query.iter(world) {
             assert_eq!(
                 background.0,
                 Color::NONE,
                 "an edge hint is not a solid tick"
             );
             assert_eq!((node.width, node.height), (px(3), px(3)));
-            assert_eq!(node.border.left, px(1.5));
-            assert_eq!(node.border.bottom, px(1.5));
+            check_chevron_paint(world, entity, 1.0);
+            let bright = world.get::<Children>(entity).unwrap()[1];
+            let ink = world.get::<Node>(bright).unwrap();
+            assert_eq!(ink.border.left, px(1.5));
+            assert_eq!(ink.border.bottom, px(1.5));
             assert_eq!(
                 transform.rotation,
                 Rot2::degrees(if marker.id == 2 { 45.0 } else { -135.0 })
@@ -640,6 +799,33 @@ mod tests {
             .collect()
     }
 
+    fn installed_tick_geometry(app: &mut App, area: Entity, percent: u16) {
+        let tracked = markers(app);
+        assert_eq!(tracked.len(), 2);
+        for (entity, _, _) in tracked {
+            let world = app.world();
+            check_tick_paint(world, entity);
+            let measured = world.get::<ComputedNode>(entity).unwrap().size();
+            let expected = Vec2::splat(3.0 * f32::from(percent) / 100.0);
+            assert!(
+                (measured - expected).abs().max_element() <= 1.0,
+                "{percent}: marker {measured:?} vs {expected:?}"
+            );
+            assert_eq!(world.get::<ChildOf>(entity).unwrap().parent(), area);
+            let node = world.get::<Node>(entity).unwrap();
+            let (Val::Px(x), Val::Px(y), Val::Px(width), Val::Px(height)) =
+                (node.left, node.top, node.width, node.height)
+            else {
+                panic!("marker geometry")
+            };
+            assert!(x >= 0.0 && x + width <= 98.0 && y >= 18.0 && y + height <= 24.0);
+            assert_eq!(
+                world.get::<bevy::ui::FocusPolicy>(entity),
+                Some(&bevy::ui::FocusPolicy::Pass)
+            );
+        }
+    }
+
     /// Called by the existing installed skin-window probe, so the ordinary suite
     /// gains no ignored case. Each installation is supplied explicitly by its caller.
     pub(crate) fn installed_tracked_compass(directory: &std::path::Path) {
@@ -694,30 +880,17 @@ mod tests {
                     3,
                     "both strips and the fixed needle must load"
                 );
-                let tracked = markers(&mut app);
-                assert_eq!(tracked.len(), 2);
-                for (entity, _, _) in tracked {
-                    let world = app.world();
-                    check_tick_paint(world, entity);
-                    let measured = world.get::<ComputedNode>(entity).unwrap().size();
-                    let expected = Vec2::splat(3.0 * f32::from(percent) / 100.0);
-                    assert!(
-                        (measured - expected).abs().max_element() <= 1.0,
-                        "{skin}/{percent}: marker {measured:?} vs {expected:?}"
-                    );
-                    assert_eq!(world.get::<ChildOf>(entity).unwrap().parent(), area);
-                    let node = world.get::<Node>(entity).unwrap();
-                    let (Val::Px(x), Val::Px(y), Val::Px(width), Val::Px(height)) =
-                        (node.left, node.top, node.width, node.height)
-                    else {
-                        panic!("marker geometry")
-                    };
-                    assert!(x >= 0.0 && x + width <= 98.0 && y >= 18.0 && y + height <= 24.0);
-                    assert_eq!(
-                        world.get::<bevy::ui::FocusPolicy>(entity),
-                        Some(&bevy::ui::FocusPolicy::Pass)
-                    );
+                installed_tick_geometry(&mut app, area, percent);
+                watched_positions(&mut app, true);
+                for (entity, _, _) in markers(&mut app) {
+                    check_chevron_paint(app.world(), entity, f32::from(percent) / 100.0);
                 }
+                assert_eq!(
+                    artwork(&mut app),
+                    strips,
+                    "edge contrast keeps authored art unchanged"
+                );
+                watched_positions(&mut app, false);
                 app.world_mut()
                     .resource_mut::<crate::options::OptionsState>()
                     .options
