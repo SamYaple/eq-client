@@ -609,9 +609,7 @@ pub(super) fn input(
         .filter(|action| !matches!(action, Action::Take { .. }))
         .copied()
         .collect();
-    let (takes, right_take) =
-        loot_buttons.actions(online.world(), &mut trade.loot_press, real.now());
-    clicked.extend(takes);
+    clicked.extend(loot_buttons.actions(online.world(), &mut trade.loot_press, real.now()));
     match *escape {
         super::escape::Escape::Close(windows::WindowId::Loot) => clicked.push(Action::EndLoot),
         super::escape::Escape::Close(windows::WindowId::Merchant) => {
@@ -847,7 +845,7 @@ pub(super) fn input(
                 if let Some(question) =
                     no_drop::question(online.world(), session_id, place, auto, loot_no_drop)
                 {
-                    trade.no_drop.want(question, right_take);
+                    trade.no_drop.want(question);
                     continue;
                 }
                 if let Some(window) = trade
