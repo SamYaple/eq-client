@@ -308,6 +308,7 @@ fn each_character_gets_its_own_placements_back_and_saves_changes() {
     let mut app = App::new();
     app.init_resource::<Time<Real>>()
         .init_resource::<Layouts>()
+        .init_resource::<Store>()
         .init_resource::<super::super::DragState>()
         .init_resource::<crate::profile_files::Profile>()
         .init_resource::<crate::chat::ChatState>()

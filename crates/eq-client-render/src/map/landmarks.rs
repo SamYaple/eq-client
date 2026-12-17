@@ -40,6 +40,12 @@ pub(crate) struct Landmarks {
     revision: u64,
 }
 
+impl AsMut<crate::profile_files::Store> for Landmarks {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 impl Landmarks {
     #[cfg(test)]
     pub(super) fn preview() -> Self {

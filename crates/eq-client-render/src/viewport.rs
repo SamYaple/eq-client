@@ -17,6 +17,12 @@ pub(crate) struct State {
     store: Store,
 }
 
+impl AsMut<crate::profile_files::Store> for State {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 impl State {
     fn at(&self, size: UVec2) -> ViewRect {
         self.presets.at((size.x, size.y))

@@ -94,6 +94,12 @@ pub(crate) struct Presentation {
     store: Store,
 }
 
+impl AsMut<crate::profile_files::Store> for Presentation {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 impl Presentation {
     pub(super) fn plain(&self) -> bool {
         self.options.plain

@@ -130,6 +130,12 @@ pub(crate) struct Notes {
     edited: Option<std::time::Instant>,
 }
 
+impl AsMut<crate::profile_files::Store> for Notes {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 /// Saves edits not saved yet as the client exits.
 impl Drop for Notes {
     fn drop(&mut self) {

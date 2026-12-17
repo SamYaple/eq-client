@@ -24,6 +24,12 @@ pub(crate) struct Sets {
     status: String,
 }
 
+impl AsMut<crate::profile_files::Store> for Sets {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 impl Sets {
     /// Discard all unsent intent, including when resets and new admissions
     /// arrive in the same frame.

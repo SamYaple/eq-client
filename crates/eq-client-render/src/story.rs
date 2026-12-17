@@ -117,6 +117,12 @@ pub(crate) struct Stories {
     revision: u64,
 }
 
+impl AsMut<crate::profile_files::Store> for Stories {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 impl Stories {
     /// The time of the newest article, if there is one.
     fn newest(&self) -> Option<i64> {

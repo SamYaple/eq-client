@@ -1,39 +1,10 @@
 use super::*;
 use crate::online::testing;
+use crate::profile_files::Scratch;
 use bevy::app::AppExit;
 use std::path::Path;
 
 const INI: &str = "[Socials]\nPage1Button1Name=A Name\nPage1Button1Line1=/say first\nPage1Button1Line5=/stand\nPage10Button12Name=A Name\nPage10Button12Line3=/exit\n[HotButtons]\nPage1Button1=E0\nPage1Button2=E119\nPage1Button3=E1\nPage1Button4=E120\nPage1Button5=H0\n";
-
-// A terminated test can leave settings behind, even under a PID that
-// subsequently belongs to another run. Only use a directory we created.
-struct Scratch(std::path::PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let path = std::env::temp_dir().join(format!(
-                "eq-social-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            match std::fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => panic!("Cannot create {}: {error}", path.display()),
-            }
-        }
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn profile() -> profile_files::CharacterProfile {
     profile_files::CharacterProfile {

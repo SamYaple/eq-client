@@ -54,6 +54,16 @@ pub(crate) struct History {
 }
 
 impl History {
+    #[cfg(test)]
+    pub(crate) fn open_empty_profile(&mut self, profile: &profile_files::CharacterProfile) {
+        assert!(self.position(None, "account", profile, "zone").is_none());
+    }
+
+    /// Includes the stores for previously selected characters.
+    pub(crate) fn stores(&mut self) -> impl Iterator<Item = &mut profile_files::Store> {
+        self.known.values_mut().map(|entry| &mut entry.store)
+    }
+
     fn known(&mut self, root: Option<&std::path::PathBuf>, key: &Key) -> &mut Known {
         self.known.entry(key.clone()).or_insert_with(|| {
             let profile = profile_files::CharacterProfile {

@@ -29,6 +29,15 @@ fn kept() -> impl Iterator<Item = WindowId> {
         .filter(|id| id.describe().keeps_show)
 }
 
+#[derive(Resource, Default)]
+pub(crate) struct ShownFiles(Files);
+
+impl AsMut<crate::profile_files::Store> for ShownFiles {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.0
+    }
+}
+
 /// Loads the windows the character playing left showing, and saves each
 /// change of theirs. Nothing is read or written before a character plays,
 /// and a character's file is first written when they change a window.
@@ -36,19 +45,20 @@ pub(super) fn persist(
     settings: Res<crate::ViewerSettings>,
     profile: Res<crate::profile_files::Profile>,
     mut shown: ResMut<Shown>,
-    mut store: Local<Files>,
+    mut files: ResMut<ShownFiles>,
     real: crate::real_clock::RealClock,
 ) {
+    let store = &mut files.0;
     let now = real.now();
     store.retry(now);
     if store.loaded && store.profile.as_ref() == profile.key_ref() {
         if shown.is_changed() {
-            save(&mut store, &shown, now);
+            save(store, &shown, now);
         }
         return;
     }
     if store.loaded {
-        save(&mut store, &shown, now);
+        save(store, &shown, now);
     } else {
         store.open(settings.0.settings_directory.as_ref());
     }
@@ -184,7 +194,8 @@ mod tests {
             .resource_mut::<crate::ViewerSettings>()
             .0
             .settings_directory = Some(directory.0.clone());
-        app.add_systems(Update, (crate::profile_files::follow, persist).chain());
+        app.init_resource::<ShownFiles>()
+            .add_systems(Update, (crate::profile_files::follow, persist).chain());
         app
     }
 

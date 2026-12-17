@@ -22,6 +22,12 @@ pub(crate) struct WatchState {
     tracker: Tracker,
 }
 
+impl AsMut<crate::profile_files::Store> for WatchState {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 impl WatchState {
     /// Whether the displayed name is tracked, independent of map search.
     pub(crate) fn tracks(&self, name: &str) -> bool {

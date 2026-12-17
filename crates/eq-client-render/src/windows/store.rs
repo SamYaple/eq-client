@@ -17,10 +17,16 @@ const HEADER: &str = "# eq-client window layouts v2";
 const SHARED: &str = "windows.txt";
 
 /// Placement-specific scheduling around the shared profile persistence state.
-#[derive(Default)]
-pub(super) struct Store {
+#[derive(Resource, Default)]
+pub(crate) struct Store {
     files: Files,
     since_check: Duration,
+}
+
+impl AsMut<crate::profile_files::Store> for Store {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.files
+    }
 }
 
 /// Loads the current character's window layout and saves changes to their file.
@@ -36,7 +42,7 @@ pub(super) fn persist(
     ),
     (mut drag, mut exits): (ResMut<super::DragState>, MessageReader<AppExit>),
     mut layouts: ResMut<Layouts>,
-    mut store: Local<Store>,
+    mut store: ResMut<Store>,
     mut frames: Query<(&mut super::Frame, &mut Node)>,
     mut chat: Option<ResMut<crate::chat::ChatState>>,
 ) {

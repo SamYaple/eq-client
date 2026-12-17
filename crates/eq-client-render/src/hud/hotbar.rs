@@ -39,6 +39,12 @@ pub(crate) use crate::profile_files::Store;
 #[derive(Resource, Default)]
 pub(crate) struct Files(Store);
 
+impl AsMut<crate::profile_files::Store> for Files {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.0
+    }
+}
+
 /// Apply profile changes before page and action routing. The later persistence
 /// system shares the same file owner and saves this frame's binding edits.
 pub(crate) fn prepare(

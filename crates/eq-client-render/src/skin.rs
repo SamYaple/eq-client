@@ -62,6 +62,12 @@ pub(super) struct Loaded {
     official: Option<String>,
 }
 
+impl AsMut<crate::profile_files::Store> for Loaded {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.files
+    }
+}
+
 /// The file prefix the loaded skin is kept under.
 const FILE: &str = "skin";
 /// The first line of that file.

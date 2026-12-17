@@ -29,7 +29,7 @@ use crate::{
     outbox::Outbox,
     profile_files::{self, Profile, Store},
 };
-use bevy::{app::AppExit, prelude::*};
+use bevy::prelude::*;
 use std::{sync::Arc, time::Instant};
 
 /// A named step's authority to dispatch work in the social runner.
@@ -59,6 +59,12 @@ pub(crate) struct State {
     load_error: Option<String>,
     run: Option<Run>,
     last: Option<&'static str>,
+}
+
+impl AsMut<crate::profile_files::Store> for State {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.file
+    }
 }
 
 struct Run {
@@ -349,20 +355,6 @@ impl State {
         });
         info!(label, ?run, last = ?self.last, definitions = self.catalog.entries.len(), "Script social report");
     }
-}
-
-/// Once normal updates have finished, an orderly exit gets one best-effort
-/// attempt for all dirty Socials files, not just the currently shown profile.
-pub(super) fn finish_on_exit(
-    mut state: ResMut<State>,
-    mut exits: MessageReader<AppExit>,
-    mut attempted: Local<bool>,
-) {
-    if exits.read().count() == 0 || *attempted {
-        return;
-    }
-    *attempted = true;
-    state.file.attempt_pending_on_exit();
 }
 
 /// Follow the same profile owner and retrying settings store as the hotbar.

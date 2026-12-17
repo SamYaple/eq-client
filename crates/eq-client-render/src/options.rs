@@ -48,6 +48,12 @@ pub(crate) struct OptionsState {
     forced_base: eq_client_core::qol::Settings,
 }
 
+impl AsMut<crate::profile_files::Store> for OptionsState {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
+}
+
 impl Default for OptionsState {
     fn default() -> Self {
         Self::new(&Options::default())

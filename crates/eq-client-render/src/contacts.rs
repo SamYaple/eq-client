@@ -256,6 +256,12 @@ pub(crate) fn answers(
 #[derive(Resource, Default)]
 pub(crate) struct Files(Store);
 
+impl AsMut<crate::profile_files::Store> for Files {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.0
+    }
+}
+
 /// The file prefix the lists are saved under.
 const FILE: &str = "contacts";
 

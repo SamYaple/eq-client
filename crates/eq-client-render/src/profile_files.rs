@@ -488,6 +488,8 @@ fn write_with(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::Scratch;
 
 #[cfg(test)]
 mod profile_tests {

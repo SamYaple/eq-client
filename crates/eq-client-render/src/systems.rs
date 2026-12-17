@@ -81,6 +81,7 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<chat::ChatState>()
         .init_resource::<chat::ChatLook>()
         .init_resource::<profile_files::Profile>()
+        .init_resource::<crate::dialogs::note::Notes>()
         .init_resource::<notices::Lines>()
         .init_resource::<items::ItemState>()
         .init_resource::<inventory::InventoryState>()
@@ -548,10 +549,49 @@ pub(super) fn schedule(app: &mut App) {
             .chain()
             .in_set(Stage::Present),
     );
-    app.add_systems(
-        Last,
-        crate::socials::finish_on_exit.after(bevy::window::ExitSystems),
-    );
+    app.add_systems(Last, finish_profiles.after(bevy::window::ExitSystems));
+}
+
+/// Make one final attempt after ordinary saves and the window exit decision.
+/// Visit this app's installed owners only. Each queue includes inactive profiles
+/// and keeps its own destination policy and retry state if publication fails.
+fn finish_profiles(world: &mut World, mut attempted: Local<bool>) {
+    fn finish<T>(world: &mut World)
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable> + AsMut<profile_files::Store>,
+    {
+        if let Some(owner) = world.get_resource_mut::<T>() {
+            owner.into_inner().as_mut().attempt_pending_on_exit();
+        }
+    }
+
+    if *attempted || world.resource::<Messages<bevy::app::AppExit>>().is_empty() {
+        return;
+    }
+    *attempted = true;
+    finish::<abilities::choices::Files>(world);
+    finish::<contacts::Files>(world);
+    finish::<crate::dialogs::note::Notes>(world);
+    finish::<guild::notes::State>(world);
+    finish::<hud::hotbar::Files>(world);
+    finish::<keys::bindings::Bindings>(world);
+    finish::<map::Landmarks>(world);
+    finish::<map::Presentation>(world);
+    finish::<map::WatchState>(world);
+    finish::<options::OptionsState>(world);
+    finish::<crate::player_notes::Notes>(world);
+    finish::<skin::Loaded>(world);
+    finish::<crate::socials::State>(world);
+    finish::<spellbook::sets::Sets>(world);
+    finish::<crate::story::Stories>(world);
+    finish::<crate::viewport::State>(world);
+    finish::<windows::ShownFiles>(world);
+    finish::<windows::LayoutFiles>(world);
+    if let Some(mut history) = world.get_resource_mut::<select_preview::History>() {
+        for store in history.stores() {
+            store.attempt_pending_on_exit();
+        }
+    }
 }
 
 /// The order of every frame's work. A system joins the stage for what it
@@ -744,6 +784,203 @@ pub(super) fn install_overlays(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercise the actual owner resource, final phase and atomic writer. A
+    // regular file in place of its directory makes the first save fail.
+    fn refuse_save(store: &mut profile_files::Store, root: &std::path::Path) {
+        let directory = root.join("settings");
+        std::fs::write(&directory, "blocked").unwrap();
+        store.open(Some(&directory));
+        let now = std::time::Instant::now();
+        store.save("prefs".into(), "first".into(), now);
+        let due = store.pending_retry("prefs").unwrap();
+        assert!(due > now);
+        store.save("prefs".into(), "latest".into(), now);
+        assert_eq!(store.pending_retry("prefs"), Some(due));
+        std::fs::remove_file(directory).unwrap();
+    }
+
+    fn check_saved(store: &profile_files::Store) {
+        assert!(!store.pending("prefs"), "still dirty after orderly exit");
+        let path = store.directory.as_ref().unwrap().join("prefs");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "latest");
+    }
+
+    fn exit_owner() -> App {
+        let mut app = App::new();
+        app.init_resource::<crate::socials::State>();
+        schedule(&mut app);
+        app
+    }
+
+    fn finish(app: &mut App) {
+        app.world_mut().write_message(bevy::app::AppExit::Success);
+        app.world_mut().run_schedule(Last);
+    }
+
+    fn pending_profile<T>()
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable>
+            + Default
+            + AsMut<profile_files::Store>,
+    {
+        let scratch = profile_files::Scratch::new();
+        let mut app = exit_owner();
+        app.init_resource::<T>();
+        refuse_save(
+            app.world_mut().resource_mut::<T>().into_inner().as_mut(),
+            &scratch.0,
+        );
+        app.world_mut().run_schedule(Last);
+        assert!(!scratch.0.join("settings").exists());
+        finish(&mut app);
+        check_saved(app.world_mut().resource_mut::<T>().into_inner().as_mut());
+    }
+
+    #[test]
+    fn profile_exit_saves_abilities() {
+        pending_profile::<abilities::choices::Files>();
+    }
+
+    #[test]
+    fn profile_exit_saves_contacts() {
+        pending_profile::<contacts::Files>();
+    }
+
+    #[test]
+    fn profile_exit_saves_inspection_note() {
+        pending_profile::<crate::dialogs::note::Notes>();
+    }
+
+    #[test]
+    fn profile_exit_saves_guild_notes() {
+        pending_profile::<guild::notes::State>();
+    }
+
+    #[test]
+    fn profile_exit_saves_hotbar() {
+        pending_profile::<hud::hotbar::Files>();
+    }
+
+    #[test]
+    fn profile_exit_saves_keys() {
+        pending_profile::<keys::bindings::Bindings>();
+    }
+
+    #[test]
+    fn profile_exit_saves_landmarks() {
+        pending_profile::<map::Landmarks>();
+    }
+
+    #[test]
+    fn profile_exit_saves_map_display() {
+        pending_profile::<map::Presentation>();
+    }
+
+    #[test]
+    fn profile_exit_saves_map_watch() {
+        pending_profile::<map::WatchState>();
+    }
+
+    #[test]
+    fn profile_exit_saves_options() {
+        pending_profile::<options::OptionsState>();
+    }
+
+    #[test]
+    fn profile_exit_saves_player_notes() {
+        pending_profile::<crate::player_notes::Notes>();
+    }
+
+    #[test]
+    fn profile_exit_saves_skin() {
+        pending_profile::<skin::Loaded>();
+    }
+
+    #[test]
+    fn profile_exit_saves_socials() {
+        pending_profile::<crate::socials::State>();
+    }
+
+    #[test]
+    fn profile_exit_saves_spell_sets() {
+        pending_profile::<spellbook::sets::Sets>();
+    }
+
+    #[test]
+    fn profile_exit_saves_stories() {
+        pending_profile::<crate::story::Stories>();
+    }
+
+    #[test]
+    fn profile_exit_saves_viewport() {
+        pending_profile::<crate::viewport::State>();
+    }
+
+    #[test]
+    fn profile_exit_saves_shown_windows() {
+        pending_profile::<windows::ShownFiles>();
+    }
+
+    #[test]
+    fn profile_exit_saves_window_layout() {
+        pending_profile::<windows::LayoutFiles>();
+    }
+
+    #[test]
+    fn profile_exit_saves_every_character_selection_record() {
+        let first = profile_files::Scratch::new();
+        let second = profile_files::Scratch::new();
+        let mut app = exit_owner();
+        app.init_resource::<select_preview::History>();
+        {
+            let mut history = app.world_mut().resource_mut::<select_preview::History>();
+            for character in ["First", "Second"] {
+                let profile = profile_files::CharacterProfile {
+                    character: character.into(),
+                    world: "Example".into(),
+                };
+                history.open_empty_profile(&profile);
+            }
+            assert_eq!(history.stores().count(), 2);
+            for (store, scratch) in history.stores().zip([&first, &second]) {
+                refuse_save(store, &scratch.0);
+            }
+        }
+        finish(&mut app);
+        let mut history = app.world_mut().resource_mut::<select_preview::History>();
+        assert_eq!(history.stores().count(), 2);
+        for store in history.stores() {
+            check_saved(store);
+        }
+    }
+
+    #[test]
+    fn profile_exit_preserves_a_refused_edit_and_does_not_try_twice() {
+        let scratch = profile_files::Scratch::new();
+        let mut app = exit_owner();
+        app.init_resource::<options::OptionsState>();
+        let directory = scratch.0.join("settings");
+        let due = {
+            let state = app.world_mut().resource_mut::<options::OptionsState>();
+            let store: &mut profile_files::Store = state.into_inner().as_mut();
+            refuse_save(store, &scratch.0);
+            std::fs::write(&directory, "still blocked").unwrap();
+            store.pending_retry("prefs").unwrap()
+        };
+        finish(&mut app);
+        assert_eq!(
+            std::fs::read_to_string(&directory).unwrap(),
+            "still blocked"
+        );
+        std::fs::remove_file(&directory).unwrap();
+        finish(&mut app);
+        let state = app.world_mut().resource_mut::<options::OptionsState>();
+        let store: &mut profile_files::Store = state.into_inner().as_mut();
+        assert_eq!(store.pending_retry("prefs"), Some(due));
+        assert_eq!(store.read("prefs").as_deref(), Some("latest"));
+        assert!(!directory.exists());
+    }
 
     /// Why the frame's schedule cannot be ordered, if it cannot. As a run
     /// does, this takes the schedule out of the world while it builds.

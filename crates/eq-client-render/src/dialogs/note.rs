@@ -47,13 +47,19 @@ fn bounded(text: &str) -> &str {
         .0
 }
 
-#[derive(Default)]
+#[derive(Resource, Default)]
 pub(crate) struct Notes {
     admission: Option<u64>,
     store: Store,
     saved: Option<String>,
     draft: Option<String>,
     told: bool,
+}
+
+impl AsMut<crate::profile_files::Store> for Notes {
+    fn as_mut(&mut self) -> &mut crate::profile_files::Store {
+        &mut self.store
+    }
 }
 
 impl Notes {
@@ -104,7 +110,7 @@ pub(crate) fn sync(
     (profile, settings): (Res<Profile>, Res<crate::ViewerSettings>),
     shown: Res<Shown>,
     mut editors: Query<(&Field, &mut EditableText), Changed<EditableText>>,
-    mut notes: Local<Notes>,
+    mut notes: ResMut<Notes>,
     clock: crate::real_clock::RealClock,
 ) {
     let world = online.world();
