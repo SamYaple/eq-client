@@ -1,6 +1,6 @@
 //! Selected numeric event evidence at the normal apply and command owners.
 //! Never format a whole spawn, item, answer or error: those can contain names.
-use bevy::log::info;
+use bevy::log::{debug, info};
 use eq_client_core::ground::{ObjectAnswer, ObjectUpdate};
 use eq_client_core::loot::{LootAnswer, LootCommand, LootRequest, LootRequestStatus, LootUpdate};
 use eq_client_core::stamp::Stamped;
@@ -53,7 +53,7 @@ impl SpawnFields {
     }
 
     fn log(&self, admission: Option<u64>, ignored: bool) {
-        info!(phase = "decoded_apply", ?admission, core_ignored = ignored,
+        debug!(phase = "decoded_apply", ?admission, core_ignored = ignored,
             spawn_id = self.spawn_id, race = self.race, kind = ?self.kind, gender = self.gender,
             size = self.size, body_type = ?self.body_type, fly_mode = ?self.fly_mode,
             position = ?self.position, model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Spawn record");
@@ -300,11 +300,25 @@ pub(crate) fn model_created(
     root: bevy::prelude::Entity,
 ) {
     let record = world.spawn(id);
-    info!(phase = "model_resolution", admission = ?world.session_id(),
+    debug!(phase = "model_resolution", admission = ?world.session_id(),
         spawn_id = id, kind = ?record.map(|spawn| spawn.state.kind),
         revision = ?record.map(|spawn| spawn.revision),
         incarnation = ?record.map(|spawn| spawn.incarnation),
         model_code = ?code, asset_present, root = ?root, "Remote root registered after model resolution");
+}
+
+/// Cursor drops have their own queue reservation. Record its publication
+/// without assuming a server-assigned ground object ID.
+pub(crate) fn cursor_drop(admission: u64, revision: u64, item_id: u32, queued: bool) {
+    info!(
+        phase = "queue_disposition",
+        admission,
+        action = "ground_drop",
+        revision,
+        item_id,
+        queued,
+        "Cursor drop queue attempt"
+    );
 }
 
 /// Only numeric command identity, captured before the outbox moves the command.
@@ -391,7 +405,86 @@ impl Intent {
 }
 
 #[cfg(test)]
+pub(crate) fn captured(run: impl FnOnce()) -> Vec<String> {
+    use bevy::log::{
+        tracing::{Event, field::Field, subscriber},
+        tracing_subscriber::{
+            Layer, Registry,
+            layer::{Context, SubscriberExt},
+        },
+    };
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Capture(Arc<Mutex<Vec<String>>>);
+
+    impl Layer<Registry> for Capture {
+        fn on_event(&self, event: &Event<'_>, _context: Context<'_, Registry>) {
+            if event.metadata().target() != module_path!() {
+                return;
+            }
+            let mut line = event.metadata().level().to_string();
+            event.record(&mut |field: &Field, value: &dyn std::fmt::Debug| {
+                use std::fmt::Write;
+                write!(line, " {}={value:?}", field.name()).unwrap();
+            });
+            self.0.lock().unwrap().push(line);
+        }
+    }
+
+    let capture = Capture::default();
+    subscriber::with_default(Registry::default().with(capture.clone()), run);
+    std::mem::take(&mut *capture.0.lock().unwrap())
+}
+
+#[cfg(test)]
 mod tests {
+    #[test]
+    fn per_spawn_details_are_debug_and_object_answers_keep_the_actual_core_flag() {
+        let mut state = OnlineState::new(true);
+        testing::admit(&mut state, 5, testing::player(7));
+        let mut spawn = testing::pet(42, 7);
+        spawn.name = "Private Actor".into();
+        let lines = captured(|| {
+            let update = WorldUpdate::Game(WorldEvent::Spawns(vec![spawn]));
+            record_apply(&mut state, &update);
+            model_created(
+                state.world(),
+                42,
+                Some("BAT"),
+                true,
+                bevy::prelude::Entity::PLACEHOLDER,
+            );
+            for error in [None, Some("Private refusal".to_owned())] {
+                let update =
+                    WorldUpdate::Game(WorldEvent::ObjectAnswer(eq_client_core::stamp::Admitted {
+                        session_id: 5,
+                        event: ObjectAnswer::Action { drop_id: 91, error },
+                    }));
+                record_apply(&mut state, &update);
+            }
+            record_apply(&mut state, &WorldUpdate::Game(WorldEvent::Despawn(42)));
+        });
+        assert_eq!(lines.len(), 5, "{lines:?}");
+        assert!(lines[0].starts_with("DEBUG ") && lines[0].contains("Spawn record"));
+        assert!(lines[1].starts_with("DEBUG ") && lines[1].contains("Remote root registered"));
+        assert!(lines[2..].iter().all(|line| line.starts_with("INFO ")));
+        assert!(lines[2].contains("core_ignored=true") && lines[2].contains("refused=false"));
+        assert!(lines[3].contains("core_ignored=false") && lines[3].contains("refused=true"));
+        assert!(lines[4].contains("spawn_id=42"));
+        assert!(lines.iter().all(|line| !line.contains("Private")));
+    }
+
+    fn record_apply(state: &mut OnlineState, update: &WorldUpdate) {
+        let previous = before(state.world(), update);
+        let news = state.world.apply(
+            update,
+            std::time::Instant::now(),
+            &eq_client_core::world::NoSpells,
+        );
+        applied(state.world(), update, &news, &previous);
+    }
+
     use super::*;
     use crate::online::{OnlineState, testing};
     use eq_client_core::{
