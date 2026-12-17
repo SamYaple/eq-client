@@ -639,44 +639,58 @@ fn loot_casting_both_take_buttons_share_the_manual_initiation_gate() {
 }
 
 #[test]
-fn loot_casting_confirmation_retains_the_original_button_and_rechecks_right_take() {
-    for right in [false, true] {
-        let (mut app, rx, cells) = fixture(false, true);
-        app.world_mut()
-            .resource_mut::<crate::options::OptionsState>()
-            .options
-            .loot_no_drop = eq_client_core::no_drop::LootNoDrop::Ask;
-        if right {
-            right_press(&mut app, cells[0], false);
-            right_release(&mut app, Some(cells[0]));
-        } else {
-            crate::clicks::testing::click(&mut app, cells[0]);
+fn loot_casting_confirmation_keeps_both_destinations_when_a_cast_starts_after_the_click() {
+    use crate::confirm::{Asked, Question};
+    for skin in [false, true] {
+        for right in [false, true] {
+            for yes in [false, true] {
+                let (mut app, rx, cells) = fixture(skin, true);
+                app.world_mut()
+                    .resource_mut::<crate::options::OptionsState>()
+                    .options
+                    .loot_no_drop = eq_client_core::no_drop::LootNoDrop::Ask;
+                if right {
+                    right_press(&mut app, cells[0], false);
+                    right_release(&mut app, Some(cells[0]));
+                } else {
+                    crate::clicks::testing::click(&mut app, cells[0]);
+                }
+                let question = app.world().resource::<Asked>().question();
+                assert!(
+                    matches!(question, Some(Question::LootNoDrop { auto, .. }) if auto == right)
+                );
+                assert!(rx.try_recv().is_err());
+                loot_casting_begin(&mut app, false, false, false);
+                assert!(
+                    app.world()
+                        .resource::<crate::online::OnlineState>()
+                        .world()
+                        .casting()
+                        .holds_courtesy()
+                );
+                app.world_mut().resource_mut::<Asked>().give(yes);
+                app.update();
+                assert!(!app.world().resource::<TradeState>().no_drop.active());
+                if yes {
+                    request(&app, &rx, right);
+                } else {
+                    assert!(
+                        app.world()
+                            .resource::<TradeState>()
+                            .loot
+                            .as_ref()
+                            .unwrap()
+                            .pending
+                            .is_none()
+                    );
+                }
+                app.update();
+                assert!(
+                    rx.try_recv().is_err(),
+                    "skin={skin} right={right} yes={yes}"
+                );
+            }
         }
-        assert!(
-            app.world()
-                .resource::<crate::confirm::Asked>()
-                .question()
-                .is_some()
-        );
-        loot_casting_begin(&mut app, false, false, false);
-        app.world_mut()
-            .resource_mut::<crate::confirm::Asked>()
-            .give(true);
-        app.update();
-        if !right {
-            request(&app, &rx, false);
-            continue;
-        }
-        assert!(rx.try_recv().is_err());
-        assert!(
-            app.world()
-                .resource::<TradeState>()
-                .loot
-                .as_ref()
-                .unwrap()
-                .pending
-                .is_none()
-        );
     }
 }
 
