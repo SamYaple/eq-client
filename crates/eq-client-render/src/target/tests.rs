@@ -3639,6 +3639,14 @@ fn submitted_gem_stamp(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientComma
 }
 
 fn submitted_gem(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientCommand>) -> (Stamp, u64) {
+    submitted_gem_for(app, rx, 1)
+}
+
+fn submitted_gem_for(
+    app: &mut App,
+    rx: &std::sync::mpsc::Receiver<ClientCommand>,
+    admission: u64,
+) -> (Stamp, u64) {
     submit_gem_command(app);
     let sent = rx
         .try_recv()
@@ -3656,7 +3664,7 @@ fn submitted_gem(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientCommand>) -
     else {
         panic!("wrong submitted command: {sent:?}")
     };
-    assert_eq!(stamp.session_id, 1);
+    assert_eq!(stamp.session_id, admission);
     assert!(rx.try_recv().is_err());
     (stamp, request_id)
 }
@@ -5098,4 +5106,57 @@ fn repeated_gem_keeps_the_first_press_until_its_own_current_receipt() {
         );
         expect_cast_loot_gate(&mut app, &rx, true);
     }
+}
+
+#[test]
+fn a_new_admission_ignores_the_previous_gem_receipt() {
+    use eq_client_core::CastProducerOutcome;
+    let (mut app, rx) = submission_app(true, 8);
+    let (old, old_id) = submitted_gem(&mut app, &rx);
+    let mut player = crate::online::testing::player(7);
+    player.class = Some(2);
+    player.memorized_spells = [Some(14); 8];
+    player.spell_refresh_ms = Some([0; 8]);
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        crate::online::testing::admit(&mut online, 2, player);
+        crate::online::testing::casting_options(&mut online, true);
+        assert!(!online.world().casting().holds_actions());
+    }
+    body_at_origin(&mut app, 42, SpawnKind::NpcCorpse);
+    let (current, current_id) = submitted_gem_for(&mut app, &rx, 2);
+    assert_ne!(current.session_id, old.session_id);
+    settle_gem(
+        &mut app,
+        old.session_id,
+        old_id,
+        CastProducerOutcome::StatePublished,
+    );
+    if old_id != current_id {
+        settle_gem(
+            &mut app,
+            old.session_id,
+            current_id,
+            CastProducerOutcome::StatePublished,
+        );
+    }
+    expect_cast_loot_gate(&mut app, &rx, false);
+    receive_cast_answer(
+        &mut app,
+        current.session_id,
+        eq_client_core::CastAnswer::Rejected {
+            spell_id: 14,
+            reason: "controlled refusal".into(),
+            string_id: None,
+        },
+    );
+    settle_gem(
+        &mut app,
+        current.session_id,
+        current_id,
+        CastProducerOutcome::Refused {
+            reason: "controlled refusal".into(),
+        },
+    );
+    expect_cast_loot_gate(&mut app, &rx, true);
 }
