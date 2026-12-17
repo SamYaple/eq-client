@@ -1440,3 +1440,67 @@ fn leaving_one_face_cannot_cross_a_second_face_of_the_same_open_leaf() {
     assert!(path::walk(&world, start, Vec2::new(blocked.x, blocked.z), 6.).is_none());
     assert!(path::walk(&world, start, Vec2::new(12., -4.), 6.).is_some());
 }
+
+#[test]
+fn a_search_published_just_after_an_empty_read_is_collected_next_poll() {
+    let world = open_field();
+    let (start, goal) = (Vec3::ZERO, Vec3::X * 20.0);
+    let held = Arc::new(Held::default());
+    let mut route = Route::new(start, goal, 2.0, 6.0).with_background(held.clone());
+    assert_eq!(
+        route.next(&world, start, goal, 0, Duration::ZERO),
+        RouteStep::Searching
+    );
+    let Some(Search {
+        job: Job::Running(job),
+        ..
+    }) = &route.search
+    else {
+        panic!("expected a background route search");
+    };
+    let polled = job.poll_with(|| {
+        let read = crate::locks::lock(&job.result).take();
+        assert!(read.is_none());
+        // Finish the real grid search after the empty read has released the
+        // mutex, before the caller decides what that empty read means.
+        assert_eq!(held.run(), 1);
+        assert_eq!(Arc::strong_count(&job.result), 1);
+        assert!(
+            crate::locks::lock(&job.result)
+                .as_ref()
+                .is_some_and(|result| result.found)
+        );
+        read
+    });
+    assert!(
+        polled.is_none(),
+        "an empty poll discarded a published route"
+    );
+    assert!(matches!(
+        route.next(&world, start, goal, 0, Duration::from_millis(16)),
+        RouteStep::Toward(_)
+    ));
+    assert!(!route.is_searching());
+    assert!(!route.partial());
+    assert!(route.search_timing().is_some());
+}
+
+#[test]
+fn a_search_abandoned_without_a_result_still_reports_unreachable() {
+    let world = open_field();
+    let (start, goal) = (Vec3::ZERO, Vec3::X * 20.0);
+    let held = Arc::new(Held::default());
+    let mut route = Route::new(start, goal, 2.0, 6.0).with_background(held.clone());
+    assert_eq!(
+        route.next(&world, start, goal, 0, Duration::ZERO),
+        RouteStep::Searching
+    );
+    // Drop the actual queued closure without publishing anything.
+    drop(held.0.lock().unwrap().pop().unwrap());
+    assert_eq!(
+        route.next(&world, start, goal, 0, Duration::from_millis(16)),
+        RouteStep::Unreachable
+    );
+    assert!(!route.is_searching());
+    assert_eq!(route.search_timing(), None);
+}
