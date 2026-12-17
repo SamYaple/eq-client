@@ -110,6 +110,7 @@ fn unavailable_spell_data_refuses_casting_while_chat_keeps_working() {
     let world = admitted(vec![Capability::Casting, Capability::Talking]);
     let cast = || {
         ClientCommand::Casting(Stamp::now(4).on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 1,
             target_id: 7,
@@ -152,6 +153,7 @@ fn unavailable_spell_data_preserves_existing_refusal_priority() {
     outbox.set_spell_ready(false);
     let cast = || {
         ClientCommand::Casting(Stamp::now(4).on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 1,
             target_id: 7,

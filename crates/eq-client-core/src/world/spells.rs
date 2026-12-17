@@ -100,7 +100,7 @@ impl ClientWorld {
         }
     }
 
-    /// Reserves a unique local discipline or knight identity in this admission.
+    /// Reserves a unique local cast identity in this admission.
     /// A reservation alone does not hold input or imply submission.
     #[must_use]
     pub fn reserve_cast_producer_id(&self) -> Option<u64> {

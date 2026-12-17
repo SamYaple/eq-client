@@ -3646,6 +3646,7 @@ fn submitted_gem_stamp(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientComma
                 gem: 0,
                 spell_id: 14,
                 target_id: 7,
+                ..
             },
     }) = sent
     else {

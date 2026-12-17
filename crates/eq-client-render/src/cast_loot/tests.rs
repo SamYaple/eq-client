@@ -99,7 +99,7 @@ fn typed_and_hotbutton_casts_use_all_gems_and_keep_original_stamp_once() {
             app.update();
             app.update();
             assert!(
-                matches!(rx.try_recv(),Ok(ClientCommand::Casting(Stamped { stamp: Stamp { session_id:9, created }, command: CastCommand::Spell { gem:actual, spell_id:14, target_id:42 } })) if actual==gem && created==made)
+                matches!(rx.try_recv(),Ok(ClientCommand::Casting(Stamped { stamp: Stamp { session_id:9, created }, command: CastCommand::Spell { gem:actual, spell_id:14, target_id:42, .. } })) if actual==gem && created==made)
             );
             assert!(rx.try_recv().is_err());
             assert!(
