@@ -452,6 +452,13 @@ pub enum Notice {
         /// Why a thirsty player went without drink.
         water: Option<crate::food::Shortage>,
     },
+    /// A manual meal was validated and sent locally, not confirmed by the server.
+    ManualMealSubmitted {
+        /// The submitted meal's kind.
+        meal: crate::food::Meal,
+        /// The original item's display name before local deduction.
+        name: String,
+    },
     /// An item was not eaten or drunk, and why: in the official client's own
     /// words where the session names its string, else in the session's.
     ConsumeRefused {

@@ -228,12 +228,20 @@ impl ClientWorld {
         }
     }
 
-    /// Food or drink the session refused.
+    /// Admission-scoped feedback about a manual meal request.
     pub(super) fn food_answer(&self, answer: &Admitted<FoodAnswer>, news: &mut Changes) {
         let Some(event) = self.admitted(answer, news) else {
             return;
         };
         match event {
+            FoodAnswer::ManualSubmitted { meal, name } => {
+                if crate::generations::dialect(self.generation()).manual_meal_chat {
+                    news.notices.push(Notice::ManualMealSubmitted {
+                        meal: *meal,
+                        name: name.clone(),
+                    });
+                }
+            }
             FoodAnswer::Refused { reason, string_id } => {
                 news.notices.push(Notice::ConsumeRefused {
                     reason: reason.clone(),

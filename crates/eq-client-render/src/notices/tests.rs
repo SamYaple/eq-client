@@ -1531,3 +1531,109 @@ fn other_cast_begin_formats_installed_ordinary_and_bard_text_and_gm_suffix() {
         assert_eq!(wording(&notice, None), Vec::<(Place, Said)>::new());
     }
 }
+
+#[test]
+fn manual_meals_use_both_installed_lines_and_the_original_ascii_article() {
+    use eq_client_core::food::Meal;
+    let messages = Messages::parse(
+        "EQST0002\n0 0\n8501 vowel food %1\n12075 other food %1\n8502 vowel drink %1\n12078 other drink %1\n12076 food done\n12079 drink done\n",
+    );
+    for name in [
+        "Apple",
+        "apple",
+        "Egg",
+        "egg",
+        "Ice",
+        "ice",
+        "Orange",
+        "orange",
+        "Ume",
+        "ume",
+        "Bread",
+        "Water",
+        "",
+        "\u{c9}clair",
+    ] {
+        let vowel = name
+            .as_bytes()
+            .first()
+            .is_some_and(|byte| b"AEIOUaeiou".contains(byte));
+        for meal in [Meal::Food, Meal::Drink] {
+            let notice = Notice::ManualMealSubmitted {
+                meal,
+                name: name.into(),
+            };
+            let (first, last) = match meal {
+                Meal::Food => (if vowel { "vowel food" } else { "other food" }, "food done"),
+                Meal::Drink => (
+                    if vowel { "vowel drink" } else { "other drink" },
+                    "drink done",
+                ),
+            };
+            assert_eq!(
+                wording(&notice, Some(&messages)),
+                [
+                    (
+                        Place::Chat,
+                        Said::official(format!("{first} {name}")).typed(273)
+                    ),
+                    (Place::Chat, Said::official(last).typed(273)),
+                ]
+            );
+            let (first, last) = match meal {
+                Meal::Food => (
+                    if vowel {
+                        format!("You take a bite of {name}.")
+                    } else {
+                        format!("You take a bite out of a {name}.")
+                    },
+                    "Ahhh. That was tasty.",
+                ),
+                Meal::Drink => (
+                    format!("You take a drink from an {name}."),
+                    "Ahhh. That was refreshing.",
+                ),
+            };
+            let fallback = vec![
+                (Place::Chat, Said::own(first).typed(273)),
+                (Place::Chat, Said::own(last).typed(273)),
+            ];
+            assert_eq!(wording(&notice, None), fallback);
+            assert_eq!(wording(&notice, Some(&Messages::default())), fallback);
+        }
+    }
+}
+
+#[test]
+fn manual_meal_lines_do_not_replace_independent_chat_or_refusals() {
+    use eq_client_core::{
+        chat::{ChatHistory, ChatTab},
+        food::Meal,
+    };
+    let mut history = ChatHistory::default();
+    history.push(crate::chat::system_line(Said::official(
+        "Independent received line",
+    )));
+    for (_, said) in wording(
+        &Notice::ManualMealSubmitted {
+            meal: Meal::Food,
+            name: "Bread".into(),
+        },
+        None,
+    ) {
+        history.push(crate::chat::system_line(said));
+    }
+    let rows = history.lines(ChatTab::All);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].1.message.text, "Independent received line");
+    assert_eq!(
+        wording(
+            &Notice::ConsumeRefused {
+                reason: "Original refusal".into(),
+                string_id: None
+            },
+            None
+        ),
+        [(Place::Chat, Said::own("Original refusal"))]
+    );
+}
