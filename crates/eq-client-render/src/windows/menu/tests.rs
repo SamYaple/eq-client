@@ -703,3 +703,99 @@ fn selector_guild_and_combat_controls_follow_received_state_at_release() {
         );
     }
 }
+
+#[test]
+fn advanced_display_is_listed_and_toggles_from_menu_keys_and_typed_requests() {
+    let mut app = crate::testing::app();
+    app.add_systems(Startup, spawn).add_systems(
+        Update,
+        (super::super::stack::toggle, input, present).chain(),
+    );
+    aa_enter(&mut app, 7, None, None, false);
+    app.update();
+    let id = WindowId::AdvancedDisplay;
+    assert!(lists(id, true, app.world().resource::<Shown>()));
+    assert!(!lists(id, false, app.world().resource::<Shown>()));
+    let entries: Vec<_> = app
+        .world_mut()
+        .query::<(Entity, &Entry)>()
+        .iter(app.world())
+        .map(|(entity, entry)| (entity, entry.0))
+        .collect();
+    let entry = entries
+        .iter()
+        .find_map(|(entity, window)| (*window == id).then_some(*entity))
+        .expect("Advanced Display is a normal menu entry");
+    app.world_mut().resource_mut::<Menu>().open = true;
+    crate::clicks::testing::press(&mut app, Some(entry));
+    assert!(!app.world().resource::<Shown>().displayed(id));
+    crate::clicks::testing::release(&mut app, Some(entry));
+    assert!(app.world().resource::<Shown>().displayed(id));
+    assert!(!app.world().resource::<Menu>().open);
+    crate::keys::testing::bind(
+        &mut app,
+        crate::keys::Act::Toggle(id),
+        crate::keys::Chord::key(KeyCode::F6),
+    );
+    aa_key(&mut app, KeyCode::F6);
+    assert!(!app.world().resource::<Shown>().displayed(id));
+    app.update();
+    assert!(!app.world().resource::<Shown>().displayed(id), "held key");
+    aa_key(&mut app, KeyCode::F6);
+    assert!(app.world().resource::<Shown>().displayed(id));
+    app.world_mut()
+        .resource_mut::<crate::chat::ChatState>()
+        .toggled = Some(id);
+    app.update();
+    assert!(!app.world().resource::<Shown>().displayed(id));
+    for never in [WindowId::Training, WindowId::CastBar] {
+        assert!(!lists(never, true, app.world().resource::<Shown>()));
+        assert!(!entries.iter().any(|(_, id)| *id == never));
+        app.world_mut()
+            .resource_mut::<crate::chat::ChatState>()
+            .toggled = Some(never);
+        app.update();
+        assert!(!app.world().resource::<Shown>().displayed(never));
+    }
+}
+
+#[test]
+fn advanced_display_script_window_key_reaches_the_normal_menu_entry() {
+    let (mut app, primary, _) = scripted_menu();
+    let program = crate::script::Program::parse(
+        r#"click("window", "advanced_display")"#,
+        std::path::Path::new("."),
+    )
+    .unwrap();
+    app.insert_resource(crate::script::Script::from_program(program));
+    // Reuse the existing laid-out menu fixture's entry and its real release path.
+    let world = app.world_mut();
+    let entry = world
+        .query::<(Entity, &Entry)>()
+        .iter(world)
+        .find_map(|(entity, entry)| (entry.0 == WindowId::Inventory).then_some(entity))
+        .unwrap();
+    world.entity_mut(entry).insert((
+        Entry(WindowId::AdvancedDisplay),
+        super::super::SelectorButton(WindowId::AdvancedDisplay),
+    ));
+    hand_off_pointer(&mut app, primary);
+    for ms in [42_253, 42_254, 42_504, 42_505, 42_506] {
+        menu_frame(&mut app, ms);
+    }
+    assert_eq!(
+        app.world().resource::<crate::script::RunStatus>().phase(),
+        crate::script::Phase::Completed
+    );
+    assert!(
+        app.world()
+            .resource::<Shown>()
+            .displayed(WindowId::AdvancedDisplay)
+    );
+    assert!(!app.world().resource::<Menu>().open);
+    assert!(
+        !app.world()
+            .resource::<Shown>()
+            .displayed(WindowId::Inventory)
+    );
+}
