@@ -5,7 +5,7 @@ mod click;
 mod wait;
 mod walk;
 
-/// Carries the current step on; whether it finished, so the next may start.
+/// Carries the current step on and reports whether it finished.
 /// False also when the step stopped the run or must wait.
 pub(super) fn finished(mut frame: Frame<'_, '_, '_>, step: &Step, since: Duration) -> bool {
     let elapsed = frame.now.saturating_sub(since);
@@ -74,10 +74,6 @@ pub(super) fn finished(mut frame: Frame<'_, '_, '_>, step: &Step, since: Duratio
     script.deleting = None;
     if let Some(crossing) = &mut script.crossing {
         crossing.waiting = true;
-        return false;
-    }
-    if entry_target(step).is_some() {
-        // A held menu entry also closes the menu after this release.
         return false;
     }
     true

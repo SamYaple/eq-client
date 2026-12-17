@@ -2007,6 +2007,10 @@ fn run<'w, 's>(
         }
         return;
     }
+    // Remember the input before release_step clears it. A held click can
+    // finish in continuing::finished below. Select uses Enter to choose a row.
+    let release_frame =
+        script.clicked.is_some() || matches!(script.current, Some((Step::Select(_), _)));
     // One-frame presses and clicks are released on the frame after they were pressed.
     if matches!(
         script.current,
@@ -2037,39 +2041,25 @@ fn run<'w, 's>(
             // ordinary click/menu handlers observe the release.
             script.menu_opening = Some(MenuOpening::Released { target, since: now });
         }
-        let menu_entry = script
-            .current
-            .as_ref()
-            .is_some_and(|(step, _)| entry_target(step).is_some());
-        if matches!(script.current, Some((Step::ClickWith { .. }, _))) && !menu_entry {
-            // A person lets go of the button before the modifiers: the
-            // control a release clicks reads them still held, and they go
-            // up the frame after, as a one-frame press does.
-            script.release_button(&mut keys, &mut mouse);
-            script.current = Some((Step::Press(script.held.clone()), now));
-            return;
-        }
-        let right_click = matches!(script.current, Some((Step::RightClick(_), _)));
         let social_button = matches!(
             script.current,
             Some((Step::Click(ClickTarget::Button("actions-window", id))
                 | Step::ClickWith {target: ClickTarget::Button("actions-window",id), ..}, _))
                 if id.starts_with("ASP_SocialButton")
         );
-        script.release_step(&mut keys, &mut mouse);
-        script.current = None;
         if social_button {
-            // Deliver the release before another instruction retires this executor.
             script.stepped_social =
                 matches!(script.mode, RunMode::PauseRequested | RunMode::OneStep);
+        }
+        if matches!(script.current, Some((Step::ClickWith { .. }, _))) {
+            // The control still sees the click's own modifiers on release.
+            // Let them go on the next frame as for a one-frame key press.
+            script.release_button(&mut keys, &mut mouse);
+            script.current = Some((Step::Press(script.held.clone()), now));
             return;
         }
-        if menu_entry || right_click {
-            // The UI reads this release later in the frame. A following chord
-            // must not add modifiers to a plain right click, and a second
-            // menu entry must not see the old open menu.
-            return;
-        }
+        script.release_step(&mut keys, &mut mouse);
+        script.current = None;
     }
     let mut frame = Frame {
         commands: &mut commands,
@@ -2116,7 +2106,11 @@ fn run<'w, 's>(
     {
         return;
     }
-    starting::next(frame);
+    // Let the UI handle the release before another instruction can change
+    // the modifiers, read the menu state or retire the script.
+    if !release_frame {
+        starting::next(frame);
+    }
 }
 
 /// Whether the world answered a `create` step's request since it was sent:

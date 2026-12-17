@@ -4612,7 +4612,17 @@ fn a_click_on_a_row_scrolled_out_of_view_turns_the_wheel_until_it_shows() {
             .resource::<ButtonInput<MouseButton>>()
             .pressed(MouseButton::Left)
     );
+    // The row gets its release before the next instruction starts.
     frame_at(&mut app, ms + 16);
+    assert!(
+        app.world()
+            .resource::<ButtonInput<MouseButton>>()
+            .just_released(MouseButton::Left)
+    );
+    let script = app.world().resource::<Script>();
+    assert!(script.current.is_none());
+    assert!(script.scrolling.is_none());
+    frame_at(&mut app, ms + 32);
     let script = app.world().resource::<Script>();
     assert!(matches!(script.current, Some((Step::Wait(_), _))));
     assert!(script.scrolling.is_none());
@@ -6027,4 +6037,44 @@ fn scripted_slot_release_keeps_an_intentional_control_click_for_chat() {
     assert!(app.world().resource::<crate::keys::Typing>().composing);
     assert_ne!(app.world().resource::<crate::chat::ChatState>().draft(), "");
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn a_plain_left_release_precedes_the_next_shift_chord() {
+    let source = "click(\"give\")\nhold(\"SHIFT+Y\", 60)";
+    let mut app = pointing(parse::parse(source, Path::new("synthetic")).unwrap());
+    let (give, _) = give_and_attack(&mut app);
+    let chord = |app: &App| {
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        (
+            keys.pressed(KeyCode::ShiftLeft),
+            keys.pressed(KeyCode::KeyY),
+        )
+    };
+
+    // Glide from the middle of the window to the Give button.
+    for ms in [0, 0, 125, 250] {
+        frame_at(&mut app, ms);
+    }
+    assert_eq!(interaction(&app, give), Interaction::Pressed);
+    assert!(
+        app.world()
+            .resource::<ButtonInput<MouseButton>>()
+            .pressed(MouseButton::Left)
+    );
+    assert_eq!(chord(&app), (false, false));
+
+    frame_at(&mut app, 266);
+    assert_eq!(interaction(&app, give), Interaction::Hovered);
+    assert!(
+        app.world()
+            .resource::<ButtonInput<MouseButton>>()
+            .just_released(MouseButton::Left)
+    );
+    assert_eq!(chord(&app), (false, false));
+
+    frame_at(&mut app, 282);
+    assert_eq!(chord(&app), (true, true));
+    frame_at(&mut app, 350);
+    assert_eq!(chord(&app), (false, false));
 }
