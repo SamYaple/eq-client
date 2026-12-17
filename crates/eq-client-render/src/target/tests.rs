@@ -1733,6 +1733,74 @@ fn spawn_release_precedes_droppability_but_not_changed_cursor_identity() {
 }
 
 #[test]
+fn p99_inventory_offer_asks_before_a_world_drop_and_no_keeps_the_item() {
+    use crate::online::testing;
+    use eq_client_core::{
+        Capability,
+        inventory::{InventorySlot, InventoryUpdate},
+    };
+
+    let (mut app, commands) = drop_scene(eq_client_core::options::NoSafeDrop::Ask);
+    let mut settings = crate::ViewerSettings::default();
+    settings.0.installed_client = InstalledClient::Titanium;
+    app.insert_resource(settings);
+    // The SDK tests the P99 offer. Exercise just the relevant capabilities
+    // here, without the local test session's full set of permissions.
+    let mut online = app.world_mut().resource_mut::<OnlineState>();
+    let player = online.world().player().unwrap().clone();
+    let item = online.world().inventory().items()[&InventorySlot::CURSOR].clone();
+    testing::enter_with(
+        &mut online,
+        2,
+        player,
+        None,
+        vec![
+            Capability::Inventory,
+            Capability::GroundItems,
+            Capability::GroundDropping,
+        ],
+    );
+    testing::empty_carried_coins(&mut online);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item.clone()]));
+    for down in [true, false] {
+        scripted_frame(
+            &mut app,
+            Thing::World(400, 300),
+            Some(Vec2::new(400.0, 300.0)),
+            down,
+        );
+        assert_eq!(
+            app.world()
+                .resource::<crate::confirm::Asked>()
+                .question()
+                .is_some(),
+            !down
+        );
+        assert!(commands.try_recv().is_err());
+    }
+    app.world_mut()
+        .resource_mut::<crate::confirm::Asked>()
+        .give(false);
+    app.update();
+    assert!(
+        app.world()
+            .resource::<crate::confirm::Asked>()
+            .question()
+            .is_none()
+    );
+    assert!(commands.try_recv().is_err());
+    let online = app.world().resource::<OnlineState>();
+    assert_eq!(
+        online
+            .world()
+            .inventory()
+            .items()
+            .get(&InventorySlot::CURSOR),
+        Some(&item)
+    );
+}
+
+#[test]
 fn unoffered_providers_keep_cursor_door_input_and_never_start_a_drop() {
     use crate::online::testing;
     use eq_client_core::{
@@ -1740,7 +1808,7 @@ fn unoffered_providers_keep_cursor_door_input_and_never_start_a_drop() {
         inventory::{InventorySlot, InventoryUpdate},
     };
     for (label, client) in [
-        ("P99", InstalledClient::Titanium),
+        ("Titanium without the offer", InstalledClient::Titanium),
         ("remote EQEmu", InstalledClient::Titanium),
         ("TAKP", InstalledClient::EqMac),
         ("Quarm", InstalledClient::EqMac),

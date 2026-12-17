@@ -131,10 +131,10 @@ inventory evidence arrives; scripts must not repeat it on an uncertain result.
 Coin destruction has no script action.
 
 `click("drop")` selects an eligible whole cursor item or stack in Inventory
-on local-only Titanium EQEmu. It uses the saved drop preference: the default
+on P99 and local-only Titanium EQEmu. The saved drop preference applies. The default
 asks for confirmation, `/fastdrop on` submits without a question, and
 `/fastdrop never` refuses drops. `/fastdrop off` restores the question.
-Ground dropping is not offered on P99 or Mac-era providers.
+Remote EQEmu and Mac-era providers do not offer ground dropping.
 
 When asked, `click("answer", "yes")` requests that exact submission once.
 `click("answer", "no")`, Escape or the 20-second timeout cancels without

@@ -458,12 +458,15 @@ says the cursor holds more than one kind, the others stay shown there, as the
 server still holds them; the program would hide them (checklist 6.512c).
 Scripts use the same control and dialog.
 
-On local-only Titanium EQEmu, release a short left click on the world view
+On P99 and local-only Titanium EQEmu, release a short left click on the world view
 with an ordinary eligible item on the cursor to ask before dropping it.
 Visible UI and spawns take precedence. The fallback **Drop cursor item**
 button uses the same confirmation. It asks before dropping one
 ordinary, verified droppable item or whole stack. The server chooses the
-location. A known item moved onto the cursor can be dropped after the ordinary
+location. The session offers this action by provider because the protocol
+has no negotiated drop flag. If the item lacks a verified instance serial
+or droppable flag, a click cannot authorize a drop.
+A known item moved onto the cursor can be dropped after the ordinary
 move settles. The cursor attachment clears after enqueue. A definite refusal
 before submission restores the unsent cursor presentation. Successful submission
 projects local removal so ordinary inventory use can continue; that removal is
