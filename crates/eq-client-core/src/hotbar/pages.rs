@@ -183,4 +183,97 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn native_ordinary_hotbuttons_keep_their_sparse_slots() {
+        use crate::abilities::Ability;
+        let pages = Pages::official(&[
+            (1, 1, "B0".into()),
+            (1, 6, "B1".into()),
+            (1, 7, "J42".into()),
+            (1, 8, "J29".into()),
+            (1, 9, "G4".into()),
+            (1, 10, "G12".into()),
+        ])
+        .unwrap();
+        assert_eq!(pages.0[0].0[0], Some(Binding::Attack));
+        assert_eq!(pages.0[0].0[1..5], [None; 4]);
+        assert_eq!(pages.0[0].0[5], Some(Binding::RangedAttack));
+        assert_eq!(pages.0[0].0[6], Some(Binding::Ability(Ability::Sneak)));
+        assert_eq!(pages.0[0].0[7], Some(Binding::Ability(Ability::Hide)));
+        assert_eq!(pages.0[0].0[8], Some(Binding::Sit));
+        assert!(pages.text().contains("slot_10 = find\n"));
+        assert_eq!(Pages::read(&pages.text(), Pages::default()), pages);
+    }
+
+    #[test]
+    fn first_run_hotbar_waits_for_identity_and_keeps_other_programs_defaults() {
+        use crate::GameDialect;
+        for (class, race) in [(None, 1), (Some(0), 1), (Some(17), 1), (Some(9), 0)] {
+            assert_eq!(
+                Pages::for_character(GameDialect::Titanium, class, race),
+                None
+            );
+        }
+        for dialect in [GameDialect::EqMac, GameDialect::Rof2] {
+            assert!(!Pages::uses_character_defaults(dialect));
+            assert_eq!(
+                Pages::for_character(dialect, None, 0),
+                Some(Pages::default())
+            );
+        }
+    }
+
+    #[test]
+    fn fresh_hotbar_keeps_caster_knight_and_racial_slots() {
+        use crate::{GameDialect, abilities::Ability, knights::KnightAbility};
+        let page = |class, race| {
+            Pages::for_character(GameDialect::Titanium, Some(class), race)
+                .unwrap()
+                .0[0]
+        };
+        for class in [2, 6, 10, 11, 12, 13, 14] {
+            let bar = page(class, 1);
+            assert_eq!(bar.0[0..2], [Some(Binding::Attack), None]);
+            assert_eq!(
+                bar.0[2..5],
+                [
+                    Some(Binding::Gem(0)),
+                    Some(Binding::Gem(1)),
+                    Some(Binding::Gem(2))
+                ]
+            );
+            assert_eq!(bar.0[5..8], [None; 3]);
+        }
+        assert_eq!(
+            page(3, 1).0[4],
+            Some(Binding::KnightAbility(KnightAbility::LayOnHands))
+        );
+        assert_eq!(
+            page(5, 1).0[4],
+            Some(Binding::KnightAbility(KnightAbility::HarmTouch))
+        );
+        assert_eq!(page(7, 1).0[4], Some(Binding::Ability(Ability::Mend)));
+        assert_eq!(
+            page(8, 1).0[2..4],
+            [Some(Binding::Gem(0)), Some(Binding::Gem(1))]
+        );
+        assert_eq!(page(15, 1).0[1..5], [None; 4]);
+        assert_eq!(page(16, 1).0[3], Some(Binding::Ability(Ability::Kick)));
+        for race in [4, 128] {
+            assert_eq!(page(9, race).0[6], Some(Binding::Ability(Ability::Forage)));
+        }
+        assert_eq!(page(9, 130).0[6], Some(Binding::Ability(Ability::Sneak)));
+        for class in 1..=16 {
+            let bar = page(class, 1);
+            assert_eq!(bar.0[8..], [Some(Binding::Sit), Some(Binding::Find)]);
+        }
+        let unknown = Pages::official(&[
+            (1, 1, "G10".into()),
+            (1, 2, "J111".into()),
+            (1, 3, "B2".into()),
+        ])
+        .unwrap();
+        assert_eq!(unknown.0[0].0, [None; 10]);
+    }
 }

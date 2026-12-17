@@ -618,15 +618,19 @@ fn pickup_persists_only_the_source_profile_and_cannot_edit_the_next_profile() {
         );
         enter(&mut fixture, 3, "First");
         fixture.app.update();
-        fixture.press(4);
+        // Fresh Titanium warriors have Attack in slot one and no fifth gem.
+        assert_eq!(fixture.binding(0), Some(Action::Attack));
+        assert_eq!(fixture.binding(4), None);
+        fixture.press(0);
         if picked {
             fixture.hold();
-            fixture.release(4);
+            fixture.release(0);
         }
         enter(&mut fixture, 4, "Second");
         fixture.hold();
-        fixture.release(4);
-        assert_eq!(fixture.binding(4), Some(Action::Gem(4)));
+        fixture.release(0);
+        assert_eq!(fixture.binding(0), Some(Action::Attack));
+        assert_eq!(fixture.binding(4), None);
         assert_eq!(fixture.carry(), None);
         assert_eq!(fixture.requests(), []);
         let profile_file = |character: &str| {
@@ -644,6 +648,7 @@ fn pickup_persists_only_the_source_profile_and_cannot_edit_the_next_profile() {
                 &std::fs::read_to_string(first).unwrap(),
                 eq_client_core::hotbar::Hotbar::default(),
             );
+            assert_eq!(saved.0[0], None);
             assert_eq!(saved.0[4], None);
         } else {
             assert!(!first.exists());

@@ -10,6 +10,7 @@ use eq_client_core::{
 };
 use std::time::Instant;
 pub(crate) mod carry;
+mod initial;
 mod item_art;
 #[cfg(test)]
 mod item_tests;
@@ -54,8 +55,9 @@ pub(crate) fn prepare(
     files: ResMut<Files>,
     real: crate::real_clock::RealClock,
     socials: Option<Res<crate::socials::State>>,
+    online: Res<crate::online::OnlineState>,
 ) {
-    persist(settings, profile, bindings, files, real, socials);
+    persist(settings, profile, bindings, files, real, socials, online);
 }
 
 /// Loads the hotbar of whoever is playing, and saves a change to their own
@@ -69,6 +71,7 @@ pub(crate) fn persist(
     mut files: ResMut<Files>,
     real: crate::real_clock::RealClock,
     socials: Option<Res<crate::socials::State>>,
+    online: Res<crate::online::OnlineState>,
 ) {
     let store = &mut files.0;
     store.retry(real.now());
@@ -83,41 +86,43 @@ pub(crate) fn persist(
     } else {
         store.open(settings.0.settings_directory.as_ref());
     }
+    store.loaded = false;
     store.profile = profile.key();
     let Some(CharacterProfile { world, character }) = store.profile.clone() else {
         bindings.load(&Pages::default());
         store.loaded_text(String::new());
+        store.loaded = true;
         return;
     };
     let profile = CharacterProfile { world, character };
     let saved = match store.read_result(&crate::profile_files::exact_name("hotbar", &profile)) {
         Ok(Some(text)) => Some(text),
-        Ok(None) => store
-            .read(&legacy_file_name(&profile))
-            .map(|text| legacy_pages(&text).text()),
+        Ok(None) => match store.read_result(&legacy_file_name(&profile)) {
+            Ok(text) => text.map(|text| legacy_pages(&text).text()),
+            Err(error) => {
+                warn!("Could not read the character's legacy hotbar: {error}");
+                bindings.load(&initial::EMPTY);
+                return;
+            }
+        },
         Err(error) => {
             warn!("Could not read the character's hotbar: {error}");
-            None
+            bindings.load(&initial::EMPTY);
+            return;
         }
     };
     let hotbar = saved.as_ref().map_or_else(
-        || {
-            settings
-                .0
-                .official_settings()
-                .and_then(|official| {
-                    Pages::official_with_socials(
-                        &official.hotbutton_pages(&profile.character, &profile.world),
-                        |slot| socials.as_deref()?.imported_id(slot),
-                    )
-                })
-                .unwrap_or_default()
-        },
-        |text| Pages::read(text, Pages::default()),
+        || initial::load(&settings.0, online.world(), &profile, socials.as_deref()),
+        |text| Some(Pages::read(text, Pages::default())),
     );
+    let Some(hotbar) = hotbar else {
+        bindings.load(&initial::EMPTY);
+        return;
+    };
     bindings.load(&hotbar);
     bindings.2 = scripts::Files::read(saved.as_deref().unwrap_or_default());
     store.loaded_text(bindings.text());
+    store.loaded = true;
 }
 
 /// Writes the hotbar to the profile's file when it changed since last time.
@@ -151,7 +156,8 @@ impl Bindings {
     pub(crate) fn gem(&self, slot: usize) -> Option<usize> {
         match self.0.get(slot).copied().flatten()? {
             Action::Gem(gem) => Some(usize::from(gem)),
-            Action::Sit
+            Action::Find
+            | Action::Sit
             | Action::Stand
             | Action::Item { .. }
             | Action::Ability(_)
@@ -351,7 +357,8 @@ pub(crate) const fn command(action: Action) -> Option<&'static str> {
         Action::Invite => Some("/invite"),
         Action::Follow => Some("/follow"),
         Action::Disband => Some("/disband"),
-        Action::Gem(_)
+        Action::Find
+        | Action::Gem(_)
         | Action::Item { .. }
         | Action::Ability(_)
         | Action::Discipline(_)
@@ -575,7 +582,8 @@ fn faces(
     match action {
         Some(Action::Gem(_) | Action::Item { .. }) | None => (words, String::new()),
         Some(
-            Action::Sit
+            Action::Find
+            | Action::Sit
             | Action::Stand
             | Action::Ability(_)
             | Action::KnightAbility(_)
@@ -654,6 +662,7 @@ pub(crate) fn caption_text(
         Some(Action::Gem(gem)) if world.gem(usize::from(gem)).is_some() => {
             format!("G{}", gem + 1)
         }
+        Some(Action::Find) => "Find".into(),
         Some(Action::Sit) => "Sit".into(),
         Some(Action::Stand) => "Stand".into(),
         Some(Action::Item { .. }) => "Item".into(),
@@ -703,6 +712,7 @@ fn hovered_detail(
             }
             None => super::empty_gem(gem, map),
         },
+        Some(Action::Find) => "Find\nUnavailable".into(),
         Some(Action::Sit) => "Sit down".into(),
         Some(Action::Stand) => "Stand up".into(),
         Some(Action::Attack) => "Melee attack\nTurns auto attack on or off".into(),
@@ -789,6 +799,7 @@ pub(crate) fn need(action: Option<Action>) -> crate::outbox::Needs {
     use eq_client_core::Capability;
     match action {
         None | Some(Action::Social(_) | Action::Script(_)) => Needs::Nothing,
+        Some(Action::Find) => Needs::Missing,
         Some(Action::Sit | Action::Stand) => Needs::Capability(Capability::Posture),
         Some(Action::Ability(ability)) => Needs::Ability(ability),
         Some(Action::KnightAbility(ability)) => Needs::KnightAbility(ability),
@@ -1090,10 +1101,218 @@ mod persist_tests {
         // back as they left it.
         enter(&mut app, "Another");
         app.update();
-        assert_eq!(app.world().resource::<Bindings>().0, Hotbar::default().0);
+        assert_eq!(
+            app.world().resource::<Bindings>().snapshot(),
+            Pages::for_character(eq_client_core::GameDialect::Titanium, Some(1), 1).unwrap(),
+        );
         enter(&mut app, "Example");
         app.update();
         assert_eq!(app.world().resource::<Bindings>().0[2], None);
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    fn fresh_rogue(app: &mut App, race: u32, skills: Option<Vec<u32>>) {
+        let mut online = OnlineState::new(true);
+        testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
+        testing::news(
+            &mut online,
+            [eq_client_core::WorldEvent::WorldName {
+                short_name: "ExampleWorld".into(),
+            }],
+        );
+        let mut player = testing::player(7);
+        player.class = Some(9);
+        player.race = race;
+        player.skills = skills;
+        testing::admit(&mut online, 1, player);
+        app.insert_resource(online);
+    }
+
+    fn load_app() -> App {
+        let mut app = crate::testing::app();
+        app.init_resource::<Bindings>()
+            .init_resource::<Files>()
+            .add_systems(
+                Update,
+                (crate::profile_files::follow, prepare, persist).chain(),
+            );
+        app
+    }
+
+    #[test]
+    fn fresh_rogue_hotbar_uses_class_then_race_without_training() {
+        use eq_client_core::abilities::Ability;
+        for skills in [None, Some(vec![0; 100]), Some(vec![50; 100])] {
+            for (race, seventh, eighth) in [
+                (1, Ability::Sneak, None),
+                (6, Ability::Hide, None),
+                (11, Ability::Sneak, Some(Action::Ability(Ability::Hide))),
+            ] {
+                let mut app = load_app();
+                fresh_rogue(&mut app, race, skills.clone());
+                app.update();
+                let bindings = app.world().resource::<Bindings>();
+                assert_eq!(bindings.0[0], Some(Action::Attack));
+                assert_eq!(bindings.0[1..5], [None; 4]);
+                assert_eq!(bindings.0[5], Some(Action::RangedAttack));
+                assert_eq!(bindings.0[6], Some(Action::Ability(seventh)));
+                assert_eq!(bindings.0[7], eighth);
+                assert_eq!(bindings.0[8], Some(Action::Sit));
+                let pages = bindings.snapshot();
+                assert!(pages.text().contains("slot_10 = find\n"));
+                assert!(pages.0[1..].iter().all(|page| page.0 == [None; 10]));
+                assert_eq!(Pages::read(&pages.text(), Pages::default()), pages);
+            }
+        }
+    }
+
+    #[test]
+    fn a_present_empty_installed_hotbar_does_not_request_fresh_defaults() {
+        let installation = crate::profile_files::Scratch::new();
+        std::fs::write(
+            installation.0.join("Example_ExampleWorld.ini"),
+            "[Abilities]\n",
+        )
+        .unwrap();
+        let mut app = load_app();
+        {
+            let mut settings = app.world_mut().resource_mut::<crate::ViewerSettings>();
+            settings.0.eq_directory = Some(installation.0.clone());
+            settings.0.installed_client = eq_client_assets::ui::InstalledClient::Titanium;
+        }
+        fresh_rogue(&mut app, 11, None);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Bindings>()
+                .snapshot()
+                .0
+                .iter()
+                .all(|page| page.0 == [None; 10])
+        );
+    }
+
+    #[test]
+    fn cleared_pages_survive_training_reentry_and_profile_switches() {
+        let directory = crate::profile_files::Scratch::new();
+        let mut app = load_app();
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .settings_directory = Some(directory.0.clone());
+        let choices =
+            crate::abilities::choices::Choices::read("[Abilities]\nAbility1=29\nAbility2=-1\n");
+        let manual = choices.text();
+        app.insert_resource(choices);
+        fresh_rogue(&mut app, 11, Some(vec![0; 100]));
+        app.update();
+        assert!(app.world().resource::<Files>().0.loaded);
+        {
+            let mut bindings = app.world_mut().resource_mut::<Bindings>();
+            bindings.0[6] = None;
+            bindings.0[7] = None;
+            bindings.select(9);
+            bindings.0[0] = Some(Action::Camp);
+            bindings.select(0);
+        }
+        app.update();
+        let saved = app.world().resource::<Bindings>().snapshot();
+        testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [
+                eq_client_core::WorldEvent::Skill {
+                    skill_id: 42,
+                    value: 1,
+                },
+                eq_client_core::WorldEvent::Skill {
+                    skill_id: 29,
+                    value: 1,
+                },
+            ],
+        );
+        app.update();
+        assert_eq!(app.world().resource::<Bindings>().snapshot(), saved);
+        assert_eq!(
+            app.world()
+                .resource::<crate::abilities::choices::Choices>()
+                .text(),
+            manual
+        );
+        enter(&mut app, "Another");
+        app.update();
+        fresh_rogue(&mut app, 11, Some(vec![50; 100]));
+        app.update();
+        assert_eq!(app.world().resource::<Bindings>().snapshot(), saved);
+        assert_eq!(saved.0[0].0[6..8], [None; 2]);
+        assert_eq!(saved.0[9].0[0], Some(Action::Camp));
+    }
+
+    #[test]
+    fn unavailable_installed_hotbar_waits_and_recovers_without_seeding() {
+        let installation = crate::profile_files::Scratch::new();
+        let file = installation.0.join("Example_ExampleWorld.ini");
+        // A directory at the exact file name creates a real read error on Windows.
+        std::fs::create_dir(&file).unwrap();
+        let mut app = load_app();
+        {
+            let mut settings = app.world_mut().resource_mut::<crate::ViewerSettings>();
+            settings.0.eq_directory = Some(installation.0.clone());
+            settings.0.installed_client = eq_client_assets::ui::InstalledClient::Titanium;
+        }
+        fresh_rogue(&mut app, 11, None);
+        for _ in 0..2 {
+            app.update();
+            assert!(!app.world().resource::<Files>().0.loaded);
+            assert_eq!(
+                app.world().resource::<Bindings>().snapshot(),
+                initial::EMPTY
+            );
+        }
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, "[HotButtons]\nPage10Button2=J29\n").unwrap();
+        app.update();
+        let bindings = app.world().resource::<Bindings>();
+        assert_eq!(bindings.0, [None; 10]);
+        assert_eq!(
+            bindings.snapshot().0[9].0[1],
+            Some(Action::Ability(eq_client_core::abilities::Ability::Hide))
+        );
+        assert!(app.world().resource::<Files>().0.loaded);
+    }
+
+    #[test]
+    fn missing_installed_file_seeds_but_an_unread_program_keeps_general_defaults() {
+        let installation = crate::profile_files::Scratch::new();
+        for generation in [
+            eq_client_core::GameDialect::EqMac,
+            eq_client_core::GameDialect::Rof2,
+        ] {
+            let mut app = load_app();
+            app.world_mut()
+                .resource_mut::<crate::ViewerSettings>()
+                .0
+                .eq_directory = Some(installation.0.clone());
+            fresh_rogue(&mut app, 11, None);
+            testing::generation(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                generation,
+            );
+            app.update();
+            assert_eq!(
+                app.world().resource::<Bindings>().snapshot(),
+                Pages::default()
+            );
+        }
+        let mut app = load_app();
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .eq_directory = Some(installation.0.clone());
+        fresh_rogue(&mut app, 11, None);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Bindings>().snapshot(),
+            Pages::for_character(eq_client_core::GameDialect::Titanium, Some(9), 11).unwrap()
+        );
     }
 }

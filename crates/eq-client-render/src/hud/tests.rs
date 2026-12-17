@@ -2278,3 +2278,36 @@ fn a_manual_gem_key_clears_a_silent_melody() {
 fn a_gem_hotbutton_clears_a_silent_melody() {
     silent_melody_gem_press(KeyCode::Digit1);
 }
+
+#[test]
+fn unavailable_find_hotbutton_is_labelled_and_never_sends_from_mouse_or_key() {
+    for mouse in [false, true] {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+        let mut app = bar_app(sender);
+        crate::clicks::testing::install(&mut app);
+        app.world_mut().resource_mut::<hotbar::Bindings>().0[0] = Some(hotbar::Action::Find);
+        let cell = app
+            .world_mut()
+            .spawn((hotbar::Slot(0), Interaction::None))
+            .id();
+        let cast = world(&app).casting().cast;
+        let pending = world(&app).casting().pending;
+        assert_eq!(
+            hotbar::need(Some(hotbar::Action::Find)),
+            crate::outbox::Needs::Missing
+        );
+        assert_eq!(hotbar::command(hotbar::Action::Find), None);
+        assert_eq!(
+            hotbar::caption_text(
+                Some(hotbar::Action::Find),
+                world(&app),
+                app.world().resource::<crate::spellbook::SpellNames>()
+            ),
+            "Find"
+        );
+        trigger_hotbar(&mut app, cell, mouse);
+        assert!(receiver.try_recv().is_err());
+        assert_eq!(world(&app).casting().cast, cast);
+        assert_eq!(world(&app).casting().pending, pending);
+    }
+}

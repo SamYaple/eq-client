@@ -7,6 +7,7 @@
 use crate::disciplines::Discipline;
 use crate::{abilities::Ability, inventory::InventorySlot, knights::KnightAbility};
 use std::fmt::Write as _;
+mod initial;
 mod pages;
 pub use pages::{PAGES, Pages};
 
@@ -44,6 +45,8 @@ pub enum Binding {
     Attack,
     /// Fires or throws once, as the Actions window's Ranged Attack does.
     RangedAttack,
+    /// The original Find window shortcut, retained visibly but unavailable.
+    Find,
     /// Camps, as the Actions window's Camp does.
     Camp,
     /// Invites the target into the player's group.
@@ -67,13 +70,19 @@ impl Binding {
         if let Some(gem) = code.strip_prefix('H') {
             gem.parse::<u8>().ok().filter(|gem| *gem < 8).map(Self::Gem)
         } else if let Some(skill) = code.strip_prefix('J') {
-            skill
-                .parse()
-                .ok()
-                .and_then(Ability::from_skill)
-                .map(Self::Ability)
+            match skill.parse().ok()? {
+                105 => Some(Self::KnightAbility(KnightAbility::HarmTouch)),
+                107 => Some(Self::KnightAbility(KnightAbility::LayOnHands)),
+                skill => Ability::from_skill(skill).map(Self::Ability),
+            }
         } else {
-            None
+            match code {
+                "B0" => Some(Self::Attack),
+                "B1" => Some(Self::RangedAttack),
+                "G4" => Some(Self::Sit),
+                "G12" => Some(Self::Find),
+                _ => None,
+            }
         }
     }
 
@@ -89,6 +98,7 @@ impl Binding {
             Self::Discipline(spell) => format!("discipline {spell}"),
             Self::Attack => "attack".to_owned(),
             Self::RangedAttack => "ranged".to_owned(),
+            Self::Find => "find".to_owned(),
             Self::Camp => "camp".to_owned(),
             Self::Invite => "invite".to_owned(),
             Self::Follow => "follow".to_owned(),
@@ -124,6 +134,7 @@ impl Binding {
             ),
             ["attack"] => Self::Attack,
             ["ranged"] => Self::RangedAttack,
+            ["find"] => Self::Find,
             ["camp"] => Self::Camp,
             ["invite"] => Self::Invite,
             ["follow"] => Self::Follow,
@@ -195,14 +206,10 @@ impl Hotbar {
     }
 
     /// The official client's first page of hotbuttons, by button from 1,
-    /// as far as this client knows their kinds: `H<n>` casts the spell in
-    /// gem n (from 0) and `J<n>` uses the ability of skill n. A button of
-    /// another kind (a social, a combat button, an item) leaves its slot
-    /// empty. None when the page has no buttons, so the defaults stand.
-    ///
-    /// The kinds are inferred from installed character files (`H` holds 0 to
-    /// 7, as gems do; `J` holds the skill IDs of hide and sneak), not from
-    /// the client itself.
+    /// as far as this client knows their kinds: gems, direct skills and
+    /// knight abilities, melee/ranged attack, Sit and unavailable Find.
+    /// Other codes leave their slots empty. None when no entries were supplied.
+    /// Socials require the character-specific resolver in [`Pages`].
     #[must_use]
     pub fn official(buttons: &[(u8, String)]) -> Option<Self> {
         if buttons.is_empty() {
