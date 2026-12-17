@@ -18,6 +18,13 @@ use eq_client_core::food::FoodCommand;
 use eq_client_core::inventory::{Inventory, InventorySlot, InventoryUpdate};
 use eq_client_core::poisons::PoisonCommand;
 
+/// A stack count is presentation metadata, not capacity or usable charges.
+pub(crate) fn displayed_stack_count(
+    item: &eq_client_core::inventory::InventoryItem,
+) -> Option<u32> {
+    item.stack_count.filter(|count| *count > 0)
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum Tab {
     #[default]
@@ -746,9 +753,8 @@ pub(super) fn feedback(
                     }
                 },
                 |item| {
-                    let count = item
-                        .stack_count
-                        .map_or_else(String::new, |n| format!(" x{n}"));
+                    let count =
+                        displayed_stack_count(item).map_or_else(String::new, |n| format!(" x{n}"));
                     let charges = if item.stack_count.is_none() && item.charges > 0 {
                         format!(", {} charges", item.charges)
                     } else {

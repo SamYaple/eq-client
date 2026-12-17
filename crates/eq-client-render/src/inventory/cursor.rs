@@ -218,9 +218,10 @@ pub(crate) fn update(
     let riding = (item, coins, spell, hotkey);
     if let Some(place) = &look.0 {
         let picture = picture(place, &riding, &names, &mut art);
-        let count = item.map_or(coins.map(|(_, count)| count), |item| {
-            item.stack_count.filter(|count| *count > 1)
-        });
+        let count = item.map_or(
+            coins.map(|(_, count)| count),
+            crate::inventory::displayed_stack_count,
+        );
         let words = if picture.is_none() {
             item.map(|item| item_caption(item, inventory.stale()))
                 .or_else(|| riding.3.map(|face| face.words))
@@ -288,7 +289,7 @@ fn own_box(
 
 fn item_caption(item: &eq_client_core::inventory::InventoryItem, stale: bool) -> String {
     let mut text = item.details.name.clone();
-    if let Some(count) = item.stack_count {
+    if let Some(count) = super::displayed_stack_count(item) {
         use std::fmt::Write;
         let _ = write!(text, " x{count}");
     }
@@ -713,6 +714,26 @@ mod tests {
         let world = app.world_mut();
         assert_eq!(overlays.single(world).unwrap().0.display, Display::None);
         assert_eq!(texts.iter(world).count(), 0);
+    }
+
+    #[test]
+    fn cursor_captions_keep_single_stacks_distinct_from_nonstackable_charges() {
+        let mut item = crate::preview::items().remove(0);
+        item.details.name = "Supply".into();
+        item.charges = 20;
+        for (count, expected) in [
+            (Some(1), "Supply x1"),
+            (Some(20), "Supply x20"),
+            (None, "Supply"),
+            (Some(0), "Supply"),
+        ] {
+            item.stack_count = count;
+            assert_eq!(item_caption(&item, false), expected);
+            assert_eq!(
+                item_caption(&item, true),
+                format!("{expected}\nAwaiting inventory update")
+            );
+        }
     }
 }
 

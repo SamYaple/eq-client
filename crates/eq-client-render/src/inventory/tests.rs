@@ -549,3 +549,25 @@ fn right_tapping_a_bag_waits_for_the_same_slot_and_ignores_modified_releases() {
     gesture(Some(KeyCode::ControlLeft), true, false);
     gesture(None, true, true);
 }
+
+#[test]
+fn displayed_stack_counts_use_stack_metadata_including_one_not_capacity_or_charges() {
+    let mut item = crate::preview::items().remove(0);
+    for (count, capacity, charges, expected) in [
+        (Some(1), 20, 0, Some(1)),
+        (Some(20), 20, 0, Some(20)),
+        (Some(1), 1, 5, Some(1)),
+        (None, 20, 20, None),
+        (None, 1, 1, None),
+        (Some(0), 20, 0, None),
+    ] {
+        item.stack_count = count;
+        item.rules.stack_size = capacity;
+        item.charges = charges;
+        assert_eq!(
+            super::displayed_stack_count(&item),
+            expected,
+            "count={count:?} capacity={capacity} charges={charges}"
+        );
+    }
+}

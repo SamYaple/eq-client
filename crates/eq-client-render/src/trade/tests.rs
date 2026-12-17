@@ -990,3 +990,19 @@ fn the_skins_merchant_window_buys_and_sells_what_it_has_chosen() {
 fn sales_stay_off_view_only_slots() {
     assert!(sellable_slot(22) && sellable_slot(300) && !sellable_slot(30) && !sellable_slot(13));
 }
+
+#[test]
+fn fallback_item_rows_name_single_stacks_without_numbering_charged_items() {
+    let mut item = crate::preview::items().remove(0);
+    item.details.name = "Supply".into();
+    item.charges = 20;
+    for (count, expected) in [
+        (Some(1), "Supply x1"),
+        (Some(20), "Supply x20"),
+        (None, "Supply"),
+        (Some(0), "Supply"),
+    ] {
+        item.stack_count = count;
+        assert_eq!(item_label(&item), expected);
+    }
+}

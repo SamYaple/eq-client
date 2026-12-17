@@ -376,7 +376,7 @@ fn square(
                     .collect();
                 theme::label(cell, &initials, Size::Label);
             }
-            if let Some(count) = item.stack_count {
+            if let Some(count) = super::displayed_stack_count(item) {
                 let mut quantity = cell.spawn((
                     Text::new(count.to_string()),
                     theme::font(Size::Body),

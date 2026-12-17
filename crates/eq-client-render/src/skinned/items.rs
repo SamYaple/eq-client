@@ -440,7 +440,7 @@ pub(crate) fn draw(
                 at(4.0, 4.0, width - 8.0, height - 8.0),
             ));
         }
-        if let Some(count) = item.stack_count.filter(|count| *count > 1) {
+        if let Some(count) = crate::inventory::displayed_stack_count(item) {
             cell.spawn((
                 Content,
                 theme::text(count.to_string(), Size::Body, theme::INK_BRIGHT),
@@ -953,5 +953,36 @@ mod tests {
             app.world().get::<crate::tooltip::Tooltip>(sword).unwrap().0,
             "Preview sword"
         );
+    }
+
+    #[test]
+    fn shared_item_cells_draw_single_stack_counts_without_numbering_nonstacks() {
+        for (count, expected) in [
+            (Some(1), Some("1")),
+            (Some(20), Some("20")),
+            (None, None),
+            (Some(0), None),
+        ] {
+            let mut app = crate::testing::app();
+            let mut item = crate::preview::items().remove(0);
+            item.details.name = "Supply".into();
+            item.details.icon = None;
+            item.charges = 20;
+            item.stack_count = count;
+            app.add_systems(Startup, move |mut commands: Commands, mut art: Art| {
+                let node = at(0.0, 0.0, 40.0, 40.0);
+                let cell = commands.spawn(node.clone()).id();
+                draw(&mut commands, &mut art, cell, &node, Some(&item));
+            });
+            app.update();
+            let world = app.world_mut();
+            let mut query = world.query::<&Text>();
+            let counts: Vec<_> = query
+                .iter(world)
+                .filter(|text| text.0.chars().all(|c| c.is_ascii_digit()))
+                .map(|text| text.0.as_str())
+                .collect();
+            assert_eq!(counts, expected.into_iter().collect::<Vec<_>>());
+        }
     }
 }
