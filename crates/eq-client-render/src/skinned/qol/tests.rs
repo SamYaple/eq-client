@@ -184,6 +184,11 @@ fn slider<'a>(page: &'a Page, id: &str) -> &'a Slider {
 
 fn check_setting_sections(page: &Page, headings: [&Label; 3], dangerous: &[Fix]) -> f32 {
     let mut rightmost = headings[0].area.x;
+    assert!(!page.pieces.iter().any(|(_, element)| {
+        matches!(element, Element::Button(button)
+            if button.text.as_deref() == Some("Move While Bandaging")
+                || button.id.as_deref() == Some("EQC_QoL_move_while_bandaging"))
+    }));
     for fix in Fix::settings() {
         let id = qol_checkbox_id(fix);
         let Element::Button(button) = piece(page, &id) else {
@@ -281,7 +286,6 @@ fn dangerous_section_groups_the_existing_choices_and_run_speed() {
     let dangerous = [
         Fix::WalkWhileWinded,
         Fix::MoveWhileFeigned,
-        Fix::MoveWhileBandaging,
         Fix::StaySittingWhenHit,
         Fix::KeepCampingWhenHit,
         Fix::MeleePositioning,

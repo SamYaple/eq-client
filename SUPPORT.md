@@ -269,11 +269,12 @@ not bypass gameplay capabilities or attended-run restrictions.
 
 ## Evidence and remaining boundaries
 
-Titanium Bind Wound reports a kneel when started from standing. The
-**Move While Bandaging** option skips that change where gameplay
-departures are offered. It defaults to off. An unanswered attempt
-releases the kneel after 12 seconds without confirming a heal or a
-stock update. Server behavior during movement still needs a live check.
+On Titanium, starting Bind Wound while standing makes you kneel and
+blocks voluntary movement. The standing option has been removed.
+An unanswered attempt releases that kneel after 12 seconds without confirming
+a heal or a stock update. If you start seated, moving can still
+stand you up.
+Project 1999 can interrupt an attempt for movement or damage.
 
 **Act While Casting** is an off-by-default Dangerous choice where gameplay
 departures are offered. Only a matching local worker application enables the

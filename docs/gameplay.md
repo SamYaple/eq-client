@@ -400,8 +400,10 @@ movement pauses until a result arrives or the 12-second wait expires.
 If you are still kneeling then, you stand up. If you start seated, you
 stay seated. Movement keys and damage do not cancel the attempt locally.
 
-To skip the kneel, turn on **Move While Bandaging** under Dangerous.
-The server can still interrupt the attempt if you move.
+There is no standing-bandage option. Starting seated sends no extra kneel
+and leaves the usual movement controls active. Moving can stand you up. The server can still interrupt an attempt for movement or
+damage, as observed on Project 1999. A local posture or timeout never confirms
+a heal or a stock update.
 
 On Project 1999, select your own character to use Bind Wound. The current
 policy covers self-bandaging, with an eleven-second button wait. If an
