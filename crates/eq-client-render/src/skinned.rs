@@ -2133,6 +2133,10 @@ fn title_boxes(
             let normal = look.normal.as_ref()?;
             let (width, height) = (to_f32(normal.width), to_f32(normal.height));
             right -= width;
+            if close && owner == WindowId::Options {
+                // Keep the close box clear of the right trim, even after reflow.
+                right -= (inside.width - width).clamp(0.0, 4.0);
+            }
             Some((look, width, height, art.cut(normal)?))
         });
         let Some((look, width, height, image)) = button else {

@@ -409,7 +409,7 @@ const fn floating(
 }
 
 impl WindowId {
-    /// Scripts has open/close states only; other titled windows may collapse.
+    /// Scripts and Options can open or close. Neither can collapse.
     /// The track window's one box is its close box: the program's closes
     /// it, and drawing only one, the client keeps that one; the skills
     /// picker's too.
@@ -417,6 +417,7 @@ impl WindowId {
         !matches!(
             self,
             Self::Scripts
+                | Self::Options
                 | Self::ChatGroup(_)
                 | Self::Tracking
                 | Self::SkillSelect

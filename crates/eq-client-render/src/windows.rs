@@ -503,7 +503,11 @@ pub(crate) fn title_bar_with_label(
                 button
                     .insert((
                         crate::skinned::Closes(id),
-                        crate::tooltip::Tooltip("Close; a running script continues.".into()),
+                        crate::tooltip::Tooltip(if id == WindowId::Options {
+                            "Close Options".into()
+                        } else {
+                            "Close; a running script continues.".into()
+                        }),
                     ))
                     .with_children(|button| {
                         button.spawn(theme::text("×", Size::Body, theme::INK_BRIGHT));
