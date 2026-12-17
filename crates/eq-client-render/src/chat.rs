@@ -2639,6 +2639,17 @@ fn send_game(
     outbox: &crate::outbox::Outbox,
     command: ClientCommand,
 ) -> Result<(), crate::outbox::Refusal> {
+    // An explicit /stopsong cancels local playback before attempting
+    // to stop a song. Only the worker can report whether one was playing.
+    if matches!(
+        command,
+        ClientCommand::Casting(Stamped {
+            command: CastCommand::StopSong,
+            ..
+        })
+    ) {
+        online.clear_melody();
+    }
     let stops_tracking = matches!(
         command,
         ClientCommand::Skill(Stamped {

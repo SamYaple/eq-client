@@ -563,8 +563,6 @@ impl GemRightClick<'_, '_> {
 pub(super) enum GemIntent {
     Cast(u8),
     Forget(u8),
-    /// A melody step already queued its separate song stop.
-    AfterStop(u8),
 }
 
 /// Presses a gem through the one request path, as a click or its key
@@ -590,7 +588,7 @@ pub(super) fn press_gem(
     let Some(player) = world.player() else {
         return false;
     };
-    let (GemIntent::Cast(gem) | GemIntent::Forget(gem) | GemIntent::AfterStop(gem)) = press;
+    let (GemIntent::Cast(gem) | GemIntent::Forget(gem)) = press;
     let forgetting = matches!(press, GemIntent::Forget(_));
     let spell = world.gem(usize::from(gem));
     let checks = requests::CastChecks {
@@ -613,7 +611,6 @@ pub(super) fn press_gem(
             gem,
             target_id: world.target().selected.unwrap_or(player.spawn_id),
             forgetting,
-            after_stop: matches!(press, GemIntent::AfterStop(_)),
             linked_timer: spell.and_then(|spell| names.linked_timer(spell)),
             checks,
         },
@@ -712,11 +709,10 @@ pub(super) fn actions(
         _ => None,
     });
     if let Some(gem) = gem.filter(|_| !online.world().ability_reply_pending()) {
-        // A left click clears the melody before its cast, whatever comes of
-        // it (0x4eccc6, read R49-34 d); a key press clears it while singing
-        // (0x4ecb56's song stop, read R49-33 c). The user's and a script's
-        // alike.
-        if forget.is_none() && (clicked.is_some() || online.world().casting().singing.is_some()) {
+        // A manual cast from the gem, its key or a hotbutton cancels
+        // the list before the press, even between songs. Forgetting
+        // and the melody's own presses do not.
+        if forget.is_none() {
             online.clear_melody();
         }
         press_gem(

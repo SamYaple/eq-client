@@ -15,7 +15,7 @@ pub struct Melody {
     gems: Vec<u8>,
     /// The index into `gems` the next step presses.
     next: usize,
-    /// A refresh came since the last step: the host owes one.
+    /// The initial press or a step earned by a gem refresh.
     due: bool,
 }
 
@@ -33,8 +33,8 @@ impl Melody {
     }
 
     /// A refresh of the player's own gem (`OP_MemorizeSpell` kind 3): with
-    /// a list, the next step is owed. Nothing else moves the melody (no
-    /// timer, no retry), so without a refresh it stalls (reviewer Y1, [I]).
+    /// a list, the next step is owed. A missed note or interrupt alone
+    /// leaves the list waiting for a refresh, without any timed retry.
     pub(super) fn refreshed(&mut self) {
         self.due = !self.gems.is_empty();
     }
@@ -59,24 +59,24 @@ impl ClientWorld {
     /// and gives the first gem for the host to press at once; none for an
     /// empty list, which only clears.
     pub fn start_melody(&mut self, gems: Vec<u8>) -> Option<u8> {
-        let first = gems.first().copied();
         self.casting.melody = Melody {
-            next: usize::from(first.is_some()),
+            due: !gems.is_empty(),
             gems,
-            due: false,
+            next: 0,
         };
-        first
+        // The first press cycles too, including a list of just one gem.
+        self.take_melody_step()
     }
 
-    /// Clears the melody list, as `/melody` first does and a gem press
-    /// while singing does (0x47e8e0).
+    /// Cancels both the list and any owed step on a new melody, an
+    /// explicit song stop or a manual gem press, even while silent.
     pub fn clear_melody(&mut self) {
         self.casting.melody = Melody::default();
     }
 
     /// The gem the owed melody step presses, taken once; the list then
     /// moves on, cycling. A press the host refuses keeps no place: the
-    /// next refresh plays the gem after it (inferred, read R49-48 f).
+    /// next refresh plays the gem after it.
     pub fn take_melody_step(&mut self) -> Option<u8> {
         let melody = &mut self.casting.melody;
         if !std::mem::take(&mut melody.due) {
@@ -119,5 +119,17 @@ mod tests {
         assert_eq!(world.start_melody(Vec::new()), None);
         world.casting.melody.refreshed();
         assert!(!world.casting().melody.due());
+    }
+
+    #[test]
+    fn a_single_gem_cycles_once_per_refresh() {
+        let mut world = ClientWorld::default();
+        assert_eq!(world.start_melody(vec![2]), Some(2));
+        assert_eq!(world.take_melody_step(), None);
+        for _ in 0..3 {
+            world.casting.melody.refreshed();
+            assert_eq!(world.take_melody_step(), Some(2));
+            assert_eq!(world.take_melody_step(), None);
+        }
     }
 }
