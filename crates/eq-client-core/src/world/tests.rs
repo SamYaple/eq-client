@@ -9299,3 +9299,243 @@ fn manual_meal_feedback_is_current_admission_titanium_news_without_inventory_cha
         }
     }
 }
+
+#[test]
+fn generic_object_clicks_are_solicited_independently_without_reserving_a_station() {
+    use crate::ground::{ContainerView, GroundObject, ObjectUpdate};
+    let mut world = admitted();
+    for drop_id in [71, 72] {
+        game(
+            &mut world,
+            WorldEvent::Objects(ObjectUpdate::Spawn(GroundObject {
+                drop_id,
+                model: "IT63_ACTORDEF".into(),
+                object_type: 0,
+                position: WorldPosition::default(),
+            })),
+        );
+        world.ask_container(drop_id);
+    }
+    assert_eq!(world.pending_container_open(), None);
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Container(ContainerView {
+            player_id: 9,
+            drop_id: 71,
+            open: true,
+            object_type: 17,
+            icon: 1,
+            name: "Forge".into(),
+        })),
+    );
+    assert_eq!(world.container().map(|view| view.drop_id), Some(71));
+}
+
+#[test]
+fn generic_object_reply_requires_unique_current_solicitation() {
+    use crate::ground::{ContainerView, GroundObject, ObjectUpdate};
+    for repeated in [false, true] {
+        let mut world = admitted();
+        let object = GroundObject {
+            drop_id: 71,
+            model: "IT63_ACTORDEF".into(),
+            object_type: 0,
+            position: WorldPosition::default(),
+        };
+        game(
+            &mut world,
+            WorldEvent::Objects(ObjectUpdate::Spawn(object.clone())),
+        );
+        world.ask_container(71);
+        if repeated {
+            world.ask_container(71);
+        } else {
+            game(&mut world, WorldEvent::Objects(ObjectUpdate::Spawn(object)));
+        }
+        game(
+            &mut world,
+            WorldEvent::Objects(ObjectUpdate::Container(ContainerView {
+                player_id: 9,
+                drop_id: 71,
+                open: true,
+                object_type: 17,
+                icon: 1,
+                name: "Forge".into(),
+            })),
+        );
+        assert!(world.container().is_none());
+    }
+}
+
+#[test]
+fn item_container_solicitation_rule_preserves_non_titanium_and_explicit_stations() {
+    use crate::ground::{ContainerView, GroundObject, ObjectUpdate};
+    for generation in [
+        crate::GameDialect::Titanium,
+        crate::GameDialect::EqMac,
+        crate::GameDialect::Rof2,
+    ] {
+        let mut world = admitted();
+        world.generation = generation;
+        game(
+            &mut world,
+            WorldEvent::Objects(ObjectUpdate::Spawn(GroundObject {
+                drop_id: 71,
+                model: "IT63_ACTORDEF".into(),
+                object_type: 0,
+                position: WorldPosition::default(),
+            })),
+        );
+        world.ask_container(71);
+        assert_eq!(world.pending_container_open(), None);
+        game(
+            &mut world,
+            WorldEvent::Objects(ObjectUpdate::Container(ContainerView {
+                player_id: 9,
+                drop_id: 71,
+                open: true,
+                object_type: 17,
+                icon: 1,
+                name: "Forge".into(),
+            })),
+        );
+        assert_eq!(
+            world.container().is_some(),
+            generation == crate::GameDialect::Titanium
+        );
+        world.close_container();
+        world.ask_container(40);
+        assert_eq!(world.pending_container_open(), Some(40));
+        game(
+            &mut world,
+            WorldEvent::Objects(ObjectUpdate::Container(ContainerView {
+                player_id: 9,
+                drop_id: 40,
+                open: true,
+                object_type: 17,
+                icon: 1,
+                name: "Forge".into(),
+            })),
+        );
+        assert_eq!(world.container().map(|view| view.drop_id), Some(40));
+    }
+}
+
+#[test]
+fn generic_barrel_solicitation_rearms_after_clean_close_and_actual_clear() {
+    use crate::ground::{ContainerView, GroundObject, ObjectUpdate};
+    let mut world = admitted();
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Spawn(GroundObject {
+            drop_id: 71,
+            model: "IT63_ACTORDEF".into(),
+            object_type: 0,
+            position: WorldPosition::default(),
+        })),
+    );
+    let view = || ContainerView {
+        player_id: 9,
+        drop_id: 71,
+        open: true,
+        object_type: 19,
+        icon: 1,
+        name: "Barrel".into(),
+    };
+    world.ask_container(71);
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Container(view())),
+    );
+    assert!(world.container().is_some());
+    world.close_container();
+    game(
+        &mut world,
+        WorldEvent::Inventory(crate::inventory::InventoryUpdate::WorldEmptied),
+    );
+    assert!(world.container().is_none());
+    world.ask_container(71);
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Container(view())),
+    );
+    assert!(world.container().is_some());
+}
+
+#[test]
+fn completed_generic_close_does_not_solicit_a_stale_replay() {
+    use crate::ground::{ContainerView, GroundObject, ObjectUpdate};
+    let mut world = admitted();
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Spawn(GroundObject {
+            drop_id: 71,
+            model: "IT63_ACTORDEF".into(),
+            object_type: 0,
+            position: WorldPosition::default(),
+        })),
+    );
+    let view = || ContainerView {
+        player_id: 9,
+        drop_id: 71,
+        open: true,
+        object_type: 19,
+        icon: 1,
+        name: "Barrel".into(),
+    };
+    world.ask_container(71);
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Container(view())),
+    );
+    world.close_container();
+    game(
+        &mut world,
+        WorldEvent::Inventory(crate::inventory::InventoryUpdate::WorldEmptied),
+    );
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Container(view())),
+    );
+    assert!(world.container().is_none());
+}
+
+#[test]
+fn duplicate_generic_click_before_release_keeps_identity_ambiguous() {
+    use crate::ground::{ContainerView, GroundObject, ObjectUpdate};
+    let mut world = admitted();
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Spawn(GroundObject {
+            drop_id: 71,
+            model: "IT63_ACTORDEF".into(),
+            object_type: 0,
+            position: WorldPosition::default(),
+        })),
+    );
+    let view = || ContainerView {
+        player_id: 9,
+        drop_id: 71,
+        open: true,
+        object_type: 19,
+        icon: 1,
+        name: "Barrel".into(),
+    };
+    world.ask_container(71);
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Container(view())),
+    );
+    world.close_container();
+    world.ask_container(71);
+    game(
+        &mut world,
+        WorldEvent::Inventory(crate::inventory::InventoryUpdate::WorldEmptied),
+    );
+    world.ask_container(71);
+    game(
+        &mut world,
+        WorldEvent::Objects(ObjectUpdate::Container(view())),
+    );
+    assert!(world.container().is_none());
+}

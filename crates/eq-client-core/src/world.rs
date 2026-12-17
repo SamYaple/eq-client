@@ -661,12 +661,37 @@ impl ClientWorld {
     /// The player asked to open a world container; the server's answer opens
     /// it.
     pub fn ask_container(&mut self, drop_id: u32) {
+        let item = self
+            .zone
+            .objects
+            .entries()
+            .get(&drop_id)
+            .is_some_and(|object| object.kind() == crate::ground::ObjectKind::Item);
+        if item {
+            if crate::generations::dialect(self.generation()).solicits_item_container_answers {
+                self.remember_object_click(drop_id);
+            }
+            return;
+        }
+        for click in self.zone.object_clicks.values_mut() {
+            *click = None;
+        }
+        self.zone.object_click_grant = None;
         self.zone.asked_container = Some(drop_id);
     }
 
     /// The player closed the world container open for them; the server puts
     /// what it still held back in the inventory.
     pub fn close_container(&mut self) {
+        let closing = self.zone.container.as_ref().map(|view| view.drop_id);
+        if let Some(grant) = &mut self.zone.object_click_grant
+            && closing == Some(grant.object.drop_id)
+        {
+            grant.closing = true;
+        }
+        for click in self.zone.object_clicks.values_mut() {
+            *click = None;
+        }
         self.zone.asked_container = None;
         self.zone.container = None;
     }
@@ -1189,6 +1214,7 @@ impl ClientWorld {
 
             // What the player owns and trades.
             WorldEvent::Inventory(update) => {
+                self.object_click_inventory(update);
                 let before = self.offering();
                 self.inventory_news(update, news);
                 self.reconsider(&before);

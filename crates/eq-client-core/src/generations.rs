@@ -29,6 +29,8 @@ pub(crate) struct Dialect {
     pub(crate) manual_meal_chat: bool,
     /// The read-only Bazaar search presentation exists.
     pub(crate) bazaar_search_window: bool,
+    /// An item-shaped object click may solicit a supported SDK-authorized container answer.
+    pub(crate) solicits_item_container_answers: bool,
     /// The tracking list is built by the client when the skill is pressed (TAKP read 10c);
     /// elsewhere the server sends it.
     pub(crate) builds_track_list: bool,
@@ -115,6 +117,7 @@ pub(crate) struct Dialect {
 const DIALECT_TITANIUM: Dialect = Dialect {
     manual_meal_chat: true,
     bazaar_search_window: true,
+    solicits_item_container_answers: true,
     builds_track_list: false,
     corpse_conversion_clears_flight: true,
     describes_spell_impacts: true,
@@ -155,6 +158,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
 const DIALECT_EQMAC: Dialect = Dialect {
     manual_meal_chat: false,
     bazaar_search_window: false,
+    solicits_item_container_answers: false,
     builds_track_list: true,
     corpse_conversion_clears_flight: false,
     describes_spell_impacts: false,
@@ -195,6 +199,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
 const DIALECT_ROF2: Dialect = Dialect {
     manual_meal_chat: false,
     bazaar_search_window: false,
+    solicits_item_container_answers: false,
     builds_track_list: false,
     corpse_conversion_clears_flight: false,
     describes_spell_impacts: false,
