@@ -1121,6 +1121,83 @@ fn options_fixture() -> Screen {
     }
 }
 
+#[test]
+fn options_has_only_an_inset_close_box_and_leaves_other_title_bars_alone() {
+    use bevy::ecs::system::RunSystemOnce;
+    use eq_client_assets::sidl::{TitleBar, WindowTemplate};
+
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some("synthetic-options".into());
+    crate::sheets::testing::sheet(&mut app, "boxes.tga", image::RgbaImage::new(16, 16));
+    let world = app.world_mut();
+    world
+        .run_system_once(|mut commands: Commands, mut art: crate::sheets::Art| {
+            let look = ButtonLook {
+                normal: Some(Piece {
+                    texture: "boxes.tga".into(),
+                    x: 0,
+                    y: 0,
+                    width: 16,
+                    height: 16,
+                }),
+                ..default()
+            };
+            let template = WindowTemplate {
+                close_box: Some(look.clone()),
+                minimize_box: Some(look),
+                ..default()
+            };
+            for owner in [WindowId::Options, WindowId::AdvancedDisplay] {
+                let bar = TitleBar {
+                    close_box: true,
+                    minimize_box: true,
+                };
+                let inside = options_fixture().area;
+                commands.spawn(Node::default()).with_children(|window| {
+                    title_boxes(
+                        window,
+                        &mut art,
+                        (&template, bar),
+                        (&inside, 20.0, Vec2::new(220.0, 140.0)),
+                        owner,
+                    );
+                });
+            }
+        })
+        .unwrap();
+    let mut controls = world.query::<(
+        &TitleBox,
+        &Node,
+        &reflow::Geometry,
+        Option<&Closes>,
+        Has<crate::windows::Minimize>,
+    )>();
+    let mut options = 0;
+    let mut other = 0;
+    for (control, node, geometry, closes, minimizes) in controls.iter(world) {
+        if control.window == WindowId::Options {
+            options += 1;
+            assert!(control.close && !minimizes);
+            assert_eq!(closes.unwrap().0, WindowId::Options);
+            assert_eq!(
+                (node.left, node.top, node.width, node.height),
+                (px(200), px(2), px(16), px(16))
+            );
+            assert_eq!(geometry.0.right, Anchor::End(4.0));
+        } else {
+            other += 1;
+            assert_eq!(control.window, WindowId::AdvancedDisplay);
+            assert_ne!(minimizes, control.close);
+            assert_eq!(node.left, if control.close { px(204) } else { px(188) });
+        }
+    }
+    assert_eq!((options, other), (1, 2));
+    assert!(!WindowId::Options.can_minimize());
+}
+
 /// A quantity window with its slider and number box.
 fn quantity_fixture() -> Screen {
     use eq_client_assets::sidl::{Element, Slider, SliderLook, TextBox};
