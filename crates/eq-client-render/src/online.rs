@@ -2,6 +2,7 @@
 //! packets. The world model in `eq_client_core::world` applies each update;
 //! this module shows what it changed.
 mod damage_trace;
+pub(crate) mod event_log;
 mod movement_reports;
 
 use super::motion::Placements;
@@ -1294,7 +1295,9 @@ fn apply(
 ) {
     let before = world.player().map(|player| player.position);
     let old_gems = super::spellbook::sets::snapshot(world);
+    let event_before = event_log::before(world, update);
     let changes = world.apply(update, now, spells);
+    event_log::applied(world, update, &changes, &event_before);
     // News the world does not show yet still counts in the session's gaps.
     if let Some(kind) = changes.unshown {
         eq_client_core::gaps::unshown(kind);

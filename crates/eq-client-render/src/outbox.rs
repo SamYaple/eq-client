@@ -506,7 +506,9 @@ impl Outbox {
         let seat = requested_seat(world, &command);
         let interrupt = interrupts_apply(&command);
         let chat = is_chat(&command);
-        self.check(world, &command).and_then(|queue| {
+        let command_session = command.session_id();
+        let intent = crate::online::event_log::Intent::of(&command);
+        let result = self.check(world, &command).and_then(|queue| {
             // Both read programs silently keep a ducked player ducked when
             // the manual transition lacks room: no packet and no chat line.
             // Every source, including script facades, goes through here.
@@ -546,7 +548,11 @@ impl Outbox {
                 book.interrupted |= book.applying && interrupt;
             }
             Ok(())
-        })
+        });
+        if let Some(intent) = intent {
+            intent.log(command_session, result.is_ok());
+        }
+        result
     }
 
     /// Sends a command the player did not ask for, such as a setting the
