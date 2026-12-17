@@ -5525,6 +5525,16 @@ fn loot_gem_answer(app: &mut App, event: eq_client_core::CastAnswer) {
     );
 }
 
+fn loot_gem_settled(app: &mut App, request_id: u64) {
+    loot_gem_answer(
+        app,
+        eq_client_core::CastAnswer::ProducerSettled {
+            producer: eq_client_core::CastProducerKey::Gem { request_id },
+            outcome: eq_client_core::CastProducerOutcome::StatePublished,
+        },
+    );
+}
+
 fn loot_gem_began(app: &mut App) {
     crate::online::testing::spell(
         &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
@@ -5710,21 +5720,19 @@ fn scripted_gem_take_phase(enabled: bool, auto: bool, phase: LootGemPhase) {
     let (mut app, rx) = scripted_gem_loot_setup(enabled, auto);
     loot_gem_frame(&mut app, 0);
     let gem = rx.try_recv().unwrap();
-    assert!(
-        matches!(
-            gem,
-            ClientCommand::Casting(Stamped {
-                stamp: Stamp { session_id: 5, .. },
-                command: eq_client_core::CastCommand::Spell {
-                    gem: 0,
-                    spell_id: 14,
-                    target_id: 7,
-                    ..
-                },
-            })
-        ),
-        "the real scripted key must submit first: {gem:?}"
-    );
+    let ClientCommand::Casting(Stamped {
+        stamp: Stamp { session_id: 5, .. },
+        command:
+            eq_client_core::CastCommand::Spell {
+                request_id,
+                gem: 0,
+                spell_id: 14,
+                target_id: 7,
+            },
+    }) = gem
+    else {
+        panic!("the real scripted key must submit first: {gem:?}");
+    };
     assert!(rx.try_recv().is_err());
     if !matches!(phase, LootGemPhase::Queued) {
         loot_gem_answer(
@@ -5748,6 +5756,7 @@ fn scripted_gem_take_phase(enabled: bool, auto: bool, phase: LootGemPhase) {
     loot_gem_frame(&mut app, 20);
     if matches!(phase, LootGemPhase::Began) {
         loot_gem_began(&mut app);
+        loot_gem_settled(&mut app, request_id);
     }
     let button = if auto {
         MouseButton::Right
@@ -5783,7 +5792,7 @@ fn scripted_gem_take_phase(enabled: bool, auto: bool, phase: LootGemPhase) {
         );
     } else {
         assert!(commands.is_empty(), "{evidence}");
-        finish_refused_gem_take(&mut app, &rx, enabled, phase);
+        finish_refused_gem_take(&mut app, &rx, enabled, phase, request_id);
     }
 }
 
@@ -5792,6 +5801,7 @@ fn finish_refused_gem_take(
     rx: &std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
     enabled: bool,
     phase: LootGemPhase,
+    request_id: u64,
 ) {
     if matches!(phase, LootGemPhase::Queued) {
         loot_gem_answer(
@@ -5814,6 +5824,9 @@ fn finish_refused_gem_take(
     }
     loot_gem_frame(app, 1075);
     loot_gem_began(app);
+    if !matches!(phase, LootGemPhase::Began) {
+        loot_gem_settled(app, request_id);
+    }
     loot_gem_frame(app, 1100);
     assert_eq!(
         app.world()

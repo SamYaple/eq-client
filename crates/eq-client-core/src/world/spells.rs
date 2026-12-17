@@ -123,14 +123,6 @@ impl ClientWorld {
             && self.casting.queued_producer(key)
     }
 
-    /// Records local queue acceptance while the session decides a gem cast.
-    /// Only a later worker notice may start the gem's submission clocks.
-    pub fn queued_gem(&mut self, spell: u32, now: Instant) {
-        if self.in_world() && !self.dying.dead() {
-            self.casting.queued_gem(spell, now);
-        }
-    }
-
     /// Local transport submission or the ordered clear before its answer.
     pub(super) fn cast_pending(
         &mut self,
@@ -149,7 +141,7 @@ impl ClientWorld {
             } else if let Some(spell) = spell_id.filter(|_| gem.is_none()) {
                 self.casting.other_submitted(spell);
             }
-            self.casting.receive_pending(spell_id, gem, now);
+            self.casting.pend(spell_id);
         } else {
             changes.ignored = true;
         }
@@ -215,7 +207,6 @@ impl ClientWorld {
         changes: &mut Changes,
     ) {
         if self.connected && !self.dying.dead() {
-            self.casting.decided_gem(spell_id);
             changes.notices.push(Notice::CastRefused {
                 spell_id,
                 reason: reason.to_owned(),

@@ -363,47 +363,47 @@ fn a_cast_begun_under_another_spell_ends_with_the_requested_ones_result() {
     assert!(casting.cast.is_some());
 }
 
+fn gem_key(request_id: u64) -> crate::CastProducerKey {
+    crate::CastProducerKey::Gem { request_id }
+}
+
 #[test]
-fn queued_gem_decisions_account_for_one_press_without_releasing_a_worker_hold() {
-    let now = Instant::now();
+fn gem_receipts_account_for_one_press_without_releasing_a_worker_hold() {
     let mut casting = Casting::default();
-    casting.queued_gem(14, now);
-    casting.queued_gem(14, now + Duration::from_secs(1));
-    casting.decided_gem(99);
-    assert_eq!(casting.queued_gems.len(), 2);
+    assert!(casting.queued_producer(gem_key(1)));
+    assert!(casting.queued_producer(gem_key(2)));
+    assert!(!casting.producer_settled(gem_key(99)));
     assert_eq!(casting.pending, None);
     assert!(casting.holds_courtesy());
-    casting.receive_pending(Some(14), Some(0), now);
-    assert_eq!(casting.queued_gems, [(14, now + Duration::from_secs(1))]);
-    casting.decided_gem(14);
-    assert_eq!(casting.queued_gems, []);
+    casting.pend(Some(14));
+    assert!(casting.producer_settled(gem_key(2)));
+    assert!(!casting.producer_settled(gem_key(2)));
+    assert!(casting.producer_settled(gem_key(1)));
     assert_eq!(casting.pending, Some(14));
-    casting.expire_local_waits(now + Duration::from_secs(7));
     assert!(casting.holds_actions());
     assert!(casting.holds_courtesy());
 }
 
 #[test]
-fn queued_gem_expiry_and_reset_do_not_create_a_cast_or_recovery() {
+fn gem_settlement_and_reset_do_not_create_a_cast_or_recovery() {
     let now = Instant::now();
     let mut casting = Casting::default();
-    casting.queued_gem(14, now);
-    casting.expire_local_waits(now + Duration::from_millis(5999));
+    assert!(casting.queued_producer(gem_key(1)));
     assert!(casting.holds_actions());
-    casting.expire_local_waits(now + Duration::from_secs(6));
+    assert!(casting.producer_settled(gem_key(1)));
     assert!(!casting.holds_actions());
     assert_eq!(casting.cast, None);
     assert_eq!(casting.cooldowns.remaining(14, now), Duration::ZERO);
-    casting.queued_gem(14, now);
+    casting.queued_producer(gem_key(2));
     casting.drop_actions();
     assert!(!casting.holds_courtesy());
-    casting.queued_gem(14, now);
+    casting.queued_producer(gem_key(3));
     casting.reset_cooldowns();
     assert!(!casting.holds_actions());
 }
 
 #[test]
-fn released_cast_wait_ends_on_instant_result_without_losing_another_request() {
+fn instant_result_preserves_both_waits_until_their_own_receipts() {
     let now = Instant::now();
     let mut casting = Casting::default();
     let gems = [Some(14); 8];
@@ -418,8 +418,9 @@ fn released_cast_wait_ends_on_instant_result_without_losing_another_request() {
             reduction_ms: 0,
         },
     ] {
-        casting.receive_pending(Some(14), Some(0), now);
-        casting.receive_pending(None, None, now);
+        casting.queued_producer(gem_key(1));
+        casting.pend(Some(14));
+        casting.pend(None);
         assert!(casting.holds_courtesy());
         assert!(!casting.release_hold(15));
         casting.observe(
@@ -432,21 +433,24 @@ fn released_cast_wait_ends_on_instant_result_without_losing_another_request() {
             now,
         );
         assert!(casting.holds_courtesy());
-        casting.queued_gem(15, now);
+        casting.queued_producer(gem_key(2));
         casting.observe(7, &gems, &result, now);
         assert!(casting.holds_actions());
-        casting.decided_gem(15);
+        assert!(casting.producer_settled(gem_key(1)));
+        assert!(casting.holds_actions());
+        assert!(casting.producer_settled(gem_key(2)));
         assert!(!casting.holds_actions());
     }
 }
 
 #[test]
-fn released_cast_wait_expires_without_losing_a_late_alias_or_an_active_cast() {
+fn gem_receipt_preserves_a_late_alias_and_an_active_cast() {
     let now = Instant::now();
     let mut casting = Casting::default();
-    casting.receive_pending(Some(14), Some(0), now);
-    casting.receive_pending(None, None, now);
-    casting.expire_local_waits(now + Duration::from_secs(6));
+    casting.queued_producer(gem_key(1));
+    casting.pend(Some(14));
+    casting.pend(None);
+    assert!(casting.producer_settled(gem_key(1)));
     assert!(!casting.holds_courtesy());
     let later = now + Duration::from_secs(7);
     casting.observe(
@@ -460,24 +464,23 @@ fn released_cast_wait_expires_without_losing_a_late_alias_or_an_active_cast() {
         later,
     );
     assert_eq!(casting.requested, Some(14));
-    casting.receive_pending(Some(15), None, later);
-    casting.receive_pending(None, None, later);
+    casting.pend(Some(15));
+    casting.pend(None);
     assert!(casting.release_hold(15));
     assert_eq!(casting.cast, Some((93, later, Duration::from_secs(3))));
     assert!(casting.holds_actions());
 }
 
 #[test]
-fn a_non_gem_request_releases_normally_even_after_a_gem() {
+fn worker_request_context_never_creates_a_local_producer_wait() {
     let mut casting = Casting::default();
-    let now = Instant::now();
-    for gem in [Some(0), None] {
-        casting.receive_pending(Some(14), gem, now);
+    for spell in [14, 15] {
+        casting.pend(Some(spell));
         assert!(casting.holds_actions());
-        casting.receive_pending(None, None, now);
-        assert_eq!(casting.holds_courtesy(), gem.is_some());
-        assert_eq!(casting.holds_actions(), gem.is_some());
-        assert_eq!(casting.next_requested, Some(14));
+        casting.pend(None);
+        assert!(!casting.holds_courtesy());
+        assert!(!casting.holds_actions());
+        assert_eq!(casting.next_requested, Some(spell));
     }
 }
 
@@ -485,7 +488,7 @@ fn a_non_gem_request_releases_normally_even_after_a_gem() {
 fn a_queued_gem_holds_loot_but_cannot_cancel_a_song_stop_press() {
     let mut casting = Casting::default();
     let now = Instant::now();
-    casting.queued_gem(14, now);
+    casting.queued_producer(gem_key(1));
     casting.singing = Some(73);
     casting.cast = Some((73, now, Duration::from_secs(1)));
     assert!(casting.holds_courtesy());
@@ -493,7 +496,7 @@ fn a_queued_gem_holds_loot_but_cannot_cancel_a_song_stop_press() {
     casting.cast = Some((15, now, Duration::from_secs(1)));
     assert!(!casting.gem_stops_song());
     casting.cast = None;
-    casting.receive_pending(Some(14), Some(0), now);
+    casting.pend(Some(14));
     assert!(!casting.gem_stops_song());
 }
 
@@ -515,7 +518,7 @@ fn non_gem_producer_keys_settle_independently_without_spell_or_source_guessing()
         );
     }
     assert!(!casting.producer_settled(CastProducerKey::ItemUse { request_id: 2 }));
-    casting.receive_pending(Some(88), None, Instant::now());
+    casting.pend(Some(88));
     for key in keys {
         assert!(casting.producer_settled(key));
         assert!(
@@ -525,18 +528,16 @@ fn non_gem_producer_keys_settle_independently_without_spell_or_source_guessing()
     }
     assert_eq!(casting.pending, Some(88));
     assert!(casting.cast.is_none());
-    casting.receive_pending(None, None, Instant::now());
+    casting.pend(None);
     assert!(!casting.holds_actions());
 }
 
 #[test]
 fn non_gem_waits_have_no_ttl_and_world_clones_do_not_share_settlement() {
-    let now = Instant::now();
-    let mut casting = Casting::default();
+    let casting = Casting::default();
     let key = crate::CastProducerKey::Discipline { request_id: 7 };
     casting.queued_producer(key);
     let snapshot = casting.clone();
-    casting.expire_local_waits(now + Duration::from_secs(1000));
     assert!(casting.holds_courtesy());
     assert!(casting.producer_settled(key));
     assert!(!casting.holds_actions());

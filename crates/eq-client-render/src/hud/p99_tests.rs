@@ -121,6 +121,7 @@ fn request(gem: u8) -> requests::Request {
         gem,
         target_id: 7,
         forgetting: false,
+        after_stop: false,
         linked_timer: None,
         checks: requests::CastChecks::default(),
     }
@@ -157,6 +158,20 @@ fn p99_normal_requests_block_at_5999_admit_at_6000_and_send_once_while_pending()
     assert!(rx.try_recv().is_err());
     let boundary = at + Duration::from_secs(6);
     press(&online, 0, boundary);
+    // Queue custody holds other actions, but only worker Pending or actual
+    // gem timing can keep an otherwise eligible second gem from starting.
+    assert!(online.world().casting().holds_courtesy());
+    assert_eq!(online.world().casting().pending, None);
+    assert!(
+        requests::check(
+            online.world(),
+            online.world().player().unwrap(),
+            &request(1),
+            (&messages, &map),
+            boundary,
+        )
+        .is_ok()
+    );
     assert!(matches!(
         rx.try_recv().unwrap(),
         eq_client_core::ClientCommand::Casting(Stamped {

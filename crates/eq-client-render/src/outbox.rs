@@ -109,13 +109,30 @@ pub(crate) const fn is_chat(command: &ClientCommand) -> bool {
     )
 }
 
-/// Only existing cast-producing requests acquire a local exact-key bridge.
+#[derive(Clone, Copy)]
+enum Dispatch {
+    Ordinary,
+    SpellSet,
+    AfterSongStop,
+}
+
+/// A click that only stops a song has no cast wait. A melody can have
+/// already sent its stop, even before the worker clears the old song.
 fn cast_producer(
     world: &ClientWorld,
+    dispatch: Dispatch,
     command: &ClientCommand,
 ) -> Option<(u64, eq_client_core::CastProducerKey)> {
     use eq_client_core::CastProducerKey;
     let key = match command {
+        ClientCommand::Casting(Stamped {
+            command: CastCommand::Spell { request_id, .. },
+            ..
+        }) if matches!(dispatch, Dispatch::AfterSongStop) || !world.casting().gem_stops_song() => {
+            CastProducerKey::Gem {
+                request_id: *request_id,
+            }
+        }
         ClientCommand::Inventory(Stamped {
             command: InventoryCommand::Use(request),
             ..
@@ -418,7 +435,7 @@ impl Outbox {
     /// # Errors
     /// Refuses a command the session cannot take now.
     pub(crate) fn send(&self, world: &ClientWorld, command: ClientCommand) -> Result<(), Refusal> {
-        self.try_send(world, command, false, None)
+        self.try_send(world, command, Dispatch::Ordinary, None)
             .inspect_err(|refusal| self.refused(*refusal))
     }
 
@@ -433,7 +450,7 @@ impl Outbox {
         command: impl FnOnce(Stamp) -> ClientCommand,
     ) -> Result<BookEditReceipt, Refusal> {
         let stamp = self.try_stamp(world)?;
-        self.try_book_edit(world, command(stamp), true)
+        self.try_book_edit(world, command(stamp), Dispatch::SpellSet)
     }
 
     /// Stamps a manual book edit and gives its caller its progress and result.
@@ -452,7 +469,7 @@ impl Outbox {
         world: &ClientWorld,
         command: ClientCommand,
     ) -> Result<BookEditReceipt, Refusal> {
-        self.try_book_edit(world, command, false)
+        self.try_book_edit(world, command, Dispatch::Ordinary)
             .inspect_err(|refusal| self.refused(*refusal))
     }
 
@@ -460,11 +477,11 @@ impl Outbox {
         &self,
         world: &ClientWorld,
         command: ClientCommand,
-        set_step: bool,
+        dispatch: Dispatch,
     ) -> Result<BookEditReceipt, Refusal> {
         debug_assert!(Expected::from_command(&command).is_some());
         let receipt = BookEditReceipt::new(command.session_id().ok_or(Refusal::NotAdmitted)?);
-        self.try_send(world, command, set_step, Some(&receipt))?;
+        self.try_send(world, command, dispatch, Some(&receipt))?;
         Ok(receipt)
     }
 
@@ -472,7 +489,7 @@ impl Outbox {
         &self,
         world: &ClientWorld,
         command: ClientCommand,
-        set_step: bool,
+        dispatch: Dispatch,
         receipt: Option<&BookEditReceipt>,
     ) -> Result<(), Refusal> {
         // A typed line goes out in the active window's tongue, bound to the
@@ -488,7 +505,7 @@ impl Outbox {
             }
             (command, _) => command,
         };
-        let producer = cast_producer(world, &command);
+        let producer = cast_producer(world, dispatch, &command);
         let edit = Expected::from_command(&command);
         let seat = requested_seat(world, &command);
         let interrupt = interrupts_apply(&command);
@@ -511,7 +528,7 @@ impl Outbox {
                 if session != world.session_id() {
                     return Err(Refusal::Away);
                 }
-                book.can_edit(session, set_step, now)?;
+                book.can_edit(session, matches!(dispatch, Dispatch::SpellSet), now)?;
             }
             queue.try_send(command).map_err(|error| match error {
                 TrySendError::Full(_) => Refusal::Busy,
@@ -540,6 +557,23 @@ impl Outbox {
     /// session must know. A refusal is not shown; the caller tries again.
     pub(crate) fn tell(&self, world: &ClientWorld, command: ClientCommand) -> bool {
         (self as &dyn Sender).tell(world, command)
+    }
+
+    /// Send through the ordinary queue, carrying the melody's stop ordering.
+    pub(crate) fn post_gem(
+        &self,
+        world: &ClientWorld,
+        after_stop: bool,
+        command: CastCommand,
+    ) -> Result<(), Refusal> {
+        let command = ClientCommand::Casting(self.stamp(world)?.on(command));
+        let dispatch = if after_stop {
+            Dispatch::AfterSongStop
+        } else {
+            Dispatch::Ordinary
+        };
+        self.try_send(world, command, dispatch, None)
+            .inspect_err(|refusal| self.refused(*refusal))
     }
 
     /// Stamps a command made now and sends it.
@@ -686,7 +720,7 @@ impl Sender for Outbox {
     }
 
     fn deliver(&self, world: &ClientWorld, command: ClientCommand) -> Result<(), Refusal> {
-        self.try_send(world, command, false, None)
+        self.try_send(world, command, Dispatch::Ordinary, None)
     }
 
     fn refused(&self, refusal: Refusal) {

@@ -1,4 +1,4 @@
-//! Exact successful local non-gem intents awaiting their SDK settlement.
+//! Exact successful local cast intents awaiting their SDK settlement.
 use crate::{CastProducerKey, locks::lock};
 use std::sync::Mutex;
 

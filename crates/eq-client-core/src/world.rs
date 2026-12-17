@@ -449,7 +449,6 @@ impl ClientWorld {
         self.zone.doors.close_due(now);
         self.zone.pet_buffs.expire_early(now);
         self.bazaar.tick(now);
-        self.casting.expire_local_waits(now);
         self.casting.cooldowns.resolve(spells, now);
         if let Some(clocks) = &mut self.casting.gem_clocks {
             clocks.resolve(spells);
