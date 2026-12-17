@@ -5979,9 +5979,9 @@ fn item_then_loot(gap: &str) {
         (1, 1, 1),
         "{trace}"
     );
-    let (released, ctrl) = releases[0];
+    let (release_ms, ctrl) = releases[0];
     assert!(
-        presses[0] < released && released < chords[0] && !ctrl,
+        presses[0] < release_ms && release_ms < chords[0] && !ctrl,
         "{trace}"
     );
     assert!(!composing && draft.is_empty() && !loot, "{trace}");
@@ -6025,11 +6025,6 @@ fn scripted_slot_release_keeps_an_intentional_control_click_for_chat() {
         frame_at(&mut app, ms);
     }
     assert!(app.world().resource::<crate::keys::Typing>().composing);
-    assert!(
-        !app.world()
-            .resource::<crate::chat::ChatState>()
-            .draft()
-            .is_empty()
-    );
+    assert_ne!(app.world().resource::<crate::chat::ChatState>().draft(), "");
     assert!(rx.try_recv().is_err());
 }
