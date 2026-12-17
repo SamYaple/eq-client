@@ -5922,11 +5922,19 @@ fn slot_click_app(
     crate::online::testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
     let (mut app, _) = background(steps);
     let rx = scripted_loot_input(&mut app, online);
-    app.add_systems(Update, crate::inventory::input.before(crate::trade::input));
+    app.add_systems(
+        Update,
+        (crate::hud::hotbar::carry::route, crate::inventory::input)
+            .chain()
+            .before(crate::trade::input),
+    );
     crate::keys::testing::bind(&mut app, Act::Loot, crate::keys::Chord::ctrl(KeyCode::KeyY));
     app.world_mut().spawn((
         Button,
+        // Both slot layouts route left presses through hotbar pickup. Without
+        // Pickable, OnPress mistakes a scripted right press for a pickup.
         crate::inventory::SlotButton(InventorySlot(25)),
+        crate::hud::hotbar::Pickable(crate::hud::hotbar::Source::Item(InventorySlot(25))),
         Interaction::None,
         Node::default(),
         laid_out(Vec2::new(640.0, 360.0), 40.0, 12),
