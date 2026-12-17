@@ -916,6 +916,9 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
         Notice::SkillUp { skill, value } => chat(skill_up(*skill, *value, messages)),
         Notice::Consent { consent, own } => chat(consent_line(consent, *own, messages)),
         Notice::WhoList(list) => who_lines(list, messages),
+        Notice::ManualMealSubmitted { meal, name } => {
+            in_chat(manual_meal_lines(*meal, name, messages))
+        }
         Notice::NothingToEat { food, water } => in_chat(nothing_to_eat(*food, *water, messages)),
         // "You are too far away to trade."
         Notice::TradeItemOffered { partner, item } => chat(
@@ -1592,6 +1595,45 @@ fn other_interruption(string_id: u32, caster: &String, messages: Option<&Message
         || Said::own(fallback.clone()),
         |messages| messages.said_or(string_id, std::slice::from_ref(caster), &fallback),
     )
+}
+
+/// The Titanium program prints these local lines for a manual meal before
+/// enqueueing its consume packet (eqgame.exe); neither is server confirmation.
+fn manual_meal_lines(
+    meal: eq_client_core::food::Meal,
+    name: &str,
+    messages: Option<&Messages>,
+) -> Vec<Said> {
+    use eq_client_core::food::Meal;
+    // The program's article test recognizes only these ASCII first bytes.
+    let vowel = name
+        .as_bytes()
+        .first()
+        .is_some_and(|byte| b"AEIOUaeiou".contains(byte));
+    let (id, first, last_id, last) = match meal {
+        Meal::Food if vowel => (
+            8501,
+            format!("You take a bite of {name}."),
+            12076,
+            "Ahhh. That was tasty.",
+        ),
+        Meal::Food => (
+            12075,
+            format!("You take a bite out of a {name}."),
+            12076,
+            "Ahhh. That was tasty.",
+        ),
+        Meal::Drink => (
+            if vowel { 8502 } else { 12078 },
+            format!("You take a drink from an {name}."),
+            12079,
+            "Ahhh. That was refreshing.",
+        ),
+    };
+    vec![
+        official(Some(id), &[name.to_owned()], &first, messages).typed(273),
+        official(Some(last_id), &[], last, messages).typed(273),
+    ]
 }
 
 /// The line as a skill rises: the official client's (eqstr 12091), with its

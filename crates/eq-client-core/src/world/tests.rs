@@ -9256,3 +9256,46 @@ fn merchant_entry_stamps_ignore_other_rows_but_never_reuse_a_removed_identity() 
     assert!(world.zone.trade.merchant_slots.is_empty());
     assert_eq!(world.merchant_slot_revision(3), None);
 }
+
+#[test]
+fn manual_meal_feedback_is_current_admission_titanium_news_without_inventory_changes() {
+    use crate::food::Meal;
+    for generation in [
+        crate::GameDialect::Titanium,
+        crate::GameDialect::EqMac,
+        crate::GameDialect::Rof2,
+    ] {
+        for meal in [Meal::Food, Meal::Drink] {
+            let mut world = admitted();
+            world.carry_as(generation);
+            let before = world.inventory().items().clone();
+            let event = |session_id| {
+                WorldEvent::FoodAnswer(Admitted {
+                    session_id,
+                    event: FoodAnswer::ManualSubmitted {
+                        meal,
+                        name: "Original item".into(),
+                    },
+                })
+            };
+            let stale = game(&mut world, event(2));
+            assert!(stale.ignored);
+            assert!(stale.notices.is_empty());
+            let news = game(&mut world, event(1));
+            let expected = if generation == crate::GameDialect::Titanium {
+                vec![Notice::ManualMealSubmitted {
+                    meal,
+                    name: "Original item".into(),
+                }]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(news.notices, expected);
+            assert_eq!(world.inventory().items(), &before);
+            game(&mut world, entered(2));
+            let stale = game(&mut world, event(1));
+            assert!(stale.ignored);
+            assert!(stale.notices.is_empty());
+        }
+    }
+}

@@ -1,0 +1,1 @@
+- Show Titanium food and drink chat lines after a manual consume request is validated and sent, without implying server confirmation.
