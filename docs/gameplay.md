@@ -344,8 +344,9 @@ The session bounds each axis of a Titanium swim by the water's steady
 rates; EQMac-era sessions keep a conservative single bound. Live P99 wet
 movement and a side-by-side check against the original client's sinking
 and swim speeds remain to be done. The Titanium air meter samples the character's
-model-dependent head reference separately. Drowning and lava reports are
-available on local-only EQEmu. See [settings](settings.md).
+model-dependent head reference separately. P99 and Titanium EQEmu offer drowning
+and lava reports when their required local inputs resolve. Attended P99 checks
+remain separate. See [settings](settings.md).
 
 On Titanium, Velious water (`VW` regions) at the body's origin is cold, as
 the program's liquid routine reads the origin's region kind: lava's heat
@@ -449,9 +450,9 @@ click another box with coins on the cursor to place/convert them. Shared banking
 has no client action yet.
 
 With coins on the cursor and no item there, **Destroy cursor item** destroys
-the coins instead, where the server takes it (stock EQEmu today; elsewhere it
-says "This server does not take destroying coins."). As the Titanium program
-does (read R49-11), it asks first, with the installation's own question, and
+the coins instead on P99 and Titanium EQEmu when the session offers this action.
+Other sessions refuse the action. The P99 path awaits an attended check.
+As the Titanium program does (read R49-11), it asks first, with the installation's own question, and
 an unanswered question closes as a No after 10 seconds. On Yes it destroys the
 first kind on the cursor, the most valuable first, in one go. **No**, Escape,
 closing inventory, or any change to the cursor's coins cancels it. No answer
@@ -716,8 +717,8 @@ question with the confirmation window's buttons, as a player does.
 
 The Mac-era client's `/surname` isn't read yet. Its servers' handlers say
 the client refuses under 20 and cuts to 19, as Titanium does, so the same
-flow runs there (inferred). Project 1999 doesn't offer it from this client
-yet. A quoted surname's spaces go as typed.
+flow runs there (inferred). Project 1999 also offers the Titanium path, with
+attended verification pending. A quoted surname's spaces go as typed.
 
 `/ttell message` sends a tell to your target, as `/tell Name message`
 would, and `/whotarget` lists the target's name in the zone's `/who`. On
@@ -823,10 +824,10 @@ On every server that offers the report:
   ten seconds is refused with a line asking to wait. Text too long for the
   server's field is refused, never cut.
 
-Stock EQEmu sessions offer all three; it drops feedback, as it drops the
-official client's. Quarm and TAKP offer petitions and bug reports. Project
-1999 offers none of them until its own attended check; there the command
-answers as it does today.
+Project 1999 and stock EQEmu sessions offer all three. Stock EQEmu drops
+feedback from both clients. On P99, submission alone cannot confirm
+staff receipt or a server response. First public report checks remain
+attended. Quarm and TAKP offer petitions and bug reports.
 
 ## Social hotbuttons
 
@@ -906,8 +907,8 @@ The pause order follows the [EverQuest social hotbutton guide](https://www.everq
 
 ## Chat server channels
 
-On a stock EQEmu server that runs its chat server (`ucs`), the session opens a
-link to it when the world offers one, and these commands go to it:
+On P99 and Titanium EQEmu, the session opens a chat-server link only when the
+world actually offers one. These commands use the connected chat link.
 
 - `/join channel` joins a channel. Several can be given with commas, and a
   channel can take a password as `channel:password`.
@@ -974,8 +975,8 @@ These lines show in the System tab and are not a chat filter of their own.
 How the official client prints channel lines, joins and leaves is still
 unread (R49-12 b), so those wordings, colours and slot forms are this
 client's and are inferred.
-Project 1999, Quarm and TAKP open no link: on P99, chat channels are withheld
-until there has been an attended session there.
+Quarm and TAKP open no chat-server link. P99 channel verification remains
+pending. A session needs both an endpoint and a connected link.
 
 ## Spoken languages
 
@@ -1209,7 +1210,7 @@ by their own motion across it, and one moving only up or down plays its
 jump or fall, with the same unbounded floor link (read R49-27, recording
 checklist 6.611).
 
-On EQEmu, take a race-141 boat you stand on by right-clicking it, as the
+On P99 and EQEmu, take a race-141 boat you stand on by right-clicking it, as the
 Titanium program does; right-click it again to let it go. A right-click on a
 boat you are not standing on does nothing, and considers nothing. `/boat
 acquire` and `/boat release` are this client's own shortcut to the same
@@ -1218,8 +1219,9 @@ the current accepted floor link to identify the vessel.
 An acquire remains pending until its unambiguous server echo. An unresolved
 same-ID acquisition needs a release echo before retrying; completed ordered
 releases permit ordinary reacquisition. A late acquire cannot undo release
-intent or timeout. Walking off requests release. P99,
-EQMac, steering and control across zone admissions remain unverified gaps.
+intent or timeout. Walking off requests release. P99 acquire/release still
+needs attended validation. EQMac boat control is unavailable. Steering and
+control across zone admissions remain unsupported.
 
 ## Read-only Bazaar search
 

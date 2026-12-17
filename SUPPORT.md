@@ -39,7 +39,7 @@ regressions. Live level-up coverage is tracked separately.
 | Character appearance preview at selection | Yes | Yes | Yes | Yes |
 | Luclin player models in the world (checklist 6.554) | The viewer's eqclient.ini keys; a missing key follows the server's expansion mask (classic on P99); base look | Same | Same, the Mac mask's bits inferred | Same, the Mac mask's bits inferred |
 | Movement and falling | Yes | Yes | Yes | Yes |
-| Drowning and lava heat reports | No | Local-only Titanium sessions | No | No |
+| Drowning and lava heat reports | Yes, with resolved inputs | Yes, with resolved inputs | No | No |
 | Jumping | Yes | Yes | Yes | Yes |
 | Sitting, standing and ducking | Yes | Yes | Yes | Yes |
 | Casting and basic spellbook | Yes | Yes | Yes | Yes |
@@ -66,7 +66,7 @@ regressions. Live level-up coverage is tracked separately.
 | Friends-online lookup and guild requests | Yes | Yes | No | No |
 | Ordinary assist, dice and emotes | Source-backed, public verification pending | Yes | No | No |
 | AFK, anonymity and roleplay | Source-backed, public verification pending | Yes | No | Anonymity and roleplay |
-| Raids | No | Yes | No | No |
+| Raids | Offered, attended validation pending | Yes | No | No |
 | Skill training | Source-backed, public verification pending | Yes | No | No |
 | Read inventory books and notes | Yes | Yes | Yes | Yes |
 | Tradeskills | Carried combines and ordinary forge candidates. Live forge validation pending. | Yes | No | No |
@@ -75,6 +75,19 @@ regressions. Live level-up coverage is tracked separately.
 | Server dialogs and player inspection | Source-backed, public verification pending | Yes | No | No |
 | Resurrection / translocate answers | Source-backed, public verification pending | Yes / Yes | No / No | No / Yes |
 | Character creation UI and script | Yes | Yes | Yes | Yes |
+
+The P99 policy offers the existing Titanium paths in the networking
+[checklist of 21 features](https://github.com/eq-p99-tools/eq-network/blob/main/docs/p99-feature-offers.md).
+Attended checks remain pending. Offering a feature does not
+send a request or establish a server outcome. Chat channels still need an
+actual world offer and connected link. Auto-consent changes require an explicit
+choice and a known received preference in this client.
+
+Bazaar/trader browsing, bandolier/belt actions, task journal, titles, AA purchases
+and Sacrifice remain excluded on P99. Spellbook deletion retains its observed
+refusal. Moving entries remains available. Other-target Bind Wound custody and
+Hold, Feign, NoCast and Focus pet orders remain outside this update.
+Their current limits are not established server refusals.
 
 Quarm additionally offers ground movement, jumps, falls, posture, camping and
 zone transfers through the shared EQMac path, plus target selection/clearing.

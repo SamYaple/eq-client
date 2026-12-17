@@ -544,10 +544,12 @@ described in [Controls](controls.md#keyboard).
   NPC hand-ins follow their usual rules. When a launch enters a configured
   character automatically, the client's saved policy loads as soon as the
   server reports the world's short name.
-- **Auto Consent Group, Raid and Guild** are available on Titanium sessions
-  using EQEmu. The initial checkmarks come from the received character profile.
-  A change requests the corresponding server preference and shows the last
-  submitted choice on this visit. The next profile reports the server's value.
+- **Auto Consent Group, Raid and Guild** are offered on Titanium sessions
+  using EQEmu or P99. Each checkbox needs its known preference from the received
+  character profile. Missing values keep the checkbox unavailable. An explicit change
+  requests the corresponding server preference and shows the last submitted
+  choice on this visit. The next profile reports the server's value. P99 attended
+  verification remains pending. Consent requires an explicit choice.
 - **Fast AA Purchase** skips the question when you select an offered rank in
   Alternate Advancement in the EQ menu. This requires a Titanium session with
   rank training enabled. The worker still checks the current rank, points,
