@@ -372,7 +372,7 @@ fn dotted_skin_folders_are_listed_loaded_and_restored_without_renaming() {
         said.last().map(String::as_str),
         Some("Loading the Rustle2.4k UI skin.")
     );
-    let saved = saves.join(crate::profile_files::exact_name(
+    let preference_file = saves.join(crate::profile_files::exact_name(
         FILE,
         &crate::profile_files::CharacterProfile {
             world: "ExampleWorld".into(),
@@ -380,7 +380,7 @@ fn dotted_skin_folders_are_listed_loaded_and_restored_without_renaming() {
         },
     ));
     assert_eq!(
-        std::fs::read_to_string(saved).unwrap(),
+        std::fs::read_to_string(preference_file).unwrap(),
         "# eq-client UI skin v1\nRustle2.4k\n"
     );
     let mut again = app_saving(&install, None, Some(&saves));
