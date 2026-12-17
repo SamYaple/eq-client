@@ -245,14 +245,8 @@ pub enum CastNews {
 pub struct Casting {
     choices: options::Choices<crate::CastingOptions>,
     book_choices: options::Choices<crate::SpellbookOptions>,
-    /// Successful gem enqueues awaiting a worker decision, in submission order.
-    queued_gems: Vec<(u32, Instant)>,
-    /// Exact non-gem intents; only keyed settlement or lifecycle clears them.
+    /// Only the matching local receipt or a lifecycle reset retires a press.
     producers: producers::Producers,
-    /// Source of the worker request, retained across its ordered release.
-    gem_request: bool,
-    /// The worker released its wait before forwarding the corresponding answer.
-    released_at: Option<Instant>,
     /// The cast in progress: spell, when it began and how long it takes.
     pub cast: Option<(u16, Instant, Duration)>,
     /// A cast request the session has not had answered yet.
@@ -295,10 +289,7 @@ impl Casting {
         self.p99_gems.enabled
     }
     fn unanswered(&self) -> bool {
-        !self.queued_gems.is_empty()
-            || self.producers.held()
-            || self.pending.is_some()
-            || (self.gem_request && self.released_at.is_some() && self.next_requested.is_some())
+        self.producers.held() || self.pending.is_some()
     }
 
     pub(super) fn reserve_producer_id(&self) -> Option<u64> {
@@ -311,28 +302,6 @@ impl Casting {
 
     pub(super) fn producer_settled(&self, key: crate::CastProducerKey) -> bool {
         self.producers.settled(key)
-    }
-
-    pub(super) fn queued_gem(&mut self, spell: u32, now: Instant) {
-        self.queued_gems.push((spell, now));
-    }
-
-    /// The worker names the spell without a request number. Each decision
-    /// accounts for just one enqueue, even on repeated presses of the same gem.
-    pub(super) fn decided_gem(&mut self, spell: u32) {
-        if let Some(index) = self.queued_gems.iter().position(|&(id, _)| id == spell) {
-            self.queued_gems.remove(index);
-        }
-    }
-
-    /// Bound missing local notifications by the ordinary command freshness
-    /// (one second) plus the worker's five-second answer window. Only the
-    /// worker can time out its own pending request. Preserve late aliases.
-    pub(super) fn expire_local_waits(&mut self, now: Instant) {
-        const LIMIT: Duration = Duration::from_secs(6);
-        let recent = |at| now.saturating_duration_since(at) < LIMIT;
-        self.queued_gems.retain(|&(_, at)| recent(at));
-        self.released_at = self.released_at.filter(|&at| recent(at));
     }
 
     /// Whether a cast is under way that holds other actions back: one
@@ -500,19 +469,6 @@ impl Casting {
         }
     }
 
-    pub(super) fn receive_pending(&mut self, spell: Option<u32>, gem: Option<u8>, now: Instant) {
-        if let Some(id) = spell {
-            self.gem_request = gem.is_some();
-            if self.gem_request {
-                self.decided_gem(id);
-            }
-            self.released_at = None;
-        } else if self.pending.is_some() {
-            self.released_at = Some(now);
-        }
-        self.pend(spell);
-    }
-
     /// Tracks the worker's pending request separately from any active cast.
     /// When the worker releases a request before forwarding its answer,
     /// keep the spell for the begin or result that follows.
@@ -525,7 +481,6 @@ impl Casting {
     }
 
     pub(super) fn late_begin(&mut self, requested_spell: u32) {
-        self.released_at = None;
         self.next_requested = Some(requested_spell);
     }
 
@@ -682,10 +637,9 @@ impl Casting {
     /// Releases the identified local hold and forgets its request alias.
     pub(super) fn release_hold(&mut self, spell_id: u32) -> bool {
         let active = self.cast.map(|(spell, ..)| u32::from(spell));
-        let released = self.released_at.is_some() && self.next_requested == Some(spell_id);
+        let released = self.next_requested == Some(spell_id);
         if released {
             self.next_requested = None;
-            self.released_at = None;
         }
         if active.or(self.pending) != Some(spell_id) {
             return released;
@@ -699,9 +653,7 @@ impl Casting {
 
     /// Drops what was in flight: the cast, the request and the interruption.
     pub(super) fn drop_actions(&mut self) {
-        self.queued_gems.clear();
         self.producers.clear();
-        self.released_at = None;
         self.p99_gems.clear_attempt();
         self.cast = None;
         self.pending = None;
@@ -713,9 +665,7 @@ impl Casting {
 
     /// Forgets the request in flight and every timer.
     pub(super) fn reset_cooldowns(&mut self) {
-        self.queued_gems.clear();
         self.producers.clear();
-        self.released_at = None;
         self.pending = None;
         self.requested = None;
         self.next_requested = None;

@@ -444,3 +444,75 @@ fn only_casting_discipline_paths_acquire_an_exact_key_after_enqueue() {
         assert!(!world.casting().holds_actions());
     }
 }
+
+#[test]
+fn only_an_actual_cast_after_the_song_stop_acquires_a_gem_wait() {
+    use eq_client_core::{CastAnswer, CastProducerKey, CastProducerOutcome, stamp::Admitted};
+    let mut world = admitted(vec![Capability::Casting]);
+    let answer = |event| {
+        WorldUpdate::Game(WorldEvent::CastAnswer(Admitted {
+            session_id: 4,
+            event,
+        }))
+    };
+    world.apply(
+        &answer(CastAnswer::Singing { spell_id: Some(73) }),
+        Instant::now(),
+        &NoSpells,
+    );
+    assert!(world.casting().gem_stops_song());
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let outbox = Outbox::new(Some(tx));
+    for after_stop in [false, true] {
+        let request_id = world.reserve_cast_producer_id().unwrap();
+        outbox
+            .post_gem(
+                &world,
+                after_stop,
+                CastCommand::Spell {
+                    request_id,
+                    gem: 1,
+                    spell_id: 74,
+                    target_id: 7,
+                },
+            )
+            .unwrap();
+        assert!(matches!(rx.try_recv(), Ok(ClientCommand::Casting(Stamped {
+            command: CastCommand::Spell { request_id: sent, .. }, .. })) if sent == request_id));
+        assert_eq!(world.casting().holds_courtesy(), after_stop);
+        let event = if after_stop {
+            CastAnswer::Rejected {
+                spell_id: 74,
+                reason: "controlled refusal".into(),
+                string_id: None,
+            }
+        } else {
+            CastAnswer::Singing { spell_id: None }
+        };
+        world.apply(&answer(event), Instant::now(), &NoSpells);
+        assert_eq!(world.casting().holds_courtesy(), after_stop);
+        world.apply(
+            &answer(CastAnswer::ProducerSettled {
+                producer: CastProducerKey::Gem { request_id },
+                outcome: if after_stop {
+                    CastProducerOutcome::Refused {
+                        reason: "controlled refusal".into(),
+                    }
+                } else {
+                    CastProducerOutcome::NoCastWait
+                },
+            }),
+            Instant::now(),
+            &NoSpells,
+        );
+        assert!(!world.casting().holds_courtesy());
+        if !after_stop {
+            world.apply(
+                &answer(CastAnswer::Singing { spell_id: Some(73) }),
+                Instant::now(),
+                &NoSpells,
+            );
+            assert!(world.casting().gem_stops_song());
+        }
+    }
+}

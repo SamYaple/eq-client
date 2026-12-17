@@ -1539,6 +1539,7 @@ fn gem_clicks_cast_or_forget_without_predicting_slots_and_chat_blocks_actions() 
         gem,
         target_id,
         forgetting: false,
+        after_stop: false,
         linked_timer: None,
         checks: requests::CastChecks::default(),
     };
@@ -1615,6 +1616,7 @@ fn a_cast_short_of_mana_goes_to_the_server_as_the_programs_does() {
         gem: 0,
         target_id: 12,
         forgetting: false,
+        after_stop: false,
         linked_timer: None,
         checks: requests::CastChecks::default(),
     };
@@ -1660,6 +1662,7 @@ fn a_gem_cast_meets_the_programs_checks_in_its_order() {
         gem: 0,
         target_id: 12,
         forgetting: false,
+        after_stop: false,
         linked_timer: None,
         checks,
     };

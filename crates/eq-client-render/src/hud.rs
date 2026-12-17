@@ -604,7 +604,7 @@ pub(super) fn press_gem(
         }),
         auto_stand: options.is_none_or(|options| options.options.allow_auto_stand),
     };
-    let sent = requests::spell_at(
+    requests::spell_at(
         chat,
         world,
         player,
@@ -613,22 +613,14 @@ pub(super) fn press_gem(
             gem,
             target_id: world.target().selected.unwrap_or(player.spawn_id),
             forgetting,
+            after_stop: matches!(press, GemIntent::AfterStop(_)),
             linked_timer: spell.and_then(|spell| names.linked_timer(spell)),
             checks,
         },
         (messages, map),
         || super::invisibility::drop_before_cast(world, outbox, names, settings.0.installed_client),
         now,
-    );
-    // An ordinary press during singing only asks to stop the song.
-    if sent
-        && !forgetting
-        && (world.casting().singing.is_none() || matches!(press, GemIntent::AfterStop(_)))
-        && let Some(spell) = spell
-    {
-        online.queued_gem(spell, now);
-    }
-    sent
+    )
 }
 
 /// Sends fresh admitted spell/posture requests; server events determine results.

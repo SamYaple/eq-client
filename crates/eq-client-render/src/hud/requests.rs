@@ -12,6 +12,8 @@ pub(super) struct Request {
     pub gem: u8,
     pub target_id: u16,
     pub forgetting: bool,
+    /// A melody can enqueue a new spell immediately after its own song stop.
+    pub after_stop: bool,
     pub linked_timer: Option<u32>,
     /// What the program's cast start tests of the spell and the options.
     pub checks: CastChecks,
@@ -317,14 +319,16 @@ pub(super) fn spell_at(
                 return false;
             };
             outbox
-                .post(world, |stamp| {
-                    ClientCommand::Casting(stamp.on(CastCommand::Spell {
+                .post_gem(
+                    world,
+                    request.after_stop,
+                    CastCommand::Spell {
                         request_id,
                         gem,
                         spell_id,
                         target_id,
-                    }))
-                })
+                    },
+                )
                 .is_ok()
         }
     }

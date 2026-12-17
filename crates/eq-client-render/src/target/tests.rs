@@ -3635,6 +3635,10 @@ fn submit_gem_command(app: &mut App) {
 }
 
 fn submitted_gem_stamp(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientCommand>) -> Stamp {
+    submitted_gem(app, rx).0
+}
+
+fn submitted_gem(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientCommand>) -> (Stamp, u64) {
     submit_gem_command(app);
     let sent = rx
         .try_recv()
@@ -3646,7 +3650,7 @@ fn submitted_gem_stamp(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientComma
                 gem: 0,
                 spell_id: 14,
                 target_id: 7,
-                ..
+                request_id,
             },
     }) = sent
     else {
@@ -3654,7 +3658,23 @@ fn submitted_gem_stamp(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientComma
     };
     assert_eq!(stamp.session_id, 1);
     assert!(rx.try_recv().is_err());
-    stamp
+    (stamp, request_id)
+}
+
+fn settle_gem(
+    app: &mut App,
+    session_id: u64,
+    request_id: u64,
+    outcome: eq_client_core::CastProducerOutcome,
+) {
+    receive_cast_answer(
+        app,
+        session_id,
+        eq_client_core::CastAnswer::ProducerSettled {
+            producer: eq_client_core::CastProducerKey::Gem { request_id },
+            outcome,
+        },
+    );
 }
 
 fn receive_cast_answer(app: &mut App, session_id: u64, event: eq_client_core::CastAnswer) {
@@ -3832,8 +3852,16 @@ fn pending_cast_received_notice_and_confirmed_cast_keep_existing_loot_policy() {
     for enabled in [false, true] {
         for phase in [SubmissionPhase::Pending, SubmissionPhase::Confirmed] {
             let (mut app, rx) = submission_app(enabled, 8);
-            let stamp = submitted_gem_stamp(&mut app, &rx);
+            let (stamp, request_id) = submitted_gem(&mut app, &rx);
             advance_cast_phase(&mut app, stamp, phase);
+            if matches!(phase, SubmissionPhase::Confirmed) {
+                settle_gem(
+                    &mut app,
+                    stamp.session_id,
+                    request_id,
+                    eq_client_core::CastProducerOutcome::StatePublished,
+                );
+            }
             expect_cast_loot_gate(
                 &mut app,
                 &rx,
@@ -3847,7 +3875,7 @@ fn pending_cast_received_notice_and_confirmed_cast_keep_existing_loot_policy() {
 fn pending_cast_refusal_before_notice_does_not_leave_a_hold() {
     for enabled in [false, true] {
         let (mut app, rx) = submission_app(enabled, 8);
-        let stamp = submitted_gem_stamp(&mut app, &rx);
+        let (stamp, request_id) = submitted_gem(&mut app, &rx);
         receive_cast_answer(
             &mut app,
             stamp.session_id,
@@ -3855,6 +3883,14 @@ fn pending_cast_refusal_before_notice_does_not_leave_a_hold() {
                 spell_id: 14,
                 reason: "controlled worker refusal".into(),
                 string_id: None,
+            },
+        );
+        settle_gem(
+            &mut app,
+            stamp.session_id,
+            request_id,
+            eq_client_core::CastProducerOutcome::Refused {
+                reason: "controlled worker refusal".into(),
             },
         );
         assert!(
@@ -3872,12 +3908,18 @@ fn pending_cast_refusal_before_notice_does_not_leave_a_hold() {
 fn pending_cast_worker_unconfirmed_notice_releases_without_a_begin() {
     for enabled in [false, true] {
         let (mut app, rx) = submission_app(enabled, 8);
-        let stamp = submitted_gem_stamp(&mut app, &rx);
+        let (stamp, request_id) = submitted_gem(&mut app, &rx);
         advance_cast_phase(&mut app, stamp, SubmissionPhase::Pending);
         receive_cast_answer(
             &mut app,
             stamp.session_id,
             eq_client_core::CastAnswer::RequestUnconfirmed { spell_id: 14 },
+        );
+        settle_gem(
+            &mut app,
+            stamp.session_id,
+            request_id,
+            eq_client_core::CastProducerOutcome::Unconfirmed,
         );
         assert!(
             !app.world()
@@ -3959,12 +4001,18 @@ fn pending_cast_stale_or_unrelated_refusals_cannot_clear_the_received_hold() {
 fn pending_cast_release_followed_by_clear_does_not_stick() {
     for enabled in [false, true] {
         let (mut app, rx) = submission_app(enabled, 8);
-        let stamp = submitted_gem_stamp(&mut app, &rx);
+        let (stamp, request_id) = submitted_gem(&mut app, &rx);
         advance_cast_phase(&mut app, stamp, SubmissionPhase::Released);
         receive_cast_answer(
             &mut app,
             stamp.session_id,
             eq_client_core::CastAnswer::Cleared { spell_id: 14 },
+        );
+        settle_gem(
+            &mut app,
+            stamp.session_id,
+            request_id,
+            eq_client_core::CastProducerOutcome::StatePublished,
         );
         assert!(
             !app.world()
@@ -4999,4 +5047,55 @@ fn gem_disposition_enabled_courtesy_still_waits_between_begin_and_receipt() {
     let casting = app.world().resource::<OnlineState>().world().casting();
     assert_eq!(casting.cast.map(|(spell, ..)| spell), Some(14));
     expect_cast_loot_gate(&mut app, &rx, false);
+}
+
+#[test]
+fn repeated_gem_keeps_the_first_press_until_its_own_current_receipt() {
+    use eq_client_core::CastProducerOutcome;
+    for enabled in [false, true] {
+        let (mut app, rx) = submission_app(enabled, 8);
+        let (first, a) = submitted_gem(&mut app, &rx);
+        let (second, b) = submitted_gem(&mut app, &rx);
+        assert_eq!(first.session_id, second.session_id);
+        assert_ne!(a, b);
+        advance_cast_phase(&mut app, first, SubmissionPhase::Pending);
+        receive_cast_answer(
+            &mut app,
+            second.session_id,
+            eq_client_core::CastAnswer::Rejected {
+                spell_id: 14,
+                reason: "another request is pending".into(),
+                string_id: None,
+            },
+        );
+        let refusal = CastProducerOutcome::Refused {
+            reason: "another request is pending".into(),
+        };
+        settle_gem(&mut app, second.session_id, b, refusal.clone());
+        receive_cast_answer(
+            &mut app,
+            first.session_id,
+            eq_client_core::CastAnswer::Pending {
+                spell_id: None,
+                gem: None,
+            },
+        );
+        crate::online::testing::spell(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            eq_client_core::SpellUpdate::Mana {
+                spell_id: 14,
+                keep_casting: false,
+            },
+        );
+        settle_gem(&mut app, second.session_id, b, refusal);
+        settle_gem(&mut app, 0, a, CastProducerOutcome::StatePublished);
+        expect_cast_loot_gate(&mut app, &rx, false);
+        settle_gem(
+            &mut app,
+            first.session_id,
+            a,
+            CastProducerOutcome::StatePublished,
+        );
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
 }
