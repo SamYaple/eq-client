@@ -9280,7 +9280,7 @@ fn manual_meal_feedback_is_current_admission_titanium_news_without_inventory_cha
             };
             let stale = game(&mut world, event(2));
             assert!(stale.ignored);
-            assert!(stale.notices.is_empty());
+            assert_eq!(stale.notices, []);
             let news = game(&mut world, event(1));
             let expected = if generation == crate::GameDialect::Titanium {
                 vec![Notice::ManualMealSubmitted {
@@ -9295,7 +9295,7 @@ fn manual_meal_feedback_is_current_admission_titanium_news_without_inventory_cha
             game(&mut world, entered(2));
             let stale = game(&mut world, event(1));
             assert!(stale.ignored);
-            assert!(stale.notices.is_empty());
+            assert_eq!(stale.notices, []);
         }
     }
 }
