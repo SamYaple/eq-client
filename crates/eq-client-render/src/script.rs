@@ -2049,6 +2049,7 @@ fn run<'w, 's>(
             script.current = Some((Step::Press(script.held.clone()), now));
             return;
         }
+        let right_click = matches!(script.current, Some((Step::RightClick(_), _)));
         let social_button = matches!(
             script.current,
             Some((Step::Click(ClickTarget::Button("actions-window", id))
@@ -2063,9 +2064,10 @@ fn run<'w, 's>(
                 matches!(script.mode, RunMode::PauseRequested | RunMode::OneStep);
             return;
         }
-        if menu_entry {
-            // The entry's release reaches its handler later this frame.
-            // Dispatching another entry now would see the old open menu.
+        if menu_entry || right_click {
+            // The UI reads this release later in the frame. A following chord
+            // must not add modifiers to a plain right click, and a second
+            // menu entry must not see the old open menu.
             return;
         }
     }
