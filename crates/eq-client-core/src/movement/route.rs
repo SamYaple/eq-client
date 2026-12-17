@@ -209,24 +209,26 @@ impl Running {
     }
 
     fn poll_with(&self, take: impl FnOnce() -> Option<Finished>) -> Option<Finished> {
-        let finished = take();
-        let finished = finished.map(|mut finished| {
-            finished.timing = finished.timing.map(|ran| SearchTiming {
-                queued: ran.queued,
-                ran: ran.ran,
-                ..self.timing
-            });
-            finished
-        });
-        finished.or_else(|| {
-            (Arc::strong_count(&self.result) == 1).then_some(Finished {
+        // Only the worker and this route own the slot. Check for a lost
+        // worker before reading it: after an empty read the worker could
+        // publish a path and exit before we checked. If it was still alive,
+        // leave an empty poll pending and collect the path next time.
+        let worker_gone = Arc::strong_count(&self.result) == 1;
+        let Some(mut finished) = take() else {
+            return worker_gone.then_some(Finished {
                 legs: None,
                 found: false,
                 searched: (0, false),
                 planned: Planned::Grid,
                 timing: None,
-            })
-        })
+            });
+        };
+        finished.timing = finished.timing.map(|ran| SearchTiming {
+            queued: ran.queued,
+            ran: ran.ran,
+            ..self.timing
+        });
+        Some(finished)
     }
 }
 
