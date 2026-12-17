@@ -26,6 +26,9 @@ linkify = "0.11.0"
 webbrowser = { version = "1.2.6", features = ["hardened"] }
 url = "2.5.8"
 
+[target.'cfg(windows)'.dependencies]
+tempfile = { version = "3.27.0", default-features = false }
+
 [dev-dependencies]
 eq-client-assets = { workspace = true, features = ["testing"] }
 eq-client-movement = { workspace = true, features = ["bevy", "testing"] }

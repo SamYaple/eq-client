@@ -548,6 +548,10 @@ pub(super) fn schedule(app: &mut App) {
             .chain()
             .in_set(Stage::Present),
     );
+    app.add_systems(
+        Last,
+        crate::socials::finish_on_exit.after(bevy::window::ExitSystems),
+    );
 }
 
 /// The order of every frame's work. A system joins the stage for what it
