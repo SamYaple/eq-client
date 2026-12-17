@@ -205,7 +205,11 @@ impl Running {
     /// The search's result once it has one. A job that ended without one
     /// (it panicked) reports nothing found.
     fn poll(&self) -> Option<Finished> {
-        let finished = crate::locks::lock(&self.result).take();
+        self.poll_with(|| crate::locks::lock(&self.result).take())
+    }
+
+    fn poll_with(&self, take: impl FnOnce() -> Option<Finished>) -> Option<Finished> {
+        let finished = take();
         let finished = finished.map(|mut finished| {
             finished.timing = finished.timing.map(|ran| SearchTiming {
                 queued: ran.queued,
