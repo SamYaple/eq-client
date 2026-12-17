@@ -1,16 +1,18 @@
 //! Selected numeric event evidence at the normal apply and command owners.
 //! Never format a whole spawn, item, answer or error: those can contain names.
 use bevy::log::info;
+use eq_client_core::ground::ObjectUpdate;
 use eq_client_core::loot::{LootAnswer, LootCommand, LootRequest, LootRequestStatus, LootUpdate};
-use eq_client_core::objects::{ObjectAnswer, ObjectUpdate};
 use eq_client_core::stamp::Stamped;
 use eq_client_core::world::{Changes, ClientWorld};
 use eq_client_core::{ClientCommand, SpawnState, WorldEvent, WorldPosition, WorldUpdate};
+use eq_network_game::objects::ObjectAnswer;
 
 #[derive(Clone, Debug)]
 struct SpawnFields {
     spawn_id: u16,
     race: u32,
+    kind: Option<eq_client_core::SpawnKind>,
     gender: u32,
     size: f32,
     body_type: Option<u32>,
@@ -23,6 +25,7 @@ impl SpawnFields {
         Self {
             spawn_id: spawn.spawn_id,
             race: spawn.race,
+            kind: Some(spawn.kind),
             gender: spawn.gender,
             size: spawn.size,
             body_type: spawn.body_type,
@@ -41,6 +44,7 @@ impl SpawnFields {
             .map(|player| Self {
                 spawn_id: player.spawn_id,
                 race: player.race,
+                kind: None,
                 gender: player.gender,
                 size: player.size,
                 body_type: None,
@@ -51,7 +55,7 @@ impl SpawnFields {
 
     fn log(&self, admission: Option<u64>, ignored: bool) {
         info!(phase = "decoded_apply", ?admission, core_ignored = ignored,
-            spawn_id = self.spawn_id, race = self.race, gender = self.gender,
+            spawn_id = self.spawn_id, race = self.race, kind = ?self.kind, gender = self.gender,
             size = self.size, body_type = ?self.body_type, fly_mode = ?self.fly_mode,
             position = ?self.position, model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Spawn record");
     }
@@ -61,6 +65,7 @@ impl SpawnFields {
 pub(crate) struct Before {
     spawn: Option<SpawnFields>,
     corpse_id: Option<u16>,
+    selected: Option<u16>,
 }
 
 pub(crate) fn before(world: &ClientWorld, update: &WorldUpdate) -> Before {
@@ -76,6 +81,7 @@ pub(crate) fn before(world: &ClientWorld, update: &WorldUpdate) -> Before {
     Before {
         spawn: id.and_then(|id| SpawnFields::current(world, id)),
         corpse_id: world.loot().map(|loot| loot.corpse_id),
+        selected: world.target().selected,
     }
 }
 
@@ -98,7 +104,7 @@ pub(crate) fn applied(
         }
         WorldEvent::Despawn(spawn_id) => {
             info!(phase = "decoded_apply", ?admission, core_ignored = ignored,
-            spawn_id, previous = ?before.spawn, model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Spawn removal")
+            spawn_id, selected_before = ?before.selected, selected_after = ?world.target().selected, attack_ended = changes.attack_ended, previous = ?before.spawn, model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Spawn removal")
         }
         WorldEvent::Death(death) => {
             let after = SpawnFields::current(world, death.corpse_id);
@@ -109,6 +115,7 @@ pub(crate) fn applied(
                 .map(|(a, b)| a.fly_mode == b.fly_mode);
             info!(phase = "decoded_apply", ?admission, core_ignored = ignored,
                 spawn_id = death.spawn_id, killer_id = death.killer_id, corpse_id = death.corpse_id,
+                selected_before = ?before.selected, selected_after = ?world.target().selected, attack_ended = changes.attack_ended,
                 previous = ?before.spawn, current = ?after, ?fly_mode_kept,
                 model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Death and corpse state");
         }
@@ -123,6 +130,7 @@ pub(crate) fn applied(
             let conversion = matches!(event, WorldEvent::BecameCorpse { .. });
             info!(phase = "decoded_apply", ?admission, core_ignored = ignored,
                 spawn_id, conversion, reported_position = ?position,
+                selected_before = ?before.selected, selected_after = ?world.target().selected, attack_ended = changes.attack_ended,
                 previous = ?before.spawn, current = ?after, ?fly_mode_kept,
                 model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Corpse placement state");
         }
@@ -278,7 +286,7 @@ fn objects(update: &ObjectUpdate, admission: Option<u64>, ignored: bool) {
     }
 }
 
-fn object(entry: &eq_client_core::objects::GroundObject, admission: Option<u64>, ignored: bool) {
+fn object(entry: &eq_client_core::ground::GroundObject, admission: Option<u64>, ignored: bool) {
     info!(phase = "decoded_apply", ?admission, core_ignored = ignored,
         drop_id = entry.drop_id, model = ?entry.model, position = ?entry.position,
         object_type = entry.object_type, "Ground object record");
@@ -363,7 +371,7 @@ impl Intent {
     pub(crate) fn log(self, admission: Option<u64>, queued: bool) {
         info!(phase = "queue_disposition", ?admission,
             action = self.kind, object_or_corpse_id = self.id, place = ?self.place,
-            auto = ?self.auto, queued, "Manual interaction intent; not transport or server outcome");
+            auto = ?self.auto, queued, "Interaction intent; origin unspecified, not transport or server outcome");
     }
 }
 
@@ -380,6 +388,7 @@ mod tests {
         let mut spawn = testing::pet(42, 7);
         spawn.name = "Fixture NPC".into();
         spawn.race = 123;
+        spawn.kind = eq_client_core::SpawnKind::NpcCorpse;
         spawn.gender = 2;
         spawn.size = 3.5;
         spawn.body_type = Some(7);
@@ -392,6 +401,7 @@ mod tests {
         };
         let fields = SpawnFields::of(&spawn);
         assert_eq!((fields.spawn_id, fields.race, fields.gender), (42, 123, 2));
+        assert_eq!(fields.kind, Some(eq_client_core::SpawnKind::NpcCorpse));
         assert_eq!(fields.size.to_bits(), 3.5_f32.to_bits());
         assert_eq!(fields.body_type, Some(7));
         assert_eq!(fields.fly_mode, FlyMode::Flying);
@@ -403,10 +413,17 @@ mod tests {
     fn removal_log_retains_pre_apply_state_without_inventing_missing_spawns() {
         let mut online = OnlineState::new(true);
         testing::admit(&mut online, 5, testing::player(7));
+        assert!(
+            SpawnFields::current(online.world(), 7)
+                .unwrap()
+                .kind
+                .is_none()
+        );
         let mut spawn = testing::pet(42, 7);
         spawn.name = "Fixture NPC".into();
         spawn.appearance.fly_mode = FlyMode::Levitating;
         testing::spawns(&mut online, vec![spawn.clone()]);
+        online.world.select_target(Some(42));
         let update = WorldUpdate::Game(WorldEvent::Despawn(42));
         let previous = before(online.world(), &update);
         let news = online.world.apply(
@@ -415,6 +432,9 @@ mod tests {
             &eq_client_core::world::NoSpells,
         );
         assert!(!news.ignored);
+        assert!(news.attack_ended);
+        assert_eq!(previous.selected, Some(42));
+        assert!(online.world().target().selected.is_none());
         assert!(online.world().spawn(42).is_none());
         let saved = previous.spawn.unwrap();
         assert_eq!(saved.fly_mode, FlyMode::Levitating);
