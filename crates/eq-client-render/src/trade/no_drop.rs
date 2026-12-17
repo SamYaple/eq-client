@@ -164,8 +164,9 @@ pub(crate) fn confirm(
     }
 }
 
-/// Yes completes the earlier click. Both buttons already checked casting
-/// when the player asked to loot. Recheck the item and window, not casting.
+/// Titanium's eqgame.exe keeps the destination from the original loot click
+/// (0x52b9d5). Yes submits that request for either button (0x52b48e).
+/// Recheck the item and window here. Casting gates only a new click.
 fn take(
     trade: &mut TradeState,
     world: &ClientWorld,
