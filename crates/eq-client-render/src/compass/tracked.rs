@@ -155,19 +155,21 @@ fn style(point: Bearing, top: f32) -> (Node, BackgroundColor, BorderColor, UiTra
         Hint::Right => -135.0,
         Hint::Back => -45.0,
     };
+    // One extra logical pixel across a tick; half a pixel more ink on each
+    // chevron arm. Bearing centres, lanes and chevron bounds stay fixed.
     (
         Node {
             position_type: PositionType::Absolute,
-            left: px(point.x - if tick { 1.0 } else { 1.5 }),
+            left: px(point.x - 1.5),
             top: px(top),
-            width: px(if tick { 2.0 } else { 3.0 }),
+            width: px(3),
             height: px(3),
             border: if tick {
                 UiRect::ZERO
             } else {
                 UiRect {
-                    left: px(1),
-                    bottom: px(1),
+                    left: px(1.5),
+                    bottom: px(1.5),
                     ..default()
                 }
             },

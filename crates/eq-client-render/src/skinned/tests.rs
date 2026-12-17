@@ -1818,11 +1818,7 @@ fn look_spring_takes_the_skins_checkbox_or_one_of_this_clients() {
 }
 
 fn qol_setting_section(fix: eq_client_core::qol::Fix) -> usize {
-    if fix == eq_client_core::qol::Fix::TrackedCompass {
-        2
-    } else {
-        usize::from(fix.is_unsafe())
-    }
+    usize::from(fix.is_unsafe())
 }
 
 fn qol_page_headings(page: &eq_client_assets::sidl::Page) -> [&eq_client_assets::sidl::Label; 3] {
@@ -1895,9 +1891,15 @@ fn check_qol_page_buttons(
         }
         above = checkbox.area;
     }
-    // These are two distinct Map controls: an ordinary setting and the map's own preference.
-    assert_eq!(settings.last(), Some(&Fix::TrackedCompass));
-    let compass = &buttons[settings.len()];
+    // The ordinary compass setting precedes Dangerous; the map's outline stays in Map.
+    let compass = buttons
+        .iter()
+        .find(|button| {
+            button.id.as_deref() == Some(bindings::qol_checkbox_id(Fix::TrackedCompass).as_str())
+        })
+        .unwrap();
+    assert_eq!(qol_setting_section(Fix::TrackedCompass), 0);
+    assert!(compass.area.y + compass.area.height < headings[1].area.y);
     let outline = buttons.last().unwrap();
     assert!(outline.checkbox);
     assert_eq!(outline.id.as_deref(), Some(qol::OUTLINE_TRACKED));

@@ -989,16 +989,25 @@ mod tests {
     }
 
     #[test]
-    fn tracked_compass_is_harmless_default_on_and_round_trips_an_off_choice() {
+    fn tracked_compass_is_harmless_default_on_and_preserves_both_saved_choices() {
         use crate::options::Options;
         assert_eq!(Fix::TrackedCompass.kind(), Kind::Shows);
         assert_eq!(Fix::TrackedCompass.needs(), None);
         assert!(!Fix::TrackedCompass.is_unsafe());
+        assert_eq!(Fix::TrackedCompass.key(), "tracked_compass");
         let mut options = Options::default();
         assert!(options.qol.on(Fix::TrackedCompass));
-        options.qol.set(Fix::TrackedCompass, false);
-        let loaded = Options::read(&options.text(), Options::default());
-        assert!(!loaded.qol.on(Fix::TrackedCompass));
+        for on in [false, true] {
+            options.qol.set(Fix::TrackedCompass, on);
+            let loaded = Options::read(&options.text(), Options::default());
+            assert_eq!(loaded.qol.on(Fix::TrackedCompass), on);
+            assert_eq!(
+                Options::read(&format!("tracked_compass = {on}"), Options::default())
+                    .qol
+                    .on(Fix::TrackedCompass),
+                on
+            );
+        }
         assert!(
             Options::read("", Options::default())
                 .qol

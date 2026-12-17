@@ -195,11 +195,7 @@ fn check_setting_sections(page: &Page, headings: [&Label; 3], dangerous: &[Fix])
         assert_eq!(button.tooltip.as_deref(), Some(fix.tooltip()));
         assert_eq!(super::super::bindings::qol_checkbox(&id), Some(fix));
         rightmost = rightmost.max(button.area.x);
-        let section = if fix == Fix::TrackedCompass {
-            2
-        } else {
-            usize::from(dangerous.contains(&fix))
-        };
+        let section = usize::from(dangerous.contains(&fix));
         assert!(button.area.y >= headings[section].area.y + headings[section].area.height);
         if let Some(next) = headings.get(section + 1) {
             assert!(button.area.y + button.area.height < next.area.y);
@@ -223,7 +219,7 @@ fn check_map_controls(page: &Page, heading: &Label) {
         outline.tooltip.as_deref(),
         Some(crate::map::OUTLINES_TOOLTIP)
     );
-    assert!(compass.area.y >= heading.area.y + heading.area.height);
+    assert!(compass.area.y + compass.area.height < heading.area.y);
     assert!(outline.area.y >= heading.area.y + heading.area.height);
     assert!(
         outline.area.x >= compass.area.x + compass.area.width
@@ -401,7 +397,7 @@ fn wrapped_slider_values_extend_the_sections_and_scroll_extent() {
 }
 
 #[test]
-fn tracked_compass_checkbox_is_in_the_map_section_with_its_persisted_option() {
+fn tracked_compass_checkbox_is_ordinary_before_dangerous_and_map() {
     let authored = [source()];
     let pages = pages(&authored, WindowId::Options, Vec2::new(395.0, 432.0), None);
     let page = pages.last().unwrap();
@@ -415,6 +411,19 @@ fn tracked_compass_checkbox_is_in_the_map_section_with_its_persisted_option() {
         button.tooltip.as_deref(),
         Some(Fix::TrackedCompass.tooltip())
     );
+    assert!(!Fix::TrackedCompass.is_unsafe());
+    assert_eq!(Fix::TrackedCompass.key(), "tracked_compass");
+    let ordinary = label(page, "EQC_QoL_SettingsCaption");
+    let dangerous = label(page, "EQC_QoL_UnsafeCaption");
     let map = label(page, "EQC_QoL_MapCaption");
-    assert!(button.area.y > map.area.y);
+    assert!(button.area.y >= ordinary.area.y + ordinary.area.height);
+    assert!(button.area.y + button.area.height < dangerous.area.y);
+    assert!(dangerous.area.y < map.area.y);
+    assert_eq!(
+        super::super::bindings::qol_checkbox(&id),
+        Some(Fix::TrackedCompass)
+    );
+    let index = |id: &str| page.pieces.iter().position(|(name, _)| name == id).unwrap();
+    assert!(index(&id) < index("EQC_QoL_UnsafeCaption"));
+    check_map_controls(page, map);
 }
