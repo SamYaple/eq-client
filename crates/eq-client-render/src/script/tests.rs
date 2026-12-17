@@ -5893,3 +5893,135 @@ fn scripted_trade_take_waits_for_real_gem_decisions_without_replay() {
         "failed scripted Take variants: {failed:?}"
     );
 }
+
+fn slot_click_app(
+    steps: Vec<Step>,
+) -> (
+    App,
+    std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+) {
+    use eq_client_core::inventory::{ClickEffect, ClickKind, InventorySlot, InventoryUpdate};
+    let mut online = loot_gem_world(false);
+    let mut item = crate::preview::items().remove(0);
+    item.slot = InventorySlot(25);
+    item.rules.titanium_link_hash = Some(0x1234_abcd);
+    item.bag_slots = 0;
+    item.book = None;
+    item.rules.item_type = 0;
+    item.charges = 5;
+    item.activation.maximum_charges = 5;
+    item.activation.effect = Some(ClickEffect {
+        spell_id: 1253,
+        kind: ClickKind::Click,
+        required_level: 1,
+        effect_level: 1,
+        cast_time_ms: 4000,
+        recast_delay_seconds: 0,
+        recast_type: 0,
+    });
+    crate::online::testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
+    let (mut app, _) = background(steps);
+    let rx = scripted_loot_input(&mut app, online);
+    app.add_systems(Update, crate::inventory::input.before(crate::trade::input));
+    crate::keys::testing::bind(&mut app, Act::Loot, crate::keys::Chord::ctrl(KeyCode::KeyY));
+    app.world_mut().spawn((
+        Button,
+        crate::inventory::SlotButton(InventorySlot(25)),
+        Interaction::None,
+        Node::default(),
+        laid_out(Vec2::new(640.0, 360.0), 40.0, 12),
+    ));
+    (app, rx)
+}
+
+fn item_then_loot(gap: &str) {
+    use eq_client_core::ClientCommand;
+    let source = format!("right_click(\"slot\", 25)\n{gap}hold(\"CTRL+Y\", 60)\nwait(2000)");
+    let (mut app, rx) = slot_click_app(parse::parse(&source, Path::new("synthetic")).unwrap());
+    let mut presses = Vec::new();
+    let mut releases = Vec::new();
+    let mut chords = Vec::new();
+    for ms in (0..=1000).step_by(10) {
+        frame_at(&mut app, ms);
+        let mouse = app.world().resource::<ButtonInput<MouseButton>>();
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        let ctrl = keys.pressed(KeyCode::ControlLeft);
+        if mouse.just_pressed(MouseButton::Right) {
+            presses.push(ms);
+        }
+        if mouse.just_released(MouseButton::Right) {
+            releases.push((ms, ctrl));
+        }
+        if keys.just_pressed(KeyCode::KeyY) && ctrl {
+            chords.push(ms);
+        }
+    }
+    let sent: Vec<_> = rx.try_iter().collect();
+    let composing = app.world().resource::<crate::keys::Typing>().composing;
+    let draft = app.world().resource::<crate::chat::ChatState>().draft();
+    let loot = app
+        .world()
+        .resource::<crate::trade::TradeState>()
+        .has_loot_window();
+    let trace = format!(
+        "presses={presses:?} releases={releases:?} chords={chords:?} composing={composing} draft={draft:?} loot={loot} sent={sent:?}"
+    );
+    assert_eq!(
+        (presses.len(), releases.len(), chords.len()),
+        (1, 1, 1),
+        "{trace}"
+    );
+    let (released, ctrl) = releases[0];
+    assert!(
+        presses[0] < released && released < chords[0] && !ctrl,
+        "{trace}"
+    );
+    assert!(!composing && draft.is_empty() && !loot, "{trace}");
+    assert!(
+        matches!(sent.as_slice(), [ClientCommand::Inventory(Stamped {
+        stamp: Stamp { session_id: 5, .. },
+        command: InventoryCommand::Use(request),
+    })] if request.slot.0 == 25 && request.target_id == 9),
+        "{trace}"
+    );
+    assert!(
+        app.world()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .casting()
+            .holds_courtesy()
+    );
+}
+
+#[test]
+fn scripted_slot_release_precedes_the_next_loot_chord() {
+    item_then_loot("");
+}
+
+#[test]
+fn scripted_slot_release_with_an_explicit_wait_still_casts_once() {
+    item_then_loot("wait(20)\n");
+}
+
+#[test]
+fn scripted_slot_release_keeps_an_intentional_control_click_for_chat() {
+    let (mut app, rx) = slot_click_app(vec![
+        Step::ClickWith {
+            keys: vec![KeyCode::ControlLeft],
+            target: ClickTarget::Slot(25),
+            right: true,
+        },
+        Step::Wait(Duration::from_secs(2)),
+    ]);
+    for ms in (0..=1000).step_by(10) {
+        frame_at(&mut app, ms);
+    }
+    assert!(app.world().resource::<crate::keys::Typing>().composing);
+    assert!(
+        !app.world()
+            .resource::<crate::chat::ChatState>()
+            .draft()
+            .is_empty()
+    );
+    assert!(rx.try_recv().is_err());
+}
