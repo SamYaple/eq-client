@@ -325,6 +325,21 @@ mod tests {
             .collect()
     }
 
+    fn check_tick_paint(world: &World, entity: Entity) {
+        let node = world.get::<Node>(entity).unwrap();
+        assert_eq!((node.width, node.height), (px(3), px(3)));
+        assert_eq!(node.border, UiRect::ZERO);
+        assert_eq!(
+            world.get::<BackgroundColor>(entity).unwrap().0,
+            crate::map::TRACKED_INK
+        );
+        assert_eq!(
+            world.get::<bevy::ui::FocusPolicy>(entity),
+            Some(&bevy::ui::FocusPolicy::Pass)
+        );
+        assert!(world.get::<bevy::picking::Pickable>(entity).is_some());
+    }
+
     #[test]
     fn tracked_markers_follow_live_and_corpse_positions_and_clear_on_stop_despawn_and_admission() {
         let files = WatchFiles::new();
@@ -402,6 +417,14 @@ mod tests {
             },
         ));
         app.update();
+        for (entity, _, point) in markers(&mut app) {
+            check_tick_paint(app.world(), entity);
+            assert_eq!(
+                point.x + 1.5,
+                48.5,
+                "the thicker tick keeps its bearing centre"
+            );
+        }
         for (id, x) in [(2, 20.0), (3, -20.0)] {
             session::news(
                 &mut app.world_mut().resource_mut::<OnlineState>(),
@@ -424,7 +447,9 @@ mod tests {
                 Color::NONE,
                 "an edge hint is not a solid tick"
             );
-            assert_eq!(node.border.left, px(1));
+            assert_eq!((node.width, node.height), (px(3), px(3)));
+            assert_eq!(node.border.left, px(1.5));
+            assert_eq!(node.border.bottom, px(1.5));
             assert_eq!(
                 transform.rotation,
                 Rot2::degrees(if marker.id == 2 { 45.0 } else { -135.0 })
@@ -509,6 +534,9 @@ mod tests {
             .id();
         app.update();
         assert_eq!(markers(&mut app).len(), 2);
+        for (entity, _, _) in markers(&mut app) {
+            check_tick_paint(app.world(), entity);
+        }
         app.world_mut()
             .resource_mut::<crate::options::OptionsState>()
             .options
@@ -670,6 +698,13 @@ mod tests {
                 assert_eq!(tracked.len(), 2);
                 for (entity, _, _) in tracked {
                     let world = app.world();
+                    check_tick_paint(world, entity);
+                    let measured = world.get::<ComputedNode>(entity).unwrap().size();
+                    let expected = Vec2::splat(3.0 * f32::from(percent) / 100.0);
+                    assert!(
+                        (measured - expected).abs().max_element() <= 1.0,
+                        "{skin}/{percent}: marker {measured:?} vs {expected:?}"
+                    );
                     assert_eq!(world.get::<ChildOf>(entity).unwrap().parent(), area);
                     let node = world.get::<Node>(entity).unwrap();
                     let (Val::Px(x), Val::Px(y), Val::Px(width), Val::Px(height)) =
