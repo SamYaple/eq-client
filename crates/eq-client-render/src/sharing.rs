@@ -173,6 +173,68 @@ mod tests {
     }
 
     #[test]
+    fn autosplit_button_release_toggles_the_received_setting_once() {
+        use crate::clicks::testing::{install, press, release};
+        use crate::online::testing::{admit, generation, news, player};
+        use eq_client_core::{GameDialect, WorldEvent};
+
+        let mut online = OnlineState::new(true);
+        generation(&mut online, GameDialect::Titanium);
+        admit(&mut online, 7, player(19));
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        let mut app = App::new();
+        install(&mut app);
+        app.insert_resource(online)
+            .insert_resource(Outbox::new(Some(tx)))
+            .init_resource::<ChatState>()
+            .add_systems(Update, (crate::skinned::slash, commands).chain());
+        let button = app
+            .world_mut()
+            .spawn((Interaction::None, crate::skinned::SlashButton("/autosplit")))
+            .id();
+
+        for current in [false, true] {
+            news(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                [WorldEvent::AutoSplit(current)],
+            );
+            press(&mut app, Some(button));
+            assert!(rx.try_recv().is_err());
+            release(&mut app, Some(button));
+            let ClientCommand::Coins(asked) =
+                rx.try_recv().expect("one sharing command on release")
+            else {
+                panic!("expected a coin command")
+            };
+            assert_eq!(asked.stamp.session_id, 7);
+            assert!(matches!(asked.command, CoinCommand::SetAutoSplit { on } if on != current));
+            app.update();
+            assert!(rx.try_recv().is_err());
+            assert_eq!(
+                app.world().resource::<OnlineState>().world().auto_split(),
+                Some(current)
+            );
+        }
+    }
+
+    #[test]
+    fn autosplit_button_rejects_a_stale_script_before_dispatch() {
+        let mut online = OnlineState::new(true);
+        crate::online::testing::admit(&mut online, 7, crate::online::testing::player(19));
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let mut chat = ChatState::default();
+        crate::chat::run_game_command(
+            "/autosplit on",
+            &mut online,
+            &Outbox::new(Some(tx)).for_script(Some(6)),
+            &mut chat,
+            &eq_client_core::qol::Settings::default(),
+        );
+        assert!(chat.sharing_asked.is_none());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn pending_asks_split_is_silent_and_autosplit_remains_available() {
         let mut online = OnlineState::new(true);
         crate::online::testing::generation(&mut online, eq_client_core::GameDialect::Titanium);

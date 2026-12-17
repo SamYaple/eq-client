@@ -2401,6 +2401,26 @@ fn say_unknown(line: &str, world: &eq_client_core::world::ClientWorld, state: &m
     }
 }
 
+/// Keep the button and typed command on the same sharing owner. A button
+/// may run after this frame's check of pending script requests.
+fn request_sharing(
+    asked: super::sharing::Command,
+    state: &mut ChatState,
+    online: &OnlineState,
+    outbox: &crate::outbox::Outbox,
+) {
+    let scope = outbox.script_world(online.world());
+    if let Some(reason) = scope
+        .as_ref()
+        .and_then(|expected| crate::script::world_refusal(expected, online))
+    {
+        state.refuse(reason);
+        return;
+    }
+    state.script_requests.sharing = scope;
+    state.sharing_asked = Some(asked);
+}
+
 /// Apply an ordinary typed line without changing the chat editor or focus.
 fn submit_line(
     line: &str,
@@ -2471,8 +2491,7 @@ fn submit_line(
         return contacts_command(contacts, active, state, online, outbox, qol);
     }
     if let Some(sharing) = super::sharing::Command::typed(&command) {
-        state.script_requests.sharing = outbox.script_world(online.world());
-        state.sharing_asked = Some(sharing);
+        request_sharing(sharing, state, online, outbox);
         return Ok(());
     }
     if super::motion::FollowAsked::typed(&command) {
@@ -2685,6 +2704,12 @@ pub(super) fn run_game_command(
         return;
     };
     let command = command.as_ref();
+    if let Some(asked @ super::sharing::Command::AutoSplit(_)) =
+        super::sharing::Command::typed(command)
+    {
+        request_sharing(asked, chat, online, outbox);
+        return;
+    }
     if let Some(result) = super::combat::request(command, chat, online.world(), outbox) {
         if let Err(reason) = result {
             chat.refuse(reason);
