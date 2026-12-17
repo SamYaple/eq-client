@@ -50,6 +50,13 @@ pub(super) fn draw(
         width,
         height,
     };
+    let insets = screen
+        .template
+        .as_ref()
+        .filter(|_| screen.border)
+        .map_or_else(frame::Insets::default, |template| {
+            border_insets(&template.border)
+        });
     // The window's background: the skin's texture, which the character's
     // saved look tints and fades, or a flat colour of that look's instead. A
     // window the skin makes transparent has none, so what lies behind shows
@@ -58,8 +65,15 @@ pub(super) fn draw(
     if !screen.transparent {
         let mut backdrop = window.spawn((
             looks::Backdrop(context.id),
-            at(0.0, 0.0, width, height),
-            Geometry::inset(0.0, 0.0, 0.0, 0.0),
+            // Frame art owns its transparent margins; the backdrop belongs
+            // inside the border, including beneath the separate title bar.
+            at(
+                insets.left,
+                insets.top,
+                (width - insets.left - insets.right).max(0.0),
+                (height - insets.top - insets.bottom).max(0.0),
+            ),
+            Geometry::inset(insets.left, insets.top, insets.right, insets.bottom),
         ));
         context.id.skin().backdrop(&mut backdrop);
         if let Some(image) = screen
@@ -100,13 +114,6 @@ pub(super) fn draw(
         inside.height = (inside.height - tall).max(0.0);
     }
     let title_bottom = (inside.y > 0.0 && screen.title_bar.is_some()).then_some(inside.y);
-    let insets = screen
-        .template
-        .as_ref()
-        .filter(|_| screen.border)
-        .map_or_else(frame::Insets::default, |template| {
-            border_insets(&template.border)
-        });
     // As in the official client, nothing shows outside the client area: the
     // skin parks pieces there that only some windows use, such as a
     // container's augment labels.
