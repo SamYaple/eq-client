@@ -46,13 +46,13 @@ fn reading(front: &FrontEnd, online: &OnlineState, now: Instant) -> Option<Warni
 }
 
 #[derive(Component)]
-struct Indicator;
+pub(crate) struct Indicator;
 
 #[derive(Component)]
-struct Caption(u64);
+pub(crate) struct Caption(u64);
 
 #[derive(Component)]
-struct Bar;
+pub(crate) struct Bar;
 
 fn words(seconds: u64) -> String {
     format!("No incoming data for {seconds} s")
@@ -308,8 +308,14 @@ mod tests {
         assert_eq!(world.query::<&Node>().iter(&world).count(), 0);
         frame(&mut world, 165);
         assert_eq!(world.query::<&Indicator>().iter(&world).count(), 1);
-        world.insert_resource(past_login());
+        world.insert_resource(Loading::covering_for_tests());
         frame(&mut world, 166);
+        assert_eq!(world.query::<&Node>().iter(&world).count(), 0);
+        world.remove_resource::<Loading>();
+        frame(&mut world, 167);
+        assert_eq!(world.query::<&Indicator>().iter(&world).count(), 1);
+        world.insert_resource(past_login());
+        frame(&mut world, 168);
         assert_eq!(world.query::<&Node>().iter(&world).count(), 0);
         assert!(world.resource::<OnlineState>().world().connected());
     }
