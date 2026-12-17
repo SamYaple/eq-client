@@ -632,6 +632,9 @@ pub enum Element {
 /// A box of text the client fills.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextBox {
+    /// An authored single-line `Editbox`, rather than multiline or read-only
+    /// text. Explicit scrollbars remain independent of this presentation.
+    pub single_line: bool,
     /// What the window calls it (`ScreenID`), such as `TextOutput`.
     pub id: Option<String>,
     /// Where it sits in its window, when the skin places it.
@@ -1353,6 +1356,7 @@ impl Library {
             // A box of text, or a field the client fills with text, as a
             // book's pages are.
             "STMLbox" | "Editbox" => Element::TextBox(TextBox {
+                single_line: node.has_tag_name("Editbox") && !flag(node, "Style_Multiline"),
                 id: text_of(node, "ScreenID").map(str::to_owned),
                 area: at(),
                 anchors: flag(node, "AutoStretch").then(|| anchors(node)),

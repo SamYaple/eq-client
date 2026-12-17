@@ -223,6 +223,7 @@ fn resize_reflows_real_nested_chat_widgets_clips_and_perimeter_without_replaceme
         };
         let text = |id: &str, anchors| {
             Element::TextBox(TextBox {
+                single_line: id == "CWChatInput",
                 id: Some(id.into()),
                 area: Area {
                     x: 0.0,
@@ -842,6 +843,7 @@ fn installed_map_skins_reflow_through_the_real_window_tree() {
         assert!(reflow::eligible_scope(skin, WindowId::Map, &screen).is_some());
         check_map_reflow(screen);
     }
+    text_background::installed_edit_text(&directory);
 }
 
 mod stamina_hover;

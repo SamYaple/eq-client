@@ -318,18 +318,10 @@ pub(super) fn text_box(
         }
         let bar = text.scrollbar.as_ref();
         let bar_width = bar.map_or(0.0, scrollbar::width);
-        // The wheel scrolls the words even where the skin gives no bar.
+        let (viewport, words_node, linebreak) = text_view(client, bar_width, text.single_line);
+        // Keep the existing scroll owner, including explicitly authored bars.
         let mut scroller = frame.spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                ..at(
-                    client.x + 4.0,
-                    client.y + 4.0,
-                    client.width - 8.0 - bar_width,
-                    client.height - 8.0,
-                )
-            },
+            viewport,
             ScrollPosition::default(),
             ScrolledText,
             crate::windows::pointer::TakesWheel,
@@ -338,13 +330,8 @@ pub(super) fn text_box(
         scroller.with_children(|scroller| {
             let mut words = scroller.spawn((
                 theme::text("", Size::Body, ink),
-                TextLayout::new(Justify::Left, LineBreak::WordBoundary),
-                // As tall as its words, which scroll when the box is shorter.
-                Node {
-                    width: percent(100),
-                    flex_shrink: 0.0,
-                    ..default()
-                },
+                TextLayout::new(Justify::Left, linebreak),
+                words_node,
             ));
             skin.text_words(id, owner, &mut words);
         });
@@ -352,6 +339,45 @@ pub(super) fn text_box(
             scrollbar::spawn(frame, art, look, &client, (words_box, Some(owner)));
         }
     });
+}
+
+/// Single-line edits use the complete authored client height. Wrapping text
+/// retains its existing padding, width and vertical scrolling.
+fn text_view(client: Area, bar_width: f32, single_line: bool) -> (Node, Node, LineBreak) {
+    let width = client.width - 8.0 - bar_width;
+    if single_line {
+        (
+            Node {
+                align_items: AlignItems::Center,
+                // These local fields edit at the end. A natural-width line
+                // keeps that end accessible; a short line fills the viewport
+                // and its left-justified text still begins at the left edge.
+                justify_content: JustifyContent::FlexEnd,
+                overflow: Overflow::scroll(),
+                ..at(client.x + 4.0, client.y, width, client.height)
+            },
+            Node {
+                min_width: percent(100),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            LineBreak::NoWrap,
+        )
+    } else {
+        (
+            Node {
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..at(client.x + 4.0, client.y + 4.0, width, client.height - 8.0)
+            },
+            Node {
+                width: percent(100),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            LineBreak::WordBoundary,
+        )
+    }
 }
 
 /// A skin's input top or adjacent transcript bottom already separates the

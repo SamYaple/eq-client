@@ -1190,3 +1190,36 @@ fn a_file_without_the_window_says_so() {
         Err(UiLayoutError::MissingWindow(name)) if name == "OtherWindow"
     ));
 }
+
+#[test]
+fn text_boxes_preserve_single_line_edits_without_discarding_explicit_scrollbars() {
+    let library = Library::parse(
+        "<XML/>",
+        r#"<XML><WindowDrawTemplate item="Inner"><VSBTemplate/></WindowDrawTemplate></XML>"#,
+    )
+    .unwrap();
+    for (kind, style, single_line) in [
+        ("Editbox", "", true),
+        ("Editbox", "<Style_Multiline>false</Style_Multiline>", true),
+        ("Editbox", "<Style_Multiline>true</Style_Multiline>", false),
+        ("STMLbox", "", false),
+        ("STMLbox", "<Style_Multiline>false</Style_Multiline>", false),
+    ] {
+        for scroll in [false, true] {
+            let xml = format!(
+                r#"<XML><{kind} item="Entry"><ScreenID>Entry</ScreenID><DrawTemplate>Inner</DrawTemplate>
+            <Size><CX>90</CX><CY>20</CY></Size><Font>3</Font><Style_VScroll>{scroll}</Style_VScroll>{style}</{kind}>
+            <Screen item="Example"><Pieces>Entry</Pieces></Screen></XML>"#
+            );
+            let screen = library.screen(&xml, "Example").unwrap();
+            let Element::TextBox(field) = &screen.pieces[0].1 else {
+                panic!("text box missing")
+            };
+            assert_eq!(field.single_line, single_line, "{kind} {style}");
+            assert_eq!(field.scrollbar.is_some(), scroll);
+            assert_eq!((field.area.width, field.area.height), (90.0, 20.0));
+            assert_eq!(field.font, Some(3));
+            assert_eq!(field.id.as_deref(), Some("Entry"));
+        }
+    }
+}
