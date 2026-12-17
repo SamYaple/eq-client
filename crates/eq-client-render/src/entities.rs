@@ -569,6 +569,7 @@ fn draw(
     else {
         return false;
     };
+    let asset_present = asset.is_some();
     let corpse = matches!(spawn.kind, SpawnKind::PlayerCorpse | SpawnKind::NpcCorpse);
     let position = Vec3::from_array(render_position(spawn.position));
     let entity = commands
@@ -672,6 +673,7 @@ fn draw(
     nearby_state
         .revisions
         .insert(id, DrawnSpawn::of(&state.world().spawns()[&id]));
+    crate::online::event_log::model_created(state.world(), id, model, asset_present, entity);
     true
 }
 
