@@ -1,4 +1,54 @@
 #[test]
+fn dotted_skin_names_remain_single_safe_directory_components() {
+    for name in [
+        "default",
+        "Velious",
+        "rustle2.4k",
+        "Rustle v2.4_test-skin",
+        "v2..4",
+        "_",
+        "-",
+    ] {
+        assert!(super::valid_skin(name), "{name:?}");
+    }
+    for name in [
+        "",
+        ".",
+        "..",
+        "...",
+        " ",
+        " . . ",
+        ".. ",
+        ". ",
+        "../default",
+        "..\\default",
+        "a/../b",
+        "a\\..\\b",
+        "/absolute",
+        "\\absolute",
+        "C:skin",
+        "C:\\skin",
+        "\\\\server\\skin",
+        "\\\\?\\C:\\skin",
+        "skin:stream",
+        "skin?",
+        "skin*",
+        "skin!",
+        "skin\nname",
+        "skin\tname",
+        "sk\u{ed}n",
+    ] {
+        assert!(
+            matches!(
+                super::skin_file(std::path::Path::new(""), name, "EQUI.xml"),
+                Err(super::UiLayoutError::InvalidSkin(_))
+            ),
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
 fn only_spellbook_classes_have_spell_gems() {
     use super::InstalledClient;
     for client in [InstalledClient::Titanium, InstalledClient::EqMac] {
