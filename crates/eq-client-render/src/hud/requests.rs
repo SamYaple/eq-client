@@ -304,19 +304,26 @@ pub(super) fn spell_at(
                     }))
                 });
             }
-            outbox
-                .post(world, |stamp| {
-                    if forgetting {
+            if forgetting {
+                return outbox
+                    .post(world, |stamp| {
                         ClientCommand::Spellbook(
                             stamp.on(SpellbookCommand::Forget { gem, spell_id }),
                         )
-                    } else {
-                        ClientCommand::Casting(stamp.on(CastCommand::Spell {
-                            gem,
-                            spell_id,
-                            target_id,
-                        }))
-                    }
+                    })
+                    .is_ok();
+            }
+            let Some(request_id) = world.reserve_cast_producer_id() else {
+                return false;
+            };
+            outbox
+                .post(world, |stamp| {
+                    ClientCommand::Casting(stamp.on(CastCommand::Spell {
+                        request_id,
+                        gem,
+                        spell_id,
+                        target_id,
+                    }))
                 })
                 .is_ok()
         }

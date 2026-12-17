@@ -109,6 +109,42 @@ pub(crate) const fn is_chat(command: &ClientCommand) -> bool {
     )
 }
 
+/// Only existing cast-producing requests acquire a local exact-key bridge.
+fn cast_producer(
+    world: &ClientWorld,
+    command: &ClientCommand,
+) -> Option<(u64, eq_client_core::CastProducerKey)> {
+    use eq_client_core::CastProducerKey;
+    let key = match command {
+        ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Use(request),
+            ..
+        }) => CastProducerKey::ItemUse {
+            request_id: request.request_id,
+        },
+        ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::UseBelt(request),
+            ..
+        }) => CastProducerKey::BeltUse {
+            request_id: request.request_id,
+        },
+        ClientCommand::Casting(Stamped {
+            command: CastCommand::Discipline { request_id, .. },
+            ..
+        }) if world.discipline_cast_wait() => CastProducerKey::Discipline {
+            request_id: *request_id,
+        },
+        ClientCommand::Casting(Stamped {
+            command: CastCommand::KnightAbility { request_id, .. },
+            ..
+        }) => CastProducerKey::KnightAbility {
+            request_id: *request_id,
+        },
+        _ => return None,
+    };
+    Some((command.session_id()?, key))
+}
+
 fn interrupts_apply(command: &ClientCommand) -> bool {
     if let ClientCommand::Step(Stamped {
         command: StepCommand::Ground { state, .. },
@@ -452,6 +488,7 @@ impl Outbox {
             }
             (command, _) => command,
         };
+        let producer = cast_producer(world, &command);
         let edit = Expected::from_command(&command);
         let seat = requested_seat(world, &command);
         let interrupt = interrupts_apply(&command);
@@ -480,6 +517,9 @@ impl Outbox {
                 TrySendError::Full(_) => Refusal::Busy,
                 TrySendError::Disconnected(_) => Refusal::Ended,
             })?;
+            if let Some((session_id, key)) = producer {
+                world.queued_cast_producer(session_id, key);
+            }
             if let Some(session) = seat {
                 *lock(&self.seat_requested) = Some(session);
             }

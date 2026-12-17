@@ -100,6 +100,29 @@ impl ClientWorld {
         }
     }
 
+    /// Reserves a unique local cast identity in this admission.
+    /// A reservation alone does not hold input or imply submission.
+    #[must_use]
+    pub fn reserve_cast_producer_id(&self) -> Option<u64> {
+        self.session_id()?;
+        self.casting.reserve_producer_id()
+    }
+
+    /// Whether this dialect's discipline path enters the SDK cast wait.
+    #[must_use]
+    pub fn discipline_cast_wait(&self) -> bool {
+        crate::generations::dialect(self.generation).discipline_cast_wait
+    }
+
+    /// Records only an actual successful enqueue for this admission.
+    /// The exact SDK settlement retires this local intent, never a spell guess.
+    pub fn queued_cast_producer(&self, session_id: u64, key: crate::CastProducerKey) -> bool {
+        self.in_world()
+            && !self.dying.dead()
+            && self.session_id() == Some(session_id)
+            && self.casting.queued_producer(key)
+    }
+
     /// Records local queue acceptance while the session decides a gem cast.
     /// Only a later worker notice may start the gem's submission clocks.
     pub fn queued_gem(&mut self, spell: u32, now: Instant) {

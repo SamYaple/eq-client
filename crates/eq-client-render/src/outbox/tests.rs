@@ -110,6 +110,7 @@ fn unavailable_spell_data_refuses_casting_while_chat_keeps_working() {
     let world = admitted(vec![Capability::Casting, Capability::Talking]);
     let cast = || {
         ClientCommand::Casting(Stamp::now(4).on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 1,
             target_id: 7,
@@ -152,6 +153,7 @@ fn unavailable_spell_data_preserves_existing_refusal_priority() {
     outbox.set_spell_ready(false);
     let cast = || {
         ClientCommand::Casting(Stamp::now(4).on(CastCommand::Spell {
+            request_id: 1,
             gem: 0,
             spell_id: 1,
             target_id: 7,
@@ -392,5 +394,53 @@ fn the_outbox_rule_catches_each_way_a_system_spells_it() {
     ] {
         let line = passed.replace("{}", &reader);
         assert_eq!(read_only_outbox_parameters(&line), [], "{line}");
+    }
+}
+
+#[test]
+fn only_casting_discipline_paths_acquire_an_exact_key_after_enqueue() {
+    for (dialect, held) in [
+        (eq_client_core::GameDialect::Titanium, true),
+        (eq_client_core::GameDialect::EqMac, false),
+    ] {
+        let mut world = admitted(vec![Capability::UsingDisciplines]);
+        world.carry_as(dialect);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let outbox = Outbox::new(Some(tx));
+        let request_id = world.reserve_cast_producer_id().unwrap();
+        assert!(!world.casting().holds_actions());
+        outbox
+            .send(
+                &world,
+                ClientCommand::Casting(Stamp::now(4).on(CastCommand::Discipline {
+                    request_id,
+                    spell_id: 4503,
+                    timer: 1,
+                    target_id: 0,
+                    timed_self: false,
+                })),
+            )
+            .unwrap();
+        assert!(matches!(rx.try_recv(), Ok(ClientCommand::Casting(Stamped {
+            command: CastCommand::Discipline { request_id: sent, .. }, .. })) if sent == request_id));
+        assert_eq!(world.casting().holds_actions(), held);
+        world.apply(
+            &WorldUpdate::Game(WorldEvent::CastAnswer(eq_client_core::stamp::Admitted {
+                session_id: 4,
+                event: eq_client_core::CastAnswer::ProducerSettled {
+                    producer: eq_client_core::CastProducerKey::Discipline { request_id },
+                    outcome: if held {
+                        eq_client_core::CastProducerOutcome::Refused {
+                            reason: "controlled pre-submission refusal".into(),
+                        }
+                    } else {
+                        eq_client_core::CastProducerOutcome::NoCastWait
+                    },
+                },
+            })),
+            Instant::now(),
+            &NoSpells,
+        );
+        assert!(!world.casting().holds_actions());
     }
 }

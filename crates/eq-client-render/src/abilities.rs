@@ -65,9 +65,16 @@ pub(super) fn knight_command(
         .target_intent()
         .filter(|target| target.spawn_id.is_some())
         .ok_or("Select a target for that first")?;
-    Ok(Some(ClientCommand::Casting(
-        stamp.on(CastCommand::KnightAbility { ability, target }),
-    )))
+    let request_id = world
+        .reserve_cast_producer_id()
+        .ok_or("No more cast request identities are available")?;
+    Ok(Some(ClientCommand::Casting(stamp.on(
+        CastCommand::KnightAbility {
+            request_id,
+            ability,
+            target,
+        },
+    ))))
 }
 
 /// Uses an ability, telling the session whether the player stands in a

@@ -3646,6 +3646,7 @@ fn submitted_gem_stamp(app: &mut App, rx: &std::sync::mpsc::Receiver<ClientComma
                 gem: 0,
                 spell_id: 14,
                 target_id: 7,
+                ..
             },
     }) = sent
     else {
@@ -3973,5 +3974,939 @@ fn pending_cast_release_followed_by_clear_does_not_stick() {
                 .holds_actions()
         );
         expect_cast_loot_gate(&mut app, &rx, true);
+    }
+}
+
+// These controlled worker messages exercise host input boundaries, not a
+// running SDK or server. No release-to-result policy is asserted here.
+mod producer_pending {
+    use super::*;
+    use eq_client_core::inventory::{
+        ClickEffect, ClickKind, InventoryAnswer, InventorySlot, InventoryUpdate,
+    };
+    use eq_client_core::{CastAnswer, CastCommand, WorldEvent, knights::KnightAbility};
+    use std::sync::mpsc::Receiver;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Producer {
+        Item,
+        Discipline,
+        Knight,
+    }
+
+    impl Producer {
+        const ALL: [Self; 3] = [Self::Item, Self::Discipline, Self::Knight];
+        const fn spell(self) -> u32 {
+            match self {
+                Self::Item => 14,
+                Self::Discipline => 4503,
+                Self::Knight => 88,
+            }
+        }
+    }
+
+    struct Submitted {
+        stamp: Stamp,
+        item_request: Option<u64>,
+        key: eq_client_core::CastProducerKey,
+    }
+
+    fn names() -> crate::spellbook::SpellNames {
+        let mut fields = vec!["0".to_owned(); 217];
+        fields[0] = "4503".into();
+        fields[1] = "Witness Discipline".into();
+        for field in &mut fields[104..120] {
+            *field = "255".into();
+        }
+        fields[104] = "1".into();
+        fields[167] = "1".into();
+        fields[168] = "1".into();
+        fields[16] = "3".into();
+        fields[98] = "6".into();
+        crate::spellbook::SpellNames::parse(&fields.join("^"))
+    }
+
+    fn app(producer: Producer, enabled: bool, capacity: usize) -> (App, Receiver<ClientCommand>) {
+        let mut app = crate::testing::app();
+        let mut online = OnlineState::new(true);
+        crate::online::testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
+        let mut player = crate::online::testing::player(7);
+        player.level = 60;
+        player.class = Some(match producer {
+            Producer::Item => 2,
+            Producer::Discipline => 1,
+            Producer::Knight => 5,
+        });
+        player.disciplines = Some(vec![4503]);
+        crate::online::testing::admit(&mut online, 1, player);
+        crate::online::testing::casting_options(&mut online, enabled);
+        let (tx, rx) = std::sync::mpsc::sync_channel(capacity);
+        let now = std::time::Instant::now();
+        let mut outbox = Outbox::new(Some(tx));
+        outbox.set_test_time(now);
+        app.insert_resource(online)
+            .insert_resource(outbox)
+            .insert_resource(names())
+            .insert_resource(crate::real_clock::TestNow(now))
+            .add_systems(
+                Update,
+                (
+                    crate::inventory::input,
+                    crate::disciplines::run,
+                    crate::cast_loot::run,
+                    input,
+                    crate::trade::input,
+                )
+                    .chain(),
+            );
+        crate::keys::testing::install(&mut app);
+        crate::keys::testing::bind(&mut app, Act::Loot, crate::keys::Chord::key(KeyCode::KeyL));
+        scene_camera(&mut app);
+        body_at_origin(&mut app, 42, SpawnKind::NpcCorpse);
+        set_item(&mut app, true);
+        if producer == Producer::Knight {
+            knight_target(&mut app);
+        }
+        app.world_mut().spawn((
+            crate::inventory::SlotButton(InventorySlot(23)),
+            Interaction::Hovered,
+        ));
+        (app, rx)
+    }
+
+    fn set_item(app: &mut App, effect: bool) {
+        let mut item = crate::preview::items().remove(0);
+        item.slot = InventorySlot(23);
+        item.bag_slots = 0;
+        item.book = None;
+        item.rules.item_type = 0;
+        item.charges = 3;
+        item.activation.maximum_charges = 3;
+        item.activation.effect = effect.then_some(ClickEffect {
+            spell_id: 14,
+            kind: ClickKind::Click,
+            required_level: 1,
+            effect_level: 1,
+            cast_time_ms: 1000,
+            recast_delay_seconds: 0,
+            recast_type: 0,
+        });
+        crate::online::testing::inventory(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            InventoryUpdate::Snapshot(vec![item]),
+        );
+    }
+
+    fn knight_target(app: &mut App) {
+        let mut npc = crate::online::testing::pet(9, 0);
+        npc.pet_owner = None;
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        crate::online::testing::spawn_entry(&mut online, 9, npc);
+        let session_id = online.world().session_id().unwrap();
+        crate::online::testing::news(
+            &mut online,
+            [WorldEvent::TargetAnswer(Admitted {
+                session_id,
+                event: TargetAnswer::Changed {
+                    request_id: 0,
+                    state: eq_client_core::targets::TargetState {
+                        revision: 1,
+                        spawn_id: Some(9),
+                        available: true,
+                    },
+                },
+            })],
+        );
+    }
+
+    fn typed(app: &mut App, line: &str) -> Result<(), String> {
+        let world = app.world_mut();
+        let mut online = world.remove_resource::<OnlineState>().unwrap();
+        let mut chat = world.remove_resource::<crate::chat::ChatState>().unwrap();
+        let outbox = world.remove_resource::<Outbox>().unwrap();
+        let result = crate::chat::submit_typed_line(
+            line,
+            &mut chat,
+            &mut online,
+            &outbox,
+            &eq_client_core::qol::Settings::default(),
+        );
+        world.insert_resource(online);
+        world.insert_resource(chat);
+        world.insert_resource(outbox);
+        app.update();
+        result
+    }
+
+    fn item_click(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        app.update();
+        {
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            mouse.clear();
+            mouse.release(MouseButton::Right);
+        }
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+    }
+
+    fn attempt(app: &mut App, producer: Producer) {
+        match producer {
+            Producer::Item => item_click(app),
+            Producer::Discipline => {
+                let _ = typed(app, "/discipline Witness");
+            }
+            Producer::Knight => {
+                let _ = typed(app, "/harmtouch");
+            }
+        }
+    }
+
+    fn submit(app: &mut App, rx: &Receiver<ClientCommand>, producer: Producer) -> Submitted {
+        attempt(app, producer);
+        let sent = rx
+            .try_recv()
+            .expect("the real producer must enqueue before the witness");
+        let (stamp, item_request, key) = match (producer, sent) {
+            (
+                Producer::Item,
+                ClientCommand::Inventory(Stamped {
+                    stamp,
+                    command: InventoryCommand::Use(request),
+                }),
+            ) => {
+                assert_eq!(request.slot, InventorySlot(23));
+                assert_eq!(request.target_id, 7);
+                assert_eq!(
+                    request.revision,
+                    app.world()
+                        .resource::<OnlineState>()
+                        .world()
+                        .inventory()
+                        .revision()
+                );
+                assert!(request.request_id > 0);
+                (
+                    stamp,
+                    Some(request.request_id),
+                    eq_client_core::CastProducerKey::ItemUse {
+                        request_id: request.request_id,
+                    },
+                )
+            }
+            (
+                Producer::Discipline,
+                ClientCommand::Casting(Stamped {
+                    stamp,
+                    command:
+                        CastCommand::Discipline {
+                            request_id,
+                            spell_id: 4503,
+                            timer: 1,
+                            target_id: 0,
+                            timed_self: true,
+                        },
+                }),
+            ) => {
+                assert!(request_id > 0);
+                (
+                    stamp,
+                    None,
+                    eq_client_core::CastProducerKey::Discipline { request_id },
+                )
+            }
+            (
+                Producer::Knight,
+                ClientCommand::Casting(Stamped {
+                    stamp,
+                    command:
+                        CastCommand::KnightAbility {
+                            request_id,
+                            ability: KnightAbility::HarmTouch,
+                            target,
+                        },
+                }),
+            ) => {
+                assert_eq!(target.spawn_id, Some(9));
+                assert!(target.available);
+                assert!(request_id > 0);
+                (
+                    stamp,
+                    None,
+                    eq_client_core::CastProducerKey::KnightAbility { request_id },
+                )
+            }
+            (producer, sent) => panic!("wrong {producer:?} producer command: {sent:?}"),
+        };
+        assert_eq!(
+            stamp.session_id,
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .session_id()
+                .unwrap()
+        );
+        assert!(rx.try_recv().is_err(), "one producer request only");
+        let online = app.world().resource::<OnlineState>();
+        assert!(online.world().casting().pending.is_none());
+        assert!(online.world().casting().cast.is_none());
+        Submitted {
+            stamp,
+            item_request,
+            key,
+        }
+    }
+
+    fn settled(app: &mut App, submitted: &Submitted, outcome: eq_client_core::CastProducerOutcome) {
+        receive_cast_answer(
+            app,
+            submitted.stamp.session_id,
+            CastAnswer::ProducerSettled {
+                producer: submitted.key,
+                outcome,
+            },
+        );
+    }
+
+    fn expected_red(producer: Producer, enabled: bool) {
+        let (mut app, rx) = app(producer, enabled, 8);
+        submit(&mut app, &rx, producer);
+        expect_cast_loot_gate(&mut app, &rx, false);
+    }
+
+    #[test]
+    fn item_click_before_worker_notice_holds_loot_with_default_policy() {
+        expected_red(Producer::Item, false);
+    }
+    #[test]
+    fn item_click_before_worker_notice_holds_loot_with_enabled_policy() {
+        expected_red(Producer::Item, true);
+    }
+    #[test]
+    fn discipline_before_worker_notice_holds_loot_with_default_policy() {
+        expected_red(Producer::Discipline, false);
+    }
+    #[test]
+    fn discipline_before_worker_notice_holds_loot_with_enabled_policy() {
+        expected_red(Producer::Discipline, true);
+    }
+    #[test]
+    fn knight_before_worker_notice_holds_loot_with_default_policy() {
+        expected_red(Producer::Knight, false);
+    }
+    #[test]
+    fn knight_before_worker_notice_holds_loot_with_enabled_policy() {
+        expected_red(Producer::Knight, true);
+    }
+
+    fn pending(app: &mut App, producer: Producer, submitted: &Submitted) {
+        receive_cast_answer(
+            app,
+            submitted.stamp.session_id,
+            CastAnswer::Pending {
+                spell_id: Some(producer.spell()),
+                gem: None,
+            },
+        );
+    }
+
+    fn assert_idle(app: &App) {
+        let online = app.world().resource::<OnlineState>();
+        let casting = online.world().casting();
+        assert!(!casting.holds_actions() && !casting.holds_courtesy());
+        assert!(casting.pending.is_none() && casting.cast.is_none());
+    }
+
+    #[test]
+    fn received_non_gem_pending_keeps_the_existing_worker_owned_loot_hold() {
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 8);
+                let submitted = submit(&mut app, &rx, producer);
+                pending(&mut app, producer, &submitted);
+                expect_cast_loot_gate(&mut app, &rx, false);
+            }
+        }
+    }
+
+    #[test]
+    fn failed_producer_enqueues_do_not_hold_or_replay_the_real_loot_key() {
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 0);
+                attempt(&mut app, producer);
+                assert!(rx.try_recv().is_err());
+                assert!(
+                    app.world()
+                        .resource::<Outbox>()
+                        .take_refused()
+                        .contains(&crate::outbox::Refusal::Busy)
+                );
+                assert_idle(&app);
+                let (tx, rx) = std::sync::mpsc::sync_channel(8);
+                app.insert_resource(Outbox::new(Some(tx)));
+                expect_cast_loot_gate(&mut app, &rx, true);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_effect_unknown_discipline_and_invalid_knight_input_are_not_casts() {
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 8);
+                match producer {
+                    Producer::Item => {
+                        set_item(&mut app, false);
+                        item_click(&mut app);
+                    }
+                    Producer::Discipline => {
+                        typed(&mut app, "/discipline Absent").unwrap();
+                    }
+                    Producer::Knight => {
+                        assert!(typed(&mut app, "/harmtouch extra").is_err());
+                    }
+                }
+                assert!(rx.try_recv().is_err());
+                assert_idle(&app);
+                expect_cast_loot_gate(&mut app, &rx, true);
+            }
+        }
+    }
+
+    #[test]
+    fn typed_producer_refusals_before_pending_leave_loot_available() {
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 8);
+                let submitted = submit(&mut app, &rx, producer);
+                if let Some(request_id) = submitted.item_request {
+                    crate::online::testing::news(
+                        &mut app.world_mut().resource_mut::<OnlineState>(),
+                        [WorldEvent::InventoryAnswer(Admitted {
+                            session_id: submitted.stamp.session_id,
+                            event: InventoryAnswer::ItemUse {
+                                request_id,
+                                error: Some("controlled worker refusal".into()),
+                                string_id: None,
+                            },
+                        })],
+                    );
+                } else {
+                    receive_cast_answer(
+                        &mut app,
+                        submitted.stamp.session_id,
+                        CastAnswer::Rejected {
+                            spell_id: producer.spell(),
+                            reason: "controlled worker refusal".into(),
+                            string_id: None,
+                        },
+                    );
+                }
+                assert!(
+                    app.world()
+                        .resource::<OnlineState>()
+                        .world()
+                        .casting()
+                        .holds_actions(),
+                    "legacy feedback alone cannot retire an exact producer key"
+                );
+                settled(
+                    &mut app,
+                    &submitted,
+                    eq_client_core::CastProducerOutcome::Refused {
+                        reason: "controlled worker refusal".into(),
+                    },
+                );
+                assert_idle(&app);
+                expect_cast_loot_gate(&mut app, &rx, true);
+            }
+        }
+    }
+
+    #[test]
+    fn instant_non_gem_results_need_no_begin_to_leave_loot_available() {
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 8);
+                let submitted = submit(&mut app, &rx, producer);
+                pending(&mut app, producer, &submitted);
+                receive_cast_answer(
+                    &mut app,
+                    submitted.stamp.session_id,
+                    CastAnswer::Pending {
+                        spell_id: None,
+                        gem: None,
+                    },
+                );
+                // Deliver the terminal result together; no input or new policy is
+                // tested in the separate release-to-result interval.
+                crate::online::testing::spell(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    eq_client_core::SpellUpdate::Mana {
+                        spell_id: producer.spell(),
+                        keep_casting: false,
+                    },
+                );
+                assert!(
+                    app.world()
+                        .resource::<OnlineState>()
+                        .world()
+                        .casting()
+                        .holds_actions(),
+                    "legacy feedback alone cannot retire an exact producer key"
+                );
+                settled(
+                    &mut app,
+                    &submitted,
+                    eq_client_core::CastProducerOutcome::StatePublished,
+                );
+                assert_idle(&app);
+                expect_cast_loot_gate(&mut app, &rx, true);
+            }
+        }
+    }
+
+    #[test]
+    fn worker_unconfirmed_non_gem_requests_release_without_inventing_a_cast() {
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 8);
+                let submitted = submit(&mut app, &rx, producer);
+                pending(&mut app, producer, &submitted);
+                receive_cast_answer(
+                    &mut app,
+                    submitted.stamp.session_id,
+                    CastAnswer::RequestUnconfirmed {
+                        spell_id: producer.spell(),
+                    },
+                );
+                assert!(
+                    app.world()
+                        .resource::<OnlineState>()
+                        .world()
+                        .casting()
+                        .holds_actions(),
+                    "legacy feedback alone cannot retire an exact producer key"
+                );
+                settled(
+                    &mut app,
+                    &submitted,
+                    eq_client_core::CastProducerOutcome::Unconfirmed,
+                );
+                assert_idle(&app);
+                expect_cast_loot_gate(&mut app, &rx, true);
+            }
+        }
+    }
+
+    #[test]
+    fn knight_rank_alias_begin_and_terminal_keep_the_existing_option_policy() {
+        for enabled in [false, true] {
+            for ended in [false, true] {
+                let (mut app, rx) = app(Producer::Knight, enabled, 8);
+                let submitted = submit(&mut app, &rx, Producer::Knight);
+                pending(&mut app, Producer::Knight, &submitted);
+                receive_cast_answer(
+                    &mut app,
+                    submitted.stamp.session_id,
+                    CastAnswer::Pending {
+                        spell_id: None,
+                        gem: None,
+                    },
+                );
+                crate::online::testing::spell(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    eq_client_core::SpellUpdate::Began {
+                        caster_id: 7,
+                        spell_id: 2821,
+                        duration_ms: 1000,
+                    },
+                );
+                settled(
+                    &mut app,
+                    &submitted,
+                    eq_client_core::CastProducerOutcome::StatePublished,
+                );
+                if ended {
+                    crate::online::testing::spell(
+                        &mut app.world_mut().resource_mut::<OnlineState>(),
+                        eq_client_core::SpellUpdate::Mana {
+                            spell_id: 2821,
+                            keep_casting: false,
+                        },
+                    );
+                    assert_idle(&app);
+                }
+                expect_cast_loot_gate(&mut app, &rx, ended || enabled);
+            }
+        }
+    }
+
+    #[test]
+    fn old_admission_non_gem_pending_cannot_hold_the_new_player() {
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 8);
+                let submitted = submit(&mut app, &rx, producer);
+                crate::online::testing::admit(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    2,
+                    crate::online::testing::player(8),
+                );
+                body_at_origin(&mut app, 42, SpawnKind::NpcCorpse);
+                pending(&mut app, producer, &submitted);
+                assert_idle(&app);
+                expect_cast_loot_gate(&mut app, &rx, true);
+            }
+        }
+    }
+
+    fn released_without_result(producer: Producer, enabled: bool) {
+        let (mut app, rx) = app(producer, enabled, 8);
+        let submitted = submit(&mut app, &rx, producer);
+        pending(&mut app, producer, &submitted);
+        app.update();
+        assert!(rx.try_recv().is_err());
+        receive_cast_answer(
+            &mut app,
+            submitted.stamp.session_id,
+            CastAnswer::Pending {
+                spell_id: None,
+                gem: None,
+            },
+        );
+        // Keep the release in its own receive frame. Do not manufacture a
+        // Begin, terminal result, or cast state to bridge this boundary.
+        app.update();
+        let casting = app.world().resource::<OnlineState>().world().casting();
+        assert!(casting.pending.is_none());
+        assert!(casting.cast.is_none());
+        expect_cast_loot_gate(&mut app, &rx, false);
+    }
+
+    #[test]
+    fn item_release_before_result_keeps_loot_held_with_default_policy() {
+        released_without_result(Producer::Item, false);
+    }
+
+    #[test]
+    fn item_release_before_result_keeps_loot_held_with_enabled_policy() {
+        released_without_result(Producer::Item, true);
+    }
+
+    #[test]
+    fn discipline_release_before_result_keeps_loot_held_with_default_policy() {
+        released_without_result(Producer::Discipline, false);
+    }
+
+    #[test]
+    fn discipline_release_before_result_keeps_loot_held_with_enabled_policy() {
+        released_without_result(Producer::Discipline, true);
+    }
+
+    #[test]
+    fn knight_release_before_result_keeps_loot_held_with_default_policy() {
+        released_without_result(Producer::Knight, false);
+    }
+
+    #[test]
+    fn knight_release_before_result_keeps_loot_held_with_enabled_policy() {
+        released_without_result(Producer::Knight, true);
+    }
+
+    #[test]
+    fn instant_knight_rank_alias_without_begin_leaves_loot_available() {
+        for enabled in [false, true] {
+            let (mut app, rx) = app(Producer::Knight, enabled, 8);
+            let submitted = submit(&mut app, &rx, Producer::Knight);
+            pending(&mut app, Producer::Knight, &submitted);
+            receive_cast_answer(
+                &mut app,
+                submitted.stamp.session_id,
+                CastAnswer::Pending {
+                    spell_id: None,
+                    gem: None,
+                },
+            );
+            // The SDK's Knight source accepts this rank's terminal Mana even
+            // without Begin. Keep this distinct from the release-only reds.
+            crate::online::testing::spell(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                eq_client_core::SpellUpdate::Mana {
+                    spell_id: 2821,
+                    keep_casting: false,
+                },
+            );
+            assert!(
+                app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .casting()
+                    .holds_actions(),
+                "legacy feedback alone cannot retire an exact producer key"
+            );
+            settled(
+                &mut app,
+                &submitted,
+                eq_client_core::CastProducerOutcome::StatePublished,
+            );
+            assert_idle(&app);
+            expect_cast_loot_gate(&mut app, &rx, true);
+        }
+    }
+
+    #[test]
+    fn exact_producer_receipts_ignore_wrong_keys_and_admissions() {
+        use eq_client_core::{CastProducerKey, CastProducerOutcome};
+        for producer in Producer::ALL {
+            let (mut app, rx) = app(producer, true, 8);
+            let submitted = submit(&mut app, &rx, producer);
+            for key in [
+                CastProducerKey::BeltUse { request_id: 0 },
+                CastProducerKey::ItemUse {
+                    request_id: u64::MAX,
+                },
+            ] {
+                receive_cast_answer(
+                    &mut app,
+                    submitted.stamp.session_id,
+                    CastAnswer::ProducerSettled {
+                        producer: key,
+                        outcome: CastProducerOutcome::Refused {
+                            reason: "other intent".into(),
+                        },
+                    },
+                );
+                assert!(
+                    app.world()
+                        .resource::<OnlineState>()
+                        .world()
+                        .casting()
+                        .holds_courtesy()
+                );
+            }
+            receive_cast_answer(
+                &mut app,
+                submitted.stamp.session_id + 1,
+                CastAnswer::ProducerSettled {
+                    producer: submitted.key,
+                    outcome: CastProducerOutcome::Unconfirmed,
+                },
+            );
+            assert!(
+                app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .casting()
+                    .holds_actions()
+            );
+            settled(
+                &mut app,
+                &submitted,
+                CastProducerOutcome::Refused {
+                    reason: "controlled refusal".into(),
+                },
+            );
+            assert_idle(&app);
+            expect_cast_loot_gate(&mut app, &rx, true);
+        }
+    }
+
+    #[test]
+    fn actual_producers_hold_across_release_and_begin_until_the_keyed_handoff() {
+        use eq_client_core::CastProducerOutcome;
+        for producer in Producer::ALL {
+            for enabled in [false, true] {
+                let (mut app, rx) = app(producer, enabled, 8);
+                let submitted = submit(&mut app, &rx, producer);
+                pending(&mut app, producer, &submitted);
+                expect_cast_loot_gate(&mut app, &rx, false);
+                receive_cast_answer(
+                    &mut app,
+                    submitted.stamp.session_id,
+                    CastAnswer::Pending {
+                        spell_id: None,
+                        gem: None,
+                    },
+                );
+                expect_cast_loot_gate(&mut app, &rx, false);
+                crate::online::testing::spell(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    eq_client_core::SpellUpdate::Began {
+                        caster_id: 7,
+                        spell_id: u16::try_from(producer.spell()).unwrap(),
+                        duration_ms: 1000,
+                    },
+                );
+                assert!(
+                    app.world()
+                        .resource::<OnlineState>()
+                        .world()
+                        .casting()
+                        .holds_courtesy(),
+                    "even an active update does not retire a different local layer"
+                );
+                settled(&mut app, &submitted, CastProducerOutcome::StatePublished);
+                expect_cast_loot_gate(&mut app, &rx, enabled);
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_real_knight_requests_have_unique_keys_and_duplicates_cannot_release_the_new_one() {
+        use eq_client_core::CastProducerOutcome;
+        let (mut app, rx) = app(Producer::Knight, true, 8);
+        let first = submit(&mut app, &rx, Producer::Knight);
+        settled(
+            &mut app,
+            &first,
+            CastProducerOutcome::Refused {
+                reason: "first refused".into(),
+            },
+        );
+        let second = submit(&mut app, &rx, Producer::Knight);
+        assert_ne!(first.key, second.key);
+        settled(&mut app, &first, CastProducerOutcome::Unconfirmed);
+        assert!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .casting()
+                .holds_actions()
+        );
+        settled(
+            &mut app,
+            &second,
+            CastProducerOutcome::Refused {
+                reason: "second refused".into(),
+            },
+        );
+        assert_idle(&app);
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
+
+    #[test]
+    fn ended_worker_without_receipt_clears_keys_before_a_new_admission() {
+        use eq_client_core::{CastProducerOutcome, WorldUpdate, world::Link};
+        for producer in Producer::ALL {
+            let (mut app, rx) = app(producer, true, 8);
+            let submitted = submit(&mut app, &rx, producer);
+            crate::online::testing::apply(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                &WorldUpdate::Connection(Link::Ended),
+            );
+            assert_idle(&app);
+            crate::online::testing::admit(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                2,
+                crate::online::testing::player(8),
+            );
+            settled(&mut app, &submitted, CastProducerOutcome::Unconfirmed);
+            assert_idle(&app);
+        }
+    }
+
+    #[test]
+    fn old_admission_receipt_cannot_release_a_reused_key_from_a_new_real_producer() {
+        use eq_client_core::CastProducerOutcome;
+        let (mut app, rx) = app(Producer::Knight, true, 8);
+        let old = submit(&mut app, &rx, Producer::Knight);
+        {
+            let mut player = crate::online::testing::player(7);
+            player.class = Some(5);
+            player.level = 60;
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            crate::online::testing::admit(&mut online, 2, player);
+        }
+        knight_target(&mut app);
+        body_at_origin(&mut app, 42, SpawnKind::NpcCorpse);
+        let current = submit(&mut app, &rx, Producer::Knight);
+        assert_eq!(
+            old.key, current.key,
+            "IDs may restart only in a new admission"
+        );
+        assert_ne!(old.stamp.session_id, current.stamp.session_id);
+        settled(&mut app, &old, CastProducerOutcome::Unconfirmed);
+        assert!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .casting()
+                .holds_courtesy()
+        );
+        settled(
+            &mut app,
+            &current,
+            CastProducerOutcome::Refused {
+                reason: "current refused".into(),
+            },
+        );
+        assert_idle(&app);
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
+
+    #[test]
+    fn item_submission_reuse_and_unrelated_supersession_are_not_exact_settlement() {
+        use eq_client_core::{
+            CastProducerOutcome,
+            knights::{KnightAnswer, ReuseSource},
+        };
+        use std::time::Duration;
+        for producer in Producer::ALL {
+            let (mut app, rx) = app(producer, true, 8);
+            let submitted = submit(&mut app, &rx, producer);
+            if let Some(request_id) = submitted.item_request {
+                crate::online::testing::news(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    [WorldEvent::InventoryAnswer(Admitted {
+                        session_id: submitted.stamp.session_id,
+                        event: InventoryAnswer::ItemUse {
+                            request_id,
+                            error: None,
+                            string_id: None,
+                        },
+                    })],
+                );
+            }
+            crate::online::testing::news(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                [WorldEvent::KnightAnswer(Admitted {
+                    session_id: submitted.stamp.session_id,
+                    event: KnightAnswer::Reuse {
+                        remaining: Duration::ZERO,
+                        source: ReuseSource::Profile,
+                    },
+                })],
+            );
+            receive_cast_answer(
+                &mut app,
+                submitted.stamp.session_id,
+                CastAnswer::Superseded { spell_id: u32::MAX },
+            );
+            expect_cast_loot_gate(&mut app, &rx, false);
+            pending(&mut app, producer, &submitted);
+            receive_cast_answer(
+                &mut app,
+                submitted.stamp.session_id,
+                CastAnswer::RequestUnconfirmed {
+                    spell_id: producer.spell(),
+                },
+            );
+            assert!(
+                app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .casting()
+                    .holds_actions()
+            );
+            settled(&mut app, &submitted, CastProducerOutcome::Unconfirmed);
+            assert_idle(&app);
+            expect_cast_loot_gate(&mut app, &rx, true);
+        }
     }
 }

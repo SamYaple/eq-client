@@ -290,6 +290,10 @@ pub(crate) fn run(
                     chat.refuse(refusal);
                     continue;
                 }
+                let Some(request_id) = online.world().reserve_cast_producer_id() else {
+                    chat.refuse(Said::own("No more cast request identities are available"));
+                    continue;
+                };
                 // The outbox shows why a cast did not go.
                 let _ = outbox.post(online.world(), |stamp| {
                     ClientCommand::Casting(
@@ -298,6 +302,7 @@ pub(crate) fn run(
                             created: stamp.created,
                         }
                         .on(CastCommand::Discipline {
+                            request_id,
                             spell_id,
                             timer,
                             target_id,

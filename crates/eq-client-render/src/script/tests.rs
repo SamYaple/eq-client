@@ -5718,7 +5718,8 @@ fn scripted_gem_take_phase(enabled: bool, auto: bool, phase: LootGemPhase) {
                 command: eq_client_core::CastCommand::Spell {
                     gem: 0,
                     spell_id: 14,
-                    target_id: 7
+                    target_id: 7,
+                    ..
                 },
             })
         ),
