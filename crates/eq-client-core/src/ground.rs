@@ -2,7 +2,7 @@
 //! table, the pickup rules and the reach live in the network session; this
 //! module only chooses which object a key press or a click means.
 pub use eq_network_game::objects::{
-    ContainerView, GroundObject, ObjectKind, ObjectUpdate, Objects,
+    ContainerView, GroundObject, ObjectAnswer, ObjectKind, ObjectUpdate, Objects,
 };
 
 use crate::WorldPosition;

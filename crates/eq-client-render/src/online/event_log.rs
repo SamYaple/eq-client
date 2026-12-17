@@ -1,12 +1,11 @@
 //! Selected numeric event evidence at the normal apply and command owners.
 //! Never format a whole spawn, item, answer or error: those can contain names.
 use bevy::log::info;
-use eq_client_core::ground::ObjectUpdate;
+use eq_client_core::ground::{ObjectAnswer, ObjectUpdate};
 use eq_client_core::loot::{LootAnswer, LootCommand, LootRequest, LootRequestStatus, LootUpdate};
 use eq_client_core::stamp::Stamped;
 use eq_client_core::world::{Changes, ClientWorld};
 use eq_client_core::{ClientCommand, SpawnState, WorldEvent, WorldPosition, WorldUpdate};
-use eq_network_game::objects::ObjectAnswer;
 
 #[derive(Clone, Debug)]
 struct SpawnFields {
@@ -104,7 +103,7 @@ pub(crate) fn applied(
         }
         WorldEvent::Despawn(spawn_id) => {
             info!(phase = "decoded_apply", ?admission, core_ignored = ignored,
-            spawn_id, selected_before = ?before.selected, selected_after = ?world.target().selected, attack_ended = changes.attack_ended, previous = ?before.spawn, model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Spawn removal")
+            spawn_id, selected_before = ?before.selected, selected_after = ?world.target().selected, attack_ended = changes.attack_ended, previous = ?before.spawn, model_choice = "unknown_at_apply_owner", drawn_height = "unknown_at_apply_owner", model_visibility = "unknown_at_apply_owner", "Spawn removal");
         }
         WorldEvent::Death(death) => {
             let after = SpawnFields::current(world, death.corpse_id);
@@ -181,12 +180,12 @@ fn loot(update: &LootUpdate, admission: Option<u64>, ignored: bool, corpse_id: O
                 ?corpse_id,
                 ?response,
                 "Loot open response"
-            )
+            );
         }
         LootUpdate::Item { place, item } => {
             info!(phase = "decoded_apply",
             ?admission, core_ignored = ignored, ?corpse_id, place, item_id = item.details.id,
-            slot = item.slot.0, stack_count = ?item.stack_count, "Loot item")
+            slot = item.slot.0, stack_count = ?item.stack_count, "Loot item");
         }
         LootUpdate::Listed { corpse_id } => {
             info!(
@@ -195,7 +194,7 @@ fn loot(update: &LootUpdate, admission: Option<u64>, ignored: bool, corpse_id: O
                 core_ignored = ignored,
                 corpse_id,
                 "Loot listing complete"
-            )
+            );
         }
         LootUpdate::Taken { place, accepted } => {
             info!(
@@ -206,7 +205,7 @@ fn loot(update: &LootUpdate, admission: Option<u64>, ignored: bool, corpse_id: O
                 place,
                 accepted,
                 "Loot item response"
-            )
+            );
         }
         LootUpdate::Acknowledged { place } => {
             info!(
@@ -216,7 +215,7 @@ fn loot(update: &LootUpdate, admission: Option<u64>, ignored: bool, corpse_id: O
                 ?corpse_id,
                 place,
                 "Loot request acknowledged without delivery proof"
-            )
+            );
         }
         LootUpdate::Closed => info!(
             phase = "decoded_apply",
@@ -251,7 +250,7 @@ fn objects(update: &ObjectUpdate, admission: Option<u64>, ignored: bool) {
                 drop_id,
                 ?taken_by,
                 "Ground object removed"
-            )
+            );
         }
         ObjectUpdate::Kept { player_id } => {
             info!(
@@ -261,7 +260,7 @@ fn objects(update: &ObjectUpdate, admission: Option<u64>, ignored: bool) {
                 player_id,
                 object_id = "not_supplied",
                 "Ground pickup refused"
-            )
+            );
         }
         ObjectUpdate::Container(view) => info!(
             phase = "decoded_apply",
@@ -281,7 +280,7 @@ fn objects(update: &ObjectUpdate, admission: Option<u64>, ignored: bool) {
                 core_ignored = ignored,
                 drop_id,
                 "World container closed by session"
-            )
+            );
         }
     }
 }
