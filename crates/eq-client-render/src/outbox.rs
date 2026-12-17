@@ -113,14 +113,12 @@ pub(crate) const fn is_chat(command: &ClientCommand) -> bool {
 enum Dispatch {
     Ordinary,
     SpellSet,
-    AfterSongStop,
 }
 
-/// A click that only stops a song has no cast wait. A melody can have
-/// already sent its stop, even before the worker clears the old song.
+/// Only the session knows whether a gem press will cast or stop a song.
+/// In either case keep its key until the worker reports the disposition.
 fn cast_producer(
     world: &ClientWorld,
-    dispatch: Dispatch,
     command: &ClientCommand,
 ) -> Option<(u64, eq_client_core::CastProducerKey)> {
     use eq_client_core::CastProducerKey;
@@ -128,11 +126,9 @@ fn cast_producer(
         ClientCommand::Casting(Stamped {
             command: CastCommand::Spell { request_id, .. },
             ..
-        }) if matches!(dispatch, Dispatch::AfterSongStop) || !world.casting().gem_stops_song() => {
-            CastProducerKey::Gem {
-                request_id: *request_id,
-            }
-        }
+        }) => CastProducerKey::Gem {
+            request_id: *request_id,
+        },
         ClientCommand::Inventory(Stamped {
             command: InventoryCommand::Use(request),
             ..
@@ -505,7 +501,7 @@ impl Outbox {
             }
             (command, _) => command,
         };
-        let producer = cast_producer(world, dispatch, &command);
+        let producer = cast_producer(world, &command);
         let edit = Expected::from_command(&command);
         let seat = requested_seat(world, &command);
         let interrupt = interrupts_apply(&command);
@@ -557,23 +553,6 @@ impl Outbox {
     /// session must know. A refusal is not shown; the caller tries again.
     pub(crate) fn tell(&self, world: &ClientWorld, command: ClientCommand) -> bool {
         (self as &dyn Sender).tell(world, command)
-    }
-
-    /// Send through the ordinary queue, carrying the melody's stop ordering.
-    pub(crate) fn post_gem(
-        &self,
-        world: &ClientWorld,
-        after_stop: bool,
-        command: CastCommand,
-    ) -> Result<(), Refusal> {
-        let command = ClientCommand::Casting(self.stamp(world)?.on(command));
-        let dispatch = if after_stop {
-            Dispatch::AfterSongStop
-        } else {
-            Dispatch::Ordinary
-        };
-        self.try_send(world, command, dispatch, None)
-            .inspect_err(|refusal| self.refused(*refusal))
     }
 
     /// Stamps a command made now and sends it.

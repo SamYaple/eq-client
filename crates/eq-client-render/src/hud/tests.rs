@@ -464,17 +464,47 @@ fn titanium_locked_gem_clicks_each_print_once_without_casting_or_echoing_a_song_
     );
     crate::clicks::testing::click(&mut app, gem);
     assert_eq!(number_of_warnings(&app), 3);
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(ClientCommand::Casting(Stamped {
-            command: CastCommand::Spell {
+    let sent = rx.try_recv().unwrap();
+    let ClientCommand::Casting(Stamped {
+        stamp,
+        command:
+            CastCommand::Spell {
                 gem: 0,
                 spell_id: 73,
+                request_id,
                 ..
             },
-            ..
-        }))
-    ));
+    }) = sent
+    else {
+        panic!("wrong song press: {sent:?}");
+    };
+    assert_eq!(stamp.session_id, 8);
+    assert!(world(&app).casting().holds_actions());
+    assert!(rx.try_recv().is_err());
+
+    let reply = |event| {
+        WorldEvent::CastAnswer(Admitted {
+            session_id: 8,
+            event,
+        })
+    };
+    testing::news(
+        &mut online(&mut app),
+        [reply(CastAnswer::Singing { spell_id: None })],
+    );
+    assert!(world(&app).casting().holds_actions());
+    testing::news(
+        &mut online(&mut app),
+        [reply(CastAnswer::ProducerSettled {
+            producer: eq_client_core::CastProducerKey::Gem { request_id },
+            outcome: eq_client_core::CastProducerOutcome::NoCastWait,
+        })],
+    );
+    app.update();
+    assert_eq!(number_of_warnings(&app), 3);
+    assert!(world(&app).casting().singing.is_none());
+    assert!(world(&app).casting().pending.is_none());
+    assert!(world(&app).casting().cast.is_none());
     assert!(
         !world(&app).casting().holds_actions(),
         "a song stop queues no new cast"
@@ -1539,7 +1569,6 @@ fn gem_clicks_cast_or_forget_without_predicting_slots_and_chat_blocks_actions() 
         gem,
         target_id,
         forgetting: false,
-        after_stop: false,
         linked_timer: None,
         checks: requests::CastChecks::default(),
     };
@@ -1616,7 +1645,6 @@ fn a_cast_short_of_mana_goes_to_the_server_as_the_programs_does() {
         gem: 0,
         target_id: 12,
         forgetting: false,
-        after_stop: false,
         linked_timer: None,
         checks: requests::CastChecks::default(),
     };
@@ -1662,7 +1690,6 @@ fn a_gem_cast_meets_the_programs_checks_in_its_order() {
         gem: 0,
         target_id: 12,
         forgetting: false,
-        after_stop: false,
         linked_timer: None,
         checks,
     };

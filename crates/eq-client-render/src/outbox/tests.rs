@@ -446,9 +446,9 @@ fn only_casting_discipline_paths_acquire_an_exact_key_after_enqueue() {
 }
 
 #[test]
-fn only_an_actual_cast_after_the_song_stop_acquires_a_gem_wait() {
+fn every_spell_sent_while_singing_waits_for_its_own_disposition() {
     use eq_client_core::{CastAnswer, CastProducerKey, CastProducerOutcome, stamp::Admitted};
-    let mut world = admitted(vec![Capability::Casting]);
+    let mut world = admitted(vec![Capability::Casting, Capability::StoppingSongs]);
     let answer = |event| {
         WorldUpdate::Game(WorldEvent::CastAnswer(Admitted {
             session_id: 4,
@@ -465,21 +465,34 @@ fn only_an_actual_cast_after_the_song_stop_acquires_a_gem_wait() {
     let outbox = Outbox::new(Some(tx));
     for after_stop in [false, true] {
         let request_id = world.reserve_cast_producer_id().unwrap();
+        if after_stop {
+            outbox
+                .post(&world, |stamp| {
+                    ClientCommand::Casting(stamp.on(CastCommand::StopSong))
+                })
+                .unwrap();
+            assert!(matches!(
+                rx.try_recv(),
+                Ok(ClientCommand::Casting(Stamped {
+                    command: CastCommand::StopSong,
+                    ..
+                }))
+            ));
+            assert!(!world.casting().holds_courtesy());
+        }
         outbox
-            .post_gem(
-                &world,
-                after_stop,
-                CastCommand::Spell {
+            .post(&world, |stamp| {
+                ClientCommand::Casting(stamp.on(CastCommand::Spell {
                     request_id,
                     gem: 1,
                     spell_id: 74,
                     target_id: 7,
-                },
-            )
+                }))
+            })
             .unwrap();
         assert!(matches!(rx.try_recv(), Ok(ClientCommand::Casting(Stamped {
             command: CastCommand::Spell { request_id: sent, .. }, .. })) if sent == request_id));
-        assert_eq!(world.casting().holds_courtesy(), after_stop);
+        assert!(world.casting().holds_courtesy());
         let event = if after_stop {
             CastAnswer::Rejected {
                 spell_id: 74,
@@ -490,7 +503,7 @@ fn only_an_actual_cast_after_the_song_stop_acquires_a_gem_wait() {
             CastAnswer::Singing { spell_id: None }
         };
         world.apply(&answer(event), Instant::now(), &NoSpells);
-        assert_eq!(world.casting().holds_courtesy(), after_stop);
+        assert!(world.casting().holds_courtesy());
         world.apply(
             &answer(CastAnswer::ProducerSettled {
                 producer: CastProducerKey::Gem { request_id },

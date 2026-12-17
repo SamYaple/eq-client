@@ -3592,11 +3592,19 @@ fn submission_app(
     enabled: bool,
     capacity: usize,
 ) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+    submission_app_for_class(enabled, capacity, 2)
+}
+
+fn submission_app_for_class(
+    enabled: bool,
+    capacity: usize,
+    class: u32,
+) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     let mut app = crate::testing::app();
     let mut online = OnlineState::new(true);
     crate::online::testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
     let mut player = crate::online::testing::player(7);
-    player.class = Some(2);
+    player.class = Some(class);
     player.memorized_spells = [Some(14); 8];
     player.spell_refresh_ms = Some([0; 8]);
     crate::online::testing::admit(&mut online, 1, player);
@@ -5159,4 +5167,90 @@ fn a_new_admission_ignores_the_previous_gem_receipt() {
         },
     );
     expect_cast_loot_gate(&mut app, &rx, true);
+}
+
+fn singing_submission(
+    enabled: bool,
+) -> (App, std::sync::mpsc::Receiver<ClientCommand>, Stamp, u64) {
+    let (mut app, rx) = submission_app_for_class(enabled, 8, 8);
+    receive_cast_answer(
+        &mut app,
+        1,
+        eq_client_core::CastAnswer::Singing { spell_id: Some(73) },
+    );
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .casting()
+            .gem_stops_song()
+    );
+    let (stamp, id) = submitted_gem(&mut app, &rx);
+    (app, rx, stamp, id)
+}
+
+#[test]
+fn gem_disposition_predicted_stop_that_casts_holds_loot_until_the_matching_receipt() {
+    use eq_client_core::{CastAnswer, CastProducerOutcome};
+    for enabled in [false, true] {
+        let (mut app, rx, stamp, id) = singing_submission(enabled);
+        expect_cast_loot_gate(&mut app, &rx, false);
+        // The session had already stopped singing and submitted a new spell.
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            CastAnswer::Singing { spell_id: None },
+        );
+        advance_cast_phase(&mut app, stamp, SubmissionPhase::Released);
+        expect_cast_loot_gate(&mut app, &rx, false);
+        crate::online::testing::spell(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            eq_client_core::SpellUpdate::Mana {
+                spell_id: 14,
+                keep_casting: false,
+            },
+        );
+        expect_cast_loot_gate(&mut app, &rx, false);
+        settle_gem(
+            &mut app,
+            stamp.session_id,
+            id,
+            CastProducerOutcome::StatePublished,
+        );
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
+}
+
+#[test]
+fn gem_disposition_stop_only_releases_on_the_worker_answer_without_server_news() {
+    use eq_client_core::{CastAnswer, CastProducerOutcome};
+    for enabled in [false, true] {
+        let (mut app, rx, stamp, id) = singing_submission(enabled);
+        receive_cast_answer(
+            &mut app,
+            stamp.session_id,
+            CastAnswer::Singing { spell_id: None },
+        );
+        let other = app
+            .world()
+            .resource::<OnlineState>()
+            .world()
+            .reserve_cast_producer_id()
+            .unwrap();
+        assert_ne!(id, other);
+        settle_gem(
+            &mut app,
+            stamp.session_id,
+            other,
+            CastProducerOutcome::NoCastWait,
+        );
+        expect_cast_loot_gate(&mut app, &rx, false);
+        settle_gem(
+            &mut app,
+            stamp.session_id,
+            id,
+            CastProducerOutcome::NoCastWait,
+        );
+        expect_cast_loot_gate(&mut app, &rx, true);
+    }
 }

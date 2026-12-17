@@ -4,8 +4,8 @@
 //! (`ClientWorld::start_melody`); the session adds nothing for it.
 
 use bevy::prelude::*;
+use eq_client_core::CastCommand;
 use eq_client_core::{Capability, ClientCommand};
-use eq_client_core::{CastCommand, stamp::Stamp};
 
 /// The Bard's class number, as the program's song test reads it.
 const BARD: u32 = 8;
@@ -41,13 +41,9 @@ pub(crate) fn melody(
         );
     }
     if let Some(gem) = online.take_melody_step() {
-        let stopped = stop_song(&online, &outbox);
+        stop_song(&online, &outbox);
         super::press_gem(
-            if stopped {
-                super::GemIntent::AfterStop(gem)
-            } else {
-                super::GemIntent::Cast(gem)
-            },
+            super::GemIntent::Cast(gem),
             (&mut chat, &mut online, &outbox),
             definitions,
             (&map, options.as_deref()),
@@ -89,18 +85,10 @@ fn start(
 }
 
 /// The program's song stop, as `/stopsong` sends it.
-fn stop_song(online: &crate::online::OnlineState, outbox: &crate::outbox::Outbox) -> bool {
-    outbox
-        .post(online.world(), |stamp| {
-            ClientCommand::Casting(
-                Stamp {
-                    session_id: stamp.session_id,
-                    created: stamp.created,
-                }
-                .on(CastCommand::StopSong),
-            )
-        })
-        .is_ok()
+fn stop_song(online: &crate::online::OnlineState, outbox: &crate::outbox::Outbox) {
+    let _ = outbox.post(online.world(), |stamp| {
+        ClientCommand::Casting(stamp.on(CastCommand::StopSong))
+    });
 }
 
 #[cfg(test)]

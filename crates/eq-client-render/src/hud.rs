@@ -563,8 +563,6 @@ impl GemRightClick<'_, '_> {
 pub(super) enum GemIntent {
     Cast(u8),
     Forget(u8),
-    /// A melody step already queued its separate song stop.
-    AfterStop(u8),
 }
 
 /// Presses a gem through the one request path, as a click or its key
@@ -590,7 +588,7 @@ pub(super) fn press_gem(
     let Some(player) = world.player() else {
         return false;
     };
-    let (GemIntent::Cast(gem) | GemIntent::Forget(gem) | GemIntent::AfterStop(gem)) = press;
+    let (GemIntent::Cast(gem) | GemIntent::Forget(gem)) = press;
     let forgetting = matches!(press, GemIntent::Forget(_));
     let spell = world.gem(usize::from(gem));
     let checks = requests::CastChecks {
@@ -613,7 +611,6 @@ pub(super) fn press_gem(
             gem,
             target_id: world.target().selected.unwrap_or(player.spawn_id),
             forgetting,
-            after_stop: matches!(press, GemIntent::AfterStop(_)),
             linked_timer: spell.and_then(|spell| names.linked_timer(spell)),
             checks,
         },
