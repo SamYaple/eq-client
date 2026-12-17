@@ -734,3 +734,157 @@ fn a_setting_for_what_the_session_does_not_offer_stays_as_it_is() {
     crate::clicks::testing::click(&mut app, checkbox);
     assert!(!app.world().resource::<OptionsState>().on(food));
 }
+
+/// Controlled provider/profile facts; the production Options owner and outbox
+/// still decide whether an actual release can submit a choice.
+fn consent_checkbox_app(
+    offered: bool,
+    reported: Option<bool>,
+) -> (
+    App,
+    std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+    [Entity; 3],
+) {
+    use eq_client_core::corpses::ConsentAudience::{Group, Guild, Raid};
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    let mut app = crate::testing::app();
+    app.insert_resource(crate::outbox::Outbox::new(Some(sender)))
+        .add_systems(Update, corpse_auto_consent);
+    let mut online = OnlineState::new(true);
+    testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
+    let capabilities = if offered {
+        vec![eq_client_core::Capability::CorpseAutoConsent]
+    } else {
+        Vec::new()
+    };
+    testing::enter_with(&mut online, 17, testing::player(7), None, capabilities);
+    testing::news(
+        &mut online,
+        [eq_client_core::WorldEvent::CorpseAutoConsent([reported; 3])],
+    );
+    app.insert_resource(online);
+    let checkboxes = [Group, Raid, Guild].map(|audience| {
+        app.world_mut()
+            .spawn((
+                Interaction::None,
+                AutoConsent(audience),
+                crate::outbox::Needs::AutoConsent(audience),
+            ))
+            .id()
+    });
+    (app, receiver, checkboxes)
+}
+
+fn consent_checkbox_value(app: &App, checkbox: Entity) -> Option<bool> {
+    app.world()
+        .get::<AutoConsent>(checkbox)
+        .unwrap()
+        .checked(app.world().resource::<OnlineState>().world())
+}
+
+fn no_options_command(receiver: &std::sync::mpsc::Receiver<eq_client_core::ClientCommand>) {
+    let outcome = receiver.try_recv();
+    assert!(
+        matches!(outcome, Err(std::sync::mpsc::TryRecvError::Empty)),
+        "unexpected Options command: {outcome:?}"
+    );
+}
+
+#[test]
+fn consent_checkboxes_submit_on_release_and_wait_for_the_typed_sent_answer() {
+    use eq_client_core::corpses::{ConsentAudience, CorpseAnswer};
+    for audience in [
+        ConsentAudience::Group,
+        ConsentAudience::Raid,
+        ConsentAudience::Guild,
+    ] {
+        for before in [false, true] {
+            let (mut app, receiver, checkboxes) = consent_checkbox_app(true, Some(before));
+            let checkbox = checkboxes[audience.index()];
+            app.update();
+            no_options_command(&receiver);
+            assert!(
+                app.world()
+                    .get::<crate::outbox::Needs>(checkbox)
+                    .unwrap()
+                    .offered(app.world().resource::<OnlineState>().world())
+            );
+            assert_eq!(consent_checkbox_value(&app, checkbox), Some(before));
+            crate::clicks::testing::press(&mut app, Some(checkbox));
+            no_options_command(&receiver);
+            assert_eq!(consent_checkbox_value(&app, checkbox), Some(before));
+            crate::clicks::testing::release(&mut app, Some(checkbox));
+            let eq_client_core::ClientCommand::Corpse(Stamped {
+                stamp,
+                command:
+                    CorpseCommand::SetAutoConsent {
+                        audience: sent_audience,
+                        enabled,
+                    },
+            }) = receiver.try_recv().expect("explicit consent choice")
+            else {
+                panic!("expected only the corpse auto-consent choice");
+            };
+            assert_eq!(
+                (stamp.session_id, sent_audience, enabled),
+                (17, audience, !before)
+            );
+            no_options_command(&receiver);
+            app.update();
+            assert_eq!(
+                consent_checkbox_value(&app, checkbox),
+                Some(before),
+                "enqueue is not sent"
+            );
+            no_options_command(&receiver);
+            // Exercise the real typed local-worker completion boundary, not a
+            // server acknowledgement or a direct mutation of the checkmark.
+            testing::news(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                [eq_client_core::WorldEvent::CorpseAnswer(
+                    eq_client_core::stamp::Admitted {
+                        session_id: stamp.session_id,
+                        event: CorpseAnswer::AutoConsentSent {
+                            audience: sent_audience,
+                            enabled,
+                        },
+                    },
+                )],
+            );
+            app.update();
+            assert_eq!(consent_checkbox_value(&app, checkbox), Some(!before));
+            app.update();
+            no_options_command(&receiver);
+        }
+    }
+}
+
+#[test]
+fn consent_checkboxes_require_both_the_capability_and_a_known_profile_value() {
+    for (offered, reported) in [
+        (false, None),
+        (false, Some(false)),
+        (false, Some(true)),
+        (true, None),
+    ] {
+        let (mut app, receiver, checkboxes) = consent_checkbox_app(offered, reported);
+        app.update();
+        no_options_command(&receiver);
+        for checkbox in checkboxes {
+            assert!(
+                !app.world()
+                    .get::<crate::outbox::Needs>(checkbox)
+                    .unwrap()
+                    .offered(app.world().resource::<OnlineState>().world())
+            );
+            assert_eq!(consent_checkbox_value(&app, checkbox), reported);
+            crate::clicks::testing::press(&mut app, Some(checkbox));
+            no_options_command(&receiver);
+            crate::clicks::testing::release(&mut app, Some(checkbox));
+            no_options_command(&receiver);
+            assert_eq!(consent_checkbox_value(&app, checkbox), reported);
+        }
+        app.update();
+        no_options_command(&receiver);
+    }
+}
