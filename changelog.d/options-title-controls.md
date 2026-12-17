@@ -1,0 +1,1 @@
+- Remove the Options minimize button and move its close button slightly inward.
