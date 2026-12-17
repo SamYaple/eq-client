@@ -183,7 +183,7 @@ pub(super) fn use_object(
             eq_client_core::ClientCommand::Item(stamp.on(ItemCommand::PickUp { drop_id }))
         }
     });
-    if container && posted.is_ok() {
+    if posted.is_ok() {
         state.ask_container(drop_id);
     }
     None
@@ -394,6 +394,87 @@ mod tests {
             hit(ray, entries.into_iter(), true).map(|hit| hit.0),
             Some(1)
         );
+    }
+
+    #[test]
+    fn item_click_registers_solicitation_only_after_successful_enqueue() {
+        use eq_client_core::ground::{ContainerView, ObjectUpdate};
+        for available in [false, true] {
+            let mut state = online();
+            crate::online::testing::objects(
+                &mut state,
+                &ObjectUpdate::Spawn(object(71, "IT63_ACTORDEF", 0.0)),
+            );
+            let (sender, queue) = std::sync::mpsc::sync_channel(1);
+            let outbox = crate::outbox::Outbox::new(available.then_some(sender));
+            let _ = use_object(71, &mut state, &outbox);
+            assert_eq!(queue.try_recv().is_ok(), available);
+            assert_eq!(state.world().pending_container_open(), None);
+            crate::online::testing::objects(
+                &mut state,
+                &ObjectUpdate::Container(ContainerView {
+                    player_id: 1,
+                    drop_id: 71,
+                    open: true,
+                    object_type: 17,
+                    icon: 1,
+                    name: "Forge".into(),
+                }),
+            );
+            assert_eq!(state.world().container().is_some(), available);
+        }
+    }
+
+    #[test]
+    fn ordinary_barrel_reopen_uses_new_enqueues_after_actual_release() {
+        use eq_client_core::ground::{ContainerView, ObjectUpdate};
+        let mut state = online();
+        crate::online::testing::objects(
+            &mut state,
+            &ObjectUpdate::Spawn(object(71, "IT63_ACTORDEF", 0.0)),
+        );
+        let (sender, queue) = std::sync::mpsc::sync_channel(1);
+        let outbox = crate::outbox::Outbox::new(Some(sender));
+        let view = || ContainerView {
+            player_id: 1,
+            drop_id: 71,
+            open: true,
+            object_type: 19,
+            icon: 1,
+            name: "Barrel".into(),
+        };
+        let _ = use_object(71, &mut state, &outbox);
+        assert!(matches!(
+            queue.try_recv().unwrap(),
+            eq_client_core::ClientCommand::Item(_)
+        ));
+        crate::online::testing::objects(&mut state, &ObjectUpdate::Container(view()));
+        assert!(state.world().container().is_some());
+        outbox
+            .post(state.world(), |stamp| {
+                eq_client_core::ClientCommand::Container(
+                    stamp.on(ContainerCommand::Close { drop_id: 71 }),
+                )
+            })
+            .unwrap();
+        assert!(matches!(
+            queue.try_recv().unwrap(),
+            eq_client_core::ClientCommand::Container(_)
+        ));
+        state.close_container();
+        crate::online::testing::news(
+            &mut state,
+            [eq_client_core::WorldEvent::Inventory(
+                eq_client_core::inventory::InventoryUpdate::WorldEmptied,
+            )],
+        );
+        let _ = use_object(71, &mut state, &outbox);
+        assert!(matches!(
+            queue.try_recv().unwrap(),
+            eq_client_core::ClientCommand::Item(_)
+        ));
+        crate::online::testing::objects(&mut state, &ObjectUpdate::Container(view()));
+        assert!(state.world().container().is_some());
     }
 
     #[test]
