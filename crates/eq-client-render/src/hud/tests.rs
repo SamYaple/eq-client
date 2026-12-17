@@ -2238,3 +2238,43 @@ fn pending_asks_clear_on_admission_and_only_hold_titanium_book_actions() {
         assert!(!state.world().ability_reply_pending());
     }
 }
+
+fn silent_melody_gem_press(key: KeyCode) {
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    let mut app = bar_app(tx);
+    let mut player = caster();
+    player.class = Some(8);
+    testing::admit(&mut online(&mut app), 8, player);
+    crate::keys::testing::bind(
+        &mut app,
+        crate::keys::Act::Gem(0),
+        crate::keys::Chord::key(KeyCode::F8),
+    );
+    app.world_mut().resource_mut::<hotbar::Bindings>().0[0] = Some(hotbar::Action::Gem(0));
+    assert_eq!(online(&mut app).start_melody(vec![0, 1]), Some(0));
+    assert!(world(&app).casting().singing.is_none());
+    tap(&mut app, key);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ClientCommand::Casting(Stamped {
+            stamp: Stamp { session_id: 8, .. },
+            command: CastCommand::Spell {
+                gem: 0,
+                spell_id: 73,
+                ..
+            }
+        }))
+    ));
+    assert!(rx.try_recv().is_err());
+    assert_eq!(world(&app).casting().melody.gems(), &[] as &[u8]);
+}
+
+#[test]
+fn a_manual_gem_key_clears_a_silent_melody() {
+    silent_melody_gem_press(KeyCode::F8);
+}
+
+#[test]
+fn a_gem_hotbutton_clears_a_silent_melody() {
+    silent_melody_gem_press(KeyCode::Digit1);
+}

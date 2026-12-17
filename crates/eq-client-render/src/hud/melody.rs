@@ -14,7 +14,7 @@ const BARD: u32 = 8;
 /// program's two presses at the player's own gem refresh: the song stop,
 /// then the next gem, cycling. A refused press says its line and the next
 /// refresh plays on; with no refresh the melody stalls, as it has no timer
-/// or retry (reviewer Y1, [I]).
+/// or retry after a missed note.
 pub(crate) fn melody(
     map: Res<crate::keys::KeyMap>,
     mut chat: ResMut<crate::chat::ChatState>,
@@ -84,7 +84,7 @@ fn start(
     online.start_melody(eq_client_core::world::melody_gems(words))
 }
 
-/// The program's song stop, as `/stopsong` sends it.
+/// An internal stop between steps keeps the melody list intact.
 fn stop_song(online: &crate::online::OnlineState, outbox: &crate::outbox::Outbox) {
     let _ = outbox.post(online.world(), |stamp| {
         ClientCommand::Casting(stamp.on(CastCommand::StopSong))
@@ -344,5 +344,61 @@ mod tests {
                 .newest()
                 .contains("/melody 1 2 is not a game command")
         );
+    }
+
+    #[test]
+    fn a_missed_note_waits_for_a_real_refresh_before_the_next_gem() {
+        let (mut app, rx) = bard_app(BARD, true);
+        typed(&mut app, "1 3 2");
+        let first = rx.try_recv().unwrap();
+        let ClientCommand::Casting(Stamped {
+            stamp,
+            command:
+                CastCommand::Spell {
+                    gem: 0,
+                    spell_id: 73,
+                    request_id,
+                    ..
+                },
+        }) = first
+        else {
+            panic!("unexpected first press: {first:?}");
+        };
+        assert_eq!(stamp.session_id, 7);
+        news(
+            &mut app,
+            WorldEvent::Spell(SpellUpdate::Interrupted {
+                caster_id: 12,
+                message_id: 180,
+                caster_name: None,
+            }),
+        );
+        news(
+            &mut app,
+            WorldEvent::Spell(SpellUpdate::Mana {
+                spell_id: 73,
+                keep_casting: false,
+            }),
+        );
+        news(
+            &mut app,
+            WorldEvent::CastAnswer(Admitted {
+                session_id: stamp.session_id,
+                event: CastAnswer::ProducerSettled {
+                    producer: eq_client_core::CastProducerKey::Gem { request_id },
+                    outcome: eq_client_core::CastProducerOutcome::StatePublished,
+                },
+            }),
+        );
+        app.update();
+        let casting = app.world().resource::<OnlineState>().world().casting();
+        assert!(!casting.holds_actions());
+        assert!(!casting.melody.due());
+        assert_eq!(gems(&app), [0, 2, 1]);
+        assert_eq!(sent(&rx), "");
+        refreshed(&mut app, 0, 73);
+        assert_eq!(sent(&rx), "s 3");
+        app.update();
+        assert_eq!(sent(&rx), "");
     }
 }

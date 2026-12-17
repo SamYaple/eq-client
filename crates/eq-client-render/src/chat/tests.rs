@@ -4141,3 +4141,49 @@ fn typed_netstats_prints_the_latest_ping_times_and_sends_nothing() {
         Some(std::sync::mpsc::TryRecvError::Empty)
     );
 }
+
+#[test]
+fn explicit_stop_song_clears_a_silent_melody_and_an_owed_step() {
+    use crate::online::{OnlineState, testing};
+    use eq_client_core::{SpellUpdate, WorldEvent};
+
+    for owed in [false, true] {
+        let mut online = OnlineState::new(true);
+        let (queue, received) = std::sync::mpsc::sync_channel(2);
+        let outbox = crate::outbox::Outbox::new(Some(queue));
+        let mut player = testing::player(7);
+        player.class = Some(8);
+        player.memorized_spells[0] = Some(73);
+        testing::admit(&mut online, 5, player);
+        let refresh = || {
+            WorldEvent::Spell(SpellUpdate::BarRefresh {
+                slot: 0,
+                spell_id: 73,
+                reduction_ms: 0,
+            })
+        };
+        assert_eq!(online.start_melody(vec![0, 1]), Some(0));
+        if owed {
+            testing::news(&mut online, [refresh()]);
+        }
+        let qol = Settings::default();
+        assert!(submit_game_command("/stopsong now", &mut online, &outbox, &qol).is_err());
+        let casting = online.world().casting();
+        assert_eq!(casting.melody.gems(), &[0, 1]);
+        assert_eq!(casting.melody.due(), owed);
+        assert!(casting.singing.is_none());
+        submit_game_command("/stopsong", &mut online, &outbox, &qol).unwrap();
+        assert!(matches!(
+            received.try_recv(),
+            Ok(ClientCommand::Casting(Stamped {
+                stamp: Stamp { session_id: 5, .. },
+                command: CastCommand::StopSong
+            }))
+        ));
+        assert!(received.try_recv().is_err());
+        assert_eq!(online.world().casting().melody.gems(), &[] as &[u8]);
+        assert_eq!(online.take_melody_step(), None);
+        testing::news(&mut online, [refresh()]);
+        assert_eq!(online.take_melody_step(), None);
+    }
+}
