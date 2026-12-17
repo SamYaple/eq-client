@@ -3,9 +3,9 @@
 //! six and the Combat page's four after its fixed ones.
 //!
 //! Until the player first chooses one in this client, nothing is saved and
-//! each button follows the character: the installed client's choice where
-//! its settings file has one, else this client's own order, worked out
-//! again on every entry, so a skill gained later shows as it always has.
+//! each button uses the installed client's saved choice where present. Missing
+//! Abilities choices stay empty until assigned; Combat keeps its existing
+//! default order. Learning a skill never fills or moves an Abilities choice.
 //! The first choice keeps every button as it then is and saves all ten
 //! (recording checklist 6.448). The installed client's file is only read.
 //!
@@ -61,7 +61,7 @@ const fn knight_special(skill: u32) -> Option<KnightAbility> {
 /// What one button holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Slot {
-    /// Not chosen yet: the button follows this client's own order.
+    /// Not chosen yet: Abilities stays empty; Combat follows its default order.
     #[default]
     Follows,
     /// Chosen empty, the program's -1.
@@ -306,28 +306,25 @@ pub(crate) fn empty(world: &ClientWorld, choices: &Choices, button: AbilityButto
     }
 }
 
-/// This client's own order: knight abilities and the at-target abilities
-/// on the Combat page, the rest of those then the others on the Abilities
-/// page.
+/// The Combat page's existing default: knight and at-target abilities.
+/// Abilities is assigned only by the player or an installed saved choice.
 fn ordered(world: &ClientWorld, button: AbilityButton) -> Option<Binding> {
-    let (targeted, other): (Vec<Ability>, Vec<Ability>) = world
+    if button.page == Page::Abilities {
+        return None;
+    }
+    let targeted = world
         .abilities()
         .into_iter()
-        .partition(|ability| ability.at_target());
-    // Only a session that offers them gives these their own buttons, so the
-    // ordinary abilities keep their places everywhere else.
-    let targeted = knight(world)
+        .filter(|ability| ability.at_target())
+        .map(Binding::Ability);
+    // Preserve the Combat page's existing knight and strike defaults.
+    knight(world)
         .filter(|_| world.can(Capability::KnightAbilities))
         .map(Binding::KnightAbility)
         .into_iter()
-        .chain(targeted.into_iter().map(Binding::Ability));
-    match button.page {
-        Page::Combat => targeted.take(COMBAT_BUTTONS).nth(button.index),
-        Page::Abilities => targeted
-            .skip(COMBAT_BUTTONS)
-            .chain(other.into_iter().map(Binding::Ability))
-            .nth(button.index),
-    }
+        .chain(targeted)
+        .take(COMBAT_BUTTONS)
+        .nth(button.index)
 }
 
 /// A row of the skills picker: what it puts on the button, its name, and
@@ -384,8 +381,8 @@ pub(crate) fn offered(world: &ClientWorld, page: Page) -> Vec<Offer> {
 /// this client's own words (6.449).
 pub(crate) const UNUSABLE: &str = "Not available";
 
-/// What a button says: its ability's name, nothing when empty, or
-/// [`UNUSABLE`].
+/// What a button says: its ability's name, its place on an empty Abilities
+/// button, nothing on an empty Combat button, or [`UNUSABLE`].
 pub(crate) fn caption(
     world: &ClientWorld,
     choices: &Choices,
@@ -396,7 +393,13 @@ pub(crate) fn caption(
         Some(Binding::Ability(ability)) => ability.name().into(),
         Some(Binding::KnightAbility(ability)) => ability.name().into(),
         Some(Binding::Discipline(spell)) => crate::disciplines::name(names, spell).into(),
-        _ if empty(world, choices, button) => "".into(),
+        _ if empty(world, choices, button) => {
+            if button.page == Page::Abilities && button.index < ABILITY_BUTTONS {
+                (button.index + 1).to_string().into()
+            } else {
+                "".into()
+            }
+        }
         _ => UNUSABLE.into(),
     }
 }

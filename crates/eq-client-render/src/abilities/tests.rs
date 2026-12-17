@@ -359,8 +359,17 @@ fn a_button_needs_the_ability_it_holds() {
                 .collect(),
         )],
     );
+    let mut choices = Choices::default();
+    choices.choose(
+        online.world(),
+        AbilityButton {
+            page: Page::Abilities,
+            index: 3,
+        },
+        choices::Slot::Skill(Ability::FeignDeath.skill()),
+    );
     let mut app = crate::testing::app();
-    app.init_resource::<Choices>().add_systems(Update, needs);
+    app.insert_resource(choices).add_systems(Update, needs);
     app.insert_resource(online);
     let button = |page, index| {
         (
@@ -382,7 +391,7 @@ fn a_button_needs_the_ability_it_holds() {
 }
 
 #[test]
-fn the_combat_page_takes_four_strikes_and_the_abilities_page_the_rest() {
+fn combat_keeps_four_default_strikes_and_abilities_waits_for_manual_assignment() {
     let online = monk();
     let on = |page, index| match assigned(
         online.world(),
@@ -407,16 +416,7 @@ fn the_combat_page_takes_four_strikes_and_the_abilities_page_the_rest() {
         (0..7)
             .map(|index| on(Page::Abilities, index))
             .collect::<Vec<_>>(),
-        [
-            Some(Ability::EagleStrike),
-            Some(Ability::Taunt),
-            Some(Ability::Mend),
-            Some(Ability::FeignDeath),
-            // Anyone can bandage and fish, so they come last.
-            Some(Ability::BindWound),
-            Some(Ability::Fishing),
-            None
-        ]
+        [None; 7]
     );
 }
 
@@ -598,5 +598,57 @@ fn pending_asks_silently_hold_both_knight_specials() {
         assert!(
             matches!(knight_command(ability, online.world(), stamp), Ok(Some(ClientCommand::Casting(Stamped { command: CastCommand::KnightAbility { ability: sent, .. }, .. }))) if sent == ability)
         );
+    }
+}
+
+#[test]
+fn ability_labels_present_numbers_until_an_explicit_choice_and_after_clearing_it() {
+    let mut app = crate::testing::app();
+    app.insert_resource(monk())
+        .init_resource::<Choices>()
+        .init_resource::<crate::spellbook::SpellNames>()
+        .add_systems(Update, present);
+    let labels: Vec<_> = (0..choices::ABILITY_BUTTONS)
+        .map(|index| {
+            let button = AbilityButton {
+                page: Page::Abilities,
+                index,
+            };
+            app.world_mut()
+                .spawn((
+                    AbilityLabel(button),
+                    Text::new(""),
+                    TextColor(theme::INK_BRIGHT),
+                ))
+                .id()
+        })
+        .collect();
+    app.update();
+    for (index, entity) in labels.iter().enumerate() {
+        assert_eq!(
+            app.world().get::<Text>(*entity).unwrap().0,
+            (index + 1).to_string()
+        );
+    }
+    let place = AbilityButton {
+        page: Page::Abilities,
+        index: 0,
+    };
+    for (slot, caption) in [
+        (choices::Slot::Skill(9), "Bind Wound"),
+        (choices::Slot::Empty, "1"),
+    ] {
+        app.world_mut()
+            .resource_scope(|world, mut chosen: Mut<Choices>| {
+                chosen.choose(world.resource::<OnlineState>().world(), place, slot);
+            });
+        app.update();
+        assert_eq!(app.world().get::<Text>(labels[0]).unwrap().0, caption);
+        for (index, entity) in labels.iter().enumerate().skip(1) {
+            assert_eq!(
+                app.world().get::<Text>(*entity).unwrap().0,
+                (index + 1).to_string()
+            );
+        }
     }
 }

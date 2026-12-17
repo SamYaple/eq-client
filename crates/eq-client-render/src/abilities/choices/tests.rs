@@ -75,7 +75,7 @@ fn a_knights_ability_and_the_disciplines_come_after_the_programs_list() {
 }
 
 #[test]
-fn before_the_first_choice_the_buttons_follow_the_character_then_all_ten_are_kept() {
+fn before_the_first_choice_combat_defaults_follow_the_character_then_all_ten_are_kept() {
     let mut online = character(WARRIOR, 1, &[30]);
     let mut choices = Choices::default();
     let combat = |online: &OnlineState, choices: &Choices, index| {
@@ -129,10 +129,9 @@ fn the_program_keys_carry_only_skill_numbers_and_the_rest_goes_in_the_clients_ow
     );
     choices.choose(online.world(), button(Page::Abilities, 4), Slot::Skill(71));
     let text = choices.text();
-    // Bind Wound is not at a target, so this client's order has it first
-    // on the Abilities page; the knight's ability first on the Combat page,
-    // each knight's ability under its special number.
-    assert!(text.contains("[Abilities]\nAbility1=9\n"));
+    // Unassigned Abilities remain empty; the Combat knight default and
+    // its explicitly selected second copy retain their special numbers.
+    assert!(text.contains("[Abilities]\nAbility1=-1\n"));
     assert!(text.contains(
         "Ability5=71\nAbility6=-1\n[CombatSkills]\nCombatSkill1=107\nCombatSkill2=107\n"
     ));
@@ -239,7 +238,7 @@ fn a_choice_the_client_cannot_use_is_not_empty_and_says_so() {
             &crate::spellbook::SpellNames::default(),
             place
         ),
-        ""
+        "3"
     );
     // A skill no longer held keeps its button; the session refuses a press.
     let fresh = character(ROGUE, 1, &[]);
@@ -285,4 +284,95 @@ fn a_special_number_survives_a_save_and_another_classs_is_kept_unusable() {
         );
         assert_eq!(assigned(rogue.world(), &kept, place), None);
     }
+}
+
+#[test]
+fn fresh_abilities_are_numbered_empty_before_and_after_skills_change() {
+    let choices = Choices::default();
+    let names = crate::spellbook::SpellNames::default();
+    for skills in [&[][..], &ROGUE_SKILLS[..]] {
+        let online = character(ROGUE, 21, skills);
+        for index in 0..ABILITY_BUTTONS {
+            let place = button(Page::Abilities, index);
+            assert_eq!(assigned(online.world(), &choices, place), None);
+            assert!(empty(online.world(), &choices, place));
+            assert_eq!(
+                caption(online.world(), &choices, &names, place),
+                (index + 1).to_string()
+            );
+        }
+        assert!(!choices.kept());
+    }
+    // Combat defaults and knight bindings belong to the separate page.
+    let online = character(PALADIN, 1, &[]);
+    assert_eq!(
+        assigned(online.world(), &choices, button(Page::Combat, 0)),
+        Some(Binding::KnightAbility(KnightAbility::LayOnHands))
+    );
+}
+
+#[test]
+fn a_manual_choice_leaves_other_abilities_empty_and_survives_skill_changes_and_reload() {
+    let online = character(ROGUE, 1, &[55]);
+    let mut choices = Choices::default();
+    let place = button(Page::Abilities, 4);
+    choices.choose(online.world(), place, Slot::Skill(55));
+    let text = choices.text();
+    assert!(choices.kept());
+    assert_eq!(Choices::read(&text), choices);
+    let trained = character(ROGUE, 21, &ROGUE_SKILLS);
+    for index in 0..ABILITY_BUTTONS {
+        let expected = if index == 4 {
+            Some(Binding::Ability(Ability::Fishing))
+        } else {
+            None
+        };
+        assert_eq!(
+            assigned(
+                trained.world(),
+                &Choices::read(&text),
+                button(Page::Abilities, index)
+            ),
+            expected
+        );
+        assert_eq!(
+            choices.slot(button(Page::Abilities, index)),
+            if index == 4 {
+                Slot::Skill(55)
+            } else {
+                Slot::Empty
+            }
+        );
+    }
+    choices.choose(trained.world(), place, Slot::Empty);
+    assert_eq!(Choices::read(&choices.text()).slot(place), Slot::Empty);
+    assert_eq!(
+        caption(
+            trained.world(),
+            &choices,
+            &crate::spellbook::SpellNames::default(),
+            place
+        ),
+        "5"
+    );
+}
+
+#[test]
+fn installed_ability_choices_keep_explicit_assignments_and_leave_missing_slots_empty() {
+    let online = character(ROGUE, 21, &ROGUE_SKILLS);
+    let choices = Choices::installed(&eq_client_assets::ui::AbilityChoices {
+        abilities: [Some(55), Some(-1), None, None, None, None],
+        combat: [None; COMBAT_BUTTONS],
+    });
+    assert_eq!(
+        assigned(online.world(), &choices, button(Page::Abilities, 0)),
+        Some(Binding::Ability(Ability::Fishing))
+    );
+    for index in 1..ABILITY_BUTTONS {
+        assert_eq!(
+            assigned(online.world(), &choices, button(Page::Abilities, index)),
+            None
+        );
+    }
+    assert!(!choices.kept());
 }
