@@ -187,3 +187,173 @@ fn the_guard_catches_each_form_and_skips_tests() {
         )]
     );
 }
+
+// Keep the exit pass exhaustive even when a new owner has no AsMut impl yet.
+mod profile_exit {
+    use super::{Path, fs, skip_item, sources};
+
+    fn production(source: &str) -> String {
+        let mut lines = source.lines().enumerate();
+        let mut result = String::new();
+        while let Some((_, line)) = lines.next() {
+            let code = line.split("//").next().unwrap_or_default().trim_end();
+            if matches!(code.trim_start(), "#[cfg(test)]" | "#[test]") {
+                skip_item(&mut lines);
+            } else {
+                result.push_str(code);
+                result.push('\n');
+            }
+        }
+        result
+    }
+
+    // Use the public spelling in systems.rs for re-exported resources.
+    fn owner(module: &str, name: &str) -> String {
+        match (module, name) {
+            ("map::landmarks", "Landmarks")
+            | ("map::presentation", "Presentation")
+            | ("map::watch", "WatchState") => format!("map::{name}"),
+            ("windows::show", "ShownFiles") => "windows::ShownFiles".into(),
+            ("windows::store", "Store") => "windows::LayoutFiles".into(),
+            // History owns one Known per profile, including inactive characters.
+            ("select_preview::history", "Known") => "select_preview::History".into(),
+            _ => format!("{module}::{name}"),
+        }
+    }
+
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+    }
+
+    // Look for fields, not constructors, save calls or trait implementations.
+    // Treat bare Store conservatively, including grouped imports and aliases.
+    fn holders(module: &str, code: &str) -> Vec<String> {
+        let mut names = vec!["Store"];
+        for part in words(code).collect::<Vec<_>>().windows(3) {
+            if let ["Store", "as", alias] = part {
+                names.push(*alias);
+            }
+        }
+        for alias in code.split("type ").skip(1) {
+            if let Some((left, right)) = alias.split(';').next().unwrap().split_once('=')
+                && let Some(name) = words(left).next()
+                && words(right).any(|word| names.contains(&word))
+            {
+                names.push(name);
+            }
+        }
+        let mut found = Vec::new();
+        for item in code.split("struct ").skip(1) {
+            let Some(start) = item.find(['{', '(', ';']) else {
+                continue;
+            };
+            let end = match item.as_bytes()[start] {
+                b'{' => "}",
+                b'(' => ");",
+                _ => continue,
+            };
+            let Some((fields, _)) = item[start..].split_once(end) else {
+                continue;
+            };
+            let Some(name) = words(&item[..start]).next() else {
+                continue;
+            };
+            for field in words(fields) {
+                if names.contains(&field) {
+                    found.push(owner(module, name));
+                }
+            }
+        }
+        found
+    }
+
+    fn visits(code: &str) -> Vec<String> {
+        let (_, start) = code.split_once("fn finish_profiles(").unwrap();
+        let (body, _) = start.split_once("\n}").unwrap();
+        let mut found = Vec::new();
+        for line in body.lines() {
+            if let Some(path) = line
+                .trim()
+                .strip_prefix("finish::<")
+                .and_then(|call| call.strip_suffix(">(world);"))
+            {
+                found.push(path.trim_start_matches("crate::").to_owned());
+            }
+        }
+        if body.contains("world.get_resource_mut::<select_preview::History>()")
+            && body.contains("for store in history.stores()")
+        {
+            for _ in body.matches("store.attempt_pending_on_exit();") {
+                found.push("select_preview::History".into());
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn every_profile_store_has_one_exit_visit() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../eq-client-render/src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        let mut expected = Vec::new();
+        for file in files {
+            let text = fs::read_to_string(&file).unwrap();
+            if text.contains("Store") {
+                let path = file.strip_prefix(&root).unwrap().with_extension("");
+                let module = path.to_str().unwrap().replace(['/', '\\'], "::");
+                expected.extend(holders(&module, &production(&text)));
+            }
+        }
+        let systems = fs::read_to_string(root.join("systems.rs")).unwrap();
+        let mut actual = visits(&production(&systems));
+        expected.sort();
+        actual.sort();
+        assert_ne!(expected, Vec::<String>::new());
+        assert_eq!(
+            actual, expected,
+            "check profile store owners against finish_profiles"
+        );
+    }
+
+    #[test]
+    fn discovers_new_owners_without_exit_impls_and_ignores_commented_visits() {
+        let code = production(
+            "
+            use crate::profile_files::{Profile, Store as Saved};
+            type Alias = Saved;
+            struct New(Alias);
+            struct State {
+                padding: [u8; 8],
+                data: crate::profile_files::Store,
+            }
+            struct Other(Store);
+            struct Twice { first: Saved, second: Store }
+            struct Unrelated(Storehouse);
+            // struct Old(Store);
+            #[cfg(test)]
+            struct Fixture(Store);
+        ",
+        );
+        assert_eq!(
+            holders("extra", &code),
+            [
+                "extra::New",
+                "extra::State",
+                "extra::Other",
+                "extra::Twice",
+                "extra::Twice"
+            ]
+        );
+        let systems = production(
+            "fn finish_profiles() {
+            finish::<crate::extra::New>(world);
+            // finish::<extra::State>(world);
+}
+fn other() {
+            finish::<extra::Other>(world);
+}",
+        );
+        assert_eq!(visits(&systems), ["extra::New"]);
+    }
+}
