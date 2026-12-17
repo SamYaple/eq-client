@@ -777,16 +777,19 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
             .typed(POISON_ANSWER),
         ),
         // The official client always says where `/autosplit` left it (R8).
-        Notice::AutoSplit(on) => chat(official(
-            Some(if *on { 0x338d } else { 0x338e }),
-            &[],
-            if *on {
-                "You will now share looted coins with your group."
-            } else {
-                "You will no longer share looted coins with your group."
-            },
-            messages,
-        )),
+        Notice::AutoSplit(on) => chat(
+            official(
+                Some(if *on { 0x338d } else { 0x338e }),
+                &[],
+                if *on {
+                    "You will now share looted coins with your group."
+                } else {
+                    "You will no longer share looted coins with your group."
+                },
+                messages,
+            )
+            .typed(273),
+        ),
         Notice::CorpseAutoConsentRequested { audience, enabled } => {
             use eq_client_core::corpses::ConsentAudience;
             let scope = match audience {

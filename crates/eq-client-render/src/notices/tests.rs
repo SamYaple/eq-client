@@ -2,6 +2,17 @@ use super::*;
 use eq_client_core::Coins;
 
 #[test]
+fn autosplit_answers_use_the_installed_toggle_lines_and_color() {
+    let messages = Messages::parse("EQST0002\n0 0\n13197 sharing\n13198 keeping\n");
+    for (on, line) in [(true, "sharing"), (false, "keeping")] {
+        assert_eq!(
+            wording(&Notice::AutoSplit(on), Some(&messages)),
+            [(Place::Chat, Said::official(line).typed(273))]
+        );
+    }
+}
+
+#[test]
 fn partner_trade_item_uses_9028_and_fixed_message_type_ten() {
     let notice = Notice::TradeItemOffered {
         partner: "Peer".into(),

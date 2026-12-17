@@ -1927,6 +1927,10 @@ fn check_qol_page_buttons(
 fn the_options_window_checkboxes_turn_its_options_on_and_off() {
     use eq_client_core::{options::Toggle, qol::Fix};
     assert_eq!(
+        does("OGP_LootAutosplitCheckbox", WindowId::Options),
+        said("/autosplit")
+    );
+    assert_eq!(
         does("ODP_ShowTargetRingCheckbox", WindowId::Options),
         said(crate::options::OptionCheckbox(Toggle::TargetRing))
     );
