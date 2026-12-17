@@ -27,10 +27,9 @@ const WAIT: Duration = Duration::from_secs(20);
 /// A NO DROP loot asked about, or waiting to be.
 #[derive(Default)]
 pub(super) struct Confirm {
-    /// A click and its right-button provenance, until the dialog takes it.
-    wanted: Option<(Question, bool)>,
-    /// The question, its start time and the original button provenance.
-    asking: Option<(Question, Instant, bool)>,
+    /// The question retains the destination chosen by the original click.
+    wanted: Option<Question>,
+    asking: Option<(Question, Instant)>,
 }
 
 impl Confirm {
@@ -38,8 +37,8 @@ impl Confirm {
         self.wanted.is_some() || self.asking.is_some()
     }
 
-    pub(super) const fn want(&mut self, question: Question, right: bool) {
-        self.wanted = Some((question, right));
+    pub(super) const fn want(&mut self, question: Question) {
+        self.wanted = Some(question);
     }
 }
 
@@ -139,12 +138,12 @@ pub(crate) fn confirm(
     real: crate::real_clock::RealClock,
 ) {
     let world = online.world();
-    if let Some((question, since, right)) = trade.no_drop.asking {
+    if let Some((question, since)) = trade.no_drop.asking {
         let answer = asked.answer(question);
         let still = asked_item(world, question).is_some() && trade.loot.is_some();
         if answer == Some(true) && still {
             trade.no_drop.asking = None;
-            take(&mut trade, world, &outbox, question, right, &mut chat);
+            take(&mut trade, world, &outbox, question, &mut chat);
         } else if answer.is_some() {
             trade.no_drop.asking = None;
         } else if !still
@@ -157,26 +156,23 @@ pub(crate) fn confirm(
             trade.no_drop.asking = None;
         }
     }
-    if let Some((question, right)) = trade.no_drop.wanted.take()
+    if let Some(question) = trade.no_drop.wanted.take()
         && trade.no_drop.asking.is_none()
         && asked.ask(question)
     {
-        trade.no_drop.asking = Some((question, real.now(), right));
+        trade.no_drop.asking = Some((question, real.now()));
     }
 }
 
-/// Loots the item the question named, as the click would have.
+/// Yes completes the earlier click. Both buttons already checked casting
+/// when the player asked to loot. Recheck the item and window, not casting.
 fn take(
     trade: &mut TradeState,
     world: &ClientWorld,
     outbox: &Outbox,
     question: Question,
-    right: bool,
     chat: &mut crate::chat::ChatState,
 ) {
-    if trade.range.closing(world) || (right && world.casting().holds_courtesy()) {
-        return;
-    }
     let Question::LootNoDrop {
         corpse_id,
         place,

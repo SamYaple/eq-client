@@ -68,23 +68,21 @@ pub(crate) struct Buttons<'w, 's> {
 }
 
 impl Buttons<'_, '_> {
-    /// The second result identifies only this frame's real right-button take;
-    /// the wire destination flag alone is not input provenance.
     pub(super) fn actions(
         &mut self,
         world: &ClientWorld,
         pressed: &mut Press,
         now: std::time::Instant,
-    ) -> (Vec<Action>, bool) {
+    ) -> Vec<Action> {
         let Some(mouse) = self.mouse.as_deref() else {
             pressed.0.cancel_if(|_| true);
-            return (Vec::new(), false);
+            return Vec::new();
         };
         // Only a fresh manual take uses this choice; hold inspection still runs.
         let take_allowed = !world.casting().holds_courtesy();
         if mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left) {
             pressed.0.cancel_if(|_| true);
-            let actions = if mouse.just_pressed(MouseButton::Left) && take_allowed {
+            return if mouse.just_pressed(MouseButton::Left) && take_allowed {
                 self.controls
                     .iter()
                     .filter_map(|(_, action, interaction, _)| match action {
@@ -100,7 +98,6 @@ impl Buttons<'_, '_> {
             } else {
                 Vec::new()
             };
-            return (actions, false);
         }
         let hovered = if mouse.just_pressed(MouseButton::Right) {
             self.controls
@@ -138,13 +135,10 @@ impl Buttons<'_, '_> {
                         ])
                     }) =>
             {
-                return (
-                    vec![Action::Take {
-                        place: start.place,
-                        auto: true,
-                    }],
-                    true,
-                );
+                return vec![Action::Take {
+                    place: start.place,
+                    auto: true,
+                }];
             }
             Some(Right::Inspect(start)) => {
                 if let Some(items) = self.items.as_deref_mut()
@@ -160,6 +154,6 @@ impl Buttons<'_, '_> {
             }
             _ => {}
         }
-        (Vec::new(), false)
+        Vec::new()
     }
 }
