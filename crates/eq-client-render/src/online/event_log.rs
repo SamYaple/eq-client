@@ -292,6 +292,22 @@ fn object(entry: &eq_client_core::ground::GroundObject, admission: Option<u64>, 
         object_type = entry.object_type, "Ground object record");
 }
 
+/// The remote root was registered after resolution, not proof of visible pixels.
+pub(crate) fn model_created(
+    world: &ClientWorld,
+    id: u16,
+    code: Option<&str>,
+    asset_present: bool,
+    root: bevy::prelude::Entity,
+) {
+    let record = world.spawn(id);
+    info!(phase = "model_resolution", admission = ?world.session_id(),
+        spawn_id = id, kind = ?record.map(|spawn| spawn.state.kind),
+        revision = ?record.map(|spawn| spawn.revision),
+        incarnation = ?record.map(|spawn| spawn.incarnation),
+        model_code = ?code, asset_present, root = ?root, "Remote root registered after model resolution");
+}
+
 /// Only numeric command identity, captured before the outbox moves the command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Intent {
