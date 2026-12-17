@@ -30,6 +30,8 @@ pub(crate) struct Dialect {
     /// The tracking list is built by the client when the skill is pressed (TAKP read 10c);
     /// elsewhere the server sends it.
     pub(crate) builds_track_list: bool,
+    /// A witnessed living-to-corpse conversion ends inherited flight.
+    pub(crate) corpse_conversion_clears_flight: bool,
     /// Spell damage is described to the player it lands on or comes from.
     pub(crate) describes_spell_impacts: bool,
     /// Discipline commands use the SDK's ordinary cast wait.
@@ -111,6 +113,7 @@ pub(crate) struct Dialect {
 const DIALECT_TITANIUM: Dialect = Dialect {
     bazaar_search_window: true,
     builds_track_list: false,
+    corpse_conversion_clears_flight: true,
     describes_spell_impacts: true,
     discipline_cast_wait: true,
     display_weight_read: true,
@@ -149,6 +152,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
 const DIALECT_EQMAC: Dialect = Dialect {
     bazaar_search_window: false,
     builds_track_list: true,
+    corpse_conversion_clears_flight: false,
     describes_spell_impacts: false,
     discipline_cast_wait: false,
     display_weight_read: false,
@@ -187,6 +191,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
 const DIALECT_ROF2: Dialect = Dialect {
     bazaar_search_window: false,
     builds_track_list: false,
+    corpse_conversion_clears_flight: false,
     describes_spell_impacts: false,
     discipline_cast_wait: false,
     display_weight_read: false,
