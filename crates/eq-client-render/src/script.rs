@@ -1313,6 +1313,7 @@ type Observed<'w> = (
         Option<Res<'w, crate::keys::Typing>>,
         Option<Res<'w, crate::report_windows::ReportWindows>>,
         Option<Res<'w, crate::select_preview::Preview>>,
+        crate::skills::ListInputs<'w>,
     ),
 );
 

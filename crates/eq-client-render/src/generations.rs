@@ -65,6 +65,15 @@ pub(crate) const fn merchant_reach(
     }
 }
 
+/// The verified skills picker uses the installed Skills-window presence rule.
+/// Other programs retain their previous learned-skill picker until independently read.
+pub(crate) const fn picker_uses_skill_presence(client: InstalledClient) -> bool {
+    match client {
+        InstalledClient::Titanium => true,
+        InstalledClient::EqMac | InstalledClient::Rof2 => false,
+    }
+}
+
 /// What this crate decides by the server's dialect, one yes or no for each rule.
 #[expect(
     clippy::struct_excessive_bools,

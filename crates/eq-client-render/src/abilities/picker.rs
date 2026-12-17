@@ -145,6 +145,7 @@ pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,
     picker: Res<Picker>,
+    facts: crate::skills::ListInputs,
     mut lists: Query<(Entity, &mut PickRows, Option<&Children>)>,
 ) {
     if lists.is_empty() {
@@ -152,7 +153,7 @@ pub(crate) fn fill(
     }
     let wanted = picker
         .button
-        .map(|button| offered(online.world(), button.page))
+        .map(|button| offered(online.world(), button.page, facts.read()))
         .unwrap_or_default();
     for (entity, mut list, children) in &mut lists {
         if list.drawn.as_ref() == Some(&wanted) {

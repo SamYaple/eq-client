@@ -179,8 +179,13 @@ pub(super) fn state(
     if let (Some(choices), Some(picker)) = (observed.15.0.as_deref(), observed.15.1.as_deref()) {
         let empty = crate::spellbook::SpellNames::default();
         let names = observed.8.as_deref().unwrap_or(&empty);
-        let (buttons, rows) =
-            crate::abilities::choices::report(online.world(), choices, picker, names);
+        let (buttons, rows) = crate::abilities::choices::report(
+            online.world(),
+            choices,
+            picker,
+            names,
+            observed.15.5.read(),
+        );
         info!(
             label,
             kept = choices.kept(),
