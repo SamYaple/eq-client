@@ -113,7 +113,8 @@ pub(super) fn activate(
 pub(crate) fn show(
     online: Res<OnlineState>,
     (controls, guide): (Option<Res<Controls>>, Option<Res<Guide>>),
-    mut buttons: Query<(&Button, &mut Visibility)>,
+    // Group uses the same actions but has invitation twins of its own.
+    mut buttons: Query<(&Button, &mut Visibility), Without<super::Shows>>,
 ) {
     let walking = controls.is_some_and(|controls| controls.choices.walking);
     let finding = guide.as_deref().is_some_and(Guide::active);

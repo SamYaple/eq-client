@@ -88,7 +88,18 @@ impl crate::skinned::SkinWindow for Skin {
                 drawn.insert((Button, JoinButton, SkinButton(site.button.look.clone())));
             })
         } else {
-            crate::skinned::runs(crate::hud::hotbar::command(binding).unwrap_or_default())
+            let command = crate::hud::hotbar::command(binding).unwrap_or_default();
+            // The ordinary pair shares Actions' disabled art and release checks.
+            // Decline still answers the outstanding invitation.
+            match (binding, answers) {
+                (Binding::Invite, false) => {
+                    Bound::makes(command, || crate::skinned::actions_main::Button::Invite)
+                }
+                (Binding::Disband, false) => {
+                    Bound::makes(command, || crate::skinned::actions_main::Button::Disband)
+                }
+                _ => crate::skinned::runs(command),
+            }
         };
         Some(
             bound
