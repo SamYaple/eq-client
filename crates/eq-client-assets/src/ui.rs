@@ -2246,10 +2246,10 @@ fn number(node: roxmltree::Node<'_, '_>, path: &[&str]) -> Option<f32> {
 
 /// A skin name that stays inside the UI directory.
 fn valid_skin(skin: &str) -> bool {
-    !skin.is_empty()
+    skin.chars().any(|c| !matches!(c, '.' | ' '))
         && skin
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' '))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' ' | '.'))
 }
 
 /// A character or world name that keeps a file name inside the installation.

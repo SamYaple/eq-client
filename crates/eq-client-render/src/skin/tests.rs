@@ -330,3 +330,69 @@ fn a_loaded_skin_applies_at_once_and_stays_the_characters() {
     assert_eq!(last_run, "Velious");
     assert_eq!(other, DEFAULT_SKIN);
 }
+
+#[test]
+fn dotted_skin_folders_are_listed_loaded_and_restored_without_renaming() {
+    let mut collision = 0_u32;
+    let root = loop {
+        let candidate =
+            std::env::temp_dir().join(format!("eq-skin-dotted-{}-{collision}", std::process::id()));
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => break candidate,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                collision = collision
+                    .checked_add(1)
+                    .expect("temporary directory counter");
+            }
+            Err(error) => panic!("create fresh skin fixture: {error}"),
+        }
+    };
+    let (install, saves) = (root.join("install"), root.join("saves"));
+    for folder in ["default", "Rustle2.4k"] {
+        std::fs::create_dir_all(install.join("uifiles").join(folder)).unwrap();
+    }
+    std::fs::write(install.join("uifiles/Rustle2.4k/EQUI.xml"), "custom marker").unwrap();
+    std::fs::write(
+        install.join("UI_Example_ExampleWorld.ini"),
+        "[Main]\nUISkin=Rustle2.4k\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(&saves).unwrap();
+    let mut first = app_saving(&install, None, Some(&saves));
+    enter(&mut first, "Example");
+    world(&mut first, "ExampleWorld");
+    first.update();
+    assert_eq!(browser::folders(&install), ["default", "Rustle2.4k"]);
+    assert_eq!(skin(&first), "Rustle2.4k", "official preference");
+    let own = eq_client_assets::ui::skin_file(&install, "Rustle2.4k", "EQUI.xml").unwrap();
+    assert_eq!(std::fs::read_to_string(own).unwrap(), "custom marker");
+    let said = load_skin(&mut first, "/loadskin RUSTLE2.4K 1");
+    assert_eq!(skin(&first), "Rustle2.4k");
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("Loading the Rustle2.4k UI skin.")
+    );
+    let saved = saves.join(crate::profile_files::exact_name(
+        FILE,
+        &crate::profile_files::CharacterProfile {
+            world: "ExampleWorld".into(),
+            character: "Example".into(),
+        },
+    ));
+    assert_eq!(
+        std::fs::read_to_string(saved).unwrap(),
+        "# eq-client UI skin v1\nRustle2.4k\n"
+    );
+    let mut again = app_saving(&install, None, Some(&saves));
+    enter(&mut again, "Example");
+    world(&mut again, "ExampleWorld");
+    again.update();
+    assert_eq!(skin(&again), "Rustle2.4k", "saved preference");
+    for invalid in [".", "..", " . . ", "../default", "..\\default", "C:skin"] {
+        assert_eq!(read_saved(&format!("{HEADER}\n{invalid}\n")), None);
+        let _ = load_skin(&mut again, &format!("/loadskin {invalid}"));
+        assert_eq!(skin(&again), "Rustle2.4k", "{invalid:?}");
+    }
+    assert!(install.join("uifiles/Rustle2.4k").is_dir());
+    std::fs::remove_dir_all(root).unwrap();
+}
