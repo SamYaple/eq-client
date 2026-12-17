@@ -1004,7 +1004,7 @@ impl WindowId {
             Self::AdvancedDisplay => floating(
                 "Advanced Options",
                 Placement::TopLeft(146.0, 70.0),
-                false,
+                true,
                 &[],
             ),
             // Where the skin places it; it opens with a guildmaster's answer

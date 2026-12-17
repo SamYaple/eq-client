@@ -56,6 +56,11 @@ fn installed_loot_skins_keep_effective_first_open_and_cached_reopen_positions() 
     use eq_client_assets::{sidl::Library, ui::InstalledClient};
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     crate::compass::installed_tracked_compass(&directory);
+    for skin in ["default", "velious"] {
+        for scale in [1.0, 1.5] {
+            advanced_display_from_options(&directory, skin, scale);
+        }
+    }
     let defaults = InstalledClient::Titanium
         .settings(&directory)
         .window_defaults();
@@ -188,6 +193,160 @@ fn a_newly_skinned_loot_frame_does_not_inherit_unplaced_fallback_edges() {
         };
         assert_eq!(rectangle(&app, new), expected, "explicit={explicit}");
         assert_eq!(app.world().get::<Frame>(new).unwrap().placed(), explicit);
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn advanced_frame(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(Entity, &WindowId), With<Frame>>()
+        .iter(world)
+        .find_map(|(entity, id)| (*id == WindowId::AdvancedDisplay).then_some(entity))
+}
+
+fn advanced_button(app: &mut App) -> Entity {
+    let world = app.world_mut();
+    let entity = world
+        .query::<(Entity, &crate::skinned::SkinId, &SelectorButton)>()
+        .iter(world)
+        .find_map(|(entity, skin, toggle)| {
+            (skin.window == WindowId::Options
+                && skin.id == "ODP_AdvancedButton"
+                && toggle.0 == WindowId::AdvancedDisplay)
+                .then_some(entity)
+        })
+        .unwrap();
+    // Follow the real authored page instead of assuming its tab index/order.
+    let mut ancestor = entity;
+    let mut pages = Vec::new();
+    while let Some(parent) = world.get::<ChildOf>(ancestor) {
+        ancestor = parent.parent();
+        if let Some(page) = world.get::<crate::skinned::SkinPage>(ancestor) {
+            pages.push(page.clone());
+        }
+    }
+    for page in pages {
+        world
+            .resource_mut::<crate::skinned::Tabs>()
+            .choose_page(&page);
+    }
+    app.update();
+    let mut ancestor = entity;
+    loop {
+        if let Some(node) = app.world().get::<Node>(ancestor) {
+            assert_ne!(
+                node.display,
+                Display::None,
+                "hidden Advanced button ancestor {ancestor:?}"
+            );
+        }
+        let Some(parent) = app.world().get::<ChildOf>(ancestor) else {
+            break;
+        };
+        ancestor = parent.parent();
+    }
+    entity
+}
+
+fn advanced_display_from_options(directory: &std::path::Path, skin: &str, scale: f32) {
+    let mut app = skin_app(directory);
+    app.insert_resource(UiScale(scale))
+        .add_systems(
+            Update,
+            (stack::toggle, crate::skinned::close, crate::skinned::frames)
+                .chain()
+                .before(crate::skinned::apply),
+        )
+        .add_systems(Update, crate::skinned::tabs.after(crate::skinned::apply));
+    app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = skin.into();
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::Options);
+    app.update();
+    assert!(
+        app.world()
+            .resource::<crate::skinned::Skinned>()
+            .has(WindowId::Options),
+        "{skin} {scale}"
+    );
+    let button = advanced_button(&mut app);
+    assert!(advanced_frame(&mut app).is_none());
+    crate::clicks::testing::press(&mut app, Some(button));
+    assert!(
+        !app.world()
+            .resource::<Shown>()
+            .displayed(WindowId::AdvancedDisplay)
+    );
+    crate::clicks::testing::release(&mut app, None);
+    assert!(advanced_frame(&mut app).is_none(), "cancelled press");
+    for reopening in [false, true] {
+        crate::clicks::testing::press(&mut app, Some(button));
+        assert!(advanced_frame(&mut app).is_none(), "press is not release");
+        crate::clicks::testing::release(&mut app, Some(button));
+        assert!(
+            app.world()
+                .resource::<Shown>()
+                .displayed(WindowId::AdvancedDisplay),
+            "{skin} {scale}, reopening={reopening}"
+        );
+        let frame = advanced_frame(&mut app).expect("released Advanced button creates its frame");
+        assert_ne!(
+            app.world().get::<Node>(frame).unwrap().display,
+            Display::None
+        );
+        assert!(
+            app.world()
+                .resource::<crate::skinned::Skinned>()
+                .has(WindowId::AdvancedDisplay),
+            "{skin} {scale}"
+        );
+        app.update();
+        assert_eq!(advanced_frame(&mut app), Some(frame), "no repeated toggle");
+        // Use the authored close box when present, otherwise normal Escape.
+        let close = app
+            .world_mut()
+            .query::<(Entity, &crate::skinned::Closes)>()
+            .iter(app.world())
+            .find_map(|(entity, closes)| (closes.0 == WindowId::AdvancedDisplay).then_some(entity));
+        if let Some(close) = close {
+            crate::clicks::testing::click(&mut app, close);
+        } else {
+            *app.world_mut().resource_mut::<crate::escape::Escape>() =
+                crate::escape::Escape::Close(WindowId::AdvancedDisplay);
+            app.update();
+            *app.world_mut().resource_mut::<crate::escape::Escape>() =
+                crate::escape::Escape::Unused;
+        }
+        assert!(
+            !app.world()
+                .resource::<Shown>()
+                .displayed(WindowId::AdvancedDisplay)
+        );
+        assert!(advanced_frame(&mut app).is_none(), "closed frame retired");
+        assert!(app.world().resource::<Shown>().displayed(WindowId::Options));
+    }
+}
+
+#[test]
+fn advanced_display_options_button_opens_on_release_and_reopens() {
+    let directory = std::env::temp_dir().join(format!("eq-advanced-toggle-{}", std::process::id()));
+    let skin = directory.join("uifiles/default");
+    std::fs::create_dir_all(&skin).unwrap();
+    for file in ["EQUI_Animations.xml", "EQUI_Templates.xml"] {
+        std::fs::write(skin.join(file), "<XML/>").unwrap();
+    }
+    std::fs::write(skin.join("EQUI_OptionsWindow.xml"), r#"<XML>
+<Button item="ODP_AdvancedButton"><ScreenID>ODP_AdvancedButton</ScreenID><Location><X>20</X><Y>30</Y></Location><Size><CX>120</CX><CY>24</CY></Size><Text>Advanced</Text></Button>
+<Screen item="OptionsWindow"><Size><CX>220</CX><CY>140</CY></Size><Pieces>ODP_AdvancedButton</Pieces></Screen></XML>"#).unwrap();
+    std::fs::write(
+        skin.join("EQUI_AdvancedDisplayOptionsWnd.xml"),
+        r#"<XML>
+<Screen item="AdvancedDisplayOptionsWindow"><Size><CX>240</CX><CY>180</CY></Size></Screen></XML>"#,
+    )
+    .unwrap();
+    for scale in [1.0, 1.5] {
+        advanced_display_from_options(&directory, "default", scale);
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
