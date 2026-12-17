@@ -192,3 +192,331 @@ fn an_actions_invite_click_uses_the_ordinary_command_and_ineligible_clicks_send_
         Some(std::sync::mpsc::TryRecvError::Empty)
     );
 }
+
+fn label_layout(app: &mut App, scale: f32) {
+    use bevy::{
+        app::{HierarchyPropagatePlugin, PropagateSet, TaskPoolPlugin},
+        asset::AssetPlugin,
+        camera::{ComputedCameraValues, RenderTargetInfo},
+        image::ImagePlugin,
+        text::TextPlugin,
+        ui::{
+            ui_layout_system,
+            ui_surface::UiSurface,
+            update::{propagate_ui_target_cameras, update_clipping_system},
+            widget::{measure_text_system, text_system},
+        },
+    };
+    app.add_plugins((
+        TaskPoolPlugin::default(),
+        AssetPlugin::default(),
+        ImagePlugin::default(),
+        TextPlugin,
+        bevy::camera::visibility::VisibilityPlugin,
+    ))
+    .init_resource::<Assets<Mesh>>()
+    .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+    .add_plugins(HierarchyPropagatePlugin::<ComputedUiTargetCamera>::new(
+        PostUpdate,
+    ))
+    .add_plugins(HierarchyPropagatePlugin::<ComputedUiRenderTargetInfo>::new(
+        PostUpdate,
+    ))
+    .init_resource::<UiSurface>()
+    .insert_resource(UiScale(scale))
+    .add_systems(
+        PostUpdate,
+        (
+            propagate_ui_target_cameras,
+            measure_text_system,
+            ui_layout_system,
+            text_system,
+            update_clipping_system,
+        )
+            .chain()
+            .after(bevy::text::load_font_assets_into_font_collection)
+            .after(bevy::text::detect_text_needs_rerender),
+    )
+    .configure_sets(
+        PostUpdate,
+        PropagateSet::<ComputedUiTargetCamera>::default()
+            .after(propagate_ui_target_cameras)
+            .before(measure_text_system),
+    )
+    .configure_sets(
+        PostUpdate,
+        PropagateSet::<ComputedUiRenderTargetInfo>::default()
+            .after(propagate_ui_target_cameras)
+            .before(measure_text_system),
+    );
+    app.world_mut().spawn((
+        Camera2d,
+        Camera {
+            computed: ComputedCameraValues {
+                target_info: Some(RenderTargetInfo {
+                    physical_size: UVec2::new(1000, 900),
+                    scale_factor: 1.0,
+                }),
+                ..default()
+            },
+            ..default()
+        },
+    ));
+}
+
+fn label_online() -> OnlineState {
+    let mut player = testing::player(1);
+    player.class = Some(9);
+    let mut skills = vec![0; 100];
+    for skill in [9, 55] {
+        skills[skill] = 10;
+    }
+    player.skills = Some(skills);
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 7, player);
+    online
+}
+
+fn label_button(app: &mut App, id: &str, words: &str, dimensions: Vec2) -> Entity {
+    use crate::{
+        skinned::{Site, SkinWindow},
+        windows::WindowId,
+    };
+    use bevy::ecs::system::RunSystemOnce;
+    use eq_client_assets::{
+        sidl::{Button as Authored, ButtonLook},
+        ui::Area,
+    };
+    let button = Authored {
+        id: Some(id.into()),
+        area: Area {
+            x: 0.0,
+            y: 0.0,
+            width: dimensions.x,
+            height: dimensions.y,
+        },
+        placed: true,
+        anchors: None,
+        look: ButtonLook::default(),
+        checkbox: false,
+        text: Some(words.into()),
+        text_color: Some([255; 3]),
+        font: if id.starts_with("ASP_") {
+            Some(2)
+        } else if id.starts_with("AMP_") {
+            None
+        } else {
+            Some(1)
+        },
+        decal: None,
+        decal_area: None,
+        decal_grid: None,
+        tooltip: None,
+    };
+    let bound = Skin.button(id, WindowId::ActionsWindow).unwrap();
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands| {
+            let site = Site {
+                button: &button,
+                area: button.area,
+                owner: WindowId::ActionsWindow,
+            };
+            let root = commands
+                .spawn(Node {
+                    width: px(dimensions.x),
+                    height: px(dimensions.y),
+                    ..default()
+                })
+                .id();
+            bound.attach(&mut commands.entity(root), &site);
+            commands.entity(root).with_children(|inner| {
+                assert!(
+                    bound.draw_inside(inner, &site, Color::WHITE),
+                    "Actions owns each caption"
+                );
+            });
+            root
+        })
+        .unwrap()
+}
+
+fn label_scene(scale: f32) -> App {
+    let mut app = crate::testing::app();
+    let online = label_online();
+    let mut choices = crate::abilities::Choices::default();
+    for (id, skill) in [
+        ("AAP_FirstAbilityButton", 9),
+        ("AAP_SecondAbilityButton", 55),
+        ("ACP_FirstAbilityButton", 9),
+    ] {
+        choices.choose(
+            online.world(),
+            crate::abilities::AbilityButton::named(id).unwrap(),
+            crate::abilities::choices::Slot::Skill(skill),
+        );
+    }
+    choices.choose(
+        online.world(),
+        crate::abilities::AbilityButton::named("AAP_ThirdAbilityButton").unwrap(),
+        crate::abilities::choices::Slot::Empty,
+    );
+    app.insert_resource(online)
+        .insert_resource(choices)
+        .insert_resource(crate::socials::State::bound_for_test("/social set Test | /sit").0)
+        .add_systems(
+            Update,
+            (crate::abilities::present, crate::socials::page::present).chain(),
+        );
+    label_layout(&mut app, scale);
+    app
+}
+
+fn label_text(app: &mut App, button: Entity) -> Entity {
+    app.world_mut()
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .find_map(|(entity, _)| {
+            let mut parent = entity;
+            while let Some(above) = app.world().get::<ChildOf>(parent) {
+                parent = above.parent();
+                if parent == button {
+                    return Some(entity);
+                }
+            }
+            None
+        })
+        .unwrap()
+}
+
+fn label_ready(app: &mut App) {
+    for _ in 0..8 {
+        app.update();
+        let world = app.world_mut();
+        let expected = world
+            .query::<&Text>()
+            .iter(world)
+            .filter(|text| !text.0.is_empty())
+            .count();
+        let ready = world
+            .query::<(&Text, &bevy::text::TextLayoutInfo)>()
+            .iter(world)
+            .filter(|(text, layout)| !text.0.is_empty() && !layout.glyphs.is_empty())
+            .count();
+        if expected > 0 && ready == expected {
+            return;
+        }
+    }
+    panic!("Actions labels did not shape");
+}
+
+#[test]
+fn actions_labels_center_real_text_on_both_axes_and_keep_bind_wound_on_two_lines() {
+    for scale in [1.0, 1.5] {
+        for main_width in [90.0, 134.0] {
+            let mut app = label_scene(scale);
+            let mut roots = Vec::new();
+            for (id, words, size) in [
+                ("AAP_FirstAbilityButton", "", Vec2::splat(40.0)),
+                ("AAP_SecondAbilityButton", "", Vec2::splat(40.0)),
+                ("ACP_FirstAbilityButton", "", Vec2::splat(40.0)),
+                ("AMP_CampButton", "Camp", Vec2::new(main_width, 20.0)),
+                ("ASP_SocialButton1", "", Vec2::new(50.0, 20.0)),
+                ("AAP_ThirdAbilityButton", "", Vec2::splat(40.0)),
+            ] {
+                roots.push(label_button(&mut app, id, words, size));
+            }
+            label_ready(&mut app);
+            let mut heights = Vec::new();
+            for root in &roots {
+                let text = label_text(&mut app, *root);
+                let world = app.world();
+                let social = world.get::<crate::socials::page::Caption>(text).is_some();
+                assert_eq!(
+                    world.get::<TextColor>(text).unwrap().0,
+                    if social {
+                        Color::srgb_u8(32, 32, 32)
+                    } else {
+                        Color::BLACK
+                    }
+                );
+                assert_eq!(
+                    world.get::<TextFont>(text).unwrap().font_size,
+                    crate::theme::font(if social {
+                        crate::theme::Size::Body
+                    } else {
+                        crate::theme::Size::Small
+                    })
+                    .font_size
+                );
+                if world.get::<Text>(text).unwrap().0.is_empty() {
+                    continue;
+                }
+                let rect = crate::windows::logical_rect(
+                    world.get::<ComputedNode>(text).unwrap(),
+                    world.get::<UiGlobalTransform>(text).unwrap(),
+                );
+                let outer = crate::windows::logical_rect(
+                    world.get::<ComputedNode>(*root).unwrap(),
+                    world.get::<UiGlobalTransform>(*root).unwrap(),
+                );
+                assert!(
+                    (rect.center() - outer.center()).abs().max_element() <= 1.0,
+                    "{scale}: {rect:?} in {outer:?}"
+                );
+                assert!(rect.min.cmpge(outer.min).all() && rect.max.cmple(outer.max).all());
+                heights.push(rect.height());
+            }
+            assert!(
+                (heights[0] - 2.0 * heights[1]).abs() <= 1.0,
+                "Bind Wound must have two centred lines"
+            );
+        }
+    }
+}
+
+#[test]
+fn actions_ability_ink_stays_dark_after_presentation_and_retains_recovery_distinction() {
+    use eq_client_core::{
+        abilities::{Ability, AbilityAnswer},
+        stamp::Admitted,
+    };
+    let mut app = label_scene(1.0);
+    let button = label_button(&mut app, "AAP_SecondAbilityButton", "", Vec2::splat(40.0));
+    let place = crate::abilities::AbilityButton::named("AAP_SecondAbilityButton").unwrap();
+    let other = app
+        .world_mut()
+        .spawn((
+            crate::abilities::AbilityLabel(place),
+            Text::default(),
+            TextColor(Color::WHITE),
+        ))
+        .id();
+    app.update();
+    let label = label_text(&mut app, button);
+    assert_eq!(app.world().get::<Text>(label).unwrap().0, "Fishing");
+    assert_eq!(app.world().get::<TextColor>(label).unwrap().0, Color::BLACK);
+    assert_eq!(
+        app.world().get::<TextColor>(other).unwrap().0,
+        crate::theme::INK_BRIGHT
+    );
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::AbilityAnswer(Admitted {
+            session_id: 7,
+            event: AbilityAnswer::Used {
+                ability: Ability::Fishing,
+                ready_in: std::time::Duration::from_secs(30),
+                string_id: None,
+            },
+        })],
+    );
+    app.update();
+    assert_eq!(
+        app.world().get::<TextColor>(label).unwrap().0,
+        Color::srgb_u8(80, 80, 80)
+    );
+    assert_eq!(
+        app.world().get::<TextColor>(other).unwrap().0,
+        crate::theme::INK_DIM
+    );
+}

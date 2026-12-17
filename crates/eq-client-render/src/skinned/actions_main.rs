@@ -126,14 +126,57 @@ pub(crate) fn show(
     }
 }
 
-/// The words a button's window writes on it: blank until it does, wrapped
-/// and centred as a square button's are.
-fn written(site: &crate::skinned::Site, ink: Color) -> impl Bundle {
-    (
-        crate::theme::text("", crate::theme::Size::Small, ink),
-        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-        crate::skinned::at(1.0, 2.0, site.area.width - 2.0, site.area.height - 4.0),
-    )
+/// Marks only captions on this window's light stone button faces.
+#[derive(Component)]
+pub(crate) struct Caption;
+
+impl Caption {
+    pub(crate) fn ability_ink(waiting: bool) -> Color {
+        if waiting {
+            Color::srgb_u8(80, 80, 80)
+        } else {
+            Color::BLACK
+        }
+    }
+
+    /// Keep the social's chosen hue, using a dark variant on the stone face.
+    pub(crate) fn social_ink(rgb: [u8; 3]) -> Color {
+        crate::skinned::rgb(rgb.map(|channel| channel / 3))
+    }
+}
+
+/// A centered, wrapped caption inside the authored face. The text keeps its
+/// dynamic owner while the container centers its actual shaped height.
+fn written(
+    inner: &mut ChildSpawnerCommands,
+    site: &crate::skinned::Site,
+    owner: impl Bundle,
+    words: &str,
+    ink: Color,
+) {
+    let mut node = crate::skinned::at(1.0, 2.0, site.area.width - 2.0, site.area.height - 4.0);
+    node.justify_content = JustifyContent::Center;
+    node.align_items = AlignItems::Center;
+    node.overflow = Overflow::clip();
+    inner
+        .spawn((
+            node,
+            bevy::ui::FocusPolicy::Pass,
+            bevy::picking::Pickable::IGNORE,
+        ))
+        .with_child((
+            owner,
+            Caption,
+            crate::theme::text(words, crate::skinned::font(site.button.font), ink),
+            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+            Node {
+                width: percent(100),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            bevy::ui::FocusPolicy::Pass,
+            bevy::picking::Pickable::IGNORE,
+        ));
 }
 
 /// How the Actions window binds its skin's buttons: the Main page's sit,
@@ -170,8 +213,14 @@ impl crate::skinned::SkinWindow for Skin {
             let bound = Bound::carries(control).and(Needs::Nothing);
             return Some(match control {
                 crate::socials::page::Control::Slot(slot) => {
-                    bound.inside(move |inner, site, ink| {
-                        inner.spawn((crate::socials::page::Caption(slot), written(site, ink)));
+                    bound.inside(move |inner, site, _ink| {
+                        written(
+                            inner,
+                            site,
+                            crate::socials::page::Caption(slot),
+                            "",
+                            Color::BLACK,
+                        );
                     })
                 }
                 crate::socials::page::Control::Turn(_) => bound,
@@ -184,8 +233,14 @@ impl crate::skinned::SkinWindow for Skin {
                         Pickable(Source::Ability(place)),
                         Needs::Capability(Capability::Abilities),
                     ))
-                    .inside(move |inner, site, ink| {
-                        inner.spawn((crate::abilities::AbilityLabel(place), written(site, ink)));
+                    .inside(move |inner, site, _ink| {
+                        written(
+                            inner,
+                            site,
+                            crate::abilities::AbilityLabel(place),
+                            "",
+                            Color::BLACK,
+                        );
                     }),
             );
         }
@@ -212,7 +267,7 @@ impl crate::skinned::SkinWindow for Skin {
                 None => bound,
             }
         };
-        Some(match id {
+        let bound = match id {
             "ACP_MeleeAttackButton" => bound(Binding::Attack),
             "ACP_RangeAttackButton" => bound(Binding::RangedAttack),
             "AMP_SitButton" => bound(Binding::Sit).twin(Some(Shows::WhilePlayerSits(false))),
@@ -226,7 +281,17 @@ impl crate::skinned::SkinWindow for Skin {
             "AMP_FindButton" => main(Button::Find, None).and(Needs::Missing).dim(true),
             "AMP_EndFindButton" => main(Button::EndFind, None),
             _ => return None,
-        })
+        };
+        let dim = bound.is_dim();
+        Some(bound.inside(move |inner, site, _ink| {
+            written(
+                inner,
+                site,
+                (),
+                site.button.text.as_deref().unwrap_or(""),
+                Caption::ability_ink(dim),
+            );
+        }))
     }
 }
 

@@ -294,16 +294,27 @@ pub(crate) fn input(
     }
 }
 
+type AbilityLabels<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static AbilityLabel,
+        &'static mut Text,
+        &'static mut TextColor,
+        Has<crate::skinned::actions_main::Caption>,
+    ),
+>;
+
 /// Names each button's ability, greyed while its timer runs.
 pub(crate) fn present(
     online: Res<OnlineState>,
     choices: Res<Choices>,
     names: Res<crate::spellbook::SpellNames>,
-    mut labels: Query<(&AbilityLabel, &mut Text, &mut TextColor)>,
+    mut labels: AbilityLabels,
     real: crate::real_clock::RealClock,
 ) {
     let now = real.now();
-    for (AbilityLabel(button), mut text, mut color) in &mut labels {
+    for (AbilityLabel(button), mut text, mut color, actions) in &mut labels {
         let binding = assigned(online.world(), &choices, *button);
         let wanted = choices::caption(online.world(), &choices, &names, *button);
         if text.0 != wanted {
@@ -323,7 +334,9 @@ pub(crate) fn present(
             }
             _ => false,
         };
-        let ink = if waiting {
+        let ink = if actions {
+            crate::skinned::actions_main::Caption::ability_ink(waiting)
+        } else if waiting {
             theme::INK_DIM
         } else {
             theme::INK_BRIGHT

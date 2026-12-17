@@ -110,3 +110,62 @@ fn social_palette_reads_the_referenced_editor_buttons_from_the_active_skin() {
     assert_eq!(palette(Some(&screen))[4], None);
     assert_eq!(palette(None), [None; 20]);
 }
+
+#[test]
+fn actions_social_captions_keep_dark_color_choices_and_leave_other_surfaces_alone() {
+    use crate::skinned::actions_main::Caption as ActionsCaption;
+    let mut app = crate::testing::app();
+    app.insert_resource(records()).add_systems(Update, present);
+    let marked = app
+        .world_mut()
+        .spawn((
+            Caption(0),
+            ActionsCaption,
+            Text::default(),
+            TextColor(Color::WHITE),
+        ))
+        .id();
+    let ordinary = app
+        .world_mut()
+        .spawn((Caption(0), Text::default(), TextColor(Color::WHITE)))
+        .id();
+    let empty = app
+        .world_mut()
+        .spawn((
+            Caption(11),
+            ActionsCaption,
+            Text::default(),
+            TextColor(Color::WHITE),
+        ))
+        .id();
+    for (page, expected) in [(0, "First"), (9, "Last"), (0, "First")] {
+        app.world_mut().resource_mut::<State>().page = page;
+        app.update();
+        assert_eq!(app.world().get::<Text>(marked).unwrap().0, expected);
+        assert_eq!(app.world().get::<Text>(ordinary).unwrap().0, expected);
+        assert_eq!(
+            app.world().get::<TextColor>(marked).unwrap().0,
+            Color::srgb_u8(32, 32, 32)
+        );
+        assert_eq!(
+            app.world().get::<TextColor>(ordinary).unwrap().0,
+            Color::srgb_u8(96, 96, 96)
+        );
+        assert_eq!(
+            app.world().get::<Text>(empty).unwrap().0,
+            if page == 9 { "End" } else { "" }
+        );
+    }
+    for (input, expected) in [
+        ([255, 0, 0], [85, 0, 0]),
+        ([0, 255, 0], [0, 85, 0]),
+        ([0, 0, 255], [0, 0, 85]),
+        ([255; 3], [85; 3]),
+        ([25, 51, 75], [8, 17, 25]),
+    ] {
+        assert_eq!(
+            ActionsCaption::social_ink(input),
+            crate::skinned::rgb(expected)
+        );
+    }
+}
