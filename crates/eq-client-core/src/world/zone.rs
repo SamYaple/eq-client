@@ -38,17 +38,48 @@ pub(super) enum EntryStage {
     Receiving,
 }
 
-pub(super) struct ObjectClick {
+struct ObjectClick {
     admission: u64,
     actor: u16,
     object: crate::ground::GroundObject,
     sent: Instant,
 }
-pub(super) struct ObjectClickGrant {
+struct ObjectClickGrant {
     admission: u64,
     actor: u16,
-    pub(super) object: crate::ground::GroundObject,
-    pub(super) closing: bool,
+    object: crate::ground::GroundObject,
+    closing: bool,
+}
+
+/// Tracks generic clicks for one admission. An ambiguous or exhausted
+/// history cannot authorize another container view.
+#[derive(Default)]
+pub(super) struct ObjectClicks {
+    pending: BTreeMap<u32, Option<ObjectClick>>,
+    exhausted: bool,
+    grant: Option<ObjectClickGrant>,
+}
+
+impl ObjectClicks {
+    fn invalidate_pending(&mut self) {
+        for click in self.pending.values_mut() {
+            *click = None;
+        }
+    }
+
+    pub(super) fn supersede(&mut self) {
+        self.invalidate_pending();
+        self.grant = None;
+    }
+
+    pub(super) fn close(&mut self, closing: Option<u32>) {
+        if let Some(grant) = &mut self.grant
+            && closing == Some(grant.object.drop_id)
+        {
+            grant.closing = true;
+        }
+        self.invalidate_pending();
+    }
 }
 
 /// The zone's contents, as the server described them.
@@ -105,11 +136,8 @@ pub(super) struct Zone {
     /// The world container the player asked to open, until the server
     /// answers.
     pub(super) asked_container: Option<u32>,
-    /// Provisional generic clicks; None entries retain ambiguity until admission reset.
-    pub(super) object_clicks: BTreeMap<u32, Option<ObjectClick>>,
-    pub(super) object_clicks_exhausted: bool,
-    /// A uniquely granted alternate view, and whether its close awaits release.
-    pub(super) object_click_grant: Option<ObjectClickGrant>,
+    /// Generic object requests and their alternate container grant.
+    pub(super) object_clicks: ObjectClicks,
     /// The world container open for the player, such as a forge.
     pub(super) container: Option<crate::ground::ContainerView>,
     /// Each spawn's latest one-shot motion, the player's own included.
@@ -785,20 +813,21 @@ impl super::ClientWorld {
     }
 
     pub(super) fn remember_object_click(&mut self, id: u32) {
-        if let Some(click) = self.zone.object_clicks.get_mut(&id) {
+        if let Some(click) = self.zone.object_clicks.pending.get_mut(&id) {
             *click = None;
             if self
                 .zone
-                .object_click_grant
+                .object_clicks
+                .grant
                 .as_ref()
                 .is_some_and(|grant| grant.object.drop_id == id)
             {
-                self.zone.object_click_grant = None;
+                self.zone.object_clicks.grant = None;
             }
             return;
         }
-        if self.zone.object_clicks.len() >= 64 {
-            self.zone.object_clicks_exhausted = true;
+        if self.zone.object_clicks.pending.len() >= 64 {
+            self.zone.object_clicks.exhausted = true;
             return;
         }
         let click = self
@@ -812,19 +841,20 @@ impl super::ClientWorld {
                 object: object.clone(),
                 sent: Instant::now(),
             });
-        self.zone.object_clicks.insert(id, click);
+        self.zone.object_clicks.pending.insert(id, click);
     }
 
     fn solicited_object_view(&mut self, view: &crate::ground::ContainerView) -> bool {
         let Some(click) = self
             .zone
             .object_clicks
+            .pending
             .get_mut(&view.drop_id)
             .and_then(Option::take)
         else {
             return false;
         };
-        let accepted = !self.zone.object_clicks_exhausted
+        let accepted = !self.zone.object_clicks.exhausted
             && self.zone.asked_container.is_none()
             && self.zone.container.is_none()
             && matches!(view.object_type, 15 | 17 | 19 | 21 | 22)
@@ -837,7 +867,7 @@ impl super::ClientWorld {
             && self.zone.objects.entries().get(&view.drop_id) == Some(&click.object)
             && click.sent.elapsed() < std::time::Duration::from_secs(8);
         if accepted && view.open {
-            self.zone.object_click_grant = Some(ObjectClickGrant {
+            self.zone.object_clicks.grant = Some(ObjectClickGrant {
                 admission: click.admission,
                 actor: click.actor,
                 object: click.object,
@@ -850,17 +880,17 @@ impl super::ClientWorld {
     pub(super) fn object_click_inventory(&mut self, update: &crate::inventory::InventoryUpdate) {
         use crate::inventory::InventoryUpdate;
         if matches!(update, InventoryUpdate::WorldDetached) {
-            self.zone.object_click_grant = None;
+            self.zone.object_clicks.grant = None;
             return;
         }
         if !matches!(update, InventoryUpdate::WorldEmptied) {
             return;
         }
-        let Some(grant) = self.zone.object_click_grant.take() else {
+        let Some(grant) = self.zone.object_clicks.grant.take() else {
             return;
         };
         if grant.closing
-            && !self.zone.object_clicks_exhausted
+            && !self.zone.object_clicks.exhausted
             && self.session_id == Some(grant.admission)
             && self
                 .player
@@ -868,9 +898,12 @@ impl super::ClientWorld {
                 .is_some_and(|player| player.spawn_id == grant.actor)
             && self.zone.objects.entries().get(&grant.object.drop_id) == Some(&grant.object)
         {
-            self.zone.object_clicks.remove(&grant.object.drop_id);
+            self.zone
+                .object_clicks
+                .pending
+                .remove(&grant.object.drop_id);
         } else if !grant.closing {
-            self.zone.object_click_grant = Some(grant);
+            self.zone.object_clicks.grant = Some(grant);
         }
     }
 
@@ -885,7 +918,8 @@ impl super::ClientWorld {
     ) {
         if self
             .zone
-            .object_click_grant
+            .object_clicks
+            .grant
             .as_ref()
             .is_some_and(|grant| match update {
                 crate::ground::ObjectUpdate::Snapshot(_) => true,
@@ -898,22 +932,20 @@ impl super::ClientWorld {
                 _ => false,
             })
         {
-            self.zone.object_click_grant = None;
+            self.zone.object_clicks.grant = None;
         }
         match update {
             crate::ground::ObjectUpdate::Snapshot(_) => {
-                for click in self.zone.object_clicks.values_mut() {
-                    *click = None;
-                }
+                self.zone.object_clicks.invalidate_pending();
             }
             crate::ground::ObjectUpdate::Spawn(object) => {
-                if let Some(click) = self.zone.object_clicks.get_mut(&object.drop_id) {
+                if let Some(click) = self.zone.object_clicks.pending.get_mut(&object.drop_id) {
                     *click = None;
                 }
             }
             crate::ground::ObjectUpdate::Remove { drop_id, .. }
             | crate::ground::ObjectUpdate::Closed { drop_id } => {
-                if let Some(click) = self.zone.object_clicks.get_mut(drop_id) {
+                if let Some(click) = self.zone.object_clicks.pending.get_mut(drop_id) {
                     *click = None;
                 }
             }
@@ -926,7 +958,7 @@ impl super::ClientWorld {
                 .container
                 .as_ref()
                 .is_some_and(|view| view.drop_id == *drop_id)
-                && let Some(grant) = &mut self.zone.object_click_grant
+                && let Some(grant) = &mut self.zone.object_clicks.grant
                 && grant.object.drop_id == *drop_id
             {
                 grant.closing = true;
@@ -946,8 +978,8 @@ impl super::ClientWorld {
         }
         let own = self.player.as_ref().map(|player| player.spawn_id);
         if let crate::ground::ObjectUpdate::Container(view) = update
-            && !own.is_some_and(|actor| u32::from(actor) == view.player_id)
-            && let Some(click) = self.zone.object_clicks.get_mut(&view.drop_id)
+            && own.is_none_or(|actor| u32::from(actor) != view.player_id)
+            && let Some(click) = self.zone.object_clicks.pending.get_mut(&view.drop_id)
         {
             *click = None;
         }
@@ -974,7 +1006,7 @@ impl super::ClientWorld {
     ) {
         match error {
             Some(error) if self.connected => {
-                if let Some(click) = self.zone.object_clicks.get_mut(&drop_id) {
+                if let Some(click) = self.zone.object_clicks.pending.get_mut(&drop_id) {
                     *click = None;
                 }
                 if self.zone.asked_container == Some(drop_id) {

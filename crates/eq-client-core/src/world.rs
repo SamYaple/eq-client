@@ -673,10 +673,7 @@ impl ClientWorld {
             }
             return;
         }
-        for click in self.zone.object_clicks.values_mut() {
-            *click = None;
-        }
-        self.zone.object_click_grant = None;
+        self.zone.object_clicks.supersede();
         self.zone.asked_container = Some(drop_id);
     }
 
@@ -684,14 +681,7 @@ impl ClientWorld {
     /// what it still held back in the inventory.
     pub fn close_container(&mut self) {
         let closing = self.zone.container.as_ref().map(|view| view.drop_id);
-        if let Some(grant) = &mut self.zone.object_click_grant
-            && closing == Some(grant.object.drop_id)
-        {
-            grant.closing = true;
-        }
-        for click in self.zone.object_clicks.values_mut() {
-            *click = None;
-        }
+        self.zone.object_clicks.close(closing);
         self.zone.asked_container = None;
         self.zone.container = None;
     }
