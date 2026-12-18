@@ -43,8 +43,8 @@ $Outbox = if ($Config.PSObject.Properties['report_copy_dir']) { $Config.report_c
 . (Join-Path $Here 'nightly-lib.ps1')
 
 $Date = Get-Date -Format 'yyyy-MM-dd'
-$Run = Join-Path $Here "runs\$Date"
-New-Item -ItemType Directory -Force -Path $Run, (Join-Path $Repos 'targets') | Out-Null
+$RunDir = Join-Path $Here "runs\$Date"
+New-Item -ItemType Directory -Force -Path $RunDir, (Join-Path $Repos 'targets') | Out-Null
 if ($Outbox) { New-Item -ItemType Directory -Force -Path $Outbox | Out-Null }
 $Lock = Join-Path $Here 'nightly.lock'
 if (Test-Path -LiteralPath $Lock) {
@@ -52,6 +52,8 @@ if (Test-Path -LiteralPath $Lock) {
     if ($age.TotalHours -lt 6) { throw "Another nightly run holds $Lock (started $([int]$age.TotalMinutes) min ago)." }
 }
 Set-Content -LiteralPath $Lock -Value $PID
+# Everything the run prints, errors included, for when a run ends without its report.
+try { Start-Transcript -LiteralPath (Join-Path $RunDir 'transcript.log') -Append | Out-Null } catch { }
 
 $Started = Get-Date
 $Results = [ordered]@{
@@ -89,10 +91,10 @@ try {
     if (-not $SkipTests) {
         Invoke-Step 'clippy' 'cargo' @($Toolchain, 'clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings') $Slot | Out-Null
         $t = Invoke-Step 'test' 'cargo' @($Toolchain, 'test', '--workspace', '--locked', '--no-fail-fast') $Slot
-        $t.tests = Read-TestLog (Join-Path $Run 'test.log')
+        $t.tests = Read-TestLog (Join-Path $RunDir 'test.log')
         Invoke-Step 'clippy-movement' 'cargo' @($Toolchain, 'clippy', '-p', 'eq-client-movement', '--all-targets', '--locked', '--', '-D', 'warnings') $Slot | Out-Null
         $m = Invoke-Step 'test-movement' 'cargo' @($Toolchain, 'test', '-p', 'eq-client-movement', '--locked') $Slot
-        $m.tests = Read-TestLog (Join-Path $Run 'test-movement.log')
+        $m.tests = Read-TestLog (Join-Path $RunDir 'test-movement.log')
     }
 
     # 3. Release build and the bench scenes.
@@ -112,9 +114,16 @@ try {
                 $runs = @()
                 for ($i = 1; $i -le $Config.repeats; $i++) {
                     $busy = Wait-Quiet
-                    $run = Measure-Scene $exe $scene $i
-                    if ($busy) { $run.busy = $busy }
-                    $runs += $run
+                    # Not $run: PowerShell names ignore case, and $Run once held the run folder.
+                    try {
+                        $measured = Measure-Scene $exe $scene $i
+                    } catch {
+                        # One run that cannot start costs that run, not the night.
+                        $measured = [ordered]@{ scene = $scene.name; run = $i; ok = $false; killed = $false
+                            exit = ('error: {0}' -f $_.Exception.Message) }
+                    }
+                    if ($busy) { $measured.busy = $busy }
+                    $runs += $measured
                 }
                 $Results.bench += Join-Scene $scene $runs
             }
@@ -128,12 +137,21 @@ try {
         $Results.smoke = Get-Field $Config.smoke_login 'off_reason' 'off'
     }
 } catch {
-    Add-Problem ("the run stopped: {0}" -f $_.Exception.Message)
+    Add-Problem ("the run stopped: {0} {1}" -f $_.Exception.Message, $_.InvocationInfo.PositionMessage)
 } finally {
     $Results.finished = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
     $Results.minutes = [math]::Round(((Get-Date) - $Started).TotalMinutes, 1)
-    Write-Report
+    try {
+        Write-Report
+    } catch {
+        # Still leave a report: what failed and the problems so far.
+        $fallback = @("# Nightly ${Date}: REPORT FAILED", '', ('{0} {1}' -f $_.Exception.Message, $_.InvocationInfo.PositionMessage), '', 'Problems:') +
+            @($Results.problems | ForEach-Object { "- $_" })
+        Set-Content -LiteralPath (Join-Path $RunDir 'report.md') -Value ($fallback -join "`r`n") -Encoding UTF8
+        if ($Outbox) { Set-Content -LiteralPath (Join-Path $Outbox 'latest.md') -Value ($fallback -join "`r`n") -Encoding UTF8 }
+    }
     Remove-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
+    try { Stop-Transcript | Out-Null } catch { }
     # Keep the newest 30 runs.
     Get-ChildItem -LiteralPath (Join-Path $Here 'runs') -Directory | Sort-Object Name -Descending |
         Select-Object -Skip 30 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue

@@ -1,5 +1,5 @@
 # nightly-lib.ps1: the functions nightly.ps1 uses (dot-sourced). They read the run's $Results,
-# $Run, $Here and $Config from the script that loads them.
+# $RunDir, $Here and $Config from the script that loads them.
 
 function Add-Problem([string]$text) { $script:Results.problems += $text }
 
@@ -26,7 +26,7 @@ function Invoke-Git([string]$dir, [string[]]$arguments) {
 # Runs one command, logging its output (stdout and stderr, as cargo prints them) to <name>.log;
 # returns the step's record, also added to $Results.steps.
 function Invoke-Step([string]$name, [string]$exe, [string[]]$arguments, [string]$dir) {
-    $log = Join-Path $Run "$name.log"
+    $log = Join-Path $RunDir "$name.log"
     $line = (@($exe) + $arguments | ForEach-Object { ConvertTo-Arg $_ }) -join ' '
     $watch = [Diagnostics.Stopwatch]::StartNew()
     Push-Location $dir
@@ -80,7 +80,7 @@ function Wait-Quiet {
 # (sampled from outside every half second) and how long it took to get going.
 function Measure-Scene([string]$exe, $scene, [int]$index) {
     $name = '{0}-{1}' -f $scene.name, $index
-    $json = Join-Path $Run "bench-$name.json"
+    $json = Join-Path $RunDir "bench-$name.json"
     $settings = Join-Path $env:TEMP "eq-nightly-settings-$name"
     Remove-Item -LiteralPath $settings -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $settings | Out-Null
@@ -107,7 +107,7 @@ function Measure-Scene([string]$exe, $scene, [int]$index) {
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
-    $info.WorkingDirectory = $Run
+    $info.WorkingDirectory = $RunDir
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = [Diagnostics.Process]::Start($info)
     # Read both streams as the client writes them, so a full pipe never holds it up.
@@ -128,7 +128,7 @@ function Measure-Scene([string]$exe, $scene, [int]$index) {
     }
     $process.WaitForExit()
     $watch.Stop()
-    Set-Content -LiteralPath (Join-Path $Run "bench-$name.log") -Value ($stdout.Result + $stderr.Result) -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $RunDir "bench-$name.log") -Value ($stdout.Result + $stderr.Result) -Encoding UTF8
     $result = [ordered]@{ scene = $scene.name; run = $index; ok = $false; exit = $process.ExitCode; killed = $killed }
     if (-not $killed -and $process.ExitCode -eq 0 -and (Test-Path -LiteralPath $json)) {
         $figures = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
@@ -175,10 +175,10 @@ function Join-Scene($scene, $runs) {
         $joined.worst_run_hitches = $worst.hitches
         $joined.worst_frame_ms = [math]::Round([double]$worst.max_ms, 1)
         $joined.busy_runs = @($runs | Where-Object { $_.Contains('busy') }).Count
-        foreach ($run in $good) {
-            if ($joined.Contains('fps') -and [double]$run.fps -lt $joined.fps / 2) {
+        foreach ($one in $good) {
+            if ($joined.Contains('fps') -and [double]$one.fps -lt $joined.fps / 2) {
                 Add-Problem ('{0}: run {1} stalled: {2:0} fps against a median of {3:0}, {4} hitches, worst frame {5:0} ms' -f
-                    $scene.name, $run.run, $run.fps, $joined.fps, $run.hitches, $run.max_ms)
+                    $scene.name, $one.run, $one.fps, $joined.fps, $one.hitches, $one.max_ms)
             }
         }
     }
@@ -309,8 +309,8 @@ function Write-Report {
     $lines.Add(('Logs: runs\{0} beside nightly.ps1' -f $Results.date))
     $report = $lines -join "`r`n"
     $json = $Results | ConvertTo-Json -Depth 8
-    Set-Content -LiteralPath (Join-Path $Run 'report.md') -Value $report -Encoding UTF8
-    Set-Content -LiteralPath (Join-Path $Run 'results.json') -Value $json -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $RunDir 'report.md') -Value $report -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $RunDir 'results.json') -Value $json -Encoding UTF8
     if ($Outbox) {
         Set-Content -LiteralPath (Join-Path $Outbox 'latest.md') -Value $report -Encoding UTF8
         Set-Content -LiteralPath (Join-Path $Outbox 'latest.json') -Value $json -Encoding UTF8
