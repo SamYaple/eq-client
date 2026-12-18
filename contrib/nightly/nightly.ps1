@@ -4,7 +4,7 @@
 #   2. Run CI's Windows checks with CI's toolchain and env: strict clippy, the full test suite, and the
 #      movement crate alone. Times each step.
 #   3. Build the release client and measure fixed offline scenes with --bench: frame times (mean, p95,
-#      p99, worst, hitches) and the process's peak memory, three runs each, median kept.
+#      p99, worst, hitches) and the process's peak memory, `repeats` runs each (nightly-config.json), median and slowest run kept.
 #   4. Compare with budgets.json and with the previous night, and write one short report.
 #   5. (Not written yet, off in the config) a scripted smoke login on a local EQEmu test server.
 #
