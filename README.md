@@ -102,6 +102,7 @@ ones:
 | `--window-title TEMPLATE` or `EQ_CLIENT_WINDOW_TITLE` | Desktop title, refreshed once per second. The online default is `Marginal Advantage: %c (%s)`. Use `%c` for character, `%s` for server, `%z` for the short zone name, `%Z` for the full zone name, `%l` for level, `%k` for class, `%x` for experience percentage including the percent sign, `%h` for current/max HP, `%m` for current / maximum mana (`~` marks a HUD estimate and `?` an unknown maximum), `%t` for the target name and `%%` for a percent sign. Missing values show as `None`. |
 | `--no-navmesh` | Turns off the zone navigation meshes that script walks use |
 | `--script-editor` | Opens the Scripts window at launch |
+| `--offline --bench FILE` | Times every frame while the offline viewer's camera turns once round the character, writes the figures as JSON and exits; `--bench-warmup` and `--bench-seconds` set the wait and the length. Draws without vsync or a frame cap |
 | `--gap-report [PATH...]` | Prints the server messages past sessions dropped or could not read; `--samples` adds body samples |
 
 The client keeps its own settings in its settings directory and only reads the

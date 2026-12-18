@@ -303,6 +303,28 @@ struct Arguments {
     #[arg(long, value_parser = parse_window_size)]
     window_size: Option<(u32, u32)>,
 
+    /// Measure frame times in the offline viewer and write them to this JSON
+    /// file, then exit: after the scene is ready and `--bench-warmup` has
+    /// passed, the camera turns once round the character over
+    /// `--bench-seconds` while every frame is timed. The run draws without
+    /// vsync or a frame cap, at full pace without focus, and opens its window
+    /// without taking focus. For the nightly performance run.
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with_all = ["online", "screenshot", "script", "script_control", "inspect_only"]
+    )]
+    bench: Option<PathBuf>,
+
+    /// Seconds a `--bench` run waits after the scene is ready before it
+    /// measures.
+    #[arg(long, requires = "bench", default_value = "5", value_parser = seconds)]
+    bench_warmup: f32,
+
+    /// Seconds a `--bench` run measures; the camera turns once in this time.
+    #[arg(long, requires = "bench", default_value = "20", value_parser = seconds)]
+    bench_seconds: f32,
+
     /// Fail on purpose once the window has drawn for ten seconds, to check
     /// that crash and hang reports are written: `panic`, `hang` (a frame is
     /// held up for 25 seconds) or `abort` (the process ends at once, reported
@@ -412,7 +434,7 @@ fn mode(arguments: &Arguments, script: Option<&Program>) -> Result<Mode, &'stati
         || arguments.demo_character_select
         || arguments.demo_trade
         || arguments.demo_weather;
-    if arguments.offline || arguments.inspect_only || demo {
+    if arguments.offline || arguments.inspect_only || arguments.bench.is_some() || demo {
         return if logs_in {
             Err("a script's login step needs the login screen, which this run leaves out")
         } else {
@@ -900,6 +922,13 @@ fn viewer_config(
         hide_script_pointer: arguments.hide_script_pointer,
         local_session: local,
         ui_skin: arguments.ui_skin,
+        bench: arguments
+            .bench
+            .map(|output| eq_client_render::bench::BenchConfig {
+                output,
+                warmup: std::time::Duration::from_secs_f32(arguments.bench_warmup),
+                measure: std::time::Duration::from_secs_f32(arguments.bench_seconds),
+            }),
         settings_directory,
         window_position: arguments.window_position,
         window_title: arguments.window_title,

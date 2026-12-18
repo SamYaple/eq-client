@@ -48,6 +48,7 @@ mod asset_loads;
 mod attention;
 mod background;
 mod bazaar;
+pub mod bench;
 mod book_delete;
 mod breath;
 mod buffs;
@@ -298,6 +299,9 @@ pub struct ViewerConfig {
     pub local_session: bool,
     /// UI skin to use instead of the one the character chose in the official client.
     pub ui_skin: Option<String>,
+    /// Measure frame times over a fixed offline scene and end
+    /// (`--bench`); None runs the viewer as usual.
+    pub bench: Option<bench::BenchConfig>,
     /// What a character with no options of their own starts with, the
     /// frame rate cap among them.
     pub option_defaults: eq_client_core::options::Options,
@@ -526,7 +530,7 @@ pub fn run(
         screenshot.is_none(),
         config.window_position,
         window_size,
-        if config.script_start_unfocused {
+        if config.script_start_unfocused || config.bench.is_some() {
             script::InputMode::Background
         } else {
             script::InputMode::Attended
@@ -535,6 +539,9 @@ pub fn run(
     let mut app = App::new();
     if online || config.window_title.is_some() {
         window_title::install(&mut app, &mut window, config.window_title.as_deref());
+    }
+    if let Some(bench) = config.bench.clone() {
+        bench::install(&mut app, bench, &mut window);
     }
     let spell_definitions = match &source {
         Source::Online { logins, .. } => logins.installed_spell_definitions(),

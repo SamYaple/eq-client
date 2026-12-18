@@ -136,12 +136,14 @@ fn no_the_twenty_seconds_running_out_and_the_session_ending_send_nothing() {
     typed(&mut app, "/guilddelete");
     app.update();
     let mut disbanding = app.world_mut().resource_mut::<Disbanding>();
+    // A second short of the wait, so the real clock's own progress between
+    // here and the next update (a busy parallel test run) cannot run it out.
     disbanding.asking.as_mut().unwrap().1 -=
-        DISBAND_WAIT.checked_sub(Duration::from_millis(1)).unwrap();
+        DISBAND_WAIT.checked_sub(Duration::from_secs(1)).unwrap();
     app.update();
     assert_eq!(question(&app), Some(Question::GuildDisband), "not yet");
     let mut disbanding = app.world_mut().resource_mut::<Disbanding>();
-    disbanding.asking.as_mut().unwrap().1 -= Duration::from_millis(1);
+    disbanding.asking.as_mut().unwrap().1 -= Duration::from_secs(1);
     app.update();
     assert_eq!(question(&app), None);
     clicks::click(&mut app, yes);

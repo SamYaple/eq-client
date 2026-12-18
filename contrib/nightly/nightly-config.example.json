@@ -1,0 +1,64 @@
+{
+  "eq_dir": "C:/path/to/EverQuest",
+  "window_size": "1920x1080",
+  "warmup_seconds": 8,
+  "measure_seconds": 20,
+  "startup_limit_seconds": 180,
+  "repeats": 5,
+  "budget_margins": {
+    "frame": 1.25,
+    "memory": 1.15,
+    "startup": 1.5
+  },
+  "scenes": [
+    {
+      "name": "qeynos2-plain",
+      "zone": "qeynos2",
+      "x": 114,
+      "y": 678,
+      "z": 4,
+      "heading": 128
+    },
+    {
+      "name": "qeynos2-rich",
+      "zone": "qeynos2",
+      "x": 114,
+      "y": 678,
+      "z": 4,
+      "heading": 128,
+      "qol": [
+        "better_water",
+        "rich_lighting"
+      ]
+    },
+    {
+      "name": "gfaydark-rich",
+      "zone": "gfaydark",
+      "x": 10,
+      "y": -20,
+      "z": 0,
+      "heading": 0,
+      "qol": [
+        "better_water",
+        "rich_lighting"
+      ]
+    },
+    {
+      "name": "ecommons-entities",
+      "zone": "ecommons",
+      "x": -1485,
+      "y": 9,
+      "z": -51,
+      "heading": 128,
+      "flags": [
+        "--demo-entities"
+      ]
+    }
+  ],
+  "smoke_login": {
+    "enabled": false,
+    "off_reason": "off: no local EQEmu test server"
+  },
+  "report_copy_dir": "C:/path/for/latest-report",
+  "busy_wait_minutes": 60
+}

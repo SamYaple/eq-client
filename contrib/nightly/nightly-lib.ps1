@@ -1,0 +1,318 @@
+# nightly-lib.ps1: the functions nightly.ps1 uses (dot-sourced). They read the run's $Results,
+# $Run, $Here and $Config from the script that loads them.
+
+function Add-Problem([string]$text) { $script:Results.problems += $text }
+
+# A JSON object's field, or $default where it has none (StrictMode-safe).
+function Get-Field($object, [string]$name, $default = $null) {
+    if ($null -eq $object) { return $default }
+    $property = $object.PSObject.Properties[$name]
+    if ($property) { $property.Value } else { $default }
+}
+
+# Quotes one argument for a Windows command line.
+function ConvertTo-Arg([string]$value) {
+    if ($value -match '[\s"]') { '"' + ($value -replace '"', '\"') + '"' } else { $value }
+}
+
+# Runs git in a folder through cmd, so its stderr never trips $ErrorActionPreference; throws on failure.
+function Invoke-Git([string]$dir, [string[]]$arguments) {
+    $line = (@('git', '-C', $dir) + $arguments | ForEach-Object { ConvertTo-Arg $_ }) -join ' '
+    $output = cmd.exe /d /c "$line 2>&1" | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "git $($arguments -join ' ') failed: $output" }
+    $output
+}
+
+# Runs one command, logging its output (stdout and stderr, as cargo prints them) to <name>.log;
+# returns the step's record, also added to $Results.steps.
+function Invoke-Step([string]$name, [string]$exe, [string[]]$arguments, [string]$dir) {
+    $log = Join-Path $Run "$name.log"
+    $line = (@($exe) + $arguments | ForEach-Object { ConvertTo-Arg $_ }) -join ' '
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    Push-Location $dir
+    try {
+        cmd.exe /d /c "$line > `"$log`" 2>&1"
+        $code = $LASTEXITCODE
+    } finally { Pop-Location }
+    $watch.Stop()
+    $step = [ordered]@{ name = $name; ok = ($code -eq 0); exit = $code; seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1) }
+    $script:Results.steps += $step
+    if ($code -ne 0) { Add-Problem "$name failed (exit $code); see $name.log" }
+    $step
+}
+
+# Totals of cargo test's "test result:" lines, and the names of failed tests.
+function Read-TestLog([string]$log) {
+    $passed = 0; $failed = 0; $ignored = 0
+    $names = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $log) {
+        foreach ($line in Get-Content -LiteralPath $log) {
+            if ($line -match 'test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored') {
+                $passed += [int]$Matches[1]; $failed += [int]$Matches[2]; $ignored += [int]$Matches[3]
+            } elseif ($line -match '^test (\S+) \.\.\. FAILED') {
+                $names.Add($Matches[1])
+            }
+        }
+    }
+    [ordered]@{ passed = $passed; failed = $failed; ignored = $ignored; failures = @($names | Select-Object -Unique) }
+}
+
+# Waits until no other game client or build runs, as long as $QuietDeadline allows; returns what
+# was still running when it gave up (and notes it), or nothing.
+function Wait-Quiet {
+    $pattern = '^(eqgame|play-.*|eq-client|cargo|rustc|link|lld-link|rust-lld)$'
+    $started = Get-Date
+    while ($true) {
+        $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match $pattern } |
+            ForEach-Object ProcessName | Select-Object -Unique)
+        if (-not $busy.Count) { break }
+        if ((Get-Date) -ge $script:QuietDeadline) {
+            $script:Results.busy_notes += ('measured anyway while {0} ran' -f ($busy -join ', '))
+            return ($busy -join ', ')
+        }
+        Start-Sleep -Seconds 30
+    }
+    $waited = ((Get-Date) - $started).TotalMinutes
+    if ($waited -ge 1) { $script:Results.busy_waited_minutes += [math]::Round($waited, 1) }
+}
+
+# One --bench run of one scene: the client's frame-time figures plus the process's peak memory
+# (sampled from outside every half second) and how long it took to get going.
+function Measure-Scene([string]$exe, $scene, [int]$index) {
+    $name = '{0}-{1}' -f $scene.name, $index
+    $json = Join-Path $Run "bench-$name.json"
+    $settings = Join-Path $env:TEMP "eq-nightly-settings-$name"
+    Remove-Item -LiteralPath $settings -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $settings | Out-Null
+    $warmup = [double]$Config.warmup_seconds
+    $measure = [double]$Config.measure_seconds
+    $arguments = @(
+        '--eq-dir', $Config.eq_dir, '--settings-dir', $settings, '--offline', '--zone', $scene.zone,
+        '--no-navmesh', '--max-fps', '0', '--window-size', $Config.window_size, '--window-position', '0,0',
+        '--bench', $json, '--bench-warmup', "$warmup", '--bench-seconds', "$measure"
+    )
+    $x = Get-Field $scene 'x'
+    if ($null -ne $x) {
+        $arguments += @('--start-x', "$x", '--start-y', "$(Get-Field $scene 'y')")
+        $z = Get-Field $scene 'z'; if ($null -ne $z) { $arguments += @('--start-z', "$z") }
+        $h = Get-Field $scene 'heading'; if ($null -ne $h) { $arguments += @('--start-heading', "$h") }
+    }
+    $d = Get-Field $scene 'camera_distance'; if ($null -ne $d) { $arguments += @('--camera-distance', "$d") }
+    foreach ($fix in @(Get-Field $scene 'qol' @())) { $arguments += @('--force-qol', $fix) }
+    foreach ($flag in @(Get-Field $scene 'flags' @())) { $arguments += $flag }
+
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $exe
+    $info.Arguments = ($arguments | ForEach-Object { ConvertTo-Arg $_ }) -join ' '
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.WorkingDirectory = $Run
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $process = [Diagnostics.Process]::Start($info)
+    # Read both streams as the client writes them, so a full pipe never holds it up.
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    $peakPrivate = 0L; $peakWorking = 0L; $killed = $false
+    $limit = $warmup + $measure + [double]$Config.startup_limit_seconds
+    while (-not $process.HasExited) {
+        try {
+            $process.Refresh()
+            if ($process.PrivateMemorySize64 -gt $peakPrivate) { $peakPrivate = $process.PrivateMemorySize64 }
+            if ($process.PeakWorkingSet64 -gt $peakWorking) { $peakWorking = $process.PeakWorkingSet64 }
+        } catch { }
+        if ($watch.Elapsed.TotalSeconds -gt $limit) {
+            $process.Kill(); $killed = $true; break
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    $process.WaitForExit()
+    $watch.Stop()
+    Set-Content -LiteralPath (Join-Path $Run "bench-$name.log") -Value ($stdout.Result + $stderr.Result) -Encoding UTF8
+    $result = [ordered]@{ scene = $scene.name; run = $index; ok = $false; exit = $process.ExitCode; killed = $killed }
+    if (-not $killed -and $process.ExitCode -eq 0 -and (Test-Path -LiteralPath $json)) {
+        $figures = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+        foreach ($field in 'fps', 'mean_ms', 'p50_ms', 'p95_ms', 'p99_ms', 'max_ms', 'hitches', 'frames') {
+            $result[$field] = Get-Field $figures $field
+        }
+        $result.ok = $true
+    }
+    $result.peak_private_mb = [math]::Round($peakPrivate / 1MB)
+    $result.peak_working_set_mb = [math]::Round($peakWorking / 1MB)
+    $result.startup_s = [math]::Round([math]::Max(0, $watch.Elapsed.TotalSeconds - $warmup - $measure), 1)
+    Remove-Item -LiteralPath $settings -Recurse -Force -ErrorAction SilentlyContinue
+    $result
+}
+
+function Get-Median([double[]]$values) {
+    if ($null -eq $values -or $values.Count -eq 0) { return $null }
+    $sorted = $values | Sort-Object
+    $middle = [math]::Floor($sorted.Count / 2)
+    if ($sorted.Count % 2) { [double]$sorted[$middle] } else { ([double]$sorted[$middle - 1] + [double]$sorted[$middle]) / 2 }
+}
+
+$script:BenchFields = 'fps', 'mean_ms', 'p95_ms', 'p99_ms', 'max_ms', 'hitches', 'peak_private_mb', 'peak_working_set_mb', 'startup_s'
+
+# The scene's figures: the median of its good runs, field by field.
+function Join-Scene($scene, $runs) {
+    $good = @($runs | Where-Object { $_.ok })
+    $joined = [ordered]@{ scene = $scene.name; zone = $scene.zone; runs = @($runs).Count; good = $good.Count }
+    if ($good.Count -lt @($runs).Count) {
+        Add-Problem ('{0}: {1} of {2} bench runs failed (exit {3})' -f $scene.name, (@($runs).Count - $good.Count), @($runs).Count,
+            ((@($runs | Where-Object { -not $_.ok }) | ForEach-Object { if ($_.killed) { 'timeout' } else { $_.exit } }) -join ', '))
+    }
+    foreach ($field in $script:BenchFields) {
+        $values = @($good | ForEach-Object { $_[$field] } | Where-Object { $null -ne $_ })
+        $median = Get-Median $values
+        if ($null -ne $median) { $joined[$field] = [math]::Round($median, 2) }
+    }
+    # The median hides one bad run: keep the worst one too, and call out a run at under half the
+    # median frame rate as a stall.
+    if ($good.Count) {
+        # The worst run is the slowest one; its own hitches and slowest frame go with it.
+        $worst = $good | Sort-Object { [double]$_.fps } | Select-Object -First 1
+        $joined.worst_run_fps = [math]::Round([double]$worst.fps, 1)
+        $joined.worst_run_hitches = $worst.hitches
+        $joined.worst_frame_ms = [math]::Round([double]$worst.max_ms, 1)
+        $joined.busy_runs = @($runs | Where-Object { $_.Contains('busy') }).Count
+        foreach ($run in $good) {
+            if ($joined.Contains('fps') -and [double]$run.fps -lt $joined.fps / 2) {
+                Add-Problem ('{0}: run {1} stalled: {2:0} fps against a median of {3:0}, {4} hitches, worst frame {5:0} ms' -f
+                    $scene.name, $run.run, $run.fps, $joined.fps, $run.hitches, $run.max_ms)
+            }
+        }
+    }
+    $joined
+}
+
+# Budgets: budgets.json beside this script. A scene with none gets one from tonight's figures,
+# with the margins in nightly-config.json, and the report says so.
+function Test-Budgets {
+    $file = Join-Path $Here 'budgets.json'
+    $budgets = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $changed = $false
+    $margins = $Config.budget_margins
+    foreach ($scene in $Results.bench) {
+        if (-not $scene.Contains('mean_ms')) { continue }
+        $budget = Get-Field $budgets $scene.scene
+        if ($null -eq $budget) {
+            $budget = [ordered]@{
+                mean_ms = [math]::Round($scene.mean_ms * $margins.frame, 2)
+                p95_ms = [math]::Round($scene.p95_ms * $margins.frame, 2)
+                p99_ms = [math]::Round($scene.p99_ms * $margins.frame, 2)
+                peak_private_mb = [math]::Round($scene.peak_private_mb * $margins.memory)
+                startup_s = [math]::Round($scene.startup_s * $margins.startup, 1)
+                set = $Results.date
+                from_head = $Results.head
+            }
+            $budgets | Add-Member -NotePropertyName $scene.scene -NotePropertyValue ([pscustomobject]$budget)
+            $scene.budget_new = $true
+            $changed = $true
+            continue
+        }
+        $over = @()
+        foreach ($field in 'mean_ms', 'p95_ms', 'p99_ms', 'peak_private_mb', 'startup_s') {
+            $limit = Get-Field $budget $field
+            if ($null -ne $limit -and $scene.Contains($field) -and $scene[$field] -gt $limit) {
+                $over += ('{0} {1} > {2}' -f $field, $scene[$field], $limit)
+            }
+        }
+        $scene.over = $over
+        if ($over.Count) { Add-Problem ('{0} over budget: {1}' -f $scene.scene, ($over -join '; ')) }
+    }
+    if ($changed) { $budgets | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file -Encoding UTF8 }
+}
+
+# Last night's results, if any, for the change column.
+function Get-PreviousResults {
+    $runs = Join-Path $Here 'runs'
+    $previous = Get-ChildItem -LiteralPath $runs -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -lt $Results.date -and (Test-Path -LiteralPath (Join-Path $_.FullName 'results.json')) } |
+        Sort-Object Name -Descending | Select-Object -First 1
+    if ($previous) { Get-Content -LiteralPath (Join-Path $previous.FullName 'results.json') -Raw | ConvertFrom-Json }
+}
+
+function Format-Change($now, $before) {
+    if ($null -eq $now -or $null -eq $before -or [double]$before -eq 0) { return '' }
+    $percent = ([double]$now - [double]$before) / [double]$before * 100
+    if ([math]::Abs($percent) -lt 1) { return '=' }
+    '{0:+0;-0}%' -f $percent
+}
+
+function Format-Duration([double]$seconds) {
+    if ($seconds -ge 60) { '{0}m{1:00}s' -f [math]::Floor($seconds / 60), ($seconds % 60) } else { '{0:0}s' -f $seconds }
+}
+
+function Write-Report {
+    try { Test-Budgets } catch { Add-Problem ("budget check failed: {0}" -f $_.Exception.Message) }
+    $previous = $null
+    try { $previous = Get-PreviousResults } catch { }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $status = if ($Results.problems.Count) { 'PROBLEMS: {0}' -f $Results.problems.Count } else { 'all green' }
+    $lines.Add(('# Nightly {0}: {1}' -f $Results.date, $status))
+    $lines.Add('')
+    $what = if ($Results.Contains('ref')) { $Results.ref } else { 'main' }
+    $lines.Add(('{0} {1}, eq-network pin {2}, {3} min on {4}' -f $what, $Results.head, $Results.network_pin, $Results.minutes, $Results.machine))
+    $lines.Add('')
+    if ($Results.steps.Count) {
+        $lines.Add('| Step | Result | Time | vs last night |')
+        $lines.Add('| --- | --- | --- | --- |')
+        foreach ($step in $Results.steps) {
+            $result = if ($step.ok) { 'ok' } else { 'FAILED (exit {0})' -f $step.exit }
+            if ($step.Contains('tests')) {
+                $result = '{0}: {1} passed, {2} failed, {3} ignored' -f $result, $step.tests.passed, $step.tests.failed, $step.tests.ignored
+            }
+            $before = $null
+            if ($previous) { $before = @($previous.steps | Where-Object { $_.name -eq $step.name } | Select-Object -First 1) }
+            $change = if ($before) { Format-Change $step.seconds $before[0].seconds } else { '' }
+            $lines.Add(('| {0} | {1} | {2} | {3} |' -f $step.name, $result, (Format-Duration $step.seconds), $change))
+        }
+        $lines.Add('')
+    }
+    foreach ($step in $Results.steps) {
+        if ($step.Contains('tests') -and $step.tests.failures.Count) {
+            $lines.Add(('Failed in {0}: {1}' -f $step.name, (($step.tests.failures | Select-Object -First 15) -join ', ')))
+        }
+    }
+    if ($Results.bench.Count) {
+        $lines.Add(('Bench: {0}, no vsync; each column is the median of {1} runs of {2} s, and the slowest run is beside it with its own hitches and slowest frame; vs last night on mean frame time and memory.' -f $Config.window_size, $Config.repeats, $Config.measure_seconds))
+        if ($Results.busy_waited_minutes) { $lines.Add(('Waited {0} min in all for other clients or builds to end.' -f $Results.busy_waited_minutes)) }
+        foreach ($note in $Results.busy_notes) { $lines.Add("Note: $note.") }
+        $lines.Add('')
+        $lines.Add('| Scene | fps | mean ms | p95 | p99 | max ms | hitches | slowest run | peak MB | start s | budget | vs last night |')
+        $lines.Add('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+        foreach ($scene in $Results.bench) {
+            if (-not $scene.Contains('mean_ms')) {
+                $lines.Add(('| {0} | failed | | | | | | | | | | |' -f $scene.scene)); continue
+            }
+            $budget = if ($scene.Contains('budget_new')) { 'set tonight' } elseif ($scene.Contains('over') -and $scene.over.Count) { 'OVER' } else { 'ok' }
+            $change = ''
+            if ($previous) {
+                $before = @($previous.bench | Where-Object { $_.scene -eq $scene.scene } | Select-Object -First 1)
+                if ($before.Count -and $before[0]) {
+                    $change = '{0} ms, {1} mem' -f (Format-Change $scene.mean_ms (Get-Field $before[0] 'mean_ms')), (Format-Change $scene.peak_private_mb (Get-Field $before[0] 'peak_private_mb'))
+                }
+            }
+            $worst = '{0:0} fps, {1} hitches, {2:0} ms' -f $scene.worst_run_fps, $scene.worst_run_hitches, $scene.worst_frame_ms
+            $lines.Add(('| {0} | {1:0} | {2:0.00} | {3:0.00} | {4:0.00} | {5:0.0} | {6:0} | {7} | {8:0} | {9:0.0} | {10} | {11} |' -f
+                $scene.scene, $scene.fps, $scene.mean_ms, $scene.p95_ms, $scene.p99_ms, $scene.max_ms, $scene.hitches,
+                $worst, $scene.peak_private_mb, $scene.startup_s, $budget, $change))
+        }
+        $lines.Add('')
+    }
+    if ($Results.smoke) { $lines.Add(('Smoke login: {0}' -f $Results.smoke)); $lines.Add('') }
+    if ($Results.problems.Count) {
+        $lines.Add('Problems:')
+        foreach ($problem in $Results.problems) { $lines.Add("- $problem") }
+        $lines.Add('')
+    }
+    $lines.Add(('Logs: runs\{0} beside nightly.ps1' -f $Results.date))
+    $report = $lines -join "`r`n"
+    $json = $Results | ConvertTo-Json -Depth 8
+    Set-Content -LiteralPath (Join-Path $Run 'report.md') -Value $report -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Run 'results.json') -Value $json -Encoding UTF8
+    if ($Outbox) {
+        Set-Content -LiteralPath (Join-Path $Outbox 'latest.md') -Value $report -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $Outbox 'latest.json') -Value $json -Encoding UTF8
+    }
+}

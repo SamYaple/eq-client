@@ -1,0 +1,140 @@
+# nightly.ps1: an unattended nightly run of eq-client main on a Windows development PC.
+#
+#   1. Fetch eq-client main into its own worktree (repos\slot-nightly, target repos\targets\slot-nightly).
+#   2. Run CI's Windows checks with CI's toolchain and env: strict clippy, the full test suite, and the
+#      movement crate alone. Times each step.
+#   3. Build the release client and measure fixed offline scenes with --bench: frame times (mean, p95,
+#      p99, worst, hitches) and the process's peak memory, three runs each, median kept.
+#   4. Compare with budgets.json and with the previous night, and write one short report.
+#   5. (Not written yet, off in the config) a scripted smoke login on a local EQEmu test server.
+#
+# Never connects to any server: the bench is offline. The smoke login, once written, may only target
+# a local EQEmu test server.
+#
+# Install: copy this folder to <workspace>\.local\nightly, write nightly-config.json from
+# nightly-config.example.json, run install-task.ps1. Output: runs\<yyyy-MM-dd>\ here (logs,
+# results.json, report.md), plus latest.md / latest.json in the config's report_copy_dir.
+#
+#   nightly.ps1                 full run
+#   nightly.ps1 -SkipTests      build + bench only (quick check of the bench part)
+#   nightly.ps1 -SkipBench      checks only
+#   nightly.ps1 -Head origin/<branch>   the same run on a branch
+param(
+    # What to check out; a branch here tries the run on work before it reaches main.
+    [string]$Head = 'origin/main',
+    [switch]$SkipTests,
+    [switch]$SkipBench,
+    [switch]$NoFetch
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
+
+# Installed as <workspace>\.local\nightly\nightly.ps1, beside <workspace>\repos\eq-client.
+$Here = $PSScriptRoot
+$Workspace = Split-Path -Parent (Split-Path -Parent $Here)
+$Repos = Join-Path $Workspace 'repos'
+$Main = Join-Path $Repos 'eq-client'
+$Slot = Join-Path $Repos 'slot-nightly'
+$Target = Join-Path $Repos 'targets\slot-nightly'
+$Toolchain = '+1.99.0'
+$Config = Get-Content -LiteralPath (Join-Path $Here 'nightly-config.json') -Raw | ConvertFrom-Json
+# Where a copy of the newest report goes for whoever reads it in the morning; none by default.
+$Outbox = if ($Config.PSObject.Properties['report_copy_dir']) { $Config.report_copy_dir } else { $null }
+. (Join-Path $Here 'nightly-lib.ps1')
+
+$Date = Get-Date -Format 'yyyy-MM-dd'
+$Run = Join-Path $Here "runs\$Date"
+New-Item -ItemType Directory -Force -Path $Run, (Join-Path $Repos 'targets') | Out-Null
+if ($Outbox) { New-Item -ItemType Directory -Force -Path $Outbox | Out-Null }
+$Lock = Join-Path $Here 'nightly.lock'
+if (Test-Path -LiteralPath $Lock) {
+    $age = (Get-Date) - (Get-Item -LiteralPath $Lock).LastWriteTime
+    if ($age.TotalHours -lt 6) { throw "Another nightly run holds $Lock (started $([int]$age.TotalMinutes) min ago)." }
+}
+Set-Content -LiteralPath $Lock -Value $PID
+
+$Started = Get-Date
+$Results = [ordered]@{
+    date = $Date
+    started = $Started.ToString('yyyy-MM-ddTHH:mm:ssK')
+    machine = $env:COMPUTERNAME
+    head = $null
+    network_pin = $null
+    steps = @()
+    bench = @()
+    smoke = $null
+    busy_waited_minutes = 0
+    busy_notes = @()
+    problems = @()
+}
+
+try {
+    # 1. The newest main in the nightly worktree.
+    if (-not $NoFetch) { Invoke-Git $Main 'fetch', '--quiet', 'origin' | Out-Null }
+    if (-not (Test-Path -LiteralPath $Slot)) { Invoke-Git $Main 'worktree', 'add', '--detach', $Slot, $Head | Out-Null }
+    Invoke-Git $Slot 'checkout', '--quiet', '--detach', '--force', $Head | Out-Null
+    if ($Head -ne 'origin/main') { $Results.ref = $Head }
+    $Results.head = (Invoke-Git $Slot 'rev-parse', '--short=8', 'HEAD').Trim()
+    $pin = Select-String -LiteralPath (Join-Path $Slot 'Cargo.toml') -Pattern 'eq-network = \{.*rev = "([0-9a-f]+)"' | Select-Object -First 1
+    if ($pin) { $Results.network_pin = $pin.Matches[0].Groups[1].Value.Substring(0, 8) }
+
+    # CI's env (ci.yml) and this slot's own target.
+    $env:CARGO_INCREMENTAL = '0'
+    $env:CARGO_PROFILE_DEV_DEBUG = '0'
+    $env:CARGO_PROFILE_TEST_DEBUG = '0'
+    $env:CARGO_TARGET_DIR = $Target
+    $env:CARGO_TERM_COLOR = 'never'
+
+    # 2. CI's Windows checks, in CI's order.
+    if (-not $SkipTests) {
+        Invoke-Step 'clippy' 'cargo' @($Toolchain, 'clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings') $Slot | Out-Null
+        $t = Invoke-Step 'test' 'cargo' @($Toolchain, 'test', '--workspace', '--locked', '--no-fail-fast') $Slot
+        $t.tests = Read-TestLog (Join-Path $Run 'test.log')
+        Invoke-Step 'clippy-movement' 'cargo' @($Toolchain, 'clippy', '-p', 'eq-client-movement', '--all-targets', '--locked', '--', '-D', 'warnings') $Slot | Out-Null
+        $m = Invoke-Step 'test-movement' 'cargo' @($Toolchain, 'test', '-p', 'eq-client-movement', '--locked') $Slot
+        $m.tests = Read-TestLog (Join-Path $Run 'test-movement.log')
+    }
+
+    # 3. Release build and the bench scenes.
+    if (-not $SkipBench) {
+        $env:CARGO_INCREMENTAL = $null
+        $b = Invoke-Step 'build-release' 'cargo' @($Toolchain, 'build', '--release', '-p', 'eq-client', '--locked') $Slot
+        $exe = Join-Path $Target 'release\eq-client.exe'
+        # Another client or a build on the machine skews the figures: before each run, wait for it to
+        # end, up to busy_wait_minutes in all.
+        $script:QuietDeadline = (Get-Date).AddMinutes([double](Get-Field $Config 'busy_wait_minutes' 60))
+        if (-not $b.ok) {
+            Add-Problem 'bench skipped: the release build failed'
+        } elseif (-not ((cmd.exe /d /c "`"$exe`" --help 2>&1" | Out-String) -match '--bench')) {
+            Add-Problem 'bench skipped: this main has no --bench yet'
+        } else {
+            foreach ($scene in $Config.scenes) {
+                $runs = @()
+                for ($i = 1; $i -le $Config.repeats; $i++) {
+                    $busy = Wait-Quiet
+                    $run = Measure-Scene $exe $scene $i
+                    if ($busy) { $run.busy = $busy }
+                    $runs += $run
+                }
+                $Results.bench += Join-Scene $scene $runs
+            }
+        }
+    }
+
+    # 5. Smoke login on a local EQEmu test server: not written yet.
+    if ($Config.smoke_login.enabled) {
+        Add-Problem 'smoke login is enabled in the config but not written yet'
+    } else {
+        $Results.smoke = Get-Field $Config.smoke_login 'off_reason' 'off'
+    }
+} catch {
+    Add-Problem ("the run stopped: {0}" -f $_.Exception.Message)
+} finally {
+    $Results.finished = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
+    $Results.minutes = [math]::Round(((Get-Date) - $Started).TotalMinutes, 1)
+    Write-Report
+    Remove-Item -LiteralPath $Lock -ErrorAction SilentlyContinue
+    # Keep the newest 30 runs.
+    Get-ChildItem -LiteralPath (Join-Path $Here 'runs') -Directory | Sort-Object Name -Descending |
+        Select-Object -Skip 30 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
