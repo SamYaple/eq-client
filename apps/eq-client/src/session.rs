@@ -215,6 +215,8 @@ impl SessionWorker {
                 };
                 crate::gaps::begin(settings.as_deref());
                 client.run_with_commands(&worker_cancel, options, &command_queue, |event| {
+                    // Every event shows the crash watchdog this thread is alive.
+                    eq_client_crash::network_alive();
                     if matches!(
                         &event,
                         ClientEvent::World(WorldEvent::ServerSelection { .. })
@@ -272,6 +274,12 @@ impl SessionWorker {
                             },
                         )),
                         ClientEvent::Status(status) => {
+                            if matches!(
+                                status.state,
+                                ConnectionState::Disconnected | ConnectionState::Stopped
+                            ) {
+                                eq_client_crash::network_in_zone(false);
+                            }
                             // The round trip times, for `/netstats`.
                             if let Some(ping) = status.ping {
                                 let ping = eq_client_core::PingTimes {
@@ -286,7 +294,10 @@ impl SessionWorker {
                             }
                             status_update(status.state)
                         }
-                        ClientEvent::Progress(stage) => Some(progress_update(stage)),
+                        ClientEvent::Progress(stage) => {
+                            eq_client_crash::network_in_zone(in_zone(stage));
+                            Some(progress_update(stage))
+                        }
                         ClientEvent::Record(record) => match record.event {
                             RecordEvent::Chat(event) => chat_update(event),
                             _ => None,
@@ -326,6 +337,7 @@ impl SessionWorker {
                 })
             };
             crate::gaps::end();
+            eq_client_crash::network_in_zone(false);
             if let Err(error) = result {
                 tracing::error!("Session ended: {error:#}");
                 // A session asked to stop ends without a reason to show.
@@ -471,6 +483,21 @@ fn progress_update(stage: eq_network::client::ConnectionStage) -> WorldUpdate {
         // before the zone.
         _ => Link::LoggingIn,
     })
+}
+
+/// Whether a stage is a zone session's, which reports at least every 30
+/// seconds and so is watched by the crash watchdog. Before the zone, the
+/// session can wait on the player for as long as they like.
+fn in_zone(stage: eq_network::client::ConnectionStage) -> bool {
+    use eq_network::client::ConnectionStage;
+    matches!(
+        stage,
+        ConnectionStage::ConnectingZone
+            | ConnectionStage::LoadingCharacter
+            | ConnectionStage::EnteringWorld
+            | ConnectionStage::Ready
+            | ConnectionStage::Recording
+    )
 }
 
 /// The worker sends the terminal update for an error after storing the reason.

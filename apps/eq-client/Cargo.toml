@@ -16,6 +16,7 @@ eq-network.workspace = true
 clap.workspace = true
 eq-client-assets.workspace = true
 eq-client-core.workspace = true
+eq-client-crash.workspace = true
 eq-client-render.workspace = true
 sysinfo.workspace = true
 tracing.workspace = true

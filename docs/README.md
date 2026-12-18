@@ -22,6 +22,7 @@
 | [Script workbench](scripts/README.md) | In-game editing, examples, language, UI targets and execution controls |
 | [Support and validation](../SUPPORT.md) | Server policy, implementation boundaries and evidence requirements |
 | [Architecture](../ARCHITECTURE.md) | Module ownership, command flow, async work and extension contracts |
+| [Crash and hang reports](crash-reports.md) | What the client writes on this PC when it panics, hangs or ends without a word, and how to file a report |
 | [Development](development.md) | Builds, checks, dependency updates and documentation maintenance |
 
 Start the client normally to play and use Scripts from an already logged-in

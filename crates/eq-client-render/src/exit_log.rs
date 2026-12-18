@@ -55,10 +55,19 @@ impl Write for LogFile {
     }
 }
 
+/// The layers that keep what the client logs: the last half minute in
+/// memory, for crash and hang reports, and everything in its log file in
+/// the settings folder, once the folder is known and a file can be made.
+#[allow(clippy::unnecessary_wraps)] // The log plugin's `custom_layer` takes an Option.
+pub(crate) fn log_layers(app: &mut App) -> Option<BoxedLayer> {
+    let mut layers: Vec<BoxedLayer> = vec![eq_client_crash::recent_log_layer().boxed()];
+    layers.extend(log_file_layer(app));
+    Some(Box::new(layers))
+}
+
 /// A layer that copies what the client logs into its log file in the
-/// settings folder, once the folder is known; none without one, or where
-/// no file can be made.
-pub(crate) fn file_layer(app: &mut App) -> Option<BoxedLayer> {
+/// settings folder; none without one, or where no file can be made.
+fn log_file_layer(app: &mut App) -> Option<BoxedLayer> {
     let directory = app
         .world()
         .get_resource::<super::ViewerSettings>()?
@@ -79,6 +88,8 @@ pub(crate) fn file_layer(app: &mut App) -> Option<BoxedLayer> {
             file.name
         );
     }
+    // A run that ends without a word is reported from this file next time.
+    eq_client_crash::note_log_file(&directory.join(&file.name));
     Some(
         bevy::log::tracing_subscriber::fmt::layer()
             .with_ansi(false)

@@ -302,6 +302,31 @@ struct Arguments {
     /// desktop's scaled pixels.
     #[arg(long, value_parser = parse_window_size)]
     window_size: Option<(u32, u32)>,
+
+    /// Fail on purpose once the window has drawn for ten seconds, to check
+    /// that crash and hang reports are written: `panic`, `hang` (a frame is
+    /// held up for 25 seconds) or `abort` (the process ends at once, reported
+    /// by the next launch).
+    #[arg(long, hide = true, value_enum)]
+    crash_test: Option<CrashTest>,
+}
+
+/// The deliberate failures `--crash-test` offers.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum CrashTest {
+    Panic,
+    Hang,
+    Abort,
+}
+
+impl From<CrashTest> for eq_client_crash::Test {
+    fn from(test: CrashTest) -> Self {
+        match test {
+            CrashTest::Panic => Self::Panic,
+            CrashTest::Hang => Self::Hang,
+            CrashTest::Abort => Self::Abort,
+        }
+    }
 }
 
 /// A finite number, such as a coordinate.
@@ -529,14 +554,19 @@ fn gap_report(paths: &[PathBuf], arguments: &Arguments) {
     }
 }
 
-fn main() {
-    // A panic reaches the log, and with it the log file, as well as the
-    // standard error stream.
+/// A panic reaches the log, and with it the log file, a crash report once
+/// the settings folder is known, and the standard error stream.
+fn report_panics() {
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         tracing::error!("The client panicked: {panic}");
+        eq_client_crash::report_panic(panic);
         report(panic);
     }));
+}
+
+fn main() {
+    report_panics();
     let (mut arguments, typed_installation) = parse_arguments();
     if let Some(paths) = &arguments.gap_report {
         gap_report(paths, &arguments);
@@ -558,6 +588,7 @@ fn main() {
         .settings_dir
         .clone()
         .or_else(default_settings_directory);
+    crash_reports(settings_directory.as_deref(), arguments.crash_test);
     let start = (mode != Mode::Offline).then(|| {
         start_point(
             &arguments,
@@ -634,9 +665,39 @@ fn main() {
         (script, script_follow),
         (local, display),
     );
-    let exit = eq_client_render::run(zone, character, config, source);
+    let exit = run_reported(|| eq_client_render::run(zone, character, config, source));
     tracing::info!("The client ends with status {exit}");
     std::process::exit(exit);
+}
+
+/// Runs the window. From here to its end, a run that ends with no word is
+/// reported by the next launch, and the watchdog reports a stuck window. A
+/// panic has written its report and printed itself already, and ends the
+/// client with Rust's own status for one.
+fn run_reported(window: impl FnOnce() -> i32) -> i32 {
+    let run = eq_client_crash::Run::begin();
+    eq_client_crash::start_watchdog();
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(window));
+    if let Some(run) = run {
+        run.end();
+    }
+    ended.unwrap_or(101)
+}
+
+/// Starts writing crash and hang reports into the settings folder, and
+/// reports any earlier run that ended without a word, before this run's
+/// log replaces that run's.
+fn crash_reports(settings_directory: Option<&Path>, test: Option<CrashTest>) {
+    let Some(settings_directory) = settings_directory else {
+        return;
+    };
+    eq_client_crash::configure(settings_directory, BUILD_IDENTITY, test.map(Into::into));
+    for report in eq_client_crash::report_unclean_ends() {
+        eprintln!(
+            "warning: an earlier run ended without a word; wrote a crash report to {}",
+            report.display()
+        );
+    }
 }
 
 /// Configures the synthetic content of an offline run.

@@ -602,9 +602,10 @@ pub fn run(
                 ..default()
             })
             // What the client logs also goes to a file in the settings
-            // folder, so an ending leaves its reason behind.
+            // folder, so an ending leaves its reason behind, and its last
+            // half minute is kept for crash and hang reports.
             .set(bevy::log::LogPlugin {
-                custom_layer: exit_log::file_layer,
+                custom_layer: exit_log::log_layers,
                 ..default()
             }),
     );
@@ -627,7 +628,9 @@ pub fn run(
             gpu_assets::note_compressed_support,
         ),
     )
-    .add_systems(Update, exit_log::close_requests);
+    .add_systems(Update, exit_log::close_requests)
+    // The crash watchdog counts the window stuck when frames stop.
+    .add_systems(Last, eq_client_crash::frame_drawn);
     schedule(&mut app);
     features(&mut app);
     scene(&mut app);

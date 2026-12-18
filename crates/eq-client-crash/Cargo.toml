@@ -1,0 +1,24 @@
+[package]
+name = "eq-client-crash"
+description = "Local crash and hang reports for the native EverQuest client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jiff.workspace = true
+sysinfo.workspace = true
+tracing.workspace = true
+# The same 0.3 subscriber the window's log is built on, so the recent-log
+# layer joins it.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+# Writes the minidump through the system's dbghelp; its own unsafe code
+# stays inside it.
+minidump-writer = "0.15"
+
+[lints]
+workspace = true
