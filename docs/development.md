@@ -133,6 +133,17 @@ $env:RUSTDOCFLAGS = '-D warnings'
 cargo +1.99.0 doc --workspace --no-deps --locked
 ```
 
+`contrib/check.ps1` runs the first three of these (rustfmt, strict Clippy on
+every target, tests included, and rustdoc) and stops at the first failure; add
+`-Test` for the tests. Its last line names the HEAD and index tree it checked.
+Run it before handing off a change, and install its pre-push hook once per
+clone so that a push runs it first (`git push --no-verify` skips it once):
+
+```powershell
+git config core.hooksPath .githooks
+pwsh -NoProfile -File contrib/check.ps1
+```
+
 The automatic [Lint workflow](../.github/workflows/lint.yml) checks formatting
 and builds the API documentation on Windows for PRs and pushes to main.
 For hosted Clippy and workspace tests, the manual [CI workflow](../.github/workflows/ci.yml)
