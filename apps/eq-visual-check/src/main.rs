@@ -6,8 +6,8 @@
 //! the new baselines once a person has approved them. Pictures show the
 //! installation's art, so they and the baselines stay outside the
 //! repository. See `docs/visual-checks.md`.
-mod capture;
 mod compare;
+mod launch;
 mod review;
 mod scenes;
 
@@ -243,10 +243,10 @@ fn main() -> Result<ExitCode> {
             out,
             repeat,
         } => {
-            let results = capture::run(
+            let results = launch::run(
                 &scenes,
                 &arguments.only,
-                &capture::Capture {
+                &launch::Capture {
                     client: &client,
                     eq_dir: &eq_dir,
                     settings_profile: settings_profile.as_deref(),

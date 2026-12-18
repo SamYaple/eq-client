@@ -41,6 +41,13 @@ fn luma(pixel: Rgb<u8>) -> f64 {
     0.299 * f64::from(red) + 0.587 * f64::from(green) + 0.114 * f64::from(blue)
 }
 
+/// A dim grey copy of a pixel: 35% of its Rec. 601 brightness, rounded down.
+fn dim_grey(pixel: Rgb<u8>) -> u8 {
+    let [red, green, blue] = pixel.0.map(u32::from);
+    let dimmed = (299 * red + 587 * green + 114 * blue) * 35 / 100_000;
+    u8::try_from(dimmed).unwrap_or(u8::MAX)
+}
+
 fn delta(left: Rgb<u8>, right: Rgb<u8>) -> u8 {
     left.0
         .iter()
@@ -50,13 +57,12 @@ fn delta(left: Rgb<u8>, right: Rgb<u8>) -> u8 {
         .unwrap_or(0)
 }
 
-/// A count over pixels as a share; the counts here stay far below 2^52.
-#[allow(clippy::cast_precision_loss)]
-fn share(part: u64, whole: u64) -> f64 {
+/// A count over pixels as a share.
+fn share(part: u32, whole: u32) -> f64 {
     if whole == 0 {
         0.0
     } else {
-        part as f64 / whole as f64
+        f64::from(part) / f64::from(whole)
     }
 }
 
@@ -89,8 +95,8 @@ pub fn compare(
     let tile = tolerance.tile;
     let columns = width.div_ceil(tile);
     let rows = height.div_ceil(tile);
-    let mut tiles = vec![(0_u64, 0_u64); (columns * rows) as usize];
-    let (mut changed, mut counted) = (0_u64, 0_u64);
+    let mut tiles = vec![(0_u32, 0_u32); (columns * rows) as usize];
+    let (mut changed, mut counted) = (0_u32, 0_u32);
     let (mut expected_luma, mut actual_luma) = (0.0, 0.0);
     let mut max_channel_delta = 0;
     for (x, y, &before) in expected.enumerate_pixels() {
@@ -111,14 +117,13 @@ pub fn compare(
         }
     }
     let changed_fraction = share(changed, counted);
-    #[allow(clippy::cast_precision_loss)]
     let mean_luma_shift = if counted == 0 {
         0.0
     } else {
-        (actual_luma - expected_luma) / counted as f64
+        (actual_luma - expected_luma) / f64::from(counted)
     };
     // A tile mostly under masks says too little to judge on its own.
-    let minimum = u64::from(tile) * u64::from(tile) / 4;
+    let minimum = tile.saturating_mul(tile) / 4;
     let (mut worst_tile_fraction, mut worst_tile) = (0.0, [0, 0]);
     let mut failing_tiles = Vec::new();
     for (index, &(tile_changed, tile_counted)) in (0_u32..).zip(&tiles) {
@@ -183,9 +188,7 @@ pub fn diff_picture(
     let (width, height) = actual.dimensions();
     let mut picture = RgbImage::from_fn(width, height, |x, y| {
         let after = *actual.get_pixel(x, y);
-        // Truncation is the point: a dim grey copy.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let grey = (luma(after) * 0.35) as u8;
+        let grey = dim_grey(after);
         if masked(masks, x, y) {
             return Rgb([grey, grey, grey.saturating_add(70)]);
         }
