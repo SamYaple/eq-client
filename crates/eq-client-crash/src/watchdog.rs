@@ -83,12 +83,12 @@ impl Watch {
     fn check(&mut self, now: u64) {
         let last = self.beat.last.load(Ordering::Acquire);
         if !self.beat.watched.load(Ordering::Acquire) || last == 0 {
-            self.end_stall(last);
+            self.end_stall(last, now);
             return;
         }
         if let Some((began_after, _)) = &self.stall {
             if *began_after != last {
-                self.end_stall(last);
+                self.end_stall(last, now);
             }
             return;
         }
@@ -106,7 +106,7 @@ impl Watch {
     }
 
     /// Notes in the stall's report, if there was one, that it ended.
-    fn end_stall(&mut self, last: u64) {
+    fn end_stall(&mut self, last: u64, now: u64) {
         let Some((began_after, folder)) = self.stall.take() else {
             return;
         };
@@ -114,14 +114,27 @@ impl Watch {
             return;
         };
         crate::runs::stalled(None);
-        // The stall lasted from the beat before it to the first after it.
-        let lasted = Duration::from_millis(last.saturating_sub(began_after));
-        let line = format!(
-            "The stall ended: the thread was alive again after {}.",
-            report::duration(lasted)
-        );
+        let line = ending(began_after, last, now);
         let _ = report::append(&folder, &line);
         tracing::warn!(report = %folder.display(), "{line}");
+    }
+}
+
+/// How a stall that began after the beat at `began_after` ended, with the
+/// latest beat `last` at `now`. Only a beat after the stall shows the
+/// thread alive again; without one, the watch ended first.
+fn ending(began_after: u64, last: u64, now: u64) -> String {
+    if last > began_after {
+        format!(
+            "The stall ended: the thread was alive again after {}.",
+            report::duration(Duration::from_millis(last - began_after))
+        )
+    } else {
+        format!(
+            "The watch ended after {} with the thread still silent: it was no longer watched \
+             (for the network thread, it left the zone).",
+            report::duration(Duration::from_millis(now.saturating_sub(began_after)))
+        )
     }
 }
 
@@ -223,6 +236,20 @@ mod tests {
         };
         watch.check(1_000_000);
         assert!(watch.stall.is_none());
+    }
+
+    #[test]
+    fn a_stall_ends_alive_only_after_a_new_beat() {
+        assert_eq!(
+            ending(1_000, 26_300, 27_000),
+            "The stall ended: the thread was alive again after 25.3 s."
+        );
+        // Unwatched with no beat since: the watch ended, not the stall.
+        assert!(
+            ending(1_000, 1_000, 31_000)
+                .starts_with("The watch ended after 30.0 s with the thread still silent")
+        );
+        assert!(ending(1_000, 0, 31_000).starts_with("The watch ended after 30.0 s"));
     }
 
     #[test]
