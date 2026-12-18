@@ -54,6 +54,7 @@ only the application receives the stamp, with no new library dependency.
 | `eq-client-script` | The script language, programs, run status, the workbench's documents and syntax colors, the local control protocol and its files | `eq-client-core`, and of Bevy only `bevy_ecs`, `bevy_input` and `bevy_math` |
 | `eq-client-render` | Everything drawn or clicked, and the executor that carries out a script's steps | All of the above, and Bevy |
 | `apps/eq-client` | Configuration, the network worker and the event bridge | All of the above, and `eq-network` |
+| `apps/eq-visual-check` | Screenshot checks for looks ([guide](visual-checks.md)) | None of ours: it launches the built client |
 
 A crate never depends on one below it in this table, and the four engine-free crates stay that way. `eq-client-script` must
 not gain a window, render or UI dependency: a script names windows by key

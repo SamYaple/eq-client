@@ -1,0 +1,244 @@
+{
+  "defaults": {
+    "window_size": "1600x900",
+    "settle_seconds": 3,
+    "force_qol": [
+      "better_water",
+      "rich_lighting"
+    ],
+    "timeout_seconds": 120,
+    "tolerance": {
+      "channel": 20,
+      "changed_fraction": 0.003,
+      "tile": 16,
+      "tile_fraction": 0.05,
+      "mean_luma": 3
+    }
+  },
+  "scenes": [
+    {
+      "name": "zone-ecommons",
+      "guards": "Grass slope with a dirt path, willow and yellow-leaf trees on the hill behind, and distant fog.",
+      "zone": "ecommons",
+      "start": [
+        0.0,
+        0.0,
+        -55.0625
+      ],
+      "heading": 0,
+      "camera_distance": 120
+    },
+    {
+      "name": "zone-freporte",
+      "guards": "The harbour: open water with Better Water, wooden piers and a dock building at left, a rocky islet, the shore and a city wall in front.",
+      "zone": "freporte",
+      "start": [
+        -1000.0,
+        -300.0,
+        -28.0
+      ],
+      "heading": 440,
+      "camera_distance": 350,
+      "masks": [
+        [
+          250,
+          280,
+          90,
+          110
+        ]
+      ]
+    },
+    {
+      "name": "zone-qeynos",
+      "guards": "A cobbled South Qeynos street between stone walls, a building with four doors, a guard banner and lamp posts.",
+      "zone": "qeynos",
+      "start": [
+        -320.0,
+        150.0,
+        0.0
+      ],
+      "heading": 128,
+      "camera_distance": 100,
+      "masks": [
+        [
+          1095,
+          635,
+          52,
+          40
+        ],
+        [
+          680,
+          229,
+          185,
+          106
+        ]
+      ]
+    },
+    {
+      "name": "zone-erudnint",
+      "guards": "Marble halls of the Erudin palace by the Bank of Erudin sign: tiled floor, pillars and two torch sconces (indoor lighting).",
+      "zone": "erudnint",
+      "start": [
+        778.8,
+        761.5,
+        -16.0
+      ],
+      "heading": 128,
+      "camera_distance": 120,
+      "masks": [
+        [
+          240,
+          140,
+          70,
+          170
+        ],
+        [
+          1095,
+          145,
+          100,
+          165
+        ]
+      ],
+      "tolerance": {
+        "tile_fraction": 0.25
+      }
+    },
+    {
+      "name": "zone-gfaydark",
+      "guards": "Forest floor under Kelethin: rope walkways and platforms among the trunks, and a lift landing.",
+      "zone": "gfaydark",
+      "start": [
+        257.0,
+        60.0,
+        -3.84375
+      ],
+      "heading": 0,
+      "camera_distance": 150
+    },
+    {
+      "name": "zone-befallen",
+      "guards": "A Befallen hall: checkerboard floor, stone columns against rough walls, bones on the floor.",
+      "zone": "befallen",
+      "start": [
+        60.0,
+        -300.0,
+        -14.0
+      ],
+      "heading": 0,
+      "camera_distance": 120,
+      "tolerance": {
+        "tile_fraction": 0.25
+      }
+    },
+    {
+      "name": "zone-lavastorm",
+      "guards": "A dark rock ledge above a lava flow and its glow, with a rock wall ahead.",
+      "zone": "lavastorm",
+      "start": [
+        0.0,
+        0.0,
+        -4.95
+      ],
+      "heading": 0,
+      "camera_distance": 120,
+      "tolerance": {
+        "tile_fraction": 0.08
+      }
+    },
+    {
+      "name": "zone-everfrost",
+      "guards": "Open snow slopes with a few pines: bright-scene exposure.",
+      "zone": "everfrost",
+      "start": [
+        -500.0,
+        1000.0,
+        -13.9
+      ],
+      "heading": 0,
+      "camera_distance": 300
+    },
+    {
+      "name": "ui-inventory",
+      "guards": "Inventory window frame and edges, equipment slots, bags and the cursor item.",
+      "zone": "ecommons",
+      "demo": [
+        "inventory"
+      ]
+    },
+    {
+      "name": "ui-bank",
+      "guards": "Bank window beside the inventory.",
+      "zone": "ecommons",
+      "demo": [
+        "inventory",
+        "bank"
+      ]
+    },
+    {
+      "name": "ui-spellbook",
+      "guards": "Spellbook pages, spell gems and the effects window.",
+      "zone": "ecommons",
+      "demo": [
+        "spellbook"
+      ]
+    },
+    {
+      "name": "ui-trade",
+      "guards": "Loot, merchant and trade windows with their items and coins.",
+      "zone": "ecommons",
+      "demo": [
+        "trade"
+      ]
+    },
+    {
+      "name": "ui-charselect",
+      "guards": "Character selection scene, the two characters and the buttons.",
+      "zone": "ecommons",
+      "demo": [
+        "character_select"
+      ],
+      "tolerance": {
+        "tile_fraction": 0.25
+      }
+    },
+    {
+      "name": "weather-rain",
+      "guards": "Light rain over the field. Falling drops and flakes differ every run, so only large changes count.",
+      "zone": "ecommons",
+      "demo": [
+        "weather"
+      ],
+      "settle_seconds": 3,
+      "tolerance": {
+        "changed_fraction": 0.01,
+        "tile_fraction": 1.0
+      }
+    },
+    {
+      "name": "weather-heavy-rain",
+      "guards": "Heavy rain over the field. Falling drops and flakes differ every run, so only large changes count.",
+      "zone": "ecommons",
+      "demo": [
+        "weather"
+      ],
+      "settle_seconds": 7,
+      "tolerance": {
+        "changed_fraction": 0.01,
+        "tile_fraction": 1.0
+      }
+    },
+    {
+      "name": "weather-snow",
+      "guards": "Snow over the field. Falling drops and flakes differ every run, so only large changes count.",
+      "zone": "ecommons",
+      "demo": [
+        "weather"
+      ],
+      "settle_seconds": 18,
+      "tolerance": {
+        "changed_fraction": 0.01,
+        "tile_fraction": 1.0
+      }
+    }
+  ]
+}

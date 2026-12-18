@@ -1,0 +1,2 @@
+# eq-client options v1
+show_alarm_window = false

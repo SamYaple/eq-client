@@ -974,6 +974,10 @@ fn setup_scene(
     let placed = Transform::from_translation(player_position).with_rotation(Quat::from_rotation_y(
         eq_client_core::render_heading(heading),
     ));
+    // Where the viewer stood, as /loc says it, so an offline view can be
+    // found again with `--start-x`, `--start-y` and `--start-z`.
+    let feet = world_position([start_x, start_y, start_z], heading);
+    info!(x = feet.x, y = feet.y, z = feet.z, heading, "Offline start");
     scene.enter(
         &mut commands,
         zone::Entry {
@@ -1364,7 +1368,13 @@ fn schedule_screenshot(
     let auditing = offline
         .as_ref()
         .is_some_and(|switches| switches.0.selection.is_some());
-    if (auditing && !selection.showing()) || !screenshot_ready(&front, &online, covered) {
+    // Character selection counts down from when its character stands in
+    // view, not from launch, so the picture doesn't depend on load time.
+    let selecting = auditing
+        || offline
+            .as_ref()
+            .is_some_and(|switches| switches.0.character_select);
+    if (selecting && !selection.showing()) || !screenshot_ready(&front, &online, covered) {
         return;
     }
     let Some(mut request) = request else {

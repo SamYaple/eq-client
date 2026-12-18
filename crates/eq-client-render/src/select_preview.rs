@@ -195,7 +195,10 @@ pub(super) fn show(
     mut preview: ResMut<Preview>,
     mut online: ResMut<OnlineState>,
     (front, settings): (Res<super::login::FrontEnd>, Res<ViewerSettings>),
-    offline: Option<Res<super::preview::Switches>>,
+    (offline, capture): (
+        Option<Res<super::preview::Switches>>,
+        Option<Res<super::CaptureRequest>>,
+    ),
     mut history: ResMut<History>,
     mut scene: super::zone::Scene,
 ) {
@@ -293,7 +296,9 @@ pub(super) fn show(
                 distance,
             ));
             preview.shown = preview.wanted;
-            preview.turning = audit.is_none();
+            // A screenshot keeps the framed view, as an audit does, so
+            // repeated captures match.
+            preview.turning = audit.is_none() && capture.is_none();
         }
         Err(text) => warn!("Character select preview: {text}"),
     }

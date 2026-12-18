@@ -19,6 +19,7 @@
 | [Titanium Options audit](titanium-options-audit.md) | Native tabs, working controls, missing bindings and placement differences |
 | [Zone lighting](zone-lighting.md) | How zones without a sky are lit, as the original's engine lights them |
 | [Assets and offline previews](assets.md) | Installed assets, rendering limits, synthetic demos and screenshots |
+| [Screenshot checks for looks](visual-checks.md) | Offline scenes compared with approved pictures to catch look regressions |
 | [Script workbench](scripts/README.md) | In-game editing, examples, language, UI targets and execution controls |
 | [Support and validation](../SUPPORT.md) | Server policy, implementation boundaries and evidence requirements |
 | [Architecture](../ARCHITECTURE.md) | Module ownership, command flow, async work and extension contracts |

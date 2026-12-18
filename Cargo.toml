@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "apps/eq-client",
+  "apps/eq-visual-check",
   "crates/eq-client-assets",
   "crates/eq-client-axes",
   "crates/eq-client-crash",

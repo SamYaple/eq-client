@@ -15,6 +15,7 @@
 | `eq-client-crash` | Crash and hang reports on this PC: panic reports, the watchdog, unended runs, the recent log | Game state, Bevy, or sending anything off the PC |
 | `eq-client-render` | Scene, UI, input, presentation and command intent | Raw packet encoding |
 | `apps/eq-client` | Configuration, network-worker lifetime and event bridge | Duplicated server policy |
+| `apps/eq-visual-check` | Offline screenshot capture and comparison with approved pictures | Any client crate; it only launches the built client |
 
 Keep packet decoding and server policy in `eq-network`. Put engine-independent
 world reduction, validation and gameplay calculations in `eq-client-core`, with
