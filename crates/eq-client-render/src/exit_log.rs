@@ -58,11 +58,10 @@ impl Write for LogFile {
 /// The layers that keep what the client logs: the last half minute in
 /// memory, for crash and hang reports, and everything in its log file in
 /// the settings folder, once the folder is known and a file can be made.
-#[allow(clippy::unnecessary_wraps)] // The log plugin's `custom_layer` takes an Option.
-pub(crate) fn log_layers(app: &mut App) -> Option<BoxedLayer> {
+pub(crate) fn log_layers(app: &mut App) -> BoxedLayer {
     let mut layers: Vec<BoxedLayer> = vec![eq_client_crash::recent_log_layer().boxed()];
     layers.extend(log_file_layer(app));
-    Some(Box::new(layers))
+    Box::new(layers)
 }
 
 /// A layer that copies what the client logs into its log file in the

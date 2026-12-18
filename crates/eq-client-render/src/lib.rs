@@ -605,7 +605,7 @@ pub fn run(
             // folder, so an ending leaves its reason behind, and its last
             // half minute is kept for crash and hang reports.
             .set(bevy::log::LogPlugin {
-                custom_layer: exit_log::log_layers,
+                custom_layer: |app| Some(exit_log::log_layers(app)),
                 ..default()
             }),
     );
