@@ -1,1 +1,1 @@
-Actions captions can recover their contrast on a later draw if the button artwork was temporarily unreadable.
+- Actions button labels can recover their contrast when the window is rebuilt after the artwork becomes readable.
