@@ -14,7 +14,7 @@ fn used(id: u64) -> WorldEvent {
     })
 }
 
-fn result(world: &mut ClientWorld, id: u32) {
+fn result(world: &mut ClientWorld, id: u32) -> Changes {
     world.apply(
         &WorldUpdate::ServerMessage {
             string_id: id,
@@ -23,7 +23,7 @@ fn result(world: &mut ClientWorld, id: u32) {
         },
         Instant::now(),
         &NoSpells,
-    );
+    )
 }
 
 fn sneaking(id: u16, on: bool) -> WorldEvent {
@@ -95,6 +95,8 @@ fn failed_or_stale_hide_is_silent_and_cancel_preserves_spell_invisibility() {
     assert_eq!(game(&mut world, WorldEvent::HideAndSneakEnded).notices, []);
     assert!(world.spawn(9).unwrap().state.invisible);
     result(&mut world, 346);
+    assert!(!world.stealth_button_down(Ability::Hide));
+    game(&mut world, used(1));
     assert!(world.stealth_button_down(Ability::Hide));
     game(&mut world, entered(2));
     assert!(!world.stealth_button_down(Ability::Hide));
@@ -213,6 +215,39 @@ fn sent_hide_begins_once_and_only_own_accepted_movement_breaks_it() {
     assert!(world.ability_wait(Ability::Hide, Instant::now()).is_some());
     assert_eq!(game(&mut world, placed(9, moved)).notices, []);
     assert_eq!(game(&mut world, WorldEvent::HideAndSneakEnded).notices, []);
+}
+
+#[test]
+fn a_late_hide_success_prints_without_rearming_movement_after_a_break() {
+    let mut world = admitted();
+    world.carry_as(crate::GameDialect::Titanium);
+    let start = WorldPosition::default();
+    let moved = WorldPosition { x: 2.0, ..start };
+    game(&mut world, placed(9, start));
+    assert_eq!(game(&mut world, used(1)).notices, [hide_line(12425)]);
+    assert_eq!(
+        game(&mut world, walk(1, moved, false)).notices,
+        [hide_line(12682)]
+    );
+    assert!(!world.stealth_button_down(Ability::Hide));
+    assert_eq!(
+        result(&mut world, 346).notices,
+        [Notice::ServerString {
+            id: 346,
+            arguments: Vec::new(),
+            message_type: Some(273),
+        }]
+    );
+    let selected = world.stealth_button_down(Ability::Hide);
+    assert_eq!(game(&mut world, walk(1, start, false)).notices, []);
+    assert!(!selected);
+    assert!(world.ability_wait(Ability::Hide, Instant::now()).is_some());
+
+    assert_eq!(game(&mut world, used(1)).notices, [hide_line(12425)]);
+    assert_eq!(
+        game(&mut world, walk(1, moved, false)).notices,
+        [hide_line(12682)]
+    );
 }
 
 #[test]

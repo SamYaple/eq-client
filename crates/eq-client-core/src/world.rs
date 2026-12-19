@@ -420,16 +420,10 @@ impl ClientWorld {
                 arguments,
                 message_type,
             } => {
-                if self.in_world() && self.displays_stealth() {
-                    // An explicit personal Hide result can correct the local button.
-                    match *string_id {
-                        345 => self.abilities.hide_origin = None,
-                        346 if self.abilities.hide_origin.is_none() => {
-                            self.abilities.hide_origin =
-                                self.player.as_ref().map(|player| player.position);
-                        }
-                        _ => {}
-                    }
+                // A failure releases Hide. A success may arrive after movement
+                // already broke it, so only using Hide can start a new attempt.
+                if *string_id == 345 && self.in_world() && self.displays_stealth() {
+                    self.abilities.hide_origin = None;
                 }
                 Changes {
                     notices: vec![Notice::ServerString {
