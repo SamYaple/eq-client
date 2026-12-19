@@ -1,6 +1,6 @@
-//! Titanium's other-player locomotion; no movement or network authority.
+//! Titanium's remote locomotion. Clip selection has no movement or network authority.
 
-use super::{Reported, TICKS_PER_SECOND, reported_motion};
+use super::{Reported, TICKS_PER_SECOND, Water, reported_motion};
 use eq_client_core::{SpawnState, world::ClientWorld};
 use std::time::Instant;
 
@@ -44,10 +44,6 @@ impl<'a> Motion<'a> {
         // gate (eqgame.exe 0x44fa8f, 0x488ecd). Carry has already applied
         // input since the report, including servers sending zero deltas.
         reported_motion(self.velocity, 0.0, self.state.race, self.vertical)
-    }
-
-    pub fn runs(&self) -> bool {
-        runs(self.state)
     }
 
     pub fn clip(
@@ -104,15 +100,22 @@ impl<'a> Motion<'a> {
     }
 }
 
-/// Normal races compare signed input strictly against walk speed. Only
-/// mount races 216/472 use the walk/run midpoint (0x47bfd0, 0x47c2cd).
-fn runs(state: &SpawnState) -> bool {
-    let walk = if matches!(state.race, 216 | 472) {
+/// Once moving, both controllers choose the ground clip by signed input
+/// even when the report has horizontal velocity. Mounts take precedence
+/// over the newer controller's raised threshold for certain NPCs on land.
+pub(super) fn runs(state: &SpawnState, root_bone: bool, water: Water) -> bool {
+    let threshold = if matches!(state.race, 216 | 472) {
         state.walk_speed + 0.5 * (state.run_speed - state.walk_speed)
+    } else if root_bone
+        && water == Water::Dry
+        && state.kind == eq_client_core::SpawnKind::Npc
+        && matches!(state.race, 403 | 405..)
+    {
+        state.walk_speed * 1.4
     } else {
         state.walk_speed
     };
-    state.forward > walk
+    state.forward > threshold
 }
 
 #[cfg(test)]
@@ -121,15 +124,35 @@ mod tests {
 
     #[test]
     fn remote_player_mount_midpoint_does_not_change_the_normal_walk_threshold() {
+        use eq_client_core::SpawnKind;
         let mut state = eq_client_state::online::testing::pet(5, 7);
         state.walk_speed = 0.5;
         state.run_speed = 1.5;
-        for race in [1, 216, 472] {
-            state.race = race;
-            for input in [0.75, 1.0, 1.0_f32.next_up()] {
-                state.forward = input;
-                assert_eq!(runs(&state), race == 1 || input > 1.0);
+        for kind in [SpawnKind::Npc, SpawnKind::Player] {
+            state.kind = kind;
+            for race in [1, 216, 472] {
+                state.race = race;
+                for input in [0.75, 1.0, 1.0_f32.next_up()] {
+                    state.forward = input;
+                    for root_bone in [false, true] {
+                        assert_eq!(
+                            runs(&state, root_bone, Water::Dry),
+                            race == 1 || input > 1.0
+                        );
+                    }
+                }
             }
         }
+    }
+
+    #[test]
+    fn the_new_npc_threshold_applies_only_on_dry_ground() {
+        let mut state = eq_client_state::online::testing::pet(5, 7);
+        state.race = 403;
+        state.walk_speed = 0.5;
+        state.forward = 0.6;
+        assert!(!runs(&state, true, Water::Dry));
+        assert!(runs(&state, true, Water::Wading));
+        assert!(runs(&state, true, Water::Swimming));
     }
 }

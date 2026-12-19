@@ -681,3 +681,96 @@ fn another_players_jump_is_drawn_up_and_down_between_its_reports() {
         "{hung:?}"
     );
 }
+
+#[test]
+fn a_chasing_npc_runs_on_carried_input_when_the_report_has_no_horizontal_speed() {
+    check_chase(2, [0.0; 3]);
+}
+
+#[test]
+fn a_chasing_npc_runs_with_tiny_horizontal_deltas_and_on_the_old_controller_for_race_403() {
+    check_chase(2, [0.01, 0.0, 0.0]);
+    check_chase(403, [0.0; 3]);
+}
+
+fn check_chase(race: u32, velocity: [f32; 3]) {
+    use bevy::ecs::system::RunSystemOnce;
+    use eq_client_assets::ui::InstalledClient;
+    use eq_client_core::{GameDialect, WorldEvent, WorldPosition, outfit::FlyMode};
+    use std::time::{Duration, Instant};
+
+    let mut online = OnlineState::new(true);
+    testing::generation(&mut online, GameDialect::Titanium);
+    testing::admit(&mut online, 1, testing::player(7));
+    let mut npc = testing::pet(5, 0);
+    npc.pet_owner = None;
+    npc.race = race;
+    npc.gender = 0;
+    npc.size = 7.0;
+    npc.appearance.fly_mode = FlyMode::Off;
+    npc.walk_speed = 0.45;
+    npc.run_speed = 1.25;
+    testing::spawns(&mut online, vec![npc]);
+    let reported = Instant::now();
+    testing::news_at(
+        &mut online,
+        [WorldEvent::Position {
+            spawn_id: 5,
+            position: WorldPosition {
+                heading: 128.0,
+                ..default()
+            },
+            velocity,
+            forward: 1.25,
+            turn: 0.0,
+        }],
+        reported,
+    );
+
+    let mut world = World::new();
+    world.insert_resource(online);
+    world.insert_resource(ViewerSettings(crate::ViewerConfig {
+        installed_client: InstalledClient::Titanium,
+        ..default()
+    }));
+    world.init_resource::<Time>();
+    world.init_resource::<crate::spellbook::SpellNames>();
+    character::testing::stores(&mut world);
+    let asset = CharacterAsset::testing_animations(&["L01", "L02"]);
+    assert!(asset.clip_moves_body("L01") && asset.clip_moves_body("L02"));
+    let prepared = character::testing::prepared_from(&mut world, asset);
+    let root = character::testing::drawn(&mut world, &prepared);
+    world
+        .entity_mut(root)
+        .insert(RemoteEntity::new(5, None, 7.0));
+
+    // Draw one second into a chase, then advance from the same report.
+    // A missing walk track must not be what selected the run.
+    let mut positions = Vec::new();
+    for millis in [1000, 1050] {
+        world.insert_resource(crate::real_clock::TestNow(
+            reported + Duration::from_millis(millis),
+        ));
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(50));
+        world.run_system_once(interpolate).unwrap();
+        world.run_system_once(character::animate).unwrap();
+        let carried = world
+            .get::<RemoteEntity>(root)
+            .unwrap()
+            .carried_velocity(reported)
+            .unwrap();
+        assert!((28.0..30.0).contains(&carried[0].hypot(carried[1])));
+        let spawn = world.resource::<OnlineState>().world().spawn(5).unwrap();
+        assert_eq!(
+            spawn.state.velocity.map(f32::to_bits),
+            velocity.map(f32::to_bits)
+        );
+        assert!((spawn.state.forward - 1.25).abs() < f32::EPSILON);
+        positions.push(world.get::<Transform>(root).unwrap().translation);
+        assert_eq!(character::testing::clip(&world, root), "L02");
+    }
+    assert!((1.4..1.5).contains(&positions[0].distance(positions[1])));
+    assert!((character::testing::elapsed(&world, root) - 0.05).abs() < 0.0001);
+}
