@@ -424,7 +424,7 @@ fn face_button(
         },
         checkbox: false,
         text: Some(words.into()),
-        text_color: Some([255; 3]),
+        text_color: Some([222, 225, 230]),
         font: if id.starts_with("ASP_") {
             Some(2)
         } else if id.starts_with("AMP_") {
@@ -739,6 +739,9 @@ fn transparent_or_absent_faces_and_other_windows_keep_the_supplied_ink() {
     ] {
         let root = face_button(&mut app, owner, id, "Invite", Vec2::splat(40.0), x);
         let text = label_text(&mut app, root);
-        assert_eq!(app.world().get::<TextColor>(text).unwrap().0, Color::WHITE);
+        assert_eq!(
+            app.world().get::<TextColor>(text).unwrap().0,
+            Color::srgb_u8(222, 225, 230)
+        );
     }
 }
