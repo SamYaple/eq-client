@@ -56,11 +56,7 @@ fn invite_needs_another_player_and_a_group_leader_with_a_free_slot() {
     }
 }
 
-fn group_control(app: &mut App, id: &str) -> Entity {
-    use crate::{
-        skinned::{Site, bound},
-        windows::WindowId,
-    };
+fn group_button(id: &str) -> eq_client_assets::sidl::Button {
     use eq_client_assets::{sidl, ui::Area};
     let area = Area {
         x: 0.0,
@@ -68,7 +64,7 @@ fn group_control(app: &mut App, id: &str) -> Entity {
         width: 52.0,
         height: 22.0,
     };
-    let button = sidl::Button {
+    sidl::Button {
         id: Some(id.into()),
         area,
         placed: true,
@@ -82,7 +78,16 @@ fn group_control(app: &mut App, id: &str) -> Entity {
         decal_area: None,
         decal_grid: None,
         tooltip: None,
+    }
+}
+
+fn group_control(app: &mut App, id: &str) -> Entity {
+    use crate::{
+        skinned::{Site, bound},
+        windows::WindowId,
     };
+    let button = group_button(id);
+    let area = button.area;
     let owner = WindowId::Group;
     let binding = bound(id, owner).unwrap();
     let entity = app
@@ -743,5 +748,232 @@ fn transparent_or_absent_faces_and_other_windows_keep_the_supplied_ink() {
             app.world().get::<TextColor>(text).unwrap().0,
             Color::srgb_u8(222, 225, 230)
         );
+    }
+}
+
+/// Draw both sets of controls with the real binding and `ScreenID` owners.
+/// The two Group pairs occupy the same places, as in the installed skins.
+fn group_and_actions(mut commands: Commands, mut art: crate::sheets::Art) {
+    use crate::{skinned, windows::WindowId};
+    use eq_client_assets::ui::Area;
+    let inside = Area {
+        x: 0.0,
+        y: 0.0,
+        width: 120.0,
+        height: 24.0,
+    };
+    for (owner, left, buttons) in [
+        (
+            WindowId::Group,
+            200.0,
+            &[
+                "InviteButton",
+                "DisbandButton",
+                "FollowButton",
+                "DeclineButton",
+            ][..],
+        ),
+        (
+            WindowId::ActionsWindow,
+            400.0,
+            &["AMP_InviteButton", "AMP_DisbandButton", "AMP_FollowButton"][..],
+        ),
+    ] {
+        commands
+            .spawn((
+                owner,
+                skinned::at(left, 200.0, inside.width, inside.height),
+                bevy::ui::FocusPolicy::Pass,
+            ))
+            .with_children(|root| {
+                for &id in buttons {
+                    let mut button = group_button(id);
+                    if id.ends_with("DisbandButton") || id == "DeclineButton" {
+                        button.area.x = 60.0;
+                    }
+                    skinned::button(root, &mut art, &button, &inside, owner, &[]);
+                }
+            });
+    }
+}
+
+fn group_script_scene(online: OnlineState) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+    use crate::{
+        clicks, group,
+        script::{self, RunStatus},
+        skinned,
+        windows::{Moves, Shown, WindowId},
+    };
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    let mut app = crate::testing::app();
+    label_layout(&mut app, 1.0);
+    app.insert_resource(online)
+        .insert_resource(Outbox::new(Some(tx)))
+        .init_resource::<Moves>()
+        .init_resource::<RunStatus>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowFocused>()
+        .add_message::<AppExit>()
+        .add_systems(Startup, group_and_actions)
+        .add_systems(PreUpdate, script::drive.before(clicks::track))
+        .add_systems(
+            Update,
+            (
+                script::observe,
+                skinned::show,
+                show,
+                group::join,
+                skinned::slash,
+            )
+                .chain(),
+        );
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::ActionsWindow);
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+        .single(world)
+        .unwrap();
+    world.write_message(bevy::window::WindowFocused {
+        window,
+        focused: true,
+    });
+    (app, rx)
+}
+
+fn scripted_group_button(
+    online: OnlineState,
+    source: &str,
+    expected_id: &str,
+    expected: &GroupCommand,
+) {
+    use crate::{
+        clicks,
+        script::{Phase, Program, RunStatus, Script},
+        skinned,
+        windows::WindowId,
+    };
+    let (mut app, rx) = group_script_scene(online);
+    let world = app.world_mut();
+    let mut buttons =
+        world.query::<(Entity, &skinned::SkinId, &InheritedVisibility, &Interaction)>();
+    let mut visible = |owner| {
+        buttons
+            .iter(world)
+            .filter(|(_, skin, seen, _)| skin.window == owner && seen.get())
+            .count()
+    };
+    assert_eq!(visible(WindowId::ActionsWindow), 2);
+    assert_eq!(visible(WindowId::Group), 2);
+    app.insert_resource(Script::from_program(
+        Program::parse(source, std::path::Path::new(".")).unwrap(),
+    ));
+    let mut pressed = false;
+    let mut released = false;
+    for ms in (0..=640).step_by(16) {
+        let mut time = app.world_mut().resource_mut::<Time<Real>>();
+        let start = time.startup();
+        time.update_with_instant(start + std::time::Duration::from_millis(ms));
+        app.update();
+        let world = app.world();
+        for (entity, skin, _, interaction) in buttons.iter(world) {
+            let clicked = world.resource::<clicks::LeftButton>().clicked(entity);
+            if *interaction == Interaction::Pressed || clicked {
+                assert_eq!(skin.id, expected_id);
+                assert_eq!(skin.window, WindowId::Group);
+                if clicked {
+                    assert!(pressed && !released);
+                    released = true;
+                } else {
+                    assert!(!released);
+                    pressed = true;
+                }
+            }
+        }
+        if !released {
+            assert!(rx.try_recv().is_err(), "command sent before release");
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+    }
+    let status = app.world().resource::<RunStatus>();
+    assert_eq!(status.phase(), Phase::Completed, "{source}: {status:?}");
+    assert!(released);
+    let ClientCommand::Group(sent) = rx.try_recv().unwrap() else {
+        panic!("expected group command")
+    };
+    assert_eq!(sent.stamp.session_id, 7);
+    assert_eq!(&sent.command, expected);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn scripted_group_invite_releases_the_group_button_with_actions_open() {
+    let mut online = admitted();
+    online.select_target(Some(2));
+    scripted_group_button(
+        online,
+        r#"click("group", "invite")"#,
+        "InviteButton",
+        &GroupCommand::Invite {
+            name: "Friend".into(),
+        },
+    );
+}
+
+#[test]
+fn scripted_group_disband_releases_the_group_button_with_actions_open() {
+    let mut online = admitted();
+    testing::news(
+        &mut online,
+        [WorldEvent::Group(GroupUpdate::Members {
+            leader: "Friend".into(),
+            members: vec!["Friend".into()],
+        })],
+    );
+    scripted_group_button(
+        online,
+        r#"click("group", "disband")"#,
+        "DisbandButton",
+        &GroupCommand::Disband,
+    );
+}
+
+#[test]
+fn scripted_group_answers_use_the_visible_invitation_twins() {
+    let id = InvitationId::new(12);
+    for (source, screen, answer) in [
+        (
+            r#"click("group", "follow")"#,
+            "FollowButton",
+            GroupCommand::Follow {
+                inviter: "Leader".into(),
+                invitation_id: id,
+            },
+        ),
+        (
+            r#"click("group", "decline")"#,
+            "DeclineButton",
+            GroupCommand::Decline {
+                inviter: "Leader".into(),
+                invitation_id: id,
+            },
+        ),
+    ] {
+        let mut online = admitted();
+        testing::news(
+            &mut online,
+            [WorldEvent::Group(GroupUpdate::Invited {
+                inviter: "Leader".into(),
+                player: "Example".into(),
+                kind: InvitationKind::Initial,
+                id,
+            })],
+        );
+        scripted_group_button(online, source, screen, &answer);
     }
 }
