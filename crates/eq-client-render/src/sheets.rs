@@ -55,27 +55,32 @@ impl Art<'_> {
         visible.then(|| self.cut(piece)).flatten()
     }
 
-    /// Use the sheet already being drawn. After upload its CPU pixels
-    /// may be gone, so cache the answer per cut, including a missing face.
+    /// Cache a sampled cut, including a transparent face. If neither the
+    /// uploaded sheet nor its file has readable pixels, a later draw can retry.
     pub(crate) fn face_luminance(&mut self, piece: &Piece, node: &ImageNode) -> Option<f32> {
+        use std::collections::btree_map::Entry;
         let skin = self.sheets.drawing.as_ref().unwrap_or(&self.skin.0).clone();
         let key = (
             skin.clone(),
             piece.texture.clone(),
             [piece.x, piece.y, piece.width, piece.height],
         );
-        *self.sheets.luminance.entry(key).or_insert_with(|| {
-            if let Some(sheet) = self
-                .images
-                .get(&node.image)
-                .filter(|sheet| sheet.data.is_some())
-            {
-                return sample_face(sheet, piece);
-            }
+        let vacant = match self.sheets.luminance.entry(key) {
+            Entry::Occupied(entry) => return *entry.get(),
+            Entry::Vacant(entry) => entry,
+        };
+        let sample = if let Some(sheet) = self
+            .images
+            .get(&node.image)
+            .filter(|sheet| sheet.data.is_some())
+        {
+            sample_face(sheet, piece)
+        } else {
             let directory = self.settings.0.eq_directory.as_deref()?;
             let pixels = texture(directory, &skin, &piece.texture).ok()?;
             sample_face(&image(pixels), piece)
-        })
+        };
+        *vacant.insert(sample)
     }
 
     /// An item's icon in the installed skin's authored drag-item grid. The
