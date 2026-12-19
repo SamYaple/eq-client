@@ -85,9 +85,10 @@ choice and a known received preference in this client.
 
 Bazaar/trader browsing, bandolier/belt actions, task journal, titles, AA purchases
 and Sacrifice remain excluded on P99. Spellbook deletion retains its observed
-refusal. Moving entries remains available. Other-target Bind Wound custody and
-Hold, Feign, NoCast and Focus pet orders remain outside this update.
-Their current limits are not established server refusals.
+refusal. Moving entries remains available. Bind Wound can target
+yourself or a nearby player. The bandages still come from your inventory.
+Support for Hold, Feign, NoCast and Focus pet orders remains outside this
+update. These limits do not establish server refusals.
 
 Quarm additionally offers ground movement, jumps, falls, posture, camping and
 zone transfers through the shared EQMac path, plus target selection/clearing.

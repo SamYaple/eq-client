@@ -66,6 +66,91 @@ fn a_bandage_command(receiver: &std::sync::mpsc::Receiver<ClientCommand>) -> boo
 }
 
 #[test]
+fn direct_bandage_and_doability_preserve_the_selected_player_and_admission() {
+    use eq_client_core::{SpawnKind, WorldEvent, targets::TargetState};
+
+    for direct in [false, true] {
+        for selected in [7, 9] {
+            let (mut app, row, receiver) = bandage_app(2);
+            let target = TargetState {
+                revision: 17,
+                spawn_id: Some(selected),
+                available: true,
+            };
+            {
+                let world = app.world_mut();
+                let mut online = world.remove_resource::<OnlineState>().unwrap();
+                let outbox = world.resource::<Outbox>();
+                let mut other = testing::pet(9, 0);
+                other.kind = SpawnKind::Player;
+                other.name = "Other".into();
+                testing::spawn_entry(&mut online, 9, other);
+                crate::target::select(&mut online, outbox, Some(selected));
+                let ClientCommand::Target(Stamped {
+                    stamp,
+                    command:
+                        TargetCommand::Select {
+                            request_id,
+                            spawn_id,
+                            ..
+                        },
+                }) = receiver.try_recv().unwrap()
+                else {
+                    panic!("the normal target selection must leave first");
+                };
+                assert_eq!(stamp.session_id, 1);
+                assert_eq!(spawn_id, Some(selected));
+                // Controlled received acknowledgement, through the normal projection owner.
+                testing::news(
+                    &mut online,
+                    [WorldEvent::TargetAnswer(Admitted {
+                        session_id: stamp.session_id,
+                        event: TargetAnswer::Sent {
+                            request_id,
+                            state: target,
+                        },
+                    })],
+                );
+                assert_eq!(online.world().target_intent(), Some(target));
+                world.insert_resource(online);
+            }
+            if direct {
+                crate::clicks::testing::click(&mut app, row);
+            } else {
+                bandage_line(&mut app, "/doability 1");
+            }
+            let ClientCommand::Skill(Stamped {
+                stamp,
+                command:
+                    SkillCommand::Use {
+                        ability,
+                        target: actual,
+                        ..
+                    },
+            }) = receiver.try_recv().unwrap()
+            else {
+                panic!("direct={direct}, selected={selected}: Bind Wound must leave");
+            };
+            assert_eq!(stamp.session_id, 1);
+            assert_eq!(ability, Ability::BindWound);
+            assert_eq!(actual, Some(target));
+            assert_eq!(
+                app.world()
+                    .resource::<OnlineState>()
+                    .world()
+                    .target()
+                    .selected,
+                Some(selected)
+            );
+            assert!(
+                receiver.try_recv().is_err(),
+                "no retargeting or duplicate action"
+            );
+        }
+    }
+}
+
+#[test]
 fn direct_bandage_and_typed_doability_keep_distinct_cast_inputs() {
     for (active, pending) in [(false, false), (false, true), (true, false), (true, true)] {
         for enabled in [false, true] {
