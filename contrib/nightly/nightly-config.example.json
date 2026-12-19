@@ -57,7 +57,13 @@
   ],
   "smoke_login": {
     "enabled": false,
-    "off_reason": "off: no local EQEmu test server"
+    "off_reason": "off: no local EQEmu test server",
+    "host": "192.168.0.10",
+    "port": 5998,
+    "server": "Local Test Server",
+    "character": "Nightlytester",
+    "account_file": "C:/path/to/nightly-eqemu-account.private.json",
+    "login_seconds": 180
   },
   "report_copy_dir": "C:/path/for/latest-report",
   "busy_wait_minutes": 60

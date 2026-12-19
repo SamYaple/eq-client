@@ -153,6 +153,145 @@ function Measure-Scene([string]$exe, $scene, [int]$index) {
     $result
 }
 
+# True for an IPv4 address the smoke login may reach: loopback, private (RFC 1918) or Tailscale's
+# shared range (100.64.0.0/10). Names are refused too, since a name can point anywhere.
+function Test-LocalHost([string]$text) {
+    $address = $null
+    if (-not [Net.IPAddress]::TryParse($text, [ref]$address)) { return $false }
+    if ($address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { return $false }
+    $b = $address.GetAddressBytes()
+    ($b[0] -eq 127) -or ($b[0] -eq 10) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or
+        ($b[0] -eq 192 -and $b[1] -eq 168) -or ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127)
+}
+
+# status.json of a --script-control folder, or $null while it is missing or being replaced.
+function Read-ControlStatus([string]$control) {
+    $file = Join-Path $control 'status.json'
+    # Test-Path first: a caught error still lands in the run's transcript.
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    try { Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+}
+
+# Logs in to the configured local EQEmu test server with the release client, in the background and
+# with its own settings folder, waits for the world, then has the client camp out and close by a
+# --script-control script. Never prints or logs the account file's values: they go only into the
+# client's own environment.
+function Invoke-SmokeLogin([string]$exe, $smoke) {
+    $result = [ordered]@{ ok = $false; host = $null; server = $null; world_s = $null; zone = $null; camp = $null
+        exit = $null; killed = $false; message = $null }
+    $loginHost = [string](Get-Field $smoke 'host' '')
+    $result.host = $loginHost
+    if (-not (Test-LocalHost $loginHost)) {
+        $result.message = "refused: login host '$loginHost' is not a loopback, private or Tailscale address"
+        return $result
+    }
+    $port = [int](Get-Field $smoke 'port' 5998)
+    $server = [string](Get-Field $smoke 'server' '')
+    $character = [string](Get-Field $smoke 'character' '')
+    $result.server = $server
+    if (-not $server -or -not $character) { $result.message = 'the config names no server or character'; return $result }
+    $accountFile = [string](Get-Field $smoke 'account_file' '')
+    if (-not $accountFile -or -not (Test-Path -LiteralPath $accountFile)) { $result.message = 'the account file is missing'; return $result }
+    $account = Get-Content -LiteralPath $accountFile -Raw | ConvertFrom-Json
+    $user = $null; $pass = $null
+    foreach ($n in 'user', 'account', 'username', 'login') { if (-not $user) { $user = Get-Field $account $n } }
+    foreach ($n in 'pass', 'password') { if (-not $pass) { $pass = Get-Field $account $n } }
+    if (-not $user -or -not $pass) { $result.message = 'the account file has no user or password'; return $result }
+
+    # Its own settings folder with one login server, so the run neither reads nor rewrites anyone's.
+    $preset = 'Nightly EQEmu'
+    $settings = Join-Path $env:TEMP 'eq-nightly-smoke-settings'
+    Remove-Item -LiteralPath $settings -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $settings | Out-Null
+    Set-Content -LiteralPath (Join-Path $settings 'login-servers.txt') -Encoding ASCII -Value (
+        "# eq-client login servers v1`r`n`r`n[$preset]`r`ntype = eqemu`r`nhost = $loginHost`r`nport = $port`r`ninstallation = $($Config.eq_dir)`r`n")
+    # The client makes the control folder itself and refuses one that exists.
+    $control = Join-Path $RunDir 'smoke-control'
+    Remove-Item -LiteralPath $control -Recurse -Force -ErrorAction SilentlyContinue
+    $arguments = @('--eq-dir', $Config.eq_dir, '--settings-dir', $settings, '--preset', $preset, '--online',
+        '--server', $server, '--character', $character, '--script-control', $control, '--script-background',
+        '--window-size', $Config.window_size, '--window-position', '0,0')
+
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $exe
+    $info.Arguments = ($arguments | ForEach-Object { ConvertTo-Arg $_ }) -join ' '
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.WorkingDirectory = $RunDir
+    foreach ($n in 'EQ_PRESET', 'EQ_PROTOCOL', 'EQ_LOGIN_HOST', 'EQ_LOGIN_PORT', 'EQ_SERVER', 'EQ_CHARACTER', 'EQ_CLIENT_SETTINGS_DIR') {
+        if ($info.EnvironmentVariables.ContainsKey($n)) { $info.EnvironmentVariables.Remove($n) }
+    }
+    $info.EnvironmentVariables['EQ_ACCOUNT'] = [string]$user
+    $info.EnvironmentVariables['EQ_PASSWORD'] = [string]$pass
+    $user = $null; $pass = $null; $account = $null
+
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $process = [Diagnostics.Process]::Start($info)
+    $info.EnvironmentVariables.Remove('EQ_PASSWORD')
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    try {
+        # Log in and enter the world.
+        $loginLimit = [double](Get-Field $smoke 'login_seconds' 180)
+        $status = $null
+        while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt $loginLimit) {
+            $status = Read-ControlStatus $control
+            if ($status -and (Get-Field $status 'world')) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if (-not $status -or -not (Get-Field $status 'world')) {
+            $result.message = if ($process.HasExited) { "the client closed before entering the world (exit $($process.ExitCode))" }
+                else { "not in the world after $loginLimit s" }
+            return $result
+        }
+        $result.world_s = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+        $result.zone = $status.world.zone
+
+        # Camp out and close, by script. The request goes in by a rename, as the control docs ask.
+        $source = "report(`"in_world`")`nwait(5000)`nslash(`"camp`")`nwait(35000)`nreport(`"camped`")`nquit()`n"
+        $request = [ordered]@{ version = 1; instance = $status.instance; id = [int64]$status.last_processed_id + 1; op = 'start'; source = $source }
+        $temp = Join-Path $control 'request.tmp'
+        Set-Content -LiteralPath $temp -Value ($request | ConvertTo-Json -Compress) -Encoding ASCII
+        Move-Item -LiteralPath $temp -Destination (Join-Path $control 'request.json') -Force
+        $campLimit = $watch.Elapsed.TotalSeconds + 120
+        $phase = $null
+        while (-not $process.HasExited -and $watch.Elapsed.TotalSeconds -lt $campLimit) {
+            $status = Read-ControlStatus $control
+            $run = Get-Field $status 'run'
+            if ($run -and (Get-Field $run 'origin') -ne 'other') { $phase = Get-Field $run 'phase' }
+            Start-Sleep -Milliseconds 500
+        }
+        if (-not $process.HasExited) {
+            $process.Kill(); $result.killed = $true
+            $result.message = 'the client did not close within 2 minutes of the camp script'
+            return $result
+        }
+        $result.camp = $phase
+        $result.exit = $process.ExitCode
+        if ($process.ExitCode -ne 0) { $result.message = "the client exited $($process.ExitCode) after the camp script"; return $result }
+        $result.ok = $true
+        $result
+    } finally {
+        if (-not $process.HasExited) { try { $process.Kill(); $result.killed = $true } catch { } }
+        $process.WaitForExit()
+        if ($null -eq $result.exit) { try { $result.exit = $process.ExitCode } catch { } }
+        $result.seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+        # The client's output; its eq-client.log in the settings folder holds the same lines.
+        Set-Content -LiteralPath (Join-Path $RunDir 'smoke.log') -Value ($stdout.Result + $stderr.Result) -Encoding UTF8
+        Remove-Item -LiteralPath $settings -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# One line for the report.
+function Format-Smoke($smoke) {
+    if ($smoke.ok) {
+        return ('ok: in {0} on {1} after {2} s, camped out and closed ({3} s in all)' -f $smoke.zone, $smoke.server, $smoke.world_s, $smoke.seconds)
+    }
+    $where = if ($smoke.zone) { " (reached $($smoke.zone) after $($smoke.world_s) s)" } else { '' }
+    'FAILED: {0}{1}' -f $smoke.message, $where
+}
+
 function Get-Median([double[]]$values) {
     if ($null -eq $values -or $values.Count -eq 0) { return $null }
     # @(): one value comes out of Sort-Object bare, and StrictMode refuses .Count on it.

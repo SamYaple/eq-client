@@ -7,10 +7,11 @@
 #   3. Build the release client and measure fixed offline scenes with --bench: frame times (mean, p95,
 #      p99, worst, hitches) and the process's peak memory, `repeats` runs each (nightly-config.json), median and slowest run kept.
 #   4. Compare with budgets.json and with the previous night, and write one short report.
-#   5. (Not written yet, off in the config) a scripted smoke login on a local EQEmu test server.
+#   5. A smoke login on a local EQEmu test server (config smoke_login, off by default): log in with the
+#      release client in the background, enter the world, camp out, time it.
 #
-# Never connects to any server: the bench is offline. The smoke login, once written, may only target
-# a local EQEmu test server.
+# The bench is offline. The smoke login is the only step that connects, and it refuses any login server
+# that is not on a private, loopback or Tailscale (100.64.0.0/10) address.
 #
 # Install: copy this folder to <workspace>\.local\nightly, write nightly-config.json from
 # nightly-config.example.json, run install-task.ps1. Output: runs\<yyyy-MM-dd>\ here (logs,
@@ -18,13 +19,15 @@
 #
 #   nightly.ps1                 full run
 #   nightly.ps1 -SkipTests      build + bench only (quick check of the bench part)
-#   nightly.ps1 -SkipBench      checks only
+#   nightly.ps1 -SkipBench      checks and smoke login only
+#   nightly.ps1 -SkipTests -SkipBench   smoke login only (still builds the release client)
 #   nightly.ps1 -Head origin/<branch>   the same run on a branch
 param(
     # What to check out; a branch here tries the run on work before it reaches main.
     [string]$Head = 'origin/main',
     [switch]$SkipTests,
     [switch]$SkipBench,
+    [switch]$SkipSmoke,
     [switch]$NoFetch
 )
 $ErrorActionPreference = 'Stop'
@@ -110,15 +113,21 @@ try {
         $m.tests = Read-TestLog (Join-Path $RunDir 'test-movement.log')
     }
 
-    # 3. Release build and the bench scenes.
-    if (-not $SkipBench) {
+    # 3. Release build (for the bench and the smoke login) and the bench scenes.
+    $smoke = Get-Field $Config 'smoke_login'
+    $smokeOn = [bool](Get-Field $smoke 'enabled' $false) -and -not $SkipSmoke
+    $exe = Join-Path $Target 'release\eq-client.exe'
+    $built = $false
+    if (-not $SkipBench -or $smokeOn) {
         $env:CARGO_INCREMENTAL = $null
         $b = Invoke-Step 'build-release' 'cargo' @($Toolchain, 'build', '--release', '-p', 'eq-client', '--locked') $Slot
-        $exe = Join-Path $Target 'release\eq-client.exe'
+        $built = $b.ok
+    }
+    if (-not $SkipBench) {
         # Another client or a build on the machine skews the figures: before each run, wait for it to
         # end, up to busy_wait_minutes in all.
         $script:QuietDeadline = (Get-Date).AddMinutes([double](Get-Field $Config 'busy_wait_minutes' 60))
-        if (-not $b.ok) {
+        if (-not $built) {
             Add-Problem 'bench skipped: the release build failed'
         } elseif (-not ((cmd.exe /d /c "`"$exe`" --help 2>&1" | Out-String) -match '--bench')) {
             Add-Problem 'bench skipped: this main has no --bench yet'
@@ -143,11 +152,20 @@ try {
         }
     }
 
-    # 5. Smoke login on a local EQEmu test server: not written yet.
-    if ($Config.smoke_login.enabled) {
-        Add-Problem 'smoke login is enabled in the config but not written yet'
+    # 5. Smoke login on a local EQEmu test server.
+    if (-not $smokeOn) {
+        $Results.smoke = if ($SkipSmoke) { 'skipped (-SkipSmoke)' } else { Get-Field $smoke 'off_reason' 'off' }
+    } elseif (-not $built) {
+        $Results.smoke = 'skipped: the release build failed'
+        Add-Problem 'smoke login skipped: the release build failed'
     } else {
-        $Results.smoke = Get-Field $Config.smoke_login 'off_reason' 'off'
+        try {
+            $Results.smoke_login = Invoke-SmokeLogin $exe $smoke
+        } catch {
+            $Results.smoke_login = [ordered]@{ ok = $false; message = $_.Exception.Message }
+        }
+        $Results.smoke = Format-Smoke $Results.smoke_login
+        if (-not $Results.smoke_login.ok) { Add-Problem ('smoke login failed: {0}' -f $Results.smoke_login.message) }
     }
 } catch {
     Add-Problem ("the run stopped: {0} {1}" -f $_.Exception.Message, $_.InvocationInfo.PositionMessage)

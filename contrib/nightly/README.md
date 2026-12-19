@@ -25,8 +25,17 @@ Each run:
   process's peak memory, sampled from outside;
 - compares the figures with `budgets.json`. A scene without a budget gets one
   from that night's figures times `budget_margins`; edit the file to tighten it;
+- with `smoke_login.enabled`, logs in to a local EQEmu test server with the
+  release client: in the background, with its own settings folder holding one
+  login server, straight to `server` and `character`. Once in the world, a
+  `--script-control` script camps out and closes the client. The report gives
+  the zone and the seconds to reach it. It refuses any login server not on a
+  loopback, private or Tailscale (100.64.0.0/10) address. The account file is a
+  JSON object with `user` and `pass` (git-ignored, kept outside this folder);
+  its values only ever go into the client's environment. Use an account no one
+  else plays, since a login there ends another session on it;
 - writes `runs\<date>\report.md` and `results.json`, with the change since the
   night before. The newest 30 runs are kept.
 
-`nightly.ps1 -SkipTests` runs only the build and the bench; `-SkipBench` only
-the checks. Before each bench run it waits, up to `busy_wait_minutes` (60) in all, for any other game client or build (cargo, rustc, linker) to end; runs measured anyway are noted in the report.
+`nightly.ps1 -SkipTests` runs only the build, the bench and the smoke login;
+`-SkipBench` skips the bench and `-SkipSmoke` the smoke login. Before each bench run it waits, up to `busy_wait_minutes` (60) in all, for any other game client or build (cargo, rustc, linker) to end; runs measured anyway are noted in the report.
