@@ -550,3 +550,40 @@ fn world_question_rechecks_escape_custody_coins_and_admission_before_yes() {
         assert!(app.world().resource::<Asked>().question().is_none());
     }
 }
+
+#[test]
+fn cursor_drop_logs_only_the_actual_queue_attempt_and_its_disposition() {
+    for capacity in [0, 1] {
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 7, testing::player(9));
+        testing::empty_carried_coins(&mut online);
+        let item = cursor(17);
+        let item_id = item.details.id;
+        testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
+        let request = online.world().prepare_cursor_drop().unwrap();
+        let revision = request.command.revision;
+        let (sender, receiver) = std::sync::mpsc::sync_channel(capacity);
+        let outbox = Outbox::new(Some(sender));
+        let records = crate::online::event_log::captured(|| {
+            let (publication, receipt) =
+                outbox.prepare_cursor_drop(online.world(), request).unwrap();
+            assert_eq!(publication.publish().is_ok(), capacity == 1);
+            drop(receipt);
+        });
+        assert_eq!(records.len(), 1, "{records:?}");
+        let line = &records[0];
+        assert!(line.starts_with("INFO ") && line.contains("ground_drop"));
+        assert!(line.contains("admission=7"));
+        assert!(line.contains(&format!("item_id={item_id}")));
+        assert!(line.contains(&format!("revision={revision}")));
+        assert!(line.contains(&format!("queued={}", capacity == 1)));
+        assert_eq!(receiver.try_iter().count(), capacity);
+        let abandoned = crate::online::event_log::captured(|| {
+            let next = online.world().prepare_cursor_drop().unwrap();
+            let (publication, receipt) = outbox.prepare_cursor_drop(online.world(), next).unwrap();
+            drop(receipt);
+            assert!(publication.publish().is_err());
+        });
+        assert_eq!(abandoned, [] as [String; 0]);
+    }
+}

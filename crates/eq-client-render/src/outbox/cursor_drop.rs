@@ -59,12 +59,22 @@ impl DropPublication {
         if pending.held.is_none_or(|(id, _)| id != self.id) {
             return Err(Refusal::Away);
         }
-        self.queue
-            .try_send(self.command)
-            .map_err(|error| match error {
-                TrySendError::Full(_) => Refusal::Busy,
-                TrySendError::Disconnected(_) => Refusal::Ended,
-            })
+        let intent = match &self.command {
+            ClientCommand::Inventory(Stamped {
+                stamp,
+                command: InventoryCommand::Drop(request),
+            }) => Some((stamp.session_id, request.revision, request.item.details.id)),
+            _ => None,
+        };
+        let result = self.queue.try_send(self.command);
+        drop(pending);
+        if let Some((admission, revision, item_id)) = intent {
+            crate::online::event_log::cursor_drop(admission, revision, item_id, result.is_ok());
+        }
+        result.map_err(|error| match error {
+            TrySendError::Full(_) => Refusal::Busy,
+            TrySendError::Disconnected(_) => Refusal::Ended,
+        })
     }
 }
 
