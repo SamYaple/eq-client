@@ -1405,6 +1405,7 @@ fn button(
         .empty_face
         .and_then(|index| EmptyHotbutton::from_pieces(index, pieces, art));
     let image = image.or_else(|| empty.as_ref().map(|face| face.image.clone()));
+    let ink = bound.ink(button, image.as_ref(), art);
     let mut drawn = match image {
         Some(mut image) => {
             if unseen {
@@ -1445,11 +1446,6 @@ fn button(
     if bound.hidden {
         drawn.insert(Visibility::Hidden);
     }
-    let ink = if bound.is_dim() {
-        theme::INK_DIM
-    } else {
-        button.text_color.map_or(theme::INK_BRIGHT, rgb)
-    };
     drawn.with_children(|inner| {
         // The skin's still decal, under the caption. A grid decal is no
         // picture of its own (`decal_grid`, R29 (a)), and where the window
