@@ -13,8 +13,10 @@ budgets, and one short report. Nothing here connects to a server.
 
 Each run:
 
-- checks out `origin/main` in its own worktree, `repos\slot-nightly`, with its
-  own target folder, `repos\targets\slot-nightly`;
+- checks out `origin/main` in its own worktree, `wt\nightly` (config `worktree`),
+  which builds into its own `wt\nightly\target`. When the PC has
+  `.local\tools\wt.ps1` and PowerShell 7, the worktree is made and moved with it,
+  so builds share its sccache cache; otherwise plain git does the same;
 - runs the four commands of `ci.yml`'s Windows job with Rust 1.99.0 and CI's
   environment, and times each;
 - builds the release client and runs every scene `repeats` times with

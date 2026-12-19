@@ -1,6 +1,7 @@
 # nightly.ps1: an unattended nightly run of eq-client main on a Windows development PC.
 #
-#   1. Fetch eq-client main into its own worktree (repos\slot-nightly, target repos\targets\slot-nightly).
+#   1. Move its own worktree, <workspace>\wt\nightly (target wt\nightly\target), to the newest main,
+#      with .local\tools\wt.ps1 when the PC has it (shared sccache cache), else with plain git.
 #   2. Run CI's Windows checks with CI's toolchain and env: strict clippy, the full test suite, and the
 #      movement crate alone. Times each step.
 #   3. Build the release client and measure fixed offline scenes with --bench: frame times (mean, p95,
@@ -32,19 +33,24 @@ Set-StrictMode -Version 2
 # Installed as <workspace>\.local\nightly\nightly.ps1, beside <workspace>\repos\eq-client.
 $Here = $PSScriptRoot
 $Workspace = Split-Path -Parent (Split-Path -Parent $Here)
-$Repos = Join-Path $Workspace 'repos'
-$Main = Join-Path $Repos 'eq-client'
-$Slot = Join-Path $Repos 'slot-nightly'
-$Target = Join-Path $Repos 'targets\slot-nightly'
+$Main = Join-Path $Workspace 'repos\eq-client'
 $Toolchain = '+1.99.0'
 $Config = Get-Content -LiteralPath (Join-Path $Here 'nightly-config.json') -Raw | ConvertFrom-Json
+. (Join-Path $Here 'nightly-lib.ps1')
+# The run's own worktree and its own target, under <workspace>\wt like every other task's
+# (never under repos\, whose cargo config points every build at one shared target).
+$WorktreeName = Get-Field $Config 'worktree' 'nightly'
+$Slot = Join-Path $Workspace "wt\$WorktreeName"
+$Target = Join-Path $Slot 'target'
+# wt.ps1 (PowerShell 7) makes and moves worktrees and lists them for the shared sccache cache.
+$Wt = Join-Path $Workspace '.local\tools\wt.ps1'
+$UseWt = (Test-Path -LiteralPath $Wt) -and [bool](Get-Command pwsh -ErrorAction SilentlyContinue)
 # Where a copy of the newest report goes for whoever reads it in the morning; none by default.
 $Outbox = if ($Config.PSObject.Properties['report_copy_dir']) { $Config.report_copy_dir } else { $null }
-. (Join-Path $Here 'nightly-lib.ps1')
 
 $Date = Get-Date -Format 'yyyy-MM-dd'
 $RunDir = Join-Path $Here "runs\$Date"
-New-Item -ItemType Directory -Force -Path $RunDir, (Join-Path $Repos 'targets') | Out-Null
+New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
 if ($Outbox) { New-Item -ItemType Directory -Force -Path $Outbox | Out-Null }
 $Lock = Join-Path $Here 'nightly.lock'
 if (Test-Path -LiteralPath $Lock) {
@@ -71,16 +77,23 @@ $Results = [ordered]@{
 }
 
 try {
-    # 1. The newest main in the nightly worktree.
-    if (-not $NoFetch) { Invoke-Git $Main 'fetch', '--quiet', 'origin' | Out-Null }
-    if (-not (Test-Path -LiteralPath $Slot)) { Invoke-Git $Main 'worktree', 'add', '--detach', $Slot, $Head | Out-Null }
-    Invoke-Git $Slot 'checkout', '--quiet', '--detach', '--force', $Head | Out-Null
+    # 1. The newest main in the nightly worktree. wt.ps1 always fetches first.
+    $exists = Test-Path -LiteralPath (Join-Path $Slot '.git')
+    if ($UseWt -and -not ($exists -and $NoFetch)) {
+        $verb = if ($exists) { 'go' } else { 'new' }
+        Invoke-Wt @($verb, $WorktreeName, '-Ref', $Head) | Out-Null
+    } else {
+        if (-not $NoFetch) { Invoke-Git $Main 'fetch', '--quiet', 'origin' | Out-Null }
+        if (-not $exists) { Invoke-Git $Main 'worktree', 'add', '--detach', $Slot, $Head | Out-Null }
+        Invoke-Git $Slot 'checkout', '--quiet', '--detach', '--force', $Head | Out-Null
+    }
     if ($Head -ne 'origin/main') { $Results.ref = $Head }
     $Results.head = (Invoke-Git $Slot 'rev-parse', '--short=8', 'HEAD').Trim()
     $pin = Select-String -LiteralPath (Join-Path $Slot 'Cargo.toml') -Pattern 'eq-network = \{.*rev = "([0-9a-f]+)"' | Select-Object -First 1
     if ($pin) { $Results.network_pin = $pin.Matches[0].Groups[1].Value.Substring(0, 8) }
 
-    # CI's env (ci.yml) and this slot's own target.
+    # CI's env (ci.yml) and this worktree's own target (cargo's default there; named so that
+    # no CARGO_TARGET_DIR set elsewhere can move it).
     $env:CARGO_INCREMENTAL = '0'
     $env:CARGO_PROFILE_DEV_DEBUG = '0'
     $env:CARGO_PROFILE_TEST_DEBUG = '0'
