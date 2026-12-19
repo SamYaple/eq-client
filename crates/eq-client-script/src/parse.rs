@@ -1197,10 +1197,9 @@ fn parse_slash(words: &[&str]) -> Result<Step, String> {
     Ok(Step::Slash(line))
 }
 
-/// A button by the slash command it runs: a Pet Info window button, by its
-/// `/pet` words, or a group or Raid window button, by its name. The group
-/// window's Decline is in Disband's place and runs the same command, so
-/// either name reaches the one showing.
+/// Pet commands and named Group and Raid controls. Group shares its ordinary
+/// actions with the Actions window, so name those buttons by window and skin
+/// ID. Follow and Decline keep their separate invitation bindings.
 fn slash_click(window: &str, words: &[&str]) -> Result<ClickTarget, String> {
     if window == "raid" {
         return Ok(match words {
@@ -1242,9 +1241,10 @@ fn slash_click(window: &str, words: &[&str]) -> Result<ClickTarget, String> {
             .ok_or_else(|| "expected a Pet Info window button, by its /pet words".into());
     }
     Ok(match words {
-        ["invite"] => ClickTarget::Slash("/invite"),
+        ["invite"] => ClickTarget::Button("group", "InviteButton"),
         ["follow"] => ClickTarget::GroupJoin,
-        ["disband" | "decline"] => ClickTarget::Slash("/disband"),
+        ["disband"] => ClickTarget::Button("group", "DisbandButton"),
+        ["decline"] => ClickTarget::Slash("/disband"),
         _ => return Err("expected invite, follow, disband or decline".into()),
     })
 }

@@ -1,0 +1,1 @@
+- Scripted Invite and Disband clicks once again reach the Group window, even with Actions open.
