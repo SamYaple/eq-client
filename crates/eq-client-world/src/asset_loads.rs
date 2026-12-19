@@ -1,15 +1,18 @@
 //! Bounded, deduplicated archive work. Each cache owns a queue and cancels its
 //! generation on admission reset; only its caller installs completed GPU data.
-use crate::background::Background;
+use eq_client_state::background::Background;
 use std::{
     collections::{HashSet, VecDeque},
     hash::Hash,
 };
 
 /// A lookup distinguishes a pending read from a known missing installed asset.
-pub(crate) enum Asset<T> {
+pub enum Asset<T> {
+    /// The read has not finished.
     Pending,
+    /// The installation has no such asset.
     Missing,
+    /// The asset, read.
     Ready(T),
 }
 
@@ -21,7 +24,7 @@ struct Request<K, V> {
 }
 
 /// One running decode and a bounded waiting queue, scoped to its cache owner.
-pub(crate) struct Loads<K, V> {
+pub struct Loads<K, V> {
     generation: u64,
     active: Background<(K, Option<V>)>,
     waiting: VecDeque<Request<K, V>>,
@@ -41,13 +44,13 @@ impl<K, V> Default for Loads<K, V> {
 
 impl<K: Clone + Eq + Hash + Send + 'static, V: Send + 'static> Loads<K, V> {
     /// Identifies this cache lifetime, including failed archive-open attempts.
-    pub(crate) const fn generation(&self) -> u64 {
+    pub const fn generation(&self) -> u64 {
         self.generation
     }
 
     /// Enqueues once per key. False means capacity was reached; callers may
     /// retry next frame and must not remember that as a missing asset.
-    pub(crate) fn request(
+    pub fn request(
         &mut self,
         key: K,
         load: impl FnOnce() -> Option<V> + Send + Sync + 'static,
@@ -68,7 +71,7 @@ impl<K: Clone + Eq + Hash + Send + 'static, V: Send + 'static> Loads<K, V> {
     }
 
     /// Takes at most one result per frame, then starts the next read.
-    pub(crate) fn poll(&mut self) -> Option<(K, Option<V>)> {
+    pub fn poll(&mut self) -> Option<(K, Option<V>)> {
         let result = self.active.poll(Some(self.generation));
         if let Some((key, _)) = &result {
             self.pending.remove(key);
@@ -87,7 +90,7 @@ impl<K: Clone + Eq + Hash + Send + 'static, V: Send + 'static> Loads<K, V> {
     }
 
     /// Abandons old results without waiting for a filesystem read to finish.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.active.clear();
         self.waiting.clear();
         self.pending.clear();

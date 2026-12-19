@@ -14,7 +14,8 @@ use eq_client_assets::{
 use image::{RgbaImage, imageops::FilterType};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-pub(super) struct TextureImages {
+/// A zone texture's images, as drawn and as masked.
+pub struct TextureImages {
     opaque: Handle<Image>,
     masked: Handle<Image>,
 }
@@ -22,7 +23,7 @@ pub(super) struct TextureImages {
 /// Texture swaps belong to the drawn terrain entity, so leaving a zone drops
 /// its animation and image handles together with its material.
 #[derive(Component)]
-pub(super) struct TerrainAnimation {
+pub struct TerrainAnimation {
     frames: Vec<Handle<Image>>,
     /// A terrain surface's material for each frame, made with the zone: the
     /// surface swaps between them, and none of them changes. The renderer
@@ -39,8 +40,13 @@ pub(super) struct TerrainAnimation {
 
 impl TerrainAnimation {
     /// An animation through `frames`, a frame each second.
-    #[cfg(test)]
-    pub(super) fn testing(frames: Vec<Handle<Image>>) -> Self {
+    ///
+    /// # Panics
+    ///
+    /// Never: a second is a nonzero frame time.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn testing(frames: Vec<Handle<Image>>) -> Self {
         Self {
             frames,
             materials: Vec::new(),
@@ -90,14 +96,14 @@ impl TerrainAnimation {
 /// Sharing their phase is an inferred presentation choice until native object
 /// phase ownership is read.
 #[derive(Component)]
-pub(super) struct ObjectAnimation {
+pub struct ObjectAnimation {
     animation: TerrainAnimation,
     targets: Vec<Handle<StandardMaterial>>,
 }
 
 impl ObjectAnimation {
     /// Reflection changes culling alone; both materials take each frame together.
-    pub(super) fn include_mirrored(
+    pub fn include_mirrored(
         &mut self,
         mirrored: &HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>,
     ) {
@@ -108,17 +114,22 @@ impl ObjectAnimation {
 }
 
 /// The shared meshes/materials and their timers for one zone object model.
-pub(super) struct ObjectDraws {
+pub struct ObjectDraws {
+    /// The model's drawn parts.
     pub primitives: crate::doors::Primitives,
+    /// Its texture animations.
     pub animations: Vec<ObjectAnimation>,
 }
 
 /// One terrain primitive's draw: the authored material and optional
 /// animation, and the mesh it is drawn in, which surfaces merged with it
 /// share.
-pub(super) struct TerrainDraw {
+pub struct TerrainDraw {
+    /// The mesh it is drawn in.
     pub mesh: Handle<Mesh>,
+    /// Its authored material.
     pub material: Handle<StandardMaterial>,
+    /// Its texture animation, if any.
     pub animation: Option<TerrainAnimation>,
     /// Where its vertices start in the mesh: 0 for a mesh of its own.
     pub offset: usize,
@@ -131,7 +142,7 @@ pub(super) struct TerrainDraw {
 /// of one material merge into one mesh, in world units. Each merged mesh is
 /// one entity the renderer culls, prepares and draws, instead of one per
 /// surface; a smaller cell keeps the mesh a carried light rewrites small.
-pub(super) const TERRAIN_CELL: f32 = 256.0;
+pub const TERRAIN_CELL: f32 = 256.0;
 
 /// The surfaces a merged mesh holds: one material, one kind (see
 /// [`create_merged_terrain`]), one animation and one cell.
@@ -147,7 +158,7 @@ type TerrainMaterials =
 /// may occupy the same plane: each is visible only from its authored side.
 /// Keep the existing behavior for callers without source material metadata.
 #[cfg(test)]
-pub(super) fn create_terrain_primitives(
+pub fn create_terrain_primitives(
     primitives: Vec<ZonePrimitive>,
     authored: &[TerrainMaterial],
     texture_images: &[TextureImages],
@@ -182,7 +193,11 @@ enum Geometry {
 /// merged mesh sorts as one. A liquid's sheets in a cell lie level side by
 /// side, so sorting them as one changes nothing seen.
 /// The draws come back one per drawn primitive, in order.
-pub(super) fn create_merged_terrain(
+///
+/// # Panics
+///
+/// When a zone's merged vertices overflow a `u32` index.
+pub fn create_merged_terrain(
     primitives: Vec<ZonePrimitive>,
     authored: &[TerrainMaterial],
     (kinds, cell): (&[u8], Option<f32>),
@@ -430,7 +445,7 @@ fn material_animation(
 /// and how long each shows: the still texture alone, and no length, when
 /// it doesn't animate. Better Water draws from these whatever the
 /// primitive's own blend, so water cut out by a colour key shows whole.
-pub(super) fn opaque_frames(
+pub fn opaque_frames(
     texture: Option<usize>,
     authored: Option<&TerrainMaterial>,
     texture_images: &[TextureImages],
@@ -466,7 +481,7 @@ pub(super) fn opaque_frames(
 /// Moves each animated terrain surface to its material for the frame its
 /// WLD animation advanced to; the materials keep the alpha mode, color,
 /// sidedness and depth behavior of the surface.
-pub(super) fn animate_terrain(
+pub fn animate_terrain(
     time: Res<Time>,
     mut terrain: Query<(AnimatedSurface, &mut TerrainAnimation)>,
 ) {
@@ -489,7 +504,7 @@ pub(super) fn animate_terrain(
 }
 
 /// Advances each shared object material once, whatever its placement count.
-pub(super) fn animate_objects(
+pub fn animate_objects(
     time: Res<Time>,
     mut objects: Query<&mut ObjectAnimation>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -506,7 +521,9 @@ pub(super) fn animate_objects(
     }
 }
 
-pub(super) fn create_texture_images(
+/// Uploads a zone's textures as images.
+#[must_use]
+pub fn create_texture_images(
     textures: Vec<eq_client_assets::ZoneTexture>,
     images: &mut Assets<Image>,
 ) -> Vec<TextureImages> {
@@ -515,7 +532,7 @@ pub(super) fn create_texture_images(
 
 /// Which textures a masked or additive draw shows, directly or as a frame
 /// of its texture animation: the only ones whose masked image is ever drawn.
-pub(super) fn masked_texture_use<'a>(
+pub fn masked_texture_use<'a>(
     texture_count: usize,
     draws: impl IntoIterator<Item = (&'a ZonePrimitive, Option<&'a TextureAnimation>)>,
 ) -> Vec<bool> {
@@ -539,7 +556,7 @@ pub(super) fn masked_texture_use<'a>(
 
 /// As [`create_texture_images`], but a texture that `masked_use` marks as
 /// never drawn masked shares its drawn image as its masked one.
-pub(super) fn create_texture_images_masking(
+pub fn create_texture_images_masking(
     textures: Vec<eq_client_assets::ZoneTexture>,
     masked_use: Option<&[bool]>,
     images: &mut Assets<Image>,
@@ -633,7 +650,7 @@ fn map_in_parallel<T: Send, U: Send>(items: Vec<T>, work: impl Fn(usize, T) -> U
 static BC_TEXTURES: AtomicBool = AtomicBool::new(false);
 
 /// Notes whether the device takes BC textures (a startup system).
-pub(super) fn note_compressed_support(support: Option<Res<CompressedImageFormatSupport>>) {
+pub fn note_compressed_support(support: Option<Res<CompressedImageFormatSupport>>) {
     let bc = support.is_some_and(|support| support.0.contains(CompressedImageFormats::BC));
     BC_TEXTURES.store(bc, Ordering::Relaxed);
 }
@@ -693,7 +710,13 @@ fn repeat_sampler() -> ImageSampler {
     })
 }
 
-pub(super) fn create_image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
+/// An RGBA image of these pixels, with mipmaps and a repeating sampler.
+///
+/// # Panics
+///
+/// When `pixels` is not `width` by `height` RGBA.
+#[must_use]
+pub fn create_image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
     let (pixels, mip_level_count) = generate_mip_chain(width, height, pixels);
     let base_level_len = width as usize * height as usize * 4;
     let mut image = Image::new(
@@ -713,7 +736,13 @@ pub(super) fn create_image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
     image
 }
 
-pub(super) fn generate_mip_chain(width: u32, height: u32, pixels: Vec<u8>) -> (Vec<u8>, u32) {
+/// The pixels with their mip levels appended, and how many levels.
+///
+/// # Panics
+///
+/// When `pixels` is not `width` by `height` RGBA.
+#[must_use]
+pub fn generate_mip_chain(width: u32, height: u32, pixels: Vec<u8>) -> (Vec<u8>, u32) {
     let mut level = RgbaImage::from_raw(width, height, pixels)
         .expect("decoded RGBA texture dimensions match its pixel buffer");
     let mut chain = level.as_raw().clone();
@@ -733,7 +762,11 @@ pub(super) fn generate_mip_chain(width: u32, height: u32, pixels: Vec<u8>) -> (V
 /// the main world too, where clicks are picked against them.
 /// `authored` follows the input primitives before empty geometry is filtered.
 /// Callers without object material metadata keep the existing two-sided draw.
-pub(super) fn create_render_primitives(
+///
+/// # Panics
+///
+/// Never: each material it reads back was just added.
+pub fn create_render_primitives(
     primitives: Vec<ZonePrimitive>,
     authored: &[ObjectMaterial],
     texture_images: &[TextureImages],
@@ -763,7 +796,7 @@ pub(super) fn create_render_primitives(
 
 /// Builds static zone object draws and one timer per animated shared material.
 /// Other actor renderers retain their existing still-image behavior.
-pub(super) fn create_zone_object_primitives(
+pub fn create_zone_object_primitives(
     primitives: Vec<ZonePrimitive>,
     authored: &[ObjectMaterial],
     texture_images: &[TextureImages],
@@ -811,10 +844,10 @@ pub(super) fn create_zone_object_primitives(
 /// A reflected placement reverses raster winding. Unbatched objects keep their
 /// transform for transparency sorting, so reverse their cull face in a shared
 /// variant rather than changing the source material or duplicating geometry.
-pub(super) fn mirrored_material(
+pub fn mirrored_material<S: std::hash::BuildHasher>(
     handle: &Handle<StandardMaterial>,
     materials: &mut Assets<StandardMaterial>,
-    cache: &mut HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>,
+    cache: &mut HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>, S>,
 ) -> Handle<StandardMaterial> {
     let Some(source) = materials.get(handle) else {
         return handle.clone();
@@ -837,7 +870,7 @@ pub(super) fn mirrored_material(
 
 /// A primitive's geometry as a Bevy mesh; its texture and material are the
 /// caller's.
-pub(super) fn create_mesh(primitive: ZonePrimitive, usage: RenderAssetUsages) -> Mesh {
+pub fn create_mesh(primitive: ZonePrimitive, usage: RenderAssetUsages) -> Mesh {
     let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, usage);
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, primitive.positions);
     if !primitive.normals.is_empty() {
@@ -854,16 +887,20 @@ pub(super) fn create_mesh(primitive: ZonePrimitive, usage: RenderAssetUsages) ->
 }
 
 /// Whether a primitive has any geometry to draw.
-pub(super) fn drawn(primitive: &ZonePrimitive) -> bool {
+pub fn drawn(primitive: &ZonePrimitive) -> bool {
     !primitive.indices.is_empty() && !primitive.positions.is_empty()
 }
 
 /// Converts classic WLD's downward-growing V axis to Bevy's texture orientation.
-pub(super) fn bevy_texture_coordinates(coordinates: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+/// Texture coordinates flipped to Bevy's vertical direction.
+#[must_use]
+pub fn bevy_texture_coordinates(coordinates: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     coordinates.into_iter().map(|[u, v]| [u, -v]).collect()
 }
 
-pub(super) fn create_material(
+/// The material a primitive of this blend mode and texture is drawn with.
+#[must_use]
+pub fn create_material(
     mode: MaterialMode,
     texture: Option<&TextureImages>,
     materials: &mut Assets<StandardMaterial>,
@@ -911,7 +948,7 @@ pub(super) fn create_material(
 }
 
 /// Registers the animated terrain and object textures' frames.
-pub(crate) struct AnimationPlugin;
+pub struct AnimationPlugin;
 
 impl Plugin for AnimationPlugin {
     fn build(&self, app: &mut App) {
@@ -919,7 +956,7 @@ impl Plugin for AnimationPlugin {
             Update,
             (animate_terrain, animate_objects)
                 .chain()
-                .in_set(crate::Stage::Present),
+                .in_set(eq_client_state::Stage::Present),
         );
     }
 }

@@ -2810,8 +2810,10 @@ dependencies = [
  "eq-client-core",
  "eq-client-movement",
  "eq-client-state",
+ "image",
  "libeq",
  "serde_json",
+ "texpresso",
 ]
 
 [[package]]

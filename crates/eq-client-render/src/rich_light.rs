@@ -187,10 +187,7 @@ impl MaterialExtension for BaseLight {
 /// A plain material and the frame it shows.
 type FrameKey = (AssetId<StandardMaterial>, Option<AssetId<Image>>);
 
-/// A zone surface drawn by its rich material, keeping the plain material it
-/// returns to.
-#[derive(Component)]
-pub(super) struct Parked(pub(super) Handle<StandardMaterial>);
+pub(super) use eq_client_world::rich_light::Parked;
 
 /// A placed light drawn as a point light.
 #[derive(Component)]

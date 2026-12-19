@@ -1,5 +1,6 @@
 - Development: the 3D world's foundations (a zone's entry prepared off the
   frame, the zone's collision, terrain, weather cover and navigation mesh,
-  the player's body and head models, and how large a model is drawn) are
+  the player's body and head models, the doors and lifts, the upload of
+  zone meshes and textures, and how large a model is drawn) are
   now their own crate, `eq-client-world`, beside `eq-client-state`. Nothing
   changes in play.

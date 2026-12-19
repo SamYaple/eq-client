@@ -9,11 +9,18 @@
     clippy::needless_pass_by_value,
     reason = "Bevy systems take their parameters by value; one crate-wide allowance replaces one per system"
 )]
+pub mod asset_loads;
 pub mod body_model;
 pub mod breath;
+pub mod doors;
 pub mod drawn;
+pub mod gpu_assets;
 pub mod online;
+pub mod picking;
+pub mod rich_light;
+pub mod scene;
 pub mod scene_collision;
+pub mod underwater;
 pub mod weather;
 pub mod zone;
 pub mod zone_navmesh;

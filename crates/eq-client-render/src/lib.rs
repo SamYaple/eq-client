@@ -10,7 +10,7 @@ use theme::Size;
 mod camera;
 mod carriers;
 mod cast_loot;
-mod gpu_assets;
+pub(crate) use eq_client_world::gpu_assets;
 #[cfg(test)]
 mod object_material_tests;
 mod scene_collision;
@@ -21,6 +21,7 @@ use camera::{
     OrbitCamera, behind, camera_relative_direction, orbit_camera, spawn_camera, start_behind,
 };
 pub use eq_client_state::SightProvider;
+use eq_client_world::scene::{Player, SceneEntity, SceneInfo};
 pub use eq_client_world::scene_collision::{
     SpotVerdict, check_select_spot, propose_select_spot, select_spot_main_island, select_spot_mesh,
     zone_collision,
@@ -45,7 +46,7 @@ use scene_collision::{ZoneLiquids, build_collision, triangle_height_at};
 mod abilities;
 mod alarm;
 mod arrival;
-mod asset_loads;
+pub(crate) use eq_client_world::asset_loads;
 mod attention;
 pub(crate) use eq_client_state::background;
 mod bazaar;
@@ -180,7 +181,7 @@ mod tradeskills;
 mod training;
 mod translocate;
 mod unconscious;
-mod underwater;
+pub(crate) use eq_client_world::underwater;
 mod view_words;
 mod viewport;
 mod water;
@@ -261,17 +262,6 @@ struct CaptureRequest {
     path: PathBuf,
     settle_timer: Timer,
 }
-
-#[derive(Resource)]
-struct SceneInfo {
-    zone_name: String,
-}
-
-#[derive(Component)]
-struct Player;
-
-#[derive(Component)]
-struct SceneEntity;
 
 #[derive(Component)]
 struct HudText;

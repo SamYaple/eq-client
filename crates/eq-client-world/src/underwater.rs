@@ -48,25 +48,26 @@ use bevy::{
 /// What the view under the surface adds once the scene is drawn. Mirrors
 /// `Underwater` in `underwater.wgsl`.
 #[derive(Component, ExtractComponent, Clone, Copy, Default, ShaderType)]
-pub(crate) struct UnderwaterView {
+pub struct UnderwaterView {
     /// The tint of the light shafts (rgb) and how strong they are (a).
-    pub(crate) shafts: Vec4,
+    pub shafts: Vec4,
     /// The way sunlight travels once in the water, bent at the surface
     /// (xyz, pointing down), and the height of the surface above the
     /// camera (w).
-    pub(crate) light: Vec4,
+    pub light: Vec4,
     /// Seconds on the wrapped clock (x), depth under the surface (y), and 1
     /// for lava (z).
-    pub(crate) state: Vec4,
+    pub state: Vec4,
     /// Where the sunlit grid lies: its corner (x and z in xy), its cell size
     /// (z), and 1 when there is one (w).
-    pub(crate) grid: Vec4,
+    pub grid: Vec4,
     /// One bit for each cell of the grid, row by row: set where the surface
     /// there can see the sun.
-    pub(crate) open: [UVec4; 32],
+    pub open: [UVec4; 32],
 }
 
-pub(super) fn register(app: &mut App) {
+/// Adds the under-surface view pass and its shader.
+pub fn register(app: &mut App) {
     embedded_asset!(app, "underwater.wgsl");
     app.add_plugins((
         ExtractComponentPlugin::<UnderwaterView>::default(),
