@@ -2,6 +2,11 @@
 //! Needs installed assets and a graphics adapter. No window or game session.
 use super::*;
 use crate::online::testing as session;
+use crate::{
+    camera::OrbitCamera, entities::NearbyEntities, lighting, online::OnlineState,
+    options::OptionsState,
+};
+use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::{
     app::PluginsState,
     render::{
@@ -16,6 +21,8 @@ use eq_client_core::{
     clock::{Fog, Weather, ZoneSky},
     render_position,
 };
+use eq_client_movement::PlayerBody;
+use eq_client_world::scene::Player;
 use std::time::{Duration, Instant};
 
 fn point(name: &str) -> Option<Vec3> {

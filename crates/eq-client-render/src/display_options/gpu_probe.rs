@@ -89,7 +89,7 @@ fn offscreen_display_gamma_and_sky_change_real_gpu_pixels() {
     app.insert_resource(online);
     // Use the production Gamma/Sky plugins and their ordinary systems. The
     // isolated view has no scene entities or input to clip.
-    sky::install(&mut app);
+    eq_client_world::sky::install(&mut app);
     install_gamma(&mut app);
     let deadline = Instant::now() + Duration::from_secs(12);
     while app.plugins_state() == PluginsState::Adding {

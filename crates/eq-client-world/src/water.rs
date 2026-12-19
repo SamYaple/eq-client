@@ -29,11 +29,11 @@ use eq_client_core::qol::Fix;
 use std::collections::{HashMap, HashSet};
 
 /// A zone material wearing the water look.
-pub(crate) type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterLook>;
+pub type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterLook>;
 
 /// The water look's own inputs, beside the plain material it extends.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
-pub(crate) struct WaterLook {
+pub struct WaterLook {
     #[uniform(100)]
     params: WaterParams,
     /// The frame showing now.
@@ -76,7 +76,7 @@ struct WaterParams {
 
 impl MaterialExtension for WaterLook {
     fn fragment_shader() -> ShaderRef {
-        "embedded://eq_client_render/water.wgsl".into()
+        "embedded://eq_client_world/water.wgsl".into()
     }
 
     fn enable_shadows() -> bool {
@@ -92,7 +92,7 @@ impl MaterialExtension for WaterLook {
 
 /// A terrain draw that is the top of a liquid, and what its look draws from.
 #[derive(Component)]
-pub(super) struct WaterSurface {
+pub struct WaterSurface {
     liquid: Liquid,
     /// Full-colour frames in animation order; one for a still surface.
     frames: Vec<Handle<Image>>,
@@ -105,7 +105,9 @@ pub(super) struct WaterSurface {
 }
 
 impl WaterSurface {
-    pub(super) fn new(
+    /// A liquid's surface with its frames, each shown `frame_millis`.
+    #[must_use]
+    pub fn new(
         liquid: Liquid,
         frames: Vec<Handle<Image>>,
         frame_millis: Option<std::num::NonZeroU32>,
@@ -124,7 +126,7 @@ impl WaterSurface {
 
 /// Which kind of terrain a liquid's surface merges as, never 0 (ordinary
 /// terrain): water only with water, lava only with lava.
-pub(super) fn merge_kind(liquid: Liquid) -> u8 {
+pub fn merge_kind(liquid: Liquid) -> u8 {
     match liquid {
         Liquid::Water => 1,
         Liquid::Lava => 2,
@@ -145,10 +147,10 @@ const PROBE: f32 = 0.5;
 /// falls, floors and underwater ground aren't surfaces, and a zone filled
 /// with water throughout has solid floors, which the `solid` centroids
 /// (from [`solid_centroids`]) rule out.
-pub(super) fn surface_liquid(
+pub fn surface_liquid<S: std::hash::BuildHasher>(
     primitive: &ZonePrimitive,
     regions: &ZoneRegions,
-    solid: &HashSet<[i64; 3]>,
+    solid: &HashSet<[i64; 3], S>,
 ) -> Option<Liquid> {
     let (mut water, mut lava, mut other) = (0_usize, 0_usize, 0_usize);
     for triangle in primitive.indices.as_chunks::<3>().0 {
@@ -193,10 +195,10 @@ pub(super) fn surface_liquid(
 /// under it (South Qeynos's canals at -20), so a level piece that is not
 /// solid, wears the same texture as a found surface and lies at that
 /// surface's height is the same water.
-pub(super) fn surface_liquids(
+pub fn surface_liquids<S: std::hash::BuildHasher>(
     primitives: &[ZonePrimitive],
     regions: &ZoneRegions,
-    solid: &HashSet<[i64; 3]>,
+    solid: &HashSet<[i64; 3], S>,
 ) -> Vec<Option<Liquid>> {
     let mut found: Vec<_> = primitives
         .iter()
@@ -256,7 +258,7 @@ fn height_key(height: f32) -> i64 {
 }
 
 /// The zone's solid triangles by centroid, for [`surface_liquid`].
-pub(super) fn solid_centroids(collision: &[[[f32; 3]; 3]]) -> HashSet<[i64; 3]> {
+pub fn solid_centroids(collision: &[[[f32; 3]; 3]]) -> HashSet<[i64; 3]> {
     collision
         .iter()
         .map(|[a, b, c]| centroid_key((Vec3::from(*a) + Vec3::from(*b) + Vec3::from(*c)) / 3.0))
@@ -268,7 +270,8 @@ fn centroid_key(point: Vec3) -> [i64; 3] {
     (point * 4.0).round().to_array().map(|value| value as i64)
 }
 
-pub(super) fn register(app: &mut App) {
+/// Registers Better Water's material and its systems.
+pub fn register(app: &mut App) {
     embedded_asset!(app, "water.wgsl");
     crate::underwater::register(app);
     app.add_plugins(MaterialPlugin::<WaterMaterial>::default())
@@ -279,21 +282,21 @@ pub(super) fn register(app: &mut App) {
                 even_light,
                 depth,
                 animate,
-                weather.after(crate::display_options::refresh_sky),
+                weather.after(crate::sky::refresh_sky),
                 rich_lit,
             )
                 .chain()
-                .in_set(crate::Stage::Present),
+                .in_set(eq_client_state::Stage::Present),
         )
         .add_systems(
             Update,
             underwater
                 .after(crate::daylight::update)
-                .in_set(crate::Stage::Present),
+                .in_set(eq_client_state::Stage::Present),
         );
 }
 
-fn better(options: &crate::options::OptionsState) -> bool {
+fn better(options: &eq_client_state::options::OptionsState) -> bool {
     options.options.qol.on(Fix::BetterWater)
 }
 
@@ -420,7 +423,7 @@ struct Evening {
 /// changes smoothly from one piece to the next, so those parts take the
 /// same change as before rather than the whole sea being worked again.
 fn even_light(
-    options: Res<crate::options::OptionsState>,
+    options: Res<eq_client_state::options::OptionsState>,
     scene: Option<ResMut<crate::lighting::SceneLights>>,
     surfaces: Query<&Mesh3d, With<WaterSurface>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -546,7 +549,7 @@ impl Alike {
 /// a look goes once no surface wears it.
 fn wear(
     mut commands: Commands,
-    options: Res<crate::options::OptionsState>,
+    options: Res<eq_client_state::options::OptionsState>,
     mut surfaces: Query<Wearers>,
     plain: Res<Assets<StandardMaterial>>,
     mut looks: ResMut<Assets<WaterMaterial>>,
@@ -643,7 +646,7 @@ fn new_look(surface: &WaterSurface, plain: Option<&StandardMaterial>) -> WaterMa
 /// how deep it is where it is seen.
 fn depth(
     mut commands: Commands,
-    options: Res<crate::options::OptionsState>,
+    options: Res<eq_client_state::options::OptionsState>,
     cameras: Query<(Entity, Has<DepthPrepass>), With<crate::camera::OrbitCamera>>,
 ) {
     let on = better(&options);
@@ -703,10 +706,7 @@ fn animate(
 /// either changes.
 fn weather(
     online: Res<crate::online::OnlineState>,
-    (clear, reflected): (
-        Option<Res<ClearColor>>,
-        Option<Res<crate::display_options::Sky>>,
-    ),
+    (clear, reflected): (Option<Res<ClearColor>>, Option<Res<crate::sky::Sky>>),
     suns: Query<(&DirectionalLight, &GlobalTransform), With<crate::daylight::Sun>>,
     fogs: Query<&DistanceFog, With<crate::camera::OrbitCamera>>,
     surfaces: Query<&MeshMaterial3d<WaterMaterial>>,
@@ -728,9 +728,7 @@ fn weather(
         .unwrap_or(Color::srgb(0.52, 0.68, 0.86))
         .to_linear();
     let sky = Vec4::new(sky.red, sky.green, sky.blue, 1.0);
-    let reflection = reflected
-        .as_deref()
-        .and_then(crate::display_options::Sky::reflection);
+    let reflection = reflected.as_deref().and_then(crate::sky::Sky::reflection);
     let (sun_direction, sun_color) = suns.iter().next().map_or(
         (Vec4::new(0.3, 0.8, 0.5, 0.0), Vec4::ONE),
         |(light, place)| {
@@ -836,8 +834,8 @@ type Divers = (
 #[allow(clippy::too_many_arguments)] // Bevy system parameters.
 fn underwater(
     mut commands: Commands,
-    options: Res<crate::options::OptionsState>,
-    collision: Res<crate::Collision>,
+    options: Res<eq_client_state::options::OptionsState>,
+    collision: Res<crate::scene_collision::Collision>,
     time: Res<Time>,
     online: Res<crate::online::OnlineState>,
     suns: Query<(&DirectionalLight, &GlobalTransform), With<crate::daylight::Sun>>,
@@ -1115,14 +1113,14 @@ mod tests {
     #[test]
     fn surfaces_alike_wear_one_look_and_it_moves_once_a_tick() {
         let mut app = App::new();
-        app.init_resource::<crate::options::OptionsState>()
+        app.init_resource::<eq_client_state::options::OptionsState>()
             .init_resource::<Time>()
             .insert_resource(Assets::<StandardMaterial>::default())
             .insert_resource(Assets::<WaterMaterial>::default())
             .insert_resource(Assets::<Image>::default())
             .add_systems(Update, (wear, animate).chain());
         app.world_mut()
-            .resource_mut::<crate::options::OptionsState>()
+            .resource_mut::<eq_client_state::options::OptionsState>()
             .options
             .qol
             .set(Fix::BetterWater, true);
@@ -1179,7 +1177,7 @@ mod tests {
         }
         // Off, every surface wears the plain material again.
         app.world_mut()
-            .resource_mut::<crate::options::OptionsState>()
+            .resource_mut::<eq_client_state::options::OptionsState>()
             .options
             .qol
             .set(Fix::BetterWater, false);

@@ -2810,6 +2810,7 @@ dependencies = [
  "eq-client-core",
  "eq-client-movement",
  "eq-client-state",
+ "eq-network-game",
  "image",
  "libeq",
  "serde_json",

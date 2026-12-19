@@ -1,7 +1,7 @@
 //! A directional sky background and the independently paced reflection it
 //! supplies to Better Water. The zone's sky flag and daytime colours stay
 //! authoritative, and interiors never acquire a sky dome.
-use crate::{OrbitCamera, online::OnlineState, options::OptionsState};
+use crate::{camera::OrbitCamera, online::OnlineState};
 use bevy::{
     asset::RenderAssetUsages,
     camera::Exposure,
@@ -14,11 +14,14 @@ use bevy::{
     },
 };
 use eq_client_core::options::DisplayChoice;
+use eq_client_state::options::OptionsState;
 
 const DISPLAY_SIZE: u32 = 96;
 
+/// The sky drawn behind the scene and the reflection the water takes from
+/// it, as cube images.
 #[derive(Resource, Default)]
-pub(crate) struct Sky {
+pub struct Sky {
     background: Cube,
     reflection: Cube,
     active: bool,
@@ -27,7 +30,9 @@ pub(crate) struct Sky {
 }
 
 impl Sky {
-    pub(crate) fn reflection(&self) -> Option<&Handle<Image>> {
+    /// The sky's reflection, while one is drawn.
+    #[must_use]
+    pub fn reflection(&self) -> Option<&Handle<Image>> {
         self.active
             .then_some(self.reflection.image.as_ref())
             .flatten()
@@ -68,17 +73,19 @@ struct Frame {
     cloud_phase: Option<f32>,
 }
 
-pub(super) fn install(app: &mut App) {
+/// Registers the sky and its refresh after the day's light is set.
+pub fn install(app: &mut App) {
     app.init_resource::<Sky>().add_systems(
         Update,
         refresh_sky
             .after(crate::daylight::update)
-            .in_set(crate::Stage::Present),
+            .in_set(eq_client_state::Stage::Present),
     );
 }
 
+/// Redraws the sky behind the scene and its reflection when they change.
 #[allow(clippy::type_complexity)] // Value wrappers and world camera query.
-pub(crate) fn refresh_sky(
+pub fn refresh_sky(
     mut commands: Commands,
     options: Res<OptionsState>,
     online: Res<OnlineState>,

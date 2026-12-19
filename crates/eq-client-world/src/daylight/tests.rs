@@ -4,10 +4,12 @@ use super::*;
 fn no_sky_background_matches_fog_without_replacing_the_sky() {
     let mut app = App::new();
     app.insert_resource(crate::online::OnlineState::new(true))
-        .init_resource::<crate::options::OptionsState>()
+        .init_resource::<eq_client_state::options::OptionsState>()
         .insert_resource(launch_ambient())
         .init_resource::<ClearColor>()
-        .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
+        .insert_resource(eq_client_state::ViewerSettings(
+            eq_client_state::ViewerConfig::default(),
+        ))
         .add_systems(Update, update);
     let camera = app
         .world_mut()
@@ -32,10 +34,10 @@ fn no_sky_background_matches_fog_without_replacing_the_sky() {
     };
     for installed in eq_client_assets::ui::InstalledClient::ALL {
         app.world_mut()
-            .resource_mut::<crate::ViewerSettings>()
+            .resource_mut::<eq_client_state::ViewerSettings>()
             .0
             .installed_client = installed;
-        crate::online::testing::news(
+        eq_client_state::online::testing::news(
             &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
             [eq_client_core::WorldEvent::Sky(forest)],
         );
@@ -50,13 +52,13 @@ fn no_sky_background_matches_fog_without_replacing_the_sky() {
         assert_eq!(app.world().resource::<ClearColor>().0, expected);
     }
     app.world_mut()
-        .resource_mut::<crate::ViewerSettings>()
+        .resource_mut::<eq_client_state::ViewerSettings>()
         .0
         .installed_client = eq_client_assets::ui::InstalledClient::Titanium;
     // A sky advertised by the zone still owns the background by day/night.
     let outdoors = ZoneSky { sky: 1, ..forest };
     for hour in [0, 12] {
-        crate::online::testing::news(
+        eq_client_state::online::testing::news(
             &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
             [
                 eq_client_core::WorldEvent::Sky(outdoors),
@@ -79,11 +81,11 @@ fn no_sky_background_matches_fog_without_replacing_the_sky() {
             sky.fog[0].far = 0.0;
         }
         app.world_mut()
-            .resource_mut::<crate::options::OptionsState>()
+            .resource_mut::<eq_client_state::options::OptionsState>()
             .options
             .qol
             .set(eq_client_core::qol::Fix::ClearView, clearly);
-        crate::online::testing::news(
+        eq_client_state::online::testing::news(
             &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
             [eq_client_core::WorldEvent::Sky(sky)],
         );
@@ -97,10 +99,12 @@ fn no_sky_background_matches_fog_without_replacing_the_sky() {
 fn leaving_the_world_puts_back_the_launch_lighting() {
     let mut app = App::new();
     app.insert_resource(crate::online::OnlineState::new(true))
-        .init_resource::<crate::options::OptionsState>()
+        .init_resource::<eq_client_state::options::OptionsState>()
         .insert_resource(launch_ambient())
         .init_resource::<ClearColor>()
-        .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
+        .insert_resource(eq_client_state::ViewerSettings(
+            eq_client_state::ViewerConfig::default(),
+        ))
         .add_systems(Update, update);
     let sun = app
         .world_mut()
@@ -124,7 +128,7 @@ fn leaving_the_world_puts_back_the_launch_lighting() {
             look: 0.0,
         })
         .id();
-    crate::online::testing::news(
+    eq_client_state::online::testing::news(
         &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
         [
             eq_client_core::WorldEvent::Sky(zone(1, [120, 140, 160])),
@@ -141,7 +145,7 @@ fn leaving_the_world_puts_back_the_launch_lighting() {
     assert!((app.world().resource::<GlobalAmbientLight>().brightness - DAY_AMBIENT).abs() > 1.0);
     let midnight = app.world().resource::<GlobalAmbientLight>().brightness;
     app.world_mut()
-        .resource_mut::<crate::options::OptionsState>()
+        .resource_mut::<eq_client_state::options::OptionsState>()
         .options
         .qol
         .set(eq_client_core::qol::Fix::ClearView, true);
@@ -149,7 +153,7 @@ fn leaving_the_world_puts_back_the_launch_lighting() {
     assert!(app.world().get::<DistanceFog>(camera).is_none());
     assert!((app.world().resource::<GlobalAmbientLight>().brightness - DAY_AMBIENT).abs() < 0.001);
     app.world_mut()
-        .resource_mut::<crate::options::OptionsState>()
+        .resource_mut::<eq_client_state::options::OptionsState>()
         .options
         .qol
         .set(eq_client_core::qol::Fix::ClearView, false);
@@ -157,7 +161,7 @@ fn leaving_the_world_puts_back_the_launch_lighting() {
     assert!(app.world().get::<DistanceFog>(camera).is_some());
     assert!((app.world().resource::<GlobalAmbientLight>().brightness - midnight).abs() < 0.001);
     // A camp forgets the zone's sky.
-    crate::online::testing::set_world(
+    eq_client_state::online::testing::set_world(
         &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
         eq_client_core::world::ClientWorld::default(),
     );

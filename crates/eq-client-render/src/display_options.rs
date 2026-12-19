@@ -75,9 +75,6 @@ impl FullscreenMaterial for DisplayGrade {
     }
 }
 
-mod sky;
-pub(super) use sky::{Sky, refresh_sky};
-
 fn install_gamma(app: &mut App) {
     embedded_asset!(app, "display_gamma.wgsl");
     app.add_plugins(FullscreenMaterialPlugin::<DisplayGrade>::default())
@@ -85,7 +82,7 @@ fn install_gamma(app: &mut App) {
 }
 
 pub(super) fn install(app: &mut App) {
-    sky::install(app);
+    eq_client_world::sky::install(app);
     install_gamma(app);
     app.add_systems(
         Update,

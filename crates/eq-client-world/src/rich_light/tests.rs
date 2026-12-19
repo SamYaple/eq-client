@@ -1,10 +1,10 @@
 use super::*;
-use crate::online::testing as session;
 use eq_client_assets::lighting::PlacedLight;
 use eq_client_core::{
     WorldEvent,
     clock::{Fog, ZoneSky},
 };
+use eq_client_state::online::testing as session;
 
 #[test]
 fn the_base_lifts_every_vertex_by_a_little_of_the_zone_ambient() {
@@ -121,7 +121,9 @@ fn zone(sky: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
         .insert_resource(meshes)
         .insert_resource(standard)
         .insert_resource(Assets::<RichMaterial>::default())
-        .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
+        .insert_resource(eq_client_state::ViewerSettings(
+            eq_client_state::ViewerConfig::default(),
+        ))
         .init_resource::<OptionsState>()
         .init_resource::<NearbyEntities>()
         .init_resource::<RichState>()

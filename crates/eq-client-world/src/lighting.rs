@@ -2,13 +2,12 @@
 //! graphics engine's base and light passes draw them: each vertex's baked
 //! light, the zone ambient by its weight, the floor, and point lights,
 //! worked out per vertex here (`zone_light`, `docs/zone-lighting.md`).
-use super::{
-    OrbitCamera, Player, PlayerBody, ViewerSettings,
+use crate::{
+    camera::OrbitCamera,
     daylight::Lighting,
     entities::NearbyEntities,
     online::OnlineState,
-    options::OptionsState,
-    spellbook::SpellNames,
+    scene::Player,
     zone_light::{self, BaseInputs, PassLight},
 };
 use bevy::prelude::*;
@@ -17,13 +16,15 @@ use eq_client_assets::{
     spells::{BaseDuration, Mechanics},
 };
 use eq_client_core::{render_position, world::ClientWorld};
+use eq_client_movement::PlayerBody;
+use eq_client_state::{ViewerSettings, options::OptionsState, spell_names::SpellNames};
 
 /// How many lights others carry are worked out at once, nearest the camera
 /// first (a bound of this client's, not the original's).
 const MOST_CARRIED: usize = 8;
 
 /// A placed mesh's world positions and normals, one each per vertex.
-pub(super) type Placed = (Vec<[f32; 3]>, Vec<[f32; 3]>);
+pub type Placed = (Vec<[f32; 3]>, Vec<[f32; 3]>);
 
 /// How a scene's meshes were last coloured.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,7 +38,8 @@ enum Colouring {
 }
 
 /// One drawn zone mesh whose vertices the zone light colours.
-pub(super) struct LitMesh {
+pub struct LitMesh {
+    /// The mesh.
     pub mesh: Handle<Mesh>,
     /// Where its vertices start in the mesh: a still terrain surface is
     /// drawn in a mesh merged with its neighbours, and lit as its own.
@@ -65,16 +67,21 @@ struct Worked {
     assigned: Vec<PassLight>,
 }
 
+/// The zone's lights and the meshes they colour, and how they were last
+/// coloured.
 #[derive(Resource)]
-pub(super) struct SceneLights {
-    pub(super) zone: String,
-    pub(super) placed: Vec<PlacedLight>,
+pub struct SceneLights {
+    /// The zone they belong to.
+    pub zone: String,
+    /// The zone's placed lights.
+    pub placed: Vec<PlacedLight>,
     /// The installed program's day ambient table, when it holds one.
     day: Option<DayAmbient>,
-    pub(super) meshes: Vec<LitMesh>,
+    /// The meshes the zone light colours by vertex.
+    pub meshes: Vec<LitMesh>,
     /// The zone's other drawn meshes, which take no vertex light: only Rich
     /// Lighting's per-pixel lights reach them.
-    pub(super) plain: Vec<AssetId<Mesh>>,
+    pub plain: Vec<AssetId<Mesh>>,
     worked: Vec<Worked>,
     /// How the meshes were last coloured; None before the first time.
     applied: Option<Colouring>,
@@ -84,12 +91,15 @@ pub(super) struct SceneLights {
     /// Water's even light on water): whether every mesh was coloured
     /// afresh, and each part written since, by mesh, start and length.
     /// That look takes them each frame.
-    pub(super) fresh: bool,
-    pub(super) written: Vec<(AssetId<Mesh>, usize, usize)>,
+    pub fresh: bool,
+    /// Each part written since, by mesh, start and length.
+    pub written: Vec<(AssetId<Mesh>, usize, usize)>,
 }
 
 impl SceneLights {
-    pub(super) fn new(zone: String, placed: Vec<PlacedLight>, day: Option<&DayAmbient>) -> Self {
+    /// A zone's lights, with no mesh to colour yet.
+    #[must_use]
+    pub fn new(zone: String, placed: Vec<PlacedLight>, day: Option<&DayAmbient>) -> Self {
         Self {
             zone,
             placed,
@@ -106,7 +116,7 @@ impl SceneLights {
 
     /// Writes every mesh's colours afresh on the next update, as when a
     /// look that reworked some of them is put away.
-    pub(super) fn recolour(&mut self) {
+    pub fn recolour(&mut self) {
         self.applied = None;
     }
 }
@@ -115,31 +125,35 @@ impl SceneLights {
 /// installed client is Titanium (or `RoF2`, inferred), the player is in the
 /// zone the scene was built for, and the zone has no sky. The Mac-era
 /// engine is unread, and See the World Clearly draws the plain textures.
-pub(super) fn interior(
+pub fn interior(
     scene: Option<&SceneLights>,
     world: &ClientWorld,
     settings: &ViewerSettings,
     clearly: bool,
 ) -> bool {
     !clearly
-        && crate::generations::installed(settings.0.installed_client).interior_light
+        && eq_client_state::generations::installed(settings.0.installed_client).interior_light
         && in_scene(scene, world)
         && world.sky().is_some_and(|sky| sky.sky == 0)
 }
 
 /// Whether the player is in the world, in the zone the scene was built for.
-pub(super) fn in_scene(scene: Option<&SceneLights>, world: &ClientWorld) -> bool {
+pub fn in_scene(scene: Option<&SceneLights>, world: &ClientWorld) -> bool {
     world.connected()
         && world.session_id().is_some()
         && world.pending_transfer().is_none()
         && scene.is_some_and(|scene| scene.zone == world.zone())
 }
 
+/// How well the player sees in the dark, worst first.
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Vision {
+pub enum Vision {
+    /// No sight in the dark.
     #[default]
     Ordinary,
+    /// Infravision.
     Infra,
+    /// Ultravision.
     Ultra,
 }
 
@@ -181,7 +195,10 @@ fn spell_vision(mechanics: &Mechanics, level: u16, landed: bool) -> Vision {
         .unwrap_or_default()
 }
 
-pub(super) fn observer(world: &ClientWorld, names: Option<&SpellNames>) -> Vision {
+/// The player's sight in the dark: the best of their race's and their
+/// buffs' (spell effects 65 and 66).
+#[must_use]
+pub fn observer(world: &ClientWorld, names: Option<&SpellNames>) -> Vision {
     let Some(player) = world
         .player()
         .filter(|_| world.in_world() && !world.is_dead())
@@ -254,7 +271,7 @@ fn floor(vision: Vision) -> [f32; 3] {
 
 /// A no-sky zone's ambient: the zone ambient raised to the floor per
 /// channel (0x441295).
-pub(super) fn interior_ambient(
+pub fn interior_ambient(
     time_type: u8,
     minute: Option<u16>,
     vision: Vision,
@@ -269,12 +286,12 @@ pub(super) fn interior_ambient(
 /// floor as the special ambient's base.
 ///
 /// Known permissive departure: 0x441295 scales the floor by (1 - fade),
-/// where the fade follows the player's own carried light ([0x698a08]) by
+/// where the fade follows the player's own carried light (\[0x698a08\]) by
 /// 0.01 a call. The light value's scale isn't read, so the floor applies
 /// unscaled. That is brighter than the original only while the player
 /// carries a light, and only where the floor clears the base pass's 0.1
 /// offset: with infravision or ultravision.
-pub(super) fn interior_inputs(
+pub fn interior_inputs(
     time_type: u8,
     minute: Option<u16>,
     vision: Vision,
@@ -288,7 +305,7 @@ pub(super) fn interior_inputs(
 
 impl SceneLights {
     /// The installed program's day ambient table, when it holds one.
-    pub(super) fn day(&self) -> Option<&DayAmbient> {
+    pub fn day(&self) -> Option<&DayAmbient> {
         self.day.as_ref()
     }
 }
@@ -296,12 +313,7 @@ impl SceneLights {
 /// Maps the native ambient onto this renderer's ambient/exposure controls,
 /// for what is still lit by Bevy's lights in a no-sky zone (boats; the
 /// zone's own geometry is coloured per vertex instead).
-pub(super) fn adjust(
-    lit: &mut Lighting,
-    vision: Vision,
-    interior: Option<[f32; 3]>,
-    darkness: f32,
-) {
+pub fn adjust(lit: &mut Lighting, vision: Vision, interior: Option<[f32; 3]>, darkness: f32) {
     if let Some(rgb) = interior {
         let peak = rgb.into_iter().fold(0.0_f32, f32::max).max(f32::EPSILON);
         lit.sun.0 = 0.0;
@@ -315,16 +327,19 @@ pub(super) fn adjust(
     }
 }
 
+/// A light a spawn carries, by its type.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Lamp {
-    pub(super) range: f32,
-    pub(super) rgb: [f32; 3],
+pub struct Lamp {
+    /// How far it reaches.
+    pub range: f32,
+    /// Its colour.
+    pub rgb: [f32; 3],
     level: f32,
 }
 
 /// Titanium eqgame.exe 0x43746b definitions and 0x439377 default
 /// ranges. Unknown types have no projection, including high-bit variants.
-pub(super) fn carried(kind: u8) -> Option<Lamp> {
+pub fn carried(kind: u8) -> Option<Lamp> {
     let warm = [0.996, 0.9412, 0.6274];
     let magic = [0.4, 0.996, 0.996];
     let (range, rgb) = match kind {
@@ -386,7 +401,7 @@ fn bounds(positions: &[[f32; 3]]) -> Option<([f32; 3], [f32; 3])> {
 
 /// The lights the player and others nearby carry, nearest the camera first
 /// for others. `ShowDynamicLights` is on by default (eqgame.exe 0x4a3341).
-pub(super) fn carried_lights(
+pub fn carried_lights(
     world: &ClientWorld,
     nearby: &NearbyEntities,
     eye: Vec3,
@@ -492,7 +507,7 @@ type Positions<'w, 's> = (
 /// out once per zone and input; a mesh is rewritten when the lights its
 /// draw takes change, as when a carried light moves near it.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-pub(super) fn update(
+pub fn update(
     online: Res<OnlineState>,
     settings: Res<ViewerSettings>,
     options: Res<OptionsState>,
@@ -502,7 +517,7 @@ pub(super) fn update(
     (eye, player, transforms): Positions,
     mut meshes: ResMut<Assets<Mesh>>,
     tuning: Option<Res<crate::rich_light::Tuning>>,
-    real: crate::real_clock::RealClock,
+    real: eq_client_state::real_clock::RealClock,
 ) {
     let tuning = tuning.map_or_else(crate::rich_light::Tuning::default, |tuning| *tuning);
     let world = online.world();

@@ -107,7 +107,7 @@ fn show_meter(
         mean * 1000.0,
         span.worst * 1000.0,
         span.hitches,
-        if state.active { "  rich" } else { "" },
+        if state.active() { "  rich" } else { "" },
     );
     for (mut text, _) in &mut meter {
         if text.0 != line {
@@ -201,8 +201,8 @@ fn frame_log(
         info!(
             "frame spike: {:.1} ms; rich {} interior {}; this frame {changes:?}; frame before {:?}",
             delta * 1000.0,
-            state.active,
-            state.interior,
+            state.active(),
+            state.interior(),
             log.last,
         );
     }
@@ -232,12 +232,12 @@ fn frame_log(
         log.spikes,
         log.meshes,
         log.plain,
-        state.active,
-        state.interior,
+        state.active(),
+        state.interior(),
         lamps.iter().count(),
         carried.iter().count(),
         drawn.iter().count(),
-        state.materials.len(),
+        state.materials(),
         twice.iter().count(),
         lights.iter().count(),
         lights.iter().filter(|seen| seen.get()).count(),
@@ -296,7 +296,7 @@ mod tests {
             .unwrap();
         assert!(text.0.contains("fps"));
         assert!(layer.0 >= crate::windows::Layer::Screen.base());
-        assert!(!world.resource::<RichState>().active);
+        assert!(!world.resource::<RichState>().active());
         app.world_mut()
             .resource_mut::<OptionsState>()
             .options

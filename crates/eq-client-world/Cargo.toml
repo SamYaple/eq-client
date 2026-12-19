@@ -21,6 +21,7 @@ texpresso.workspace = true
 eq-client-assets = { workspace = true, features = ["testing"] }
 eq-client-movement = { workspace = true, features = ["bevy", "testing"] }
 eq-client-state = { workspace = true, features = ["testing"] }
+eq-network-game.workspace = true
 libeq.workspace = true
 
 [features]

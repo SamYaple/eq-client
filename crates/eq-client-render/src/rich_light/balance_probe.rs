@@ -1,5 +1,6 @@
 //! Opt-in comparison of real LDR/HDR material pixels, without a game or window.
 use super::*;
+use crate::{camera::OrbitCamera, online::OnlineState, options::OptionsState};
 use bevy::{
     app::PluginsState,
     render::{
@@ -11,6 +12,7 @@ use bevy::{
         },
     },
 };
+use bevy::{camera::Hdr, core_pipeline::tonemapping::Tonemapping, post_process::bloom::Bloom};
 use std::time::{Duration, Instant};
 
 #[derive(Default, Resource)]
