@@ -9,26 +9,31 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// A drawable item model.
-pub(super) struct Shape {
-    pub(super) primitives: super::doors::Primitives,
+pub struct Shape {
+    /// The model's meshes and materials, uploaded.
+    pub primitives: crate::doors::Primitives,
     /// Bounds in model space, when the model has geometry.
-    pub(super) bounds: Option<(Vec3, Vec3)>,
+    pub bounds: Option<(Vec3, Vec3)>,
     /// Whether the model is flat like a shield.
-    pub(super) flat: bool,
-    pub(super) actor_emitters: Arc<[eq_client_assets::items::ItemEmitter]>,
+    pub flat: bool,
+    /// The particle emitters the model's actor definition carries.
+    pub actor_emitters: Arc<[eq_client_assets::items::ItemEmitter]>,
     /// The held pose uses these joints; ground items keep their bind mesh.
-    pub(super) rig: Option<Arc<Rig>>,
+    pub rig: Option<Arc<Rig>>,
 }
 
-pub(super) struct Rig {
-    pub(super) asset: CharacterAsset,
-    pub(super) inverse_bindposes: Handle<SkinnedMeshInverseBindposes>,
+/// A held item's own skeleton, for models that move with joints.
+pub struct Rig {
+    /// The skeleton and its clips.
+    pub asset: CharacterAsset,
+    /// The skeleton's inverse bind poses, uploaded.
+    pub inverse_bindposes: Handle<SkinnedMeshInverseBindposes>,
 }
 
 /// The installed item models, opened when the first one is needed, and the
 /// shapes built during this admission. Archive access can outlive zones.
 #[derive(Resource, Default)]
-pub(super) struct ItemLibrary {
+pub struct ItemLibrary {
     source: Arc<Mutex<Source>>,
     directory: Option<PathBuf>,
     loads: Loads<String, eq_client_assets::items::ItemModel>,
@@ -36,14 +41,14 @@ pub(super) struct ItemLibrary {
 }
 
 /// The asset stores systems that build item shapes take as parameters.
-pub(super) type GpuAssets<'a> = (
+pub type GpuAssets<'a> = (
     ResMut<'a, Assets<Image>>,
     ResMut<'a, Assets<Mesh>>,
     ResMut<'a, Assets<StandardMaterial>>,
 );
 
 /// Where item shapes are built.
-pub(super) type Gpu<'a, 'b, 'c> = (
+pub type Gpu<'a, 'b, 'c> = (
     &'a mut Assets<Image>,
     &'b mut Assets<Mesh>,
     &'c mut Assets<StandardMaterial>,
@@ -98,13 +103,13 @@ impl Source {
 
 impl ItemLibrary {
     /// Releases cached shapes and obsolete reads; active entities retain handles.
-    pub(super) fn clear_shapes(&mut self) {
+    pub fn clear_shapes(&mut self) {
         self.shapes.clear();
         self.loads.clear();
     }
 
     /// Looks up a shape or requests its decode without doing archive work here.
-    pub(super) fn shape(&mut self, key: &str, directory: Option<&Path>) -> Asset<Arc<Shape>> {
+    pub fn shape(&mut self, key: &str, directory: Option<&Path>) -> Asset<Arc<Shape>> {
         if self.directory.as_deref() != directory {
             self.clear_shapes();
             self.source = Arc::default();
@@ -127,14 +132,14 @@ impl ItemLibrary {
     }
 
     /// Adds an already built shape, for tests.
-    #[cfg(test)]
-    pub(super) fn insert(&mut self, key: &str, shape: Shape) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn insert(&mut self, key: &str, shape: Shape) {
         self.shapes.insert(key.to_owned(), Some(Arc::new(shape)));
     }
 }
 
 /// Installs at most one decoded item each frame, before ground and held items.
-pub(super) fn poll(
+pub fn poll(
     mut library: ResMut<ItemLibrary>,
     (mut images, mut meshes, mut materials): GpuAssets,
     mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
@@ -157,24 +162,24 @@ fn build(
     binds: &mut Assets<SkinnedMeshInverseBindposes>,
 ) -> Shape {
     let bounds = bounds(model.primitives.iter().flat_map(|part| &part.positions));
-    let textures = super::create_texture_images(model.textures, images);
+    let textures = crate::gpu_assets::create_texture_images(model.textures, images);
     // Held items hang under a spawn. The same geometry remains available in
     // the render world for ground items and projectiles.
-    let primitives = super::create_render_primitives(
+    let primitives = crate::gpu_assets::create_render_primitives(
         model.primitives,
         &[],
         &textures,
         meshes,
         materials,
         true,
-        super::character::ON_A_SPAWN,
+        crate::character::ON_A_SPAWN,
     );
     let rig = model.rig.and_then(|asset| {
         let inverse = asset.inverse_bind()?.to_vec();
         if primitives.iter().enumerate().any(|(index, (mesh, _))| {
             meshes
                 .get_mut(mesh)
-                .and_then(|mut mesh| super::character::bind(&mut mesh, asset.skin(index)?))
+                .and_then(|mut mesh| crate::character::bind(&mut mesh, asset.skin(index)?))
                 .is_none()
         }) {
             return None;
@@ -194,7 +199,7 @@ fn build(
 }
 
 /// The smallest box around some points.
-pub(super) fn bounds<'a>(points: impl Iterator<Item = &'a [f32; 3]>) -> Option<(Vec3, Vec3)> {
+pub fn bounds<'a>(points: impl Iterator<Item = &'a [f32; 3]>) -> Option<(Vec3, Vec3)> {
     points
         .map(|point| Vec3::from_array(*point))
         .fold(None, |bounds, point| {

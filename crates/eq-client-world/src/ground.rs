@@ -1,8 +1,8 @@
 //! Items on the ground and world containers, drawn with the installed models.
 //! Which object a click or key press means is decided in
 //! `eq_client_core::ground`; whether a pickup may be sent, in the network session.
-use super::item_models::{ItemLibrary, bounds};
 use crate::asset_loads::Asset;
+use crate::item_models::{ItemLibrary, bounds};
 use bevy::prelude::*;
 use eq_client_core::ground::{GroundObject, ObjectKind};
 use eq_client_core::items::ItemCommand;
@@ -10,14 +10,14 @@ use eq_client_core::tradeskills::ContainerCommand;
 use std::collections::BTreeMap;
 
 /// Objects are drawn this close to the player, as doors are.
-pub(super) const DRAW_RADIUS: f32 = 240.0;
+pub const DRAW_RADIUS: f32 = 240.0;
 /// What an item without an installed model shows: the small bag servers use
 /// by default.
 const DEFAULT_ITEM_MODEL: &str = "IT63";
 
 /// An object on the ground as drawn.
 #[derive(Component)]
-pub(super) struct GroundEntity {
+pub struct GroundEntity {
     object: GroundObject,
     /// Where a click picks it up, in model space; None for fixtures.
     pick: Option<(Vec3, Vec3)>,
@@ -25,8 +25,8 @@ pub(super) struct GroundEntity {
 
 /// An item on the ground at its entity's origin, two units across, for
 /// other modules' tests.
-#[cfg(test)]
-pub(super) fn testing_item(drop_id: u32) -> GroundEntity {
+#[cfg(any(test, feature = "testing"))]
+pub fn testing_item(drop_id: u32) -> GroundEntity {
     GroundEntity {
         object: GroundObject {
             drop_id,
@@ -50,11 +50,11 @@ fn placement(object: &GroundObject) -> Transform {
 /// Draws the objects near the player: a model the zone ships with first, then
 /// an installed item model; items without one show the default bag, and
 /// fixtures without one are not drawn.
-pub(super) fn reconcile(
+pub fn reconcile(
     mut commands: Commands,
-    settings: Res<super::ViewerSettings>,
-    state: Res<super::online::OnlineState>,
-    zone_models: Option<Res<super::doors::Models>>,
+    settings: Res<eq_client_state::ViewerSettings>,
+    state: Res<crate::online::OnlineState>,
+    zone_models: Option<Res<crate::doors::Models>>,
     mut library: ResMut<ItemLibrary>,
     rendered: Query<(Entity, &GroundEntity)>,
 ) {
@@ -107,7 +107,7 @@ pub(super) fn reconcile(
         };
         commands
             .spawn((
-                super::SceneEntity,
+                crate::scene::SceneEntity,
                 GroundEntity {
                     object: object.clone(),
                     pick,
@@ -124,7 +124,7 @@ pub(super) fn reconcile(
 }
 
 /// The nearest drawn item a ray passes through, with its distance.
-pub(super) fn hit<'a>(
+pub fn hit<'a>(
     ray: Ray3d,
     drawn: impl Iterator<Item = (&'a GroundEntity, &'a Transform)>,
     world_containers: bool,
@@ -146,7 +146,7 @@ pub(super) fn hit<'a>(
 
 /// The middle of the box a click on this object tests, in the world, if
 /// it is the object with this drop id and has one.
-pub(super) fn middle(entity: &GroundEntity, transform: &Transform, drop_id: u32) -> Option<Vec3> {
+pub fn middle(entity: &GroundEntity, transform: &Transform, drop_id: u32) -> Option<Vec3> {
     if entity.object.drop_id != drop_id {
         return None;
     }
@@ -158,10 +158,10 @@ pub(super) fn middle(entity: &GroundEntity, transform: &Transform, drop_id: u32)
 /// such as a forge; the session checks the cursor and reach and answers with
 /// the result. The chat line the player reads when they cannot use anything
 /// now; the outbox shows its own refusals.
-pub(super) fn use_object(
+pub fn use_object(
     drop_id: u32,
-    state: &mut super::online::OnlineState,
-    outbox: &crate::outbox::Outbox,
+    state: &mut crate::online::OnlineState,
+    outbox: &eq_client_state::outbox::Outbox,
 ) -> Option<String> {
     if !state.in_world() {
         return Some("You can't pick anything up right now.".into());
@@ -190,7 +190,7 @@ pub(super) fn use_object(
 }
 
 /// A refused pickup as a chat line, such as "Too far away to pick that up."
-pub(super) fn refusal(reason: &str) -> String {
+pub fn refusal(reason: &str) -> String {
     let mut characters = reason.trim_end_matches('.').chars();
     characters.next().map_or_else(String::new, |first| {
         format!("{}{}.", first.to_uppercase(), characters.as_str())
@@ -210,9 +210,9 @@ mod tests {
         }
     }
 
-    fn online() -> super::super::online::OnlineState {
-        let mut state = super::super::online::OnlineState::new(true);
-        crate::online::testing::admit(
+    fn online() -> crate::online::OnlineState {
+        let mut state = crate::online::OnlineState::new(true);
+        eq_client_state::online::testing::admit(
             &mut state,
             11,
             eq_client_core::PlayerState {
@@ -251,11 +251,11 @@ mod tests {
         state
     }
 
-    fn app(state: super::super::online::OnlineState) -> App {
+    fn app(state: crate::online::OnlineState) -> App {
         let mut library = ItemLibrary::default();
         library.insert(
             "IT63",
-            super::super::item_models::Shape {
+            crate::item_models::Shape {
                 primitives: vec![(Handle::default(), Handle::default())],
                 bounds: Some((Vec3::new(-0.3, 0.0, -0.3), Vec3::new(0.3, 0.8, 0.3))),
                 flat: false,
@@ -264,9 +264,9 @@ mod tests {
             },
         );
         let mut app = App::new();
-        app.insert_resource(super::super::ViewerSettings(default()))
+        app.insert_resource(eq_client_state::ViewerSettings(default()))
             .insert_resource(state)
-            .insert_resource(super::super::doors::Models::default())
+            .insert_resource(crate::doors::Models::default())
             .insert_resource(library)
             .init_resource::<Assets<Image>>()
             .init_resource::<Assets<Mesh>>()
@@ -297,15 +297,13 @@ mod tests {
             object(73, "A FIXTURE 1", 30.0),
             object(74, "IT63_ACTORDEF", DRAW_RADIUS + 1.0),
         ] {
-            crate::online::testing::objects(&mut state, &ObjectUpdate::Spawn(update));
+            eq_client_state::online::testing::objects(&mut state, &ObjectUpdate::Spawn(update));
         }
         let mut app = app(state);
         app.update();
         assert_eq!(drawn(&mut app), [71, 72]);
-        let mut state = app
-            .world_mut()
-            .resource_mut::<super::super::online::OnlineState>();
-        crate::online::testing::objects(
+        let mut state = app.world_mut().resource_mut::<crate::online::OnlineState>();
+        eq_client_state::online::testing::objects(
             &mut state,
             &ObjectUpdate::Remove {
                 drop_id: 71,
@@ -314,10 +312,8 @@ mod tests {
         );
         app.update();
         assert_eq!(drawn(&mut app), [72]);
-        crate::online::testing::connect(
-            &mut app
-                .world_mut()
-                .resource_mut::<super::super::online::OnlineState>(),
+        eq_client_state::online::testing::connect(
+            &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
             false,
         );
         app.update();
@@ -401,16 +397,16 @@ mod tests {
         use eq_client_core::ground::{ContainerView, ObjectUpdate};
         for available in [false, true] {
             let mut state = online();
-            crate::online::testing::objects(
+            eq_client_state::online::testing::objects(
                 &mut state,
                 &ObjectUpdate::Spawn(object(71, "IT63_ACTORDEF", 0.0)),
             );
             let (sender, queue) = std::sync::mpsc::sync_channel(1);
-            let outbox = crate::outbox::Outbox::new(available.then_some(sender));
+            let outbox = eq_client_state::outbox::Outbox::new(available.then_some(sender));
             let _ = use_object(71, &mut state, &outbox);
             assert_eq!(queue.try_recv().is_ok(), available);
             assert_eq!(state.world().pending_container_open(), None);
-            crate::online::testing::objects(
+            eq_client_state::online::testing::objects(
                 &mut state,
                 &ObjectUpdate::Container(ContainerView {
                     player_id: 1,
@@ -429,12 +425,12 @@ mod tests {
     fn ordinary_barrel_reopen_uses_new_enqueues_after_actual_release() {
         use eq_client_core::ground::{ContainerView, ObjectUpdate};
         let mut state = online();
-        crate::online::testing::objects(
+        eq_client_state::online::testing::objects(
             &mut state,
             &ObjectUpdate::Spawn(object(71, "IT63_ACTORDEF", 0.0)),
         );
         let (sender, queue) = std::sync::mpsc::sync_channel(1);
-        let outbox = crate::outbox::Outbox::new(Some(sender));
+        let outbox = eq_client_state::outbox::Outbox::new(Some(sender));
         let view = || ContainerView {
             player_id: 1,
             drop_id: 71,
@@ -448,7 +444,7 @@ mod tests {
             queue.try_recv().unwrap(),
             eq_client_core::ClientCommand::Item(_)
         ));
-        crate::online::testing::objects(&mut state, &ObjectUpdate::Container(view()));
+        eq_client_state::online::testing::objects(&mut state, &ObjectUpdate::Container(view()));
         assert!(state.world().container().is_some());
         outbox
             .post(state.world(), |stamp| {
@@ -462,7 +458,7 @@ mod tests {
             eq_client_core::ClientCommand::Container(_)
         ));
         state.close_container();
-        crate::online::testing::news(
+        eq_client_state::online::testing::news(
             &mut state,
             [eq_client_core::WorldEvent::Inventory(
                 eq_client_core::inventory::InventoryUpdate::WorldEmptied,
@@ -473,7 +469,7 @@ mod tests {
             queue.try_recv().unwrap(),
             eq_client_core::ClientCommand::Item(_)
         ));
-        crate::online::testing::objects(&mut state, &ObjectUpdate::Container(view()));
+        eq_client_state::online::testing::objects(&mut state, &ObjectUpdate::Container(view()));
         assert!(state.world().container().is_some());
     }
 

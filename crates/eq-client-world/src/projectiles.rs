@@ -1,5 +1,7 @@
 //! Brief, admission-scoped visuals for received item flights.
-use crate::{SceneEntity, asset_loads::Asset, item_models::ItemLibrary, online::OnlineState};
+use crate::{
+    asset_loads::Asset, item_models::ItemLibrary, online::OnlineState, scene::SceneEntity,
+};
 use bevy::prelude::*;
 use eq_client_core::{
     SpawnKind,
@@ -17,8 +19,9 @@ const MAX_MODELS: usize = 64;
 const MAX_RANGE: f32 = 240.0;
 const DISPLAY_UNITS_PER_SECOND: f32 = 100.0;
 
+/// The projectiles in flight and the models they are drawn with.
 #[derive(Resource, Default)]
-pub(super) struct Flights {
+pub struct Flights {
     active: BTreeMap<u64, Flight>,
     models: BTreeSet<String>,
     next: u64,
@@ -144,7 +147,7 @@ fn item_model(event: &Projectile) -> Option<String> {
 
 impl Flights {
     /// Bind the received event before another update can replace a spawn ID.
-    pub(super) fn receive(&mut self, world: &ClientWorld, event: &Projectile, now: Instant) {
+    pub fn receive(&mut self, world: &ClientWorld, event: &Projectile, now: Instant) {
         self.received = self.received.saturating_add(1);
         let Some(flight) = Flight::new(world, event, now) else {
             return;
@@ -161,7 +164,7 @@ impl Flights {
 
     /// End every flight, even when a refused transfer restores the admission
     /// before the next rendered frame.
-    pub(super) fn reset(&mut self, reason: Reset) {
+    pub fn reset(&mut self, reason: Reset) {
         self.active.clear();
         self.received = 0;
         self.spawned = 0;
@@ -175,7 +178,7 @@ impl Flights {
     }
 
     /// Report counts by presentation stage, without treating a flight as a hit.
-    pub(super) fn report(&self, label: &str, admission: Option<u64>) {
+    pub fn report(&self, label: &str, admission: Option<u64>) {
         info!(
             label,
             ?admission,
@@ -188,8 +191,9 @@ impl Flights {
     }
 }
 
+/// A drawn projectile, by its flight.
 #[derive(Component)]
-pub(super) struct Drawn {
+pub struct Drawn {
     id: u64,
     axis_to_forward: Quat,
 }
@@ -211,9 +215,12 @@ fn axis_to_forward(bounds: Option<(Vec3, Vec3)>) -> Quat {
 }
 
 /// Update the zone's visual-only flight entities with the shared item library.
-pub(super) fn update(
+pub fn update(
     mut commands: Commands,
-    (settings, real): (Res<crate::ViewerSettings>, crate::real_clock::RealClock),
+    (settings, real): (
+        Res<eq_client_state::ViewerSettings>,
+        eq_client_state::real_clock::RealClock,
+    ),
     online: Res<OnlineState>,
     scene: Option<Res<crate::doors::Models>>,
     mut flights: ResMut<Flights>,
@@ -278,8 +285,8 @@ pub(super) fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::online::testing;
     use eq_client_core::{WorldEvent, WorldPosition};
+    use eq_client_state::online::testing;
 
     fn arrow() -> Projectile {
         Projectile {

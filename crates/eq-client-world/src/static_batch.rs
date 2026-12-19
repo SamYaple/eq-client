@@ -6,7 +6,7 @@
 //! texture, colour and alpha as the placements it holds. Blended and additive
 //! primitives stay one entity per placement, as their draw order is sorted by
 //! distance and a merged mesh would sort as one.
-use crate::object_transform;
+use crate::scene_collision::object_transform;
 use bevy::prelude::*;
 use eq_client_assets::{MaterialMode, ZoneObject, ZonePrimitive};
 use std::collections::BTreeMap;
@@ -16,28 +16,32 @@ use std::collections::BTreeMap;
 /// whose 24,505 placements drew as 116,483 entities: cells of 128, 256 and 512
 /// make 60,687, 28,369 and 10,035, and 512 is the smallest of those near the
 /// zone's entity count before its posed objects were placed.
-pub(super) const CELL: f32 = 512.0;
+pub const CELL: f32 = 512.0;
 
 /// One merged mesh: model `model`'s primitive `primitive`, for every placement
 /// of that model in one cell, in world coordinates.
-pub(super) struct Batch {
-    pub(super) model: usize,
-    pub(super) primitive: usize,
-    pub(super) geometry: ZonePrimitive,
+pub struct Batch {
+    /// The zone model's index.
+    pub model: usize,
+    /// The primitive's index in the model.
+    pub primitive: usize,
+    /// The merged geometry, in world coordinates.
+    pub geometry: ZonePrimitive,
 }
 
 /// What a zone's placements draw as.
 #[derive(Default)]
-pub(super) struct Batched {
-    pub(super) batches: Vec<Batch>,
+pub struct Batched {
+    /// The merged meshes.
+    pub batches: Vec<Batch>,
     /// `(object, primitive)`: a blended or additive primitive of a placement,
     /// drawn on its own at the placement's transform.
-    pub(super) apart: Vec<(usize, usize)>,
+    pub apart: Vec<(usize, usize)>,
 }
 
 /// Merges `objects` by cell, model and primitive. `models[i]` is model `i`'s
 /// drawn primitives, in the order the caller made their materials.
-pub(super) fn batch(models: &[Vec<ZonePrimitive>], objects: &[ZoneObject], cell: f32) -> Batched {
+pub fn batch(models: &[Vec<ZonePrimitive>], objects: &[ZoneObject], cell: f32) -> Batched {
     let mut groups: BTreeMap<(i32, i32, usize, usize), ZonePrimitive> = BTreeMap::new();
     let mut apart = Vec::new();
     for (index, object) in objects.iter().enumerate() {
@@ -89,7 +93,7 @@ pub(super) fn batch(models: &[Vec<ZonePrimitive>], objects: &[ZoneObject], cell:
 /// A placement's baked light over `source`'s vertices: its own colour
 /// track, else the model's, else none of its own at the full ambient
 /// weight (inferred).
-pub(super) fn placement_light(object: &ZoneObject, source: &ZonePrimitive) -> Vec<[u8; 4]> {
+pub fn placement_light(object: &ZoneObject, source: &ZonePrimitive) -> Vec<[u8; 4]> {
     let count = source.positions.len();
     object
         .light
@@ -101,7 +105,7 @@ pub(super) fn placement_light(object: &ZoneObject, source: &ZonePrimitive) -> Ve
 }
 
 /// A vertex with no baked light of its own, taking the full ambient.
-pub(super) const NO_LIGHT: [u8; 4] = [0, 0, 0, 255];
+pub const NO_LIGHT: [u8; 4] = [0, 0, 0, 255];
 
 /// A placement's transform, as baked into vertices.
 struct Placement {

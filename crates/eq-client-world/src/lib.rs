@@ -19,15 +19,20 @@ pub mod doors;
 pub mod drawn;
 pub mod entities;
 pub mod gpu_assets;
+pub mod ground;
+pub mod item_models;
 pub mod names;
 pub mod online;
 pub mod picking;
+pub mod projectiles;
 pub mod rich_light;
 pub mod scene;
 pub mod scene_collision;
+pub mod static_batch;
 pub mod underwater;
 pub mod weather;
 pub mod zone;
+pub mod zone_light;
 pub mod zone_navmesh;
 
 /// What the crate's app-driving tests start from.

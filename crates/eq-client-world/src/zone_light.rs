@@ -12,8 +12,10 @@
 /// halved there: the zone ambient and the special ambient (the floor plus
 /// the scene's third colour, clamped to 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct BaseInputs {
+pub struct BaseInputs {
+    /// The zone ambient, halved.
     pub ambient: [f32; 3],
+    /// The special ambient, halved.
     pub special: [f32; 3],
 }
 
@@ -22,7 +24,7 @@ impl BaseInputs {
     /// engine's setters at scene vtable +0xa4 and +0xa8 store them. The
     /// third colour (scene +0xd0) has no setter read yet and counts as none
     /// (inferred).
-    pub(super) fn new(ambient: [f32; 3], floor: [f32; 3]) -> Self {
+    pub fn new(ambient: [f32; 3], floor: [f32; 3]) -> Self {
         Self {
             ambient: ambient.map(|channel| channel.clamp(0.0, 1.0) * 0.5),
             special: floor.map(|channel| channel.clamp(0.0, 1.0) * 0.5),
@@ -36,7 +38,7 @@ impl BaseInputs {
 /// 1.111, plus the baked light at full weight (the `RegionC1` vertex
 /// shader). The scene's directional light is left out: in a zone without a
 /// sky its value isn't read and the scene has no sun (inferred).
-pub(super) fn base_light(baked: [u8; 4], inputs: BaseInputs) -> [f32; 3] {
+pub fn base_light(baked: [u8; 4], inputs: BaseInputs) -> [f32; 3] {
     let weight = f32::from(baked[3]) / 255.0;
     std::array::from_fn(|channel| {
         let sum = inputs.ambient[channel] * weight + inputs.special[channel];
@@ -48,15 +50,18 @@ pub(super) fn base_light(baked: [u8; 4], inputs: BaseInputs) -> [f32; 3] {
 /// (the light's +0x5c; taken as the placed light's radius, or a carried
 /// light's range: inferred).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct PassLight {
+pub struct PassLight {
+    /// Where the light is.
     pub position: [f32; 3],
+    /// How far it reaches.
     pub radius: f32,
+    /// Its colour.
     pub rgb: [f32; 3],
 }
 
 impl PassLight {
     /// The squared distance from the light to a box's nearest point.
-    pub(super) fn distance_squared(&self, (low, high): ([f32; 3], [f32; 3])) -> f32 {
+    pub fn distance_squared(&self, (low, high): ([f32; 3], [f32; 3])) -> f32 {
         (0..3)
             .map(|axis| {
                 let at = self.position[axis].clamp(low[axis], high[axis]);
@@ -68,7 +73,7 @@ impl PassLight {
 
 /// How many point lights a draw takes: the first three of its list
 /// (0x100756e0).
-pub(super) const SLOTS: usize = 3;
+pub const SLOTS: usize = 3;
 
 /// What the light in `slot` adds at a vertex with a unit normal (the
 /// `RegionC1` vertex shader, as 0x100756e0 feeds it): slots 0 and 1 the
@@ -76,12 +81,7 @@ pub(super) const SLOTS: usize = 3;
 /// the colour times (N·L)², with no distance term. The 0.05 R² strength
 /// is the one for ordinary meshes; which mesh types take R itself isn't
 /// matched to zone geometry, so every mesh takes 0.05 R² (inferred).
-pub(super) fn point_light(
-    slot: usize,
-    light: &PassLight,
-    at: [f32; 3],
-    normal: [f32; 3],
-) -> [f32; 3] {
+pub fn point_light(slot: usize, light: &PassLight, at: [f32; 3], normal: [f32; 3]) -> [f32; 3] {
     let toward: [f32; 3] = std::array::from_fn(|axis| light.position[axis] - at[axis]);
     let squared: f32 = toward.iter().map(|axis| axis * axis).sum();
     let facing = if squared > 0.0 {
@@ -112,7 +112,7 @@ pub(super) fn point_light(
 /// curve keeps a vertex's own product within 0.06 (on the 0-1 display
 /// scale) of the engine's; between vertices the blend differs slightly. A WGSL material
 /// that multiplies in gamma space would close both.
-pub(super) fn vertex_colour(light: [f32; 3]) -> [f32; 4] {
+pub fn vertex_colour(light: [f32; 3]) -> [f32; 4] {
     let [red, green, blue] = light.map(|channel| linear(channel.clamp(0.0, 1.0)));
     [red, green, blue, 1.0]
 }
