@@ -64,12 +64,64 @@ type SizedNodes<'w, 's> = Query<
     ),
 >;
 
+/// A sizable stack uses the first slot's dimensions and a one-pixel gap.
+#[derive(Component)]
+pub(crate) struct SlotGrid(Vec2);
+
+#[derive(Component)]
+pub(crate) struct SlotIndex(pub u32);
+
+impl SlotGrid {
+    pub(super) fn from_screen(
+        id: super::WindowId,
+        screen: &eq_client_assets::sidl::Screen,
+    ) -> Option<Self> {
+        if !id.skin().holds_stacked()
+            || id.skin().resizing() != Some(super::Resizing::Declared)
+            || screen.sizable != eq_client_assets::sidl::Sizable::Enabled
+        {
+            return None;
+        }
+        screen.pieces.iter().find_map(|(_, piece)| {
+            let eq_client_assets::sidl::Element::Button(button) = piece else {
+                return None;
+            };
+            let slot = super::bound(button.id.as_deref()?, id)?.stacked?;
+            let size = Vec2::new(button.area.width, button.area.height);
+            (slot == 0 && button.anchors.is_none() && size.is_finite() && size.min_element() > 0.0)
+                .then_some(Self(size + Vec2::ONE))
+        })
+    }
+
+    fn place(&self, mut node: Mut<'_, Node>, size: Vec2, index: u32) {
+        let pitch = self.0;
+        let capacity = (size / pitch).floor();
+        let slot = super::to_f32(index);
+        if capacity.min_element() < 1.0 || slot >= capacity.x * capacity.y {
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
+            return;
+        }
+        let column = (slot / capacity.y).floor();
+        let x = px(size.x - (column + 1.0) * pitch.x);
+        let y = px((slot % capacity.y) * pitch.y);
+        if (node.left, node.top, node.display) != (x, y, Display::Flex) {
+            node.left = x;
+            node.top = y;
+            node.display = Display::Flex;
+        }
+    }
+}
+
 /// Uses explicit logical rectangle sizes before Bevy's layout pass. Resolve
 /// containers before descendants, including nested anchored views and clips.
 /// Natural flex content below these boxes stays with Bevy's layout owner.
 pub(crate) fn update(
     mut nodes: ParamSet<(SizedNodes, Query<&mut Node>)>,
     rules: Query<(Entity, &Geometry, &ChildOf)>,
+    grids: Query<&SlotGrid>,
+    slots: Query<(Entity, &SlotIndex, &ChildOf)>,
     mut pixel_pieces: Query<&mut super::pixel_edges::Piece>,
 ) {
     let mut sizes: BTreeMap<_, _> = nodes
@@ -114,6 +166,15 @@ pub(crate) fn update(
         }
     }
     let mut nodes = nodes.p1();
+    for (entity, index, parent) in &slots {
+        let parent = parent.parent();
+        if let Ok(grid) = grids.get(parent)
+            && let Some(&size) = sizes.get(&parent)
+            && let Ok(node) = nodes.get_mut(entity)
+        {
+            grid.place(node, size, index.0);
+        }
+    }
     for (entity, area) in resolved {
         if let Ok(mut node) = nodes.get_mut(entity) {
             let wanted = at(area.x, area.y, area.width, area.height);

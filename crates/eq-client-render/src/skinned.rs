@@ -1419,6 +1419,10 @@ fn button(
         && let Some(anchors) = button.anchors
     {
         drawn.insert(reflow::Geometry(anchors));
+    } else if let Some(index) = bound.stacked
+        && owner.skin().resizing() == Some(Resizing::Declared)
+    {
+        drawn.insert(reflow::SlotIndex(index));
     }
     if let Some(empty) = empty {
         drawn.insert(empty);

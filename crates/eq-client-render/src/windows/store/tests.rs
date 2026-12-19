@@ -357,3 +357,31 @@ fn each_character_gets_its_own_placements_back_and_saves_changes() {
         crate::chat::Groups::default()
     );
 }
+
+#[test]
+fn a_height_only_resize_preserves_the_narrow_authored_width_on_restore() {
+    use super::super::{Frame, WindowId, resize::Size};
+    let mut value = saved(px(35), false);
+    value.size = Some(Size {
+        scope: 71,
+        dimensions: Vec2::new(145.0, 300.0),
+    });
+    let mut chat = saved(px(30), false);
+    chat.size = Some(Size {
+        scope: 71,
+        dimensions: Vec2::new(350.0, 200.0),
+    });
+    let mut layouts = BTreeMap::from([(WindowId::Chat, chat)]);
+    assert!(!decode(&encode(&layouts)).contains_key(&WindowId::Effects));
+    layouts.insert(WindowId::Effects, value);
+    let saved = decode(&encode(&layouts));
+    assert_eq!(saved[&WindowId::Chat].size, layouts[&WindowId::Chat].size);
+    let mut frame = Frame::default();
+    frame.sizing(Some(71), Vec2::new(145.0, 395.0));
+    frame.size = saved[&WindowId::Effects].size;
+    assert_eq!(frame.preferred_size(), Some(Vec2::new(145.0, 300.0)));
+    frame.sizing(Some(71), Vec2::new(160.0, 395.0));
+    assert_eq!(frame.preferred_size(), None);
+    frame.sizing(Some(72), Vec2::new(145.0, 395.0));
+    assert_eq!(frame.preferred_size(), None);
+}

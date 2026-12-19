@@ -2166,7 +2166,7 @@ fn an_effects_button_the_skin_anchors_goes_where_its_anchors_put_it() {
 
 #[test]
 fn fixed_buff_rows_and_columns_fit_the_effects_window_client_area() {
-    use eq_client_assets::sidl::{Anchor, Anchors, TitleBar, WindowTemplate};
+    use eq_client_assets::sidl::{Anchor, Anchors, Sizable, TitleBar, WindowTemplate};
 
     let mut third = buff_button(34.0);
     third.id = Some("Buff2".into());
@@ -2243,10 +2243,15 @@ fn fixed_buff_rows_and_columns_fit_the_effects_window_client_area() {
         effects_size(WindowId::Effects, &screen),
         Vec2::new(132.0, 437.0)
     );
-    // Even a skin declaring this frame sizable cannot apply a chat preference.
-    screen.sizable = eq_client_assets::sidl::Sizable::Enabled;
-    assert!(reflow::eligible_scope("synthetic", WindowId::Effects, &screen).is_none());
+    for declaration in [Sizable::Omitted, Sizable::Fixed, Sizable::Invalid] {
+        screen.sizable = declaration;
+        assert!(reflow::eligible_scope("synthetic", WindowId::Effects, &screen).is_none());
+    }
+    screen.sizable = Sizable::Enabled;
+    assert!(reflow::eligible_scope("synthetic", WindowId::Effects, &screen).is_some());
+    assert!(reflow::eligible_scope("synthetic", WindowId::ShortEffects, &screen).is_none());
     screen.area.width = 0.0;
+    assert!(reflow::eligible_scope("synthetic", WindowId::Effects, &screen).is_none());
     assert_eq!(
         effects_size(WindowId::Effects, &screen),
         Vec2::new(0.0, 395.0)

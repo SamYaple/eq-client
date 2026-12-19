@@ -129,6 +129,9 @@ pub(super) fn draw(
         },
         Geometry::inset(inside.x, inside.y, insets.right, insets.bottom),
     ));
+    if let Some(grid) = super::reflow::SlotGrid::from_screen(context.id, screen) {
+        area.insert(grid);
+    }
     context.id.skin().client(&mut area);
     area.with_children(|area| pieces(area, art, &screen.pieces, &client, context));
     title_bottom

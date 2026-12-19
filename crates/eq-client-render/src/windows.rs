@@ -257,6 +257,12 @@ impl Frame {
     pub(crate) fn preferred_size(&self) -> Option<Vec2> {
         self.size
             .filter(|size| Some(size.scope) == self.resize_scope && size.valid())
+            .filter(|size| {
+                size.dimensions.x >= resize::MINIMUM.x
+                    || self
+                        .authored_size
+                        .is_some_and(|original| original.x.to_bits() == size.dimensions.x.to_bits())
+            })
             .map(|size| size.dimensions)
     }
     /// Whether only this frame's title bar is currently shown.

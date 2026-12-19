@@ -938,6 +938,11 @@ pub(crate) const fn effect_label(kind: u32) -> Option<(eq_client_core::buffs::Ef
 }
 
 impl crate::skinned::SkinWindow for Skin {
+    fn resizing(&self) -> Option<crate::skinned::Resizing> {
+        (self.0 == eq_client_core::buffs::EffectWindow::Long)
+            .then_some(crate::skinned::Resizing::Declared)
+    }
+
     fn holds_stacked(&self) -> bool {
         true
     }

@@ -59,6 +59,7 @@ fn installed_loot_skins_keep_effective_first_open_and_cached_reopen_positions() 
     for skin in ["default", "velious"] {
         for scale in [1.0, 1.5] {
             advanced_display_from_options(&directory, skin, scale);
+            installed_effects_resize(&directory, skin, scale);
         }
     }
     let defaults = InstalledClient::Titanium
@@ -349,4 +350,108 @@ fn advanced_display_options_button_opens_on_release_and_reopens() {
         advanced_display_from_options(&directory, "default", scale);
     }
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn effects_frame(app: &mut App) -> Entity {
+    let entity = frame(
+        &mut app.world_mut().commands(),
+        WindowId::Effects,
+        Node::default(),
+    );
+    app.update();
+    assert!(
+        app.world()
+            .resource::<crate::skinned::Skinned>()
+            .has(WindowId::Effects)
+    );
+    entity
+}
+
+fn effect_button(app: &mut App, index: u32) -> Entity {
+    let world = app.world_mut();
+    let id = format!("Buff{index}");
+    world
+        .query::<(Entity, &crate::skinned::SkinId)>()
+        .iter(world)
+        .find(|(_, key)| key.window == WindowId::Effects && key.id == id)
+        .unwrap()
+        .0
+}
+
+fn installed_effects_resize(directory: &std::path::Path, skin: &str, scale: f32) {
+    let mut app = skin_app(directory);
+    app.insert_resource(UiScale(scale));
+    app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = skin.into();
+    let root = effects_frame(&mut app);
+    let first = effect_button(&mut app, 0);
+    assert_eq!(
+        app.world().get::<Frame>(root).unwrap().resizable(),
+        skin == "default"
+    );
+    if skin == "default" {
+        let second = effect_button(&mut app, 1);
+        let tile = rectangle(&app, first);
+        assert_eq!(tile[1], px(0));
+        assert_eq!(rectangle(&app, second)[1], px(35));
+        let Val::Px(width) = tile[0] else {
+            panic!("missing first column")
+        };
+        app.world_mut().get_mut::<Node>(root).unwrap().width = px(280);
+        app.update();
+        assert_eq!(first, effect_button(&mut app, 0));
+        assert!(matches!(rectangle(&app, first)[0], Val::Px(x) if x > width));
+    }
+}
+
+#[test]
+fn effects_resize_reflows_fixed_slots_and_clips_overflow_until_it_fits() {
+    let mut serial = 0_u64;
+    let root = loop {
+        let path =
+            std::env::temp_dir().join(format!("eq-effects-resize-{}-{serial}", std::process::id()));
+        match std::fs::create_dir(&path) {
+            Ok(()) => break path,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => serial += 1,
+            Err(e) => panic!("{e}"),
+        }
+    };
+    let skin = root.join("uifiles/default");
+    std::fs::create_dir_all(&skin).unwrap();
+    for file in ["EQUI_Animations.xml", "EQUI_Templates.xml"] {
+        std::fs::write(skin.join(file), "<XML/>").unwrap();
+    }
+    let mut xml = String::from("<XML>");
+    let mut pieces = String::new();
+    for index in 0..25 {
+        use std::fmt::Write;
+        write!(xml, r#"<Button item="B{index}"><ScreenID>Buff{index}</ScreenID><Location><X>3</X><Y>3</Y></Location><Size><CX>34</CX><CY>34</CY></Size></Button>"#).unwrap();
+        write!(pieces, "<Pieces>B{index}</Pieces>").unwrap();
+    }
+    std::fs::write(skin.join("EQUI_BuffWindow.xml"), format!(r#"{xml}<Screen item="BuffWindow"><Size><CX>140</CX><CY>210</CY></Size><Style_Sizable>true</Style_Sizable>{pieces}</Screen></XML>"#)).unwrap();
+    let mut app = skin_app(&root);
+    let frame = effects_frame(&mut app);
+    assert!(app.world().get::<Frame>(frame).unwrap().resizable());
+    let first = effect_button(&mut app, 0);
+    let sixth = effect_button(&mut app, 5);
+    let last = effect_button(&mut app, 24);
+    assert_eq!(rectangle(&app, first), [px(105), px(0), px(34), px(34)]);
+    assert_eq!(rectangle(&app, sixth), [px(105), px(175), px(34), px(34)]);
+    assert_eq!(
+        app.world().get::<Node>(last).unwrap().display,
+        Display::None
+    );
+    {
+        let mut node = app.world_mut().get_mut::<Node>(frame).unwrap();
+        node.width = px(175);
+        node.height = px(175);
+    }
+    app.update();
+    assert_eq!(rectangle(&app, sixth), [px(105), px(0), px(34), px(34)]);
+    assert_eq!(last, effect_button(&mut app, 24));
+    assert_eq!(rectangle(&app, last), [px(0), px(140), px(34), px(34)]);
+    assert_ne!(
+        app.world().get::<Node>(last).unwrap().display,
+        Display::None
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }

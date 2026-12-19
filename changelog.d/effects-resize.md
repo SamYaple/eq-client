@@ -1,0 +1,1 @@
+- The Effects window now resizes when the skin allows it and fits buff icons into columns as you drag.

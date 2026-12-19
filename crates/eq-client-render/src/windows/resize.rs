@@ -16,7 +16,10 @@ pub(super) struct Size {
 impl Size {
     pub(super) fn valid(self) -> bool {
         self.dimensions.is_finite()
-            && self.dimensions.cmpge(MINIMUM).all()
+            // A vertical drag can keep an initially narrow width. Only the
+            // matching live frame knows whether that width is its own.
+            && self.dimensions.x > 0.0
+            && self.dimensions.y >= MINIMUM.y
             && (self.dimensions.x + self.dimensions.y).is_finite()
     }
 }
