@@ -87,7 +87,14 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
 [profile.dev]
-opt-level = 1
+# Our own crates build unoptimised, with line tables only (file and line in
+# panics and backtraces). Optimising them at level 1 made LLVM and its local
+# ThinLTO the whole cost of a renderer build: on a 32-thread Windows machine a
+# one-line renderer edit rebuilt in about 180 s and now takes about 20 s, and a
+# cold workspace test build fell from 228 s to 99 s while the tests ran 4 s
+# slower. Dependencies stay optimised below. Play and looks use --release.
+opt-level = 0
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3

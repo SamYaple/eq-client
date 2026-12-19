@@ -27,6 +27,13 @@ Concurrent builds should use separate worktrees and target directories. For
 successive checks in one checkout, reuse its target directory and build profile
 to keep compiled dependencies available.
 
+The development profile builds the workspace's own crates at `opt-level = 0`
+with `debug = "line-tables-only"`, and every dependency at `opt-level = 3`.
+Almost all of a renderer build is code generation, not type checking, so
+optimising our own crates multiplied edit-and-rebuild times by about nine.
+A development build therefore runs the game noticeably slower: play, looks and
+frame-rate checks use `--release`.
+
 The application's `--version`, startup output and client log share a compile-time
 build identity: package version, full Git SHA and `tracked tree clean`, `dirty`
 or `unknown`. Dirty includes staged and unstaged changes to tracked files;
