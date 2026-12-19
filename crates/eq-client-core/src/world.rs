@@ -410,7 +410,11 @@ impl ClientWorld {
                 });
                 changes
             }
-            WorldUpdate::Game(event) => self.event(event, now, spells),
+            WorldUpdate::Game(event) => {
+                let mut changes = self.event(event, now, spells);
+                self.check_hide_movement(&mut changes);
+                changes
+            }
             WorldUpdate::ServerMessage {
                 string_id,
                 arguments,
@@ -419,8 +423,11 @@ impl ClientWorld {
                 if self.in_world() && self.displays_stealth() {
                     // An explicit personal Hide result can correct the local button.
                     match *string_id {
-                        345 => self.abilities.hide_selected = false,
-                        346 => self.abilities.hide_selected = true,
+                        345 => self.abilities.hide_origin = None,
+                        346 if self.abilities.hide_origin.is_none() => {
+                            self.abilities.hide_origin =
+                                self.player.as_ref().map(|player| player.position);
+                        }
                         _ => {}
                     }
                 }
@@ -1919,7 +1926,7 @@ impl ClientWorld {
     /// Forgets the zone's contents: its spawns, doors and objects, and the
     /// corpse and merchant, which were the zone's.
     fn forget_zone(&mut self) {
-        self.abilities.hide_selected = false;
+        self.abilities.hide_origin = None;
         self.zone = zone::Zone::default();
     }
 }
