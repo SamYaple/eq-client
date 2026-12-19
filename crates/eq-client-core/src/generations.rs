@@ -25,6 +25,8 @@ pub(crate) const fn dialect(dialect: GameDialect) -> &'static Dialect {
     reason = "a table of yes-or-no rules, one column for each generation"
 )]
 pub(crate) struct Dialect {
+    /// First-run hotbuttons use the verified sparse class and race defaults.
+    pub(crate) seeds_character_hotbar: bool,
     /// Manual meal submissions print the original local food or drink lines.
     pub(crate) manual_meal_chat: bool,
     /// The read-only Bazaar search presentation exists.
@@ -115,6 +117,7 @@ pub(crate) struct Dialect {
 
 /// Titanium's column.
 const DIALECT_TITANIUM: Dialect = Dialect {
+    seeds_character_hotbar: true,
     manual_meal_chat: true,
     bazaar_search_window: true,
     solicits_item_container_answers: true,
@@ -156,6 +159,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
 
 /// The Mac-era client's column.
 const DIALECT_EQMAC: Dialect = Dialect {
+    seeds_character_hotbar: false,
     manual_meal_chat: false,
     bazaar_search_window: false,
     solicits_item_container_answers: false,
@@ -197,6 +201,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
 
 /// `RoF2`'s column.
 const DIALECT_ROF2: Dialect = Dialect {
+    seeds_character_hotbar: false,
     manual_meal_chat: false,
     bazaar_search_window: false,
     solicits_item_container_answers: false,

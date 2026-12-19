@@ -1319,3 +1319,81 @@ fn reads_the_installed_skin() {
     }
     println!("character: {:?}", layout.character);
 }
+
+#[test]
+fn hotbutton_file_provenance_distinguishes_absent_empty_and_unavailable() {
+    let mut index = 0_u32;
+    let root = loop {
+        let candidate = std::env::temp_dir().join(format!(
+            "eq-hotbutton-provenance-{}-{index}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => break candidate,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                index = index.checked_add(1).expect("temporary directory counter");
+            }
+            Err(error) => panic!("cannot create a fresh hotbutton fixture directory {error}"),
+        }
+    };
+    let reader = InstalledClient::Titanium.settings(&root);
+    let file = root.join("Example_ExampleWorld.ini");
+    assert_eq!(
+        reader.hotbutton_file("Example", "ExampleWorld"),
+        HotbuttonFile::Absent
+    );
+    for text in ["", "[Abilities]\nAbility1=-1\n", "[HotButtons]\n"] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(
+            reader.hotbutton_file("Example", "ExampleWorld"),
+            HotbuttonFile::Present(Vec::new())
+        );
+    }
+    std::fs::write(
+        &file,
+        "[HotButtons]\nPage1Button1=\nPage2Button3=unsupported\n",
+    )
+    .unwrap();
+    assert_eq!(
+        reader.hotbutton_file("Example", "ExampleWorld"),
+        HotbuttonFile::Present(vec![(1, 1, String::new()), (2, 3, "unsupported".into())])
+    );
+    assert_eq!(
+        reader.hotbutton_file("../x", "ExampleWorld"),
+        HotbuttonFile::Unavailable
+    );
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert_eq!(
+        reader.hotbutton_file("Example", "ExampleWorld"),
+        HotbuttonFile::Unavailable
+    );
+    std::fs::remove_dir(&file).unwrap();
+    assert_eq!(
+        InstalledClient::Titanium
+            .settings(&root.join("missing"))
+            .hotbutton_file("Example", "ExampleWorld"),
+        HotbuttonFile::Unavailable
+    );
+    std::fs::remove_dir(&root).unwrap();
+}
+
+#[test]
+fn legacy_hotbutton_providers_do_not_claim_an_absent_file() {
+    struct Empty;
+    impl OfficialSettings for Empty {}
+    struct Legacy;
+    impl OfficialSettings for Legacy {
+        fn hotbuttons(&self, _: &str, _: &str) -> Vec<(u8, String)> {
+            vec![(7, "J42".into())]
+        }
+    }
+    assert_eq!(
+        Empty.hotbutton_file("Example", "World"),
+        HotbuttonFile::Unavailable
+    );
+    assert_eq!(
+        Legacy.hotbutton_file("Example", "World"),
+        HotbuttonFile::Present(vec![(1, 7, "J42".into())])
+    );
+}

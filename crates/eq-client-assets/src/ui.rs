@@ -1136,6 +1136,18 @@ pub trait OfficialSettings {
             .collect()
     }
 
+    /// Whether the original character file is absent, present (even empty),
+    /// or unavailable. Older providers with explicit entries retain them;
+    /// an empty legacy result cannot establish that a file is absent.
+    fn hotbutton_file(&self, character: &str, world: &str) -> HotbuttonFile {
+        let entries = self.hotbutton_pages(character, world);
+        if entries.is_empty() {
+            HotbuttonFile::Unavailable
+        } else {
+            HotbuttonFile::Present(entries)
+        }
+    }
+
     /// Where the client last put a character's windows on a world, at every
     /// screen size it was played at.
     fn window_positions(&self, _character: &str, _world: &str) -> Vec<WindowPosition> {
@@ -1199,6 +1211,17 @@ pub trait OfficialSettings {
     fn login(&self) -> LoginMemory {
         LoginMemory::default()
     }
+}
+
+/// Provenance of the original character's first hotbar settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HotbuttonFile {
+    /// The installation is accessible and this character file does not exist.
+    Absent,
+    /// The file was read successfully; zero entries still constitute a saved layout.
+    Present(Vec<(u8, u8, String)>),
+    /// No trustworthy read was available, including invalid names or read errors.
+    Unavailable,
 }
 
 /// What the official login screen remembers between runs; each None when
@@ -1337,6 +1360,28 @@ impl OfficialSettings for Titanium<'_> {
         std::fs::read(self.0.join(format!("{character}_{world}.ini")))
             .map(|bytes| hotbutton_pages_from_ini(&String::from_utf8_lossy(&bytes)))
             .unwrap_or_default()
+    }
+
+    fn hotbutton_file(&self, character: &str, world: &str) -> HotbuttonFile {
+        if !plain_name(character) || !plain_name(world) {
+            return HotbuttonFile::Unavailable;
+        }
+        let path = self.0.join(format!("{character}_{world}.ini"));
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                HotbuttonFile::Present(hotbutton_pages_from_ini(&String::from_utf8_lossy(&bytes)))
+            }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && self.0.is_dir()
+                    && path
+                        .symlink_metadata()
+                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                HotbuttonFile::Absent
+            }
+            Err(_) => HotbuttonFile::Unavailable,
+        }
     }
 
     /// The sections of `UI_<character>_<world>.ini`; none when the file is
