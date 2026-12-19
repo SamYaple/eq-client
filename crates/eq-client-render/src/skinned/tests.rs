@@ -1221,6 +1221,7 @@ fn quantity_fixture() -> Screen {
             (
                 "QTYW_SliderInput".into(),
                 Element::TextBox(TextBox {
+                    single_line: true,
                     id: Some("QTYW_SliderInput".into()),
                     area: piece(70.0),
                     anchors: None,
@@ -1679,6 +1680,7 @@ fn the_item_displays_icon_box_shows_the_items_picture() {
 fn a_text_box_scrolls_its_words_and_shows_new_words_from_the_top() {
     use eq_client_assets::sidl::{ScrollbarLook, TextBox};
     let description = TextBox {
+        single_line: false,
         id: Some("ItemDescription".into()),
         area: Area {
             x: 0.0,
