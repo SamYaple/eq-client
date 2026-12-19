@@ -1,5 +1,101 @@
-//! A drawn spawn the server reports.
-use bevy::prelude::Component;
+//! The spawns drawn near the player: which are drawn, the models read for
+//! them, and a drawn spawn the server reports.
+use bevy::prelude::*;
+use eq_client_assets::characters::{CharacterAsset, DonorArchives};
+use eq_client_core::player_models::{Generation, LuclinModels};
+use eq_client_core::world::Spawn;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The spawns drawn near the player and the models read for them.
+#[derive(Resource, Default)]
+pub struct NearbyEntities {
+    /// Each drawn spawn's root, by spawn ID.
+    pub rendered: BTreeMap<u16, Entity>,
+    /// What each drawn spawn looked like when its model was placed.
+    pub revisions: BTreeMap<u16, DrawnSpawn>,
+    /// Which ordinary roots were prepared for a canonical carrier report.
+    pub carrier_roots: BTreeSet<u16>,
+    /// Each model read for this zone, by code and look; None where neither
+    /// look could be read.
+    pub models: BTreeMap<(&'static str, Generation), Option<crate::character::PreparedCharacter>>,
+    /// The model being read in the background, by code and look.
+    pub loading: Option<(
+        (&'static str, Generation),
+        eq_client_state::background::Background<Loaded>,
+    )>,
+    /// The Luclin models the viewer chose, as they were when this zone's
+    /// first spawn was drawn: a change in the client shows from the next
+    /// zone, and the options file is read at each entry into the world. The
+    /// program reads its keys once, at start-up (R49-44 b): a stated
+    /// departure.
+    pub luclin: Option<LuclinModels>,
+    /// The Luclin models found missing this run, each said once.
+    pub luclin_missing: BTreeSet<&'static str>,
+    /// The archives this zone's models borrow movements from, each parsed once.
+    pub donors: DonorArchives,
+    /// Seconds since the last spawn was drawn out in the open.
+    pub elapsed: f32,
+    /// Whether the last pass drew every spawn it chose, so none is still to
+    /// pop in.
+    pub settled: bool,
+    /// The zone header's classic model scale flag the drawn spawns were
+    /// scaled by.
+    pub scaled_by: Option<u32>,
+    /// How many spawns the last pass chose to load.
+    pub chosen: usize,
+}
+
+impl NearbyEntities {
+    /// Forgets the spawns drawn for an admission the world forgot, and the
+    /// models loaded for its zone.
+    pub fn forget(&mut self, commands: &mut Commands) {
+        for (_, entity) in std::mem::take(&mut self.rendered) {
+            commands.entity(entity).despawn();
+        }
+        self.models.clear();
+        self.luclin = None;
+        self.donors = DonorArchives::default();
+        self.loading = None;
+        self.revisions.clear();
+        self.carrier_roots.clear();
+        self.settled = false;
+    }
+
+    /// Whether every spawn near the player is drawn, as of the last pass.
+    #[must_use]
+    pub const fn settled(&self) -> bool {
+        self.settled
+    }
+
+    /// Says whether the last pass drew every spawn it chose.
+    #[cfg(any(test, feature = "testing"))]
+    pub const fn set_settled(&mut self, settled: bool) {
+        self.settled = settled;
+    }
+}
+
+/// A model read in the background, and why its Luclin look could not be
+/// read where that was the one asked for.
+pub struct Loaded {
+    /// The model, where either look could be read.
+    pub asset: Option<CharacterAsset>,
+    /// The Luclin model that could not be read, where one was asked for.
+    pub luclin_missing: Option<String>,
+}
+
+/// What a drawn spawn's model was placed for: its revision, race, gender
+/// and size.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DrawnSpawn(u64, u32, u32, u32);
+
+impl DrawnSpawn {
+    /// The spawn as it is now.
+    #[must_use]
+    pub fn of(spawn: &Spawn) -> Self {
+        let s = &spawn.state;
+        Self(spawn.revision, s.race, s.gender, s.size.to_bits())
+    }
+}
 
 /// A drawn spawn the server reports, and how it is carried between reports.
 #[derive(Component)]

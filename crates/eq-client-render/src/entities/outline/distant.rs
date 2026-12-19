@@ -3,7 +3,7 @@
 use super::{MASK_LAYER, Mask, NearbyEntities, OrbitCamera, WatchState};
 use crate::{
     character,
-    entities::{Drawn, DrawnSpawn},
+    entities::{Drawn, DrawnSpawn, Resolve},
     online::OnlineState,
 };
 use bevy::{camera::visibility::RenderLayers, prelude::*};

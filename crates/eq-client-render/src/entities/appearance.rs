@@ -1,24 +1,10 @@
 //! Redraws a visible model without treating its changed look as a new spawn.
-use super::{NearbyEntities, Stores, character};
+use super::{NearbyEntities, Resolve, Stores, character};
 use crate::{Player, PlayerBody, names::Overhead};
 use bevy::prelude::*;
 use eq_client_assets::ui::InstalledClient;
-use eq_client_core::{
-    SpawnKind,
-    player_models::LuclinModels,
-    world::{ClientWorld, Spawn},
-};
+use eq_client_core::{SpawnKind, player_models::LuclinModels, world::ClientWorld};
 use std::path::Path;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct DrawnSpawn(u64, u32, u32, u32);
-
-impl DrawnSpawn {
-    pub(super) fn of(spawn: &Spawn) -> Self {
-        let s = &spawn.state;
-        Self(spawn.revision, s.race, s.gender, s.size.to_bits())
-    }
-}
 
 /// The last requested form whose model was placed on the local movement root.
 #[derive(Component)]

@@ -2,12 +2,12 @@
 
 mod appearance;
 pub(super) mod outline;
-use appearance::DrawnSpawn;
+pub(crate) use eq_client_world::entities::DrawnSpawn;
 
 use super::{ViewerSettings, character, online::OnlineState};
 use bevy::prelude::*;
 use eq_client_assets::characters::{
-    CharacterAsset, DonorArchives, load_installed_character, load_luclin_character,
+    CharacterAsset, load_installed_character, load_luclin_character,
 };
 use eq_client_core::{
     SpawnKind,
@@ -15,69 +15,7 @@ use eq_client_core::{
     player_models::{self, Generation, LuclinModels},
     races, render_position,
 };
-use std::collections::{BTreeMap, BTreeSet};
-
-#[derive(Resource, Default)]
-pub(super) struct NearbyEntities {
-    pub(super) rendered: BTreeMap<u16, Entity>,
-    revisions: BTreeMap<u16, DrawnSpawn>,
-    /// Which ordinary roots were prepared for a canonical carrier report.
-    carrier_roots: BTreeSet<u16>,
-    /// Each model read for this zone, by code and look; None where neither
-    /// look could be read.
-    models: BTreeMap<(&'static str, Generation), Option<character::PreparedCharacter>>,
-    loading: Option<(
-        (&'static str, Generation),
-        super::background::Background<Loaded>,
-    )>,
-    /// The Luclin models the viewer chose, as they were when this zone's
-    /// first spawn was drawn: a change in the client shows from the next
-    /// zone, and the options file is read at each entry into the world. The
-    /// program reads its keys once, at start-up (R49-44 b): a stated
-    /// departure.
-    luclin: Option<LuclinModels>,
-    /// The Luclin models found missing this run, each said once.
-    luclin_missing: BTreeSet<&'static str>,
-    /// The archives this zone's models borrow movements from, each parsed once.
-    donors: DonorArchives,
-    elapsed: f32,
-    /// Whether the last pass drew every spawn it chose, so none is still to
-    /// pop in.
-    settled: bool,
-    /// The zone header's classic model scale flag the drawn spawns were
-    /// scaled by.
-    scaled_by: Option<u32>,
-    /// How many spawns the last pass chose to load.
-    chosen: usize,
-}
-
-impl NearbyEntities {
-    /// Forgets the spawns drawn for an admission the world forgot, and the
-    /// models loaded for its zone.
-    pub(super) fn forget(&mut self, commands: &mut Commands) {
-        for (_, entity) in std::mem::take(&mut self.rendered) {
-            commands.entity(entity).despawn();
-        }
-        self.models.clear();
-        self.luclin = None;
-        self.donors = DonorArchives::default();
-        self.loading = None;
-        self.revisions.clear();
-        self.carrier_roots.clear();
-        self.settled = false;
-    }
-
-    /// Whether every spawn near the player is drawn, as of the last pass.
-    pub(crate) const fn settled(&self) -> bool {
-        self.settled
-    }
-
-    /// Says whether the last pass drew every spawn it chose.
-    #[cfg(test)]
-    pub(crate) const fn set_settled(&mut self, settled: bool) {
-        self.settled = settled;
-    }
-}
+use std::collections::BTreeSet;
 
 /// How long a frame may spend drawing spawns while the loading screen hides
 /// them coming in. Out in the open, one is drawn every tenth of a second.
@@ -85,14 +23,7 @@ impl NearbyEntities {
 /// puts the ones already read in place.
 const HURRIED: std::time::Duration = std::time::Duration::from_millis(40);
 
-pub(crate) use eq_client_world::entities::RemoteEntity;
-
-/// A model read in the background, and why its Luclin look could not be
-/// read where that was the one asked for.
-pub(super) struct Loaded {
-    asset: Option<CharacterAsset>,
-    luclin_missing: Option<String>,
-}
+pub(crate) use eq_client_world::entities::{Loaded, NearbyEntities, RemoteEntity};
 
 /// Reads a spawn's model in the look asked for: the Luclin one where chosen,
 /// else (or where it cannot be read) the classic one.
@@ -339,15 +270,27 @@ pub(super) fn reconcile(
     nearby_state.settled = drawn == missing.len();
 }
 
-struct ResolvedModel {
+pub(crate) struct ResolvedModel {
     asset: Option<character::PreparedCharacter>,
     race: u32,
     code: Option<&'static str>,
 }
 
-impl NearbyEntities {
+/// Which model a body is drawn with, read in the background when first asked.
+pub(crate) trait Resolve {
     /// Resolves the same installed appearance for local and nearby bodies. An outer None
     /// means a background read is pending; a missing prepared model uses a marker.
+    fn resolve(
+        &mut self,
+        world: &eq_client_core::world::ClientWorld,
+        directory: &std::path::Path,
+        body: (u32, u32, SpawnKind),
+        chosen: LuclinModels,
+        carrier: bool,
+    ) -> Option<ResolvedModel>;
+}
+
+impl Resolve for NearbyEntities {
     fn resolve(
         &mut self,
         world: &eq_client_core::world::ClientWorld,
