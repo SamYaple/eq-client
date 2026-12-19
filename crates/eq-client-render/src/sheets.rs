@@ -21,6 +21,8 @@ pub(crate) struct Sheets {
     drawing: Option<String>,
     /// Whether an optional icon's region contains any visible pixels.
     visible: BTreeMap<CutKey, bool>,
+    /// Caption-area light levels for the cuts that requested them.
+    luminance: BTreeMap<CutKey, Option<f32>>,
     /// Animation definitions, including missing libraries, read once per skin.
     libraries: BTreeMap<String, Option<Library>>,
     missing_item_grid: BTreeSet<String>,
@@ -51,6 +53,29 @@ impl Art<'_> {
                 .is_ok_and(|pixels| visible_pixels(&pixels, piece))
         });
         visible.then(|| self.cut(piece)).flatten()
+    }
+
+    /// Use the sheet already being drawn. After upload its CPU pixels
+    /// may be gone, so cache the answer per cut, including a missing face.
+    pub(crate) fn face_luminance(&mut self, piece: &Piece, node: &ImageNode) -> Option<f32> {
+        let skin = self.sheets.drawing.as_ref().unwrap_or(&self.skin.0).clone();
+        let key = (
+            skin.clone(),
+            piece.texture.clone(),
+            [piece.x, piece.y, piece.width, piece.height],
+        );
+        *self.sheets.luminance.entry(key).or_insert_with(|| {
+            if let Some(sheet) = self
+                .images
+                .get(&node.image)
+                .filter(|sheet| sheet.data.is_some())
+            {
+                return sample_face(sheet, piece);
+            }
+            let directory = self.settings.0.eq_directory.as_deref()?;
+            let pixels = texture(directory, &skin, &piece.texture).ok()?;
+            sample_face(&image(pixels), piece)
+        })
     }
 
     /// An item's icon in the installed skin's authored drag-item grid. The
@@ -166,6 +191,36 @@ impl Art<'_> {
             image_mode: NodeImageMode::Stretch,
             ..default()
         })
+    }
+}
+
+/// Sample the middle of the cut, away from its bevel. Transparent
+/// texels have no ink of their own and contribute no weight.
+fn sample_face(sheet: &Image, piece: &Piece) -> Option<f32> {
+    use bevy::color::Luminance;
+    if piece.width == 0
+        || piece.height == 0
+        || piece.x.checked_add(piece.width)? > sheet.width()
+        || piece.y.checked_add(piece.height)? > sheet.height()
+    {
+        return None;
+    }
+    let offsets = |size: u32| [size / 3, size / 2, size - 1 - size / 3];
+    let (mut light, mut weight) = (0.0, 0.0);
+    for dx in offsets(piece.width) {
+        for dy in offsets(piece.height) {
+            let pixel = sheet
+                .get_color_at(piece.x + dx, piece.y + dy)
+                .ok()?
+                .to_linear();
+            light += pixel.luminance() * pixel.alpha;
+            weight += pixel.alpha;
+        }
+    }
+    if weight > 0.0 {
+        Some(light / weight)
+    } else {
+        None
     }
 }
 

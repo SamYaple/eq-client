@@ -301,7 +301,7 @@ type AbilityLabels<'w, 's> = Query<
         &'static AbilityLabel,
         &'static mut Text,
         &'static mut TextColor,
-        Has<crate::skinned::actions_main::Caption>,
+        Option<&'static crate::skinned::actions_main::Caption>,
     ),
 >;
 
@@ -334,8 +334,8 @@ pub(crate) fn present(
             }
             _ => false,
         };
-        let ink = if actions {
-            crate::skinned::actions_main::Caption::ability_ink(waiting)
+        let ink = if let Some(caption) = actions {
+            caption.ability_ink(waiting)
         } else if waiting {
             theme::INK_DIM
         } else {

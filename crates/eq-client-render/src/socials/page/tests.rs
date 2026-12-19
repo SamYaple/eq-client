@@ -120,7 +120,7 @@ fn actions_social_captions_keep_dark_color_choices_and_leave_other_surfaces_alon
         .world_mut()
         .spawn((
             Caption(0),
-            ActionsCaption,
+            ActionsCaption(Color::BLACK),
             Text::default(),
             TextColor(Color::WHITE),
         ))
@@ -133,7 +133,7 @@ fn actions_social_captions_keep_dark_color_choices_and_leave_other_surfaces_alon
         .world_mut()
         .spawn((
             Caption(11),
-            ActionsCaption,
+            ActionsCaption(Color::BLACK),
             Text::default(),
             TextColor(Color::WHITE),
         ))
@@ -164,8 +164,12 @@ fn actions_social_captions_keep_dark_color_choices_and_leave_other_surfaces_alon
         ([25, 51, 75], [8, 17, 25]),
     ] {
         assert_eq!(
-            ActionsCaption::social_ink(input),
+            ActionsCaption(Color::BLACK).social_ink(input),
             crate::skinned::rgb(expected)
+        );
+        assert_eq!(
+            ActionsCaption(Color::WHITE).social_ink(input),
+            crate::skinned::rgb(expected.map(|channel| 170 + channel))
         );
     }
 }

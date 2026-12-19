@@ -137,7 +137,7 @@ type Captions<'w, 's> = Query<
         &'static Caption,
         &'static mut Text,
         &'static mut TextColor,
-        Has<crate::skinned::actions_main::Caption>,
+        Option<&'static crate::skinned::actions_main::Caption>,
     ),
 >;
 
@@ -169,8 +169,8 @@ pub(crate) fn present(
             .copied()
             .flatten()
             .unwrap_or([96; 3]);
-        let color = if actions {
-            crate::skinned::actions_main::Caption::social_ink(rgb)
+        let color = if let Some(style) = actions {
+            style.social_ink(rgb)
         } else {
             crate::skinned::rgb(rgb)
         };

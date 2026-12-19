@@ -127,22 +127,40 @@ pub(crate) fn show(
     }
 }
 
-/// Marks only captions on this window's light stone button faces.
+/// The normal face sets the contrast for all states, including hover.
+/// Without readable artwork the skin's supplied ink remains the base.
 #[derive(Component)]
-pub(crate) struct Caption;
+pub(crate) struct Caption(pub(crate) Color);
 
 impl Caption {
-    pub(crate) fn ability_ink(waiting: bool) -> Color {
-        if waiting {
-            Color::srgb_u8(80, 80, 80)
+    fn contrast(luminance: f32, dim: bool) -> Color {
+        // Compare the contrast ratios of white and black against the face.
+        let ink = if 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.05 {
+            Color::WHITE
         } else {
             Color::BLACK
+        };
+        Self(ink).ability_ink(dim)
+    }
+
+    fn light(&self) -> bool {
+        use bevy::color::Luminance;
+        self.0.to_linear().luminance() > 0.5
+    }
+
+    pub(crate) fn ability_ink(&self, waiting: bool) -> Color {
+        if waiting {
+            let grey = if self.light() { 175 } else { 80 };
+            crate::skinned::rgb([grey; 3])
+        } else {
+            self.0
         }
     }
 
-    /// Keep the social's chosen hue, using a dark variant on the stone face.
-    pub(crate) fn social_ink(rgb: [u8; 3]) -> Color {
-        crate::skinned::rgb(rgb.map(|channel| channel / 3))
+    /// Use the matching light or dark third of the palette's range.
+    pub(crate) fn social_ink(&self, rgb: [u8; 3]) -> Color {
+        let base = if self.light() { 170 } else { 0 };
+        crate::skinned::rgb(rgb.map(|channel| base + channel / 3))
     }
 }
 
@@ -167,7 +185,7 @@ fn written(
         ))
         .with_child((
             owner,
-            Caption,
+            Caption(ink),
             crate::theme::text(words, crate::skinned::font(site.button.font), ink),
             TextLayout::new(Justify::Center, LineBreak::WordBoundary),
             Node {
@@ -213,17 +231,11 @@ impl crate::skinned::SkinWindow for Skin {
         if let Some(control) = crate::socials::page::Control::of(id) {
             let bound = Bound::carries(control).and(Needs::Nothing);
             return Some(match control {
-                crate::socials::page::Control::Slot(slot) => {
-                    bound.inside(move |inner, site, _ink| {
-                        written(
-                            inner,
-                            site,
-                            crate::socials::page::Caption(slot),
-                            "",
-                            Color::BLACK,
-                        );
-                    })
-                }
+                crate::socials::page::Control::Slot(slot) => bound
+                    .face_ink(Caption::contrast)
+                    .inside(move |inner, site, ink| {
+                        written(inner, site, crate::socials::page::Caption(slot), "", ink);
+                    }),
                 crate::socials::page::Control::Turn(_) => bound,
             });
         }
@@ -234,14 +246,9 @@ impl crate::skinned::SkinWindow for Skin {
                         Pickable(Source::Ability(place)),
                         Needs::Capability(Capability::Abilities),
                     ))
-                    .inside(move |inner, site, _ink| {
-                        written(
-                            inner,
-                            site,
-                            crate::abilities::AbilityLabel(place),
-                            "",
-                            Color::BLACK,
-                        );
+                    .face_ink(Caption::contrast)
+                    .inside(move |inner, site, ink| {
+                        written(inner, site, crate::abilities::AbilityLabel(place), "", ink);
                     }),
             );
         }
@@ -283,16 +290,19 @@ impl crate::skinned::SkinWindow for Skin {
             "AMP_EndFindButton" => main(Button::EndFind, None),
             _ => return None,
         };
-        let dim = bound.is_dim();
-        Some(bound.inside(move |inner, site, _ink| {
-            written(
-                inner,
-                site,
-                (),
-                site.button.text.as_deref().unwrap_or(""),
-                Caption::ability_ink(dim),
-            );
-        }))
+        Some(
+            bound
+                .face_ink(Caption::contrast)
+                .inside(move |inner, site, ink| {
+                    written(
+                        inner,
+                        site,
+                        (),
+                        site.button.text.as_deref().unwrap_or(""),
+                        ink,
+                    );
+                }),
+        )
     }
 }
 

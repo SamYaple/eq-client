@@ -389,14 +389,17 @@ fn label_online() -> OnlineState {
     online
 }
 
-fn label_button(app: &mut App, id: &str, words: &str, dimensions: Vec2) -> Entity {
-    use crate::{
-        skinned::{Site, SkinWindow},
-        windows::WindowId,
-    };
+fn face_button(
+    app: &mut App,
+    owner: crate::windows::WindowId,
+    id: &str,
+    words: &str,
+    dimensions: Vec2,
+    x: Option<u32>,
+) -> Entity {
     use bevy::ecs::system::RunSystemOnce;
     use eq_client_assets::{
-        sidl::{Button as Authored, ButtonLook},
+        sidl::{Button as Authored, ButtonLook, Piece},
         ui::Area,
     };
     let button = Authored {
@@ -409,10 +412,19 @@ fn label_button(app: &mut App, id: &str, words: &str, dimensions: Vec2) -> Entit
         },
         placed: true,
         anchors: None,
-        look: ButtonLook::default(),
+        look: ButtonLook {
+            normal: x.map(|x| Piece {
+                texture: "faces.tga".into(),
+                x,
+                y: 0,
+                width: 12,
+                height: 12,
+            }),
+            ..default()
+        },
         checkbox: false,
         text: Some(words.into()),
-        text_color: Some([255; 3]),
+        text_color: Some([222, 225, 230]),
         font: if id.starts_with("ASP_") {
             Some(2)
         } else if id.starts_with("AMP_") {
@@ -425,31 +437,34 @@ fn label_button(app: &mut App, id: &str, words: &str, dimensions: Vec2) -> Entit
         decal_grid: None,
         tooltip: None,
     };
-    let bound = Skin.button(id, WindowId::ActionsWindow).unwrap();
-    app.world_mut()
-        .run_system_once(move |mut commands: Commands| {
-            let site = Site {
-                button: &button,
-                area: button.area,
-                owner: WindowId::ActionsWindow,
-            };
-            let root = commands
-                .spawn(Node {
-                    width: px(dimensions.x),
-                    height: px(dimensions.y),
-                    ..default()
-                })
-                .id();
-            bound.attach(&mut commands.entity(root), &site);
-            commands.entity(root).with_children(|inner| {
-                assert!(
-                    bound.draw_inside(inner, &site, Color::WHITE),
-                    "Actions owns each caption"
-                );
+    let parent = app
+        .world_mut()
+        .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
+            let mut root = commands.spawn(Node {
+                width: px(dimensions.x),
+                height: px(dimensions.y),
+                ..default()
             });
-            root
+            root.with_children(|inner| {
+                super::super::button(inner, &mut art, &button, &button.area, owner, &[]);
+            });
+            root.id()
         })
-        .unwrap()
+        .unwrap();
+    let button = app.world().get::<Children>(parent).unwrap()[0];
+    assert_eq!(app.world().get::<ImageNode>(button).is_some(), x.is_some());
+    button
+}
+
+fn label_button(app: &mut App, id: &str, words: &str, dimensions: Vec2) -> Entity {
+    face_button(
+        app,
+        crate::windows::WindowId::ActionsWindow,
+        id,
+        words,
+        dimensions,
+        Some(12),
+    )
 }
 
 fn label_scene(scale: f32) -> App {
@@ -480,6 +495,18 @@ fn label_scene(scale: f32) -> App {
             (crate::abilities::present, crate::socials::page::present).chain(),
         );
     label_layout(&mut app, scale);
+    // Three cuts of one sheet. The frame is the opposite colour of the
+    // caption area, and the third cut has no visible face.
+    let sheet = image::RgbaImage::from_fn(36, 12, |x, y| {
+        let inside = (3..9).contains(&(x % 12)) && (3..9).contains(&y);
+        let v = if (x < 12) == inside { 40 } else { 225 };
+        image::Rgba([v, v, v, if x < 24 { 255 } else { 0 }])
+    });
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some(".".into());
+    crate::sheets::testing::sheet(&mut app, "faces.tga", sheet);
     app
 }
 
@@ -587,13 +614,21 @@ fn actions_labels_center_real_text_on_both_axes_and_keep_bind_wound_on_two_lines
 }
 
 #[test]
-fn actions_ability_ink_stays_dark_after_presentation_and_retains_recovery_distinction() {
+fn actions_ability_ink_follows_the_face_after_presentation_and_retains_recovery_distinction() {
     use eq_client_core::{
         abilities::{Ability, AbilityAnswer},
         stamp::Admitted,
     };
     let mut app = label_scene(1.0);
     let button = label_button(&mut app, "AAP_SecondAbilityButton", "", Vec2::splat(40.0));
+    let dark = face_button(
+        &mut app,
+        crate::windows::WindowId::ActionsWindow,
+        "AAP_SecondAbilityButton",
+        "",
+        Vec2::splat(40.0),
+        Some(0),
+    );
     let place = crate::abilities::AbilityButton::named("AAP_SecondAbilityButton").unwrap();
     let other = app
         .world_mut()
@@ -605,6 +640,12 @@ fn actions_ability_ink_stays_dark_after_presentation_and_retains_recovery_distin
         .id();
     app.update();
     let label = label_text(&mut app, button);
+    let light_ink = label_text(&mut app, dark);
+    assert_eq!(app.world().get::<Text>(light_ink).unwrap().0, "Fishing");
+    assert_eq!(
+        app.world().get::<TextColor>(light_ink).unwrap().0,
+        Color::WHITE
+    );
     assert_eq!(app.world().get::<Text>(label).unwrap().0, "Fishing");
     assert_eq!(app.world().get::<TextColor>(label).unwrap().0, Color::BLACK);
     assert_eq!(
@@ -624,6 +665,10 @@ fn actions_ability_ink_stays_dark_after_presentation_and_retains_recovery_distin
     );
     app.update();
     assert_eq!(
+        app.world().get::<TextColor>(light_ink).unwrap().0,
+        Color::srgb_u8(175, 175, 175)
+    );
+    assert_eq!(
         app.world().get::<TextColor>(label).unwrap().0,
         Color::srgb_u8(80, 80, 80)
     );
@@ -631,4 +676,72 @@ fn actions_ability_ink_stays_dark_after_presentation_and_retains_recovery_distin
         app.world().get::<TextColor>(other).unwrap().0,
         crate::theme::INK_DIM
     );
+}
+
+#[test]
+fn actions_captions_contrast_with_the_face_on_every_page_after_presentation() {
+    use crate::windows::WindowId::ActionsWindow;
+    for scale in [1.0, 1.5] {
+        let mut app = label_scene(scale);
+        let mut labels = Vec::new();
+        for (x, normal, dim, social) in [(0, Color::WHITE, 175, 202), (12, Color::BLACK, 80, 32)] {
+            for (id, words, expected) in [
+                ("AMP_CampButton", "Camp", normal),
+                ("AMP_InviteButton", "Invite", normal),
+                ("AMP_FindButton", "Find", Color::srgb_u8(dim, dim, dim)),
+                ("ACP_MeleeAttackButton", "Attack", normal),
+                ("ACP_FirstAbilityButton", "", normal),
+                ("AAP_FirstAbilityButton", "", normal),
+                ("AAP_SecondAbilityButton", "", normal),
+                ("AAP_ThirdAbilityButton", "", normal),
+                ("AAP_FourthAbilityButton", "", normal),
+                ("AAP_FifthAbilityButton", "", normal),
+                ("AAP_SixthAbilityButton", "", normal),
+                (
+                    "ASP_SocialButton1",
+                    "",
+                    Color::srgb_u8(social, social, social),
+                ),
+            ] {
+                let root = face_button(
+                    &mut app,
+                    ActionsWindow,
+                    id,
+                    words,
+                    Vec2::splat(40.0),
+                    Some(x),
+                );
+                labels.push((root, id, x, expected));
+            }
+        }
+        label_ready(&mut app);
+        for (root, id, x, expected) in labels {
+            let text = label_text(&mut app, root);
+            assert!(app.world().get::<Caption>(text).is_some());
+            assert!(!app.world().get::<Text>(text).unwrap().0.is_empty(), "{id}");
+            assert_eq!(
+                app.world().get::<TextColor>(text).unwrap().0,
+                expected,
+                "{id}, x={x}, scale={scale}"
+            );
+        }
+    }
+}
+
+#[test]
+fn transparent_or_absent_faces_and_other_windows_keep_the_supplied_ink() {
+    use crate::windows::WindowId::{ActionsWindow, Group};
+    let mut app = label_scene(1.0);
+    for (owner, id, x) in [
+        (ActionsWindow, "AMP_InviteButton", None),
+        (ActionsWindow, "AMP_InviteButton", Some(24)),
+        (Group, "InviteButton", Some(12)),
+    ] {
+        let root = face_button(&mut app, owner, id, "Invite", Vec2::splat(40.0), x);
+        let text = label_text(&mut app, root);
+        assert_eq!(
+            app.world().get::<TextColor>(text).unwrap().0,
+            Color::srgb_u8(222, 225, 230)
+        );
+    }
 }
