@@ -1,0 +1,1 @@
+- The FPS meter now stays behind windows, including the Player title bar, Effects, and the login and character selection screens.

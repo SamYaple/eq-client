@@ -40,8 +40,9 @@ fn spawn_meter(mut commands: Commands) {
             ..default()
         },
         BackgroundColor(theme::SCRIM),
-        // Remains visible over login/selection covers and UI veiling.
-        GlobalZIndex(i32::MAX),
+        // The HUD camera already draws over the world. Stay behind even
+        // windows with the default UI order, above the viewport borders.
+        GlobalZIndex(-1),
         Pickable::IGNORE,
         bevy::ui::FocusPolicy::Pass,
         theme::text("", theme::Size::Small, theme::INK_BRIGHT),
@@ -274,6 +275,125 @@ mod tests {
             .display
     }
 
+    fn stacked_meter() -> App {
+        use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
+        let mut app = crate::testing::app();
+        app.add_plugins((
+            bevy::app::TaskPoolPlugin::default(),
+            bevy::asset::AssetPlugin::default(),
+            bevy::image::ImagePlugin::default(),
+            bevy::image::TextureAtlasPlugin,
+            bevy::text::TextPlugin,
+            bevy::transform::TransformPlugin,
+            bevy::camera::visibility::VisibilityPlugin,
+            bevy::picking::PickingPlugin,
+            bevy::picking::InteractionPlugin,
+            bevy::ui::UiPlugin,
+        ))
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+        .init_resource::<bevy::input::touch::Touches>()
+        .init_resource::<RichState>()
+        .insert_resource(ForcedMeter(true))
+        .add_systems(Startup, spawn_meter)
+        .add_systems(Update, crate::windows::restack)
+        .add_systems(Last, show_meter);
+        let world = app.world_mut();
+        let size = world
+            .query::<&Window>()
+            .single(world)
+            .unwrap()
+            .physical_size();
+        world.spawn((
+            Camera2d,
+            bevy::ui::IsDefaultUiCamera,
+            Camera {
+                computed: ComputedCameraValues {
+                    target_info: Some(RenderTargetInfo {
+                        physical_size: size,
+                        scale_factor: 1.0,
+                    }),
+                    ..default()
+                },
+                ..default()
+            },
+        ));
+        world
+            .resource_mut::<Time<Real>>()
+            .advance_by(std::time::Duration::from_secs(1));
+        app.finish();
+        app.cleanup();
+        app
+    }
+
+    #[test]
+    fn the_meter_stays_behind_overlapping_player_and_effects_titles() {
+        use crate::windows::{self, WindowId};
+        use bevy::{ecs::system::RunSystemOnce, math::Affine2, ui::UiStack};
+
+        let mut app = stacked_meter();
+        // Put the two real frame layers across the meter. Supply a title for
+        // Player here because its normal title comes from installed artwork.
+        let frames = app
+            .world_mut()
+            .run_system_once(|mut commands: Commands| {
+                [WindowId::Player, WindowId::Effects].map(|id| {
+                    let frame = windows::frame(&mut commands, id, Node::default());
+                    commands.entity(frame).insert(Node {
+                        position_type: PositionType::Absolute,
+                        top: px(0),
+                        right: px(0),
+                        width: px(400),
+                        height: px(80),
+                        ..default()
+                    });
+                    if id == WindowId::Player {
+                        commands.entity(frame).with_children(|parent| {
+                            windows::title_bar_with_label(parent, frame, id, "Player");
+                        });
+                    }
+                    frame
+                })
+            })
+            .unwrap();
+        // The meter is shown in Last. Let the UI plugin lay out its text
+        // and build the actual stack on the following frame.
+        for _ in 0..3 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let meter = world
+            .query_filtered::<Entity, With<Meter>>()
+            .single(world)
+            .unwrap();
+        assert!(world.get::<Text>(meter).unwrap().0.contains("fps"));
+        assert_eq!(world.get::<Pickable>(meter), Some(&Pickable::IGNORE));
+        assert_eq!(
+            world.get::<bevy::ui::FocusPolicy>(meter),
+            Some(&bevy::ui::FocusPolicy::Pass)
+        );
+        let stack = &world.resource::<UiStack>().uinodes;
+        let index = |id| stack.iter().position(|entry| *entry == id).unwrap();
+        let bounds = |id| {
+            let transform = world.get::<UiGlobalTransform>(id).unwrap();
+            let size = world.get::<ComputedNode>(id).unwrap().size();
+            Rect::from_center_size(Affine2::from(*transform).translation, size)
+        };
+        for frame in frames {
+            let title = world
+                .get::<Children>(frame)
+                .unwrap()
+                .iter()
+                .find(|id| world.get::<windows::TitleBar>(*id).is_some())
+                .unwrap();
+            for id in [frame, title] {
+                let overlap = bounds(meter).intersect(bounds(id));
+                assert!(overlap.size().cmpgt(Vec2::ZERO).all(), "{overlap:?}");
+                assert!(index(meter) < index(id), "meter covers {id:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_saved_toggle_changes_the_existing_meter_without_enabling_rich_lighting() {
         let mut app = app(false);
@@ -295,7 +415,13 @@ mod tests {
             .single(world)
             .unwrap();
         assert!(text.0.contains("fps"));
-        assert!(layer.0 >= crate::windows::Layer::Screen.base());
+        // The default UI camera composites over the world. Even a panel
+        // without an explicit layer must cover the meter.
+        assert_ne!(layer.0, i32::MIN, "meter must clear the viewport borders");
+        assert!(layer.0 < 0);
+        for id in crate::windows::WindowId::ALL {
+            assert!(layer.0 < id.describe().layer.base(), "{id:?}");
+        }
         assert!(!world.resource::<RichState>().active());
         app.world_mut()
             .resource_mut::<OptionsState>()
