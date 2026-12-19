@@ -23,7 +23,7 @@ const CEILINGS: &[(&str, usize)] = &[
     ("clippy::float_cmp", 5),
     ("clippy::missing_panics_doc", 1),
     ("clippy::naive_bytecount", 1),
-    ("clippy::needless_pass_by_value", 1),
+    ("clippy::needless_pass_by_value", 2),
     ("clippy::struct_excessive_bools", 56),
     ("clippy::struct_field_names", 1),
     ("clippy::too_many_arguments", 86),

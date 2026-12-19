@@ -12,7 +12,7 @@
 | `eq-client-core` | Reduced world state, calculations and renderer-independent rules | Socket I/O or widgets |
 | `eq-client-assets` | Owned decoded installation data | Bevy entities or session commands |
 | `eq-client-script` | The eqscript language, programs, run status, the workbench's document model and the local control protocol | Windows, the skin, the HUD or the scene; carrying out a step |
-| `eq-client-state` | Session-wide Bevy state: the frame's system sets, the launch settings, the real clock, the rules by generation, the settings profile files, the installed string tables and spell names, the outbox and the event log | Windows, the skin, the HUD or the scene |
+| `eq-client-state` | Session-wide Bevy state: the frame's system sets, the launch settings, the real clock, the rules by generation, the settings profile files, the installed string tables and spell names, the outbox, the event log and the options | Windows, the skin, the HUD or the scene |
 | `eq-client-crash` | Crash and hang reports on this PC: panic reports, the watchdog, unended runs, the recent log | Game state, Bevy, or sending anything off the PC |
 | `eq-client-render` | Scene, UI, input, presentation and command intent | Raw packet encoding |
 | `apps/eq-client` | Configuration, network-worker lifetime and event bridge | Duplicated server policy |

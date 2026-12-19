@@ -1,13 +1,18 @@
+use crate::profile_files::CharacterProfile;
+use eq_client_core::food::{AutoEat, FoodCommand};
 use eq_client_core::movement::MotionCommand;
+use eq_client_core::options::Options;
+use eq_client_core::settings::SettingCommand;
+use eq_client_core::stamp::Stamp;
 use eq_client_core::stamp::Stamped;
 #[test]
 fn a_forced_setting_stays_on_over_a_saved_choice() {
     use eq_client_core::qol::Fix;
-    let mut saved = super::Options::default();
+    let mut saved = Options::default();
     saved.qol.set(Fix::BetterWater, false);
     saved.qol.set(Fix::RichLighting, false);
     saved.qol.set(Fix::ShowFps, false);
-    let state = super::OptionsState::new(&super::Options::default()).forcing(&[
+    let state = OptionsState::new(&Options::default()).forcing(&[
         Fix::BetterWater,
         Fix::RichLighting,
         Fix::ShowFps,
@@ -18,7 +23,7 @@ fn a_forced_setting_stays_on_over_a_saved_choice() {
     assert!(read.qol.on(Fix::RichLighting));
     assert!(read.qol.on(Fix::ShowFps));
     // Nothing forced: the saved choice stands.
-    let plain = super::OptionsState::new(&super::Options::default());
+    let plain = OptionsState::new(&Options::default());
     assert!(!plain.read(&saved.text()).qol.on(Fix::BetterWater));
     assert!(!plain.read(&saved.text()).qol.on(Fix::ShowFps));
 }
@@ -360,7 +365,7 @@ fn meal_preferences_wait_for_support_and_survive_admission_changes() {
     }
     assert!(rx.try_recv().is_err());
     let state = app.world().resource::<OptionsState>();
-    assert_eq!(state.told, None);
+    assert_eq!(state.told(), None);
     assert_eq!(state.options.text(), saved);
     assert_eq!(
         Options::read(&saved, Options::default()).auto_eat(),
@@ -405,7 +410,7 @@ fn a_full_queue_retries_the_current_meal_preference() {
         })),
     ));
     app.update();
-    assert_eq!(app.world().resource::<OptionsState>().told, None);
+    assert_eq!(app.world().resource::<OptionsState>().told(), None);
     rx.try_recv().unwrap();
     app.update();
     assert_eq!(meal(&rx), (4, AutoEat::Plain));
@@ -616,7 +621,7 @@ fn automatic_trade_entry_uses_only_the_reported_worlds_profile() {
     ));
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("options.txt"), "player_trade = party_only\n").unwrap();
-    let profile = super::CharacterProfile {
+    let profile = CharacterProfile {
         world: "ExampleWorld".into(),
         character: "Tester".into(),
     };

@@ -293,16 +293,21 @@ mod profile_exit {
 
     #[test]
     fn every_profile_store_has_one_exit_visit() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../eq-client-render/src");
-        let mut files = Vec::new();
-        sources(&root, &mut files);
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let root = crates.join("eq-client-render/src");
         let mut expected = Vec::new();
-        for file in files {
-            let text = fs::read_to_string(&file).unwrap();
-            if text.contains("Store") {
-                let path = file.strip_prefix(&root).unwrap().with_extension("");
-                let module = path.to_str().unwrap().replace(['/', '\\'], "::");
-                expected.extend(holders(&module, &production(&text)));
+        // The renderer re-exports the state crate's modules under the same
+        // names, so an owner there is named as the renderer names it.
+        for source in [root.clone(), crates.join("eq-client-state/src")] {
+            let mut files = Vec::new();
+            sources(&source, &mut files);
+            for file in files {
+                let text = fs::read_to_string(&file).unwrap();
+                if text.contains("Store") {
+                    let path = file.strip_prefix(&source).unwrap().with_extension("");
+                    let module = path.to_str().unwrap().replace(['/', '\\'], "::");
+                    expected.extend(holders(&module, &production(&text)));
+                }
             }
         }
         let systems = fs::read_to_string(root.join("systems.rs")).unwrap();

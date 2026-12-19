@@ -124,7 +124,7 @@ mod player_notes;
 mod purchases;
 pub(crate) use eq_client_state::real_clock;
 mod tips;
-pub use options::initial_player_trade;
+pub use eq_client_state::options::initial_player_trade;
 mod button_trace;
 mod help;
 mod outbox;
@@ -315,7 +315,8 @@ fn seed_official_options(
                 option_defaults.set(toggle, on);
             }
         }
-        option_defaults.player_trade = options::native_trade_default(official.player_trade);
+        option_defaults.player_trade =
+            eq_client_state::options::native_trade_default(official.player_trade);
         // Only a race and gender the file names is seeded; one it lacks
         // stays unset, so the server's mask decides it (read R49-44 a).
         for (&(_, race, gender), said) in eq_client_assets::ui::LUCLIN_MODEL_KEYS
