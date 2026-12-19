@@ -1,5 +1,6 @@
 use super::*;
 use eq_client_assets::path_style::LoadedFrame;
+use eq_client_state::{ViewerConfig, ViewerSettings, options::OptionsState};
 use std::time::Duration;
 
 #[path = "../tests/presentation_offscreen.rs"]
@@ -168,7 +169,7 @@ fn find_path_ecs_draw_rewrites_one_owned_mesh_and_end_removes_it() {
 fn find_path_ecs_scene_teardown_clears_mesh_material_and_image_ownership() {
     let mut app = app();
     ready(&mut app, fixture(true));
-    app.insert_resource(crate::SceneInfo {
+    app.insert_resource(crate::scene::SceneInfo {
         zone_name: "test".to_owned(),
     });
     send(&mut app, Action::Request { admission: 7 });
@@ -177,7 +178,7 @@ fn find_path_ecs_scene_teardown_clears_mesh_material_and_image_ownership() {
         tick(&mut app);
     }
     assert!(app.world().resource::<Status>().drawable(7));
-    app.world_mut().remove_resource::<crate::SceneInfo>();
+    app.world_mut().remove_resource::<crate::scene::SceneInfo>();
     tick(&mut app);
     assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 0);
     assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 0);
@@ -277,7 +278,7 @@ fn find_path_view_alpha_clamps_both_edges_and_uses_native_byte_quantization() {
 fn fog_camera(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((
-            crate::OrbitCamera {
+            crate::camera::OrbitCamera {
                 focus: Vec3::ZERO,
                 radius: 10.0,
                 yaw: 0.0,
@@ -300,11 +301,11 @@ fn fog_camera(app: &mut App) -> Entity {
 
 #[test]
 fn find_path_view_range_off_on_and_zone_loss_never_remember_old_pairs() {
-    use crate::online::testing as session;
     use eq_client_core::{
         WorldEvent,
         clock::{Fog, ZoneSky},
     };
+    use eq_client_state::online::testing as session;
     let mut app = app();
     let mut online = crate::online::OnlineState::new(true);
     session::admit(&mut online, 7, session::player(9));
@@ -319,9 +320,9 @@ fn find_path_view_range_off_on_and_zone_loss_never_remember_old_pairs() {
     };
     session::news(&mut online, [WorldEvent::Sky(sky)]);
     app.insert_resource(online)
-        .init_resource::<crate::options::OptionsState>()
-        .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
-        .insert_resource(crate::SceneInfo {
+        .init_resource::<OptionsState>()
+        .insert_resource(ViewerSettings(ViewerConfig::default()))
+        .insert_resource(crate::scene::SceneInfo {
             zone_name: "qeytoqrg".to_owned(),
         });
     let camera = fog_camera(&mut app);
@@ -337,7 +338,7 @@ fn find_path_view_range_off_on_and_zone_loss_never_remember_old_pairs() {
         .remove::<bevy::pbr::DistanceFog>();
     for clear in [false, true, false] {
         app.world_mut()
-            .resource_mut::<crate::options::OptionsState>()
+            .resource_mut::<OptionsState>()
             .options
             .qol
             .set(eq_client_core::qol::Fix::ClearView, clear);
@@ -365,9 +366,9 @@ fn find_path_view_range_off_on_and_zone_loss_never_remember_old_pairs() {
             max: 160.0
         }
     );
-    app.world_mut().remove_resource::<crate::SceneInfo>();
+    app.world_mut().remove_resource::<crate::scene::SceneInfo>();
     assert!(view_range(app.world_mut(), Some(7)).is_none());
-    app.insert_resource(crate::SceneInfo {
+    app.insert_resource(crate::scene::SceneInfo {
         zone_name: "qeytoqrg".to_owned(),
     });
     session::admit(

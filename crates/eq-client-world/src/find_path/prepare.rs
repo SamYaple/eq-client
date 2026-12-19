@@ -7,20 +7,20 @@ use std::time::Duration;
 
 const LIMIT: usize = 10_000;
 
-pub(super) struct Path {
+pub struct Path {
     controls: Vec<Vec3>,
     anchor: Vec3,
     trim_position: Option<Vec3>,
     last_trim: u64,
     selected: usize,
-    pub(super) last_update: u64,
-    pub(super) born: u64,
+    pub last_update: u64,
+    pub born: u64,
     opaque_start: f32,
 }
 
 #[derive(Default)]
-pub(super) struct Phases {
-    pub(super) texture: f32,
+pub struct Phases {
+    pub texture: f32,
     twist: f32,
     scale: f32,
     sine: Vec3,
@@ -28,7 +28,7 @@ pub(super) struct Phases {
 }
 
 impl Phases {
-    pub(super) fn new(style: &Style, now: u64) -> Self {
+    pub fn new(style: &Style, now: u64) -> Self {
         Self {
             sine: Vec3::from_array(style.motion.sine_offset),
             tick: now,
@@ -38,7 +38,7 @@ impl Phases {
 
     /// Native phase accumulation uses elapsed since the texture-frame tick,
     /// even on polls that do not advance the texture. It is not catch-up time.
-    pub(super) fn advance(&mut self, style: &Style, now: u64) {
+    pub fn advance(&mut self, style: &Style, now: u64) {
         let elapsed = now.saturating_sub(self.tick);
         if elapsed > u64::from(style.frame_millis) {
             self.tick = now;
@@ -50,12 +50,12 @@ impl Phases {
         self.sine += Vec3::from_array(style.motion.sine_speed) * dt;
     }
 
-    pub(super) fn reset_sines(&mut self, style: &Style) {
+    pub fn reset_sines(&mut self, style: &Style) {
         self.sine = Vec3::from_array(style.motion.sine_offset);
     }
 }
 
-pub(super) fn reference(player: &PlayerSnapshot) -> Option<Vec3> {
+pub fn reference(player: &PlayerSnapshot) -> Option<Vec3> {
     let feet = Vec3::from_array(player.feet_raw?);
     let offset = player
         .scaled_roffset
@@ -68,12 +68,12 @@ fn floor(point: Vec3, collision: Option<&CollisionWorld>) -> Option<f32> {
     collision?.find_path_floor(eq_client_core::axes::from_wld(point))
 }
 
-pub(super) fn arrived(destination: [f32; 3], reference: Vec3, style: &Style) -> bool {
+pub fn arrived(destination: [f32; 3], reference: Vec3, style: &Style) -> bool {
     reference.distance(Vec3::from_array(destination)) < style.sampling.finish_range
 }
 
 impl Path {
-    pub(super) fn receive(
+    pub fn receive(
         destination: [f32; 3],
         rows: &[[f32; 3]],
         style: &Style,
@@ -188,7 +188,7 @@ impl Path {
         Ok(())
     }
 
-    pub(super) fn samples(
+    pub fn samples(
         &mut self,
         style: &Style,
         player: &PlayerSnapshot,

@@ -72,13 +72,16 @@ pub enum Action {
 /// Nothing here establishes server success or a selected-member association.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Status {
-    pub(super) admission: Option<u64>,
-    pub(super) phase: Phase,
-    pub(super) drawable: bool,
+    /// The admission the status belongs to, once there is one.
+    pub admission: Option<u64>,
+    /// Where the presentation is.
+    pub phase: Phase,
+    /// Whether a path is drawn and visible.
+    pub drawable: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Phase {
+pub enum Phase {
     #[default]
     Idle,
     Waiting,

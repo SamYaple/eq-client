@@ -1,6 +1,5 @@
 use super::api::Phase;
 use super::{Action, Config, FrameClock, PlayerSnapshot, PresentationSet, Status, prepare, sweep};
-use crate::background::Background;
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
@@ -12,6 +11,7 @@ use eq_client_assets::{
     path_style::{LoadedStyle, Range, Style, StyleError},
     ui::InstalledClient,
 };
+use eq_client_state::background::Background;
 use std::path::PathBuf;
 
 /// Registers only Find Person presentation resources and its ordered update.
@@ -34,7 +34,7 @@ pub fn register(app: &mut App) {
             Update,
             update
                 .in_set(PresentationSet)
-                .in_set(crate::Stage::Present)
+                .in_set(eq_client_state::Stage::Present)
                 .after(crate::daylight::update),
         );
 }
@@ -89,7 +89,7 @@ fn update(world: &mut World) {
             consume(action, &mut state, &mut status);
         }
         let scene = world
-            .get_resource::<crate::SceneInfo>()
+            .get_resource::<crate::scene::SceneInfo>()
             .map(|info| info.zone_name.clone());
         if state.scene.is_some() && state.scene != scene {
             clear(&mut state, &mut status, true);
@@ -170,13 +170,13 @@ fn installation(world: &World) -> Option<(PathBuf, InstalledClient)> {
     if config.directory.is_some() || config.client.is_some() {
         return Some((config.directory.clone()?, config.client?));
     }
-    let viewer = world.get_resource::<crate::ViewerSettings>()?;
+    let viewer = world.get_resource::<eq_client_state::ViewerSettings>()?;
     Some((viewer.0.eq_directory.clone()?, viewer.0.installed_client))
 }
 
 fn load(world: &mut World, state: &mut State, status: &Status, now: u64) {
-    let installation =
-        installation(world).filter(|(_, client)| crate::generations::installed(*client).find_path);
+    let installation = installation(world)
+        .filter(|(_, client)| eq_client_state::generations::installed(*client).find_path);
     if state.installation != installation {
         release_assets(world, state);
         state.installation = installation;
@@ -358,7 +358,7 @@ fn draw(world: &mut World, state: &mut State, status: &mut Status, now: u64) {
         );
         rewrite(&mut asset, mesh);
         let mesh = world.resource_mut::<Assets<Mesh>>().add(asset);
-        let layers = world.query_filtered::<Option<&bevy::camera::visibility::RenderLayers>, With<crate::OrbitCamera>>()
+        let layers = world.query_filtered::<Option<&bevy::camera::visibility::RenderLayers>, With<crate::camera::OrbitCamera>>()
             .iter(world).next().flatten().cloned().unwrap_or_default();
         let entity = world
             .spawn((
@@ -396,7 +396,7 @@ fn prepare_mesh(
         return Ok(None);
     }
     let collision = world
-        .get_resource::<crate::Collision>()
+        .get_resource::<crate::scene_collision::Collision>()
         .and_then(|collision| collision.0.as_ref());
     if state.prepared.is_none() {
         state.prepared = Some(prepare::Path::receive(
@@ -430,13 +430,13 @@ fn prepare_mesh(
 }
 
 fn view_range(world: &mut World, admission: Option<u64>) -> Option<(Vec3, Range)> {
-    let mut cameras = world.query_filtered::<(&GlobalTransform, Option<&bevy::pbr::DistanceFog>), With<crate::OrbitCamera>>();
+    let mut cameras = world.query_filtered::<(&GlobalTransform, Option<&bevy::pbr::DistanceFog>), With<crate::camera::OrbitCamera>>();
     let (position, fog) = cameras.iter(world).next()?;
     if !position.translation().is_finite() {
         return None;
     }
     let online = world.get_resource::<crate::online::OnlineState>();
-    let scene = world.get_resource::<crate::SceneInfo>();
+    let scene = world.get_resource::<crate::scene::SceneInfo>();
     if let Some(online) = online {
         let scene = scene?;
         if online.world().session_id() != admission
@@ -454,8 +454,8 @@ fn view_range(world: &mut World, admission: Option<u64>) -> Option<(Vec3, Range)
     } else {
         let online = online?;
         let scene = scene?;
-        let viewer = world.get_resource::<crate::ViewerSettings>()?;
-        let options = world.get_resource::<crate::options::OptionsState>()?;
+        let viewer = world.get_resource::<eq_client_state::ViewerSettings>()?;
+        let options = world.get_resource::<eq_client_state::options::OptionsState>()?;
         crate::daylight::find_path_fog_range(
             online.world(),
             admission,

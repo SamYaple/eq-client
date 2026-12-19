@@ -19,6 +19,7 @@ pub mod display_options;
 pub mod doors;
 pub mod drawn;
 pub mod entities;
+pub mod find_path;
 pub mod gpu_assets;
 pub mod ground;
 pub mod item_models;

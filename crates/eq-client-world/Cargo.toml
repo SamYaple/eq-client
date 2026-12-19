@@ -26,7 +26,7 @@ libeq.workspace = true
 
 [features]
 # Test helpers other crates' tests build worlds with.
-testing = []
+testing = ["eq-client-assets/testing", "eq-client-state/testing"]
 
 [lints]
 workspace = true

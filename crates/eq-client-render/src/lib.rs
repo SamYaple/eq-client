@@ -86,7 +86,7 @@ mod exit_log;
 mod face_pick;
 mod fastdrop;
 mod file_window;
-pub mod find_path;
+pub use eq_client_world::find_path;
 mod frame_limit;
 pub(crate) use eq_client_state::generations;
 mod give;
