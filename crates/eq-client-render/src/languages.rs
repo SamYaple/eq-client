@@ -101,11 +101,7 @@ pub(crate) fn typed(input: &str) -> Option<String> {
         .then(|| words.trim().to_owned())
 }
 
-/// Whether the player carries the GM flag: the own spawn record's
-/// (Titanium's spawn +0x256, as read R49-4 takes it), or the listing's.
-pub(crate) fn game_master(player: &PlayerState) -> bool {
-    player.appearance.titanium_gm.is_some_and(|flag| flag != 0) || player.listing.game_master
-}
+pub(crate) use eq_client_state::outbox::game_master;
 
 fn known(player: Option<&PlayerState>) -> Vec<u8> {
     player

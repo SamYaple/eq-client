@@ -5,15 +5,20 @@
 //! that differ by generation. Nothing here names a window, a skin or the
 //! scene: the renderer and the crates between it and this one build on it,
 //! and this crate depends on none of them.
+pub mod book_holds;
 pub mod config;
+pub mod event_log;
 pub mod generations;
 pub mod messages;
+pub mod outbox;
 pub mod profile_files;
 pub mod real_clock;
 pub mod said;
 pub mod spell_names;
 pub(crate) mod spell_provider;
 pub mod stages;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 pub use config::{
     BenchConfig, InputMode, ProjectionStyle, ValidationAction, ViewerConfig, ViewerSettings,

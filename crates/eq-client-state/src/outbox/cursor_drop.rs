@@ -14,20 +14,20 @@ use eq_client_core::{SpellbookCommand, stamp::Stamped};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
-pub(super) struct Pending {
+pub struct Pending {
     next: u64,
     held: Option<(u64, u64)>,
 }
 
 impl Pending {
-    pub(super) fn in_admission(&self, session: Option<u64>) -> bool {
+    pub fn in_admission(&self, session: Option<u64>) -> bool {
         self.held
             .is_some_and(|(_, admission)| Some(admission) == session)
     }
 }
 
 /// Keeps the local cursor lock until refusal or the matching worker result.
-pub(crate) struct DropReceipt {
+pub struct DropReceipt {
     pending: Arc<Mutex<Pending>>,
     id: u64,
 }
@@ -42,7 +42,7 @@ impl Drop for DropReceipt {
 }
 
 /// Exactly one immutable command, publishable only after local presentation.
-pub(crate) struct DropPublication {
+pub struct DropPublication {
     queue: SyncSender<ClientCommand>,
     command: ClientCommand,
     pending: Arc<Mutex<Pending>>,
@@ -54,7 +54,7 @@ impl DropPublication {
     ///
     /// # Errors
     /// Refuses a withdrawn reservation, or a full or closed queue.
-    pub(crate) fn publish(self) -> Result<(), Refusal> {
+    pub fn publish(self) -> Result<(), Refusal> {
         let pending = lock(&self.pending);
         if pending.held.is_none_or(|(id, _)| id != self.id) {
             return Err(Refusal::Away);
@@ -69,7 +69,7 @@ impl DropPublication {
         let result = self.queue.try_send(self.command);
         drop(pending);
         if let Some((admission, revision, item_id)) = intent {
-            crate::online::event_log::cursor_drop(admission, revision, item_id, result.is_ok());
+            crate::event_log::cursor_drop(admission, revision, item_id, result.is_ok());
         }
         result.map_err(|error| match error {
             TrySendError::Full(_) => Refusal::Busy,
@@ -86,7 +86,7 @@ impl Outbox {
     /// # Errors
     /// Refuses unavailable admissions/providers, another cursor owner or an
     /// unusable local reservation. No command has been published on error.
-    pub(crate) fn prepare_cursor_drop(
+    pub fn prepare_cursor_drop(
         &self,
         world: &ClientWorld,
         request: Stamped<InventoryDrop>,
@@ -130,7 +130,7 @@ impl Outbox {
     }
 }
 
-pub(super) fn consumes_cursor(command: &ClientCommand) -> bool {
+pub fn consumes_cursor(command: &ClientCommand) -> bool {
     match command {
         ClientCommand::Inventory(Stamped {
             command: InventoryCommand::Move(request),

@@ -22,8 +22,8 @@ pub(super) struct Context {
     mounted: bool,
 }
 
-impl Context {
-    pub(super) fn allows(&self, world: &ClientWorld, posture: Posture) -> bool {
+impl crate::outbox::PostureCheck for Context {
+    fn allows(&self, world: &ClientWorld, posture: Posture) -> bool {
         let Some(player) = world.player() else {
             return true;
         };
@@ -85,7 +85,10 @@ pub(super) fn refresh(
             collision: collision.clone(),
             mounted,
         });
-    outbox.set_posture_context(context);
+    match context {
+        Some(context) => outbox.set_posture_check(context),
+        None => outbox.clear_posture_check(),
+    }
 }
 
 /// A resolved summon-mount buff stands in for the native actor mount link,
@@ -185,7 +188,7 @@ mod tests {
                     );
                     let (tx, rx) = mpsc::sync_channel(4);
                     let outbox = Outbox::new(Some(tx));
-                    outbox.set_posture_context(Some(context(client, ceiling)));
+                    outbox.set_posture_check(context(client, ceiling));
                     let script = outbox.for_script(Some(11));
                     let sender = if scripted { &script } else { &outbox };
                     sender
@@ -257,7 +260,7 @@ mod tests {
                         let state = admitted(Some(0));
                         let (tx, rx) = mpsc::sync_channel(4);
                         let outbox = Outbox::new(Some(tx));
-                        outbox.set_posture_context(Some(context(client, ceiling)));
+                        outbox.set_posture_check(context(client, ceiling));
                         let script = outbox.for_script(Some(11));
                         let sender = if scripted { &script } else { &outbox };
                         assert!(
@@ -294,7 +297,11 @@ mod tests {
         let state = admitted(None);
         let mut old_context = context(InstalledClient::Titanium, 6.0);
         old_context.admission = 10;
-        assert!(old_context.allows(state.world(), Posture::Standing));
+        assert!(crate::outbox::PostureCheck::allows(
+            &old_context,
+            state.world(),
+            Posture::Standing
+        ));
     }
 
     #[test]
@@ -314,7 +321,7 @@ mod tests {
                 testing::generation(&mut state, generation);
                 let (tx, rx) = mpsc::sync_channel(4);
                 let outbox = Outbox::new(Some(tx));
-                outbox.set_posture_context(Some(context(client, ceiling)));
+                outbox.set_posture_check(context(client, ceiling));
                 let answer = jump_posture(state.world(), &outbox);
                 assert_eq!(answer, expected, "{client:?}, ceiling={ceiling}");
                 outbox

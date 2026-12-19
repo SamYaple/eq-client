@@ -2789,6 +2789,7 @@ dependencies = [
 name = "eq-client-state"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bevy",
  "eq-client-assets",
  "eq-client-core",

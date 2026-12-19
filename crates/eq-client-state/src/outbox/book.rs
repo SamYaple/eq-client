@@ -10,17 +10,17 @@ use std::{
 
 /// Local overdue threshold, including any preparation before submission.
 /// The worker releases its hold and reports Unconfirmed at its 30-second deadline.
-pub(crate) const BOOK_TIMEOUT: Duration = Duration::from_secs(40);
+pub const BOOK_TIMEOUT: Duration = Duration::from_secs(40);
 
 #[derive(Default)]
-pub(super) struct BookQueue {
+pub struct BookQueue {
     pending: Option<Pending>,
-    pub(super) applying: bool,
-    pub(super) interrupted: bool,
+    pub applying: bool,
+    pub interrupted: bool,
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Expected {
+pub enum Expected {
     Forget(u8, u32),
     Slot { slot: u32, spell: u32, mode: u32 },
     Delete(u16),
@@ -28,7 +28,7 @@ pub(super) enum Expected {
 }
 
 impl Expected {
-    pub(super) fn from_command(command: &ClientCommand) -> Option<Self> {
+    pub fn from_command(command: &ClientCommand) -> Option<Self> {
         Some(match *command {
             ClientCommand::Spellbook(Stamped {
                 command: SpellbookCommand::Forget { gem, spell_id, .. },
@@ -94,7 +94,7 @@ impl Expected {
 
 /// Keeps one edit's progress and answer for its callers after the book is free.
 #[derive(Clone, Debug)]
-pub(crate) struct BookEditReceipt {
+pub struct BookEditReceipt {
     session: u64,
     update: Arc<Mutex<Option<ReceiptUpdate>>>,
 }
@@ -106,18 +106,21 @@ enum ReceiptUpdate {
 }
 
 impl BookEditReceipt {
-    pub(super) fn new(session: u64) -> Self {
+    /// A receipt for an edit made in admission `session`.
+    pub fn new(session: u64) -> Self {
         Self {
             session,
             update: Arc::default(),
         }
     }
 
-    pub(crate) fn belongs_to(&self, session: Option<u64>) -> bool {
+    /// Whether the edit was made in admission `session`.
+    pub fn belongs_to(&self, session: Option<u64>) -> bool {
         session == Some(self.session)
     }
 
-    pub(crate) fn status(&self) -> Option<BookActionStatus> {
+    /// The edit's latest status, once the server has given one.
+    pub fn status(&self) -> Option<BookActionStatus> {
         match lock(&self.update).as_ref()? {
             ReceiptUpdate::Progress(status) | ReceiptUpdate::Finished(status) => {
                 Some(status.clone())
@@ -127,7 +130,7 @@ impl BookEditReceipt {
 
     /// The worker has released the edit. A link interruption alone only
     /// changes its progress and can still be followed by a confirmed result.
-    pub(crate) fn outcome(&self) -> Option<BookActionStatus> {
+    pub fn outcome(&self) -> Option<BookActionStatus> {
         match lock(&self.update).as_ref()? {
             ReceiptUpdate::Finished(status) => Some(status.clone()),
             ReceiptUpdate::Progress(_) => None,
@@ -150,7 +153,7 @@ struct Pending {
 }
 
 impl BookQueue {
-    pub(super) fn can_edit(
+    pub fn can_edit(
         &mut self,
         session: Option<u64>,
         set_step: bool,
@@ -172,7 +175,7 @@ impl BookQueue {
         }
     }
 
-    pub(super) fn sent(
+    pub fn sent(
         &mut self,
         expected: Expected,
         session: Option<u64>,
@@ -190,7 +193,7 @@ impl BookQueue {
         });
     }
 
-    pub(super) fn observe(&mut self, event: &WorldEvent, session: Option<u64>) {
+    pub fn observe(&mut self, event: &WorldEvent, session: Option<u64>) {
         let Some(pending) = self
             .pending
             .as_mut()
@@ -208,7 +211,7 @@ impl BookQueue {
 
     /// Mark a possibly submitted request unknown without dropping its reply match.
     /// Returns whether a manual edit has newly become unconfirmed.
-    pub(super) fn interrupt(&mut self, session: Option<u64>) -> bool {
+    pub fn interrupt(&mut self, session: Option<u64>) -> bool {
         let Some(pending) = self
             .pending
             .as_mut()
@@ -221,7 +224,7 @@ impl BookQueue {
         !self.applying && !was_unconfirmed
     }
 
-    pub(super) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.pending = None;
     }
 }

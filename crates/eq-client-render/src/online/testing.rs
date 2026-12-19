@@ -5,6 +5,8 @@ use eq_client_core::{
 };
 use std::time::Instant;
 
+pub(crate) use eq_client_state::testing::{pet, player};
+
 /// Puts a world a test built in place of the session's.
 pub(crate) fn set_world(state: &mut OnlineState, world: eq_client_core::world::ClientWorld) {
     state.world = world;
@@ -83,70 +85,6 @@ pub(crate) fn news_at(
     for event in events {
         let changes = state.world.apply(&WorldUpdate::Game(event), now, &NoSpells);
         state.observe_server_placement(&changes);
-    }
-}
-
-/// A level 1 human player with this spawn ID, at the origin.
-pub(crate) fn player(spawn_id: u16) -> PlayerState {
-    PlayerState {
-        name: "Example".into(),
-        titanium_environment: None,
-        titanium_profile_type: None,
-        titanium_profile_expansions: None,
-        titanium_aa_game_master: None,
-        base_attributes: None,
-        deity: None,
-        class: Some(1),
-        spawn_id,
-        race: 1,
-        gender: 0,
-        level: 1,
-        position: WorldPosition::default(),
-        mana: 0,
-        endurance: Some(0),
-        skills: None,
-        practice_points: None,
-        languages: None,
-        intoxication: None,
-        disciplines: None,
-        spell_refresh_ms: None,
-        memorized_spells: [None; 8],
-        size: 6.0,
-        walk_speed: 0.0,
-        run_speed: 0.0,
-        hp_percent: Some(100),
-        appearance: eq_client_core::outfit::Appearance::default(),
-        listing: eq_client_core::listing::Listing::default(),
-        name_parts: eq_client_core::names::NameParts::default(),
-        posture: None,
-    }
-}
-
-/// The player's pet: a level 1 earth elemental with this spawn ID, at
-/// the origin, owned by this spawn.
-pub(crate) fn pet(spawn_id: u16, owner: u16) -> SpawnState {
-    SpawnState {
-        body_type: None,
-        class: Some(1),
-        spawn_id,
-        name: "Gabober000".into(),
-        kind: eq_client_core::SpawnKind::Npc,
-        race: 75,
-        gender: 2,
-        position: WorldPosition::default(),
-        velocity: [0.0; 3],
-        forward: 0.0,
-        walk_speed: 0.0,
-        run_speed: 0.0,
-        size: 0.0,
-        invisible: false,
-        appearance: eq_client_core::outfit::Appearance::default(),
-        level: 1,
-        listing: eq_client_core::listing::Listing::default(),
-        name_parts: eq_client_core::names::NameParts::default(),
-        pet_owner: Some(owner),
-        hp_percent: Some(100),
-        posture: None,
     }
 }
 

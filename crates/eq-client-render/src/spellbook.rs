@@ -515,54 +515,9 @@ fn delete_input(
     };
 }
 
-/// Book actions wait for outstanding casts or server assignment confirmation.
-pub(crate) fn action_pending(world: &ClientWorld) -> bool {
-    world.casting().cast.is_some()
-        || world.casting().pending.is_some()
-        || book_answer_pending(world)
-}
-
-/// A memorization waits as other book actions do, except on the song a
-/// Bard is singing ([I], read R49-48 a): the program's answer leaves the
-/// song alone (R49-21c).
-pub(crate) fn memorize_pending(world: &ClientWorld) -> bool {
-    world.holds_spellbook(eq_client_core::SpellbookAction::Memorize) || book_answer_pending(world)
-}
-
-/// Book-slot edits retain independent request/answer holds, not an active cast.
-pub(crate) fn book_edit_pending(world: &ClientWorld) -> bool {
-    world.casting().pending.is_some() || book_answer_pending(world)
-}
-
-/// Scribing retains its stricter song rule with either option setting.
-pub(crate) fn scribe_pending(world: &ClientWorld) -> bool {
-    world.holds_spellbook(eq_client_core::SpellbookAction::Scribe) || book_answer_pending(world)
-}
-
-/// Titanium's update-driven memorization remains active while standing or
-/// casting another gem. The worker progress distinguishes it from scribing.
-pub(crate) fn titanium_memorizing(world: &ClientWorld) -> bool {
-    let titanium = crate::generations::dialect(world.generation()).update_driven_memorizing;
-    titanium
-        && world.memorization_progress().is_some()
-        && matches!(
-            world.book_action(),
-            Some(eq_client_core::BookActionStatus::Preparing)
-        )
-}
-
-/// A book change the server hasn't settled yet.
-fn book_answer_pending(world: &ClientWorld) -> bool {
-    world.ability_reply_pending()
-        || matches!(
-            world.book_action(),
-            Some(
-                eq_client_core::BookActionStatus::Preparing
-                    | eq_client_core::BookActionStatus::Submitted
-                    | eq_client_core::BookActionStatus::AwaitingReply
-            )
-        )
-}
+pub(crate) use eq_client_state::book_holds::{
+    action_pending, book_edit_pending, memorize_pending, scribe_pending, titanium_memorizing,
+};
 
 type BookLabels<'w, 's> = Query<
     'w,

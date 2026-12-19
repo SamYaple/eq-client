@@ -2,7 +2,7 @@
 //! packets. The world model in `eq_client_core::world` applies each update;
 //! this module shows what it changed.
 mod damage_trace;
-pub(crate) mod event_log;
+pub(crate) use eq_client_state::event_log;
 mod movement_reports;
 
 use super::motion::Placements;

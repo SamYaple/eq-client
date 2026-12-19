@@ -61,13 +61,14 @@ impl SpawnFields {
 }
 
 /// Only the metadata that an apply may remove, never names or entire records.
-pub(crate) struct Before {
+pub struct Before {
     spawn: Option<SpawnFields>,
     corpse_id: Option<u16>,
     selected: Option<u16>,
 }
 
-pub(crate) fn before(world: &ClientWorld, update: &WorldUpdate) -> Before {
+/// What an update may remove, read before it applies.
+pub fn before(world: &ClientWorld, update: &WorldUpdate) -> Before {
     let id = match update {
         WorldUpdate::Game(
             WorldEvent::Despawn(id)
@@ -84,12 +85,8 @@ pub(crate) fn before(world: &ClientWorld, update: &WorldUpdate) -> Before {
     }
 }
 
-pub(crate) fn applied(
-    world: &ClientWorld,
-    update: &WorldUpdate,
-    changes: &Changes,
-    before: &Before,
-) {
+/// Logs what an applied update changed, beside what it removed.
+pub fn applied(world: &ClientWorld, update: &WorldUpdate, changes: &Changes, before: &Before) {
     let WorldUpdate::Game(event) = update else {
         return;
     };
@@ -292,7 +289,7 @@ fn object(entry: &eq_client_core::ground::GroundObject, admission: Option<u64>, 
 }
 
 /// The remote root was registered after resolution, not proof of visible pixels.
-pub(crate) fn model_created(
+pub fn model_created(
     world: &ClientWorld,
     id: u16,
     code: Option<&str>,
@@ -309,7 +306,7 @@ pub(crate) fn model_created(
 
 /// Cursor drops have their own queue reservation. Record its publication
 /// without assuming a server-assigned ground object ID.
-pub(crate) fn cursor_drop(admission: u64, revision: u64, item_id: u32, queued: bool) {
+pub fn cursor_drop(admission: u64, revision: u64, item_id: u32, queued: bool) {
     info!(
         phase = "queue_disposition",
         admission,
@@ -323,7 +320,7 @@ pub(crate) fn cursor_drop(admission: u64, revision: u64, item_id: u32, queued: b
 
 /// Only numeric command identity, captured before the outbox moves the command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Intent {
+pub struct Intent {
     kind: &'static str,
     id: u32,
     place: Option<u16>,
@@ -331,7 +328,8 @@ pub(crate) struct Intent {
 }
 
 impl Intent {
-    pub(crate) fn of(command: &ClientCommand) -> Option<Self> {
+    /// The interaction a command asks for, where it is one this log follows.
+    pub fn of(command: &ClientCommand) -> Option<Self> {
         use eq_client_core::{items::ItemCommand, tradeskills::ContainerCommand};
         let (kind, id, place, auto) = match command {
             ClientCommand::Looting(Stamped { command, .. }) => match command {
@@ -397,15 +395,20 @@ impl Intent {
             corpse_id = self.id, place = ?self.place, auto = ?self.auto, disposition, "Loot request disposition");
     }
 
-    pub(crate) fn log(self, admission: Option<u64>, queued: bool) {
+    /// Logs the interaction and whether it was queued.
+    pub fn log(self, admission: Option<u64>, queued: bool) {
         info!(phase = "queue_disposition", ?admission,
             action = self.kind, object_or_corpse_id = self.id, place = ?self.place,
             auto = ?self.auto, queued, "Interaction intent; origin unspecified, not transport or server outcome");
     }
 }
 
-#[cfg(test)]
-pub(crate) fn captured(run: impl FnOnce()) -> Vec<String> {
+/// The lines this module logs while `run` runs, for tests.
+///
+/// # Panics
+/// When the capture's lock is poisoned.
+#[cfg(any(test, feature = "testing"))]
+pub fn captured(run: impl FnOnce()) -> Vec<String> {
     use bevy::log::{
         tracing::{Event, field::Field, subscriber},
         tracing_subscriber::{
@@ -438,187 +441,4 @@ pub(crate) fn captured(run: impl FnOnce()) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn per_spawn_details_are_debug_and_object_answers_keep_the_actual_core_flag() {
-        let mut state = OnlineState::new(true);
-        testing::admit(&mut state, 5, testing::player(7));
-        let mut spawn = testing::pet(42, 7);
-        spawn.name = "Private Actor".into();
-        let lines = captured(|| {
-            let update = WorldUpdate::Game(WorldEvent::Spawns(vec![spawn]));
-            record_apply(&mut state, &update);
-            model_created(
-                state.world(),
-                42,
-                Some("BAT"),
-                true,
-                bevy::prelude::Entity::PLACEHOLDER,
-            );
-            for error in [None, Some("Private refusal".to_owned())] {
-                let update =
-                    WorldUpdate::Game(WorldEvent::ObjectAnswer(eq_client_core::stamp::Admitted {
-                        session_id: 5,
-                        event: ObjectAnswer::Action { drop_id: 91, error },
-                    }));
-                record_apply(&mut state, &update);
-            }
-            record_apply(&mut state, &WorldUpdate::Game(WorldEvent::Despawn(42)));
-        });
-        assert_eq!(lines.len(), 5, "{lines:?}");
-        assert!(lines[0].starts_with("DEBUG ") && lines[0].contains("Spawn record"));
-        assert!(lines[1].starts_with("DEBUG ") && lines[1].contains("Remote root registered"));
-        assert!(lines[2..].iter().all(|line| line.starts_with("INFO ")));
-        assert!(lines[2].contains("core_ignored=true") && lines[2].contains("refused=false"));
-        assert!(lines[3].contains("core_ignored=false") && lines[3].contains("refused=true"));
-        assert!(lines[4].contains("spawn_id=42"));
-        assert!(lines.iter().all(|line| !line.contains("Private")));
-    }
-
-    fn record_apply(state: &mut OnlineState, update: &WorldUpdate) {
-        let previous = before(state.world(), update);
-        let news = state.world.apply(
-            update,
-            std::time::Instant::now(),
-            &eq_client_core::world::NoSpells,
-        );
-        applied(state.world(), update, &news, &previous);
-    }
-
-    use super::*;
-    use crate::online::{OnlineState, testing};
-    use eq_client_core::{
-        appearance::FlyMode, items::ItemCommand, stamp::Stamp, tradeskills::ContainerCommand,
-    };
-
-    #[test]
-    fn spawn_log_fields_keep_geometry_without_names() {
-        let mut spawn = testing::pet(42, 7);
-        spawn.name = "Fixture NPC".into();
-        spawn.race = 123;
-        spawn.kind = eq_client_core::SpawnKind::NpcCorpse;
-        spawn.gender = 2;
-        spawn.size = 3.5;
-        spawn.body_type = Some(7);
-        spawn.appearance.fly_mode = FlyMode::Flying;
-        spawn.position = WorldPosition {
-            x: 1.0,
-            y: 2.0,
-            z: 3.0,
-            heading: 4.0,
-        };
-        let fields = SpawnFields::of(&spawn);
-        assert_eq!((fields.spawn_id, fields.race, fields.gender), (42, 123, 2));
-        assert_eq!(fields.kind, Some(eq_client_core::SpawnKind::NpcCorpse));
-        assert_eq!(fields.size.to_bits(), 3.5_f32.to_bits());
-        assert_eq!(fields.body_type, Some(7));
-        assert_eq!(fields.fly_mode, FlyMode::Flying);
-        assert_eq!(fields.position, spawn.position);
-        assert!(!format!("{fields:?}").contains("Fixture NPC"));
-    }
-
-    #[test]
-    fn removal_log_retains_pre_apply_state_without_inventing_missing_spawns() {
-        let mut online = OnlineState::new(true);
-        testing::admit(&mut online, 5, testing::player(7));
-        assert!(
-            SpawnFields::current(online.world(), 7)
-                .unwrap()
-                .kind
-                .is_none()
-        );
-        let mut spawn = testing::pet(42, 7);
-        spawn.name = "Fixture NPC".into();
-        spawn.appearance.fly_mode = FlyMode::Levitating;
-        testing::spawns(&mut online, vec![spawn.clone()]);
-        online.world.select_target(Some(42));
-        let update = WorldUpdate::Game(WorldEvent::Despawn(42));
-        let previous = before(online.world(), &update);
-        let news = online.world.apply(
-            &update,
-            std::time::Instant::now(),
-            &eq_client_core::world::NoSpells,
-        );
-        assert!(!news.ignored);
-        assert!(news.attack_ended);
-        assert_eq!(previous.selected, Some(42));
-        assert!(online.world().target().selected.is_none());
-        assert!(online.world().spawn(42).is_none());
-        let saved = previous.spawn.unwrap();
-        assert_eq!(saved.fly_mode, FlyMode::Levitating);
-        assert_eq!(saved.position, spawn.position);
-        let missing = before(online.world(), &WorldUpdate::Game(WorldEvent::Despawn(99)));
-        assert!(missing.spawn.is_none());
-    }
-
-    #[test]
-    fn interaction_logs_project_numeric_intent_and_redact_refusal_text() {
-        let stamp = Stamp::now(5);
-        let commands = [
-            (
-                ClientCommand::Looting(stamp.on(LootCommand::Open { corpse_id: 42 })),
-                "loot_open",
-                42,
-            ),
-            (
-                ClientCommand::Looting(stamp.on(LootCommand::Take {
-                    corpse_id: 42,
-                    own_id: 7,
-                    place: 12,
-                    auto: true,
-                })),
-                "loot_item",
-                42,
-            ),
-            (
-                ClientCommand::Looting(stamp.on(LootCommand::End { corpse_id: 42 })),
-                "loot_close",
-                42,
-            ),
-            (
-                ClientCommand::Item(stamp.on(ItemCommand::PickUp { drop_id: 91 })),
-                "ground_pickup",
-                91,
-            ),
-            (
-                ClientCommand::Container(stamp.on(ContainerCommand::Open { drop_id: 92 })),
-                "container_open",
-                92,
-            ),
-            (
-                ClientCommand::Container(stamp.on(ContainerCommand::Close { drop_id: 92 })),
-                "container_close",
-                92,
-            ),
-        ];
-        for (command, kind, id) in commands {
-            let intent = Intent::of(&command).unwrap();
-            assert_eq!((intent.kind, intent.id), (kind, id));
-            if kind == "loot_item" {
-                assert_eq!((intent.place, intent.auto), (Some(12), Some(true)));
-            } else {
-                assert_eq!((intent.place, intent.auto), (None, None));
-            }
-        }
-        assert_eq!(loot_status(&LootRequestStatus::Sent), "transport_submitted");
-        assert_eq!(
-            loot_status(&LootRequestStatus::Refused("Fixture private reason".into())),
-            "local_refusal"
-        );
-        let request = LootRequest::Item {
-            corpse_id: 42,
-            own_id: 7,
-            place: 12,
-            auto: true,
-        };
-        assert_eq!(
-            Intent::loot(request),
-            Some(Intent {
-                kind: "loot_item",
-                id: 42,
-                place: Some(12),
-                auto: Some(true)
-            })
-        );
-    }
-}
+mod tests;
