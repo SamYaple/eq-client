@@ -1006,21 +1006,15 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
         Notice::GuildRank { member, rank } => {
             chat(guild_rank_line(member.as_deref(), *rank, messages))
         }
-        Notice::ListingRequested(change) => {
-            use eq_client_core::listing::{Anonymity, ListingChange};
-            let status = match change {
-                ListingChange::Away(true) => "AFK on",
-                ListingChange::Away(false) => "AFK off",
-                ListingChange::Anonymity(Anonymity::Open) => "Open listing",
-                ListingChange::Anonymity(Anonymity::Anonymous) => "Anonymous listing",
-                ListingChange::Anonymity(Anonymity::Roleplaying) => "Roleplaying listing",
-                ListingChange::Anonymity(Anonymity::AnonymousRoleplaying) => {
-                    "Anonymous roleplaying listing"
-                }
-                _ => return Vec::new(),
-            };
-            chat(format!("{status} requested.").into())
-        }
+        // An anonymity or roleplay submission has no chat line of its own.
+        // The regular server message path owns any response.
+        Notice::ListingRequested(change) => match change {
+            eq_client_core::listing::ListingChange::Away(true) => chat("AFK on requested.".into()),
+            eq_client_core::listing::ListingChange::Away(false) => {
+                chat("AFK off requested.".into())
+            }
+            _ => Vec::new(),
+        },
         Notice::Roll(roll) => in_chat(roll_lines(roll, messages)),
         Notice::Raid(notice) => in_chat(raid_lines(notice, messages)),
         Notice::Duel(notice) => in_chat(duel_line(notice, messages).into_iter().collect()),

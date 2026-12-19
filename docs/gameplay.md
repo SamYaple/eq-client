@@ -687,9 +687,10 @@ reported by the current admission.
   must fit in the P99 wire field after escaping. Received emotes arrive in
   chat independently.
 - `/afk`, `/anonymous` (also `/anon`) and `/roleplay` toggle presence
-  and listing. On P99 the client shows the requested value and updates the
-  received listing on an appearance or admission update. Turn off
-  anonymity before enabling roleplay. Custom away messages and automatic
+  and listing. On P99 only an AFK request prints its requested value.
+  Anonymity and roleplay follow the listing received at admission or in
+  an appearance update. Chat shows the server's response when it arrives.
+  Turn one mode off before enabling the other. Custom away messages and automatic
   tell replies remain outside this feature.
 
 The P99 paths follow Titanium source and await attended checks.

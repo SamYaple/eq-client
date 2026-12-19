@@ -6096,6 +6096,50 @@ fn the_players_own_listing_changes_and_says_which() {
 }
 
 #[test]
+fn anonymous_and_roleplay_requests_wait_for_an_own_listing_update() {
+    use crate::listing::{Anonymity, ListingChange};
+    let mut world = admitted();
+    let own = world.player().unwrap().spawn_id;
+    for value in [
+        Anonymity::Anonymous,
+        Anonymity::Open,
+        Anonymity::Roleplaying,
+        Anonymity::Open,
+    ] {
+        let before = world.player().unwrap().listing;
+        let change = ListingChange::Anonymity(value);
+        let request = |session_id| {
+            WorldEvent::ListingAnswer(Admitted {
+                session_id,
+                event: ListingAnswer::Requested { change },
+            })
+        };
+        assert_eq!(
+            game(&mut world, request(1)).notices,
+            [Notice::ListingRequested(change)]
+        );
+        assert!(game(&mut world, request(9)).ignored);
+        game(
+            &mut world,
+            WorldEvent::Listing {
+                spawn_id: own + 1,
+                change,
+            },
+        );
+        assert_eq!(world.player().unwrap().listing, before);
+        let received = game(
+            &mut world,
+            WorldEvent::Listing {
+                spawn_id: own,
+                change,
+            },
+        );
+        assert_eq!(received.notices, []);
+        assert_eq!(world.player().unwrap().listing.anonymity, value);
+    }
+}
+
+#[test]
 fn a_listing_request_keeps_the_received_state_until_an_update_arrives() {
     use crate::listing::ListingChange;
     let mut world = admitted();

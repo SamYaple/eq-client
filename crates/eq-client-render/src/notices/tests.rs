@@ -1070,6 +1070,47 @@ fn a_roll_reads_in_the_installed_strings() {
 }
 
 #[test]
+fn submitted_anonymity_is_silent_while_received_lines_and_away_feedback_remain() {
+    use eq_client_core::listing::{Anonymity, ListingChange};
+    let messages =
+        Messages::parse("EQST0002\n0 2\n13236 Received anonymous.\n13233 Received roleplay.\n");
+    for mode in [
+        Anonymity::Anonymous,
+        Anonymity::Open,
+        Anonymity::Roleplaying,
+        Anonymity::AnonymousRoleplaying,
+    ] {
+        let notice = Notice::ListingRequested(ListingChange::Anonymity(mode));
+        assert!(
+            wording(&notice, Some(&messages)).is_empty(),
+            "A submitted anonymity choice must stay silent"
+        );
+        assert!(
+            wording(&notice, None).is_empty(),
+            "A submitted anonymity choice must stay silent"
+        );
+    }
+    for (id, line) in [
+        (13236, "Received anonymous."),
+        (13233, "Received roleplay."),
+    ] {
+        let received = Notice::ServerString {
+            id,
+            arguments: Vec::new(),
+            message_type: None,
+        };
+        assert_eq!(
+            wording(&received, Some(&messages)),
+            [(Place::Chat, Said::official(line))]
+        );
+    }
+    assert_eq!(
+        wording(&Notice::ListingRequested(ListingChange::Away(true)), None),
+        [(Place::Chat, "AFK on requested.".into())]
+    );
+}
+
+#[test]
 fn the_players_listing_reads_in_the_installed_strings() {
     let messages = Messages::parse(
         "EQST0002
