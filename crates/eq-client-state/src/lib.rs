@@ -9,11 +9,15 @@
     clippy::needless_pass_by_value,
     reason = "Bevy systems take their parameters by value; one crate-wide allowance replaces one per system"
 )]
+pub mod background;
 pub mod book_holds;
+pub mod character_delete;
+pub mod character_select;
 pub mod config;
 pub mod event_log;
 pub mod generations;
 pub mod messages;
+pub mod online;
 pub mod options;
 pub mod outbox;
 pub mod profile_files;

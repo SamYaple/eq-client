@@ -1,4 +1,5 @@
 use super::*;
+use eq_client_core::{CharacterChoice, ClientCommand};
 
 fn creation_list(
     id: u64,

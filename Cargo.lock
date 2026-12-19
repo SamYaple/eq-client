@@ -2793,8 +2793,10 @@ dependencies = [
  "bevy",
  "eq-client-assets",
  "eq-client-core",
+ "eq-client-movement",
  "eq-client-script",
  "eq-network-game",
+ "serde_json",
  "tempfile",
 ]
 

@@ -1,5 +1,6 @@
 use super::*;
 use eq_client_core::Coins;
+use eq_client_core::creation::CreationOutcome;
 
 #[test]
 fn autosplit_answers_use_the_installed_toggle_lines_and_color() {

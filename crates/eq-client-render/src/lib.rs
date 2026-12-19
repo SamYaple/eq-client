@@ -45,7 +45,7 @@ mod alarm;
 mod arrival;
 mod asset_loads;
 mod attention;
-mod background;
+pub(crate) use eq_client_state::background;
 mod bazaar;
 pub mod bench;
 mod book_delete;

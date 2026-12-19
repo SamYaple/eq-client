@@ -10,7 +10,6 @@ use eq_client_core::chat::Source;
 use eq_client_core::{
     CampStatus,
     bind_wound::{BindWoundUpdate, strings},
-    creation::CreationOutcome,
     entities::display_name,
     food::Shortage,
     loot::LootResponse,
@@ -166,22 +165,7 @@ fn connection_text(link: Link, dead: bool) -> String {
     }
 }
 
-/// What the select screen says of a character not created. The world
-/// says only which step it refused, never why, and the official client's
-/// words for each are not known, so these are this client's (inferred,
-/// item 6.278).
-pub(crate) fn creation_refusal(name: &str, outcome: CreationOutcome) -> String {
-    match outcome {
-        CreationOutcome::NameRefused => format!("The server refused the name {name}."),
-        CreationOutcome::CreationRefused => {
-            format!("The server approved the name {name} but could not create the character.")
-        }
-        CreationOutcome::NotSent => {
-            format!("{name} was not sent: this client cannot create that character on this server.")
-        }
-        CreationOutcome::Created => format!("{name} was created."),
-    }
-}
+pub(crate) use eq_client_state::character_select::creation_refusal;
 
 /// Why a corpse could not be looted: this client's words, and the official
 /// client's string for the server's answer where it has its own: 12073

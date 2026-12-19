@@ -3,7 +3,7 @@
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, block_on, poll_once};
 
 /// Runs route searches on the compute task pool, off the frame.
-pub(crate) struct ComputePool;
+pub struct ComputePool;
 
 impl eq_client_core::movement::Background for ComputePool {
     fn spawn(&self, job: Box<dyn FnOnce() + Send>) {
@@ -16,7 +16,8 @@ impl eq_client_core::movement::Background for ComputePool {
     }
 }
 
-pub(crate) struct Background<T> {
+/// At most one background job, tagged with the admission that started it.
+pub struct Background<T> {
     task: Option<(u64, Task<T>)>,
 }
 
@@ -28,7 +29,7 @@ impl<T> Default for Background<T> {
 
 impl<T: Send + 'static> Background<T> {
     /// Runs archive work on the task pool, never on the frame thread.
-    pub(crate) fn start(&mut self, admission: u64, work: impl FnOnce() -> T + Send + 'static) {
+    pub fn start(&mut self, admission: u64, work: impl FnOnce() -> T + Send + 'static) {
         self.task = Some((
             admission,
             AsyncComputeTaskPool::get_or_init(TaskPool::new).spawn(async move { work() }),
@@ -36,14 +37,14 @@ impl<T: Send + 'static> Background<T> {
     }
 
     /// Whether this admission's job has yet to hand over its result.
-    pub(crate) fn pending(&self, admission: Option<u64>) -> bool {
+    pub fn pending(&self, admission: Option<u64>) -> bool {
         self.task
             .as_ref()
             .is_some_and(|(id, _)| Some(*id) == admission)
     }
 
     /// Obsolete results are discarded without waiting for their read to finish.
-    pub(crate) fn poll(&mut self, admission: Option<u64>) -> Option<T> {
+    pub fn poll(&mut self, admission: Option<u64>) -> Option<T> {
         let (id, task) = self.task.as_mut()?;
         if Some(*id) != admission {
             self.clear();
@@ -54,12 +55,14 @@ impl<T: Send + 'static> Background<T> {
         Some(result)
     }
 
-    pub(crate) fn clear(&mut self) {
+    /// Drops the job, whether or not it finished.
+    pub fn clear(&mut self) {
         self.task = None;
     }
 
-    #[cfg(test)]
-    pub(crate) fn keep_pending(&mut self, admission: u64) {
+    /// A job for this admission that never finishes.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn keep_pending(&mut self, admission: u64) {
         self.task = Some((
             admission,
             AsyncComputeTaskPool::get_or_init(TaskPool::new).spawn(std::future::pending()),

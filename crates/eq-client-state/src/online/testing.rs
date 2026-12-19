@@ -1,3 +1,4 @@
+//! Test helpers that put a world into an online state.
 use super::OnlineState;
 use eq_client_core::{
     CastAnswer, PlayerState, SpawnState, WorldEvent, WorldPosition, WorldUpdate, stamp::Admitted,
@@ -5,19 +6,26 @@ use eq_client_core::{
 };
 use std::time::Instant;
 
-pub(crate) use eq_client_state::testing::{pet, player};
+pub use crate::testing::{pet, player};
 
 /// Puts a world a test built in place of the session's.
-pub(crate) fn set_world(state: &mut OnlineState, world: eq_client_core::world::ClientWorld) {
+pub fn set_world<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    world: eq_client_core::world::ClientWorld,
+) {
     state.world = world;
 }
 
 /// Selects the native generation before synthetic admission/door news.
-pub(crate) fn generation(state: &mut OnlineState, generation: eq_client_core::GameDialect) {
+pub fn generation<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    generation: eq_client_core::GameDialect,
+) {
     state.world.carry_as(generation);
 }
 
-pub(crate) fn empty_carried_coins(state: &mut OnlineState) {
+/// Empties the carried and elsewhere coins.
+pub fn empty_carried_coins<S: Send + Sync + 'static>(state: &mut OnlineState<S>) {
     use eq_client_core::Coins;
     news(
         state,
@@ -34,13 +42,13 @@ pub(crate) fn empty_carried_coins(state: &mut OnlineState) {
 }
 
 /// Applies one update as the session's receiver hands it over.
-pub(crate) fn apply(state: &mut OnlineState, update: &WorldUpdate) {
+pub fn apply<S: Send + Sync + 'static>(state: &mut OnlineState<S>, update: &WorldUpdate) {
     let changes = state.world.apply(update, Instant::now(), &NoSpells);
     state.observe_server_placement(&changes);
 }
 
 /// The answer to a movement sample created at `created`.
-pub(crate) fn motion_sent(
+pub fn motion_sent(
     session_id: u64,
     created: Instant,
     position: WorldPosition,
@@ -57,14 +65,17 @@ pub(crate) fn motion_sent(
 }
 
 /// Applies session news to the world.
-pub(crate) fn news(state: &mut OnlineState, events: impl IntoIterator<Item = WorldEvent>) {
+pub fn news<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    events: impl IntoIterator<Item = WorldEvent>,
+) {
     news_at(state, events, Instant::now());
 }
 
 /// Applies session news to the world with this spell data, as the
 /// receiver does with the loaded spell file.
-pub(crate) fn news_with(
-    state: &mut OnlineState,
+pub fn news_with<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     events: impl IntoIterator<Item = WorldEvent>,
     spells: &dyn eq_client_core::world::SpellCatalog,
 ) {
@@ -77,8 +88,8 @@ pub(crate) fn news_with(
 }
 
 /// Applies session news to the world as if it arrived at `now`.
-pub(crate) fn news_at(
-    state: &mut OnlineState,
+pub fn news_at<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     events: impl IntoIterator<Item = WorldEvent>,
     now: Instant,
 ) {
@@ -89,7 +100,11 @@ pub(crate) fn news_at(
 }
 
 /// Apply the session's admitted count, including stale admissions in tests.
-pub(crate) fn pending_asks(state: &mut OnlineState, session_id: u64, count: u32) {
+pub fn pending_asks<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    session_id: u64,
+    count: u32,
+) {
     news(
         state,
         [WorldEvent::AbilityAnswer(Admitted {
@@ -100,7 +115,7 @@ pub(crate) fn pending_asks(state: &mut OnlineState, session_id: u64, count: u32)
 }
 
 /// Connects or disconnects the session without ending it.
-pub(crate) fn connect(state: &mut OnlineState, connected: bool) {
+pub fn connect<S: Send + Sync + 'static>(state: &mut OnlineState<S>, connected: bool) {
     link(
         state,
         if connected {
@@ -112,7 +127,10 @@ pub(crate) fn connect(state: &mut OnlineState, connected: bool) {
 }
 
 /// Puts the session's connection where this says, such as ended.
-pub(crate) fn link(state: &mut OnlineState, link: eq_client_core::world::Link) {
+pub fn link<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    link: eq_client_core::world::Link,
+) {
     state
         .world
         .apply(&WorldUpdate::Connection(link), Instant::now(), &NoSpells);
@@ -120,7 +138,9 @@ pub(crate) fn link(state: &mut OnlineState, link: eq_client_core::world::Link) {
 
 /// Starts loading the admitted zone's scene in the background, as zone
 /// entry does; it fails once the returned sender sends or drops.
-pub(crate) fn hold_scene(state: &mut OnlineState) -> std::sync::mpsc::Sender<()> {
+pub fn hold_scene<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+) -> std::sync::mpsc::Sender<()> {
     let (release, wait) = std::sync::mpsc::channel();
     state
         .loading
@@ -133,18 +153,22 @@ pub(crate) fn hold_scene(state: &mut OnlineState) -> std::sync::mpsc::Sender<()>
 
 /// Takes the background load's result if it is done, as receiving the
 /// next batch does; says whether it was.
-pub(crate) fn take_scene(state: &mut OnlineState) -> bool {
+pub fn take_scene<S: Send + Sync + 'static>(state: &mut OnlineState<S>) -> bool {
     state.loading.poll(state.world.session_id()).is_some()
 }
 
 /// Admits this player in this session, connected.
-pub(crate) fn admit(state: &mut OnlineState, session_id: u64, player: PlayerState) {
+pub fn admit<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    session_id: u64,
+    player: PlayerState,
+) {
     enter(state, session_id, player, None);
 }
 
 /// Admits this player in this session, connected, in a zone with this far clip.
-pub(crate) fn enter(
-    state: &mut OnlineState,
+pub fn enter<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     session_id: u64,
     player: PlayerState,
     far_clip: Option<f32>,
@@ -160,8 +184,8 @@ pub(crate) fn enter(
 
 /// Admits this player in this session, connected, with the capabilities
 /// a server type's session lists.
-pub(crate) fn enter_with(
-    state: &mut OnlineState,
+pub fn enter_with<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     session_id: u64,
     player: PlayerState,
     far_clip: Option<f32>,
@@ -185,19 +209,27 @@ pub(crate) fn enter_with(
 }
 
 /// Puts spawns in the zone.
-pub(crate) fn spawns(state: &mut OnlineState, spawns: Vec<SpawnState>) {
+pub fn spawns<S: Send + Sync + 'static>(state: &mut OnlineState<S>, spawns: Vec<SpawnState>) {
     news(state, [WorldEvent::Spawns(spawns)]);
 }
 
 /// Puts one spawn in the zone under its own spawn ID.
-pub(crate) fn spawn_entry(state: &mut OnlineState, spawn_id: u16, spawn: SpawnState) {
+///
+/// # Panics
+///
+/// When the spawn carries another ID.
+pub fn spawn_entry<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    spawn_id: u16,
+    spawn: SpawnState,
+) {
     assert_eq!(spawn.spawn_id, spawn_id, "a spawn is kept under its own ID");
     spawns(state, vec![spawn]);
 }
 
 /// Applies a door update as if it arrived at `now`.
-pub(crate) fn doors(
-    state: &mut OnlineState,
+pub fn doors<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     update: &eq_client_core::doors::DoorUpdate,
     now: Instant,
 ) {
@@ -205,19 +237,33 @@ pub(crate) fn doors(
 }
 
 /// Applies a ground-object update.
-pub(crate) fn objects(state: &mut OnlineState, update: &eq_client_core::ground::ObjectUpdate) {
+pub fn objects<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    update: &eq_client_core::ground::ObjectUpdate,
+) {
     news(state, [WorldEvent::Objects(update.clone())]);
 }
 
 /// Moves the player as a server correction would, changing what `change` does.
-pub(crate) fn place_axis(state: &mut OnlineState, change: impl FnOnce(&mut WorldPosition)) {
+///
+/// # Panics
+///
+/// Without an admitted player.
+pub fn place_axis<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    change: impl FnOnce(&mut WorldPosition),
+) {
     let mut position = state.world.player().expect("an admitted player").position;
     change(&mut position);
     place(state, position);
 }
 
 /// Puts the player where the server says.
-pub(crate) fn place(state: &mut OnlineState, position: WorldPosition) {
+///
+/// # Panics
+///
+/// Without an admitted player.
+pub fn place<S: Send + Sync + 'static>(state: &mut OnlineState<S>, position: WorldPosition) {
     let spawn_id = state.world.player().expect("an admitted player").spawn_id;
     news(
         state,
@@ -232,13 +278,13 @@ pub(crate) fn place(state: &mut OnlineState, position: WorldPosition) {
 }
 
 /// Sets the player's mana and endurance, as a resource report would.
-pub(crate) fn resources(state: &mut OnlineState, mana: u32, endurance: u32) {
+pub fn resources<S: Send + Sync + 'static>(state: &mut OnlineState<S>, mana: u32, endurance: u32) {
     news(state, [WorldEvent::Resources { mana, endurance }]);
 }
 
 /// Gives the player these buffs in their server slots.
-pub(crate) fn buffs(
-    state: &mut OnlineState,
+pub fn buffs<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     slots: std::collections::BTreeMap<u32, eq_client_core::Buff>,
 ) {
     let size = slots.keys().max().map_or(0, |slot| *slot as usize + 1);
@@ -250,26 +296,29 @@ pub(crate) fn buffs(
 }
 
 /// Reports a change to the player's inventory.
-pub(crate) fn inventory(
-    state: &mut OnlineState,
+pub fn inventory<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     update: eq_client_core::inventory::InventoryUpdate,
 ) {
     news(state, [WorldEvent::Inventory(update)]);
 }
 
 /// Gives the player this spellbook.
-pub(crate) fn book(state: &mut OnlineState, book: eq_client_core::SpellBook) {
+pub fn book<S: Send + Sync + 'static>(state: &mut OnlineState<S>, book: eq_client_core::SpellBook) {
     news(state, [WorldEvent::SpellBook(book)]);
 }
 
 /// Reports how the spellbook change in flight stands.
-pub(crate) fn book_action(state: &mut OnlineState, status: eq_client_core::BookActionStatus) {
+pub fn book_action<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    status: eq_client_core::BookActionStatus,
+) {
     news(state, [WorldEvent::BookAction(status)]);
 }
 
 /// Delivers a book result to both the world and the outgoing queue.
-pub(crate) fn book_news(
-    state: &mut OnlineState,
+pub fn book_news<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
     outbox: &crate::outbox::Outbox,
     event: WorldEvent,
 ) {
@@ -278,12 +327,19 @@ pub(crate) fn book_news(
 }
 
 /// Reports a spell notice.
-pub(crate) fn spell(state: &mut OnlineState, update: eq_client_core::SpellUpdate) {
+pub fn spell<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    update: eq_client_core::SpellUpdate,
+) {
     news(state, [WorldEvent::Spell(update)]);
 }
 
 /// Holds a cast request for this spell until it is answered.
-pub(crate) fn pending_cast(state: &mut OnlineState, spell_id: Option<u32>) {
+///
+/// # Panics
+///
+/// Without an admission.
+pub fn pending_cast<S: Send + Sync + 'static>(state: &mut OnlineState<S>, spell_id: Option<u32>) {
     let session_id = state.world.session_id().expect("an admission");
     news(
         state,
@@ -298,7 +354,11 @@ pub(crate) fn pending_cast(state: &mut OnlineState, spell_id: Option<u32>) {
 }
 
 /// Settle a real proposed local casting choice; never set policy optimistically.
-pub(crate) fn casting_options(state: &mut OnlineState, enabled: bool) {
+///
+/// # Panics
+///
+/// When the world proposes another command, or without an admission.
+pub fn casting_options<S: Send + Sync + 'static>(state: &mut OnlineState<S>, enabled: bool) {
     let now = std::time::Instant::now();
     let Some(command) = state.casting_options_request(enabled, now) else {
         return;

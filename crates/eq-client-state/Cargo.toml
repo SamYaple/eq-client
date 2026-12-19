@@ -13,6 +13,8 @@ bevy.workspace = true
 eq-client-assets.workspace = true
 eq-client-core.workspace = true
 eq-client-script.workspace = true
+eq-client-movement.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tempfile = { version = "3.27.0", default-features = false }

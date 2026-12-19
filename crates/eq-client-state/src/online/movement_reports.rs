@@ -14,19 +14,23 @@ struct Pending {
 }
 
 /// The scene observation precedes the separately timestamped worker boundary.
-pub(super) struct Report {
-    pub(super) label: String,
-    pub(super) state: Value,
+pub struct Report {
+    /// The script's label for the report.
+    pub label: String,
+    /// The captured scene, with the worker's packet counters once answered.
+    pub state: Value,
 }
 
 impl Report {
-    pub(super) fn log(self) {
+    /// Writes the report to the log.
+    pub fn log(self) {
         bevy::log::info!(label = self.label, movement_state = %self.state, "Script movement report");
     }
 }
 
+/// Movement reports waiting for the worker's packet counter boundary.
 #[derive(Default)]
-pub(super) struct Reports {
+pub struct Reports {
     next_id: u64,
     clock_origin: Option<Instant>,
     pending: BTreeMap<u64, Pending>,
@@ -34,7 +38,11 @@ pub(super) struct Reports {
 
 impl Reports {
     /// Retain at most a small bounded set; a missing answer remains unavailable.
-    pub(super) fn request(
+    ///
+    /// # Errors
+    ///
+    /// Returns the report marked unavailable when no request can be queued.
+    pub fn request(
         &mut self,
         session_id: u64,
         label: &str,
@@ -61,7 +69,8 @@ impl Reports {
         Ok(request_id)
     }
 
-    pub(super) fn answer(
+    /// Joins the worker's snapshot to its pending scene, for this admission only.
+    pub fn answer(
         &mut self,
         admission: Option<u64>,
         snapshot: MovementPacketSnapshot,
@@ -92,21 +101,24 @@ impl Reports {
         })
     }
 
-    pub(super) fn failed(&mut self, request_id: u64) -> Option<Report> {
+    /// The report for a request the worker never queued.
+    pub fn failed(&mut self, request_id: u64) -> Option<Report> {
         self.pending
             .remove(&request_id)
             .map(|pending| unavailable(&pending.label, pending.state, "snapshot_not_queued"))
     }
 
     /// Do not let an old admission's delayed answer label a new observation.
-    pub(super) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         for (_, pending) in std::mem::take(&mut self.pending) {
             unavailable(&pending.label, pending.state, "admission_ended").log();
         }
     }
 }
 
-pub(super) fn unavailable(label: &str, mut state: Value, reason: &str) -> Report {
+/// A report whose packet counters are unavailable, with the reason.
+#[must_use]
+pub fn unavailable(label: &str, mut state: Value, reason: &str) -> Report {
     state["movement_packets"] = json!({ "sent": null, "unavailable": reason });
     Report {
         label: label.to_owned(),
@@ -129,7 +141,7 @@ mod tests {
         use eq_client_core::ClientCommand;
         use std::sync::mpsc;
 
-        let mut online = OnlineState::new(true);
+        let mut online = OnlineState::<()>::new(true);
         testing::admit(&mut online, 7, testing::player(4));
         let before = online.world().player().unwrap().position;
         let (sender, queue) = mpsc::sync_channel(4);
