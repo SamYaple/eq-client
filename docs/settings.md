@@ -398,7 +398,7 @@ The **Dangerous** section sits below the ordinary settings and includes the
 | Walk Through Objects and Doors | `walk_through_objects` | Off | Walk through placed models (including trees, rocks and structures) and closed doors without opening them. Placed models also cease to support your feet. Zone terrain, lifts and ships retain collision. Changes apply to player movement immediately. |
 | Stay in Melee Range | `melee_positioning` | Off | Approach and face the current valid auto-attack target, then circle it with bound strafe/turn actions. RMB independently rotates the camera while locked. Forward/back, two-button forward and autorun release follow; explicit attack-on, a new target choice or toggling this option rearms it. Jump suspends through landing. Uses ordinary current movement grants and stops at obstacles, zone lines and carriers; never chooses a target or enables attack. The server decides every swing |
 | Memorize Without Sitting | `memorize_while_standing` | Off | Memorizes without automatic sitting or the client preparation pause; scribing keeps its normal rules |
-| Ignore Environmental Damage | `ignore_environmental_damage` | Off | Withhold supported falls, drowning and lava heat reports. Off reports normally; air continues running and server damage still applies |
+| Ignore Environmental Damage | `ignore_environmental_damage` | Off | Withhold reports of falls, drowning, lava heat and Velious cold. The air counter keeps running and server damage still applies |
 | Gills for Days | `gills_for_days` | Off | Disables the local air calculation and hides Air Remaining on Titanium sessions that offer gameplay departures |
 | Fly | `fly` | Off | Use Fly only while levitating. Otherwise, other players see you fall and snap back. Bounded flight through Jump and Duck. Collides with solid geometry and passes through mapped water and lava. Turning it off restores gravity. |
 | Jesus Mode | `jesus_mode` | Off | Stand and move on mapped water or lava reached from above, using ordinary ground speed and collision |
@@ -473,10 +473,10 @@ breath at 0x4bdb3c, heat at 0x41d4ba and the head region at 0x489b0a.
 Unsupported geometry and unresolved character inputs withhold the
 applicable calculation.
 
-Every Titanium session, EQEmu and Project 1999 alike, takes drowning and lava
-heat reports, as the Titanium program sends them on any server it plays on.
-Characters on public servers can drown and burn. Actual body contact with lava
-drives the heat check independently of the air counter.
+On Project 1999 and on both public and local Titanium EQEmu servers, the
+client can report drowning, lava heat and cold in Velious water when it has
+the required local inputs. Heat and cold share a check at the body's origin,
+independent of the air counter.
 **Ignore Environmental Damage** withholds supported reports, including falls,
 and is off by default. Turning it on departs from the original client's
 reporting. Server health and combat updates remain authoritative. The amounts,
