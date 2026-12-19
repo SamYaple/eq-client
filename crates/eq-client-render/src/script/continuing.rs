@@ -33,8 +33,12 @@ pub(super) fn finished(mut frame: Frame<'_, '_, '_>, step: &Step, since: Duratio
         }
     }
     let done = match step {
-        Step::Resize(name, edges, delta) => {
-            match resize::advance(frame.again(), name, *edges, *delta, elapsed) {
+        Step::Drag(name, target) | Step::Resize(name, _, target) => {
+            let edges = match step {
+                Step::Resize(_, edges, _) => Some(*edges),
+                _ => None,
+            };
+            match resize::advance(frame.again(), name, edges, *target, elapsed) {
                 Ok(done) => done,
                 Err(reason) => {
                     frame.script.cancel_press(frame.buttons, frame.commands);

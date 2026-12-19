@@ -74,7 +74,7 @@ fn a_skinned_window_minimizes_to_its_title_bar_and_back() {
 }
 
 #[test]
-fn a_scripted_move_places_a_window_and_its_place_is_kept() {
+fn a_fixture_placement_is_clamped_and_kept_by_the_layout() {
     let mut app = App::new();
     app.init_resource::<Moves>()
         .init_resource::<Layouts>()
@@ -86,7 +86,7 @@ fn a_scripted_move_places_a_window_and_its_place_is_kept() {
         },
         PrimaryWindow,
     ));
-    // A move of a window not open yet waits for it.
+    // This layout fixture seeds placement before the frame exists.
     app.world_mut()
         .resource_mut::<Moves>()
         .0
@@ -124,7 +124,7 @@ fn a_scripted_move_places_a_window_and_its_place_is_kept() {
 }
 
 #[test]
-fn a_waiting_move_wins_over_a_rebuilt_windows_old_place() {
+fn a_fixture_placement_wins_over_a_rebuilt_windows_old_place() {
     let mut app = App::new();
     app.init_resource::<Moves>()
         .init_resource::<Layouts>()
@@ -150,7 +150,7 @@ fn a_waiting_move_wins_over_a_rebuilt_windows_old_place() {
             placed: true,
         },
     );
-    // A move queued while the HUD is rebuilt waits for the new frame.
+    // Supply the fixture placement before rebuilding the frame.
     app.world_mut()
         .resource_mut::<Moves>()
         .0

@@ -60,7 +60,6 @@ pub(super) fn register_layout(app: &mut App) {
             .after(super::escape::route)
             .in_set(super::Stage::Route),
     );
-    app.init_resource::<Moves>();
     app.add_systems(
         Update,
         store::persist
@@ -77,15 +76,10 @@ pub(super) fn register_layout(app: &mut App) {
             .before(super::Stage::Scene),
     );
     app.add_systems(PostUpdate, block_clicks);
-    // A window rebuilt on zoning takes back its old place first, so a
-    // scripted move waiting for it lands after and wins.
+    // Restore saved placement before reflowing a rebuilt window.
     app.add_systems(
         PostUpdate,
-        (
-            layout::remember,
-            scripted_moves,
-            crate::skinned::reflow_layout,
-        )
+        (layout::remember, crate::skinned::reflow_layout)
             .chain()
             .before(bevy::ui::UiSystems::Layout),
     );
@@ -315,9 +309,8 @@ pub(crate) fn drag_anywhere(commands: &mut Commands, frame: Entity, id: WindowId
         .insert((Button, DragHandle(frame), LayoutKey(id)));
 }
 
-/// Windows a script moves as a drag moves them, each with where its top
-/// left corner goes, in logical pixels. A move waits here until its window
-/// has a frame, so a drag of a window not open yet lands when it opens.
+/// Direct placement requests for layout fixtures only.
+#[cfg(test)]
 #[derive(Resource, Default)]
 pub(crate) struct Moves(pub(crate) Vec<(WindowId, Vec2)>);
 
@@ -335,8 +328,8 @@ fn put(node: &mut Node, frame: &mut Frame, position: Vec2, room: Vec2) {
     frame.position_fit = None;
 }
 
-/// Moves the windows a script names, as a drag moves them, so that their
-/// places are kept as a dragged window's are.
+/// Seed a manual placement without the pointer in layout tests.
+#[cfg(test)]
 fn scripted_moves(
     mut moves: ResMut<Moves>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -400,7 +393,7 @@ pub(super) struct MinimizeLabel(Entity);
 #[derive(Resource, Default)]
 pub(super) struct DragState {
     active: Option<ActiveDrag>,
-    /// Last sample processed by this owner and its actual resized dimensions.
+    /// Last sample processed by this owner and its actual position or resized dimensions.
     pub(crate) scripted: Option<(crate::script::resize::Gesture, Vec2)>,
     pub(crate) cursor: Option<bevy::window::SystemCursorIcon>,
 }
@@ -610,9 +603,10 @@ pub(super) fn input(
             previous
                 .as_ref()
                 .is_some_and(|(last, _)| sample.follows(last))
-                && drag.active.as_ref().is_some_and(|active| {
-                    active.frame == path.frame && active.edges == Some(path.edges)
-                })
+                && drag
+                    .active
+                    .as_ref()
+                    .is_some_and(|active| active.frame == path.frame && active.edges == path.edges)
         };
         if !owned
             || !captured
@@ -627,13 +621,15 @@ pub(super) fn input(
         if release {
             if let Some(active) = drag.active.take()
                 && mouse.just_released(MouseButton::Left)
-                && let Some((_, size)) = previous
-                && let Ok((_, computed, _, state)) = frames.get(path.frame)
+                && let Some((_, applied)) = previous
+                && let Ok((node, computed, _, state)) = frames.get(path.frame)
                 && active.valid(computed, state)
-                && size != active.size
-                && state.preferred_size() == Some(size)
+                && match active.edges {
+                    Some(_) => applied != active.size && state.preferred_size() == Some(applied),
+                    None => state.placed && (node.left, node.top) == (px(applied.x), px(applied.y)),
+                }
             {
-                drag.scripted = Some((sample.clone(), size));
+                drag.scripted = Some((sample.clone(), applied));
             }
             return;
         }
@@ -686,7 +682,7 @@ pub(super) fn input(
             .resizable()
             .then(|| resize::Edges::at(local, size))
             .flatten();
-        if gesture.is_some_and(|sample| edges != Some(sample.path.edges)) {
+        if gesture.is_some_and(|sample| edges != sample.path.edges) {
             return;
         }
         let size = edges.map_or(size, |edges| edges.start_size(size, node));
@@ -779,6 +775,11 @@ pub(super) fn input(
             let position = active.origin + (cursor - active.cursor_physical) * active.inverse_scale;
             let room = (window.physical_size().as_vec2() - computed.size()) * active.inverse_scale;
             put(&mut node, &mut frame, position, room);
+            if let Some(sample) = gesture
+                && let (Val::Px(x), Val::Px(y)) = (node.left, node.top)
+            {
+                drag.scripted = Some((sample.clone(), Vec2::new(x, y)));
+            }
         }
         drag.cursor = Some(drag_cursor(edges));
     } else {

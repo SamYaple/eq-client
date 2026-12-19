@@ -1,5 +1,5 @@
-//! Dragging a window edge with the script pointer. Window input alone applies
-//! the samples and acknowledges them after capture, resize and release.
+//! Dragging a window or an edge with the script pointer. Window input alone applies
+//! the samples and acknowledges them after capture, movement and release.
 use std::sync::Arc;
 
 use super::*;
@@ -8,7 +8,7 @@ use crate::windows::{WindowId, resize::Edges};
 pub(crate) struct DragPath {
     pub(crate) frame: Entity,
     pub(crate) handle: Entity,
-    pub(crate) edges: Edges,
+    pub(crate) edges: Option<Edges>,
     pub(crate) from: Vec2,
     pub(crate) to: Vec2,
 }
@@ -42,7 +42,7 @@ impl Gesture {
             ..
         } = frame;
         if keys.native_button(MouseButton::Left) {
-            return Err("native input interrupted the resize");
+            return Err("native input interrupted the drag");
         }
         let owner = aim.drag.as_deref().ok_or("window input is missing")?;
         if !owner
@@ -50,7 +50,7 @@ impl Gesture {
             .as_ref()
             .is_some_and(|(last, _)| self.accepted(last))
         {
-            return Err("window resize was refused or interrupted");
+            return Err("window drag was refused or interrupted");
         }
         match self.stage {
             Stage::Press | Stage::Hold => {
@@ -69,7 +69,7 @@ impl Gesture {
                 script.release_button(keys, mouse);
                 self.stage = Stage::Release;
             }
-            Stage::Release if owner.dragging() => return Err("window resize did not release"),
+            Stage::Release if owner.dragging() => return Err("window drag did not release"),
             Stage::Release => return Ok(true),
         }
         script.resize = Some(self);
@@ -95,17 +95,17 @@ impl Gesture {
 pub(super) fn advance(
     frame: Frame<'_, '_, '_>,
     name: &str,
-    (x, y): (i8, i8),
-    delta: Vec2,
+    edges: Option<(i8, i8)>,
+    target: Vec2,
     elapsed: Duration,
 ) -> Result<bool, &'static str> {
-    let window = frame.window.ok_or("no window for the resize")?;
+    let window = frame.window.ok_or("no window for the drag")?;
     if elapsed > MAX_WAIT {
-        return Err("window resize timed out");
+        return Err("window drag timed out");
     }
     if !frame.script.background_owns_input() && window.cursor_position().is_some() {
         if frame.script.resize.is_some() {
-            return Err("the pointer returned during the resize");
+            return Err("the pointer returned during the drag");
         }
         frame.script.progress.phase = Phase::WaitingForPointer;
         return Ok(false);
@@ -127,8 +127,8 @@ pub(super) fn advance(
     } = frame;
     let id = WindowId::named(name).ok_or("unknown window")?;
     let path = aim
-        .edge(id, Edges { x, y }, delta)
-        .ok_or("no reachable resize handle or destination")?;
+        .drag_path(id, edges.map(|(x, y)| Edges { x, y }), target)
+        .ok_or("no reachable drag handle or destination")?;
     let handle = path.handle;
     let at = path.from / scale;
     let glide = script.glide.get_or_insert_with(|| pointer::Glide {
@@ -138,7 +138,7 @@ pub(super) fn advance(
         at: Some(at),
     });
     if glide.target != handle || glide.at != Some(at) {
-        return Err("the resize handle moved");
+        return Err("the drag handle moved");
     }
     let Glided::Over(over) =
         clicking::glide(script, (handle, now), (&mut *aim, &mut *commands), buttons)
@@ -149,7 +149,7 @@ pub(super) fn advance(
         || mouse.pressed(MouseButton::Left)
         || keys.native_button(MouseButton::Left)
     {
-        return Err("cannot press the resize handle");
+        return Err("cannot press the drag handle");
     }
     press(commands, handle, None, buttons, pointers);
     keys.mark_pointer(MouseButton::Left, Some(handle), true);

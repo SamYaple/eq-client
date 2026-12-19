@@ -1,4 +1,4 @@
-//! Starting a step that presses keys, moves the camera or the wheel, or drags a window.
+//! Starting a step that presses keys or moves the camera or the wheel.
 use crate::script::*;
 
 /// Starts the step; false when it stopped the run or could not start.
@@ -11,7 +11,6 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
         mouse,
         online,
         chat,
-        moves,
         observed,
         players,
         cameras,
@@ -21,12 +20,6 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
         ..
     } = frame;
     match step {
-        Step::Drag(window, to) => {
-            if let Some(id) = crate::windows::WindowId::named(window) {
-                moves.0.push((id, *to));
-            }
-            return false;
-        }
         Step::PressWindow(name) => {
             let window = crate::windows::WindowId::named(name)
                 .filter(|window| window.describe().toggle != crate::windows::Toggle::Never);

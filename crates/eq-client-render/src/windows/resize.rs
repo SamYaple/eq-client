@@ -66,7 +66,7 @@ impl Edges {
     }
 
     /// Corners select both axes. Points beyond the frame never start a resize.
-    pub(super) fn at(point: Vec2, size: Vec2) -> Option<Self> {
+    pub(crate) fn at(point: Vec2, size: Vec2) -> Option<Self> {
         if !point.is_finite()
             || !size.is_finite()
             || point.cmplt(Vec2::ZERO).any()

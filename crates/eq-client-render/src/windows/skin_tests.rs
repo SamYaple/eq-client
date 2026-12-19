@@ -136,7 +136,7 @@ fn installed_loot_skins_keep_effective_first_open_and_cached_reopen_positions() 
                 "reopened {skin}, saved={saved}"
             );
         }
-        // A normal scripted move is explicit too, and survives another skin.
+        // An explicit placement also survives another skin.
         app.world_mut()
             .resource_mut::<Moves>()
             .0

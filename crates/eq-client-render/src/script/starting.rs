@@ -209,8 +209,7 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             say::said(frame.again(), &step, single_step);
             return;
         }
-        Step::Drag(..)
-        | Step::PressWindow(..)
+        Step::PressWindow(..)
         | Step::Press(..)
         | Step::Hold(..)
         | Step::KeyDown(..)
@@ -225,7 +224,8 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
                 return;
             }
         }
-        Step::Resize(..)
+        Step::Drag(..)
+        | Step::Resize(..)
         | Step::Click(..)
         | Step::RightClick(..)
         | Step::ClickWith { .. }

@@ -14,7 +14,8 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
         ..
     } = frame;
     match step {
-        Step::Resize(..)
+        Step::Drag(..)
+        | Step::Resize(..)
         | Step::Click(_)
         | Step::RightClick(_)
         | Step::ClickWith { .. }

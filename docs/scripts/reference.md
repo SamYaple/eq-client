@@ -96,7 +96,7 @@ Run a script from the workbench while logged in to act on your current character
   confirmation and saved drop preference.
 - `click("spawn", admission, id, revision)`, `click("object", admission, drop_id)` and `click("door", admission, id)`, with `right_click` and `click_with` for a spawn: click a thing in the world, by the ids a fresh `report()` gives. The click obeys what is on screen: it acts only where the scene's own pick names that thing right now, so a thing a person couldn't click from here refuses the step and nothing is sent. A door takes a person's two clicks. See [World](targets.md#world).
 - `hold_click(milliseconds, target...)`: hold the left button on a control.
-- `drag(window, x, y)`: move a named window to logical screen pixels.
+- `drag(window, x, y)` drags a visible window by a reachable handle to the requested logical top-left position, within the screen. Locked or inaccessible windows fail the step.
 - `resize("chat", "bottom_right", 48, 24)` drags a visible, resizable window's
   edge or corner. Choose `left`, `right`, `top`, `bottom`, `top_left`, `top_right`,
   `bottom_left` or `bottom_right`. The last two numbers are signed horizontal
