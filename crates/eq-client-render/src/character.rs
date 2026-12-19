@@ -74,6 +74,8 @@ pub(super) struct AnimatedCharacter {
     /// Where its soles are in the model's own frame: the lowest point it
     /// reaches standing.
     pub(super) soles: f32,
+    /// Upward adjustment in model units when the death pose reaches below the standing soles.
+    rest_lift: f32,
     /// How far under its root its soles hang, in the root's units.
     feet: f32,
     /// How fast its clip plays, times its own speed: the swim clip's goes
@@ -223,9 +225,8 @@ pub(super) struct PreparedCharacter {
     /// The lowest point its base pieces reach standing, which its soles
     /// hang by.
     soles: f32,
-    /// How far its body lies from its soles along the way it faces, in
-    /// model units, in the death clip's last frame ([`lying_length`]).
-    lying: Option<f32>,
+    /// Base geometry at the end of the death clip, shared by all instances.
+    resting: Option<RestingPose>,
     /// A box every pose stays inside ([`posed_bounds`]).
     bounds: Aabb,
 }
@@ -250,8 +251,14 @@ impl PreparedCharacter {
     /// model units, negative where it lies behind them, read once from the
     /// death clip's last frame; None for a model without that clip.
     pub fn lying(&self) -> Option<f32> {
-        self.lying
+        self.resting.map(|pose| pose.length)
     }
+}
+
+#[derive(Clone, Copy)]
+struct RestingPose {
+    length: f32,
+    lift: f32,
 }
 
 /// How far a model's body lies from its soles along the way it faces, in
@@ -260,14 +267,22 @@ impl PreparedCharacter {
 /// soles' vertical, the farther, negative where that is behind. The pose
 /// says which way the body falls, not an assumption. None for a model
 /// without the death clip, or with no reach either way.
-fn lying_length(asset: &CharacterAsset) -> Option<f32> {
+fn resting_pose(asset: &CharacterAsset, soles: f32) -> Option<RestingPose> {
     let (clip, _) = DEATH;
     let seconds = asset.clip_seconds(clip)?;
     // The model is turned by `model_yaw` to face its root's +Z.
     let axis = Quat::from_rotation_y(-eq_client_core::model_yaw()) * Vec3::Z;
-    let (behind, ahead) = asset.extent(&asset.joints(clip, seconds, false), axis)?;
+    let joints = asset.joints(clip, seconds, false);
+    let (behind, ahead) = asset.extent(&joints, axis)?;
     let length = if ahead >= -behind { ahead } else { behind };
-    (length.is_finite() && length != 0.0).then_some(length)
+    // A flying model can lower its whole body below its standing base.
+    // Preserve any authored clearance, correcting only the penetration.
+    let lift = asset
+        .bottom(&joints)
+        .map(|bottom| soles - bottom.y)
+        .filter(|height| height.is_finite() && *height > 0.0)
+        .unwrap_or_default();
+    (length.is_finite() && length != 0.0).then_some(RestingPose { length, lift })
 }
 
 /// Where the meshes of models hung under a spawn, its body and the items it
@@ -329,14 +344,14 @@ pub(super) fn prepare(
         }
     }
     let soles = asset.standing_bottom().unwrap_or_default();
-    let lying = lying_length(&asset);
+    let resting = resting_pose(&asset, soles);
     let bounds = posed_bounds(&asset);
     let inverse = asset
         .inverse_bind()
         .map_or_else(|| vec![Mat4::IDENTITY; bones], <[Mat4]>::to_vec);
     Some(PreparedCharacter {
         soles,
-        lying,
+        resting,
         bounds,
         asset: Arc::new(asset),
         primitives: drawn
@@ -558,6 +573,7 @@ fn hang(
             lift,
             scale,
             soles: prepared.soles,
+            rest_lift: prepared.resting.map_or(0.0, |pose| pose.lift),
             measured: None,
         });
 }
@@ -1129,9 +1145,10 @@ impl AnimatedCharacter {
 
     /// Where its model hangs from its root, leaning by `tilt` about its
     /// soles' point under the root, which stays where the root puts it.
-    /// Upright, exactly as it was first hung.
-    fn hung(&self, tilt: eq_client_core::Tilt) -> Transform {
-        let upright = Transform::from_xyz(0.0, self.lift, 0.0)
+    /// Apply the resting adjustment along the model's up axis before tilting.
+    fn hung(&self, tilt: eq_client_core::Tilt, progress: f32) -> Transform {
+        let lift = self.lift + self.rest_lift * self.scale * progress;
+        let upright = Transform::from_xyz(0.0, lift, 0.0)
             .with_rotation(Quat::from_rotation_y(eq_client_core::model_yaw()))
             .with_scale(Vec3::splat(self.scale));
         if tilt.upright() {
@@ -1147,8 +1164,8 @@ impl AnimatedCharacter {
     }
 }
 
-/// Lays each drawn corpse along the floor under it, where the
-/// quality-of-life setting is on ([`Fix::CorpsesAlongGround`]): its model
+/// Keeps the resting pose above the sampled floor in either setting.
+/// Where the quality-of-life setting is on ([`Fix::CorpsesAlongGround`]): its model
 /// leans about its soles by the tilt found for it, heading × pitch × roll
 /// with its root's heading, a share of it while it falls. Off, or with no
 /// tilt found, it lies level as before. Adam's choice (10-20); what the
@@ -1167,13 +1184,18 @@ pub(super) fn lie(
         .on(eq_client_core::qol::Fix::CorpsesAlongGround);
     let now = real.now();
     for (character, corpse) in &corpses {
+        let progress = if corpse.tilt.is_some() {
+            corpse.leaning(now, character.asset.clip_seconds(DEATH.0))
+        } else {
+            0.0
+        };
         let tilt = corpse
             .tilt
             .filter(|_| on)
-            .map(|tilt| tilt.share(corpse.leaning(now, character.asset.clip_seconds(DEATH.0))))
+            .map(|tilt| tilt.share(progress))
             .unwrap_or_default();
         if let Ok(mut model) = models.get_mut(character.model) {
-            model.set_if_neq(character.hung(tilt));
+            model.set_if_neq(character.hung(tilt, progress));
         }
     }
 }

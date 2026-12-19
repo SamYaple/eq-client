@@ -432,6 +432,55 @@ mod tests {
     }
 
     #[test]
+    fn a_resting_body_can_be_picked_at_the_floor_instead_of_under_it() {
+        use crate::character::{self, AnimatedCharacter, Corpse, testing};
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        testing::stores(&mut world);
+        world.init_resource::<crate::options::OptionsState>();
+        let prepared = testing::prepared(&mut world);
+        let root = testing::drawn(&mut world, &prepared);
+        let body = world.get::<AnimatedCharacter>(root).unwrap();
+        let held = body.asset.joints("D05", 1.0e6, false);
+        let bones: Vec<_> = (0..held.len())
+            .map(|i| body.bone_entity(i).unwrap())
+            .collect();
+        for (bone, joint) in bones.into_iter().zip(held) {
+            *world.get_mut::<Transform>(bone).unwrap() = Transform::from_matrix(joint);
+        }
+        world.entity_mut(root).insert(Corpse {
+            fell: None,
+            length: prepared.lying(),
+            tilt: Some(eq_client_core::Tilt::default()),
+        });
+        world.run_system_once(character::lie).unwrap();
+
+        // A straight-down ray can be parallel to the posed triangle. Aim
+        // through its center along its normal and check floor contact separately.
+        let mut system = SystemState::<Picker>::new(&mut world);
+        let picker = system.get(&world).unwrap();
+        let mut face = None;
+        picker.drawn_faces(root, |triangle| face = Some(triangle));
+        let [a, b, c] = face.unwrap();
+        let center = (a + b + c) / 3.0;
+        let normal = Dir3::new((b - a).cross(c - a)).unwrap();
+        let ray = Ray3d::new(center + *normal * 5.0, -normal);
+        let pick = picker.pick(root, ray);
+        let distance = pick.hit.expect("hit the resting triangle");
+        assert!((distance - 5.0).abs() < 0.001);
+        assert!(ray.get_point(distance).y >= -0.001);
+        assert!(a.y.min(b.y).min(c.y).abs() < 0.001);
+        let posed = pick.posed.unwrap();
+        let bottom = posed
+            .corners()
+            .into_iter()
+            .map(|point| point.y)
+            .fold(f32::INFINITY, f32::min);
+        assert!(bottom.abs() < 0.001);
+    }
+
+    #[test]
     fn a_skinned_character_is_picked_where_its_joints_put_it() {
         use crate::character::{AnimatedCharacter, testing};
         let mut world = World::new();

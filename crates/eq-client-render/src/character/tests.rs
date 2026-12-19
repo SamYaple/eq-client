@@ -419,10 +419,12 @@ fn a_corpse_seen_dying_leans_into_the_floor_as_it_falls() {
     ] {
         let hung = laid(&mut app, root, corpse);
         assert!(lean(hung).angle_between(tilt.rotation()) < 1e-3);
-        // It leans about its soles, which stay under the root.
+        // Its resting base stays at the same pivot as its standing soles.
         let character = app.world().get::<AnimatedCharacter>(root).unwrap();
         let soles = Vec3::Y * character.soles;
-        assert!((hung.transform_point(soles) - upright.transform_point(soles)).length() < 1e-5);
+        let posed = character.asset.joints(DEATH.0, 1.0e6, false);
+        let resting = Vec3::Y * character.asset.bottom(&posed).unwrap().y;
+        assert!((hung.transform_point(resting) - upright.transform_point(soles)).length() < 1e-5);
     }
     // A model without a death clip, or without a floor found, stays
     // upright.
@@ -455,7 +457,10 @@ fn with_the_setting_off_a_corpse_lies_level_as_before() {
         .options
         .qol
         .set(Fix::CorpsesAlongGround, false);
-    assert_eq!(laid(&mut app, root, corpse), upright);
+    let level = laid(&mut app, root, corpse);
+    assert_eq!(level.rotation, upright.rotation);
+    assert_eq!(level.scale, upright.scale);
+    assert_eq!(level.translation, upright.translation + Vec3::Y);
 }
 
 #[test]
@@ -491,18 +496,22 @@ fn on_flat_ground_a_corpse_lying_along_it_logs_the_same_soles() {
             .qol
             .set(Fix::CorpsesAlongGround, on);
         let hung = laid(app, root, corpse);
-        assert_eq!(hung, upright);
+        assert_eq!(hung.rotation, upright.rotation);
+        assert_eq!(hung.scale, upright.scale);
+        assert_eq!(hung.translation, upright.translation + Vec3::Y);
         let asset = &app.world().get::<AnimatedCharacter>(root).unwrap().asset;
         let posed = asset.joints(DEATH.0, 1.0e6, false);
         let model = GlobalTransform::from(placed).mul_transform(hung);
-        DrawnSoles::of(asset, &model, &posed, Some(&floor), 3.75)
-            .unwrap()
-            .to_string()
+        let soles = DrawnSoles::of(asset, &model, &posed, Some(&floor), 3.75).unwrap();
+        let surface = soles.floor.unwrap();
+        assert!((surface - 2.0).abs() < 0.001);
+        assert!((soles.height - 2.0).abs() < 0.001);
+        assert!((soles.height - surface).abs() < 0.001);
+        soles.to_string()
     };
-    // The soles line reads the same with the setting on as off.
+    // Both settings must agree even when roundoff formats as negative zero.
     let off = line(&mut app, false);
     assert_eq!(line(&mut app, true), off);
-    assert_eq!(off, "1.30, -0.70 from the floor at 2.00");
 }
 
 #[test]
@@ -1295,4 +1304,41 @@ fn carrier_world_travel_never_changes_a_reported_riders_own_speed() {
         }
         rider.velocity = [0.0; 3];
     }
+}
+
+#[test]
+fn a_supported_body_gains_its_resting_height_only_once_as_it_falls() {
+    use crate::real_clock::TestNow;
+    use std::time::{Duration, Instant};
+
+    let (mut app, root, upright) = lain();
+    let original = *app.world().get::<Transform>(root).unwrap();
+    let start = Instant::now();
+    let corpse = Corpse {
+        fell: Some(start),
+        length: Some(-4.0),
+        tilt: Some(eq_client_core::Tilt::default()),
+    };
+    for (ms, lift) in [(0, 0.0), (500, 0.5), (1000, 1.0), (3000, 1.0)] {
+        app.insert_resource(TestNow(start + Duration::from_millis(ms)));
+        let level = laid(&mut app, root, corpse);
+        assert_eq!(level.translation, upright.translation + Vec3::Y * lift);
+        assert_eq!(*app.world().get::<Transform>(root).unwrap(), original);
+    }
+    // Losing the support sample restores the ordinary hang.
+    assert_eq!(
+        laid(
+            &mut app,
+            root,
+            Corpse {
+                tilt: None,
+                ..corpse
+            }
+        ),
+        upright
+    );
+    assert_eq!(
+        laid(&mut app, root, corpse).translation,
+        upright.translation + Vec3::Y
+    );
 }
