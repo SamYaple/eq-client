@@ -23,11 +23,7 @@ const PULSE_STEPS_PER_SECOND: f32 = 10.0;
 /// ceiling or wall face is not hidden by the surface it touches.
 const SIGHT_MARGIN: f32 = 0.5;
 
-/// The top of what a model root draws, in the root's own units: where a
-/// name over it sits. Whatever draws a root sets it, and an animated model
-/// moves it with the head each pose.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Overhead(pub(crate) f32);
+pub(crate) use eq_client_world::names::Overhead;
 
 /// A name drawn over the root it follows.
 #[derive(Component)]

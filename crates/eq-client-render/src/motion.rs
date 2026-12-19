@@ -94,13 +94,12 @@ pub(crate) mod melee {
 }
 
 /// The pose helper's names, and its tests that need the engine.
-pub(crate) mod pose {
+#[cfg(test)]
+mod pose {
     pub(crate) use eq_client_movement::pose::*;
 
-    #[cfg(test)]
     use bevy::prelude::*;
 
-    #[cfg(test)]
     mod tests;
 }
 

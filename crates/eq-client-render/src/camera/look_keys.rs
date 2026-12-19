@@ -10,8 +10,7 @@
 //! pitch is unread, so the chase view does not show it (recording
 //! checklist 6.422).
 use super::{
-    CHASE_PITCH, FreeCamera, MouseLook, OrbitCamera, attached::View, chase, leash, start_behind,
-    tilt,
+    CHASE_PITCH, FreeCamera, MouseLook, OrbitCamera, View, chase, leash, start_behind, tilt,
 };
 use crate::{
     Player,

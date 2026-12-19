@@ -19,6 +19,7 @@ texpresso.workspace = true
 
 [dev-dependencies]
 eq-client-assets = { workspace = true, features = ["testing"] }
+eq-client-movement = { workspace = true, features = ["bevy", "testing"] }
 eq-client-state = { workspace = true, features = ["testing"] }
 libeq.workspace = true
 

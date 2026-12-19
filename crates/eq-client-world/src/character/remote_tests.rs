@@ -1,6 +1,7 @@
 use super::*;
-use crate::online::{OnlineState, testing as session};
+use crate::online::OnlineState;
 use eq_client_core::{GameDialect, SpawnKind, WorldEvent, WorldPosition};
+use eq_client_state::online::testing as session;
 use std::time::{Duration, Instant};
 
 fn scene(generation: GameDialect, kind: SpawnKind, luclin: bool) -> (App, Entity, Instant) {
@@ -48,7 +49,7 @@ fn scene_with_asset(
     app.world_mut()
         .entity_mut(root)
         .insert(crate::entities::RemoteEntity::new(5, None, 6.0));
-    app.insert_resource(crate::real_clock::TestNow(now));
+    app.insert_resource(eq_client_state::real_clock::TestNow(now));
     (app, root, now)
 }
 
@@ -64,7 +65,7 @@ fn update(app: &mut App, at: Instant, velocity: [f32; 3], forward: f32) {
         }],
         at,
     );
-    app.insert_resource(crate::real_clock::TestNow(at));
+    app.insert_resource(eq_client_state::real_clock::TestNow(at));
     frame(app);
 }
 
@@ -133,7 +134,9 @@ fn remote_player_zero_delta_input_is_carried_before_animation_and_stop_is_immedi
     let (mut app, root, now) = scene(GameDialect::Titanium, SpawnKind::Player, false);
     update(&mut app, now, [0.0; 3], 0.7);
     assert_eq!(testing::clip(app.world(), root), STANDING_CLIP);
-    app.insert_resource(crate::real_clock::TestNow(now + Duration::from_millis(50)));
+    app.insert_resource(eq_client_state::real_clock::TestNow(
+        now + Duration::from_millis(50),
+    ));
     frame(&mut app);
     assert_eq!(testing::clip(app.world(), root), "L01");
     assert!(app.world().get::<AnimatedCharacter>(root).unwrap().rate > 1.0);

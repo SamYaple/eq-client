@@ -1,5 +1,5 @@
 use super::*;
-use crate::motion::{Controls, pose::Snapshot};
+use eq_client_movement::{Controls, pose::Snapshot};
 use std::time::Duration;
 
 fn motion(horizontal: f32, vertical: f32) -> Snapshot {
@@ -74,7 +74,8 @@ fn own_jump_preserves_special_poses_and_missing_clip_fallback() {
 
 #[test]
 fn own_jump_animation_uses_drawn_velocity_and_updates_joints() {
-    use crate::online::{OnlineState, testing as session};
+    use crate::online::OnlineState;
+    use eq_client_state::online::testing as session;
     let mut app = crate::testing::app();
     testing::stores(app.world_mut());
     app.init_resource::<Controls>().add_systems(Update, animate);
@@ -86,7 +87,9 @@ fn own_jump_animation_uses_drawn_velocity_and_updates_joints() {
     let asset = CharacterAsset::testing_animations(&["L01", "L02", "L03", "L04", "L05"]);
     let prepared = testing::prepared_from(app.world_mut(), asset);
     let root = testing::drawn(app.world_mut(), &prepared);
-    app.world_mut().entity_mut(root).insert(crate::Player);
+    app.world_mut()
+        .entity_mut(root)
+        .insert(crate::scene::Player);
     for (pose, expected) in [
         (motion(30.0, 44.55), "L03"),
         (motion(30.0, 0.0), "L02"),
@@ -164,7 +167,8 @@ fn a_started_jump_clip_plays_to_its_end_before_the_next_clip() {
 
 #[test]
 fn own_jump_clip_outlasts_the_rise_and_a_second_jump_does_not_restart_it() {
-    use crate::online::{OnlineState, testing as session};
+    use crate::online::OnlineState;
+    use eq_client_state::online::testing as session;
     let mut app = crate::testing::app();
     testing::stores(app.world_mut());
     app.init_resource::<Controls>().add_systems(Update, animate);
@@ -177,7 +181,9 @@ fn own_jump_clip_outlasts_the_rise_and_a_second_jump_does_not_restart_it() {
     let length = asset.clip_seconds("L03").unwrap();
     let prepared = testing::prepared_from(app.world_mut(), asset);
     let root = testing::drawn(app.world_mut(), &prepared);
-    app.world_mut().entity_mut(root).insert(crate::Player);
+    app.world_mut()
+        .entity_mut(root)
+        .insert(crate::scene::Player);
     let frame = |app: &mut App, pose: Snapshot| {
         app.world_mut()
             .resource_mut::<Controls>()

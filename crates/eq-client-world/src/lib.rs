@@ -12,9 +12,14 @@
 pub mod asset_loads;
 pub mod body_model;
 pub mod breath;
+pub mod camera;
+pub mod character;
+pub mod display_options;
 pub mod doors;
 pub mod drawn;
+pub mod entities;
 pub mod gpu_assets;
+pub mod names;
 pub mod online;
 pub mod picking;
 pub mod rich_light;
@@ -24,3 +29,20 @@ pub mod underwater;
 pub mod weather;
 pub mod zone;
 pub mod zone_navmesh;
+
+/// What the crate's app-driving tests start from.
+#[cfg(test)]
+mod testing {
+    use bevy::prelude::*;
+
+    /// An offline app with the clocks, the session and the spell names the
+    /// world's systems read: a test adds the systems it exercises.
+    pub(crate) fn app() -> App {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<eq_client_state::spell_names::SpellNames>()
+            .insert_resource(crate::online::OnlineState::new(false));
+        app
+    }
+}

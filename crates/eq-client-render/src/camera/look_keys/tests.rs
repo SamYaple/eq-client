@@ -1,5 +1,5 @@
 use super::*;
-use crate::camera::attached::View;
+use crate::camera::View;
 use crate::camera::orbit_transform;
 
 const FRAME: f32 = 1.0 / 60.0;

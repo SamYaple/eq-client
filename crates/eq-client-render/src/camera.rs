@@ -1,5 +1,5 @@
 //! Chase camera placement, input arbitration and collision-aware zoom.
-mod attached;
+pub(crate) use eq_client_world::camera::*;
 mod look_keys;
 pub(super) mod shake;
 pub(super) use crate::motion::{behind, camera_relative_direction};
@@ -12,25 +12,6 @@ use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowFocused};
 use eq_client_core::movement::CollisionWorld;
 pub(crate) use look_keys::look_keys;
-#[derive(Component)]
-pub(super) struct OrbitCamera {
-    /// Body center before the view chooses its pivot.
-    pub(super) focus: Vec3,
-    /// Requested distance along the sightline, before collision pulls it in.
-    pub(super) radius: f32,
-    pub(super) yaw: f32,
-    pub(super) pitch: f32,
-    /// The distance shown while a roof or wall holds the camera short of
-    /// `radius`; None once it is back out at the chosen zoom.
-    pub(super) pulled: Option<f32>,
-    pub(super) view: attached::View,
-    /// The character's look pitch in radians, upward positive: the
-    /// program's spawn +0x5c (read R13 d), which Look Up and Look Down move
-    /// in every view, the first-person view shows, and a swim stroke
-    /// follows (R33, R37 d). The chase view does not show it (6.422).
-    pub(super) look: f32,
-}
-
 /// A detached view. Its transform is the camera's alone; the orbit keeps
 /// following the real player so returning never changes the player's position.
 #[derive(Component)]
@@ -374,17 +355,6 @@ fn world_motion(
     }
 }
 
-/// The chase view's pitch as it first opens: a little above the player,
-/// looking down past them. Inferred, item 6.240; [`chase`] holds it to the
-/// program's height limit at the opening distance.
-pub(super) const CHASE_PITCH: f32 = -20.0_f32.to_radians();
-
-/// Turns the camera to start behind a placed player, looking the way they
-/// face, keeping the pitch and zoom the player chose.
-pub(super) fn start_behind(camera: &mut OrbitCamera, placed: &Transform) {
-    camera.yaw = behind(placed.rotation.to_euler(EulerRot::YXZ).0);
-}
-
 pub(super) fn spawn_camera(
     commands: &mut Commands,
     placed: Transform,
@@ -425,33 +395,6 @@ pub(super) fn spawn_camera(
         orbit,
         sounds::listener(),
     ));
-}
-
-/// The head above the body center and the feet below it, in world units.
-#[derive(Clone, Copy)]
-struct CameraBody {
-    head: f32,
-    feet: Option<f32>,
-}
-
-impl CameraBody {
-    fn from_player(body: Option<&crate::PlayerBody>) -> Self {
-        Self {
-            head: body.map_or(0., |body| body.height * HEAD_LINE),
-            feet: body.map(|body| body.feet_offset),
-        }
-    }
-}
-
-impl CameraBody {
-    /// Shared eye point for chase and first person, shortened by low ceilings.
-    fn eye(self, center: Vec3, world: Option<&CollisionWorld>) -> Vec3 {
-        let head = self.head.max(0.0);
-        let eye = world
-            .and_then(|world| world.ray_distance(center, Vec3::Y, head))
-            .map_or(head, |hit| (hit - 0.1).max(0.0));
-        center + Vec3::Y * eye
-    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -630,324 +573,6 @@ pub(crate) fn show_player(
     }
 }
 
-/// Stops short of looking straight down so the view keeps its heading.
-const MAX_CHASE_PITCH: f32 = eq_client_assets::camera::FREE_CHASE_PITCH_DEGREES.to_radians();
-
-impl OrbitCamera {
-    /// How far behind the pivot the camera sits, along the ground.
-    pub(super) fn behind_distance(&self) -> f32 {
-        self.radius * self.pitch.cos()
-    }
-
-    /// The chase camera's distance as its tilt measures it, which the wheel
-    /// moves, the snap into first person measures and the far plane
-    /// follows: behind the player along the ground for the program's height
-    /// model, along the sightline for the free tilt, whose camera may sit
-    /// almost straight above or below the eyes.
-    pub(super) fn chase_reach(&self, limits: eq_client_assets::camera::CameraLimits) -> f32 {
-        match limits.chase_tilt {
-            eq_client_assets::camera::ChaseTilt::Program => self.behind_distance(),
-            eq_client_assets::camera::ChaseTilt::Free => self.radius,
-        }
-    }
-}
-
-/// The program's chase camera sits a distance behind the player's eyes and
-/// a height above them, each held within its range on every update, and
-/// tilts down at the player from there (Titanium 0x570d81, read N2; the R5
-/// audit's C1), so it never drops below eye level and never looks up. A
-/// drag tilts the view, which moves the height at the current distance; the
-/// wheel moves the camera along its sightline, its distance on the selected
-/// leash, until a limit holds the height or the distance.
-/// The camera's pitch and radius are that height and distance's angle and
-/// sightline. That is the program's tilt ([`ChaseTilt::Program`]); on this
-/// client always uses free tilt ([`ChaseTilt::Free`]): a drag turns the
-/// camera around the eyes as far as straight up or down and the wheel
-/// moves it along its sightline, whatever its height.
-///
-/// [`ChaseTilt::Program`]: eq_client_assets::camera::ChaseTilt::Program
-/// [`ChaseTilt::Free`]: eq_client_assets::camera::ChaseTilt::Free
-pub(super) fn chase(
-    camera: &mut OrbitCamera,
-    limits: eq_client_assets::camera::CameraLimits,
-    tilt: f32,
-    zoom: f32,
-) {
-    let (least_distance, most_distance) = limits.chase_distance;
-    if let eq_client_assets::camera::ChaseTilt::Free = limits.chase_tilt {
-        camera.pitch = (camera.pitch - tilt).clamp(-MAX_CHASE_PITCH, MAX_CHASE_PITCH);
-        camera.radius = (camera.radius * zoom).clamp(least_distance, most_distance);
-        return;
-    }
-    let behind = camera.radius * camera.pitch.clamp(-MAX_CHASE_PITCH, 0.0).cos();
-    // The tilt's height at the distance the drag began from.
-    let wanted = (camera.pitch - tilt).clamp(-MAX_CHASE_PITCH, 0.0);
-    let height = behind * (-wanted).tan();
-    let distance = (behind * zoom).clamp(least_distance, most_distance);
-    // The wheel moves the camera along its sightline, height and distance
-    // alike, until a limit holds one of them.
-    let height = if behind > f32::EPSILON {
-        height * distance / behind
-    } else {
-        height
-    };
-    let (least_height, _) = limits.chase_height;
-    let most_height = limits.most_chase_height(distance).max(least_height);
-    let height = height.clamp(least_height, most_height);
-    camera.pitch = -height.atan2(distance);
-    camera.radius = distance.hypot(height);
-}
-
-/// How far behind the player the player lets the chase camera go: this
-/// client's long range unless they turned the quality-of-life setting off
-/// ([`eq_client_core::qol::Fix::LongChaseCamera`]), else the program's.
-pub(crate) fn leash(
-    options: &eq_client_core::options::Options,
-) -> eq_client_assets::camera::ChaseLeash {
-    if options.qol.on(eq_client_core::qol::Fix::LongChaseCamera) {
-        eq_client_assets::camera::ChaseLeash::Long
-    } else {
-        eq_client_assets::camera::ChaseLeash::Program
-    }
-}
-
-/// Mouse look always permits full chase tilt, independent of saved settings.
-pub(crate) const fn tilt() -> eq_client_assets::camera::ChaseTilt {
-    eq_client_assets::camera::ChaseTilt::Free
-}
-
-/// How much farther out than the program lets its chase camera go a camera
-/// `radius` behind the player is, if at all. The far plane moves out by as
-/// much, so on the long leash the scene around the player draws as far as
-/// it would with the camera at the program's limit, and the player never
-/// drops past the far plane. Within the program's limit it is nothing, and
-/// the far plane is the program's.
-fn past_program(radius: f32, program: eq_client_assets::camera::CameraLimits) -> f32 {
-    (radius - program.chase_distance.1).max(0.0)
-}
-
-/// How far the scene is drawn, terrain, objects and spawns alike, by the
-/// installed client's far plane rule with the player's clip plane setting;
-/// None while the zone has given no far clip.
-pub(crate) fn clip_distance(
-    client: eq_client_assets::ui::InstalledClient,
-    options: &eq_client_core::options::Options,
-    world: &eq_client_core::world::ClientWorld,
-) -> Option<f32> {
-    client
-        .camera_limits()
-        .far_plane
-        .distance(options.clip_share(), (world.min_clip(), world.far_clip()))
-}
-
-/// Moves the top-down orthographic view, which only this client has: it
-/// tilts by `tilt` radians within its own pitch range and zooms by `zoom`
-/// within its own distances, as every camera did before the chase camera
-/// took the program's limits.
-pub(super) fn top_down(camera: &mut OrbitCamera, tilt: f32, zoom: f32) {
-    camera.pitch = (camera.pitch - tilt).clamp(-1.45, -0.15);
-    camera.radius = (camera.radius * zoom).clamp(20.0, 20_000.0);
-}
-
-/// How far the view reaches from the camera: the clip distance, as the
-/// program gives the camera itself its far clip (0x43c78f, program read
-/// N7), never nearer than [`NEAREST_FAR`]; or, where the zone gives no clip,
-/// ten times the orbit distance, so zooming out never pushes the scene past
-/// the far plane.
-///
-/// The far plane here is a cull, not a cut: the view's projection has no
-/// far side, so the engine leaves out a model whose whole box lies past the
-/// plane and draws one that crosses it whole, where the program's camera
-/// cuts it at the plane (recording checklist 6.342).
-fn far_plane(radius: f32, clip: Option<f32>) -> f32 {
-    clip.map_or(radius * 10.0, |clip| clip.max(NEAREST_FAR))
-}
-
-/// The nearest the far plane comes, twice the near plane's distance, so a
-/// clip of nothing still leaves the view a depth.
-const NEAREST_FAR: f32 = 2.0;
-
-/// Whether `point` lies past the camera's far plane: deeper along the view
-/// than its far distance, the test that leaves a model out of the view.
-/// Only a perspective view has one; an orthographic view shows the whole
-/// scene it orbits.
-pub(crate) fn past_far(projection: &Projection, view: &Transform, point: Vec3) -> bool {
-    match projection {
-        Projection::Perspective(perspective) => {
-            (point - view.translation).dot(*view.forward()) > perspective.far
-        }
-        Projection::Orthographic(_) | Projection::Custom(_) => false,
-    }
-}
-
-/// How much farther than its depth a perspective view sees at its corners,
-/// where the line of sight is longest: a point at the far plane's depth in
-/// a corner of the view lies this many times the far distance from the
-/// camera. None for other views.
-pub(crate) fn corner_reach(projection: &Projection) -> Option<f32> {
-    let Projection::Perspective(perspective) = projection else {
-        return None;
-    };
-    let tall = (perspective.fov / 2.0).tan();
-    let wide = tall * perspective.aspect_ratio;
-    Some(tall.mul_add(tall, wide.mul_add(wide, 1.0)).sqrt())
-}
-
-/// Whether the view already reaches as far as it should; an orthographic
-/// view, which looks down on the whole scene, follows only the orbit.
-fn fitted(projection: &Projection, radius: f32, clip: Option<f32>) -> bool {
-    match projection {
-        Projection::Perspective(perspective) => {
-            perspective.far.to_bits() == far_plane(radius, clip).to_bits()
-        }
-        Projection::Orthographic(orthographic) => {
-            orthographic.scale.to_bits() == (radius / 400.0).to_bits()
-        }
-        Projection::Custom(_) => true,
-    }
-}
-
-/// Keeps the view's depth, and an orthographic view's scale, in step with the
-/// orbit distance and the clip distance.
-fn fit_projection(projection: &mut Projection, radius: f32, clip: Option<f32>) {
-    match projection {
-        Projection::Perspective(perspective) => perspective.far = far_plane(radius, clip),
-        Projection::Orthographic(orthographic) => {
-            let far = far_plane(radius, None);
-            orthographic.scale = radius / 400.0;
-            orthographic.near = -far;
-            orthographic.far = far;
-        }
-        Projection::Custom(_) => (),
-    }
-}
-
-/// Fits scene reach and leaves nearby surfaces visible in a close view.
-fn fit_view_projection(projection: &mut Projection, radius: f32, clip: Option<f32>, close: bool) {
-    if !fitted(projection, radius, clip) {
-        fit_projection(projection, radius, clip);
-    }
-    if let Projection::Perspective(perspective) = projection {
-        perspective.near = if close { 0.1 } else { 1.0 };
-    }
-}
-
-pub(super) fn orbit_transform(camera: &OrbitCamera) -> Transform {
-    orbit_pose(camera, camera.focus)
-}
-
-fn orbit_pose(camera: &OrbitCamera, pivot: Vec3) -> Transform {
-    let rotation = Quat::from_euler(EulerRot::YXZ, camera.yaw, camera.pitch, 0.0);
-    let position = pivot + rotation * Vec3::new(0.0, 0.0, camera.radius);
-    Transform::from_translation(position).with_rotation(rotation)
-}
-
-/// Body-centered framing for the top-down view, with a second ray at the head.
-pub(super) fn unobstructed_orbit(
-    camera: &mut OrbitCamera,
-    collision: Option<&CollisionWorld>,
-    head: f32,
-    feet: Option<f32>,
-    seconds: f32,
-) -> Transform {
-    let center = camera.focus;
-    place_orbit(
-        camera,
-        collision,
-        center,
-        center + Vec3::Y * head,
-        feet,
-        seconds,
-    )
-}
-
-/// Shortens the sightline to keep the camera on the player's side of geometry.
-/// Also checks a ray from the other body point and preserves the chosen zoom
-/// as the camera eases back out. The floor bound is relative to the pivot.
-fn place_orbit(
-    camera: &mut OrbitCamera,
-    collision: Option<&CollisionWorld>,
-    pivot: Vec3,
-    other_origin: Vec3,
-    clearance_below_pivot: Option<f32>,
-    seconds: f32,
-) -> Transform {
-    let mut pose = orbit_pose(camera, pivot);
-    let distance = camera.radius;
-    if distance <= 0.001 {
-        camera.pulled = None;
-        return pose;
-    }
-    let direction = *pose.back();
-    let requested = match clearance_below_pivot {
-        Some(clearance) if direction.y < 0.0 => {
-            distance.min((clearance - 0.1).max(0.0) / -direction.y)
-        }
-        _ => distance,
-    };
-    let allowed = collision.map_or(requested, |world| {
-        let along_pivot = world
-            .ray_distance(pivot, direction, requested)
-            .map_or(requested, |hit| (hit - 0.5).max(0.0));
-        clear_sightline(world, pivot, other_origin, direction, along_pivot).min(along_pivot)
-    });
-    camera.pulled = camera
-        .pulled
-        .map(|shown| eased_distance(shown, allowed, seconds))
-        .or((allowed < requested).then_some(allowed))
-        .filter(|shown| requested - shown > PULLED_DONE);
-    let shown = camera.pulled.unwrap_or(allowed);
-    if shown < distance {
-        pose.translation = pivot + direction * shown;
-    }
-    pose
-}
-
-/// Where the head line starts, as a share of the body's height above its
-/// middle: near the top of the head.
-pub(super) const HEAD_LINE: f32 = 0.4;
-
-/// Pulls the camera in when the line from the other body point is blocked,
-/// recasting along the shortened line a bounded number of times.
-fn clear_sightline(
-    world: &CollisionWorld,
-    pivot: Vec3,
-    other_origin: Vec3,
-    direction: Vec3,
-    along_pivot: f32,
-) -> f32 {
-    let mut distance = along_pivot;
-    for _ in 0..3 {
-        let line = pivot + direction * distance - other_origin;
-        let length = line.length();
-        if length <= 0.001 {
-            break;
-        }
-        let Some(hit) = world.ray_distance(other_origin, line / length, length) else {
-            break;
-        };
-        distance = (distance * (hit - 0.5).max(0.0) / length).max(0.01);
-    }
-    distance
-}
-
-/// How close to the chosen radius an easing camera counts as back out.
-const PULLED_DONE: f32 = 0.05;
-
-/// The camera's eased-out time constant: about 95% of the way back in 0.3 s.
-const PULL_OUT_SECONDS: f32 = 0.1;
-
-/// The shown distance one frame on: in at once to `allowed`, so geometry
-/// never sits between the camera and the player; out toward it eased, so
-/// it never passes `allowed` however long the frame.
-pub(super) fn eased_distance(shown: f32, allowed: f32, seconds: f32) -> f32 {
-    if allowed <= shown {
-        allowed
-    } else {
-        shown + (allowed - shown) * (1.0 - (-seconds.max(0.0) / PULL_OUT_SECONDS).exp())
-    }
-}
-
 #[cfg(test)]
 pub(super) mod testing {
     use super::*;
@@ -983,3 +608,7 @@ pub(super) mod testing {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "camera/attached/tests.rs"]
+mod attached_tests;

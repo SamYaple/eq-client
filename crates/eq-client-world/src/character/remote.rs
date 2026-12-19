@@ -4,20 +4,20 @@ use super::{Reported, TICKS_PER_SECOND, reported_motion};
 use eq_client_core::{SpawnState, world::ClientWorld};
 use std::time::Instant;
 
-pub(super) struct Motion<'a> {
+pub struct Motion<'a> {
     state: &'a SpawnState,
     velocity: [f32; 3],
     vertical: Option<f32>,
 }
 
 impl<'a> Motion<'a> {
-    pub(super) fn of(
+    pub fn of(
         world: &'a ClientWorld,
         remote: &crate::entities::RemoteEntity,
         now: Instant,
     ) -> Option<Self> {
         let spawn = world.spawn(remote.id)?;
-        if !crate::generations::dialect(world.generation()).remote_motion_read {
+        if !eq_client_state::generations::dialect(world.generation()).remote_motion_read {
             return None;
         }
         if spawn.state.kind != eq_client_core::SpawnKind::Player {
@@ -39,18 +39,18 @@ impl<'a> Motion<'a> {
         })
     }
 
-    pub(super) fn reported(&self) -> Reported {
+    pub fn reported(&self) -> Reported {
         // The pickers read live velocity, not input as a separate moving
         // gate (eqgame.exe 0x44fa8f, 0x488ecd). Carry has already applied
         // input since the report, including servers sending zero deltas.
         reported_motion(self.velocity, 0.0, self.state.race, self.vertical)
     }
 
-    pub(super) fn runs(&self) -> bool {
+    pub fn runs(&self) -> bool {
         runs(self.state)
     }
 
-    pub(super) fn clip(
+    pub fn clip(
         &self,
         selected: (&'static str, bool),
         asset: &eq_client_assets::characters::CharacterAsset,
@@ -68,7 +68,7 @@ impl<'a> Motion<'a> {
         }
     }
 
-    pub(super) fn rate(
+    pub fn rate(
         &self,
         clip: &str,
         asset: &eq_client_assets::characters::CharacterAsset,
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn remote_player_mount_midpoint_does_not_change_the_normal_walk_threshold() {
-        let mut state = crate::online::testing::pet(5, 7);
+        let mut state = eq_client_state::online::testing::pet(5, 7);
         state.walk_speed = 0.5;
         state.run_speed = 1.5;
         for race in [1, 216, 472] {

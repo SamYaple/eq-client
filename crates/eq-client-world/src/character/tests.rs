@@ -127,8 +127,9 @@ fn animation_moves_the_joints_and_leaves_the_meshes_alone() {
 
 #[test]
 fn another_spawn_walks_by_its_report_and_the_player_by_its_drawn_motion() {
-    use crate::online::{OnlineState, testing as session};
+    use crate::online::OnlineState;
     use eq_client_core::WorldEvent;
+    use eq_client_state::online::testing as session;
     use std::time::Duration;
 
     let mut app = crate::testing::app();
@@ -145,7 +146,7 @@ fn another_spawn_walks_by_its_report_and_the_player_by_its_drawn_motion() {
         .entity_mut(other)
         .insert(crate::entities::RemoteEntity::new(5, None, 6.0));
     let own = testing::drawn(app.world_mut(), &prepared);
-    app.world_mut().entity_mut(own).insert(crate::Player);
+    app.world_mut().entity_mut(own).insert(crate::scene::Player);
     // Each frame carries both roots 5 units, as a boat or a lift would.
     let frame = |app: &mut App, carry: bool| {
         if carry {
@@ -192,8 +193,9 @@ fn another_spawn_walks_by_its_report_and_the_player_by_its_drawn_motion() {
 
 #[test]
 fn received_swings_sample_at_their_rate_return_to_idle_and_yield_to_death() {
-    use crate::online::{OnlineState, testing as session};
+    use crate::online::OnlineState;
     use eq_client_core::{Death, WorldEvent, combat::Animation};
+    use eq_client_state::online::testing as session;
     use std::time::{Duration, Instant};
 
     let mut app = crate::testing::app();
@@ -206,7 +208,9 @@ fn received_swings_sample_at_their_rate_return_to_idle_and_yield_to_death() {
     );
     let prepared = testing::prepared(app.world_mut());
     let root = testing::drawn(app.world_mut(), &prepared);
-    app.world_mut().entity_mut(root).insert(crate::Player);
+    app.world_mut()
+        .entity_mut(root)
+        .insert(crate::scene::Player);
     let advance = |app: &mut App, delta| {
         app.world_mut().resource_mut::<Time>().advance_by(delta);
         app.update();
@@ -364,7 +368,7 @@ fn a_body_lies_as_far_as_the_death_clips_last_frame_lays_it() {
 fn lain() -> (App, Entity, Transform) {
     let mut app = App::new();
     testing::stores(app.world_mut());
-    app.init_resource::<crate::options::OptionsState>()
+    app.init_resource::<eq_client_state::options::OptionsState>()
         .add_systems(Update, lie);
     let prepared = testing::prepared(app.world_mut());
     let root = testing::drawn(app.world_mut(), &prepared);
@@ -453,7 +457,7 @@ fn with_the_setting_off_a_corpse_lies_level_as_before() {
     };
     assert_ne!(laid(&mut app, root, corpse), upright);
     app.world_mut()
-        .resource_mut::<crate::options::OptionsState>()
+        .resource_mut::<eq_client_state::options::OptionsState>()
         .options
         .qol
         .set(Fix::CorpsesAlongGround, false);
@@ -491,7 +495,7 @@ fn on_flat_ground_a_corpse_lying_along_it_logs_the_same_soles() {
     };
     let line = |app: &mut App, on: bool| {
         app.world_mut()
-            .resource_mut::<crate::options::OptionsState>()
+            .resource_mut::<eq_client_state::options::OptionsState>()
             .options
             .qol
             .set(Fix::CorpsesAlongGround, on);
@@ -1101,7 +1105,7 @@ fn a_swim_holds_through_a_still_frame_and_treads_once_slow_past_the_hold() {
 #[test]
 fn the_origin_decides_swimming_and_the_soles_wading() {
     use eq_client_core::movement::Liquid;
-    let pool = crate::motion::tests::liquid_pool(Liquid::Water);
+    let pool = liquid_pool(Liquid::Water);
     // The water's top is at 0; the soles hang 3 under the origin.
     assert_eq!(
         water_at(&pool, Vec3::new(0.0, -0.5, 0.0), 3.0),
@@ -1116,7 +1120,7 @@ fn the_origin_decides_swimming_and_the_soles_wading() {
     // and the soles are on the floor under the water, so it walks.
     assert_eq!(water_at(&pool, Vec3::new(0.0, 0.5, 0.0), 12.5), Water::Dry);
     assert_eq!(water_at(&pool, Vec3::new(0.0, 0.5, 0.0), 11.7), Water::Dry);
-    let lava = crate::motion::tests::liquid_pool(Liquid::Lava);
+    let lava = liquid_pool(Liquid::Lava);
     assert_eq!(
         water_at(&lava, Vec3::new(0.0, -0.5, 0.0), 3.0),
         Water::Swimming
@@ -1308,7 +1312,7 @@ fn carrier_world_travel_never_changes_a_reported_riders_own_speed() {
 
 #[test]
 fn a_supported_body_gains_its_resting_height_only_once_as_it_falls() {
-    use crate::real_clock::TestNow;
+    use eq_client_state::real_clock::TestNow;
     use std::time::{Duration, Instant};
 
     let (mut app, root, upright) = lain();
@@ -1341,4 +1345,64 @@ fn a_supported_body_gains_its_resting_height_only_once_as_it_falls() {
         laid(&mut app, root, corpse).translation,
         upright.translation + Vec3::Y
     );
+}
+
+/// A flat floor 12 under a pool of `liquid` whose top is at 0.
+fn liquid_pool(
+    liquid: eq_client_core::movement::Liquid,
+) -> eq_client_core::movement::CollisionWorld {
+    let y = -12.0;
+    eq_client_core::movement::CollisionWorld::new([
+        [[-20.0, y, -20.0], [20.0, y, 20.0], [20.0, y, -20.0]],
+        [[-20.0, y, -20.0], [-20.0, y, 20.0], [20.0, y, 20.0]],
+    ])
+    .unwrap()
+    .with_liquids(Pool { top: 0.0, liquid })
+}
+
+/// Liquid of one kind everywhere below `top`.
+struct Pool {
+    top: f32,
+    liquid: eq_client_core::movement::Liquid,
+}
+
+impl eq_client_core::movement::Liquids for Pool {
+    fn liquid_at(&self, point: Vec3) -> Option<eq_client_core::movement::Liquid> {
+        (point.y <= self.top).then_some(self.liquid)
+    }
+    fn passes_through(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        liquid: eq_client_core::movement::Liquid,
+    ) -> bool {
+        liquid == self.liquid && from.y.min(to.y) <= self.top
+    }
+    fn first_outside(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        liquid: eq_client_core::movement::Liquid,
+    ) -> Option<std::ops::Range<f64>> {
+        if liquid != self.liquid || from.y > self.top {
+            return Some(0.0..1.0);
+        }
+        let (from, to, top) = (f64::from(from.y), f64::from(to.y), f64::from(self.top));
+        (to > top).then_some(((from - top) / (from - to))..1.0)
+    }
+    fn water_surface_exit(&self, from: Vec3, to: Vec3) -> bool {
+        self.liquid == eq_client_core::movement::Liquid::Water
+            && from.y <= self.top
+            && to.y > self.top
+    }
+    fn liquid_surface(
+        &self,
+        top: Vec3,
+        bottom: f32,
+    ) -> Option<(f32, eq_client_core::movement::Liquid)> {
+        (top.y > self.top && bottom < self.top).then_some((self.top, self.liquid))
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn eq_client_core::movement::Liquids>> {
+        None
+    }
 }
