@@ -130,12 +130,23 @@ fn palette(screen: Option<&Screen>) -> Palette {
     palette
 }
 
+type Captions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Caption,
+        &'static mut Text,
+        &'static mut TextColor,
+        Has<crate::skinned::actions_main::Caption>,
+    ),
+>;
+
 pub(crate) fn present(
     state: Res<State>,
     (settings, skin): (Res<crate::ViewerSettings>, Res<crate::skin::UiSkin>),
     mut screens: ResMut<crate::skinned::Screens>,
     mut cached: Local<Option<(String, Palette)>>,
-    mut captions: Query<(&Caption, &mut Text, &mut TextColor)>,
+    mut captions: Captions,
     mut numbers: Query<&mut Text, (With<Number>, Without<Caption>)>,
 ) {
     if captions.is_empty() && numbers.is_empty() {
@@ -148,7 +159,7 @@ pub(crate) fn present(
         *cached = Some((skin.0.clone(), palette(edit)));
     }
     let colors = &cached.as_ref().expect("palette was loaded").1;
-    for (caption, mut text, mut ink) in &mut captions {
+    for (caption, mut text, mut ink, actions) in &mut captions {
         let (_, name, index) = state.cell(caption.0).unwrap_or((0, "", 0));
         if text.0 != name {
             name.clone_into(&mut text.0);
@@ -158,7 +169,12 @@ pub(crate) fn present(
             .copied()
             .flatten()
             .unwrap_or([96; 3]);
-        ink.set_if_neq(TextColor(crate::skinned::rgb(rgb)));
+        let color = if actions {
+            crate::skinned::actions_main::Caption::social_ink(rgb)
+        } else {
+            crate::skinned::rgb(rgb)
+        };
+        ink.set_if_neq(TextColor(color));
     }
     for mut number in &mut numbers {
         let value = (state.page + 1).to_string();
