@@ -1122,7 +1122,7 @@ fn options_fixture() -> Screen {
 }
 
 #[test]
-fn options_has_only_an_inset_close_box_and_leaves_other_title_bars_alone() {
+fn title_controls_anchor_to_opposite_edges_inside_the_trim() {
     use bevy::ecs::system::RunSystemOnce;
     use eq_client_assets::sidl::{TitleBar, WindowTemplate};
 
@@ -1155,7 +1155,12 @@ fn options_has_only_an_inset_close_box_and_leaves_other_title_bars_alone() {
                     close_box: true,
                     minimize_box: true,
                 };
-                let inside = options_fixture().area;
+                let inside = Area {
+                    x: 10.0,
+                    y: 4.0,
+                    width: 196.0,
+                    height: 132.0,
+                };
                 commands.spawn(Node::default()).with_children(|window| {
                     title_boxes(
                         window,
@@ -1178,24 +1183,137 @@ fn options_has_only_an_inset_close_box_and_leaves_other_title_bars_alone() {
     let mut options = 0;
     let mut other = 0;
     for (control, node, geometry, closes, minimizes) in controls.iter(world) {
+        let wider = geometry.0.within(300.0, 160.0);
+        if control.close {
+            assert_eq!((node.left, node.top), (px(183), px(5)));
+            assert_eq!(geometry.0.right, Anchor::End(21.0));
+            assert_eq!((wider.x, wider.y), (263.0, 5.0));
+        } else {
+            assert_eq!((node.left, node.top), (px(18), px(6)));
+            assert_eq!(geometry.0.left, Anchor::Start(18.0));
+            assert_eq!((wider.x, wider.y), (18.0, 6.0));
+        }
+        assert_eq!((node.width, node.height), (px(16), px(16)));
+        assert_eq!((wider.width, wider.height), (16.0, 16.0));
         if control.window == WindowId::Options {
             options += 1;
             assert!(control.close && !minimizes);
             assert_eq!(closes.unwrap().0, WindowId::Options);
-            assert_eq!(
-                (node.left, node.top, node.width, node.height),
-                (px(200), px(2), px(16), px(16))
-            );
-            assert_eq!(geometry.0.right, Anchor::End(4.0));
         } else {
             other += 1;
             assert_eq!(control.window, WindowId::AdvancedDisplay);
             assert_ne!(minimizes, control.close);
-            assert_eq!(node.left, if control.close { px(204) } else { px(188) });
         }
     }
     assert_eq!((options, other), (1, 2));
     assert!(!WindowId::Options.can_minimize());
+}
+
+#[test]
+fn only_the_scripts_close_button_mentions_a_running_script() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    world
+        .run_system_once(|mut commands: Commands| {
+            for id in [
+                WindowId::Options,
+                WindowId::Tracking,
+                WindowId::SkillSelect,
+                WindowId::Scripts,
+                WindowId::AdvancedDisplay,
+            ] {
+                commands.spawn(Node::default()).with_children(|window| {
+                    let frame = window.target_entity();
+                    crate::windows::title_bar(window, frame, id);
+                });
+            }
+        })
+        .unwrap();
+    let mut labels = world.query::<(&TitleBox, Option<&crate::tooltip::Tooltip>)>();
+    let mut seen = 0;
+    for (control, label) in labels.iter(&world) {
+        seen += 1;
+        let expected = match control.window {
+            WindowId::Scripts => Some("Close; a running script continues."),
+            WindowId::AdvancedDisplay => None,
+            _ => Some("Close"),
+        };
+        assert_eq!(control.close, expected.is_some());
+        assert_eq!(
+            label.map(|tip| tip.0.as_str()),
+            expected,
+            "{:?}",
+            control.window
+        );
+    }
+    assert_eq!(seen, 5);
+}
+
+#[test]
+fn a_resized_title_stays_centered_and_clear_of_both_buttons() {
+    use bevy::ecs::system::RunSystemOnce;
+    use eq_client_assets::sidl::{TitleBar, WindowTemplate};
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some("synthetic-title".into());
+    crate::sheets::testing::sheet(&mut app, "title.tga", image::RgbaImage::new(16, 16));
+    let world = app.world_mut();
+    world
+        .run_system_once(|mut commands: Commands, mut art: crate::sheets::Art| {
+            let face = Piece {
+                texture: "title.tga".into(),
+                x: 0,
+                y: 0,
+                width: 16,
+                height: 16,
+            };
+            let template = WindowTemplate {
+                title: [None, Some(face.clone()), None],
+                close_box: Some(ButtonLook {
+                    normal: Some(face.clone()),
+                    ..default()
+                }),
+                minimize_box: Some(ButtonLook {
+                    normal: Some(face),
+                    ..default()
+                }),
+                ..default()
+            };
+            let bar = TitleBar {
+                close_box: true,
+                minimize_box: true,
+            };
+            let mut screen = options_fixture();
+            screen.title = Some("A long title between the controls".into());
+            let mut inside = screen.area;
+            commands.spawn(Node::default()).with_children(|window| {
+                title(
+                    window,
+                    &mut art,
+                    (&screen, &template, bar),
+                    &mut inside,
+                    WindowId::AdvancedDisplay,
+                );
+            });
+        })
+        .unwrap();
+    let parent = world
+        .query_filtered::<&ChildOf, With<Text>>()
+        .single(world)
+        .unwrap()
+        .parent();
+    let label = world.get::<Node>(parent).unwrap();
+    assert_eq!(label.justify_content, JustifyContent::Center);
+    assert_eq!(label.overflow, Overflow::clip());
+    assert_eq!((label.left, label.width), (px(24), px(172)));
+    let wider = world
+        .get::<reflow::Geometry>(parent)
+        .unwrap()
+        .0
+        .within(320.0, 140.0);
+    assert_eq!((wider.x, wider.width), (24.0, 272.0));
 }
 
 /// A quantity window with its slider and number box.

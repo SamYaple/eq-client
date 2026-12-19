@@ -2043,46 +2043,40 @@ fn title(
         at(inside.x + left_width, inside.y, middle_width, tall),
         reflow::Axis::Stretch,
     );
-    // Where the official client writes it on the bar is not checked yet:
-    // after the bar's left end, in the middle of its height.
-    let node = Node {
-        align_items: AlignItems::Center,
-        ..at(inside.x + left_width, inside.y, middle_width, tall)
-    };
-    let ink = screen.title_color.map_or(theme::INK_BRIGHT, rgb);
     let words = screen
         .title
         .as_deref()
         .or_else(|| owner.skin().title(owner));
-    if let Some(words) = words {
-        let text = theme::text(words, font(screen.font), ink);
-        window
-            .spawn((
-                node,
-                reflow::Geometry::from_area(
-                    Area {
-                        x: inside.x + left_width,
-                        y: inside.y,
-                        width: middle_width,
-                        height: tall,
-                    },
-                    parent,
-                    reflow::Axis::Stretch,
-                    reflow::Axis::Start,
-                ),
-            ))
-            .with_child((text, TextLayout::new(Justify::Left, LineBreak::NoWrap)));
-    } else if owner.skin().fills_title() {
-        // A window whose skin gives no words of its own writes its title
-        // itself, as the item display writes the item's name.
+    if words.is_some() || owner.skin().fills_title() {
+        // Keep the title centered between the frame edges, even when only
+        // one side has a button. Clip long lines before either control.
+        let margin = left_width
+            .max(right_width)
+            .max(title_button_margin(title_looks(template, bar, owner)));
+        let area = Area {
+            x: inside.x + margin,
+            y: inside.y,
+            width: (inside.width - 2.0 * margin).max(0.0),
+            height: tall,
+        };
+        let ink = screen.title_color.map_or(theme::INK_BRIGHT, rgb);
         aligned_carrying(
             window,
-            node,
-            Align::Left,
-            theme::text("", font(screen.font), ink),
-            None,
+            at(area.x, area.y, area.width, area.height),
+            Align::Center,
+            theme::text(words.unwrap_or_default(), font(screen.font), ink),
+            Some(reflow::Geometry::from_area(
+                area,
+                parent,
+                reflow::Axis::Stretch,
+                reflow::Axis::Start,
+            )),
             AlignItems::Center,
-            |drawn| owner.skin().title_words(drawn),
+            |drawn| {
+                if words.is_none() {
+                    owner.skin().title_words(drawn);
+                }
+            },
         );
     }
     if let Some(piece) = right {
@@ -2100,11 +2094,36 @@ fn title(
     inside.height -= tall;
 }
 
-/// The title bar's close and minimize boxes, where the skin's window has
-/// them: at the bar's right end, the close box rightmost, each in the
-/// middle of the bar's height. Where the official client puts them is not
-/// checked yet. A close box closes the window as its Done button would;
-/// on a window this client keeps open, it stays greyed.
+const CLOSE_INSET: f32 = 7.0;
+const MINIMIZE_INSET: f32 = 8.0;
+
+fn title_button_margin((close, minimize): (Option<&ButtonLook>, Option<&ButtonLook>)) -> f32 {
+    let extent = |look: Option<&ButtonLook>, inset: f32| {
+        look.and_then(|button| button.normal.as_ref())
+            .map_or(0.0, |piece| inset + to_f32(piece.width))
+    };
+    extent(close, CLOSE_INSET).max(extent(minimize, MINIMIZE_INSET))
+}
+
+fn title_looks(
+    template: &eq_client_assets::sidl::WindowTemplate,
+    bar: eq_client_assets::sidl::TitleBar,
+    owner: WindowId,
+) -> (Option<&ButtonLook>, Option<&ButtonLook>) {
+    (
+        template
+            .close_box
+            .as_ref()
+            .filter(|_| bar.close_box || matches!(owner, WindowId::ChatGroup(_))),
+        template
+            .minimize_box
+            .as_ref()
+            .filter(|_| bar.minimize_box && owner.can_minimize()),
+    )
+}
+
+/// Titanium measures both controls from the inside of the frame trim.
+/// Close follows the right edge and minimize stays at the left when resized.
 fn title_boxes(
     window: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
@@ -2117,27 +2136,12 @@ fn title_boxes(
 ) {
     let frame = window.target_entity();
     let closes = owner.describe().toggle != crate::windows::Toggle::Never || owner.closes_here();
-    let mut right = inside.x + inside.width;
-    for (wanted, look, close) in [
-        (
-            bar.close_box || matches!(owner, WindowId::ChatGroup(_)),
-            &template.close_box,
-            true,
-        ),
-        (
-            bar.minimize_box && owner.can_minimize(),
-            &template.minimize_box,
-            false,
-        ),
-    ] {
-        let button = look.as_ref().filter(|_| wanted).and_then(|look| {
+
+    let (close, minimize) = title_looks(template, bar, owner);
+    for (close, look) in [(true, close), (false, minimize)] {
+        let button = look.and_then(|look| {
             let normal = look.normal.as_ref()?;
             let (width, height) = (to_f32(normal.width), to_f32(normal.height));
-            right -= width;
-            if close && owner == WindowId::Options {
-                // Keep the close box clear of the right trim, even after reflow.
-                right -= (inside.width - width).clamp(0.0, 4.0);
-            }
             Some((look, width, height, art.cut(normal)?))
         });
         let Some((look, width, height, image)) = button else {
@@ -2146,24 +2150,31 @@ fn title_boxes(
             }
             continue;
         };
-        let node = at(
-            right,
-            inside.y + (tall - height).max(0.0) / 2.0,
-            width,
-            height,
-        );
+        let (x, y, anchor) = if close {
+            (
+                inside.x + inside.width - CLOSE_INSET - width,
+                inside.y + 1.0,
+                reflow::Axis::End,
+            )
+        } else {
+            (
+                inside.x + MINIMIZE_INSET,
+                inside.y + 2.0,
+                reflow::Axis::Start,
+            )
+        };
         let mut drawn = window.spawn((
             image,
-            node,
+            at(x, y, width, height),
             reflow::Geometry::from_area(
                 Area {
-                    x: right,
-                    y: inside.y + (tall - height).max(0.0) / 2.0,
+                    x,
+                    y,
                     width,
                     height,
                 },
                 parent,
-                reflow::Axis::End,
+                anchor,
                 reflow::Axis::Start,
             ),
             Button,
@@ -2173,6 +2184,9 @@ fn title_boxes(
                 close,
             },
         ));
+        if close {
+            drawn.insert(owner.close_tooltip());
+        }
         match (close, closes) {
             // A window that ends something as it closes says so itself.
             (true, _) if owner.skin().close(owner, &mut drawn) => &mut drawn,
@@ -2209,6 +2223,7 @@ fn chat_close_box(
                 close: true,
             },
             crate::chat::CloseGroup(owner),
+            owner.close_tooltip(),
             Node {
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,

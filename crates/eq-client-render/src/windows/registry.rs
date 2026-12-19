@@ -410,6 +410,15 @@ const fn floating(
 }
 
 impl WindowId {
+    pub(crate) fn close_tooltip(self) -> crate::tooltip::Tooltip {
+        let label = if self == Self::Scripts {
+            "Close; a running script continues."
+        } else {
+            "Close"
+        };
+        crate::tooltip::Tooltip(label.into())
+    }
+
     /// Scripts and Options can open or close. Neither can collapse.
     /// The track window's one box is its close box: the program's closes
     /// it, and drawing only one, the client keeps that one; the skills

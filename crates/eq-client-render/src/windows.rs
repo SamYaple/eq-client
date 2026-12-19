@@ -521,20 +521,13 @@ pub(crate) fn title_bar_with_label(
                 });
             } else if matches!(id, WindowId::ChatGroup(_)) {
                 button
-                    .insert(crate::chat::CloseGroup(id))
+                    .insert((crate::chat::CloseGroup(id), id.close_tooltip()))
                     .with_children(|button| {
                         button.spawn(theme::text("×", Size::Body, theme::INK_BRIGHT));
                     });
             } else {
                 button
-                    .insert((
-                        crate::skinned::Closes(id),
-                        crate::tooltip::Tooltip(if id == WindowId::Options {
-                            "Close Options".into()
-                        } else {
-                            "Close; a running script continues.".into()
-                        }),
-                    ))
+                    .insert((crate::skinned::Closes(id), id.close_tooltip()))
                     .with_children(|button| {
                         button.spawn(theme::text("×", Size::Body, theme::INK_BRIGHT));
                     });
