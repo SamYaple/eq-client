@@ -965,3 +965,32 @@ fn maps_world_coordinates_to_y_up_render_coordinates() {
     );
     assert_eq!(world_position(actual, position.heading), position);
 }
+
+#[test]
+fn receive_clock_age_requires_current_admission_and_a_nonfuture_exact_timestamp() {
+    let received_at = std::time::Instant::now();
+    let clock = crate::TransportFreshness {
+        run_id: 31,
+        session_id: 7,
+        received_at,
+    };
+    let later = received_at + std::time::Duration::from_millis(125);
+    assert_eq!(
+        clock.age_at(Some(7), received_at),
+        Some(std::time::Duration::ZERO)
+    );
+    assert_eq!(
+        clock.age_at(Some(7), later),
+        Some(std::time::Duration::from_millis(125))
+    );
+    assert_eq!(clock.age_at(None, later), None);
+    assert_eq!(clock.age_at(Some(8), later), None);
+    assert_eq!(
+        crate::TransportFreshness {
+            received_at: later,
+            ..clock
+        }
+        .age_at(Some(7), received_at),
+        None
+    );
+}

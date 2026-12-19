@@ -9,6 +9,7 @@
 //! are ours.
 mod form;
 mod official;
+pub(super) mod silence;
 mod worlds;
 
 pub(super) use form::form;
@@ -140,6 +141,13 @@ pub trait Worker: Send + Sync {
     /// or not its last word fit in the queue; false for one that vanished,
     /// such as on a panic.
     fn closed(&self) -> bool;
+
+    /// The latest exact receive clock of this live worker, outside its ordered
+    /// update queue. Implementors with no producer clock remain unknown. Read
+    /// from the current worker and validate its admission before presenting age.
+    fn transport_freshness(&self) -> Option<eq_client_core::TransportFreshness> {
+        None
+    }
 
     /// Tells the session that requests may wait in its queue, so that it
     /// takes them now and not when its next packet or its own timeout
@@ -1189,5 +1197,12 @@ mod tests {
         click_quit(&mut app);
         assert_ne!(app.world().resource::<Messages<AppExit>>().len(), 0);
         assert!(app.world().resource::<OnlineState>().selection.is_some());
+    }
+    #[test]
+    fn a_worker_without_a_receive_clock_stays_unknown() {
+        let worker: Box<dyn Worker> = Box::new(Thread::default());
+        assert!(worker.transport_freshness().is_none());
+        worker.stop();
+        assert!(worker.transport_freshness().is_none());
     }
 }

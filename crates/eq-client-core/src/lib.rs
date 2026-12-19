@@ -154,6 +154,38 @@ pub struct MovementPacketSnapshot {
     pub unix_timestamp_ms: i64,
 }
 
+/// Exact receive freshness from the current worker, outside ordered gameplay news.
+/// This is the transport owner's processing clock, not an inferred packet arrival
+/// or proof that the server is silent. Never retain it across worker replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransportFreshness {
+    /// The actual SDK run bound to this worker's observation.
+    pub run_id: u64,
+    /// The exact zone admission for which the receive owner is active.
+    pub session_id: u64,
+    /// The transport's exact monotonic accepted-receive timestamp in this process.
+    pub received_at: std::time::Instant,
+}
+
+impl TransportFreshness {
+    /// Reads age only for the consumer's current admitted session. Obtain this
+    /// snapshot from that session's current live worker; a matching numeric
+    /// admission alone does not establish worker identity. Future timestamps
+    /// and missing or lagging admission are unknown, never a healthy zero.
+    #[must_use]
+    pub fn age_at(
+        self,
+        admission: Option<u64>,
+        now: std::time::Instant,
+    ) -> Option<std::time::Duration> {
+        if admission == Some(self.session_id) {
+            now.checked_duration_since(self.received_at)
+        } else {
+            None
+        }
+    }
+}
+
 /// The connection's round trip times in milliseconds, as `/netstats` shows
 /// them under "Ping Times"; every one is 0 until measured.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

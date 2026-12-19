@@ -542,6 +542,7 @@ pub(super) fn schedule(app: &mut App) {
                 character::animate,
                 target::marker::update,
                 crate::marquee::present,
+                login::silence::present,
                 (schedule_screenshot, select_preview::next_capture).chain(),
                 exit_after_screenshot,
             )
