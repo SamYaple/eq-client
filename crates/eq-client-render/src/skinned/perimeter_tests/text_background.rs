@@ -1090,3 +1090,193 @@ fn check_installed_frame_pixels(
         "authored clear frame margin must show through"
     );
 }
+
+/// Real skin layout and input owners, without a native window or settings files.
+fn scripted_edit_scene() -> App {
+    use crate::{
+        clicks,
+        online::{OnlineState, testing},
+        script,
+        windows::{Moves, Shown},
+    };
+    let mut app = edit_text_app(1.0, false);
+    app.insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()));
+    crate::init_presentation(&mut app);
+    crate::systems::configure_stages(&mut app);
+    crate::alarm::install(&mut app);
+    crate::player_notes::install(&mut app);
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, testing::player(7));
+    app.insert_resource(online)
+        .insert_resource(crate::outbox::Outbox::new(None))
+        .init_resource::<crate::spellbook::SpellNames>()
+        .init_resource::<crate::hud::messages::Messages>()
+        .init_resource::<Moves>()
+        .init_resource::<script::RunStatus>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<bevy::input::keyboard::Key>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<Time>()
+        .init_resource::<Time<Real>>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowFocused>()
+        .add_message::<AppExit>()
+        .add_systems(PreUpdate, (script::drive, clicks::track).chain())
+        .add_systems(Update, script::observe.in_set(crate::Stage::Receive))
+        .add_systems(Update, crate::chat::input.in_set(crate::Stage::Typing))
+        .add_systems(PostUpdate, crate::windows::block_clicks);
+    let window = app
+        .world_mut()
+        .spawn((
+            Window {
+                focused: true,
+                ..default()
+            },
+            bevy::window::PrimaryWindow,
+        ))
+        .id();
+    app.world_mut().write_message(bevy::window::WindowFocused {
+        window,
+        focused: true,
+    });
+    let mut shown = app.world_mut().resource_mut::<Shown>();
+    shown.open(WindowId::Alarm);
+    shown.open(WindowId::PlayerNotes);
+    app
+}
+
+fn script_edit(app: &mut App, owner: WindowId, id: &str, left: f32) -> (Entity, Entity) {
+    let style = if owner == WindowId::PlayerNotes {
+        "<Style_Multiline>true</Style_Multiline>"
+    } else {
+        ""
+    };
+    let mut field = synthetic("Editbox", style, SHEET);
+    field.id = Some(id.into());
+    let outer = draw_box(app, owner, field);
+    let root = app.world().get::<ChildOf>(outer).unwrap().parent();
+    app.world_mut().get_mut::<Node>(root).unwrap().left = px(left);
+    app.update();
+    let (words, _) = edit_words(app, outer);
+    assert!(app.world().get::<Interaction>(outer).is_some());
+    assert!(app.world().get::<InheritedVisibility>(outer).unwrap().get());
+    assert!(bounds(app.world(), outer).size().cmpgt(Vec2::ZERO).all());
+    (outer, words)
+}
+
+/// Record which real controls took a down edge and owned the keyboard then.
+fn type_in_edits(app: &mut App, source: &str, fields: &[(Entity, crate::keys::Holder)]) {
+    use crate::{
+        keys::{Holder, Typing},
+        script::{Phase, Program, RunStatus, Script},
+    };
+    app.insert_resource(Script::from_program(
+        Program::parse(source, std::path::Path::new(".")).unwrap(),
+    ));
+    let mut presses = Vec::new();
+    let mut releases = Vec::new();
+    for ms in (0..=1600).step_by(16) {
+        let mut time = app.world_mut().resource_mut::<Time<Real>>();
+        let start = time.startup();
+        time.update_with_instant(start + std::time::Duration::from_millis(ms));
+        app.update();
+        let world = app.world();
+        for &(field, owner) in fields {
+            if world
+                .resource::<ButtonInput<MouseButton>>()
+                .just_pressed(MouseButton::Left)
+                && world.get::<Interaction>(field) == Some(&Interaction::Pressed)
+            {
+                let typing = world.resource::<Typing>();
+                assert_eq!(typing.has(Holder::Alarm), owner == Holder::Alarm);
+                assert_eq!(typing.has(Holder::Notes), owner == Holder::Notes);
+                presses.push(field);
+            }
+            if world.resource::<crate::clicks::LeftButton>().clicked(field) {
+                releases.push(field);
+            }
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+    }
+    let status = app.world().resource::<RunStatus>();
+    assert_eq!(status.phase(), Phase::Completed, "{status:?}");
+    let expected: Vec<_> = fields.iter().map(|(field, _)| *field).collect();
+    assert_eq!(presses, expected);
+    assert_eq!(releases, expected);
+}
+
+#[test]
+fn scripted_alarm_clicks_type_in_hours_then_minutes_and_escape_blurs() {
+    use crate::keys::{Holder, Typing};
+    let mut app = scripted_edit_scene();
+    let (hours, hour_text) = script_edit(&mut app, WindowId::Alarm, "ALRW_HoursEditbox", 8.0);
+    let (minutes, minute_text) =
+        script_edit(&mut app, WindowId::Alarm, "ALRW_MinutesEditbox", 108.0);
+    type_in_edits(
+        &mut app,
+        r#"click("button", "alarm", "ALRW_HoursEditbox")
+press("backspace")
+press("2")
+click("button", "alarm", "ALRW_MinutesEditbox")
+press("backspace")
+press("5")
+press("escape")
+press("7")"#,
+        &[(hours, Holder::Alarm), (minutes, Holder::Alarm)],
+    );
+    let world = app.world();
+    assert_eq!(world.get::<Text>(hour_text).unwrap().0, "2");
+    assert_eq!(world.get::<Text>(minute_text).unwrap().0, "5");
+    assert!(!world.resource::<Typing>().has(Holder::Alarm));
+}
+
+#[test]
+fn scripted_notes_click_takes_typing_then_yields_to_another_field() {
+    use crate::keys::{Holder, Typing};
+    let mut app = scripted_edit_scene();
+    let (notes, words) = script_edit(&mut app, WindowId::PlayerNotes, "PlayerNotesInput", 8.0);
+    let (hours, hour_text) = script_edit(&mut app, WindowId::Alarm, "ALRW_HoursEditbox", 108.0);
+    type_in_edits(
+        &mut app,
+        r#"click("button", "player-notes", "PlayerNotesInput")
+press("A")
+press("enter")
+press("B")
+click("button", "alarm", "ALRW_HoursEditbox")
+press("backspace")
+press("3")"#,
+        &[(notes, Holder::Notes), (hours, Holder::Alarm)],
+    );
+    let world = app.world();
+    assert_eq!(
+        world.resource::<crate::player_notes::Notes>().text(),
+        "a\nb"
+    );
+    assert_eq!(world.get::<Text>(words).unwrap().0, "a\nb");
+    assert_eq!(world.get::<Text>(hour_text).unwrap().0, "3|");
+    assert!(world.resource::<Typing>().has(Holder::Alarm));
+    assert!(!world.resource::<Typing>().has(Holder::Notes));
+}
+
+#[test]
+fn script_field_identity_stays_on_interactive_owners_only() {
+    let mut app = edit_text_app(1.0, false);
+    let passive = draw_box(&mut app, WindowId::Item, synthetic("STMLbox", "", SHEET));
+    assert!(app.world().get::<Interaction>(passive).is_none());
+    assert!(app.world().get::<SkinId>(passive).is_none());
+    let mut field = synthetic("Editbox", "", SHEET);
+    field.id = Some("SEW_NameInput".into());
+    let bound = draw_box(&mut app, WindowId::SocialEdit, field);
+    let id = app.world().get::<SkinId>(bound).unwrap();
+    assert_eq!(id.window, WindowId::SocialEdit);
+    assert_eq!(id.id, "SEW_NameInput");
+    let (words, viewport) = edit_words(&mut app, bound);
+    for entity in [words, viewport] {
+        assert!(app.world().get::<SkinId>(entity).is_none());
+    }
+}

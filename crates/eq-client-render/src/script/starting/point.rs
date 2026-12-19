@@ -14,7 +14,11 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
         ..
     } = frame;
     match step {
-        Step::Click(_) | Step::RightClick(_) | Step::ClickWith { .. } | Step::HoldClick(..) => {
+        Step::Resize(..)
+        | Step::Click(_)
+        | Step::RightClick(_)
+        | Step::ClickWith { .. }
+        | Step::HoldClick(..) => {
             // The script pointer leaves the control a hover rested on.
             script.pointed = script.hovering.take().or(script.pointed);
             if !script.background_owns_input()

@@ -78,6 +78,9 @@ Run a script from the workbench while logged in to act on your current character
   Choose the key from the current movement bindings. The world-look step
   still applies its ordinary focus, viewport, admission and camera checks.
 - `click(target...)`: left-click a named control.
+  For `click("answer", "no")`, wait for a fresh question to appear. Named
+  confirmation buttons use the skin's `ScreenID`. The stock No button has
+  `ScreenID` `No_Button` and XML item name `CD_No_Button`.
 - `right_click(target...)`: right-click a named control.
 - `click_with(keys, target...)` and `right_click_with(keys, target...)`: click a named control with modifier keys held, as a person holds them. `keys` is `"shift"`, `"ctrl"`, `"alt"` or a chord of them such as `"ctrl+shift"`. The keys go down with the button and come up the frame after it, so each window reads them as it reads yours. For example:
   - `right_click("slot", 22)` uses the item on release;
@@ -94,6 +97,15 @@ Run a script from the workbench while logged in to act on your current character
 - `click("spawn", admission, id, revision)`, `click("object", admission, drop_id)` and `click("door", admission, id)`, with `right_click` and `click_with` for a spawn: click a thing in the world, by the ids a fresh `report()` gives. The click obeys what is on screen: it acts only where the scene's own pick names that thing right now, so a thing a person couldn't click from here refuses the step and nothing is sent. A door takes a person's two clicks. See [World](targets.md#world).
 - `hold_click(milliseconds, target...)`: hold the left button on a control.
 - `drag(window, x, y)`: move a named window to logical screen pixels.
+- `resize("chat", "bottom_right", 48, 24)` drags a visible, resizable window's
+  edge or corner. Choose `left`, `right`, `top`, `bottom`, `top_left`, `top_right`,
+  `bottom_left` or `bottom_right`. The last two numbers are signed horizontal
+  and vertical distances in the frame's logical pixels (each from -10000 to
+  10000). Use zero for an unused axis. At least one distance must move an edge.
+  For example, `resize("chat", "left", -20, 0)` widens the window to the left.
+  The pointer needs an exposed handle and an on-screen destination. Normal size
+  and position limits apply. The step fails if the size stays unchanged or
+  capture is lost. Canceling can leave the window partially resized.
 - `wheel("world", lines)`: turn the wheel over visible world space, from -64 to
   64 lines; positive zooms inward, negative outward.
 - `look("world", dx, dy, milliseconds)`: hold right over visible world space and

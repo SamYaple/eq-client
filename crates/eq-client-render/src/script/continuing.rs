@@ -33,6 +33,16 @@ pub(super) fn finished(mut frame: Frame<'_, '_, '_>, step: &Step, since: Duratio
         }
     }
     let done = match step {
+        Step::Resize(name, edges, delta) => {
+            match resize::advance(frame.again(), name, *edges, *delta, elapsed) {
+                Ok(done) => done,
+                Err(reason) => {
+                    frame.script.cancel_press(frame.buttons, frame.commands);
+                    frame.script.stop(frame.keys, frame.mouse, reason);
+                    false
+                }
+            }
+        }
         Step::Walk(..) | Step::WalkObject { .. } | Step::WalkPlace { .. } => {
             walk::carried(frame.again(), step, elapsed)
         }

@@ -1828,37 +1828,77 @@ fn scripted_loot_input(
 
 #[test]
 fn scripted_drop_click_uses_the_inventory_button_and_ordinary_confirmation() {
-    drop_script(false);
+    drop_script(false, r#"click("answer", "yes")"#, DropAnswer::Click(true));
 }
 
 #[test]
 fn script_world_click_runs_the_scene_release_and_default_confirmation() {
-    drop_script(true);
+    drop_script(true, r#"click("answer", "yes")"#, DropAnswer::Click(true));
 }
 
-#[allow(clippy::too_many_lines)] // Run both initiators through the same complete UI fixture.
-fn drop_script(world_gesture: bool) {
+#[test]
+fn scripted_drop_answer_no_keeps_the_cursor_on_the_first_click() {
+    for world in [false, true] {
+        drop_script(world, r#"click("answer", "no")"#, DropAnswer::Click(false));
+    }
+}
+
+#[test]
+fn scripted_drop_answers_by_screen_id_reach_the_same_buttons() {
+    for world in [false, true] {
+        for (id, yes) in [("No_Button", false), ("Yes_Button", true)] {
+            drop_script(
+                world,
+                &format!(r#"click("button", "confirmation", "{id}")"#),
+                DropAnswer::Click(yes),
+            );
+        }
+    }
+}
+
+#[test]
+fn scripted_drop_xml_piece_name_misses_a_visible_question() {
+    drop_script(
+        true,
+        r#"click("button", "confirmation", "CD_No_Button")"#,
+        DropAnswer::WrongName,
+    );
+}
+
+#[test]
+fn scripted_drop_answer_no_misses_an_expired_question() {
+    drop_script(true, r#"click("answer", "no")"#, DropAnswer::Expired);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DropAnswer {
+    Click(bool),
+    WrongName,
+    Expired,
+}
+
+fn drop_script(world_gesture: bool, answer: &str, expected: DropAnswer) {
     use crate::{
-        confirm::{AnswerButton, Asked, Question},
-        inventory::ground_drop::{DropButton, input},
+        confirm::{Asked, Question},
+        inventory::ground_drop::input,
         online::{OnlineState, testing},
-        windows::{Shown, WindowId},
     };
     use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
 
-    let (mut app, _) = background(vec![
-        Step::Click(if world_gesture {
-            ClickTarget::World {
-                admission: 7,
-                x: 400,
-                y: 300,
-            }
-        } else {
-            ClickTarget::Drop
-        }),
-        Step::Wait(Duration::from_millis(100)),
-        Step::Click(ClickTarget::Answer(true)),
-    ]);
+    let start = if world_gesture {
+        r#"click("world", 7, 400, 300)"#
+    } else {
+        r#"click("drop")"#
+    };
+    let wait = if expected == DropAnswer::Expired {
+        20_500
+    } else {
+        100
+    };
+    let source = format!("{start}\nwait({wait})\n{answer}\n");
+    let program = Program::parse(&source, Path::new(".")).unwrap();
+    let (mut app, _) = background(Vec::new());
+    app.insert_resource(Script::from_program(program).input_mode(InputMode::Background));
     let mut online = OnlineState::new(true);
     testing::admit(&mut online, 7, testing::player(9));
     testing::empty_carried_coins(&mut online);
@@ -1868,6 +1908,7 @@ fn drop_script(world_gesture: bool) {
     item.stack_count = None;
     item.rules.ground_drop_serial = std::num::NonZeroU32::new(17);
     testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item.clone()]));
+    let revision = online.world().inventory().revision();
     let (sender, receiver) = std::sync::mpsc::sync_channel(4);
     app.insert_resource(online)
         .insert_resource(crate::outbox::Outbox::new(Some(sender)))
@@ -1876,6 +1917,51 @@ fn drop_script(world_gesture: bool) {
             Update,
             (crate::confirm::buttons, input, crate::confirm::window).chain(),
         );
+    drop_input(&mut app, world_gesture);
+    let prompt = Question::DropItem {
+        request_id: 1,
+        session_id: 7,
+        revision,
+        item_id: item.details.id,
+    };
+    run_drop_answer(&mut app, prompt, expected, &receiver);
+    let world = app.world().resource::<OnlineState>().world();
+    assert_eq!(
+        world.inventory().items().get(&InventorySlot::CURSOR),
+        Some(&item)
+    );
+    assert_eq!(world.inventory().revision(), revision);
+    assert_eq!(
+        app.world()
+            .resource::<crate::inventory::InventoryState>()
+            .cursor_drop_hidden(world),
+        expected == DropAnswer::Click(true)
+    );
+    if expected != DropAnswer::Click(true) {
+        assert!(receiver.try_recv().is_err());
+        return;
+    }
+    let eq_client_core::ClientCommand::Inventory(Stamped {
+        stamp,
+        command: InventoryCommand::Drop(request),
+    }) = receiver.try_recv().unwrap()
+    else {
+        panic!("expected one confirmed drop");
+    };
+    assert_eq!(request.revision, revision);
+    assert_eq!(
+        (stamp.session_id, request.own_id, request.item),
+        (7, 9, item)
+    );
+    assert!(receiver.try_recv().is_err());
+}
+
+fn drop_input(app: &mut App, world_gesture: bool) {
+    use crate::{
+        inventory::ground_drop::{DropButton, input},
+        windows::{Shown, WindowId},
+    };
+
     if world_gesture {
         app.init_resource::<crate::entities::NearbyEntities>()
             .add_systems(
@@ -1914,46 +2000,161 @@ fn drop_script(world_gesture: bool) {
             laid_out(Vec2::new(240.0, 360.0), 40.0, 1),
         ));
     }
+}
+
+fn run_drop_answer(
+    app: &mut App,
+    prompt: crate::confirm::Question,
+    expected: DropAnswer,
+    receiver: &std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+) {
+    use crate::{
+        clicks::LeftButton,
+        confirm::{AnswerButton, Asked},
+        real_clock::TestNow,
+        skinned::SkinId,
+        windows::{Shown, WindowId},
+    };
+
     let dialog = app.world_mut().spawn(Node::default()).id();
-    app.world_mut().spawn((
-        Button,
-        AnswerButton(true),
-        ChildOf(dialog),
-        laid_out(Vec2::new(600.0, 360.0), 40.0, 2),
-    ));
+    let buttons = [(true, "Yes_Button", 600.0), (false, "No_Button", 700.0)].map(|(yes, id, x)| {
+        let entity = app
+            .world_mut()
+            .spawn((
+                Button,
+                AnswerButton(yes),
+                SkinId {
+                    window: WindowId::Confirmation,
+                    id: id.into(),
+                },
+                ChildOf(dialog),
+                laid_out(Vec2::new(x, 360.0), 40.0, 2),
+            ))
+            .id();
+        (entity, yes)
+    });
+    let startup = app.world().resource::<Time<Real>>().startup();
+    let expired = expected == DropAnswer::Expired;
+    let skip = if expired { 20_000 } else { 0 };
+    let showing = |app: &App| {
+        let shown = app.world().resource::<Shown>();
+        shown.is_open(WindowId::Confirmation)
+    };
     let mut asked = false;
+    let mut checked_piece = false;
+    let mut pressed = None;
+    let mut clicked = None;
     for ms in (0..=1_500).step_by(10) {
-        let visible = app
-            .world()
-            .resource::<Shown>()
-            .is_open(WindowId::Confirmation);
+        let before = app.world().resource::<Asked>().question();
+        let visible = showing(app);
         app.world_mut().get_mut::<Node>(dialog).unwrap().display = if visible {
             Display::Flex
         } else {
             Display::None
         };
-        frame_at(&mut app, ms);
-        if matches!(
-            app.world().resource::<Asked>().question(),
-            Some(Question::DropItem { .. })
-        ) {
+        // Skip idle frames inside the long wait. Both clocks pass the real drop deadline.
+        let at = if ms >= 600 { ms + skip } else { ms };
+        app.insert_resource(TestNow(startup + Duration::from_millis(at)));
+        checked_piece |= drop_answer_frame(app, at, prompt);
+        let after = app.world().resource::<Asked>().question();
+        if ms == 600 && expired {
+            assert_eq!((before, after), (Some(prompt), None));
+            assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Running);
+        }
+        if after.is_some() {
+            assert_eq!(after, Some(prompt));
             asked = true;
             assert!(receiver.try_recv().is_err());
         }
+        for (entity, yes) in buttons {
+            if interaction(app, entity) == Interaction::Pressed {
+                assert!(visible);
+                assert_eq!((before, after), (Some(prompt), Some(prompt)));
+                assert!(pressed.replace(yes).is_none());
+            }
+            if app.world().resource::<LeftButton>().clicked(entity) {
+                assert!(visible);
+                assert_eq!((before, after), (Some(prompt), None));
+                assert_eq!(pressed, Some(yes));
+                assert!(clicked.replace(yes).is_none());
+            }
+        }
     }
     assert!(asked);
-    let eq_client_core::ClientCommand::Inventory(Stamped {
-        stamp,
-        command: InventoryCommand::Drop(request),
-    }) = receiver.try_recv().unwrap()
-    else {
-        panic!("expected one confirmed drop");
+    let status = app.world().resource::<RunStatus>();
+    match expected {
+        DropAnswer::Click(yes) => {
+            assert_eq!(status.phase(), Phase::Completed);
+            assert_eq!((pressed, clicked), (Some(yes), Some(yes)));
+        }
+        DropAnswer::WrongName | DropAnswer::Expired => {
+            assert_eq!(status.phase(), Phase::Failed);
+            assert_eq!(status.line(), Some(3));
+            let event = status.events().back().unwrap();
+            assert!(event.message.contains("click target is not visible"));
+            assert_eq!((pressed, clicked), (None, None));
+        }
+    }
+    assert_eq!(checked_piece, expected == DropAnswer::WrongName);
+    assert!(!app.world().contains_resource::<Script>());
+    let owner = app.world().resource::<Asked>();
+    assert!(owner.question().is_none());
+    assert!(!owner.has_pending_answer());
+    assert!(!showing(app));
+}
+
+/// On the XML-name attempt, check the actual lookup immediately before the driver
+/// runs and the ordinary focus cleanup in the same frame.
+fn drop_answer_frame(app: &mut App, at: u64, prompt: crate::confirm::Question) -> bool {
+    use crate::{
+        confirm::Asked,
+        keys::Keys,
+        windows::{Shown, WindowId},
     };
-    assert_eq!(
-        (stamp.session_id, request.own_id, request.item),
-        (7, 9, item)
+    use bevy::ecs::system::SystemState;
+
+    let piece = ClickTarget::Button("confirmation", "CD_No_Button");
+    let attempting = app.world().get_resource::<Script>().is_some_and(|script| {
+        matches!(script.current.as_ref(), Some((Step::Click(target), _)) if *target == piece)
+    });
+    if !attempting {
+        frame_at(app, at);
+        return false;
+    }
+
+    assert_eq!(app.world().resource::<Asked>().question(), Some(prompt));
+    assert!(
+        app.world()
+            .resource::<Shown>()
+            .is_open(WindowId::Confirmation)
     );
-    assert!(receiver.try_recv().is_err());
+    let mut state =
+        SystemState::<(Buttons, Layout, Keys, Query<&Window, With<PrimaryWindow>>)>::new(
+            app.world_mut(),
+        );
+    let (buttons, layout, keys, windows) = state.get_mut(app.world_mut()).unwrap();
+    assert!(!windows.single().unwrap().focused);
+    assert!(keys.window_focused());
+    let no = find(ClickTarget::Answer(false), &buttons, &layout).unwrap();
+    let named = ClickTarget::Button("confirmation", "No_Button");
+    assert_eq!(find(named, &buttons, &layout), Some(no));
+    assert_eq!(find(piece, &buttons, &layout), None);
+
+    frame_at(app, at);
+    // The failed background script relinquishes input before the ground-drop
+    // owner runs. The unfocused window then loses the unanswered question.
+    let script = app.world().resource::<Script>();
+    assert_eq!(script.status().phase(), Phase::Failed);
+    assert!(!script.unattended());
+    let (_, _, keys, _) = state.get_mut(app.world_mut()).unwrap();
+    assert!(!keys.window_focused());
+    assert!(app.world().resource::<Asked>().question().is_none());
+    assert!(
+        !app.world()
+            .resource::<Shown>()
+            .is_open(WindowId::Confirmation)
+    );
+    true
 }
 
 /// A duel question shown, its Yes laid out as the skin draws it (with

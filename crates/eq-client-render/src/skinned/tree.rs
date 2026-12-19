@@ -316,6 +316,16 @@ pub(super) fn text_box(
         area.height,
     ));
     skin.text_box(id, owner, &mut boxed);
+    // Wait for the skin's binding so only controls that already take clicks
+    // gain a script target. Keep any identity supplied by the editor itself.
+    if let Some(id) = id.filter(|id| !id.is_empty()) {
+        let id = id.to_owned();
+        boxed.queue(move |mut field: EntityWorldMut| {
+            if field.contains::<Interaction>() && !field.contains::<super::SkinId>() {
+                field.insert(super::SkinId { window: owner, id });
+            }
+        });
+    }
     boxed.with_children(|frame| {
         let client = text_client(frame, art, text.template.as_ref(), area);
         let ink = text.color.map_or(theme::INK_BRIGHT, rgb);

@@ -225,7 +225,8 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
                 return;
             }
         }
-        Step::Click(..)
+        Step::Resize(..)
+        | Step::Click(..)
         | Step::RightClick(..)
         | Step::ClickWith { .. }
         | Step::HoldClick(..)

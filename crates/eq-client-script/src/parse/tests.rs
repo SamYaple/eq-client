@@ -1638,3 +1638,40 @@ fn raid_notes_selector_parses_one_based_rows_without_changing_legacy_forms() {
         assert!(parse(bad, Path::new(".")).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn resize_parses_signed_edge_and_corner_deltas_only() {
+    let base = Path::new("private");
+    for (edge, x, y) in [
+        ("left", -1, 0),
+        ("right", 1, 0),
+        ("top", 0, -1),
+        ("bottom", 0, 1),
+        ("top_left", -1, -1),
+        ("top_right", 1, -1),
+        ("bottom_left", -1, 1),
+        ("bottom_right", 1, 1),
+    ] {
+        let source = format!(r#"resize("chat-group-1", "{edge}", {x}, {y})"#);
+        assert_eq!(
+            parse(&source, base).unwrap(),
+            [Step::Resize(
+                "chat-group-1".into(),
+                (x, y),
+                bevy_math::Vec2::new(f32::from(x), f32::from(y))
+            )]
+        );
+    }
+    for bad in [
+        r#"resize("chat", "left", 10)"#,
+        r#"resize("nowhere", "right", 1, 0)"#,
+        r#"resize("chat", "middle", 2, 0)"#,
+        r#"resize("chat", "left", 0, 0)"#,
+        r#"resize("chat", "left", 10, 1)"#,
+        r#"resize("chat", "bottom", -1, 1)"#,
+        r#"resize("chat", "bottom_right", 1, 10001)"#,
+    ] {
+        assert!(parse(bad, base).is_err(), "{bad}");
+    }
+    assert!(super::parse_words("resize", &["chat", "top", "0", "NaN"]).is_err());
+}

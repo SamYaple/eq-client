@@ -204,7 +204,7 @@ pub(super) fn aim_click(
 pub(super) fn press(
     commands: &mut Commands,
     entity: Entity,
-    target: ClickTarget,
+    target: impl Into<Option<ClickTarget>>,
     buttons: &mut Buttons,
     pointers: &mut Pointers,
 ) {
@@ -214,8 +214,8 @@ pub(super) fn press(
     let Ok((_, mut interaction, .., (slider, ..))) = buttons.get_mut(entity) else {
         return;
     };
-    if let (ClickTarget::Slider(_, percent), Some(slider), Ok(mut pointer)) =
-        (target, slider, pointers.get_mut(entity))
+    if let (Some(ClickTarget::Slider(_, percent)), Some(slider), Ok(mut pointer)) =
+        (target.into(), slider, pointers.get_mut(entity))
     {
         pointer.normalized = Some(Vec2::new(slider.across(f32::from(percent) / 100.0), 0.0));
     }

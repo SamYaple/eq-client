@@ -563,3 +563,223 @@ fn resize_opposite_edges_stay_anchored_at_limits() {
         }
     }
 }
+
+fn resize_script(scale: f32, source: &str) -> (App, Entity) {
+    use crate::{
+        script,
+        windows::{Moves, WindowId},
+    };
+    let (mut app, frame) = fixture(scale, true);
+    app.world_mut().entity_mut(frame).insert((
+        WindowId::Chat,
+        InheritedVisibility::VISIBLE,
+        bevy::ui::ComputedStackIndex(1),
+    ));
+    let program = script::Program::parse(source, std::path::Path::new(".")).unwrap();
+    app.init_resource::<Moves>()
+        .init_resource::<script::RunStatus>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowFocused>()
+        .add_message::<AppExit>()
+        .add_systems(PreUpdate, script::drive.before(crate::clicks::track))
+        .add_systems(Update, script::observe)
+        .insert_resource(script::Script::from_program(program));
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+        .single(world)
+        .unwrap();
+    world.write_message(bevy::window::WindowFocused {
+        window,
+        focused: true,
+    });
+    (app, frame)
+}
+
+fn resize_tick(app: &mut App, ms: u64) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear();
+    let mut time = app.world_mut().resource_mut::<Time<Real>>();
+    let start = time.startup();
+    time.update_with_instant(start + std::time::Duration::from_millis(ms));
+    app.update();
+}
+
+fn resize_finished(app: &App, expected: crate::script::Phase) {
+    let world = app.world();
+    let status = world.resource::<crate::script::RunStatus>();
+    assert_eq!(status.phase(), expected, "{status:?}");
+    assert!(world.resource::<DragState>().active.is_none());
+    assert!(
+        !world
+            .resource::<ButtonInput<MouseButton>>()
+            .pressed(MouseButton::Left)
+    );
+    assert_eq!(world.resource::<super::super::Moves>().0, []);
+}
+
+#[test]
+fn scripted_resize_holds_a_real_edge_or_corner_then_releases_at_each_scale() {
+    for scale in [0.75, 1.0, 1.5, 2.25] {
+        for (source, edges, expected) in [
+            (
+                r#"resize("chat", "bottom_right", 48, 24)"#,
+                Edges { x: 1, y: 1 },
+                (100., 80., 448., 274.),
+            ),
+            (
+                r#"resize("chat", "left", -20, 0)"#,
+                Edges { x: -1, y: 0 },
+                (80., 80., 420., 250.),
+            ),
+        ] {
+            let (mut app, frame) = resize_script(scale, source);
+            let mut held_frames = 0;
+            let mut releases = 0;
+            for ms in (0..=960).step_by(16) {
+                resize_tick(&mut app, ms);
+                let world = app.world();
+                let mouse = world.resource::<ButtonInput<MouseButton>>();
+                if mouse.pressed(MouseButton::Left) {
+                    let drag = world.resource::<DragState>().active.as_ref().unwrap();
+                    assert_eq!((drag.frame, drag.edges), (frame, Some(edges)));
+                    held_frames += 1;
+                } else if mouse.just_released(MouseButton::Left) {
+                    releases += 1;
+                    assert!(world.resource::<DragState>().active.is_none());
+                }
+            }
+            resize_finished(&app, crate::script::Phase::Completed);
+            assert!(held_frames > 1);
+            assert_eq!(releases, 1);
+            let node = app.world().get::<Node>(frame).unwrap();
+            assert_eq!(
+                (node.left, node.top, node.width, node.height),
+                (
+                    px(expected.0),
+                    px(expected.1),
+                    px(expected.2),
+                    px(expected.3)
+                ),
+                "{source} scale {scale}"
+            );
+            assert_eq!(
+                app.world().get::<Frame>(frame).unwrap().preferred_size(),
+                Some(Vec2::new(expected.2, expected.3))
+            );
+        }
+    }
+}
+
+#[test]
+fn scripted_resize_accepts_a_child_handle_and_respects_the_user_minimum() {
+    let (mut app, frame) = resize_script(1.0, r#"resize("chat", "right", -300, 0)"#);
+    let handle = app
+        .world_mut()
+        .spawn((
+            Button,
+            DragHandle(frame),
+            ChildOf(frame),
+            InheritedVisibility::VISIBLE,
+            ComputedNode {
+                size: Vec2::new(6.0, 250.0),
+                ..default()
+            },
+            UiGlobalTransform::from_translation(Vec2::new(497.0, 205.0)),
+            bevy::ui::ComputedStackIndex(2),
+        ))
+        .id();
+    let mut pressed = false;
+    for ms in (0..=960).step_by(16) {
+        resize_tick(&mut app, ms);
+        pressed |= app.world().get::<Interaction>(handle) == Some(&Interaction::Pressed);
+    }
+    resize_finished(&app, crate::script::Phase::Completed);
+    assert!(pressed);
+    assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(MINIMUM.x));
+}
+
+#[test]
+fn scripted_resize_rejects_unreachable_or_ineligible_edges_without_moving() {
+    for case in [
+        "covered",
+        "locked",
+        "collapsed",
+        "fixed",
+        "outside",
+        "clamped",
+    ] {
+        let source = if case == "outside" {
+            r#"resize("chat", "right", 4000, 0)"#
+        } else if case == "clamped" {
+            r#"resize("chat", "right", -20, 0)"#
+        } else {
+            r#"resize("chat", "right", 20, 0)"#
+        };
+        let (mut app, frame) = resize_script(1.0, source);
+        let world = app.world_mut();
+        match case {
+            "covered" => {
+                world.spawn((
+                    Button,
+                    InheritedVisibility::VISIBLE,
+                    ComputedNode {
+                        size: Vec2::new(20.0, 260.0),
+                        ..default()
+                    },
+                    UiGlobalTransform::from_translation(Vec2::new(500.0, 205.0)),
+                    bevy::ui::ComputedStackIndex(3),
+                ));
+            }
+            "locked" => {
+                world.entity_mut(frame).insert(PositionLocked);
+            }
+            "collapsed" => world.get_mut::<Frame>(frame).unwrap().minimized = true,
+            "fixed" => world.get_mut::<Frame>(frame).unwrap().resize_scope = None,
+            "clamped" => world.get_mut::<Node>(frame).unwrap().min_width = px(400),
+            _ => {}
+        }
+        for ms in (0..=960).step_by(16) {
+            resize_tick(&mut app, ms);
+        }
+        resize_finished(&app, crate::script::Phase::Failed);
+        let node = app.world().get::<Node>(frame).unwrap();
+        assert_eq!(
+            (node.left, node.top, node.width, node.height),
+            (px(100), px(80), px(400), px(250)),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn scripted_resize_requires_owner_capture_and_stops_on_loss_of_focus_or_layout() {
+    for case in ["focus", "layout", "lock"] {
+        let (mut app, frame) = resize_script(1.0, r#"resize("chat", "right", 70, 0)"#);
+        let mut interrupted = false;
+        for ms in (0..=960).step_by(16) {
+            resize_tick(&mut app, ms);
+            let world = app.world_mut();
+            if !interrupted && world.resource::<DragState>().active.is_some() {
+                interrupted = true;
+                match case {
+                    "focus" => {
+                        world
+                            .query::<&mut Window>()
+                            .single_mut(world)
+                            .unwrap()
+                            .focused = false;
+                    }
+                    "layout" => world.get_mut::<Frame>(frame).unwrap().layout_revision += 1,
+                    _ => {
+                        world.entity_mut(frame).insert(PositionLocked);
+                    }
+                }
+            }
+        }
+        assert!(interrupted, "{case}");
+        resize_finished(&app, crate::script::Phase::Failed);
+        assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(400));
+    }
+}

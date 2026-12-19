@@ -22,12 +22,29 @@ impl Size {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Edges {
+pub(crate) struct Edges {
     pub x: i8,
     pub y: i8,
 }
 
 impl Edges {
+    /// Try the middle of the requested band first, then clear stretches
+    /// along it. The same edge test as a real press must accept the point.
+    pub(crate) fn points(self, size: Vec2) -> impl Iterator<Item = Vec2> {
+        [0.5, 0.25, 0.75, 0.1, 0.9]
+            .into_iter()
+            .take(if self.x != 0 && self.y != 0 { 1 } else { 5 })
+            .filter_map(move |fraction| {
+                let axis = |side, extent: f32| match side {
+                    -1 => BAND * 0.5,
+                    1 => extent - BAND * 0.5,
+                    _ => fraction * extent,
+                };
+                let at = Vec2::new(axis(self.x, size.x), axis(self.y, size.y));
+                (Self::at(at, size) == Some(self)).then_some(at)
+            })
+    }
+
     /// A selected axis starts at measured bounds. Preserve an untouched explicit
     /// logical axis: rounded physical edges can normalize below its minimum,
     /// and retained child layout consumes that explicit size, not the UI minimum.

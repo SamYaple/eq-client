@@ -41,6 +41,7 @@ mod scene_click;
 pub(super) use crate::motion::drops;
 pub(crate) mod pointer;
 mod report;
+pub(crate) mod resize;
 mod safeguards;
 mod scope;
 mod screenshot;
@@ -145,6 +146,7 @@ pub struct Script {
     clicked: Option<MouseButton>,
     /// A bounded semantic gesture captured over visible world space.
     world_gesture: Option<input::world::WorldGesture>,
+    pub(crate) resize: Option<resize::Gesture>,
     /// The control a scripted click pressed, which the pointer is over as
     /// the button is let go.
     pressed: Option<Entity>,
@@ -323,6 +325,7 @@ impl Script {
             guidance: None,
             clicked: None,
             world_gesture: None,
+            resize: None,
             pressed: None,
             scene: None,
             started: None,
@@ -871,6 +874,7 @@ impl Script {
 
     fn release_step(&mut self, keys: &mut Keyboard, mouse: &mut ButtonInput<MouseButton>) {
         self.world_gesture = None;
+        self.resize = None;
         for key in self.held.drain(..) {
             if !self.latched.contains(&key) {
                 keys.release(key);

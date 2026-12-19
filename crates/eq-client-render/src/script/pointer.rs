@@ -18,7 +18,11 @@ use bevy::{
     window::{PrimaryWindow, SystemCursorIcon},
 };
 
-use crate::windows::pointer::{LINE_PIXELS, TakesWheel, Wheel};
+use crate::windows::{
+    DragHandle, DragState, Frame, PositionLocked, WindowId,
+    pointer::{LINE_PIXELS, TakesWheel, Wheel},
+    resize::Edges,
+};
 
 /// How long the script pointer takes to glide to a control.
 pub(super) const GLIDE: Duration = Duration::from_millis(250);
@@ -109,6 +113,9 @@ pub(crate) struct Aim<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     cameras: Query<'w, 's, &'static Camera, With<crate::OrbitCamera>>,
     nodes: Nodes<'w, 's>,
+    frames: Query<'w, 's, (Entity, &'static WindowId, &'static Frame), Without<PositionLocked>>,
+    handles: Query<'w, 's, &'static DragHandle>,
+    pub(super) drag: Option<Res<'w, DragState>>,
     world_ui: crate::windows::pointer::WorldUi<'w, 's>,
     clipping: Query<
         'w,
@@ -133,6 +140,46 @@ pub(crate) struct Aim<'w, 's> {
 }
 
 impl Aim<'_, '_> {
+    /// Resolve a press on the measured frame, allowing a border handle that
+    /// belongs to that same frame. Both ends are in physical canvas pixels.
+    pub(super) fn edge(
+        &self,
+        id: WindowId,
+        edges: Edges,
+        delta: Vec2,
+    ) -> Option<super::resize::DragPath> {
+        let mut candidates = self
+            .frames
+            .iter()
+            .filter(|(_, window, state)| **window == id && state.resizable());
+        let (frame, _, _) = candidates.next()?;
+        if candidates.next().is_some() || self.drag.as_ref()?.dragging() {
+            return None;
+        }
+        let (_, transform, node, _, visibility, ..) = self.nodes.get(frame).ok()?;
+        let inverse = node.inverse_scale_factor();
+        if !visibility?.get() || !inverse.is_finite() || inverse <= 0.0 {
+            return None;
+        }
+        let bounds = self.windows.single().ok()?.physical_size().as_vec2();
+        let inside = |p: Vec2| p.cmpge(Vec2::ZERO).all() && p.cmplt(bounds).all();
+        edges.points(node.size() * inverse).find_map(|local| {
+            let from = transform.transform_point2(local / inverse - node.size() * 0.5);
+            let to = from + transform.matrix2 * (delta / inverse);
+            if !inside(from) || !inside(to) {
+                return None;
+            }
+            let handle = self.under(from / self.scale())?;
+            (self.handles.get(handle).ok()?.0 == frame).then_some(super::resize::DragPath {
+                frame,
+                handle,
+                edges,
+                from,
+                to,
+            })
+        })
+    }
+
     /// A visible world point, using the same blocking geometry as native
     /// world input. Prefer the center, then a small finite viewport grid.
     pub(super) fn world_at(&self) -> Option<Vec2> {
