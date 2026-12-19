@@ -1249,7 +1249,7 @@ fn slash_click(window: &str, words: &[&str]) -> Result<ClickTarget, String> {
         ["invite"] => ClickTarget::Button("group", "InviteButton"),
         ["follow"] => ClickTarget::GroupJoin,
         ["disband"] => ClickTarget::Button("group", "DisbandButton"),
-        ["decline"] => ClickTarget::Slash("/disband"),
+        ["decline"] => ClickTarget::Button("group", "DeclineButton"),
         _ => return Err("expected invite, follow, disband or decline".into()),
     })
 }

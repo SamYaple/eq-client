@@ -1675,3 +1675,12 @@ fn resize_parses_signed_edge_and_corner_deltas_only() {
     }
     assert!(super::parse_words("resize", &["chat", "top", "0", "NaN"]).is_err());
 }
+
+#[test]
+fn group_decline_click_targets_the_invitation_button() {
+    let steps = parse(r#"click("group", "decline")"#, Path::new(".")).unwrap();
+    assert_eq!(
+        steps,
+        [Step::Click(ClickTarget::Button("group", "DeclineButton"))]
+    );
+}
