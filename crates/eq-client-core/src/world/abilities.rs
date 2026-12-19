@@ -18,8 +18,9 @@ pub(super) struct Abilities {
     /// When each ability timer the session started runs out; servers keep
     /// them across zones.
     timers: BTreeMap<Recovery, Instant>,
-    /// Local Hide button selected by a sent use; not a world invisibility flag.
-    pub(super) hide_selected: bool,
+    /// The local Hide button remembers the position where hiding started.
+    /// World invisibility and skill reuse are independent.
+    pub(super) hide_origin: Option<crate::WorldPosition>,
     /// The abilities the server type offers, once the session says.
     offered: Option<Vec<Ability>>,
 }
@@ -82,6 +83,15 @@ const fn coin_words(coin: Coin) -> &'static str {
     }
 }
 
+/// Local Hide messages use the installed skill text and colour.
+fn hide_feedback(id: u32) -> Notice {
+    Notice::ServerString {
+        id,
+        arguments: Vec::new(),
+        message_type: Some(270),
+    }
+}
+
 impl ClientWorld {
     /// Whether Titanium input is waiting for an ability reply in the current zone.
     #[must_use]
@@ -101,10 +111,44 @@ impl ClientWorld {
         self.in_world()
             && self.displays_stealth()
             && match ability {
-                Ability::Hide => self.abilities.hide_selected,
+                Ability::Hide => self.abilities.hide_origin.is_some(),
                 Ability::Sneak => self.player.as_ref().is_some_and(|p| p.appearance.sneaking),
                 _ => false,
             }
+    }
+
+    /// Check the admitted player's accepted steps and authoritative placements.
+    /// Hide compares whole coordinates with the original spot, even if the
+    /// player got here in a series of small steps.
+    pub(super) fn check_hide_movement(&mut self, news: &mut Changes) {
+        let Some(origin) = self.abilities.hide_origin else {
+            return;
+        };
+        if !self.in_world() || !self.displays_stealth() {
+            return;
+        }
+        let Some(position) = news.placed.or_else(|| {
+            news.moved
+                .as_ref()
+                .filter(|step| step.refused.is_none())
+                .map(|step| step.position)
+        }) else {
+            return;
+        };
+        let Some(player) = self.player.as_ref() else {
+            return;
+        };
+        if player.class == Some(9) && player.appearance.sneaking {
+            return;
+        }
+        let distance = |a: f32, b: f32| (a.trunc() - b.trunc()).abs();
+        if distance(position.x, origin.x) >= 1.0
+            || distance(position.y, origin.y) >= 1.0
+            || distance(position.z, origin.z) > 5.0
+        {
+            self.abilities.hide_origin = None;
+            news.notices.push(hide_feedback(12682));
+        }
     }
 
     pub(super) fn end_stealth(&mut self, news: &mut Changes) {
@@ -122,7 +166,7 @@ impl ClientWorld {
                 });
             }
         }
-        self.abilities.hide_selected = false;
+        self.abilities.hide_origin = None;
         if let Some(player) = self.player.as_mut() {
             player
                 .appearance
@@ -190,7 +234,10 @@ impl ClientWorld {
         changes: &mut Changes,
     ) {
         if ability == Ability::Hide && self.displays_stealth() {
-            self.abilities.hide_selected = true;
+            self.abilities.hide_origin = self.player.as_ref().map(|player| player.position);
+            if string_id.is_none() {
+                changes.notices.push(hide_feedback(12425));
+            }
         }
         if let Some(recovery) = ability.recovery() {
             self.abilities.start(recovery, now + ready_in);
