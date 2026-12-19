@@ -170,8 +170,10 @@ where it has one. The track list keeps the server's order and colours each
 name by the track window's rule; Cancel stops tracking as `/stoptracking`
 does. Each Actions window ability button holds what the player chooses
 from the skills picker, as the program has it (reads R17 and R17b); until
-the first choice the buttons follow the installed client's saved choice or
-the client's own order, and nothing is saved (checklist 6.448). Labelled:
+the first choice they use the installed client's saved choices where present,
+and nothing is saved. Unassigned Abilities buttons show 1 through 6 and stay
+empty until chosen; learning skills does not fill or reorder them. Combat
+keeps its existing defaults (checklist 6.448). Labelled:
 the row text and columns, and the numbers the client cannot use yet, the
 specials 111, 114 and 115 and skills 16, 71 and 72, kept on a button but
 left out of the list (6.449); Harm Touch and Lay on Hands offered by class

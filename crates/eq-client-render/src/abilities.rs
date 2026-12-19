@@ -1,8 +1,8 @@
 //! The abilities on the skin's Actions window, as the official client has
 //! them: the Combat page's four buttons and the Abilities page's six. Each
 //! holds the ability the player chose for it from the skills picker
-//! ([`picker`], read R17), or until the first choice this client's own
-//! order ([`choices`]), named on its button and greyed while its recovery
+//! ([`picker`], read R17). Unassigned Abilities buttons show their numbers;
+//! Combat keeps its existing defaults ([`choices`]). Each is greyed while its recovery
 //! timer runs. A click uses one, and Ctrl and a number binds the one
 //! under the pointer to the action bar, as gems and items bind. The session
 //! says why an ability did not go.

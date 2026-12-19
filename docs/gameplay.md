@@ -893,6 +893,9 @@ them. A social or the chat also takes these Titanium commands:
   ride a mount or have a buff whose effects the spell data can't name.
 - `/doability 1` to `/doability 10` press the Actions window's ability
   buttons: 1 to 6 on the Abilities page, 7 to 10 on the Combat page.
+  Unassigned Abilities buttons show their slot number and remain empty until
+  you choose a skill. Learning a skill never assigns or reorders those buttons;
+  saved choices and Combat defaults are retained.
 - `/memspellset 3` or `/memspellset Heal` memorizes a saved spell set, by its
   number in name order or the start of its name. It opens the Spellbook.
 - `/hotbutton Name 4 /say Hello` makes a social named Name, or rewrites the

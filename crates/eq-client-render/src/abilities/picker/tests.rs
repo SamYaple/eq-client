@@ -248,3 +248,23 @@ fn a_left_click_opens_the_picker_only_on_an_empty_button() {
     assert!(!shown(&app));
     assert!(rx.try_recv().is_err());
 }
+
+#[test]
+fn a_left_click_on_an_unassigned_ability_opens_the_picker_without_using_a_skill() {
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    let mut app = app();
+    app.insert_resource(crate::outbox::Outbox::new(Some(tx)))
+        .add_systems(Update, super::super::input.before(window));
+    // The unmodified fixture has learned skills: an untouched slot must still
+    // remain empty rather than silently becoming the third automatic ability.
+    let button = app.world_mut().spawn((Button, slot_three())).id();
+    crate::clicks::testing::click(&mut app, button);
+    app.update();
+    assert!(shown(&app));
+    assert_eq!(
+        app.world().resource::<Picker>().button(),
+        Some(slot_three())
+    );
+    assert!(!app.world().resource::<Choices>().kept());
+    assert!(rx.try_recv().is_err());
+}
