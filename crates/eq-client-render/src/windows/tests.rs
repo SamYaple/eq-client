@@ -365,3 +365,299 @@ fn frames_and_late_buttons_block_clicks_to_what_lies_beneath() {
     assert_eq!(policy(button), FocusPolicy::Block);
     assert_eq!(policy(text), FocusPolicy::Pass);
 }
+
+fn progress_fixture(directory: Option<std::path::PathBuf>, skin: &str) -> (App, Entity) {
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .settings_directory = directory;
+    app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = skin.into();
+    let mut player = crate::online::testing::player(7);
+    player.name = "Example".into();
+    let mut online = crate::online::OnlineState::new(true);
+    crate::online::testing::news(
+        &mut online,
+        [eq_client_core::WorldEvent::WorldName {
+            short_name: "ExampleWorld".into(),
+        }],
+    );
+    crate::online::testing::admit(&mut online, 1, player);
+    app.insert_resource(online)
+        .init_resource::<Layouts>()
+        .init_resource::<LayoutFiles>()
+        .add_systems(
+            Update,
+            (
+                crate::profile_files::follow,
+                store::persist,
+                input,
+                crate::hud::action_bar::update,
+            )
+                .chain(),
+        )
+        .add_systems(PostUpdate, layout::remember);
+    layout::visibility_tests::install(&mut app);
+    let frame = spawn_progress(&mut app);
+    (app, frame)
+}
+
+fn spawn_progress(app: &mut App) -> Entity {
+    use bevy::ecs::system::RunSystemOnce;
+    app.world_mut()
+        .run_system_once(|mut commands: Commands| {
+            crate::hud::action_bar::spawn(&mut commands);
+        })
+        .unwrap();
+    app.update();
+    app.world_mut()
+        .query_filtered::<Entity, With<crate::hud::action_bar::ActionBar>>()
+        .single(app.world())
+        .unwrap()
+}
+
+fn progress_camp(app: &mut App, active: bool) {
+    let status = if active {
+        eq_client_core::CampStatus::Preparing
+    } else {
+        eq_client_core::CampStatus::Abandoned {
+            by: eq_client_core::CampEnd::Moving,
+        }
+    };
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [eq_client_core::WorldEvent::Camp(status)],
+    );
+    app.update();
+}
+
+// A measured UI rectangle is the input seam, as in the adjacent scaled-drag control.
+fn progress_measure(app: &mut App, frame: Entity, scale: f32) -> Vec2 {
+    let size = Vec2::new(300.0, 40.0);
+    let at = Vec2::new(
+        (1200.0 / scale - size.x) / 2.0,
+        900.0 / scale - 232.0 - size.y,
+    );
+    app.world_mut()
+        .query_filtered::<&mut Window, With<PrimaryWindow>>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .resolution =
+        bevy::window::WindowResolution::new(1200, 900).with_scale_factor_override(scale);
+    app.world_mut().entity_mut(frame).insert((
+        ComputedNode {
+            size: size * scale,
+            inverse_scale_factor: 1.0 / scale,
+            ..default()
+        },
+        UiGlobalTransform::from(bevy::math::Affine2::from_translation(
+            (at + size / 2.0) * scale,
+        )),
+    ));
+    app.update();
+    at
+}
+
+fn progress_cursor(app: &mut App, cursor: Vec2) {
+    app.world_mut()
+        .query_filtered::<&mut Window, With<PrimaryWindow>>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .set_physical_cursor_position(Some(cursor.as_dvec2()));
+}
+
+fn progress_drag(app: &mut App, frame: Entity, scale: f32) -> Vec2 {
+    let at = progress_measure(app, frame, scale);
+    let cursor = (at + Vec2::splat(10.0)) * scale;
+    progress_cursor(app, cursor);
+    *app.world_mut().get_mut::<Interaction>(frame).unwrap() = Interaction::Pressed;
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<DragState>()
+            .active
+            .as_ref()
+            .map(|drag| drag.frame),
+        Some(frame)
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear();
+    progress_cursor(app, cursor + Vec2::new(40.0, 20.0) * scale);
+    app.update();
+    let expected = at + Vec2::new(40.0, 20.0);
+    let node = app.world().get::<Node>(frame).unwrap();
+    assert_eq!(
+        (node.left, node.top, node.right, node.bottom),
+        (px(expected.x), px(expected.y), Val::Auto, Val::Auto)
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .release(MouseButton::Left);
+    app.update();
+    assert!(app.world().resource::<DragState>().active.is_none());
+    assert!(app.world().get::<Frame>(frame).unwrap().placed());
+    expected
+}
+
+#[test]
+fn action_progress_uses_shared_drag_and_keeps_placement_through_cancel_and_reopen() {
+    use bevy::ecs::system::RunSystemOnce;
+    for scale in [1.0, 1.5] {
+        let (mut app, frame) = progress_fixture(None, "default");
+        let id = WindowId::named("action-progress").expect("distinct progress placement");
+        assert_eq!(app.world().get::<WindowId>(frame), Some(&id));
+        assert!(app.world().get::<ChildOf>(frame).is_none());
+        let node = app.world().get::<Node>(frame).unwrap();
+        assert_eq!(
+            (node.left, node.bottom, node.width, node.margin.left),
+            (percent(50), px(232), px(300), px(-150))
+        );
+        assert_eq!(node.display, Display::None);
+        assert!(app.world().get::<PositionLocked>(frame).is_some());
+        progress_camp(&mut app, true);
+        assert_eq!(
+            app.world().get::<Node>(frame).unwrap().display,
+            Display::Flex
+        );
+        let at = progress_drag(&mut app, frame, scale);
+        progress_camp(&mut app, false);
+        assert_eq!(
+            app.world().get::<Node>(frame).unwrap().display,
+            Display::None
+        );
+        assert!(app.world().get::<PositionLocked>(frame).is_some());
+        // A withdrawn surface cannot acquire a new drag from stale interaction state.
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().resource::<DragState>().active.is_none());
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        progress_camp(&mut app, true);
+        let node = app.world().get::<Node>(frame).unwrap();
+        assert_eq!((node.left, node.top), (px(at.x), px(at.y)));
+        assert_eq!(
+            app.world().resource::<Layouts>().0[&id].edges[..2],
+            [px(at.x), px(at.y)]
+        );
+        app.world_mut()
+            .query_filtered::<&mut Window, With<PrimaryWindow>>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .resolution
+            .set_physical_resolution(250, 30);
+        app.world_mut().run_system_once(layout::constrain).unwrap();
+        let node = app.world().get::<Node>(frame).unwrap();
+        assert_eq!(
+            (node.left, node.top),
+            (px(0), px(0)),
+            "shared reachable fit"
+        );
+    }
+}
+
+#[test]
+fn action_progress_saved_restart_is_separate_from_cast_bar_and_other_profiles() {
+    let scratch = crate::profile_files::Scratch::new();
+    let directory = &scratch.0;
+    let (mut app, frame) = progress_fixture(Some(directory.to_owned()), "default");
+    let id = WindowId::named("action-progress").expect("distinct progress placement");
+    progress_camp(&mut app, true);
+    let at = progress_drag(&mut app, frame, 1.0);
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    let text = std::fs::read_to_string(directory.join("windows-ExampleWorld-Example.txt")).unwrap();
+    assert!(text.lines().any(|line| line.ends_with("\taction-progress")));
+    assert!(!text.lines().any(|line| line.ends_with("\tcast-bar")));
+    drop(app);
+    let (mut app, frame) = progress_fixture(Some(directory.to_owned()), "velious");
+    progress_camp(&mut app, true);
+    let node = app.world().get::<Node>(frame).unwrap();
+    assert_eq!((node.left, node.top), (px(at.x), px(at.y)));
+    assert!(app.world().get::<Frame>(frame).unwrap().placed());
+    assert!(app.world().get::<crate::skinned::Drawn>(frame).is_none());
+    assert_eq!(id.official(), None);
+    assert!(!WindowId::CastBar.describe().persists);
+    assert!(
+        !app.world()
+            .resource::<Layouts>()
+            .0
+            .contains_key(&WindowId::CastBar)
+    );
+    // Zone entry removes the previous HUD roots. Keeping this frame alive
+    // would make layout::remember record it again after loading Other.
+    assert!(app.world().get::<crate::hud::HudRoot>(frame).is_some());
+    assert!(app.world_mut().despawn(frame));
+    let mut other = crate::online::testing::player(8);
+    other.name = "Other".into();
+    crate::online::testing::admit(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        2,
+        other,
+    );
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<crate::profile_files::Profile>()
+            .names(),
+        Some(("Other", "ExampleWorld"))
+    );
+    assert!(!app.world().resource::<Layouts>().0.contains_key(&id));
+    let fresh = spawn_progress(&mut app);
+    assert!(!app.world().get::<Frame>(fresh).unwrap().placed());
+    let node = app.world().get::<Node>(fresh).unwrap();
+    assert_eq!(
+        (node.left, node.bottom, node.margin.left),
+        (percent(50), px(232), px(-150))
+    );
+    assert!(!app.world().resource::<Layouts>().0[&id].placed);
+    drop(app);
+}
+
+#[test]
+fn inactive_action_progress_is_hit_through_and_cancels_a_shared_drag() {
+    use bevy::ecs::system::RunSystemOnce;
+    let (mut app, frame) = progress_fixture(None, "default");
+    progress_camp(&mut app, true);
+    let at = progress_measure(&mut app, frame, 1.0);
+    let cursor = at + Vec2::splat(10.0);
+    progress_cursor(&mut app, cursor);
+    assert_eq!(
+        app.world_mut()
+            .run_system_once(move |ui: pointer::WorldUi| ui.top_at(cursor))
+            .unwrap(),
+        Some(frame)
+    );
+    *app.world_mut().get_mut::<Interaction>(frame).unwrap() = Interaction::Pressed;
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert!(app.world().resource::<DragState>().active.is_some());
+    progress_camp(&mut app, false);
+    app.update();
+    assert!(app.world().resource::<DragState>().active.is_none());
+    assert_eq!(
+        app.world_mut()
+            .run_system_once(move |ui: pointer::WorldUi| ui.top_at(cursor))
+            .unwrap(),
+        None
+    );
+    assert!(app.world().get::<PositionLocked>(frame).is_some());
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<crate::hud::action_bar::ActionBar>>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+}

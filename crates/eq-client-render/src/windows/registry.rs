@@ -20,8 +20,7 @@ pub(crate) enum WindowId {
     Spells,
     /// The bound action slots.
     Actions,
-    /// The bar that shows a cast or a request under way; with the skin, its
-    /// casting window, open while the player casts.
+    /// The installed casting window, open while the player casts.
     CastBar,
     Breath,
     /// The player's lasting effects.
@@ -160,6 +159,8 @@ pub(crate) enum WindowId {
     Scripts,
     /// A test harness's current checklist and reported results.
     Runbook,
+    /// Shared cast, spellbook and camping progress drawn by this client.
+    ActionProgress,
 }
 
 /// Where a window opens before the player moves it.
@@ -425,6 +426,7 @@ impl WindowId {
                 | Self::AlternateAdvancement
                 | Self::AdventureMerchant
                 | Self::Leadership
+                | Self::ActionProgress
         )
     }
 
@@ -436,7 +438,7 @@ impl WindowId {
     /// Every singleton window, in the order the selector lists the toggled ones.
     /// Bags are left out: there is one for each slot that can hold a bag
     /// (see [`WindowId::bags`]), and none of them is toggled.
-    pub(crate) const ALL: [Self; 63] = [
+    pub(crate) const ALL: [Self; 64] = [
         Self::Status,
         Self::Target,
         Self::Player,
@@ -500,6 +502,7 @@ impl WindowId {
         Self::CharacterSelect,
         Self::Scripts,
         Self::Runbook,
+        Self::ActionProgress,
     ];
 
     /// The windows of the bags in the slots that hold one: carried, then
@@ -685,6 +688,7 @@ impl WindowId {
             Self::Selector => Some("SelectorWindow"),
             Self::CharacterSelect => Some("CharacterSelectWindow"),
             Self::Status
+            | Self::ActionProgress
             | Self::Scripts
             | Self::Runbook
             | Self::CombatAbilities
@@ -789,6 +793,7 @@ impl WindowId {
             Self::CharacterSelect => "character-select",
             Self::Scripts => "scripts",
             Self::Runbook => "runbook",
+            Self::ActionProgress => "action-progress",
         })
     }
 
@@ -851,6 +856,17 @@ impl WindowId {
                 toggle: Toggle::Hides,
                 keeps_show: true,
                 ..hud("HOTBAR", Placement::Docked, &["ACTIONS"])
+            },
+            Self::ActionProgress => Description {
+                opening: Opening::Own,
+                ..hud(
+                    "",
+                    Placement::BottomCentre {
+                        bottom: 232.0,
+                        width: 300.0,
+                    },
+                    &[],
+                )
             },
             Self::CastBar => Description {
                 persists: false,
@@ -1285,6 +1301,28 @@ mod tests {
         assert_eq!(WindowId::saved_under("unknown"), None);
         assert_eq!(WindowId::saved_under("bag-"), None);
         assert_eq!(WindowId::saved_under("bag-31"), None);
+    }
+
+    #[test]
+    fn action_progress_is_persistent_but_has_no_close_toggle_or_skin_authority() {
+        let id = WindowId::named("action-progress").expect("registered action progress");
+        let description = id.describe();
+        assert!(description.persists);
+        assert_eq!(description.toggle, Toggle::Never);
+        assert!(!description.closes_on_escape);
+        assert!(!id.can_minimize());
+        assert!(!id.framed_while_open());
+        assert_eq!(id.official(), None);
+        assert_ne!(id, WindowId::CastBar);
+        assert_eq!(WindowId::CastBar.official(), Some("CastingWindow"));
+        assert!(!WindowId::CastBar.describe().persists);
+        assert_eq!(
+            description.placement,
+            Placement::BottomCentre {
+                bottom: 232.0,
+                width: 300.0
+            }
+        );
     }
 
     #[test]

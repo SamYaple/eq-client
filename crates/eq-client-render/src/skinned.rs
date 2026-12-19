@@ -164,6 +164,7 @@ fn source(id: WindowId) -> Option<(&'static str, &'static str)> {
         WindowId::Actions => "EQUI_HotButtonWnd.xml",
         WindowId::Chat | WindowId::ChatGroup(_) => "EQUI_ChatWindow.xml",
         WindowId::Status
+        | WindowId::ActionProgress
         | WindowId::Scripts
         | WindowId::Runbook
         | WindowId::CombatAbilities

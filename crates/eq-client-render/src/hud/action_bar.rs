@@ -1,4 +1,4 @@
-//! One always-visible place for the action in progress, with a progress bar.
+//! One movable place for the action in progress, with a progress bar.
 //!
 //! Casting, spellbook changes and camping each report elsewhere too; this bar
 //! only mirrors their state so timing is visible in the same spot every time.
@@ -70,67 +70,61 @@ pub(super) struct Shown {
     pub(super) progress: Option<f32>,
 }
 
-/// Builds the hidden bar, centered above the bottom HUD.
+/// Builds the hidden, movable bar above the bottom HUD. The shared window
+/// owner restores explicit placements and keeps the unsaved bottom-centre anchor.
 pub(crate) fn spawn(commands: &mut Commands) {
+    let id = crate::windows::WindowId::ActionProgress;
+    let frame = crate::windows::frame(
+        commands,
+        id,
+        Node {
+            width: px(300),
+            padding: UiRect::all(px(6)),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4),
+            display: Display::None,
+            ..default()
+        },
+    );
     commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0),
-                right: px(0),
-                bottom: px(232),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+        .entity(frame)
+        .insert((
             GlobalZIndex(12),
             // Rebuilt with the rest of the HUD at each zone entry.
             super::HudRoot,
+            ActionBar,
+            Visibility::Hidden,
+            crate::windows::PositionLocked,
         ))
-        .with_children(|root| {
-            root.spawn((
-                Node {
-                    width: px(300),
-                    padding: UiRect::all(px(6)),
-                    border: UiRect::all(px(1)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4),
-                    display: Display::None,
-                    ..default()
-                },
-                theme::surface(),
-                ActionBar,
-                // Clicks on the bar stay off the world beneath it.
-                crate::windows::Frame::default(),
-            ))
-            .with_children(|panel| {
-                panel.spawn((
-                    Text::new(""),
-                    theme::font(Size::Label),
-                    TextColor(theme::INK),
-                    ActionLabel,
+        .with_children(|panel| {
+            panel.spawn((
+                Text::new(""),
+                theme::font(Size::Label),
+                TextColor(theme::INK),
+                ActionLabel,
+            ));
+            panel
+                .spawn((
+                    Node {
+                        width: percent(100),
+                        height: px(8),
+                        border_radius: BorderRadius::all(px(2)),
+                        ..default()
+                    },
+                    BackgroundColor(theme::WELL),
+                ))
+                .with_child((
+                    Node {
+                        width: percent(0),
+                        height: percent(100),
+                        border_radius: BorderRadius::all(px(2)),
+                        ..default()
+                    },
+                    BackgroundColor(theme::CAST),
+                    ActionFill,
                 ));
-                panel
-                    .spawn((
-                        Node {
-                            width: percent(100),
-                            height: px(8),
-                            border_radius: BorderRadius::all(px(2)),
-                            ..default()
-                        },
-                        BackgroundColor(theme::WELL),
-                    ))
-                    .with_child((
-                        Node {
-                            width: percent(0),
-                            height: percent(100),
-                            border_radius: BorderRadius::all(px(2)),
-                            ..default()
-                        },
-                        BackgroundColor(theme::CAST),
-                        ActionFill,
-                    ));
-            });
         });
+    crate::windows::drag_anywhere(commands, frame, id);
 }
 
 /// How far `since` has come towards `total` by `now`, from 0 to 1.
@@ -338,8 +332,21 @@ pub(crate) fn cast_window(
     }
 }
 
+type Bars<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Node,
+        &'static mut Visibility,
+        Has<crate::windows::PositionLocked>,
+    ),
+    (With<ActionBar>, Without<ActionFill>),
+>;
+
 /// Shows or hides the bar and moves its fill; waiting states pulse at full width.
 pub(crate) fn update(
+    (mut commands, mut bars): (Commands, Bars),
     state: (
         Res<crate::online::OnlineState>,
         Res<ActionRequests>,
@@ -351,7 +358,6 @@ pub(crate) fn update(
         Res<super::messages::Messages>,
     ),
     time: Res<Time<Real>>,
-    mut bars: Query<&mut Node, (With<ActionBar>, Without<ActionFill>)>,
     mut labels: Query<&mut Text, With<ActionLabel>>,
     mut fills: Query<(&mut Node, &mut BackgroundColor), With<ActionFill>>,
     real: crate::real_clock::RealClock,
@@ -366,7 +372,22 @@ pub(crate) fn update(
         skin_shows_casts(&settings),
         &options.options.qol,
     );
-    for mut node in &mut bars {
+    for (entity, mut node, mut visibility, locked) in &mut bars {
+        if shown.is_some() {
+            visibility.set_if_neq(Visibility::Inherited);
+            if locked {
+                commands
+                    .entity(entity)
+                    .remove::<crate::windows::PositionLocked>();
+            }
+        } else {
+            visibility.set_if_neq(Visibility::Hidden);
+            if !locked {
+                commands
+                    .entity(entity)
+                    .insert(crate::windows::PositionLocked);
+            }
+        }
         let display = if shown.is_some() {
             Display::Flex
         } else {
