@@ -511,6 +511,14 @@ impl WindowId {
         (22..=29).chain(2000..=2015).map(Self::Bag)
     }
 
+    /// `EQType` identifies the source even when a skin embeds the gauge in another window.
+    pub(crate) fn hp_gauge_owner(kind: u32) -> Option<&'static dyn crate::skinned::SkinWindow> {
+        match kind {
+            6 => Some(Self::Target.skin()),
+            _ => None,
+        }
+    }
+
     /// How the window binds the controls its skin draws: the one table that
     /// names each window's module, so the skin toolkit names none.
     pub(crate) fn skin(self) -> &'static dyn crate::skinned::SkinWindow {

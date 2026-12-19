@@ -126,6 +126,14 @@ pub(crate) trait SkinWindow: Send + Sync {
     /// for it.
     fn picture(&self, _id: Option<&str>, _picture: &mut EntityCommands<'_>) {}
 
+    /// The player's signed HP when this window's gauge represents the player.
+    fn own_hp_gauge(
+        &self,
+        _world: &eq_client_core::world::ClientWorld,
+    ) -> Option<eq_client_core::world::HpGauge> {
+        None
+    }
+
     /// What the skin's gauge with this name shows, where the window fills
     /// it with something of its own.
     fn gauge(&self, _name: &str) -> Option<Shows> {

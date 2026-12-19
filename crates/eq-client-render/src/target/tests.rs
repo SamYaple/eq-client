@@ -5322,3 +5322,176 @@ fn gem_disposition_stop_only_releases_on_the_worker_answer_without_server_news()
         expect_cast_loot_gate(&mut app, &rx, true);
     }
 }
+
+fn received_hp(app: &mut App, current: i32, maximum: i32) {
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [eq_client_core::WorldEvent::HitPoints {
+            spawn_id: 7,
+            current,
+            maximum,
+            items: eq_client_core::ItemHitPoints::LeftOut,
+        }],
+    );
+}
+
+fn received_target(
+    app: &mut App,
+    session_id: u64,
+    revision: u64,
+    id: Option<u16>,
+    available: bool,
+) {
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [eq_client_core::WorldEvent::TargetAnswer(Admitted {
+            session_id,
+            event: TargetAnswer::Changed {
+                request_id: 0,
+                state: eq_client_core::targets::TargetState {
+                    revision,
+                    spawn_id: id,
+                    available,
+                },
+            },
+        })],
+    );
+}
+
+fn check_target_hp(app: &App, bar: Entity, expected: f32, tint: Color) {
+    let Val::Percent(width) = app.world().get::<Node>(bar).unwrap().width else {
+        panic!("target fill must use a percentage");
+    };
+    assert!((width - expected).abs() < 0.0001, "{width} != {expected}");
+    assert_eq!(app.world().get::<BackgroundColor>(bar).unwrap().0, tint);
+}
+
+#[test]
+fn fallback_self_target_reuses_own_hp_reserve_without_changing_percent_text() {
+    let (mut app, sent, _, bar) = target_app();
+    app.world_mut()
+        .entity_mut(bar)
+        .insert(BackgroundColor(theme::HP));
+    let details = app.world_mut().spawn((TargetDetails, Text::default())).id();
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [eq_client_core::WorldEvent::Inventory(
+            eq_client_core::inventory::InventoryUpdate::Snapshot(Vec::new()),
+        )],
+    );
+    received_target(&mut app, 1, 1, Some(7), true);
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .spawn(7)
+            .is_none()
+    );
+    for (current, maximum, width, color, label) in [
+        (-3, 75, 70.0, Color::srgb_u8(128, 0, 128), "HP 0%"),
+        (-3, 100, 80.0, Color::srgb_u8(128, 0, 128), "HP 0%"),
+        (-1, 23, 67.0, Color::srgb_u8(128, 0, 128), "HP 0%"),
+        (-2, 23, 24.0, Color::srgb_u8(128, 0, 128), "HP 0%"),
+        (-3, 23, 0.0, Color::srgb_u8(128, 0, 128), "HP 0%"),
+        (-3, 1000, 0.0, theme::HP, "HP 0%"),
+        (-2, 1000, 100.0, Color::srgb_u8(128, 0, 0), "HP 0%"),
+        (0, 100, 0.0, theme::HP, "HP 0%"),
+        (25, 100, 25.0, theme::HP, "HP 25%"),
+    ] {
+        received_hp(&mut app, current, maximum);
+        app.update();
+        check_target_hp(&app, bar, width, color);
+        assert!(app.world().get::<Text>(details).unwrap().0.contains(label));
+        assert_eq!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .vitals()
+                .reported_hp
+                .unwrap()
+                .current,
+            current
+        );
+        assert!(!app.world().resource::<OnlineState>().world().is_dead());
+        assert!(sent.try_recv().is_err());
+    }
+}
+
+#[test]
+fn fallback_self_target_reserve_does_not_leak_across_identity_counts_or_death() {
+    use crate::online::testing;
+    use eq_client_core::{WorldEvent, ZoningAnswer};
+    let (mut app, sent, _, bar) = target_app();
+    app.world_mut()
+        .entity_mut(bar)
+        .insert(BackgroundColor(theme::HP));
+    received_target(&mut app, 1, 1, Some(7), true);
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::HealthPercent {
+            spawn_id: 7,
+            percent: 31,
+        }],
+    );
+    app.update();
+    check_target_hp(&app, bar, 31.0, theme::HP); // no own count: preserve reported percent
+    received_hp(&mut app, -3, 0); // unusable maximum does not invent reserve/tint
+    app.update();
+    check_target_hp(&app, bar, 31.0, theme::HP);
+    received_hp(&mut app, -3, 100);
+    app.update();
+    check_target_hp(&app, bar, 80.0, Color::srgb_u8(128, 0, 128));
+    testing::spawn_entry(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        9,
+        testing::pet(9, 0),
+    );
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::HealthPercent {
+            spawn_id: 9,
+            percent: 42,
+        }],
+    );
+    received_target(&mut app, 1, 2, Some(9), true);
+    app.update();
+    check_target_hp(&app, bar, 42.0, theme::HP);
+    received_target(&mut app, 1, 3, Some(7), true);
+    app.update();
+    check_target_hp(&app, bar, 80.0, Color::srgb_u8(128, 0, 128));
+    received_target(&mut app, 1, 4, Some(7), false);
+    app.update();
+    check_target_hp(&app, bar, 0.0, theme::HP); // unavailable authority cannot borrow reserve
+    received_target(&mut app, 1, 5, None, true);
+    app.update();
+    check_target_hp(&app, bar, 0.0, theme::HP);
+    received_target(&mut app, 1, 6, Some(7), true);
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::ZoningAnswer(Admitted {
+            session_id: 1,
+            event: ZoningAnswer::DeathBind,
+        })],
+    );
+    received_hp(&mut app, 25, 100); // a late positive report is not recovery from death
+    app.update();
+    assert!(app.world().resource::<OnlineState>().world().is_dead());
+    check_target_hp(&app, bar, 0.0, theme::HP);
+    testing::admit(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        2,
+        testing::player(8),
+    );
+    received_target(&mut app, 1, 7, Some(7), true); // stale admission has no identity
+    app.update();
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .vitals()
+            .reported_hp
+            .is_none()
+    );
+    check_target_hp(&app, bar, 0.0, theme::HP);
+    assert!(sent.try_recv().is_err());
+}

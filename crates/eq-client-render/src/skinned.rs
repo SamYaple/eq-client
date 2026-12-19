@@ -26,10 +26,10 @@ use tree::draw;
 use tree::text_box;
 
 mod presentation;
-pub(crate) use presentation::target_name;
+pub(crate) use presentation::{hit_point_fraction, target_name};
 /// The skin's normal HP fill tint, restored after a negative-HP branch.
 #[derive(Component)]
-pub(crate) struct HpFillTint(Color);
+pub(crate) struct HpFillTint(u32, Color);
 pub(crate) use presentation::show;
 #[cfg(test)]
 use presentation::{fraction, gauge_text, raid_text, shown_now};
@@ -2430,8 +2430,8 @@ fn gauge_fill(
             if let Shows::LinesFill(kind) = shows {
                 image.insert(LinesFillTint(kind, tint.map_or(Color::WHITE, rgb)));
             }
-            if shows == Shows::Fill(1) {
-                image.insert(HpFillTint(tint.map_or(Color::WHITE, rgb)));
+            if let Shows::Fill(kind @ (1 | 6)) = shows {
+                image.insert(HpFillTint(kind, tint.map_or(Color::WHITE, rgb)));
             }
             if shows == Shows::Fill(8) && gauge.area.width > 0.0 && gauge.area.height > 0.0 {
                 image.insert(crate::breath::NativeGauge);

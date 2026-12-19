@@ -1413,12 +1413,34 @@ fn shortest_named(online: &OnlineState, query: &str) -> Option<u16> {
         .map(|(id, _)| id)
 }
 
+/// Own reserve presentation is valid only for a current available self-target.
+/// This uses the existing signed own count, not an actor cache or life-state guess.
+fn own_hp_gauge(
+    world: &eq_client_core::world::ClientWorld,
+) -> Option<eq_client_core::world::HpGauge> {
+    if world.target_stale()
+        || !world
+            .target()
+            .selected
+            .is_some_and(|id| world.is_player(id))
+    {
+        return None;
+    }
+    world.hit_point_gauge()
+}
+
+/// Restore ordinary target color whenever the own reserve is inapplicable.
+fn own_hp_tint(world: &eq_client_core::world::ClientWorld) -> Option<Color> {
+    own_hp_gauge(world)?;
+    crate::unconscious::hp_tint(world)
+}
+
 /// Shows server-supplied target identity and HP; unknown HP is never shown as full.
 pub(super) fn update(
     online: Res<OnlineState>,
     combat: Option<Res<super::combat::CombatState>>,
     mut texts: Query<(&mut Text, Option<&TargetName>, Option<&TargetDetails>)>,
-    mut bars: Query<&mut Node, With<TargetHp>>,
+    mut bars: Query<(&mut Node, Option<&mut BackgroundColor>), With<TargetHp>>,
 ) {
     let chosen = online.world().target();
     let spawn = chosen
@@ -1471,8 +1493,15 @@ pub(super) fn update(
             );
         }
     }
-    for mut bar in &mut bars {
-        bar.width = percent(f32::from(hp.unwrap_or(0)));
+    let own_fraction = own_hp_gauge(online.world())
+        .and_then(|_| crate::skinned::hit_point_fraction(online.world(), None));
+    let width = own_fraction.map_or(f32::from(hp.unwrap_or(0)), |fraction| fraction * 100.0);
+    let tint = own_hp_tint(online.world()).unwrap_or(theme::HP);
+    for (mut bar, color) in &mut bars {
+        bar.width = percent(width);
+        if let Some(mut color) = color {
+            color.0 = tint;
+        }
     }
 }
 
@@ -1518,6 +1547,13 @@ fn joined(parts: &[&str]) -> String {
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    fn own_hp_gauge(
+        &self,
+        world: &eq_client_core::world::ClientWorld,
+    ) -> Option<eq_client_core::world::HpGauge> {
+        own_hp_gauge(world)
+    }
+
     fn centers(&self, kind: Option<u32>) -> bool {
         kind == Some(28)
     }

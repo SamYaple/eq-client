@@ -168,7 +168,7 @@ fn skinned_hp_fill_uses_the_signed_purple_scale_and_restores_the_skin_tint() {
     let normal = Color::srgb_u8(20, 40, 60);
     let image = app
         .world_mut()
-        .spawn((HpFillTint(normal), ImageNode::default()))
+        .spawn((HpFillTint(1, normal), ImageNode::default()))
         .id();
     let fill = app
         .world_mut()
@@ -240,7 +240,7 @@ fn skinned_titanium_hp_labels_are_independent_of_the_negative_reserve_fill() {
     let normal = Color::srgb_u8(20, 40, 60);
     let image = app
         .world_mut()
-        .spawn((HpFillTint(normal), ImageNode::default()))
+        .spawn((HpFillTint(1, normal), ImageNode::default()))
         .id();
     for (current, width, percentage) in [
         (-1, 67.0, "0"),
@@ -3487,4 +3487,265 @@ fn authored_raid_class_buttons_use_the_real_color_picker_and_remain_window_scope
         does("RAIDOPTIONS_ClassColor16", WindowId::RaidOptions),
         said("Nothing")
     );
+}
+
+struct TargetHpGauge {
+    app: App,
+    fill: Entity,
+    image: Entity,
+    label: Entity,
+    lines: Entity,
+    line_image: Entity,
+    sent: std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+}
+
+fn target_hp_gauge() -> TargetHpGauge {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some("synthetic-gauge".into());
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, testing::player(7));
+    let (tx, sent) = std::sync::mpsc::sync_channel(2);
+    app.insert_resource(online)
+        .insert_resource(crate::outbox::Outbox::new(Some(tx)))
+        .add_systems(Update, show);
+    crate::sheets::testing::sheet(
+        &mut app,
+        "gauge.tga",
+        image::RgbaImage::from_pixel(90, 8, image::Rgba([255; 4])),
+    );
+    app.world_mut()
+        .run_system_once(|mut commands: Commands, mut art: crate::sheets::Art| {
+            let mut target = test_gauge(
+                eq_client_assets::sidl::GaugeLook {
+                    fill: Some(gauge_piece(90, 8)),
+                    lines_fill: Some(gauge_piece(90, 8)),
+                    ..default()
+                },
+                0.0,
+                0.0,
+            );
+            target.eq_type = Some(6);
+            target.fill_tint = Some([20, 40, 60]);
+            target.draw_lines_fill = true;
+            target.lines_fill_tint = Some([80, 60, 40]);
+            commands.spawn(Node::default()).with_children(|ui| {
+                gauge(
+                    ui,
+                    &mut art,
+                    &target,
+                    &Area {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 90.0,
+                        height: 30.0,
+                    },
+                );
+            });
+        })
+        .unwrap();
+    let world = app.world_mut();
+    let fill = world
+        .query::<(Entity, &Shows)>()
+        .iter(world)
+        .find(|(_, shows)| **shows == Shows::Fill(6))
+        .unwrap()
+        .0;
+    let lines = world
+        .query::<(Entity, &Shows)>()
+        .iter(world)
+        .find(|(_, shows)| **shows == Shows::LinesFill(6))
+        .unwrap()
+        .0;
+    let image = world.get::<Children>(fill).unwrap()[0];
+    let line_image = world.get::<Children>(lines).unwrap()[0];
+    let label = world.spawn((Shows::Label(29), Text::default())).id();
+    TargetHpGauge {
+        app,
+        fill,
+        image,
+        label,
+        lines,
+        line_image,
+        sent,
+    }
+}
+
+fn skin_target(gauge: &mut TargetHpGauge, revision: u64, spawn_id: Option<u16>, available: bool) {
+    testing::news(
+        &mut gauge.app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::TargetAnswer(Admitted {
+            session_id: 1,
+            event: eq_client_core::targets::TargetAnswer::Changed {
+                request_id: 0,
+                state: eq_client_core::targets::TargetState {
+                    revision,
+                    spawn_id,
+                    available,
+                },
+            },
+        })],
+    );
+}
+
+fn skin_hp(gauge: &mut TargetHpGauge, current: i32, maximum: i32) {
+    testing::news(
+        &mut gauge.app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::HitPoints {
+            spawn_id: 7,
+            current,
+            maximum,
+            items: eq_client_core::ItemHitPoints::LeftOut,
+        }],
+    );
+}
+
+fn check_skin_hp(gauge: &TargetHpGauge, width: f32, color: Color, label: &str) {
+    let world = gauge.app.world();
+    let Val::Percent(actual) = world.get::<Node>(gauge.fill).unwrap().width else {
+        panic!("percentage fill");
+    };
+    assert!((actual - width).abs() < 0.0001, "{actual} != {width}");
+    assert_eq!(world.get::<ImageNode>(gauge.image).unwrap().color, color);
+    assert_eq!(world.get::<Text>(gauge.label).unwrap().0, label);
+    assert!(gauge.sent.try_recv().is_err());
+}
+
+#[test]
+fn self_target_skin_gauge_reuses_the_own_reserve_and_line_fill_with_true_percent_text() {
+    let mut view = target_hp_gauge();
+    testing::news(
+        &mut view.app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::Inventory(
+            eq_client_core::inventory::InventoryUpdate::Snapshot(Vec::new()),
+        )],
+    );
+    skin_target(&mut view, 1, Some(7), true);
+    assert!(
+        view.app
+            .world()
+            .resource::<OnlineState>()
+            .world()
+            .spawn(7)
+            .is_none()
+    );
+    let normal = Color::srgb_u8(20, 40, 60);
+    for (current, maximum, width, color, label) in [
+        (-3, 75, 70.0, Color::srgb_u8(128, 0, 128), "0"),
+        (-3, 100, 80.0, Color::srgb_u8(128, 0, 128), "0"),
+        (-1, 23, 67.0, Color::srgb_u8(128, 0, 128), "0"),
+        (-2, 23, 24.0, Color::srgb_u8(128, 0, 128), "0"),
+        (-3, 23, 0.0, Color::srgb_u8(128, 0, 128), "0"),
+        (-3, 1000, 0.0, normal, "0"),
+        (-2, 1000, 100.0, Color::srgb_u8(128, 0, 0), "0"),
+        (0, 100, 0.0, normal, "0"),
+        (25, 100, 25.0, normal, "25"),
+    ] {
+        skin_hp(&mut view, current, maximum);
+        view.app.update();
+        check_skin_hp(&view, width, color, label);
+        let world = view.app.world().resource::<OnlineState>().world();
+        assert_eq!(fraction(world, None, 6), fraction(world, None, 1));
+        let expected_lines = fraction(world, None, 1).map_or(0.0, |_| {
+            let v = i32::from(world.hit_point_gauge().unwrap().value());
+            let v = if v <= -10 { 1100 + 10 * v } else { v };
+            f32::from(i16::try_from((v - 1).max(0) % 200).unwrap()) / 200.0
+        }) * 100.0;
+        let Val::Percent(lines) = view.app.world().get::<Node>(view.lines).unwrap().width else {
+            panic!("line percentage");
+        };
+        assert!((lines - expected_lines).abs() < 0.0001);
+        let expected_tint = if world.hit_point_gauge().unwrap().value() <= -10 {
+            Color::srgb_u8(192, 192, 192)
+        } else {
+            Color::srgb_u8(80, 60, 40)
+        };
+        assert_eq!(
+            view.app
+                .world()
+                .get::<ImageNode>(view.line_image)
+                .unwrap()
+                .color,
+            expected_tint
+        );
+        assert!(!world.is_dead());
+    }
+}
+
+#[test]
+fn self_target_skin_reserve_clears_on_other_unknown_unavailable_and_real_death() {
+    let mut view = target_hp_gauge();
+    let normal = Color::srgb_u8(20, 40, 60);
+    skin_target(&mut view, 1, Some(7), true);
+    testing::news(
+        &mut view.app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::HealthPercent {
+            spawn_id: 7,
+            percent: 31,
+        }],
+    );
+    view.app.update();
+    check_skin_hp(&view, 31.0, normal, "31");
+    skin_hp(&mut view, -3, 0);
+    view.app.update();
+    check_skin_hp(&view, 31.0, normal, "31");
+    skin_hp(&mut view, -3, 100);
+    view.app.update();
+    check_skin_hp(&view, 80.0, Color::srgb_u8(128, 0, 128), "0");
+    testing::spawn_entry(
+        &mut view.app.world_mut().resource_mut::<OnlineState>(),
+        9,
+        testing::pet(9, 0),
+    );
+    testing::news(
+        &mut view.app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::HealthPercent {
+            spawn_id: 9,
+            percent: 42,
+        }],
+    );
+    skin_target(&mut view, 2, Some(9), true);
+    view.app.update();
+    check_skin_hp(&view, 42.0, normal, "42");
+    skin_target(&mut view, 3, Some(7), true);
+    view.app.update();
+    check_skin_hp(&view, 80.0, Color::srgb_u8(128, 0, 128), "0");
+    skin_target(&mut view, 4, Some(7), false);
+    view.app.update();
+    check_skin_hp(&view, 0.0, normal, "0");
+    skin_target(&mut view, 5, None, true);
+    view.app.update();
+    check_skin_hp(&view, 0.0, normal, "");
+    skin_target(&mut view, 6, Some(7), true);
+    testing::news(
+        &mut view.app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::ZoningAnswer(Admitted {
+            session_id: 1,
+            event: eq_client_core::ZoningAnswer::DeathBind,
+        })],
+    );
+    skin_hp(&mut view, 25, 100);
+    view.app.update();
+    assert!(view.app.world().resource::<OnlineState>().world().is_dead());
+    assert!(
+        view.app
+            .world()
+            .resource::<OnlineState>()
+            .world()
+            .target()
+            .selected
+            .is_none()
+    );
+    check_skin_hp(&view, 0.0, normal, "");
+    testing::admit(
+        &mut view.app.world_mut().resource_mut::<OnlineState>(),
+        2,
+        testing::player(8),
+    );
+    skin_target(&mut view, 7, Some(7), true); // helper's old session is intentionally stale
+    view.app.update();
+    check_skin_hp(&view, 0.0, normal, "");
 }
