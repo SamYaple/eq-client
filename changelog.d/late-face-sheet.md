@@ -1,0 +1,1 @@
+- Actions button labels can recover their contrast when the window is rebuilt after the artwork becomes readable.
