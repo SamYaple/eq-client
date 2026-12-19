@@ -40,8 +40,38 @@ pub struct Preview {
     pub creation: Option<eq_client_core::character_creation::Draft>,
     /// Loot and merchant windows with synthetic items.
     pub trade: bool,
-    /// Synthetic light rain, heavy rain, snow and clear weather in sequence.
-    pub weather: bool,
+    /// Synthetic weather: one kind held steady, or a sequence of them.
+    pub weather: Option<WeatherPreview>,
+}
+
+/// The synthetic weather an offline preview shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WeatherPreview {
+    /// Light rain, heavy rain, snow and clear, four seconds each.
+    Sequence,
+    /// Light rain, held steady.
+    LightRain,
+    /// Heavy rain, held steady.
+    HeavyRain,
+    /// Snow, held steady.
+    Snow,
+}
+
+impl WeatherPreview {
+    /// The weather shown `elapsed` after the preview's first report.
+    const fn at(self, elapsed: Duration) -> Weather {
+        match self {
+            Self::LightRain => Weather::Rain { intensity: 20 },
+            Self::HeavyRain => Weather::Rain { intensity: 90 },
+            Self::Snow => Weather::Snow { intensity: 70 },
+            Self::Sequence => match elapsed.as_secs() {
+                0..4 => Self::LightRain.at(elapsed),
+                4..8 => Self::HeavyRain.at(elapsed),
+                8..12 => Self::Snow.at(elapsed),
+                _ => Weather::Clear,
+            },
+        }
+    }
 }
 
 /// An offline selection audit. A rendered image never marks its spot reviewed.
@@ -70,7 +100,7 @@ pub struct SelectionCapture {
 impl Preview {
     /// Whether the preview admits its player into the zone on screen.
     const fn admits(&self) -> bool {
-        self.entities || self.inventory || self.spellbook || self.trade || self.weather
+        self.entities || self.inventory || self.spellbook || self.trade || self.weather.is_some()
     }
 
     const fn any(&self) -> bool {
@@ -153,7 +183,7 @@ pub(crate) fn install(app: &mut App, preview: Preview) -> Option<Receiver<WorldU
         app.add_systems(Update, chat.in_set(Shows))
             .add_systems(Update, entities.run_if(in_world).in_set(Stage::Scene));
     }
-    if preview.weather {
+    if preview.weather.is_some() {
         app.add_systems(Update, weather.run_if(in_world).in_set(Stage::Scene));
     }
     app.insert_resource(Switches(preview));
@@ -258,7 +288,7 @@ fn admit(
     news.tell(WorldUpdate::Connection(
         eq_client_core::world::Link::Connected,
     ));
-    if switches.0.weather {
+    if switches.0.weather.is_some() {
         news.game(WorldEvent::Sky(ZoneSky {
             sky: 1,
             time_type: 1,
@@ -271,22 +301,22 @@ fn admit(
     }
 }
 
-/// Sends each phase once through the same event path as live weather.
+/// Sends each change of the preview's weather once, through the same event
+/// path as live weather.
 fn weather(
     news: Res<News>,
+    switches: Res<Switches>,
     time: Res<Time>,
     mut start: Local<Option<Duration>>,
     mut last: Local<Option<Weather>>,
 ) {
+    let Some(preview) = switches.0.weather else {
+        return;
+    };
     let elapsed = time
         .elapsed()
         .saturating_sub(*start.get_or_insert(time.elapsed()));
-    let phase = match elapsed.as_secs() {
-        0..4 => Weather::Rain { intensity: 20 },
-        4..8 => Weather::Rain { intensity: 90 },
-        8..12 => Weather::Snow { intensity: 70 },
-        _ => Weather::Clear,
-    };
+    let phase = preview.at(elapsed);
     if *last != Some(phase) {
         news.game(WorldEvent::Weather(phase));
         *last = Some(phase);
@@ -711,4 +741,31 @@ pub(crate) fn items() -> Vec<InventoryItem> {
         });
     }
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_named_weather_holds_steady_and_the_sequence_clears() {
+        let late = Duration::from_secs(60);
+        assert_eq!(
+            WeatherPreview::LightRain.at(late),
+            Weather::Rain { intensity: 20 }
+        );
+        assert_eq!(
+            WeatherPreview::HeavyRain.at(late),
+            Weather::Rain { intensity: 90 }
+        );
+        assert_eq!(
+            WeatherPreview::Snow.at(late),
+            Weather::Snow { intensity: 70 }
+        );
+        let sequence = |secs| WeatherPreview::Sequence.at(Duration::from_secs(secs));
+        assert_eq!(sequence(0), WeatherPreview::LightRain.at(late));
+        assert_eq!(sequence(5), WeatherPreview::HeavyRain.at(late));
+        assert_eq!(sequence(9), WeatherPreview::Snow.at(late));
+        assert_eq!(sequence(12), Weather::Clear);
+    }
 }

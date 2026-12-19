@@ -90,8 +90,6 @@ pub enum Demo {
     CharacterSelect,
     /// Loot, merchant and trade windows.
     Trade,
-    /// Rain, heavy rain, snow and clear, four seconds apart.
-    Weather,
 }
 
 impl Demo {
@@ -103,7 +101,29 @@ impl Demo {
             Self::Spellbook => "--demo-spellbook",
             Self::CharacterSelect => "--demo-character-select",
             Self::Trade => "--demo-trade",
-            Self::Weather => "--demo-weather",
+        }
+    }
+}
+
+/// Synthetic weather held steady for the whole capture. A scene without one
+/// has none: offline zones get no weather report.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Weather {
+    /// Light rain.
+    LightRain,
+    /// Heavy rain.
+    HeavyRain,
+    /// Snow.
+    Snow,
+}
+
+impl Weather {
+    const fn kind(self) -> &'static str {
+        match self {
+            Self::LightRain => "light-rain",
+            Self::HeavyRain => "heavy-rain",
+            Self::Snow => "snow",
         }
     }
 }
@@ -134,6 +154,9 @@ pub struct Scene {
     /// Offline previews to show.
     #[serde(default)]
     pub demo: Vec<Demo>,
+    /// Weather to hold steady; none when unset.
+    #[serde(default)]
+    pub weather: Option<Weather>,
     /// Classic model code for the offline character, such as `HUM` or `ELF`.
     #[serde(default)]
     pub character_model: Option<String>,
@@ -256,6 +279,9 @@ impl SceneFile {
             arguments.push("--terrain-only".to_owned());
         }
         arguments.extend(scene.demo.iter().map(|demo| demo.flag().to_owned()));
+        if let Some(weather) = scene.weather {
+            arguments.extend(["--demo-weather".to_owned(), weather.kind().to_owned()]);
+        }
         arguments
     }
 }
@@ -293,6 +319,28 @@ mod tests {
              --force-qol better_water --force-qol rich_lighting --start-x 10 --start-y -20.5 \
              --start-heading 128 --camera-distance 40 --demo-inventory --demo-bank"
         );
+    }
+
+    #[test]
+    fn only_a_scene_that_names_weather_gets_any() {
+        let scenes = file(
+            r#"{"name": "field", "guards": "grass", "zone": "ecommons"},
+               {"name": "snow", "guards": "flakes", "zone": "ecommons", "weather": "snow"}"#,
+        )
+        .unwrap();
+        assert!(
+            !scenes
+                .arguments(&scenes.scenes[0])
+                .iter()
+                .any(|argument| argument.contains("weather"))
+        );
+        assert!(
+            scenes
+                .arguments(&scenes.scenes[1])
+                .join(" ")
+                .ends_with("--demo-weather snow")
+        );
+        assert!(file(r#"{"name": "a", "guards": "", "zone": "z", "demo": ["weather"]}"#).is_err());
     }
 
     #[test]

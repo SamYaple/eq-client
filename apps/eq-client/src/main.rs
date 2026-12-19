@@ -18,7 +18,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum, parser::ValueSourc
 use eq_client_assets::{ZoneAsset, ui::InstalledClient};
 use eq_client_core::{WorldPosition, machine::DisplaySnapshot};
 use eq_client_render::{
-    Preview, ProjectionStyle, Source, ValidationAction, ViewerConfig,
+    Preview, ProjectionStyle, Source, ValidationAction, ViewerConfig, WeatherPreview,
     script::{Program, Step},
 };
 use eq_network::client::ServerProtocol;
@@ -134,9 +134,17 @@ struct Arguments {
     /// Preview loot, merchant and trade windows with synthetic items and no network connection.
     #[arg(long, conflicts_with = "online")]
     demo_trade: bool,
-    /// Preview a synthetic rain, snow and clearing sequence offline.
-    #[arg(long, conflicts_with = "online")]
-    demo_weather: bool,
+    /// Preview synthetic weather offline: one kind held steady, or with no
+    /// value light rain, heavy rain, snow and clearing in sequence.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "KIND",
+        num_args = 0..=1,
+        default_missing_value = "sequence",
+        conflicts_with = "online"
+    )]
+    demo_weather: Option<DemoWeather>,
 
     /// Select the nearest rendered player once, without moving or attacking.
     #[arg(long)]
@@ -333,6 +341,26 @@ struct Arguments {
     crash_test: Option<CrashTest>,
 }
 
+/// The synthetic weather `--demo-weather` offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum DemoWeather {
+    Sequence,
+    LightRain,
+    HeavyRain,
+    Snow,
+}
+
+impl From<DemoWeather> for WeatherPreview {
+    fn from(weather: DemoWeather) -> Self {
+        match weather {
+            DemoWeather::Sequence => Self::Sequence,
+            DemoWeather::LightRain => Self::LightRain,
+            DemoWeather::HeavyRain => Self::HeavyRain,
+            DemoWeather::Snow => Self::Snow,
+        }
+    }
+}
+
 /// The deliberate failures `--crash-test` offers.
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum CrashTest {
@@ -433,7 +461,7 @@ fn mode(arguments: &Arguments, script: Option<&Program>) -> Result<Mode, &'stati
         || arguments.demo_spellbook
         || arguments.demo_character_select
         || arguments.demo_trade
-        || arguments.demo_weather;
+        || arguments.demo_weather.is_some();
     if arguments.offline || arguments.inspect_only || arguments.bench.is_some() || demo {
         return if logs_in {
             Err("a script's login step needs the login screen, which this run leaves out")
@@ -731,7 +759,7 @@ fn offline_source(arguments: &Arguments) -> Source {
         spellbook: arguments.demo_spellbook,
         character_select: arguments.demo_character_select,
         trade: arguments.demo_trade,
-        weather: arguments.demo_weather,
+        weather: arguments.demo_weather.map(Into::into),
         ..Preview::default()
     })
 }

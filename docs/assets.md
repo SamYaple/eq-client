@@ -93,7 +93,7 @@ cargo run -p eq-client --release --locked -- --eq-dir "/path/to/EverQuest" --off
 | `--demo-spellbook` | Synthetic spellbook with installed names/icons |
 | `--demo-character-select` | Character selection without a connection |
 | `--demo-trade` | Loot, merchant and trade windows |
-| `--demo-weather` | Synthetic light rain, heavy rain, snow and clearing |
+| `--demo-weather [KIND]` | Synthetic weather: `light-rain`, `heavy-rain` or `snow` held steady; with no kind, all three then clearing |
 | `--terrain-only` | Hide placed objects to inspect terrain/materials |
 | `--character-model HUM` | Choose the offline character model code |
 
@@ -131,7 +131,8 @@ their own screenshot action.
 To inspect weather, launch an outdoor scene with `--demo-weather --zone ecommons`.
 Use a preview profile with See the World Clearly off. The demo supplies its own
 outdoor sky and sends light rain, heavy rain, snow and clear at four-second
-intervals through the normal weather reducer. Run the following with
+intervals through the normal weather reducer. `--demo-weather snow` (or
+`light-rain`, `heavy-rain`) holds that one kind for the whole run instead. Run the following with
 `--script` from a private scenario file to capture each settled phase.
 
 ```eqscript

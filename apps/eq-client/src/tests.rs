@@ -1,9 +1,10 @@
 use super::{
     Arguments, InstalledClient, Mode, Path, Program, ServerProtocol, check_script, distance,
-    finite, launch_preset, load_script, local_session, mode, parse_window_position,
+    finite, launch_preset, load_script, local_session, mode, offline_source, parse_window_position,
     parse_window_size, presets, run_client, script_session, seconds,
 };
 use clap::Parser;
+use eq_client_render::{Source, WeatherPreview};
 
 #[test]
 fn version_reports_the_same_compile_time_identity_as_startup() {
@@ -20,6 +21,27 @@ fn the_weather_demo_requires_no_session_and_conflicts_with_online() {
     let args = Arguments::try_parse_from(["eq-client", "--demo-weather"]).unwrap();
     assert_eq!(mode(&args, None), Ok(Mode::Offline));
     assert!(Arguments::try_parse_from(["eq-client", "--demo-weather", "--online"]).is_err());
+}
+
+#[test]
+fn the_weather_demo_runs_its_sequence_or_holds_the_named_kind() {
+    let weather = |extra: &[&str]| {
+        let args = Arguments::try_parse_from(
+            ["eq-client", "--demo-weather"]
+                .iter()
+                .chain(extra)
+                .chain(&["--zone", "ecommons"]),
+        )
+        .unwrap();
+        let Source::Offline(preview) = offline_source(&args) else {
+            panic!("an offline run has an offline source");
+        };
+        preview.weather
+    };
+    assert_eq!(weather(&[]), Some(WeatherPreview::Sequence));
+    assert_eq!(weather(&["snow"]), Some(WeatherPreview::Snow));
+    assert_eq!(weather(&["heavy-rain"]), Some(WeatherPreview::HeavyRain));
+    assert!(Arguments::try_parse_from(["eq-client", "--demo-weather", "hail"]).is_err());
 }
 
 #[test]

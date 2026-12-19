@@ -203,12 +203,10 @@
     },
     {
       "name": "weather-rain",
-      "guards": "Light rain over the field. Falling drops and flakes differ every run, so only large changes count.",
+      "guards": "Light rain over the field. The weather is held steady; falling drops and flakes still land differently every run, so only large changes count.",
       "zone": "ecommons",
-      "demo": [
-        "weather"
-      ],
-      "settle_seconds": 3,
+      "weather": "light_rain",
+      "settle_seconds": 12,
       "tolerance": {
         "changed_fraction": 0.01,
         "tile_fraction": 1.0
@@ -216,25 +214,21 @@
     },
     {
       "name": "weather-heavy-rain",
-      "guards": "Heavy rain over the field. Falling drops and flakes differ every run, so only large changes count.",
+      "guards": "Heavy rain over the field. The weather is held steady; falling drops and flakes still land differently every run, so only large changes count; long streaks near the camera need a wider share.",
       "zone": "ecommons",
-      "demo": [
-        "weather"
-      ],
-      "settle_seconds": 7,
+      "weather": "heavy_rain",
+      "settle_seconds": 12,
       "tolerance": {
-        "changed_fraction": 0.01,
+        "changed_fraction": 0.025,
         "tile_fraction": 1.0
       }
     },
     {
       "name": "weather-snow",
-      "guards": "Snow over the field. Falling drops and flakes differ every run, so only large changes count.",
+      "guards": "Snow over the field. The weather is held steady; falling drops and flakes still land differently every run, so only large changes count.",
       "zone": "ecommons",
-      "demo": [
-        "weather"
-      ],
-      "settle_seconds": 18,
+      "weather": "snow",
+      "settle_seconds": 12,
       "tolerance": {
         "changed_fraction": 0.01,
         "tile_fraction": 1.0

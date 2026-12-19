@@ -207,7 +207,7 @@ use eq_client_core::{render_position, world_position};
 use eq_client_state::ViewerSettings;
 pub use eq_client_state::{ProjectionStyle, ValidationAction, ViewerConfig};
 pub use login::{Availability, Connection, LoginServer, Logins, Session, Worker};
-pub use preview::{Preview, SelectionCapture, SelectionPreview};
+pub use preview::{Preview, SelectionCapture, SelectionPreview, WeatherPreview};
 
 /// Where the viewer's world comes from.
 pub enum Source {

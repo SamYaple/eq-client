@@ -88,9 +88,13 @@ cargo run -p eq-visual-check --release --locked -- approve --actual run/r1 --bas
 Each scene names a `zone` and says what it `guards`. It may set a `start`
 spot `[x, y]` or `[x, y, z]`, a `heading` (0 to 512, 0 north), a
 `camera_distance`, offline previews in `demo` (`entities`, `inventory`,
-`bank`, `spellbook`, `character_select`, `trade`, `weather`), a
+`bank`, `spellbook`, `character_select`, `trade`), a `weather` held steady
+for the whole capture (`light_rain`, `heavy_rain`, `snow`), a
 `character_model`, `settle_seconds` before the capture, extra `force_qol`
 looks, `terrain_only`, `masks` and `tolerance`. The defaults set the window
 size, settle time, looks forced on for every scene and the longest a capture may
 take. See [assets and offline previews](assets.md) for what each preview
 shows.
+
+A scene without `weather` has none: offline zones get no weather report, so
+rain or snow can't add noise to a picture that isn't about weather.
