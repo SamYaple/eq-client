@@ -49,6 +49,129 @@ fn shown(app: &App) -> bool {
 }
 
 #[test]
+fn a_right_click_on_a_fresh_halfling_rogues_button_draws_zero_skill_choices_in_order() {
+    let mut app = app();
+    let mut online = OnlineState::new(true);
+    let mut player = testing::player(7);
+    // Controlled profile, not an inferred race or skill value from the capture.
+    player.race = 11;
+    player.class = Some(9);
+    player.level = 1;
+    player.skills = Some(vec![0; 100]);
+    testing::admit(&mut online, 1, player);
+    app.insert_resource(online);
+    app.world_mut()
+        .spawn((slot_three(), Interaction::Hovered, Button));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    app.update();
+    assert!(shown(&app));
+    assert_eq!(
+        app.world().resource::<Picker>().button(),
+        Some(slot_three())
+    );
+    let mut rows: Vec<_> = app
+        .world_mut()
+        .query::<&PickRow>()
+        .iter(app.world())
+        .map(|row| (row.index, row.slot))
+        .collect();
+    rows.sort_by_key(|row| row.0);
+    assert_eq!(
+        rows,
+        [9, 29, 40, 42, 55, 67]
+            .into_iter()
+            .enumerate()
+            .map(|(index, skill)| (index, Slot::Skill(skill)))
+            .collect::<Vec<_>>()
+    );
+    assert!(!app.world().resource::<Choices>().kept());
+}
+
+#[test]
+fn picker_and_report_share_actual_installed_settings_and_optional_skill_inputs() {
+    use bevy::ecs::system::RunSystemOnce;
+    use eq_client_assets::{skills::LookAhead, ui::InstalledClient};
+    let mut app = app();
+    let mut online = OnlineState::new(true);
+    let mut player = testing::player(7);
+    player.race = 1;
+    player.class = Some(9);
+    player.level = 1;
+    let mut skills = vec![0; 100];
+    skills[29] = 5;
+    player.skills = Some(skills);
+    testing::admit(&mut online, 1, player);
+    app.insert_resource(online);
+    open_for(&mut app, slot_three());
+    for (client, look_ahead, has_hide) in [
+        (InstalledClient::Titanium, LookAhead::default(), false),
+        (
+            InstalledClient::Titanium,
+            LookAhead {
+                player_spawn: Some(true),
+                bound: Some(3),
+            },
+            true,
+        ),
+        (
+            InstalledClient::Titanium,
+            LookAhead {
+                player_spawn: Some(false),
+                bound: Some(3),
+            },
+            false,
+        ),
+        (InstalledClient::EqMac, LookAhead::default(), true),
+    ] {
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .installed_client = client;
+        app.insert_resource(crate::skills::SkillWindowInputs { look_ahead });
+        app.update();
+        let facts = app
+            .world_mut()
+            .run_system_once(|facts: crate::skills::ListInputs| facts.read())
+            .unwrap();
+        assert_eq!(facts.client, client);
+        assert_eq!(facts.inputs.look_ahead, look_ahead);
+        let mut drawn: Vec<_> = app
+            .world_mut()
+            .query::<&PickRow>()
+            .iter(app.world())
+            .map(|row| (row.index, row.slot))
+            .collect();
+        drawn.sort_by_key(|row| row.0);
+        assert_eq!(
+            drawn.iter().any(|(_, slot)| *slot == Slot::Skill(29)),
+            has_hide
+        );
+        let world = app.world();
+        let (_, report_rows) = super::super::choices::report(
+            world.resource::<OnlineState>().world(),
+            world.resource::<Choices>(),
+            world.resource::<Picker>(),
+            world.resource::<crate::spellbook::SpellNames>(),
+            facts,
+        );
+        let drawn_names: Vec<_> = drawn
+            .iter()
+            .map(|(_, slot)| {
+                let Slot::Skill(skill) = slot else {
+                    panic!("expected a skill row")
+                };
+                Ability::from_skill(*skill).unwrap().name()
+            })
+            .collect();
+        assert_eq!(report_rows, drawn_names);
+        assert!(!world.resource::<Choices>().kept());
+    }
+}
+
+#[test]
 fn a_right_click_opens_the_picker_in_front_for_the_button_under_the_pointer() {
     let mut app = app();
     app.world_mut()

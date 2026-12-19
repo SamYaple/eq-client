@@ -16,6 +16,32 @@ pub(crate) struct SkillWindowInputs {
     pub(crate) look_ahead: LookAhead,
 }
 
+/// The installed rules and optional facts shared by Skills and its picker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ListFacts {
+    pub(crate) client: InstalledClient,
+    pub(crate) inputs: SkillWindowInputs,
+}
+
+/// Read the same actual renderer resources in every skills-list consumer.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct ListInputs<'w> {
+    settings: Option<Res<'w, crate::ViewerSettings>>,
+    facts: Option<Res<'w, SkillWindowInputs>>,
+}
+
+impl ListInputs<'_> {
+    pub(crate) fn read(&self) -> ListFacts {
+        ListFacts {
+            client: self
+                .settings
+                .as_ref()
+                .map_or_else(Default::default, |settings| settings.0.installed_client),
+            inputs: self.facts.as_deref().copied().unwrap_or_default(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Projection {
     revision: u64,
@@ -171,15 +197,15 @@ const ROW_HEIGHT: f32 = 16.0;
 pub(crate) fn fill(
     mut commands: Commands,
     online: Res<OnlineState>,
-    settings: Option<Res<crate::ViewerSettings>>,
-    facts: Option<Res<SkillWindowInputs>>,
+    facts: ListInputs,
     messages: Res<crate::hud::messages::Messages>,
     mut lists: Query<(Entity, &mut SkillsList, Option<&Children>)>,
 ) {
+    let facts = facts.read();
     let input = Projection {
         revision: online.world().skills_revision(),
-        client: settings.map_or_else(Default::default, |settings| settings.0.installed_client),
-        inputs: facts.as_deref().copied().unwrap_or_default(),
+        client: facts.client,
+        inputs: facts.inputs,
     };
     // No list, or every existing list is current: no row allocation or sorting.
     if !messages.is_changed() && lists.iter().all(|(_, list, _)| list.checked == Some(input)) {

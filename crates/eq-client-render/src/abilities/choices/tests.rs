@@ -32,13 +32,194 @@ fn names(offers: &[Offer]) -> Vec<&'static str> {
     offers.iter().map(|offer| offer.name).collect()
 }
 
+fn offers(world: &ClientWorld, page: Page) -> Vec<Offer> {
+    offered(world, page, crate::skills::ListFacts::default())
+}
+
 #[test]
-fn the_pickers_list_the_programs_sets_in_its_order_and_the_combat_one_its_combat_skills() {
+fn a_first_level_rogues_zero_skill_choices_preserve_native_racial_eligibility_and_order() {
+    for (race, expected) in [
+        (1, &[9, 40, 42, 55, 67][..]),
+        (11, &[9, 29, 40, 42, 55, 67][..]),
+    ] {
+        let mut online = OnlineState::new(true);
+        let mut player = testing::player(7);
+        player.race = race;
+        player.class = Some(ROGUE);
+        player.level = 1;
+        player.skills = Some(vec![0; 100]);
+        testing::admit(&mut online, 1, player);
+        let offers = offers(online.world(), Page::Abilities);
+        assert_eq!(
+            offers.iter().map(|offer| offer.slot).collect::<Vec<_>>(),
+            expected
+                .iter()
+                .copied()
+                .map(Slot::Skill)
+                .collect::<Vec<_>>()
+        );
+        assert!(offers.iter().all(|offer| offer.value == Some(0)));
+        if race == 11 {
+            assert_eq!(
+                names(&offers),
+                [
+                    "Bind Wound",
+                    "Hide",
+                    "Sense Heading",
+                    "Sneak",
+                    "Fishing",
+                    "Begging"
+                ]
+            );
+        }
+    }
+}
+
+#[test]
+fn picker_presence_matches_the_shared_rules_without_inventing_look_ahead() {
+    use eq_client_assets::skills::{LookAhead, Presence, SkillInputs};
+    let unknown = LookAhead::default();
+    let ahead = LookAhead {
+        player_spawn: Some(true),
+        bound: Some(3),
+    };
+    for (race, raw, look_ahead, expected) in [
+        (1, 0, unknown, Presence::Hidden),
+        (11, 0, unknown, Presence::Shown),
+        (1, 5, unknown, Presence::Unresolved),
+        (1, 5, ahead, Presence::Shown),
+        (
+            1,
+            5,
+            LookAhead {
+                player_spawn: Some(true),
+                bound: None,
+            },
+            Presence::Unresolved,
+        ),
+        (
+            1,
+            5,
+            LookAhead {
+                player_spawn: None,
+                bound: Some(3),
+            },
+            Presence::Unresolved,
+        ),
+        (
+            1,
+            5,
+            LookAhead {
+                player_spawn: Some(false),
+                bound: Some(3),
+            },
+            Presence::Hidden,
+        ),
+        (
+            1,
+            5,
+            LookAhead {
+                player_spawn: Some(true),
+                bound: Some(1),
+            },
+            Presence::Hidden,
+        ),
+    ] {
+        let mut online = OnlineState::new(true);
+        let mut player = testing::player(7);
+        player.race = race;
+        player.class = Some(ROGUE);
+        player.level = 1;
+        let mut skills = vec![0; 100];
+        skills[29] = raw;
+        player.skills = Some(skills);
+        testing::admit(&mut online, 1, player);
+        let facts = crate::skills::ListFacts {
+            inputs: crate::skills::SkillWindowInputs { look_ahead },
+            ..Default::default()
+        };
+        assert_eq!(
+            facts.client.skill_rules().presence(
+                29,
+                raw,
+                SkillInputs {
+                    race,
+                    class: Some(ROGUE),
+                    level: 1,
+                    look_ahead,
+                }
+            ),
+            expected
+        );
+        let rows = offered(online.world(), Page::Abilities, facts);
+        assert_eq!(
+            rows.iter().any(|row| row.slot == Slot::Skill(29)),
+            expected == Presence::Shown,
+            "race={race} raw={raw} look_ahead={look_ahead:?}"
+        );
+    }
+}
+
+#[test]
+fn missing_profile_class_or_raw_skill_never_invents_a_picker_row() {
+    let empty = OnlineState::new(true);
+    assert_eq!(offers(empty.world(), Page::Abilities), []);
+    for (class, skills) in [
+        (None, Some(vec![0; 100])),
+        (Some(ROGUE), None),
+        (Some(ROGUE), Some(Vec::new())),
+    ] {
+        let mut online = OnlineState::new(true);
+        let mut player = testing::player(7);
+        player.class = class;
+        player.level = 1;
+        player.skills = skills;
+        testing::admit(&mut online, 1, player);
+        assert_eq!(offers(online.world(), Page::Abilities), []);
+    }
+}
+
+#[test]
+fn other_installed_generations_keep_the_previous_learned_skill_picker_order() {
+    use eq_client_assets::ui::InstalledClient;
+    let online = character(ROGUE, 21, &ROGUE_SKILLS);
+    for client in [InstalledClient::EqMac, InstalledClient::Rof2] {
+        let facts = crate::skills::ListFacts {
+            client,
+            ..Default::default()
+        };
+        assert_eq!(
+            names(&offered(online.world(), Page::Abilities, facts)),
+            [
+                "Disarm Traps",
+                "Hide",
+                "Pick Lock",
+                "Sense Heading",
+                "Sneak",
+                "Pick Pockets",
+                "Fishing",
+                "Sense Traps",
+                "Begging",
+                "Backstab",
+                "Bind Wound",
+            ]
+        );
+        assert_eq!(
+            names(&offered(online.world(), Page::Combat, facts)),
+            ["Backstab", "Bind Wound"]
+        );
+    }
+}
+
+#[test]
+fn the_pickers_scan_supported_skills_by_id_and_combat_keeps_its_category() {
     let online = character(ROGUE, 21, &ROGUE_SKILLS);
     let world = online.world();
     assert_eq!(
-        names(&offered(world, Page::Abilities)),
+        names(&offers(world, Page::Abilities)),
         [
+            "Backstab",
+            "Bind Wound",
             "Disarm Traps",
             "Hide",
             "Pick Lock",
@@ -48,29 +229,27 @@ fn the_pickers_list_the_programs_sets_in_its_order_and_the_combat_one_its_combat
             "Fishing",
             "Sense Traps",
             "Begging",
-            "Backstab",
-            "Bind Wound",
         ]
     );
     // Fishing, an ability skill, is never on the Combat page's list.
     assert_eq!(
-        names(&offered(world, Page::Combat)),
+        names(&offers(world, Page::Combat)),
         ["Backstab", "Bind Wound"]
     );
-    assert_eq!(offered(world, Page::Abilities)[6].value, Some(5));
+    assert_eq!(offers(world, Page::Abilities)[8].value, Some(5));
     // Only skills the player has: a fresh character has no Sense Traps.
     let fresh = character(ROGUE, 1, &[55]);
-    assert!(!names(&offered(fresh.world(), Page::Abilities)).contains(&"Sense Traps"));
+    assert!(!names(&offers(fresh.world(), Page::Abilities)).contains(&"Sense Traps"));
 }
 
 #[test]
 fn a_knights_ability_and_the_disciplines_come_after_the_programs_list() {
     let online = character(PALADIN, 1, &[9]);
-    let offers = offered(online.world(), Page::Combat);
-    assert_eq!(names(&offers), ["Bind Wound", "Lay on Hands"]);
+    let combat = offers(online.world(), Page::Combat);
+    assert_eq!(names(&combat), ["Bind Wound", "Taunt", "Lay on Hands"]);
     // The program's special number for it (R17b).
-    assert_eq!(offers[1].slot, Slot::Skill(107));
-    let offers = offered(online.world(), Page::Abilities);
+    assert_eq!(combat[2].slot, Slot::Skill(107));
+    let offers = offers(online.world(), Page::Abilities);
     assert_eq!(names(&offers).last(), Some(&"Lay on Hands"));
 }
 
@@ -180,7 +359,7 @@ fn a_discipline_an_earlier_version_saved_by_name_reads_back_as_its_spell() {
     );
     for page in [Page::Combat, Page::Abilities] {
         assert!(
-            offered(online.world(), page)
+            offers(online.world(), page)
                 .iter()
                 .all(|offer| !matches!(offer.slot, Slot::Discipline(_)))
         );

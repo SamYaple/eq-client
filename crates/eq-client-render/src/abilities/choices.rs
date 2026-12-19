@@ -336,35 +336,57 @@ pub(crate) struct Offer {
     pub(crate) value: Option<u32>,
 }
 
-/// What a page's picker lists, in the program's order: on the Abilities
-/// page its ability skills then its combat skills, on the Combat page its
-/// combat skills only, each that the player has; then on both a knight's
-/// class ability as the program's special number (R17b), offered by the
-/// player's class and level, this client's reading of the profile byte the
-/// program tests (6.450).
-/// A skill this client has no use for is left out, as are the specials
-/// 111, 114 and 115, whose profile bytes or uses the client does not have
-/// (6.449, 6.450).
-pub(crate) fn offered(world: &ClientWorld, page: Page) -> Vec<Offer> {
-    let has = world.abilities();
-    let skills = world
-        .player()
+/// The supported skills in a page's picker. Titanium shares the installed
+/// Skills-window presence predicate and scans both categories in numeric order.
+/// Unresolved inputs never establish a row. Other generations retain their
+/// learned-skill order. Supported class specials follow the ordinary skills;
+/// their independent capability/class checks are unchanged.
+pub(crate) fn offered(
+    world: &ClientWorld,
+    page: Page,
+    facts: crate::skills::ListFacts,
+) -> Vec<Offer> {
+    use eq_client_assets::skills::{Presence, SkillInputs};
+    let native = crate::generations::picker_uses_skill_presence(facts.client);
+    let has = if native {
+        Vec::new()
+    } else {
+        world.abilities()
+    };
+    let player = world.player();
+    let skills = player
         .and_then(|player| player.skills.as_deref())
         .unwrap_or_default();
-    let set: &[u32] = &COMBAT_SET;
     let first: &[u32] = match page {
         Page::Abilities => &ABILITY_SET,
         Page::Combat => &[],
     };
-    let skills_offered = first.iter().chain(set).filter_map(|&skill| {
-        let ability = Ability::from_skill(skill).filter(|ability| has.contains(ability))?;
-        Some(Offer {
+    let mut ids: Vec<u32> = first.iter().chain(&COMBAT_SET).copied().collect();
+    if native {
+        ids.sort_unstable();
+    }
+    let skills_offered = ids.into_iter().filter_map(|skill| {
+        let ability = Ability::from_skill(skill)?;
+        let value = usize::try_from(skill)
+            .ok()
+            .and_then(|index| skills.get(index))
+            .copied();
+        let shown = if native {
+            let player = player?;
+            let inputs = SkillInputs {
+                race: player.race,
+                class: player.class,
+                level: player.level,
+                look_ahead: facts.inputs.look_ahead,
+            };
+            facts.client.skill_rules().presence(skill, value?, inputs) == Presence::Shown
+        } else {
+            has.contains(&ability)
+        };
+        shown.then_some(Offer {
             slot: Slot::Skill(skill),
             name: ability.name(),
-            value: usize::try_from(skill)
-                .ok()
-                .and_then(|index| skills.get(index))
-                .copied(),
+            value,
         })
     });
     let knights = knight(world)
@@ -416,6 +438,7 @@ pub(crate) fn report(
     choices: &Choices,
     picker: &super::picker::Picker,
     names: &crate::spellbook::SpellNames,
+    facts: crate::skills::ListFacts,
 ) -> (Vec<ReportedButton>, Vec<&'static str>) {
     let buttons = [Page::Combat, Page::Abilities]
         .into_iter()
@@ -443,7 +466,7 @@ pub(crate) fn report(
     let rows = picker
         .button()
         .map(|button| {
-            offered(world, button.page)
+            offered(world, button.page, facts)
                 .into_iter()
                 .map(|offer| offer.name)
                 .collect()

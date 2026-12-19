@@ -500,3 +500,36 @@ fn eqmac_withholds_unresolved_language_zero_without_losing_received_ranks_or_nam
     );
     assert_eq!(language_name(&app, recreated), None);
 }
+
+#[test]
+fn list_inputs_default_to_unknown_facts_without_resources_and_read_only_actual_resources() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    assert_eq!(
+        world
+            .run_system_once(|inputs: ListInputs| inputs.read())
+            .unwrap(),
+        ListFacts::default()
+    );
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .installed_client = InstalledClient::EqMac;
+    let inputs = SkillWindowInputs {
+        look_ahead: LookAhead {
+            player_spawn: Some(false),
+            bound: None,
+        },
+    };
+    app.insert_resource(inputs);
+    assert_eq!(
+        app.world_mut()
+            .run_system_once(|facts: ListInputs| facts.read())
+            .unwrap(),
+        ListFacts {
+            client: InstalledClient::EqMac,
+            inputs,
+        }
+    );
+}
