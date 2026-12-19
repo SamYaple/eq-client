@@ -607,13 +607,20 @@ fn draw_frame(app: &mut App, owner: WindowId, screen: Screen) -> (Entity, Option
                 .id()
         })
         .unwrap();
-    app.update();
     let fill = app
         .world_mut()
         .query::<(Entity, &looks::Backdrop)>()
         .iter(app.world())
         .find(|(_, backdrop)| backdrop.0 == owner)
         .map(|(id, _)| id);
+    // A first reflow must not have to correct the original backdrop.
+    let rectangle = |id, world: &World| {
+        let node = world.get::<Node>(id).unwrap();
+        (node.left, node.top, node.width, node.height)
+    };
+    let initial = fill.map(|id| rectangle(id, app.world()));
+    app.update();
+    assert_eq!(initial, fill.map(|id| rectangle(id, app.world())));
     (root, fill)
 }
 
@@ -758,6 +765,154 @@ fn borderless_missing_and_transparent_frames_keep_their_background_rules() {
     }
 }
 
+fn titled_frame() -> (Screen, image::RgbaImage) {
+    let (border, mut pixels) = fixture();
+    let mut screen = framed_screen(border);
+    screen.title_bar = Some(eq_client_assets::sidl::TitleBar {
+        close_box: false,
+        minimize_box: false,
+    });
+    // Leave a clear top strip on the stretched middle and the two caps.
+    // Below it, retain both partial alpha and deliberately opaque black.
+    for x in 0..10 {
+        pixels.put_pixel(x, 96, image::Rgba([0, 0, 0, 0]));
+        pixels.put_pixel(x, 97, image::Rgba([7, 9, 11, 128]));
+        pixels.put_pixel(x, 98, image::Rgba([0, 0, 0, 255]));
+    }
+    screen.template.as_mut().unwrap().title = [(0, 4), (4, 2), (6, 4)].map(|(x, width)| {
+        Some(Piece {
+            texture: SHEET.into(),
+            x,
+            y: 96,
+            width,
+            height: 6,
+        })
+    });
+    (screen, pixels)
+}
+
+// Inspect the actual title children, not the separate border's end caps.
+fn check_title_cut<'a>(world: &'a World, root: Entity, fill: Entity, piece: &Piece) -> &'a Image {
+    let start = UVec2::new(piece.x, piece.y);
+    let size = UVec2::new(piece.width, piece.height);
+    let source = Rect::from_corners(start.as_vec2(), (start + size).as_vec2());
+    let (child, node) = world
+        .get::<Children>(root)
+        .unwrap()
+        .iter()
+        .find_map(|id| {
+            let node = world.get::<ImageNode>(id)?;
+            (node.rect == Some(source)).then_some((id, node))
+        })
+        .unwrap_or_else(|| panic!("missing title cut {piece:?}"));
+    let dest = bounds(world, child);
+    assert!(dest.size().cmpgt(Vec2::ZERO).all());
+    assert_eq!(node.color, Color::WHITE);
+    let image = world.resource::<Assets<Image>>().get(&node.image).unwrap();
+    let body = bounds(world, fill);
+    let mut clear = 0_usize;
+    let mut solid = 0_usize;
+    for y in 0..size.y {
+        for x in 0..size.x {
+            let offset = UVec2::new(x, y);
+            let alpha = super::pixel(image, start + offset)[3];
+            if alpha < 255 {
+                let point =
+                    dest.min + (offset.as_vec2() + Vec2::splat(0.5)) / source.size() * dest.size();
+                assert!(
+                    !body.contains(point),
+                    "title alpha {alpha} at {point:?} over {body:?}"
+                );
+            }
+            clear += usize::from(alpha == 0);
+            solid += usize::from(alpha == 255);
+        }
+    }
+    assert!(
+        clear > 0 && solid > 0,
+        "expected clear and opaque title art"
+    );
+    assert!(
+        (dest.max.y - body.min.y).abs() < 0.01,
+        "{dest:?} vs {body:?}"
+    );
+    image
+}
+
+#[test]
+fn title_caps_and_stretched_strip_leave_the_scene_clear_through_resize() {
+    for scale in [1.0, 1.5] {
+        let (screen, pixels) = titled_frame();
+        let title = screen.template.as_ref().unwrap().title.clone();
+        let mut app = app(scale, pixels);
+        let rock = image::RgbaImage::from_pixel(2, 2, image::Rgba([19, 22, 31, 255]));
+        let texture = crate::sheets::testing::sheet(&mut app, "fill.tga", rock);
+        let (root, fill) = draw_frame(&mut app, WindowId::Group, screen);
+        let fill = fill.unwrap();
+        check_frame_fill(&app, root, fill, [5.0, 10.0, 4.0, 5.0]);
+        for (origin, width, height) in [(21.0, 120.0, 90.0), (20.0, 80.0, 64.0)] {
+            // A half-physical-pixel origin at 150%, then restore the original.
+            let mut node = app.world_mut().get_mut::<Node>(root).unwrap();
+            node.top = px(origin);
+            node.left = px(origin);
+            node.width = px(width);
+            node.height = px(height);
+            app.update();
+            let world = app.world();
+            for piece in title.iter().flatten() {
+                let image = check_title_cut(world, root, fill, piece);
+                assert_eq!(
+                    super::pixel(image, UVec2::new(piece.x, 97)),
+                    [7, 9, 11, 128]
+                );
+                assert_eq!(super::pixel(image, UVec2::new(piece.x, 98)), [0, 0, 0, 255]);
+            }
+            let children = world.get::<Children>(root).unwrap();
+            let client = *children.last().unwrap();
+            assert_eq!(
+                world.get::<Node>(client).unwrap().overflow,
+                Overflow::clip()
+            );
+            assert_eq!(bounds(world, fill), bounds(world, client));
+            assert_eq!(world.get::<ImageNode>(fill).unwrap().image, texture);
+            assert_eq!(world.get::<Node>(fill).unwrap().height, px(height - 15.0));
+        }
+    }
+}
+
+#[test]
+fn only_an_authored_title_reserves_a_band_in_the_backdrop() {
+    for mode in [
+        "no-style",
+        "missing-middle",
+        "borderless",
+        "transparent",
+        "tiny",
+    ] {
+        let (mut screen, pixels) = titled_frame();
+        let mut app = app(1.0, pixels);
+        match mode {
+            "no-style" => screen.title_bar = None,
+            "missing-middle" => screen.template.as_mut().unwrap().title[1] = None,
+            "borderless" => screen.border = false,
+            "transparent" => screen.transparent = true,
+            "tiny" => screen.area.height = 9.0,
+            _ => unreachable!(),
+        }
+        let (root, fill) = draw_frame(&mut app, WindowId::Friends, screen);
+        if mode == "transparent" {
+            assert!(fill.is_none());
+            continue;
+        }
+        let inset = match mode {
+            "borderless" => [0.0, 6.0, 0.0, 0.0],
+            "tiny" => [5.0, 10.0, 4.0, 5.0],
+            _ => [5.0, 4.0, 4.0, 5.0],
+        };
+        check_frame_fill(&app, root, fill.unwrap(), inset);
+    }
+}
+
 fn authored_frame_insets(screen: &Screen) -> [f32; 4] {
     let border = &screen.template.as_ref().unwrap().border;
     let width =
@@ -784,6 +939,12 @@ pub(super) fn check_installed_frame_backdrops(directory: &std::path::Path, skin:
     let library = Library::read(directory, skin).unwrap();
     for (owner, xml, name) in [
         (WindowId::Group, "EQUI_GroupWindow.xml", "GroupWindow"),
+        (WindowId::Target, "EQUI_TargetWindow.xml", "TargetWindow"),
+        (
+            WindowId::CharacterSelect,
+            "EQUI_CharacterSelect.xml",
+            "CharacterSelectWindow",
+        ),
         (WindowId::Player, "EQUI_PlayerWindow.xml", "PlayerWindow"),
         (WindowId::Inventory, "EQUI_Inventory.xml", "InventoryWindow"),
         (WindowId::Loot, "EQUI_LootWnd.xml", "LootWnd"),
@@ -794,12 +955,17 @@ pub(super) fn check_installed_frame_backdrops(directory: &std::path::Path, skin:
         // Default Compass uses a template but turns its frame off.
         let borderless = owner == WindowId::Compass && skin.eq_ignore_ascii_case("default");
         assert_eq!(screen.border, !borderless, "{skin} {name} border");
-        let inset = if borderless {
+        let mut inset = if borderless {
             [0.0; 4]
         } else {
             authored_frame_insets(&screen)
         };
         let template = screen.template.as_ref().unwrap();
+        if screen.title_bar.is_some() {
+            inset[1] += template.title[1]
+                .as_ref()
+                .map_or(0.0, |piece| to_f32(piece.height));
+        }
         let texture_name = template.background.as_ref().unwrap();
         let expected = eq_client_assets::ui::texture(directory, skin, texture_name)
             .unwrap()
@@ -818,6 +984,25 @@ pub(super) fn check_installed_frame_backdrops(directory: &std::path::Path, skin:
             let fill = fill.unwrap();
             check_frame_fill(&app, root, fill, inset);
             let world = app.world();
+            if skin == "default"
+                && matches!(
+                    owner,
+                    WindowId::Group
+                        | WindowId::Target
+                        | WindowId::CharacterSelect
+                        | WindowId::Player
+                )
+            {
+                assert!(screen.title_bar.is_some());
+                // Group has clear end caps. Target also has six clear rows
+                // across its stretched middle.
+                for index in [0, 2] {
+                    check_title_cut(world, root, fill, template.title[index].as_ref().unwrap());
+                }
+                if owner != WindowId::Group {
+                    check_title_cut(world, root, fill, template.title[1].as_ref().unwrap());
+                }
+            }
             let handle = &world.get::<ImageNode>(fill).unwrap().image;
             assert!(
                 world
