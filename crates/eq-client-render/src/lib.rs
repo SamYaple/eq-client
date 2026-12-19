@@ -14,13 +14,13 @@ mod gpu_assets;
 #[cfg(test)]
 mod object_material_tests;
 mod scene_collision;
-mod spell_provider;
 mod static_batch;
 mod systems;
 
 use camera::{
     OrbitCamera, behind, camera_relative_direction, orbit_camera, spawn_camera, start_behind,
 };
+pub use eq_client_state::SightProvider;
 use gpu_assets::{create_material, create_render_primitives, create_texture_images};
 use motion::PlayerBody;
 pub use scene_collision::{
@@ -28,7 +28,6 @@ pub use scene_collision::{
     zone_collision,
 };
 use scene_collision::{TerrainSurface, collision_triangles, collision_world, object_transform};
-pub use spell_provider::SightProvider;
 pub(crate) use systems::{Slot, Stage};
 use systems::{features, init_presentation, install_overlays, scene, schedule};
 
@@ -86,7 +85,7 @@ mod fastdrop;
 mod file_window;
 pub mod find_path;
 mod frame_limit;
-mod generations;
+pub(crate) use eq_client_state::generations;
 mod give;
 mod ground;
 mod group;
@@ -123,7 +122,7 @@ mod options;
 mod output_file;
 mod player_notes;
 mod purchases;
-mod real_clock;
+pub(crate) use eq_client_state::real_clock;
 mod tips;
 pub use options::initial_player_trade;
 mod button_trace;
@@ -200,27 +199,10 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Captured, Screenshot, save_to_disk};
 use eq_client_assets::characters::CharacterAsset;
 use eq_client_assets::{MaterialMode, ZoneAsset};
-use eq_client_core::{WorldPosition, render_position, world_position};
+use eq_client_core::{render_position, world_position};
 
-/// The projection used by the top-down camera.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ProjectionStyle {
-    /// A RuneScape-like perspective view.
-    #[default]
-    Perspective,
-    /// A fixed-scale Diablo-like view.
-    Orthographic,
-}
-
-/// Explicit one-shot validation using the normal typed command path.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ValidationAction {
-    /// Select the nearest visible rendered player.
-    TargetNearestPlayer,
-    /// Inspect the first genuine item link received in chat.
-    InspectFirstItem,
-}
-
+use eq_client_state::ViewerSettings;
+pub use eq_client_state::{ProjectionStyle, ValidationAction, ViewerConfig};
 pub use login::{Availability, Connection, LoginServer, Logins, Session, Worker};
 pub use preview::{Preview, SelectionCapture, SelectionPreview};
 
@@ -236,109 +218,6 @@ pub enum Source {
     },
     /// No server. The offline preview, if it shows anything, stands in for one.
     Offline(Preview),
-}
-
-/// Settings for a viewer window.
-#[derive(Clone, Debug, Default, PartialEq)]
-#[allow(clippy::struct_excessive_bools)] // Independent display switches.
-pub struct ViewerConfig {
-    /// Application-supplied compile-time provenance for the startup log.
-    pub build_identity: Option<&'static str>,
-    /// Permit explicitly labeled pre-SoF resource estimates for the Titanium session.
-    pub estimate_titanium_resources: bool,
-    /// Initial camera projection.
-    pub projection: ProjectionStyle,
-    /// Optional PNG destination captured after the scene has settled.
-    pub screenshot: Option<PathBuf>,
-    /// Seconds to wait after the scene is ready before capturing.
-    pub screenshot_after: Option<f32>,
-    /// Optional initial position in EQ world coordinates.
-    pub start_position: Option<WorldPosition>,
-    /// Whether the start position's height was given; the viewer then stands
-    /// on the floor below it rather than on the highest surface.
-    pub start_height_known: bool,
-    /// Optional initial camera distance from the character.
-    pub camera_distance: Option<f32>,
-    /// Whether to omit placed static objects for terrain inspection.
-    pub terrain_only: bool,
-    /// User-owned installation used to load server-selected zones and models.
-    pub eq_directory: Option<PathBuf>,
-    /// Which official client that installation holds, which decides how its
-    /// own settings files are read.
-    pub installed_client: eq_client_assets::ui::InstalledClient,
-    /// How far spawns are drawn at most, in EQ units, where nearer than the
-    /// scene's far plane; None draws them to the far plane.
-    pub entity_distance: Option<f32>,
-    /// Optional read-only live validation action.
-    pub validation: Option<ValidationAction>,
-    /// Optional attended key script driven through the normal input paths.
-    pub script: Option<script::Program>,
-    /// Open the script workbench at launch without starting a scenario.
-    pub script_editor: bool,
-    /// The script source's path, also offered in the workbench.
-    pub script_path: Option<PathBuf>,
-    /// Script file and byte offset to keep reading appended steps from.
-    pub script_follow: Option<(PathBuf, usize)>,
-    /// Explicit input ownership for CLI scripts and later opt-in recovery runs.
-    /// Background mode requests an initially non-activating window.
-    pub script_input_mode: script::InputMode,
-    /// Ask for a window that does not take focus as it opens
-    /// (`--script-background`).
-    pub script_start_unfocused: bool,
-    /// How long the player lets each script run go (`--script-run-length`);
-    /// the workbench's selector starts from it.
-    pub script_run_length: script::RunLength,
-    /// Opt-in local script request/status bridge and Runbook checklist.
-    /// The path must be a new directory.
-    pub script_control: Option<PathBuf>,
-    /// Leave the script pointer's arrow undrawn while a script runs; it is
-    /// drawn by default, so a recording shows where each click lands.
-    pub hide_script_pointer: bool,
-    /// The network session refuses servers outside this machine's network (a local
-    /// `EQEmu` test server), so scripts may send `gm` steps and run unwatched.
-    pub local_session: bool,
-    /// UI skin to use instead of the one the character chose in the official client.
-    pub ui_skin: Option<String>,
-    /// Measure frame times over a fixed offline scene and end
-    /// (`--bench`); None runs the viewer as usual.
-    pub bench: Option<bench::BenchConfig>,
-    /// What a character with no options of their own starts with, the
-    /// frame rate cap among them.
-    pub option_defaults: eq_client_core::options::Options,
-    /// Quality-of-life settings kept on for every character this run,
-    /// whatever their saved choice (test runs).
-    pub forced_qol: Vec<eq_client_core::qol::Fix>,
-    /// The frame rate cap the command line sets, which wins over
-    /// `eqclient.ini`'s for a character with no choice of their own.
-    pub max_fps: Option<u16>,
-    /// Where this client keeps its own settings; None keeps nothing between runs.
-    pub settings_directory: Option<PathBuf>,
-    /// Optional top-left window corner in physical desktop pixels.
-    pub window_position: Option<(i32, i32)>,
-    /// Optional desktop window title template.
-    pub window_title: Option<String>,
-    /// Optional size of the window's drawing area in physical pixels.
-    pub window_size: Option<(u32, u32)>,
-    /// Add the developer's readings to the status box: the zone's short
-    /// name, coordinates, the movement mode with its keys, and the count of
-    /// nearby entities.
-    pub debug_overlay: bool,
-    /// Read or build each zone's navigation mesh at entry, for script walks
-    /// and probes. The launcher turns it on unless `--no-navmesh` is given;
-    /// walks fall back to grid search, with a warning, without a ready mesh.
-    pub navmesh: bool,
-    /// Where the window keeps what it knows of the display and adapter,
-    /// for the sessions' machine report.
-    pub display: eq_client_core::machine::DisplaySnapshot,
-    /// The sound font the zones' music plays on; None leaves music silent.
-    /// The program's own instruments are not used (a stated departure,
-    /// item 6.503).
-    pub music_soundfont: Option<PathBuf>,
-    /// Whether the installation holds a `nosound.txt`, which turns the
-    /// official client's sound off (read R49-7 c). Set at start; this client
-    /// then plays no sound, emitter or music either [I: that it silences
-    /// music too].
-    pub no_sound: bool,
 }
 
 /// Whether an installation's folder holds `nosound.txt`, by any case.
@@ -369,24 +248,11 @@ mod no_sound_tests {
     }
 }
 
-impl ViewerConfig {
-    /// The installed official client's own settings, read by the rules of its
-    /// generation; None without an installation.
-    fn official_settings(&self) -> Option<Box<dyn eq_client_assets::ui::OfficialSettings + '_>> {
-        self.eq_directory
-            .as_deref()
-            .map(|directory| self.installed_client.settings(directory))
-    }
-}
-
 #[derive(Resource)]
 struct PendingZone {
     zone: Option<ZoneAsset>,
     character: Option<CharacterAsset>,
 }
-
-#[derive(Resource, Default)]
-struct ViewerSettings(ViewerConfig);
 
 #[derive(Resource)]
 struct CaptureRequest {

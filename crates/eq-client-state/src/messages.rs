@@ -1,20 +1,19 @@
 //! The installed client's words for what servers refer to by number, and
 //! the client's own words where the installation has none.
-use crate::chat::Said;
+use crate::Said;
 use bevy::prelude::Resource;
 use eq_client_assets::{db_strings::DbStrings, strings::StringTable};
 use std::path::Path;
 
+/// The installed client's string tables (`eqstr_us.txt` and `dbstr_us.txt`),
+/// which turn a server's message numbers into words.
 #[derive(Resource, Default)]
-pub(crate) struct Messages(StringTable, DbStrings);
+pub struct Messages(StringTable, DbStrings);
 
 impl Messages {
     /// The installed `client`'s table; missing or incompatible local files
     /// leave numeric server reasons available.
-    pub(crate) fn load(
-        directory: Option<&Path>,
-        client: eq_client_assets::ui::InstalledClient,
-    ) -> Self {
+    pub fn load(directory: Option<&Path>, client: eq_client_assets::ui::InstalledClient) -> Self {
         Self(
             directory
                 .and_then(|directory| StringTable::read(directory, client).ok())
@@ -26,25 +25,26 @@ impl Messages {
     }
 
     /// A table from the text of a string file.
-    #[cfg(test)]
-    pub(crate) fn parse(text: &str) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn parse(text: &str) -> Self {
         Self::parse_with_database(text, "")
     }
 
-    #[cfg(test)]
-    pub(crate) fn parse_with_database(text: &str, database: &str) -> Self {
+    /// A table from the texts of a string file and a database string file.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn parse_with_database(text: &str, database: &str) -> Self {
         Self(StringTable::parse(text), DbStrings::parse(database))
     }
 
     /// A string that takes no arguments, in the installed client's words;
     /// None where the installation lacks it.
-    pub(crate) fn argument_free(&self, id: u32) -> Option<&str> {
+    pub fn argument_free(&self, id: u32) -> Option<&str> {
         self.0.argument_free(id)
     }
 
     /// Why a cast was interrupted, as the chat says it. Interrupt packets
     /// supply a reason ID but no format arguments; never invent them.
-    pub(crate) fn interruption(&self, id: u32) -> Said {
+    pub fn interruption(&self, id: u32) -> Said {
         self.0.argument_free(id).map_or_else(
             || Said::own(format!("Casting interrupted (server reason {id})")),
             Said::official,
@@ -53,7 +53,7 @@ impl Messages {
 
     /// A string with these arguments in it, in the installed client's words;
     /// None where the installation lacks it.
-    pub(crate) fn formatted(&self, id: u32, arguments: &[String]) -> Option<String> {
+    pub fn formatted(&self, id: u32, arguments: &[String]) -> Option<String> {
         self.0
             .format_with_database(id, arguments, &self.1)
             .map(|formatted| formatted.text)
@@ -61,14 +61,14 @@ impl Messages {
 
     /// A string with the server's arguments in it. Missing strings stay
     /// identifiable instead of being silently dropped.
-    pub(crate) fn format(&self, id: u32, arguments: &[String]) -> String {
+    pub fn format(&self, id: u32, arguments: &[String]) -> String {
         self.said(id, arguments).words.text
     }
 
     /// A string with what it names, as the chat says it: the installed
     /// client's words, or, where the installation lacks the string, this
     /// client's words naming it.
-    pub(crate) fn said(&self, id: u32, arguments: &[String]) -> Said {
+    pub fn said(&self, id: u32, arguments: &[String]) -> Said {
         self.formatted(id, arguments).map_or_else(
             || {
                 Said::own(if arguments.is_empty() {
@@ -82,7 +82,7 @@ impl Messages {
     }
 
     /// Formats server arguments without discarding their original item links.
-    pub(crate) fn linked(&self, id: u32, arguments: &[eq_client_core::chat::RichText]) -> Said {
+    pub fn linked(&self, id: u32, arguments: &[eq_client_core::chat::RichText]) -> Said {
         use eq_client_core::chat::{RichText, Source};
         let plain: Vec<_> = arguments
             .iter()
@@ -116,14 +116,14 @@ impl Messages {
 
     /// The installed client's words for a string with what it names, or
     /// the fallback, in this client's words, where the installation lacks it.
-    pub(crate) fn said_or(&self, id: u32, arguments: &[String], fallback: &str) -> Said {
+    pub fn said_or(&self, id: u32, arguments: &[String], fallback: &str) -> Said {
         self.formatted(id, arguments)
             .map_or_else(|| Said::own(fallback), Said::official)
     }
 
     /// An argument-free string as the chat says it, or the fallback in this
     /// client's words where the installation lacks it.
-    pub(crate) fn said_text(&self, id: u32, fallback: &str) -> Said {
+    pub fn said_text(&self, id: u32, fallback: &str) -> Said {
         self.0
             .argument_free(id)
             .map_or_else(|| Said::own(fallback), Said::official)
@@ -131,7 +131,7 @@ impl Messages {
 
     /// What a notice says, in the installed client's words where it has
     /// them; None for a notice that says nothing without them.
-    pub(crate) fn notice(&self, notice: eq_client_core::chat::Notice) -> Option<Said> {
+    pub fn notice(&self, notice: eq_client_core::chat::Notice) -> Option<Said> {
         use eq_client_core::chat::Notice;
         match notice {
             Notice::Own(text) => Some(Said::own(text)),
@@ -150,13 +150,13 @@ impl Messages {
 
     /// The official words for a string with what it names, or the fallback
     /// when the installation lacks the string.
-    pub(crate) fn official(&self, id: u32, arguments: &[String], fallback: &str) -> String {
+    pub fn official(&self, id: u32, arguments: &[String], fallback: &str) -> String {
         self.formatted(id, arguments)
             .unwrap_or_else(|| fallback.to_owned())
     }
 
     /// Returns a local argument-free message, or the fallback when unavailable.
-    pub(crate) fn text(&self, id: u32, fallback: &str) -> String {
+    pub fn text(&self, id: u32, fallback: &str) -> String {
         self.0
             .argument_free(id)
             .map_or_else(|| fallback.into(), str::to_owned)
@@ -227,81 +227,6 @@ mod tests {
             );
         }
         assert_eq!(table.notice("own".into()), Some(Said::own("own")));
-    }
-
-    fn linked_argument(label: &str, id: u32) -> eq_client_core::chat::RichText {
-        eq_client_core::chat::Message {
-            message: None,
-            message_hex: None,
-            text: format!("a {label}"),
-            item_links: vec![eq_client_core::chat::ItemLink {
-                body: format!("{id:040X}"),
-                text: label.into(),
-                start: 2,
-                end: 44 + label.len(),
-                text_start: 2,
-                text_end: 2 + label.len(),
-                item_id: id,
-            }],
-        }
-        .into()
-    }
-
-    #[test]
-    fn formatted_notices_retain_clickable_links_through_the_final_chat_line() {
-        use eq_client_core::chat::Source;
-        let table = Messages::parse("EQST0002\n0 2\n1 %2 / %1 / %2 / %T3\n2 %1\n");
-        let arguments = vec![
-            linked_argument("Épée", 7),
-            linked_argument("盾", 9),
-            "2".into(),
-        ];
-        let notice = eq_client_core::world::Notice::ServerString {
-            id: 1,
-            arguments,
-            message_type: Some(10),
-        };
-        let mut lines = crate::notices::wording(&notice, Some(&table));
-        assert_eq!(lines.len(), 1);
-        let line = crate::chat::system_line(lines.remove(0).1);
-        assert_eq!(line.source, Source::Official);
-        assert_eq!(line.message.text, "a 盾 / a Épée / a 盾 / a Épée");
-        assert_eq!(
-            line.message
-                .item_links
-                .iter()
-                .map(|link| link.item_id)
-                .collect::<Vec<_>>(),
-            [9, 7, 9, 7]
-        );
-        for link in &line.message.item_links {
-            assert_eq!(
-                &line.message.text[link.text_start..link.text_end],
-                link.text
-            );
-            assert_eq!(link.body, format!("{:040X}", link.item_id));
-        }
-    }
-
-    #[test]
-    fn missing_table_and_invalid_spans_keep_readable_text_without_bad_clicks() {
-        let valid = linked_argument("Épée", 7);
-        let mut invalid = linked_argument("盾", 9);
-        invalid.item_links[0].text_start = 3; // Inside a multibyte label.
-        let notice = eq_client_core::world::Notice::ServerString {
-            id: 99,
-            arguments: vec![valid, invalid],
-            message_type: None,
-        };
-        let mut lines = crate::notices::wording(&notice, None);
-        let line = crate::chat::system_line(lines.remove(0).1);
-        assert_eq!(line.message.text, "Server message 99: a Épée, a 盾");
-        assert_eq!(line.message.item_links.len(), 1);
-        let annotation = &line.message.item_links[0];
-        assert_eq!(
-            &line.message.text[annotation.text_start..annotation.text_end],
-            "Épée"
-        );
     }
 
     #[test]

@@ -105,7 +105,7 @@ impl eq_client_core::vision::SightCatalog for SightProvider {
 
 /// Mechanics availability for the current provider and zone.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum Readiness {
+pub enum Readiness {
     Installed,
     AwaitingRegistration,
     AwaitingReplay,
@@ -116,7 +116,7 @@ pub(super) enum Readiness {
 /// A whole-provider failure is sticky until explicit replacement. This is the
 /// host's conservative recovery policy, not a claim about native cache teardown.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum Failure {
+pub enum Failure {
     Network,
     RunIdentity,
     Order,
@@ -126,10 +126,10 @@ pub(super) enum Failure {
     DestinationMissing(SpellId),
 }
 
-pub(super) struct Provider {
+pub struct Provider {
     binding: Binding,
     base: Arc<Definitions>,
-    pub(super) has_short_buff_flags: bool,
+    pub has_short_buff_flags: bool,
     effective: BTreeMap<u32, Definition>,
     snapshots: BTreeMap<SpellId, ReplayProjection>,
     registered: bool,
@@ -143,10 +143,10 @@ pub(super) struct Provider {
 }
 
 impl Provider {
-    pub(super) fn p99_gem_start(&self) -> bool {
+    pub fn p99_gem_start(&self) -> bool {
         self.binding.policy() == eq_client_core::spell_tables::Policy::Project1999
     }
-    pub(super) fn new(binding: Binding, base: Arc<Definitions>) -> Self {
+    pub fn new(binding: Binding, base: Arc<Definitions>) -> Self {
         let readiness = if binding.policy().requires_server_tables() {
             Readiness::AwaitingRegistration
         } else {
@@ -169,17 +169,17 @@ impl Provider {
         }
     }
 
-    pub(super) fn bind(&mut self, binding: Binding) {
+    pub fn bind(&mut self, binding: Binding) {
         if self.binding != binding {
             *self = Self::new(binding, self.base.clone());
         }
     }
 
-    pub(super) const fn readiness(&self) -> &Readiness {
+    pub const fn readiness(&self) -> &Readiness {
         &self.readiness
     }
 
-    pub(super) fn ready(&self) -> bool {
+    pub fn ready(&self) -> bool {
         matches!(
             self.readiness,
             Readiness::Installed | Readiness::Ready { .. }
@@ -188,16 +188,16 @@ impl Provider {
 
     /// Labels stay useful while mechanics await a replay. Replay never changes
     /// these destination-owned strings.
-    pub(super) fn text(&self, id: u32) -> Option<&Definition> {
+    pub fn text(&self, id: u32) -> Option<&Definition> {
         self.base.get(id)
     }
 
-    pub(super) fn get(&self, id: u32) -> Option<&Definition> {
+    pub fn get(&self, id: u32) -> Option<&Definition> {
         if self.ready() { self.current(id) } else { None }
     }
 
     /// Presentation only; never inserts a definition or supplies mechanics.
-    pub(super) fn missing_buff_definition(&self, id: u32) -> bool {
+    pub fn missing_buff_definition(&self, id: u32) -> bool {
         self.ready() && self.base.has_readable_id_index() && self.current(id).is_none()
     }
 
@@ -225,7 +225,7 @@ impl Provider {
     /// their queued Connecting or table facts as the replacement provider.
     /// Whether this fact first made the provider unavailable. Sticky failures
     /// do not repeat the transition; explicit replacement rearms it.
-    pub(super) fn receive(&mut self, envelope: &Envelope) -> bool {
+    pub fn receive(&mut self, envelope: &Envelope) -> bool {
         let was_unavailable = matches!(self.readiness, Readiness::Unavailable(_));
         self.apply_event(envelope);
         !was_unavailable && matches!(self.readiness, Readiness::Unavailable(_))

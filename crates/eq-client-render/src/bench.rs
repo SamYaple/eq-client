@@ -9,25 +9,13 @@
 //! the client's own work rather than the monitor or the desktop.
 
 use bevy::prelude::*;
-use std::path::PathBuf;
+pub use eq_client_state::BenchConfig;
 use std::time::Duration;
 
 /// A frame slower than this is a hitch: below 30 a second.
 const HITCH: Duration = Duration::from_micros(33_334);
 /// How long the scene may take to become ready before the run gives up.
 const READY_LIMIT: Duration = Duration::from_secs(180);
-
-/// What a bench run measures and where it writes the result.
-#[derive(Clone, Debug, PartialEq)]
-pub struct BenchConfig {
-    /// The JSON file the figures are written to.
-    pub output: PathBuf,
-    /// Seconds to wait after the scene is ready before measuring, so
-    /// textures and first-use pipelines are in place.
-    pub warmup: Duration,
-    /// Seconds to measure; the camera makes one whole turn in this time.
-    pub measure: Duration,
-}
 
 /// Where the run is.
 #[derive(Resource)]

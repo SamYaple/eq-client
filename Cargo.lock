@@ -2759,6 +2759,7 @@ dependencies = [
  "eq-client-crash",
  "eq-client-movement",
  "eq-client-script",
+ "eq-client-state",
  "eq-network-game",
  "image",
  "jiff",
@@ -2767,7 +2768,6 @@ dependencies = [
  "rodio",
  "rustysynth",
  "serde_json",
- "tempfile",
  "texpresso",
  "url",
  "webbrowser",
@@ -2783,6 +2783,18 @@ dependencies = [
  "bevy_math",
  "eq-client-core",
  "serde_json",
+]
+
+[[package]]
+name = "eq-client-state"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "eq-client-assets",
+ "eq-client-core",
+ "eq-client-script",
+ "eq-network-game",
+ "tempfile",
 ]
 
 [[package]]

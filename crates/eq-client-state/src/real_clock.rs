@@ -1,44 +1,44 @@
-//! The one place this crate's systems read the real clock.
+//! The one place the client's systems read the real clock.
 //!
 //! This is the machine's clock, not the game's (the hour in Norrath is
-//! [`crate::daylight`]'s). A system that needs the time takes a
+//! the renderer's `daylight` module). A system that needs the time takes a
 //! [`RealClock`] and asks it, and hands the answer on to what it calls, so
 //! the read is in one place and a test can set it: a world that holds a
-//! [`TestNow`] gives its systems that time instead. Outside a test nothing
+//! `TestNow` (built for tests and the `testing` feature) gives its systems that time instead. Outside a test nothing
 //! changes by reading here: [`RealClock::now`] is the clock's time at the
 //! moment it is asked.
 //!
 //! What stays on `Instant::now()` on purpose: a measurement of how long some
 //! work took, the frame limiter's own pacing, work on another thread, and
 //! the few owners that keep a test clock of their own
-//! ([`crate::outbox::Outbox`], the movement controller).
+//! (the renderer's outbox, the movement controller).
 use bevy::ecs::system::SystemParam;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 use bevy::prelude::*;
 use std::time::Instant;
 
 /// The time a test put in place of the clock's for the systems of its world.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 #[derive(Resource, Clone, Copy, Debug)]
-pub(crate) struct TestNow(pub(crate) Instant);
+pub struct TestNow(pub Instant);
 
 /// The real clock, for a system.
 #[derive(SystemParam)]
-pub(crate) struct RealClock<'w> {
-    #[cfg(test)]
+pub struct RealClock<'w> {
+    #[cfg(any(test, feature = "testing"))]
     test: Option<Res<'w, TestNow>>,
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "testing")))]
     world: std::marker::PhantomData<&'w ()>,
 }
 
 impl RealClock<'_> {
     /// The time now: the clock's, or the one the test's world holds.
     #[cfg_attr(
-        not(test),
+        not(any(test, feature = "testing")),
         allow(clippy::unused_self, reason = "a test's world can hold the time")
     )]
-    pub(crate) fn now(&self) -> Instant {
-        #[cfg(test)]
+    pub fn now(&self) -> Instant {
+        #[cfg(any(test, feature = "testing"))]
         if let Some(now) = self.test.as_deref() {
             return now.0;
         }

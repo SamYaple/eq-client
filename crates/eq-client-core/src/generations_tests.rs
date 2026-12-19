@@ -40,7 +40,7 @@ const ALLOWED: [(&str, usize, &str); 8] = [
         "the default key map with no installation is Titanium's",
     ),
     (
-        "crates/eq-client-render/src/spellbook.rs",
+        "crates/eq-client-state/src/spell_names.rs",
         1,
         "a test-only parser entry reads the Titanium spell file",
     ),

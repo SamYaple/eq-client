@@ -42,58 +42,8 @@ mod paste;
 mod recall;
 
 pub(super) use drag::{TabDrag, drag_tabs, paint as paint_drag};
+pub(crate) use eq_client_state::Said;
 pub(crate) use groups::Groups;
-
-/// Words the client says in the chat, and whose they are: the official
-/// client's, read from its string table, or this client's own, which the
-/// official client's log never takes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Said {
-    pub words: eq_client_core::chat::RichText,
-    pub source: Source,
-    /// The message type the official client gives this line, by which the
-    /// chat colours it, where a read names one for the line itself.
-    pub message_type: Option<u32>,
-}
-
-impl Said {
-    /// The official client's words.
-    pub(crate) fn official(text: impl Into<String>) -> Self {
-        Self {
-            words: text.into().into(),
-            source: Source::Official,
-            message_type: None,
-        }
-    }
-
-    /// This client's own words.
-    pub(crate) fn own(text: impl Into<String>) -> Self {
-        Self {
-            words: text.into().into(),
-            source: Source::Client,
-            message_type: None,
-        }
-    }
-
-    /// The same words, in the colour of message type `kind`.
-    pub(crate) const fn typed(mut self, kind: u32) -> Self {
-        self.message_type = Some(kind);
-        self
-    }
-}
-
-/// Words with nothing said of whose they are are this client's own.
-impl From<String> for Said {
-    fn from(text: String) -> Self {
-        Self::own(text)
-    }
-}
-
-impl From<&str> for Said {
-    fn from(text: &str) -> Self {
-        Self::own(text)
-    }
-}
 
 /// A `/filter` asking for the Filters page ([`ChatState::filter_page`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

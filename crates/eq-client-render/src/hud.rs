@@ -3,7 +3,7 @@
 pub(super) mod action_bar;
 pub(crate) mod hotbar;
 pub(crate) mod melody;
-pub(crate) mod messages;
+pub(crate) use eq_client_state::messages;
 #[cfg(test)]
 pub(crate) mod p99_tests;
 pub(crate) mod requests;

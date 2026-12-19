@@ -3,6 +3,8 @@ pub(super) mod world;
 
 use std::collections::HashSet;
 
+pub use eq_client_state::InputMode;
+
 use bevy::{
     ecs::message::MessageId,
     input::{
@@ -44,21 +46,6 @@ pub(super) fn independent(step: &super::Step) -> bool {
             .is_some_and(|verb| verb.eq_ignore_ascii_case("push")),
         _ => false,
     }
-}
-
-/// How a script shares the primary window with genuine user input.
-///
-/// This resource also records the launch policy between runs. Creating a new
-/// [`super::Script`] still requires explicitly applying it with `input_mode`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
-pub enum InputMode {
-    /// Require focus on public servers; retain offline/local test behavior.
-    #[default]
-    Attended,
-    /// Yield to genuine keyboard, button or wheel input, and end when the
-    /// player's own movement keys take the character. Passive window focus
-    /// and pointer presence do not interrupt a background run.
-    Background,
 }
 
 /// Origins for this frame's synthesized keyboard and pointer input.

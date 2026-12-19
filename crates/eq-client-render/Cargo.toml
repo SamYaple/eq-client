@@ -19,6 +19,7 @@ eq-client-core.workspace = true
 eq-client-crash.workspace = true
 eq-client-movement = { workspace = true, features = ["bevy"] }
 eq-client-script.workspace = true
+eq-client-state.workspace = true
 image.workspace = true
 rodio.workspace = true
 rustysynth.workspace = true
@@ -27,13 +28,11 @@ linkify = "0.11.0"
 webbrowser = { version = "1.2.6", features = ["hardened"] }
 url = "2.5.8"
 
-[target.'cfg(windows)'.dependencies]
-tempfile = { version = "3.27.0", default-features = false }
-
 [dev-dependencies]
 eq-client-assets = { workspace = true, features = ["testing"] }
 eq-client-movement = { workspace = true, features = ["bevy", "testing"] }
 eq-client-script = { workspace = true, features = ["testing"] }
+eq-client-state = { workspace = true, features = ["testing"] }
 eq-network-game.workspace = true
 libeq.workspace = true
 

@@ -213,7 +213,8 @@ the [script guide](docs/scripts/README.md), and
 
 The workspace is split into coordinate conversion (`eq-client-axes`), game state
 and rules (`eq-client-core`), installed data (`eq-client-assets`), the script
-language (`eq-client-script`), Bevy drawing (`eq-client-render`), crash and
+language (`eq-client-script`), state shared by the Bevy crates
+(`eq-client-state`), Bevy drawing (`eq-client-render`), crash and
 hang reports (`eq-client-crash`), and the application and session lifetime
 (`eq-client`).
 Wire formats and server policies live in
