@@ -452,6 +452,55 @@ mod tests {
     }
 
     #[test]
+    fn face_luminance_retries_unreadable_art_and_keeps_visible_and_transparent_samples() {
+        let mut app = crate::testing::app();
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .eq_directory = Some("synthetic-install".into());
+        let file = "late-face.tga";
+        let pixels = image::RgbaImage::from_fn(12, 4, |x, _| {
+            image::Rgba([255, 255, 255, if x < 4 { 0 } else { 255 }])
+        });
+        testing::sheet(&mut app, file, pixels);
+        app.world_mut()
+            .run_system_once(move |mut art: Art| {
+                let [clear, bright, late] = [0, 4, 8].map(|x| Piece {
+                    texture: file.into(),
+                    x,
+                    y: 0,
+                    width: 4,
+                    height: 4,
+                });
+                let node = art.cut(&late).unwrap();
+                assert_eq!(art.face_luminance(&clear, &node), None);
+                assert!(
+                    art.face_luminance(&bright, &node)
+                        .is_some_and(|light| light > 0.99)
+                );
+
+                // The third cut is first requested after CPU pixels are gone,
+                // and this synthetic install has no backing file.
+                art.images.get_mut(&node.image).unwrap().data = None;
+                assert_eq!(art.face_luminance(&late, &node), None);
+
+                // Opaque black now distinguishes a new read from either cached answer.
+                let black = image::RgbaImage::from_pixel(12, 4, image::Rgba([0, 0, 0, 255]));
+                art.images.get_mut(&node.image).unwrap().data = Some(black.into_raw());
+                assert_eq!(art.face_luminance(&clear, &node), None);
+                assert!(
+                    art.face_luminance(&bright, &node)
+                        .is_some_and(|light| light > 0.99)
+                );
+                assert!(
+                    art.face_luminance(&late, &node)
+                        .is_some_and(|light| light < 0.01)
+                );
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn empty_icon_regions_preserve_the_fallback_even_on_nonempty_sheets() {
         let mut pixels = image::RgbaImage::new(4, 4);
         pixels.put_pixel(0, 0, image::Rgba([255; 4]));
