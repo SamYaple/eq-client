@@ -113,7 +113,10 @@ pub(super) fn activate(
 pub(crate) fn show(
     online: Res<OnlineState>,
     (controls, guide): (Option<Res<Controls>>, Option<Res<Guide>>),
-    // Group uses the same actions but has invitation twins of its own.
+    // Group gives Invite and Disband a Shows::WhileInvited twin, so the
+    // skin owns their visibility. The Actions window's main closure below
+    // creates hidden buttons that rely on this system to reveal them.
+    // Giving those buttons a Shows twin would skip their checks here.
     mut buttons: Query<(&Button, &mut Visibility), Without<super::Shows>>,
 ) {
     let walking = controls.is_some_and(|controls| controls.choices.walking);
