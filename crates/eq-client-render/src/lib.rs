@@ -288,6 +288,7 @@ fn seed_official_options(
             (Toggle::ShowTipOfTheDay, official.show_tip_of_the_day),
             (Toggle::ReceiveGuildInvites, official.guild_invites),
             (Toggle::JoinGeneralChannels, official.autojoin_help),
+            (Toggle::TargetClickHelp, official.target_click_help),
             // A music volume of 0 is silent; another value leaves music on,
             // its scale unread [I].
             (

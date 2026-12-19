@@ -494,6 +494,19 @@ fn eqclient_ini_news_keeps_the_last_article_read_and_automatic() {
 }
 
 #[test]
+fn general_help_preferences_distinguish_missing_values_from_explicit_choices() {
+    let read = options_from_ini("[Defaults]\nLeftClickTargetHelp=FALSE\nAutojoinHelp=0\n");
+    assert_eq!(read.target_click_help, Some(false));
+    assert_eq!(read.autojoin_help, Some(false));
+    let read = options_from_ini("[Defaults]\nLeftClickTargetHelp=1\nAutojoinHelp=TRUE\n");
+    assert_eq!(read.target_click_help, Some(true));
+    assert_eq!(read.autojoin_help, Some(true));
+    let read = options_from_ini("[Options]\nLeftClickTargetHelp=FALSE\nAutojoinHelp=0\n");
+    assert_eq!(read.target_click_help, None);
+    assert_eq!(read.autojoin_help, None);
+}
+
+#[test]
 fn eqclient_ini_says_whether_music_ambient_and_combat_music_play() {
     let sound_realism = |ini| options_from_ini(ini).sound_realism;
     assert_eq!(sound_realism("[Options]\nRealism=9\n"), Some(9));
@@ -578,6 +591,7 @@ MouseRightHanded=0
             guild_invites: None,
             player_trade: None,
             autojoin_help: None,
+            target_click_help: None,
         }
     );
     assert_eq!(options_from_ini(""), OfficialOptions::default());

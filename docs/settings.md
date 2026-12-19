@@ -91,7 +91,7 @@ Mouse → Right-handed Mouse uses Windows' current primary and secondary mouse r
 
 With **Use Tell Windows** enabled, the first tell from or to a character opens a conversation. Its Send button addresses that character. Each conversation keeps its own draft, and the Tell tab retains the full history. Incoming tells leave the keyboard in the window where you were typing.
 
-**Allow Context Menus** enables the window menu on a secondary click on a draggable frame or title. Use it to reset that window’s position or minimize and restore windows that support it. **Target Click Shows Help** displays the target description and action hint from the installed string table when you select a character with a primary click.
+**Allow Context Menus** enables the window menu on a secondary click on a draggable frame or title. Use it to reset that window’s position or minimize and restore windows that support it. **Target Click Shows Help** starts on unless the installation or character settings turn it off. It displays the target description and action hint from the installed string table when you select a character with a primary click.
 
 Clear **Keep Your Layout** in Load UI Skin to return skinned windows to the selected skin’s placements when the skin loads. The equivalent command is `/loadskin name 0`. Leave it checked to retain the current placements.
 
@@ -203,7 +203,7 @@ hit point and mana numbers anywhere. The default skin's inventory shows all of
 them.
 
 Sound enablement starts from the installation's `Sound` option. The Sound Volume
-slider uses this client's scale. Titanium sound assets are loaded on demand;
+slider starts at 50% on this client's scale. Titanium sound assets are loaded on demand;
 Mac-era sound loading is not implemented. If no audio device is available the
 client reports that audio is disabled and continues.
 
@@ -274,13 +274,13 @@ installation's `eqclient.ini` when it supplies the key.
 - **Music** (`music`, on) enables zone and combat music. `Music=0` in
   `eqclient.ini` starts it off; its scale is unread, so other values leave it
   on.
-- **Music Volume** (`music_volume`, 100): the music's own volume, separate
+- **Music Volume** (`music_volume`, 50): the music's own volume, separate
   from Sound Volume.
 - **Environment Sounds** (`environment_sounds`, on): plays the zone's ambient
   emitters at the Sound Volume. As in the original client, turning it off
   also silences the zone's music regions. `EnvSounds` in `eqclient.ini` is read as TRUE
   or FALSE, which is this client's estimate; its reader is unread.
-- **Sound Realism** (`sound_realism`, 0) sets spatial reverb in 5% steps,
+- **Sound Realism** (`sound_realism`, 5) sets spatial reverb in 5% steps,
   seeded by `[Options] Realism` in `eqclient.ini` when present. Music and
   interface sounds stay dry.
 - **Combat Music** (`combat_music`, on) starts from `CombatMusic` in
@@ -533,7 +533,7 @@ described in [Controls](controls.md#keyboard).
 - **Receive Guild Invites** controls new offers to join another guild. When off,
   the client answers those offers with a decline. Rank changes in your current
   guild use the normal rank rules.
-- **Join General Channels** uses the installed Titanium `AutoChannels.txt`
+- **Join General Channels** starts on unless the installation or character settings turn it off. It uses the installed Titanium `AutoChannels.txt`
   rules for automatic help, class and regional channels. The client evaluates
   the rules from your received level, class and zone, and asks the connected
   chat server to join or leave eligible channels. The chat server reports actual

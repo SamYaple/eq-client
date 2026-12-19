@@ -1681,6 +1681,8 @@ pub struct OfficialOptions {
     pub player_trade: Option<u8>,
     /// Titanium's `[Defaults] AutojoinHelp` switch.
     pub autojoin_help: Option<bool>,
+    /// Titanium's `[Defaults] LeftClickTargetHelp` switch.
+    pub target_click_help: Option<bool>,
 }
 
 /// The `[Defaults]` keys the official client takes its Luclin model choice
@@ -1804,6 +1806,7 @@ fn options_from_ini(text: &str) -> OfficialOptions {
         player_trade: ini_value(text, "Options", "Trade")
             .and_then(|value| value.trim().parse().ok()),
         autojoin_help: flag("Defaults", "AutojoinHelp"),
+        target_click_help: flag("Defaults", "LeftClickTargetHelp"),
         channel_autojoin: ini_value(text, "Defaults", "ChannelAutoJoin")
             .map(|list| list.trim().to_owned()),
     }

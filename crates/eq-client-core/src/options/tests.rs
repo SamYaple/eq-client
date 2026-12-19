@@ -262,10 +262,38 @@ fn the_interface_scale_runs_from_half_to_double_in_fives_and_starts_at_the_deskt
 }
 
 #[test]
-fn sound_realism_is_dry_by_default_and_persists_native_five_percent_stops() {
+fn general_options_start_with_help_channels_and_half_volume_until_overridden() {
+    let defaults = Options::default();
+    let first = Options::read("", defaults);
+    assert!(first.target_click_help);
+    assert!(first.join_general_channels);
+    assert!(first.tell_windows);
+    assert_eq!(first.sound_realism, 5);
+    assert_eq!(first.sound_volume, 50);
+    assert_eq!(first.music_volume, 50);
+    assert_eq!(first.no_safe_drop, NoSafeDrop::Ask);
+    assert_eq!(first.player_trade, PlayerTrade::Everyone);
+    assert!(!first.fast_item_destroy);
+
+    let saved = Options::read(
+        "target_click_help = false\njoin_general_channels = false\ntell_windows = false\n\
+         sound_realism = 0\nsound_volume = 100\nmusic_volume = 0\n",
+        defaults,
+    );
+    assert!(!saved.target_click_help);
+    assert!(!saved.join_general_channels);
+    assert!(!saved.tell_windows);
+    assert_eq!(saved.sound_realism, 0);
+    assert_eq!(saved.sound_volume, 100);
+    assert_eq!(saved.music_volume, 0);
+    assert_eq!(Options::read(&saved.text(), defaults), saved);
+}
+
+#[test]
+fn sound_realism_starts_at_five_percent_and_persists_native_stops() {
     let level = Level::SoundRealism;
     let defaults = Options::default();
-    assert_eq!(defaults.level(level), 0);
+    assert_eq!(defaults.level(level), 5);
     assert_eq!(level.at(0.48), 50);
     assert_eq!(level.at(1.0), 100);
     assert_eq!(level.words(65), "65 %");
@@ -274,7 +302,7 @@ fn sound_realism_is_dry_by_default_and_persists_native_five_percent_stops() {
     assert_eq!(Options::read(&options.text(), defaults).level(level), 65);
     assert_eq!(
         Options::read("sound_realism = 64\n", defaults).level(level),
-        0
+        5
     );
 }
 
@@ -297,7 +325,7 @@ fn social_preferences_round_trip_in_character_options() {
         let expected = Options {
             player_trade: policy,
             receive_guild_invites: false,
-            join_general_channels: true,
+            join_general_channels: false,
             ..Options::default()
         };
         assert_eq!(

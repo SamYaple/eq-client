@@ -988,7 +988,7 @@ impl Default for Options {
     /// The client's defaults: the pet's window pops up, a sitting player
     /// stands to move, the target ring, the
     /// player's helm and everyone's names show, the mouse is not inverted and its wheel
-    /// zooms, the view does not spring back level, the chat is logged, sounds play at full volume, each
+    /// zooms, the view does not spring back level, the chat is logged, sound and music start at half volume, each
     /// quality-of-life fix starts as it is
     /// defined, players' names show in full, spawns draw as far as the zone
     /// allows, at most 60 frames a second ([`Fix::FrameCap`]), the camera
@@ -1020,11 +1020,11 @@ impl Default for Options {
             show_tip_of_the_day: false,
             context_menus: true,
             tell_windows: true,
-            target_click_help: false,
+            target_click_help: true,
             keep_skin_layout: true,
             receive_guild_invites: true,
             player_trade: PlayerTrade::Everyone,
-            join_general_channels: false,
+            join_general_channels: true,
             fast_aa_purchase: false,
             fast_adventure_purchase: false,
             fast_leadership_purchase: false,
@@ -1047,8 +1047,8 @@ impl Default for Options {
             fade_duration_ms: None,
             window_alpha: None,
             fade_to_alpha: None,
-            sound_volume: 100,
-            sound_realism: 0,
+            sound_volume: 50,
+            sound_realism: 5,
             chat_font_size: None,
             mouse_pointer_speed: None,
             user_colors: [None; USER_COLOR_KINDS],
@@ -1065,7 +1065,7 @@ impl Default for Options {
             actor_particle_near_clip: 0,
             spell_particle_filter: 7,
             actor_particle_filter: 7,
-            music_volume: 100,
+            music_volume: 50,
             combat_text_outgoing: [100, 90, 30],
             combat_text_incoming: [100, 30, 25],
             luclin_models: LuclinModels::NONE,
