@@ -263,43 +263,69 @@ mod tests {
     #[test]
     #[ignore = "requires EQ_PROBE_INSTALL with the default and Velious Titanium skins"]
     fn installed_colors_tabs_contain_the_editable_rows() {
+        use super::super::perimeter_tests::tabbed::{check_options_scroll_reach, options_attempt};
         let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
+        let mut failures = Vec::new();
         for skin in ["default", "velious"] {
-            let library = eq_client_assets::sidl::Library::read(&directory, skin).unwrap();
-            let screen = library
-                .window(&directory, skin, "EQUI_OptionsWindow.xml", "OptionsWindow")
-                .unwrap();
-            let tabs = screen
-                .pieces
-                .iter()
-                .find_map(|(_, e)| match e {
-                    Element::Tabs(tabs) => Some(tabs),
-                    _ => None,
-                })
-                .unwrap();
-            let index = tabs
-                .pages
-                .iter()
-                .position(|p| p.title.as_deref() == Some("Colors"))
-                .unwrap();
-            let built = pages(&tabs.pages, WindowId::Options, 380.0);
-            assert_eq!(built.len(), tabs.pages.len());
-            let page = &built[index];
-            assert!(page.pieces.iter().any(
+            let Some(screen) = options_attempt(&format!("{skin} load"), &mut failures, || {
+                let library = eq_client_assets::sidl::Library::read(&directory, skin).unwrap();
+                library
+                    .window(&directory, skin, "EQUI_OptionsWindow.xml", "OptionsWindow")
+                    .unwrap()
+            }) else {
+                continue;
+            };
+            let Some(tabs) = options_attempt(&format!("{skin} tabs"), &mut failures, || {
+                screen
+                    .pieces
+                    .iter()
+                    .find_map(|(_, element)| match element {
+                        Element::Tabs(tabs) => Some(tabs),
+                        _ => None,
+                    })
+                    .unwrap()
+            }) else {
+                continue;
+            };
+            let _ = options_attempt(
+                &format!("{skin} original Colors controls"),
+                &mut failures,
+                || {
+                    let index = tabs
+                        .pages
+                        .iter()
+                        .position(|p| p.title.as_deref() == Some("Colors"))
+                        .unwrap();
+                    let built = pages(&tabs.pages, WindowId::Options, 380.0);
+                    assert_eq!(built.len(), tabs.pages.len());
+                    let page = &built[index];
+                    assert!(page.pieces.iter().any(
                 |(_, e)| matches!(e,Element::Listbox(l) if l.id.as_deref()==Some("ColorChooseList"))
             ));
-            assert_eq!(
-                page.pieces
-                    .iter()
-                    .filter(|(id, _)| binding(id).is_some())
-                    .count(),
-                3,
-                "{skin}"
+                    assert_eq!(
+                        page.pieces
+                            .iter()
+                            .filter(|(id, _)| binding(id).is_some())
+                            .count(),
+                        3,
+                        "{skin}"
+                    );
+                    assert_eq!(chat_names().count(), 84);
+                    for original in &tabs.pages[index].pieces {
+                        assert!(page.pieces.contains(original), "{skin} lost {}", original.0);
+                    }
+                },
             );
-            assert_eq!(chat_names().count(), 84);
-            for original in &tabs.pages[index].pieces {
-                assert!(page.pieces.contains(original), "{skin} lost {}", original.0);
-            }
+            failures.extend(check_options_scroll_reach(
+                tabs,
+                bevy::prelude::Vec2::new(screen.area.width, screen.area.height),
+                (&directory, skin),
+                Some(&screen),
+            ));
         }
+        assert!(
+            failures.is_empty(),
+            "all installed skin variants must pass: {failures:#?}"
+        );
     }
 }

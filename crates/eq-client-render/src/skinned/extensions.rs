@@ -150,23 +150,38 @@ fn append_button(
     page.pieces.push((id, Element::Button(button)));
 }
 
-fn nested_page<'a>(pages: &'a mut [Page], title: &str) -> Option<&'a mut Page> {
+/// The width that `tree::tabbed_page_contents` gives its controls after the
+/// parent tab's page frame. A Page's own authored size does not size that view.
+fn page_client_width(width: f32, look: Option<&eq_client_assets::sidl::FrameLook>) -> f32 {
+    let insets = look.map_or_else(super::frame::Insets::default, super::frame::insets);
+    width - insets.left - insets.right
+}
+
+fn nested_page<'a>(pages: &'a mut [Page], title: &str, width: f32) -> Option<(&'a mut Page, f32)> {
     for page in pages {
         if page_is(page, title) || (title == "Spell" && page.name == "SpellParticlesPage") {
-            return Some(page);
+            return Some((page, width));
         }
         for (_, piece) in &mut page.pieces {
-            if let Element::Tabs(t) = piece
-                && let Some(found) = nested_page(&mut t.pages, title)
-            {
-                return Some(found);
+            if let Element::Tabs(tabs) = piece {
+                let width = page_client_width(
+                    tabs.area.map_or(width, |area| area.width),
+                    tabs.page_frame.as_ref(),
+                );
+                if let Some(found) = nested_page(&mut tabs.pages, title, width) {
+                    return Some(found);
+                }
             }
         }
     }
     None
 }
 
-pub(super) fn relocate(pages: &mut [Page], width: f32) {
+pub(super) fn relocate(
+    pages: &mut [Page],
+    width: f32,
+    frame: Option<&eq_client_assets::sidl::FrameLook>,
+) {
     let Some(q) = pages.iter().rposition(|p| p.name == "EQC_QoLPage") else {
         return;
     };
@@ -180,9 +195,6 @@ pub(super) fn relocate(pages: &mut [Page], width: f32) {
     });
     relocate_scale(pages, &mut controls, width);
     for (id, e) in controls {
-        if id == super::qol::OUTLINE_TRACKED || id == "EQC_QoL_MapCaption" {
-            continue;
-        }
         if contains(pages, &id) {
             continue;
         }
@@ -202,14 +214,10 @@ pub(super) fn relocate(pages: &mut [Page], width: f32) {
         b.id = Some(id.to_owned());
         b.text = Some("Show Spell Effects".into());
         b.tooltip = Some("Draw spell effects.".into());
-        if let Some(page) = nested_page(pages, "Spell") {
-            append_button(
-                page,
-                id.into(),
-                b,
-                false,
-                page.area.map_or(width, |a| a.width),
-            );
+        if let Some((page, available)) =
+            nested_page(pages, "Spell", page_client_width(width, frame))
+        {
+            append_button(page, id.into(), b, false, available);
         } else {
             append_button(&mut pages[q], id.into(), b, false, width);
         }
@@ -367,7 +375,7 @@ pub(super) fn options_pages(
     if pages.len() == source.len() {
         return pages;
     }
-    relocate(&mut pages, size.x);
+    relocate(&mut pages, size.x, tabs.page_frame.as_ref());
     if fallback
         && let Some(p) = pages.last_mut()
         && let Some(color_page) = colors.last()
@@ -410,6 +418,7 @@ pub(super) fn options_pages(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows::WindowId;
     use bevy::prelude::Vec2;
     use eq_client_assets::sidl::TabBox;
     #[test]
@@ -556,5 +565,162 @@ mod tests {
             )
             .spell_effects
         );
+    }
+
+    #[test]
+    fn final_options_pages_keep_the_map_heading_and_outline_without_duplicate_authored_ids() {
+        let source = super::super::qol::tests::source();
+        let tabs = TabBox {
+            name: "OptionsTabs".into(),
+            area: None,
+            pages: vec![source.clone()],
+            tab_frame: None,
+            page_frame: None,
+        };
+        let size = Vec2::new(395.0, 432.0);
+        let generated = super::super::qol::pages(&tabs.pages, WindowId::Options, size, None);
+        let expected: Vec<_> = generated
+            .last()
+            .unwrap()
+            .pieces
+            .iter()
+            .filter(|(id, _)| {
+                id == super::super::qol::OUTLINE_TRACKED || id == "EQC_QoL_MapCaption"
+            })
+            .cloned()
+            .collect();
+        assert_eq!(expected.len(), 2);
+        let built = options_pages(&tabs, size);
+        let page = built
+            .iter()
+            .find(|page| page.name == "EQC_QoLPage")
+            .unwrap();
+        let actual: Vec<_> = page
+            .pieces
+            .iter()
+            .filter(|(id, _)| {
+                id == super::super::qol::OUTLINE_TRACKED || id == "EQC_QoL_MapCaption"
+            })
+            .cloned()
+            .collect();
+        assert_eq!(
+            actual, expected,
+            "keep the same Map section coordinates and ordering"
+        );
+        let (_, Element::Button(mut authored)) = source.pieces[0].clone() else {
+            panic!("checkbox template")
+        };
+        authored.id = Some(super::super::qol::OUTLINE_TRACKED.into());
+        authored.text = Some("Authored outline".into());
+        let original = (
+            super::super::qol::OUTLINE_TRACKED.into(),
+            Element::Button(authored),
+        );
+        let mut authored_tabs = tabs;
+        authored_tabs.pages[0].pieces.push(original.clone());
+        let built = options_pages(&authored_tabs, size);
+        assert!(built[0].pieces.contains(&original));
+        assert_eq!(
+            built
+                .iter()
+                .flat_map(|page| &page.pieces)
+                .filter(|(id, _)| id == super::super::qol::OUTLINE_TRACKED)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_nested_spell_append_uses_its_tab_client_width_instead_of_the_outer_page_width() {
+        use eq_client_assets::sidl::{FrameLook, Piece};
+        for framed in [false, true] {
+            let general = super::super::qol::tests::source();
+            let frame = framed.then(|| FrameLook {
+                left: Some(Piece {
+                    texture: "synthetic".into(),
+                    x: 0,
+                    y: 0,
+                    width: 4,
+                    height: 2,
+                }),
+                right: Some(Piece {
+                    texture: "synthetic".into(),
+                    x: 0,
+                    y: 0,
+                    width: 7,
+                    height: 2,
+                }),
+                ..Default::default()
+            });
+            let spell = Page {
+                name: "SpellParticlesPage".into(),
+                title: Some("Spell".into()),
+                area: Some(Area {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 900.0,
+                    height: 150.0,
+                }),
+                pieces: Vec::new(),
+                ..general.clone()
+            };
+            let nested = TabBox {
+                name: "ParticleTabs".into(),
+                area: Some(Area {
+                    x: 190.0,
+                    y: 174.0,
+                    width: 190.0,
+                    height: 170.0,
+                }),
+                pages: vec![spell],
+                tab_frame: None,
+                page_frame: frame,
+            };
+            let display = Page {
+                name: "Display".into(),
+                title: Some("Display".into()),
+                pieces: vec![("ParticleTabs".into(), Element::Tabs(nested))],
+                ..general.clone()
+            };
+            let tabs = TabBox {
+                name: "OptionsTabs".into(),
+                area: None,
+                pages: vec![display, general],
+                tab_frame: None,
+                page_frame: None,
+            };
+            let built = options_pages(&tabs, Vec2::new(395.0, 432.0));
+            let Element::Tabs(nested) = &built[0].pieces[0].1 else {
+                panic!("actual nested tabs")
+            };
+            let inside = 190.0 - if framed { 11.0 } else { 0.0 };
+            let buttons: Vec<_> = nested.pages[0]
+                .pieces
+                .iter()
+                .filter_map(|(_, element)| match element {
+                    Element::Button(button)
+                        if button.id.as_deref() == Some("EQC_SpellEffectsCheckbox") =>
+                    {
+                        Some(button)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(buttons.len(), 1);
+            let rect = buttons[0].area;
+            assert!(
+                rect.x >= 0.0 && rect.width > 0.0 && rect.x + rect.width <= inside,
+                "full X containment in actual parent: {rect:?} client={inside}"
+            );
+            assert_eq!(
+                rect.width.to_bits(),
+                (inside - 34.0).to_bits(),
+                "existing append margins retained"
+            );
+            assert_eq!(
+                super::super::bindings::option_checkbox("EQC_SpellEffectsCheckbox"),
+                Some(eq_client_core::options::Toggle::SpellEffects)
+            );
+        }
     }
 }

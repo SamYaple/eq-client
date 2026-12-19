@@ -555,3 +555,438 @@ fn general_scroll_reveals_the_three_client_markers_beside_their_options() {
     }
     assert_eq!(found, 3);
 }
+
+fn options_page_ancestor(world: &World, mut entity: Entity) -> Option<Entity> {
+    while let Some(parent) = world.get::<ChildOf>(entity) {
+        entity = parent.parent();
+        if world.get::<SkinPage>(entity).is_some() {
+            return Some(entity);
+        }
+    }
+    None
+}
+
+/// A failed measurement stays a failure, but cannot hide a different variant.
+pub(in crate::skinned) fn options_attempt<T>(
+    label: &str,
+    failures: &mut Vec<String>,
+    measure: impl FnOnce() -> T,
+) -> Option<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(measure)) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            let reason = error
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| error.downcast_ref::<&str>().copied())
+                .unwrap_or("non-text panic");
+            failures.push(format!("{label}: {reason}"));
+            None
+        }
+    }
+}
+
+type OptionsPageNames = BTreeMap<(String, u8, usize), String>;
+
+fn options_page_names(
+    tabs: &eq_client_assets::sidl::TabBox,
+    depth: u8,
+    parent: &str,
+    names: &mut OptionsPageNames,
+) {
+    for (index, page) in tabs.pages.iter().enumerate() {
+        let path = format!(
+            "{parent}/{}[{}] name={} title={:?} page_area={:?} box_area={:?}",
+            tabs.name, index, page.name, page.title, page.area, tabs.area
+        );
+        names.insert((tabs.name.clone(), depth, index), path.clone());
+        for (_, element) in &page.pieces {
+            if let Element::Tabs(nested) = element {
+                options_page_names(nested, depth + 1, &path, names);
+            }
+        }
+    }
+}
+
+fn describe_options_page(world: &World, page: Entity, names: &OptionsPageNames) -> String {
+    let key = &world.get::<SkinPage>(page).expect("actual SkinPage").0;
+    let name = names.get(&(key.tab_box.to_string(), key.depth, key.index));
+    format!(
+        "entity={page:?} box={} depth={} index={} source={name:?} active={} display={:?} scroll={:?} content={:?} size={:?}",
+        key.tab_box,
+        key.depth,
+        key.index,
+        world.resource::<Tabs>().shows(key),
+        world.get::<Node>(page).map(|node| node.display),
+        world
+            .get::<ScrollPosition>(page)
+            .map(|scroll| (scroll.x, scroll.y)),
+        world
+            .get::<ComputedNode>(page)
+            .map(ComputedNode::content_size),
+        world.get::<ComputedNode>(page).map(ComputedNode::size)
+    )
+}
+
+fn options_page_chain(world: &World, entity: Entity, names: &OptionsPageNames) -> String {
+    let mut chain = Vec::new();
+    let mut current = options_page_ancestor(world, entity);
+    while let Some(page) = current {
+        chain.push(describe_options_page(world, page, names));
+        current = options_page_ancestor(world, page);
+    }
+    chain.join(" <- ")
+}
+
+/// One normal owner wheel operation. The authored geometry and reach oracle stay strict.
+fn reveal_option(app: &mut App, entity: Entity, names: &OptionsPageNames) {
+    use crate::windows::pointer::Wheel;
+    let Some(page) = options_page_ancestor(app.world(), entity) else {
+        return;
+    };
+    assert!(
+        app.world().get::<ScrollPosition>(page).is_some(),
+        "actual outer page scroll owner"
+    );
+    assert!(
+        app.world()
+            .get::<crate::windows::pointer::TakesWheel>(page)
+            .is_some()
+    );
+    let before = bounds(app.world(), entity);
+    let view = bounds(app.world(), page);
+    let scale = app.world().resource::<UiScale>().0;
+    let pixels = if before.min.y < view.min.y {
+        (view.min.y - before.min.y) / scale + 1.0
+    } else if before.max.y > view.max.y {
+        (view.max.y - before.max.y) / scale - 1.0
+    } else {
+        0.0
+    };
+    *app.world_mut().resource_mut::<Wheel>() = Wheel {
+        surface: Some(page),
+        pixels,
+        lines: 0.0,
+    };
+    app.update();
+    app.world_mut().resource_mut::<Wheel>().pixels = 0.0;
+    app.update();
+    let rect = bounds(app.world(), entity);
+    let clip = app
+        .world()
+        .get::<CalculatedClip>(entity)
+        .expect("real control clip")
+        .clip;
+    let view = bounds(app.world(), page);
+    let positive = rect.size().cmpgt(Vec2::ZERO).all();
+    let fits = rect.height() <= view.height() + 1.0;
+    let visible = rect.intersect(clip);
+    let contained = if fits {
+        rect.min.cmpge(clip.min - Vec2::ONE).all() && rect.max.cmple(clip.max + Vec2::ONE).all()
+    } else {
+        visible.size().cmpgt(Vec2::ZERO).all() && clip.contains(visible.center())
+    };
+    eprintln!(
+        "OPTIONS_REACH id={:?} entity={entity:?} owner={page:?} scale={scale} before={before:?} rect={rect:?} clip={clip:?} view={view:?} wheel={pixels} positive={positive} fits_height={fits} reach={contained} ancestors={}",
+        app.world().get::<SkinId>(entity).map(|id| id.id.as_str()),
+        options_page_chain(app.world(), entity, names)
+    );
+    assert!(positive, "zero control {entity:?}: {rect:?}");
+    assert!(
+        contained,
+        "full original reach oracle failed: entity={entity:?} rect={rect:?} clip={clip:?} view={view:?}"
+    );
+}
+
+fn show_options_page(app: &mut App, page: Entity, names: &OptionsPageNames) {
+    let mut chain = vec![page];
+    let mut parent = page;
+    while let Some(ancestor) = options_page_ancestor(app.world(), parent) {
+        chain.push(ancestor);
+        parent = ancestor;
+    }
+    for page in chain.into_iter().rev() {
+        let key = app.world().get::<SkinPage>(page).unwrap().0.clone();
+        let tab = app
+            .world_mut()
+            .query::<(Entity, &SkinTab)>()
+            .iter(app.world())
+            .find_map(|(entity, tab)| (*tab == key).then_some(entity))
+            .expect("real page-selection tab");
+        reveal_option(app, tab, names);
+        crate::clicks::testing::click(app, tab);
+        app.update();
+        eprintln!(
+            "OPTIONS_TAB {}",
+            describe_options_page(app.world(), page, names)
+        );
+        assert_eq!(
+            app.world().get::<Node>(page).unwrap().display,
+            Display::Flex
+        );
+        assert!(app.world().resource::<Tabs>().shows(&key));
+    }
+}
+
+fn spawn_installed_options(app: &mut App, screen: eq_client_assets::sidl::Screen) -> Entity {
+    let size = Vec2::new(screen.area.width, screen.area.height);
+    let root = app
+        .world_mut()
+        .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
+            commands
+                .spawn(Node {
+                    overflow: Overflow::clip(),
+                    ..at(0.0, 0.0, size.x, size.y)
+                })
+                .with_children(|root| {
+                    tree::draw(
+                        root,
+                        &screen,
+                        &mut art,
+                        &Context {
+                            id: WindowId::Options,
+                            paperdoll: None,
+                            depth: 0,
+                            tab_frame: None,
+                        },
+                    );
+                })
+                .id()
+        })
+        .unwrap();
+    let mut query = app.world_mut().query_filtered::<&mut Node, With<SkinTab>>();
+    for mut node in query.iter_mut(app.world_mut()) {
+        node.width = px(48);
+    }
+    root
+}
+
+fn measure_options_page(
+    app: &mut App,
+    page: Entity,
+    names: &OptionsPageNames,
+    failures: &mut Vec<String>,
+) -> (usize, bool) {
+    let description = describe_options_page(app.world(), page, names);
+    if options_attempt(&description, failures, || {
+        show_options_page(app, page, names);
+    })
+    .is_none()
+    {
+        return (0, false);
+    }
+    let mut controls: Vec<_> = app
+        .world_mut()
+        .query_filtered::<(Entity, &SkinId), (
+            Or<(
+                With<Button>,
+                With<Interaction>,
+                With<crate::windows::KeepsPress>,
+            )>,
+            Without<SkinTab>,
+        )>()
+        .iter(app.world())
+        .filter(|(entity, id)| {
+            id.window == WindowId::Options
+                && options_page_ancestor(app.world(), *entity) == Some(page)
+        })
+        .map(|(entity, id)| (entity, id.id.clone()))
+        .collect();
+    controls.sort_by(|a, b| {
+        bounds(app.world(), a.0)
+            .min
+            .y
+            .total_cmp(&bounds(app.world(), b.0).min.y)
+            .then(a.1.cmp(&b.1))
+    });
+    eprintln!(
+        "OPTIONS_PAGE {} first={:?} last={:?} named_controls={}",
+        describe_options_page(app.world(), page, names),
+        controls.first().map(|(_, id)| id),
+        controls.last().map(|(_, id)| id),
+        controls.len()
+    );
+    let (mut tested, mut outline) = (0, false);
+    for (entity, id) in controls {
+        if app
+            .world()
+            .get::<Node>(entity)
+            .is_some_and(|node| node.display == Display::None)
+        {
+            eprintln!("OPTIONS_SKIPPED id={id} entity={entity:?} reason=own_display_none");
+            continue;
+        }
+        let label = format!("{description} control={id}");
+        let reached =
+            options_attempt(&label, failures, || reveal_option(app, entity, names)).is_some();
+        eprintln!("OPTIONS_CONTROL id={id} entity={entity:?} reach={reached}");
+        outline |= id == qol::OUTLINE_TRACKED;
+        tested += 1;
+    }
+    (tested, outline)
+}
+
+struct OptionsInventory {
+    names: OptionsPageNames,
+    pages: Vec<(Entity, SkinTab)>,
+    declared: bool,
+    retained: bool,
+    drawn: usize,
+}
+
+fn options_inventory(
+    app: &mut App,
+    source: &eq_client_assets::sidl::TabBox,
+    size: Vec2,
+) -> OptionsInventory {
+    let generated = qol::pages(
+        &source.pages,
+        WindowId::Options,
+        size,
+        source.page_frame.as_ref(),
+    );
+    let processed = extensions::options_pages(source, size);
+    let mut names = OptionsPageNames::new();
+    let mut described = source.clone();
+    described.pages = processed.clone();
+    options_page_names(&described, 0, "Options", &mut names);
+    let declared = extensions::contains(&generated, qol::OUTLINE_TRACKED);
+    let retained = extensions::contains(&processed, qol::OUTLINE_TRACKED);
+    let mut pages: Vec<_> = app
+        .world_mut()
+        .query::<(Entity, &SkinPage)>()
+        .iter(app.world())
+        .filter(|(_, page)| page.0.window == WindowId::Options)
+        .map(|(entity, page)| (entity, page.0.clone()))
+        .collect();
+    pages.sort_by(|a, b| {
+        a.1.depth
+            .cmp(&b.1.depth)
+            .then(a.1.tab_box.cmp(&b.1.tab_box))
+            .then(a.1.index.cmp(&b.1.index))
+    });
+    let drawn = app
+        .world_mut()
+        .query::<&SkinId>()
+        .iter(app.world())
+        .filter(|id| id.window == WindowId::Options && id.id == qol::OUTLINE_TRACKED)
+        .count();
+    OptionsInventory {
+        names,
+        pages,
+        declared,
+        retained,
+        drawn,
+    }
+}
+
+fn measure_options_scale(
+    source: &eq_client_assets::sidl::TabBox,
+    size: Vec2,
+    installation: (&std::path::Path, &str),
+    screen: Option<&eq_client_assets::sidl::Screen>,
+    scale: f32,
+) -> Vec<String> {
+    use crate::windows::pointer::Wheel;
+    let mut app = app(scale, fixture().1);
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some(installation.0.into());
+    app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = installation.1.into();
+    crate::clicks::testing::install(&mut app);
+    app.init_resource::<Tabs>()
+        .init_resource::<Wheel>()
+        .add_systems(Update, (tabs, controls::scroll_lists).chain());
+    let root = if let Some(screen) = screen {
+        spawn_installed_options(&mut app, screen.clone())
+    } else {
+        spawn_tab_box(&mut app, WindowId::Options, source.clone(), size).0
+    };
+    app.update();
+    app.update();
+    let OptionsInventory {
+        names,
+        pages,
+        declared,
+        retained,
+        drawn,
+    } = options_inventory(&mut app, source, size);
+    eprintln!(
+        "OPTIONS_BEGIN skin={} size={size:?} scale={scale} pages={} outline_declared={declared} outline_processed={retained} outline_entities={drawn} camera=(512,256)",
+        installation.1,
+        pages.len()
+    );
+    let mut failures = Vec::new();
+    if pages.is_empty() {
+        failures.push("no actual Options pages".into());
+    }
+    let (mut tested, mut outline) = (0, false);
+    for (page, _) in pages {
+        let (count, seen) = measure_options_page(&mut app, page, &names, &mut failures);
+        tested += count;
+        outline |= seen;
+    }
+    if !outline {
+        failures.push(format!(
+            "Map outline never measured: declared={declared} processed={retained} drawn={drawn}"
+        ));
+    }
+    if tested <= 1 {
+        failures.push("every populated Options page must be visited".into());
+    }
+    let actual = bounds(app.world(), root).size();
+    // This root starts at the origin. Layout rounds its far edge to a physical pixel.
+    let expected = (size * scale).round();
+    if actual != expected {
+        failures.push(format!(
+            "no viewport enlargement: {actual:?} != {expected:?}"
+        ));
+    }
+    eprintln!(
+        "OPTIONS_END skin={} size={size:?} scale={scale} controls={tested} outline={outline} failures={} root={actual:?}",
+        installation.1,
+        failures.len()
+    );
+    failures
+}
+
+/// Collect scales independently; the caller must assert the combined failures.
+pub(in crate::skinned) fn check_options_scroll_reach(
+    source: &eq_client_assets::sidl::TabBox,
+    size: Vec2,
+    installation: (&std::path::Path, &str),
+    screen: Option<&eq_client_assets::sidl::Screen>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    for scale in [1.0, 1.5] {
+        let label = format!("skin={} size={size:?} scale={scale}", installation.1);
+        if let Some(found) = options_attempt(&label, &mut failures, || {
+            measure_options_scale(source, size, installation, screen, scale)
+        }) {
+            failures.extend(
+                found
+                    .into_iter()
+                    .map(|failure| format!("{label}: {failure}")),
+            );
+        }
+    }
+    failures
+}
+
+#[test]
+fn every_options_page_scrolls_to_its_controls_including_the_last_map_section() {
+    let mut failures = Vec::new();
+    for size in [Vec2::new(395.0, 432.0), Vec2::new(180.0, 180.0)] {
+        failures.extend(check_options_scroll_reach(
+            &two_row_options(),
+            size,
+            (std::path::Path::new("synthetic-no-files"), "fixture"),
+            None,
+        ));
+    }
+    assert!(
+        failures.is_empty(),
+        "all Options variants must pass: {failures:#?}"
+    );
+}

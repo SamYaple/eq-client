@@ -4,7 +4,7 @@ mod capture;
 mod capture_pixels;
 mod color_field;
 mod hover;
-mod tabbed;
+pub(in crate::skinned) mod tabbed;
 mod text_background;
 
 use super::*;
