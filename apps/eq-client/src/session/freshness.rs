@@ -10,7 +10,7 @@ struct State {
     retired: bool,
 }
 
-/// Every clone belongs to one SessionWorker; it is never reused for a new run.
+/// Each `SessionWorker` creates a new bridge for its run.
 #[derive(Clone, Default)]
 pub(super) struct ReceiveBridge(Arc<Mutex<State>>);
 
