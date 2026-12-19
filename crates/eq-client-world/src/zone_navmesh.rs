@@ -23,14 +23,16 @@ mod profiles;
 /// Starts the shown zone's mesh, empty; its poll runs each frame. With the
 /// switch off, startup says so, since every scripted walk then plans on the
 /// grid.
-pub(super) fn install(app: &mut App, enabled: bool) {
+pub fn install(app: &mut App, enabled: bool) {
     app.insert_resource(ZoneNavMesh {
         enabled,
         ..ZoneNavMesh::default()
     })
     .add_systems(
         Update,
-        (refresh, poll).chain().in_set(crate::systems::Stage::Scene),
+        (refresh, poll)
+            .chain()
+            .in_set(eq_client_state::Stage::Scene),
     );
     if !enabled {
         app.add_systems(Startup, || {
@@ -43,7 +45,7 @@ pub(super) fn install(app: &mut App, enabled: bool) {
 
 /// The shown zone's mesh once it is ready, and the build or read making it.
 #[derive(Resource, Default)]
-pub(super) struct ZoneNavMesh {
+pub struct ZoneNavMesh {
     /// Whether zone entry reads or builds a mesh at all.
     enabled: bool,
     /// The mesh, split for its walker sizes.
@@ -75,7 +77,7 @@ struct Source {
 
 /// Why a walk plans on the grid rather than the zone's mesh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum GridReason {
+pub enum GridReason {
     /// The client was started with `--no-navmesh`.
     Disabled,
     /// The zone's mesh is still being read or built.
@@ -92,7 +94,7 @@ pub(super) enum GridReason {
 
 impl GridReason {
     /// The reason as the log and the script's events name it.
-    pub(super) const fn describe(self) -> &'static str {
+    pub const fn describe(self) -> &'static str {
         match self {
             Self::Disabled => "navigation meshes are off (--no-navmesh)",
             Self::Building => "the zone's navigation mesh is still being built",
@@ -157,9 +159,9 @@ fn finished(
 impl ZoneNavMesh {
     /// Use the build's actual clearance guarantees, while retaining the drawn
     /// size and native standing-room limits independently of collision height.
-    pub(super) fn walker_size(
+    pub fn walker_size(
         &self,
-        body: crate::PlayerBody,
+        body: eq_client_movement::PlayerBody,
         client: eq_client_assets::ui::InstalledClient,
     ) -> f32 {
         self.source.as_ref().map_or_else(
@@ -169,12 +171,22 @@ impl ZoneNavMesh {
             },
         )
     }
-    #[cfg(test)]
-    pub(super) fn set_test_settings(&mut self, settings: Settings) {
+    /// Replaces the started mesh's build settings.
+    ///
+    /// # Panics
+    ///
+    /// With no mesh started.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_test_settings(&mut self, settings: Settings) {
         self.source.as_mut().unwrap().settings = settings;
     }
-    #[cfg(test)]
-    pub(super) fn hold_for_test(&mut self, zone: &str, triangles: Vec<[[f32; 3]; 3]>) {
+    /// Starts a build for `zone` that never finishes on its own.
+    ///
+    /// # Panics
+    ///
+    /// Never: the build it holds was just started.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn hold_for_test(&mut self, zone: &str, triangles: Vec<[[f32; 3]; 3]>) {
         self.start(zone, triangles, None, None, Settings::sized(walker_sizes()));
         let making = self.making.as_mut().unwrap();
         making.cancel.store(true, Ordering::Relaxed);
@@ -183,8 +195,13 @@ impl ZoneNavMesh {
             AsyncComputeTaskPool::get_or_init(TaskPool::new).spawn(std::future::pending());
     }
 
-    #[cfg(test)]
-    pub(super) fn complete_for_test(&mut self, mesh: Option<navmesh::NavMesh>) {
+    /// Finishes the held build with `mesh`, as if read from the cache.
+    ///
+    /// # Panics
+    ///
+    /// With no build started.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn complete_for_test(&mut self, mesh: Option<navmesh::NavMesh>) {
         let sizes = self.source.as_ref().unwrap().settings.sizes;
         let making = self.making.as_mut().unwrap();
         let (zone, started) = (making.zone.clone(), making.started);
@@ -203,11 +220,15 @@ impl ZoneNavMesh {
         });
     }
 
-    pub(super) const fn generation(&self) -> u64 {
+    /// Changes each time a different mesh is shown.
+    #[must_use]
+    pub const fn generation(&self) -> u64 {
         self.generation
     }
 
-    pub(super) fn floors(&self, zone: &str) -> Option<Arc<Vec<[[f32; 3]; 3]>>> {
+    /// The triangles `zone`'s mesh is built over, where it is the zone shown.
+    #[must_use]
+    pub fn floors(&self, zone: &str) -> Option<Arc<Vec<[[f32; 3]; 3]>>> {
         self.source
             .as_ref()
             .filter(|source| source.zone == zone)
@@ -218,7 +239,7 @@ impl ZoneNavMesh {
     /// the zone's `world` when there is one, keeping it under
     /// `settings_directory` when there is one. It is tagged for the three
     /// walker sizes.
-    pub(super) fn start(
+    pub fn start(
         &mut self,
         zone: &str,
         triangles: Vec<[[f32; 3]; 3]>,
@@ -292,7 +313,7 @@ impl ZoneNavMesh {
     }
 
     /// Drops the mesh, and stops a build in progress: it keeps nothing.
-    pub(super) fn leave(&mut self) {
+    pub fn leave(&mut self) {
         if let Some(making) = self.making.take() {
             making.cancel.store(true, Ordering::Relaxed);
         }
@@ -306,7 +327,11 @@ impl ZoneNavMesh {
     /// The shown zone's mesh for a walker drawn `size` tall, once it is
     /// ready: the smallest of its sizes that fits the walker. Otherwise why
     /// it is unavailable, including a walker outside every profile.
-    pub(super) fn for_walker(&self, size: f32) -> Result<Arc<navmesh::NavMesh>, GridReason> {
+    ///
+    /// # Errors
+    ///
+    /// The reason no mesh fits the walker now.
+    pub fn for_walker(&self, size: f32) -> Result<Arc<navmesh::NavMesh>, GridReason> {
         match &self.mesh {
             Some(mesh) => mesh
                 .for_height(size)
@@ -325,7 +350,12 @@ impl ZoneNavMesh {
         }
     }
 
-    pub(super) fn for_zone_walker(
+    /// The mesh for a walker of `size` in `zone`.
+    ///
+    /// # Errors
+    ///
+    /// Says why no mesh for that zone and size is ready.
+    pub fn for_zone_walker(
         &self,
         zone: &str,
         size: f32,
@@ -341,7 +371,9 @@ impl ZoneNavMesh {
         self.for_walker(size)
     }
 
-    pub(super) fn status(&self, zone: &str, size: Option<f32>) -> serde_json::Value {
+    /// The mesh's state for `zone` as script reports give it.
+    #[must_use]
+    pub fn status(&self, zone: &str, size: Option<f32>) -> serde_json::Value {
         let current = self
             .source
             .as_ref()
@@ -377,7 +409,7 @@ impl ZoneNavMesh {
 }
 
 fn profile_size(
-    body: crate::PlayerBody,
+    body: eq_client_movement::PlayerBody,
     settings: &Settings,
     headroom: Option<eq_client_assets::falls::Headroom>,
 ) -> Option<f32> {
@@ -399,7 +431,7 @@ fn profile_size(
 fn refresh(
     mut navmesh: ResMut<ZoneNavMesh>,
     online: Option<Res<crate::online::OnlineState>>,
-    viewer: Option<Res<crate::ViewerSettings>>,
+    viewer: Option<Res<eq_client_state::ViewerSettings>>,
 ) {
     let (Some(online), Some(viewer), Some(source)) = (online, viewer, navmesh.source.as_mut())
     else {
@@ -428,7 +460,7 @@ fn refresh(
 /// size picks its mesh.
 ///
 /// [`races::SIZE_GROUPS`]: eq_client_core::races::SIZE_GROUPS
-pub(super) fn walker_sizes() -> [f32; 3] {
+pub fn walker_sizes() -> [f32; 3] {
     eq_client_core::races::walker_sizes(|race| eq_client_core::size_or_default(race, 0.0))
 }
 
@@ -445,7 +477,7 @@ pub(super) fn walker_sizes() -> [f32; 3] {
 /// Mac follows its own unshrunk model-scale policy. A mesh
 /// built before the header is known (a prebuild, a select spot) asks the
 /// larger room, which never leads a walker to a refused move either.
-pub(crate) fn settings(
+pub fn settings(
     client: eq_client_assets::ui::InstalledClient,
     zone: eq_client_assets::scale::ZoneScale,
 ) -> Settings {
@@ -513,7 +545,7 @@ fn poll(mut navmesh: ResMut<ZoneNavMesh>) {
 
 /// Logs a mesh ready for `zone`, read or built since `started` on
 /// `threads` threads, with what its build refused.
-pub(super) fn report(
+pub fn report(
     zone: &str,
     (started, threads): (Instant, usize),
     loaded: &cache::Loaded,
@@ -659,16 +691,17 @@ mod tests {
 
     #[test]
     fn a_late_header_replaces_titanium_build_settings_and_key_but_not_macs() {
-        use crate::online::{OnlineState, testing};
+        use crate::online::OnlineState;
         use eq_client_assets::{scale::ZoneScale, ui::InstalledClient};
+        use eq_client_state::online::testing;
         for client in [InstalledClient::Titanium, InstalledClient::EqMac] {
             let mut app = app();
             let mut online = OnlineState::new(true);
             testing::admit(&mut online, 11, testing::player(7));
             app.insert_resource(online)
-                .init_resource::<crate::ViewerSettings>();
+                .init_resource::<eq_client_state::ViewerSettings>();
             app.world_mut()
-                .resource_mut::<crate::ViewerSettings>()
+                .resource_mut::<eq_client_state::ViewerSettings>()
                 .0
                 .installed_client = client;
             app.world_mut().resource_mut::<ZoneNavMesh>().start(

@@ -1,7 +1,11 @@
 use super::*;
 use crate::online::{OnlineState, testing};
+use bevy::prelude::Vec3;
 use eq_client_assets::regions::RegionKind;
+use eq_client_assets::{body::DefinitionRadius, regions::ZoneRegions, ui::InstalledClient};
 use eq_client_core::{PostureState, WorldEvent, zones::ZoneDescription};
+use eq_client_movement::body_model::{NativeBody, Query};
+use std::path::Path;
 
 fn header(flag: Option<u32>) -> WorldEvent {
     WorldEvent::ZoneDescription(ZoneDescription {
@@ -41,16 +45,16 @@ fn state(flag: Option<u32>) -> OnlineState {
     state
 }
 fn selected(state: &OnlineState) -> Selected {
-    Selected {
-        source: NativeBody::read(
+    Selected::testing(
+        NativeBody::read(
             DefinitionRadius::for_testing(12.0),
             "",
             "HUM",
             identity(state.world()).unwrap(),
         )
         .unwrap(),
-        scaled_by: state.world().classic_model_scale_flag(),
-    }
+        state.world().classic_model_scale_flag(),
+    )
 }
 fn query(source: Selected, state: &OnlineState) -> Option<Query> {
     source.query(

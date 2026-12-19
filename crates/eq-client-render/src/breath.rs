@@ -1,7 +1,7 @@
 //! Samples local air from the player's head, independently of camera and HP.
 #[cfg(test)]
 mod aa_tests;
-pub(super) mod head;
+pub(super) use eq_client_world::breath::head;
 mod lava;
 mod modifiers;
 #[cfg(test)]
@@ -34,58 +34,7 @@ pub(super) struct State {
     heat: lava::Heat,
 }
 
-/// Why the current frame could not supply an air observation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Unavailable {
-    OutsideAdmission,
-    Gills,
-    OutOfWorld,
-    MovementPending,
-    MovementUnconfirmed,
-    SceneLoading,
-    MissingHeadBasis,
-    ModelChanged,
-    ModelMismatch,
-    MissingZoneScale,
-    InvalidHeadOffset,
-    UnresolvedMedium,
-    MissingProfile,
-    AlternateAdvancement,
-    Equipment,
-    Food,
-    BuffSlots,
-    Effects,
-    UnslottedModifier,
-    Capacity,
-}
-
-impl Unavailable {
-    /// A short name for the gap log.
-    pub(super) const fn name(self) -> &'static str {
-        match self {
-            Self::OutsideAdmission => "outside admission",
-            Self::Gills => "gills",
-            Self::OutOfWorld => "out of world",
-            Self::MovementPending => "movement pending",
-            Self::MovementUnconfirmed => "movement unconfirmed",
-            Self::SceneLoading => "scene loading",
-            Self::MissingHeadBasis => "missing head basis",
-            Self::ModelChanged => "model changed",
-            Self::ModelMismatch => "model mismatch",
-            Self::MissingZoneScale => "missing zone scale",
-            Self::InvalidHeadOffset => "invalid head offset",
-            Self::UnresolvedMedium => "unresolved medium",
-            Self::MissingProfile => "missing profile",
-            Self::AlternateAdvancement => "alternate advancement",
-            Self::Equipment => "equipment",
-            Self::Food => "food",
-            Self::BuffSlots => "buff slots",
-            Self::Effects => "effects",
-            Self::UnslottedModifier => "unslotted modifier",
-            Self::Capacity => "capacity",
-        }
-    }
-}
+pub(super) use eq_client_world::breath::Unavailable;
 
 type Probe = (Option<Medium>, Result<Sample, Unavailable>);
 type Observation = (Option<Medium>, Result<(Sample, Option<u32>), Unavailable>);

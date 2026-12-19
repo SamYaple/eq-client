@@ -21,13 +21,15 @@ use camera::{
     OrbitCamera, behind, camera_relative_direction, orbit_camera, spawn_camera, start_behind,
 };
 pub use eq_client_state::SightProvider;
-use gpu_assets::{create_material, create_render_primitives, create_texture_images};
-use motion::PlayerBody;
-pub use scene_collision::{
+pub use eq_client_world::scene_collision::{
     SpotVerdict, check_select_spot, propose_select_spot, select_spot_main_island, select_spot_mesh,
     zone_collision,
 };
-use scene_collision::{TerrainSurface, collision_triangles, collision_world, object_transform};
+use gpu_assets::{create_material, create_render_primitives, create_texture_images};
+use motion::PlayerBody;
+use scene_collision::{
+    Collision, TerrainSurface, collision_triangles, collision_world, object_transform,
+};
 pub(crate) use systems::{Slot, Stage};
 use systems::{features, init_presentation, install_overlays, scene, schedule};
 
@@ -192,7 +194,7 @@ mod windows;
 mod zone;
 mod zone_audio;
 mod zone_light;
-mod zone_navmesh;
+pub(crate) use eq_client_world::zone_navmesh;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -264,9 +266,6 @@ struct CaptureRequest {
 struct SceneInfo {
     zone_name: String,
 }
-
-#[derive(Resource)]
-struct Collision(Option<eq_client_core::movement::CollisionWorld>);
 
 #[derive(Component)]
 struct Player;

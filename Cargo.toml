@@ -10,6 +10,7 @@ members = [
   "crates/eq-client-render",
   "crates/eq-client-script",
   "crates/eq-client-state",
+  "crates/eq-client-world",
 ]
 resolver = "3"
 
@@ -57,6 +58,7 @@ eq-client-movement = { path = "crates/eq-client-movement" }
 eq-client-render = { path = "crates/eq-client-render" }
 eq-client-script = { path = "crates/eq-client-script" }
 eq-client-state = { path = "crates/eq-client-state" }
+eq-client-world = { path = "crates/eq-client-world" }
 anyhow = "1"
 eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "745e81132f1b33e651a8579e281c496ad60350b5" }
 eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "745e81132f1b33e651a8579e281c496ad60350b5" }

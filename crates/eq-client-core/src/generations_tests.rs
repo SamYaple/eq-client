@@ -50,7 +50,7 @@ const ALLOWED: [(&str, usize, &str); 8] = [
         "the stamina text is only reached under the Titanium rule and scales as Titanium does",
     ),
     (
-        "crates/eq-client-render/src/zone_navmesh/profiles.rs",
+        "crates/eq-client-world/src/zone_navmesh/profiles.rs",
         1,
         "the recorded navigation profile is Titanium's",
     ),

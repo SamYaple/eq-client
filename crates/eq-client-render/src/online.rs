@@ -35,10 +35,10 @@ const SPELL_DATA_UNAVAILABLE_NOTICE: &str =
 #[derive(Resource)]
 pub(super) struct Updates(pub Mutex<Option<Receiver<WorldUpdate>>>);
 
+pub(super) use eq_client_state::online::world;
 /// What the server has told the client, with the zone scene it loads
 /// ([`eq_client_state::online::OnlineState`]).
-pub(crate) type OnlineState = eq_client_state::online::OnlineState<super::zone::PreparedEntry>;
-pub(super) use eq_client_state::online::world;
+pub(crate) use eq_client_world::online::OnlineState;
 
 /// What leaving a session does to what is drawn.
 pub(crate) trait OnlinePresentation {

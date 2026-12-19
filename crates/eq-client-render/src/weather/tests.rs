@@ -1,5 +1,6 @@
 use super::*;
 use crate::{online::testing, preview};
+use eq_client_assets::ZonePrimitive;
 use eq_client_core::{
     WorldEvent, WorldPosition, WorldUpdate, ZoneOffer, ZoneRejection,
     clock::{Fog, ZoneSky},
@@ -7,6 +8,7 @@ use eq_client_core::{
     world::Link,
 };
 use eq_client_core::{ZoningAnswer, stamp::Admitted};
+use eq_client_world::weather::drawn_triangles;
 use std::time::Duration;
 
 #[test]

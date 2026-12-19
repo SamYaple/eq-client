@@ -1,0 +1,28 @@
+[package]
+name = "eq-client-world"
+description = "The 3D world of the native EverQuest client: the zone scene, its collision and what is drawn in it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bevy.workspace = true
+eq-client-assets.workspace = true
+eq-client-core.workspace = true
+eq-client-movement = { workspace = true, features = ["bevy"] }
+eq-client-state.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+eq-client-assets = { workspace = true, features = ["testing"] }
+eq-client-state = { workspace = true, features = ["testing"] }
+libeq.workspace = true
+
+[features]
+# Test helpers other crates' tests build worlds with.
+testing = []
+
+[lints]
+workspace = true

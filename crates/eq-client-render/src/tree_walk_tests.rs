@@ -1,6 +1,8 @@
 //! A walker meets an installed tree as the engine's walking sweep does (read
 //! R49-49c): through the real asset loader and the movement world.
 use super::*;
+use bevy::prelude::*;
+use eq_client_assets::ZoneAsset;
 
 /// Walks a body from before a tree's branch, along it, to past its trunk,
 /// on the zone's walking world. Returns the highest the feet stood above

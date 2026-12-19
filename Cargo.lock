@@ -2760,6 +2760,7 @@ dependencies = [
  "eq-client-movement",
  "eq-client-script",
  "eq-client-state",
+ "eq-client-world",
  "eq-network-game",
  "image",
  "jiff",
@@ -2798,6 +2799,19 @@ dependencies = [
  "eq-network-game",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "eq-client-world"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "eq-client-assets",
+ "eq-client-core",
+ "eq-client-movement",
+ "eq-client-state",
+ "libeq",
+ "serde_json",
 ]
 
 [[package]]

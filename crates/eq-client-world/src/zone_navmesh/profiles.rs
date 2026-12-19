@@ -1,11 +1,11 @@
 //! Asset-free body/profile and long covered doorway regressions.
 use super::*;
-use crate::PlayerBody;
 use eq_client_assets::{falls::Headroom, ui::InstalledClient};
 use eq_client_core::movement::navmesh::{MeshNavigator, NavMesh};
 use eq_client_core::movement::{
     CollisionMesh, Navigator, PathProgress, Planned, Scope, SearchRequest,
 };
+use eq_client_movement::PlayerBody;
 
 fn body() -> PlayerBody {
     PlayerBody {

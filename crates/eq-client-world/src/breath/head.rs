@@ -12,16 +12,13 @@ use std::path::Path;
 
 /// The model's checked native reference above its soles before scaling.
 #[derive(Clone, Copy, Component)]
-pub(crate) struct Basis(f32);
+pub struct Basis(f32);
 
 impl Basis {
     /// Read the installed model metadata once as the zone prepares its body.
     /// A placeholder or unsupported model supplies no basis.
-    pub(crate) fn load(
-        directory: &Path,
-        player: &PlayerState,
-        model: Option<&str>,
-    ) -> Option<Self> {
+    #[must_use]
+    pub fn load(directory: &Path, player: &PlayerState, model: Option<&str>) -> Option<Self> {
         if !matches!(player.race, 1..=12 | 128 | 130 | 330) || player.gender > 1 {
             return None;
         }
@@ -31,21 +28,25 @@ impl Basis {
 
     /// The same native reference for a checked creature model, including
     /// corpses whose model declares its own `ROffset` (read 6.698).
-    pub(crate) fn load_model(directory: &Path, model: &str) -> Option<Self> {
+    #[must_use]
+    pub fn load_model(directory: &Path, model: &str) -> Option<Self> {
         let text = std::fs::read_to_string(directory.join("Resources").join("moddat.ini")).ok()?;
         reference(&text, model)
     }
 
-    pub(crate) fn scaled(self, scale: f32) -> Option<f32> {
+    /// The reference at a drawn scale, where it is a positive number.
+    #[must_use]
+    pub fn scaled(self, scale: f32) -> Option<f32> {
         let offset = self.0 * scale;
         (offset.is_finite() && offset > 0.0).then_some(offset)
     }
 
-    pub(super) fn for_player(
-        self,
-        world: &ClientWorld,
-        player: &PlayerState,
-    ) -> Result<f32, Unavailable> {
+    /// How far under the head the player's model reference sits now.
+    ///
+    /// # Errors
+    ///
+    /// Says why the drawn model or the zone's scale cannot place the head.
+    pub fn for_player(self, world: &ClientWorld, player: &PlayerState) -> Result<f32, Unavailable> {
         if world.own_model_changed() {
             return Err(Unavailable::ModelChanged);
         }
@@ -81,7 +82,10 @@ impl Basis {
     }
 }
 
-pub(super) fn reference(text: &str, model: &str) -> Option<Basis> {
+/// The `ROffset` of `model` in the text of `moddat.ini`; None for none, a
+/// repeated key or an unreadable value.
+#[must_use]
+pub fn reference(text: &str, model: &str) -> Option<Basis> {
     let mut section = false;
     let mut offset = None;
     for line in text.trim_start_matches('\u{feff}').lines() {
@@ -113,7 +117,7 @@ pub(super) fn reference(text: &str, model: &str) -> Option<Basis> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::online::testing;
+    use eq_client_state::online::testing;
 
     #[test]
     fn native_head_uses_the_models_reference_and_zone_scale() {
