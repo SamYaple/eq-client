@@ -1875,9 +1875,31 @@ enum DropAnswer {
     Click(bool),
     WrongName,
     Expired,
+    Ineligible,
 }
 
 fn drop_script(world_gesture: bool, answer: &str, expected: DropAnswer) {
+    cursor_script(world_gesture, answer, expected, CursorItem::Single);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CursorItem {
+    Single,
+    VerifiedStack,
+    NoDropStack,
+}
+
+#[test]
+fn scripted_drop_world_release_asks_only_for_a_verified_cursor_stack() {
+    for (item, expected) in [
+        (CursorItem::VerifiedStack, DropAnswer::Click(false)),
+        (CursorItem::NoDropStack, DropAnswer::Ineligible),
+    ] {
+        cursor_script(true, r#"click("answer", "no")"#, expected, item);
+    }
+}
+
+fn cursor_script(world_gesture: bool, answer: &str, expected: DropAnswer, cursor: CursorItem) {
     use crate::{
         confirm::{Asked, Question},
         inventory::ground_drop::input,
@@ -1907,8 +1929,30 @@ fn drop_script(world_gesture: bool, answer: &str, expected: DropAnswer) {
     item.bag_slots = 0;
     item.stack_count = None;
     item.rules.ground_drop_serial = std::num::NonZeroU32::new(17);
+    if cursor != CursorItem::Single {
+        item.stack_count = Some(19);
+        item.rules.stack_size = 20;
+        item.details.flags.clear();
+        if cursor == CursorItem::NoDropStack {
+            // Titanium withholds the droppable instance serial for NO DROP items.
+            item.details.flags.push("NO DROP".into());
+            item.rules.ground_drop_serial = None;
+        }
+    }
     testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item.clone()]));
     let revision = online.world().inventory().revision();
+    match cursor {
+        CursorItem::NoDropStack => {
+            let error = online.world().prepare_cursor_drop().unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("not a verified droppable instance")
+            );
+        }
+        CursorItem::VerifiedStack => assert!(online.world().prepare_cursor_drop().is_ok()),
+        CursorItem::Single => {}
+    }
     let (sender, receiver) = std::sync::mpsc::sync_channel(4);
     app.insert_resource(online)
         .insert_resource(crate::outbox::Outbox::new(Some(sender)))
@@ -2080,14 +2124,14 @@ fn run_drop_answer(
             }
         }
     }
-    assert!(asked);
+    assert_eq!(asked, expected != DropAnswer::Ineligible);
     let status = app.world().resource::<RunStatus>();
     match expected {
         DropAnswer::Click(yes) => {
             assert_eq!(status.phase(), Phase::Completed);
             assert_eq!((pressed, clicked), (Some(yes), Some(yes)));
         }
-        DropAnswer::WrongName | DropAnswer::Expired => {
+        DropAnswer::WrongName | DropAnswer::Expired | DropAnswer::Ineligible => {
             assert_eq!(status.phase(), Phase::Failed);
             assert_eq!(status.line(), Some(3));
             let event = status.events().back().unwrap();
