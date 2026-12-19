@@ -842,6 +842,7 @@ fn installed_map_skins_reflow_through_the_real_window_tree() {
             .unwrap();
         assert!(reflow::eligible_scope(skin, WindowId::Map, &screen).is_some());
         check_map_reflow(screen);
+        text_background::check_installed_frame_backdrops(&directory, skin);
     }
     text_background::installed_edit_text(&directory);
 }

@@ -578,3 +578,330 @@ fn read_only_multiline_and_custom_text_fields_keep_the_existing_layout_path() {
         );
     }
 }
+
+fn draw_frame(app: &mut App, owner: WindowId, screen: Screen) -> (Entity, Option<Entity>) {
+    let size = Vec2::new(screen.area.width, screen.area.height);
+    let root = app
+        .world_mut()
+        .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
+            commands
+                .spawn((
+                    at(20.0, 20.0, size.x, size.y),
+                    owner,
+                    crate::windows::Frame::default(),
+                    Interaction::None,
+                ))
+                .with_children(|parent| {
+                    tree::draw(
+                        parent,
+                        &screen,
+                        &mut art,
+                        &Context {
+                            id: owner,
+                            paperdoll: None,
+                            depth: 0,
+                            tab_frame: None,
+                        },
+                    );
+                })
+                .id()
+        })
+        .unwrap();
+    app.update();
+    let fill = app
+        .world_mut()
+        .query::<(Entity, &looks::Backdrop)>()
+        .iter(app.world())
+        .find(|(_, backdrop)| backdrop.0 == owner)
+        .map(|(id, _)| id);
+    (root, fill)
+}
+
+fn check_frame_fill(app: &App, root: Entity, fill: Entity, inset: [f32; 4]) {
+    let world = app.world();
+    let outer = bounds(world, root);
+    let scale = world.resource::<UiScale>().0;
+    let [left, top, right, bottom] = inset;
+    // Independently round physical edges, as Bevy's normal UI layout does.
+    let min = (outer.min + Vec2::new(left, top) * scale).round();
+    let max = (outer.max - Vec2::new(right, bottom) * scale)
+        .round()
+        .max(min);
+    let actual = bounds(world, fill);
+    assert!((actual.min - min).abs().max_element() < 0.01);
+    assert!((actual.max - max).abs().max_element() < 0.01);
+    assert_eq!(world.get::<Interaction>(root), Some(&Interaction::None));
+    assert!(world.get::<Interaction>(fill).is_none());
+    assert!(world.get::<Button>(fill).is_none());
+    assert!(world.get::<crate::windows::Frame>(fill).is_none());
+}
+
+fn framed_screen(border: eq_client_assets::sidl::Border) -> Screen {
+    let library = Library::parse("<XML/>", "<XML/>").unwrap();
+    let mut screen = library
+        .screen(
+            r#"<XML><Screen item="Example"><Size><CX>80</CX><CY>64</CY></Size>
+        <Style_Border>true</Style_Border></Screen></XML>"#,
+            "Example",
+        )
+        .unwrap();
+    screen.template = Some(eq_client_assets::sidl::WindowTemplate {
+        background: Some("fill.tga".into()),
+        border,
+        ..default()
+    });
+    screen
+}
+
+#[test]
+fn window_backdrops_leave_frame_alpha_unfilled_without_keying_opaque_black() {
+    for scale in [1.0, 1.5] {
+        for owner in [
+            WindowId::Group,
+            WindowId::Player,
+            WindowId::Inventory,
+            WindowId::Loot,
+        ] {
+            let (border, pixels) = fixture();
+            let mut app = app(scale, pixels);
+            let fill_pixels = image::RgbaImage::from_pixel(2, 3, image::Rgba([7, 11, 13, 191]));
+            let fill_image = crate::sheets::testing::sheet(&mut app, "fill.tga", fill_pixels);
+            let (root, fill) = draw_frame(&mut app, owner, framed_screen(border));
+            let fill = fill.unwrap();
+            // The asymmetric fixture independently defines left/top/right/bottom.
+            check_frame_fill(&app, root, fill, [5.0, 4.0, 4.0, 5.0]);
+            let corner = app
+                .world_mut()
+                .query::<(Entity, &ImageNode)>()
+                .iter(app.world())
+                .find(|(_, image)| image.rect == Some(Rect::new(2.0, 1.0, 9.0, 4.0)))
+                .unwrap()
+                .0;
+            let world = app.world();
+            let node = world.get::<ImageNode>(corner).unwrap();
+            let image = world.resource::<Assets<Image>>().get(&node.image).unwrap();
+            assert_eq!(super::pixel(image, UVec2::new(2, 2)), [0, 0, 0, 0]);
+            assert_eq!(super::pixel(image, UVec2::new(3, 2)), [0, 0, 0, 255]);
+            let clear_pixel = bounds(world, corner).min + Vec2::new(0.5, 1.5) * scale;
+            assert!(
+                !bounds(world, fill).contains(clear_pixel),
+                "transparent frame texel covered by backdrop"
+            );
+            assert_eq!(world.get::<ImageNode>(fill).unwrap().image, fill_image);
+            // Existing option opacity still affects only the backdrop.
+            app.init_resource::<Time<Real>>()
+                .init_resource::<looks::Looks>()
+                .init_resource::<crate::options::OptionsState>()
+                .add_systems(Update, looks::dress);
+            app.world_mut()
+                .resource_mut::<crate::options::OptionsState>()
+                .options
+                .window_alpha = Some(96);
+            for size in [Vec2::new(120.0, 90.0), Vec2::new(80.0, 64.0)] {
+                let mut node = app.world_mut().get_mut::<Node>(root).unwrap();
+                node.width = px(size.x);
+                node.height = px(size.y);
+                app.update();
+                check_frame_fill(&app, root, fill, [5.0, 4.0, 4.0, 5.0]);
+                assert_eq!(
+                    app.world().get::<ImageNode>(fill).unwrap().color,
+                    Color::srgba_u8(255, 255, 255, 96)
+                );
+                assert_eq!(
+                    app.world().get::<ImageNode>(corner).unwrap().color,
+                    Color::WHITE
+                );
+                assert_eq!(app.world().get::<Node>(root).unwrap().width, px(size.x));
+            }
+        }
+    }
+}
+
+#[test]
+fn borderless_missing_and_transparent_frames_keep_their_background_rules() {
+    for mode in [
+        "borderless",
+        "missing-template",
+        "empty-border",
+        "transparent",
+        "tiny",
+    ] {
+        let (border, pixels) = fixture();
+        let mut screen = framed_screen(border);
+        let mut app = app(1.0, pixels);
+        match mode {
+            "borderless" => screen.border = false,
+            "missing-template" => screen.template = None,
+            "empty-border" => screen.template.as_mut().unwrap().border = default(),
+            "transparent" => screen.transparent = true,
+            "tiny" => {
+                screen.area.width = 3.0;
+                screen.area.height = 2.0;
+            }
+            _ => unreachable!(),
+        }
+        let (root, fill) = draw_frame(&mut app, WindowId::Friends, screen);
+        if mode == "transparent" {
+            assert!(fill.is_none());
+        } else {
+            check_frame_fill(
+                &app,
+                root,
+                fill.unwrap(),
+                if mode == "tiny" {
+                    [5.0, 4.0, 4.0, 5.0]
+                } else {
+                    [0.0; 4]
+                },
+            );
+        }
+    }
+}
+
+fn authored_frame_insets(screen: &Screen) -> [f32; 4] {
+    let border = &screen.template.as_ref().unwrap().border;
+    let width =
+        |p: &Option<eq_client_assets::sidl::Piece>| p.as_ref().map_or(0.0, |p| to_f32(p.width));
+    let height =
+        |p: &Option<eq_client_assets::sidl::Piece>| p.as_ref().map_or(0.0, |p| to_f32(p.height));
+    [
+        width(&border.left_top)
+            .max(width(&border.left))
+            .max(width(&border.left_bottom)),
+        height(&border.top_left)
+            .max(height(&border.top))
+            .max(height(&border.top_right)),
+        width(&border.right_top)
+            .max(width(&border.right))
+            .max(width(&border.right_bottom)),
+        height(&border.bottom_left)
+            .max(height(&border.bottom))
+            .max(height(&border.bottom_right)),
+    ]
+}
+
+pub(super) fn check_installed_frame_backdrops(directory: &std::path::Path, skin: &str) {
+    let library = Library::read(directory, skin).unwrap();
+    for (owner, xml, name) in [
+        (WindowId::Group, "EQUI_GroupWindow.xml", "GroupWindow"),
+        (WindowId::Player, "EQUI_PlayerWindow.xml", "PlayerWindow"),
+        (WindowId::Inventory, "EQUI_Inventory.xml", "InventoryWindow"),
+        (WindowId::Loot, "EQUI_LootWnd.xml", "LootWnd"),
+        (WindowId::Compass, "EQUI_CompassWnd.xml", "CompassWindow"),
+    ] {
+        let mut screen = library.window(directory, skin, xml, name).unwrap();
+        assert!(!screen.transparent, "{skin} {name}");
+        // Default Compass uses a template but turns its frame off.
+        let borderless = owner == WindowId::Compass && skin.eq_ignore_ascii_case("default");
+        assert_eq!(screen.border, !borderless, "{skin} {name} border");
+        let inset = if borderless {
+            [0.0; 4]
+        } else {
+            authored_frame_insets(&screen)
+        };
+        let template = screen.template.as_ref().unwrap();
+        let texture_name = template.background.as_ref().unwrap();
+        let expected = eq_client_assets::ui::texture(directory, skin, texture_name)
+            .unwrap()
+            .into_raw();
+        // Isolate real frame/texture rules from unrelated window contents; the
+        // authored size, title, border and background remain unchanged.
+        screen.pieces.clear();
+        for scale in [1.0, 1.5] {
+            let mut app = app(scale, fixture().1);
+            app.world_mut()
+                .resource_mut::<crate::ViewerSettings>()
+                .0
+                .eq_directory = Some(directory.to_owned());
+            app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = skin.into();
+            let (root, fill) = draw_frame(&mut app, owner, screen.clone());
+            let fill = fill.unwrap();
+            check_frame_fill(&app, root, fill, inset);
+            let world = app.world();
+            let handle = &world.get::<ImageNode>(fill).unwrap().image;
+            assert!(
+                world
+                    .resource::<Assets<Image>>()
+                    .get(handle)
+                    .unwrap()
+                    .data
+                    .as_deref()
+                    == Some(expected.as_slice()),
+                "{skin} {name} background bytes"
+            );
+            if borderless {
+                assert!(
+                    world
+                        .get::<Children>(root)
+                        .unwrap()
+                        .iter()
+                        .all(|id| world.get::<pixel_edges::Frame>(id).is_none())
+                );
+            } else {
+                check_installed_frame_pixels(&mut app, root, fill, &screen, directory, skin);
+            }
+        }
+    }
+}
+
+fn check_installed_frame_pixels(
+    app: &mut App,
+    root: Entity,
+    fill: Entity,
+    screen: &Screen,
+    directory: &std::path::Path,
+    skin: &str,
+) {
+    let template = screen.template.as_ref().unwrap();
+    let corner = template.border.left_top.as_ref().unwrap();
+    let wanted = corner.clone();
+    let cut = app
+        .world_mut()
+        .run_system_once(move |mut art: crate::sheets::Art| art.cut(&wanted))
+        .unwrap()
+        .unwrap();
+    let world = app.world();
+    let images = world.resource::<Assets<Image>>();
+    let expected = eq_client_assets::ui::texture(directory, skin, &corner.texture).unwrap();
+    assert!(
+        images.get(&cut.image).unwrap().data.as_deref() == Some(expected.as_raw().as_slice()),
+        "{skin} {} corner alpha bytes",
+        screen.name
+    );
+    // perimeter::draw clips the piece images inside a separate frame node.
+    let frame = world
+        .get::<Children>(root)
+        .unwrap()
+        .iter()
+        .find(|id| world.get::<pixel_edges::Frame>(*id).is_some())
+        .unwrap_or_else(|| panic!("{skin} {} missing perimeter", screen.name));
+    let entity = world
+        .get::<Children>(frame)
+        .unwrap()
+        .iter()
+        .find(|entity| {
+            world
+                .get::<ImageNode>(*entity)
+                .is_some_and(|image| image.image == cut.image && image.rect == cut.rect)
+        })
+        .unwrap_or_else(|| panic!("{skin} {} missing left top image", screen.name));
+    let source = cut.rect.unwrap();
+    let dest = bounds(world, entity);
+    let mut transparent_outside = 0;
+    for y in 0..corner.height {
+        for x in 0..corner.width {
+            if expected.get_pixel(corner.x + x, corner.y + y)[3] != 0 {
+                continue;
+            }
+            let point = dest.min
+                + (UVec2::new(x, y).as_vec2() + Vec2::splat(0.5)) / source.size() * dest.size();
+            if !bounds(world, fill).contains(point) {
+                transparent_outside += 1;
+            }
+        }
+    }
+    assert!(
+        transparent_outside > 0,
+        "authored clear frame margin must show through"
+    );
+}
