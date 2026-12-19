@@ -62,19 +62,9 @@ pub(super) fn draw(
     // window the skin makes transparent has none, so what lies behind shows
     // between its pieces, and a look saved for it has nothing to tint or fade:
     // the skin's setting wins (inferred, as is what the setting means).
-    if !screen.transparent {
-        let mut backdrop = window.spawn((
-            looks::Backdrop(context.id),
-            // Frame art owns its transparent margins; the backdrop belongs
-            // inside the border, including beneath the separate title bar.
-            at(
-                insets.left,
-                insets.top,
-                (width - insets.left - insets.right).max(0.0),
-                (height - insets.top - insets.bottom).max(0.0),
-            ),
-            Geometry::inset(insets.left, insets.top, insets.right, insets.bottom),
-        ));
+    // Reserve the first child so the frame still paints over its background.
+    let backdrop = (!screen.transparent).then(|| {
+        let mut backdrop = window.spawn(looks::Backdrop(context.id));
         context.id.skin().backdrop(&mut backdrop);
         if let Some(image) = screen
             .template
@@ -83,7 +73,8 @@ pub(super) fn draw(
         {
             backdrop.insert(image);
         }
-    }
+        backdrop.id()
+    });
     if let Some(template) = &screen.template {
         if screen.border {
             inside = border(window, art, &template.border, (width, height));
@@ -97,6 +88,14 @@ pub(super) fn draw(
                 context.id,
             );
         }
+    }
+    // Use the same interior the title leaves for the client, before any
+    // window-specific controls. Clear title pixels then show the scene.
+    if let Some(backdrop) = backdrop {
+        window.commands().entity(backdrop).insert((
+            at(inside.x, inside.y, inside.width, inside.height),
+            Geometry::inset(inside.x, inside.y, insets.right, insets.bottom),
+        ));
     }
     let authored_title = screen.title_bar.is_some()
         && screen
