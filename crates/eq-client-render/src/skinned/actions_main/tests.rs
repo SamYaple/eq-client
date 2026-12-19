@@ -56,6 +56,118 @@ fn invite_needs_another_player_and_a_group_leader_with_a_free_slot() {
     }
 }
 
+fn group_control(app: &mut App, id: &str) -> Entity {
+    use crate::{
+        skinned::{Site, bound},
+        windows::WindowId,
+    };
+    use eq_client_assets::{sidl, ui::Area};
+    let area = Area {
+        x: 0.0,
+        y: 0.0,
+        width: 52.0,
+        height: 22.0,
+    };
+    let button = sidl::Button {
+        id: Some(id.into()),
+        area,
+        placed: true,
+        anchors: None,
+        look: sidl::ButtonLook::default(),
+        checkbox: false,
+        text: None,
+        text_color: None,
+        font: None,
+        decal: None,
+        decal_area: None,
+        decal_grid: None,
+        tooltip: None,
+    };
+    let owner = WindowId::Group;
+    let binding = bound(id, owner).unwrap();
+    let entity = app
+        .world_mut()
+        .spawn((
+            Interaction::None,
+            Visibility::Inherited,
+            binding.twin.unwrap(),
+        ))
+        .id();
+    binding.attach(
+        &mut app.world_mut().commands().entity(entity),
+        &Site {
+            button: &button,
+            area,
+            owner,
+        },
+    );
+    app.world_mut().flush();
+    entity
+}
+
+#[test]
+fn ungrouped_window_keeps_both_controls_and_applies_the_actions_gate_on_release() {
+    use crate::windows::{Shown, WindowId};
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    let mut app = App::new();
+    crate::clicks::testing::install(&mut app);
+    app.insert_resource(admitted())
+        .insert_resource(Outbox::new(Some(tx)))
+        .init_resource::<ChatState>()
+        .init_resource::<Shown>()
+        .add_systems(Update, (show, super::super::slash).chain());
+    let invite = group_control(&mut app, "InviteButton");
+    let disband = group_control(&mut app, "DisbandButton");
+    assert!(app.world().resource::<Shown>().displayed(WindowId::Group));
+    for (entity, action) in [(invite, Button::Invite), (disband, Button::Disband)] {
+        crate::clicks::testing::click(&mut app, entity);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(app.world().get::<Button>(entity), Some(&action));
+        assert!(!action.enabled(app.world().resource::<OnlineState>().world(), None, false));
+        assert_eq!(
+            app.world().get::<Visibility>(entity),
+            Some(&Visibility::Inherited)
+        );
+    }
+    app.world_mut()
+        .resource_mut::<OnlineState>()
+        .select_target(Some(2));
+    crate::clicks::testing::click(&mut app, invite);
+    let ClientCommand::Group(invitation) = rx.try_recv().unwrap() else {
+        panic!("expected an invitation")
+    };
+    assert_eq!(invitation.stamp.session_id, 7);
+    assert_eq!(
+        invitation.command,
+        GroupCommand::Invite {
+            name: "Friend".into()
+        }
+    );
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::Group(GroupUpdate::Members {
+            leader: "Friend".into(),
+            members: vec!["Friend".into()],
+        })],
+    );
+    crate::clicks::testing::click(&mut app, disband);
+    let ClientCommand::Group(leave) = rx.try_recv().unwrap() else {
+        panic!("expected disband")
+    };
+    assert_eq!(leave.stamp.session_id, 7);
+    assert_eq!(leave.command, GroupCommand::Disband);
+    assert!(rx.try_recv().is_err());
+    // Only the invitation twin system owns this control's visibility.
+    app.world_mut()
+        .entity_mut(disband)
+        .insert(Visibility::Hidden);
+    app.update();
+    assert_eq!(
+        app.world().get::<Visibility>(disband),
+        Some(&Visibility::Hidden)
+    );
+}
+
 #[test]
 fn a_waiting_invitation_selects_follow_and_binds_both_answers_to_the_inviter() {
     let mut online = admitted();
