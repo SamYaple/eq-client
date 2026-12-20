@@ -332,15 +332,28 @@ fn check_retained_item<T: Component>() {
     world.init_resource::<Wardrobe>();
 
     let mut packs = vec![String::from("first"), String::from("second")];
-    for ink in [Color::WHITE, Color::BLACK, Color::WHITE] {
+    let mut retained = None;
+    for (step, ink) in [
+        Color::WHITE,
+        Color::BLACK,
+        Color::WHITE,
+        Color::srgb(0.5, 0.5, 0.5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if step == 3 {
+            packs.clear();
+        }
         world
             .resource_mut::<crate::ViewerSettings>()
             .0
             .graphics_packs
             .clone_from(&packs);
         world.run_system_once(crate::item_models::poll).unwrap();
-        world.run_system_once(poll_materials).unwrap();
         supply_item(&mut world, ink);
+        world.run_system_once(crate::item_models::refresh).unwrap();
+        world.run_system_once(poll_materials).unwrap();
         world.run_system_once(crate::ground::reconcile).unwrap();
         world.run_system_once(dress).unwrap();
 
@@ -358,6 +371,7 @@ fn check_retained_item<T: Component>() {
             .single(&world)
             .unwrap();
         assert_eq!(children.len(), 1);
+        assert_eq!(*retained.get_or_insert(children[0]), children[0]);
         let drawn = world
             .get::<MeshMaterial3d<StandardMaterial>>(children[0])
             .unwrap();

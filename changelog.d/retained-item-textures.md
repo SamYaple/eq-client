@@ -1,0 +1,1 @@
+- Refresh equipped, dropped and flying item textures together when the graphics pack order changes, keeping their meshes and placement.

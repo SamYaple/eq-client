@@ -84,19 +84,20 @@ pub fn reconcile(
         let key = eq_client_assets::model_key(&object.model);
         let item = object.kind() == ObjectKind::Item;
         let zone = zone_models.as_ref().and_then(|models| models.0.get(&key));
-        let (primitives, bounds) = if let Some(model) = zone {
+        let (equipment, bounds) = if let Some(model) = zone {
             let points = model.collision.iter().flatten();
-            (model.primitives.clone(), bounds(points))
+            (None, bounds(points))
         } else {
-            let shape = match library.shape(&key, directory) {
-                Asset::Ready(shape) => shape,
+            let (name, shape) = match library.shape(&key, directory) {
+                Asset::Ready(shape) => (key.as_str(), shape),
                 Asset::Missing if item => match library.shape(DEFAULT_ITEM_MODEL, directory) {
-                    Asset::Ready(shape) => shape,
+                    Asset::Ready(shape) => (DEFAULT_ITEM_MODEL, shape),
                     Asset::Pending | Asset::Missing => continue,
                 },
                 Asset::Pending | Asset::Missing => continue,
             };
-            (shape.primitives.clone(), shape.bounds)
+            let bounds = shape.bounds;
+            (Some((name, shape)), bounds)
         };
         let pick = if item || eq_client_core::ground::station_candidate(object) {
             let (min, max) = bounds.unwrap_or((Vec3::ZERO, Vec3::ZERO));
@@ -116,8 +117,14 @@ pub fn reconcile(
                 Visibility::Inherited,
             ))
             .with_children(|parent| {
-                for (mesh, material) in primitives {
-                    parent.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
+                if let Some((name, shape)) = equipment {
+                    for surface in shape.surfaces(name) {
+                        parent.spawn(surface);
+                    }
+                } else if let Some(model) = zone {
+                    for (mesh, material) in &model.primitives {
+                        parent.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+                    }
                 }
             });
     }
@@ -302,6 +309,16 @@ mod tests {
         let mut app = app(state);
         app.update();
         assert_eq!(drawn(&mut app), [71, 72]);
+        // Both the actual IT63 and the fallback must remember the bag.
+        let world = app.world_mut();
+        let mut surfaces = world.query::<&crate::item_models::Surface>();
+        assert_eq!(
+            surfaces
+                .iter(world)
+                .filter(|surface| surface.model.as_ref() == "IT63")
+                .count(),
+            2
+        );
         let mut state = app.world_mut().resource_mut::<crate::online::OnlineState>();
         eq_client_state::online::testing::objects(
             &mut state,

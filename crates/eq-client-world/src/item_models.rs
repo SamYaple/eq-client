@@ -22,6 +22,40 @@ pub struct Shape {
     pub rig: Option<Arc<Rig>>,
 }
 
+/// A drawn primitive belongs to the resolved equipment model, including when
+/// an unrecognised drop was drawn with the default bag. Zone props are separate.
+#[derive(Component)]
+pub struct Surface {
+    pub(crate) model: Arc<str>,
+    index: usize,
+    count: usize,
+}
+
+impl Shape {
+    /// Attach the source of each item material without relying on child order.
+    pub fn surfaces(
+        &self,
+        key: &str,
+    ) -> impl Iterator<Item = (Mesh3d, MeshMaterial3d<StandardMaterial>, Surface)> {
+        let model: Arc<str> = Arc::from(key);
+        let count = self.primitives.len();
+        self.primitives
+            .iter()
+            .enumerate()
+            .map(move |(index, (mesh, material))| {
+                (
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Surface {
+                        model: Arc::clone(&model),
+                        index,
+                        count,
+                    },
+                )
+            })
+    }
+}
+
 /// A held item's own skeleton, for models that move with joints.
 pub struct Rig {
     /// The skeleton and its clips.
@@ -37,6 +71,7 @@ pub struct ItemLibrary {
     source: Arc<Mutex<Source>>,
     directory: Option<PathBuf>,
     packs: Arc<[String]>,
+    refreshing: bool,
     loads: Loads<String, eq_client_assets::items::ItemModel>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
 }
@@ -123,6 +158,7 @@ impl ItemLibrary {
         if self.packs.as_ref() != packs {
             self.packs = Arc::from(packs);
             self.reset(true);
+            self.refreshing = true;
         }
     }
 
@@ -134,6 +170,7 @@ impl ItemLibrary {
     }
 
     fn reset(&mut self, reopen: bool) {
+        self.refreshing = false;
         self.shapes.clear();
         self.loads.clear();
         if reopen {
@@ -190,6 +227,47 @@ pub fn poll(
         });
         library.shapes.insert(key, shape);
     }
+}
+
+/// Rebind retained equipment after pack selection. Wait for the entire drawn
+/// set, keeping the original meshes, skeletons, emitters and pick boxes.
+pub fn refresh(
+    mut library: ResMut<ItemLibrary>,
+    settings: Res<eq_client_state::ViewerSettings>,
+    mut surfaces: Query<(&Surface, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    if !library.refreshing {
+        return;
+    }
+    let directory = settings.0.eq_directory.as_deref();
+    if library.directory.as_deref() != directory {
+        library.refreshing = false;
+        return;
+    }
+    let mut pending = false;
+    for (surface, _) in &surfaces {
+        match library.shape(&surface.model, directory) {
+            Asset::Ready(shape) if shape.primitives.len() == surface.count => {}
+            Asset::Pending => pending = true,
+            Asset::Missing | Asset::Ready(_) => {
+                warn!(
+                    "Keeping previous item textures: {} is missing or changed shape",
+                    surface.model
+                );
+                library.refreshing = false;
+                return;
+            }
+        }
+    }
+    if pending {
+        return;
+    }
+    for (surface, mut material) in &mut surfaces {
+        if let Some(Some(shape)) = library.shapes.get(surface.model.as_ref()) {
+            material.0 = shape.primitives[surface.index].1.clone();
+        }
+    }
+    library.refreshing = false;
 }
 
 fn build(
@@ -305,6 +383,55 @@ mod tests {
         assert!(Arc::ptr_eq(&selected, &library.source));
         assert_eq!(library.loads.generation(), current);
         assert!(library.shapes.contains_key("IT63"));
+    }
+
+    #[test]
+    fn an_incomplete_equipment_switch_keeps_every_drawn_material() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(eq_client_state::ViewerSettings::default());
+        world.init_resource::<ItemLibrary>();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let installed = materials.add(StandardMaterial::default());
+        let selected = materials.add(StandardMaterial::default());
+        let shape = |material: &Handle<StandardMaterial>| Shape {
+            primitives: vec![(Handle::default(), material.clone())],
+            bounds: None,
+            flat: false,
+            actor_emitters: Arc::default(),
+            rig: None,
+        };
+        let first = world
+            .spawn(shape(&installed).surfaces("IT42").next().unwrap())
+            .id();
+        let second = world
+            .spawn(shape(&installed).surfaces("IT63").next().unwrap())
+            .id();
+        let other = world.spawn(MeshMaterial3d(installed.clone())).id();
+        for (index, pack) in ["missing", "mismatch", "valid"].into_iter().enumerate() {
+            let mut library = world.resource_mut::<ItemLibrary>();
+            library.select_graphics(&[pack.into()]);
+            library.insert("IT42", shape(&selected));
+            if index != 0 {
+                let mut bag = shape(&selected);
+                if index == 1 {
+                    bag.primitives.clear();
+                }
+                library.insert("IT63", bag);
+            }
+            world.run_system_once(refresh).unwrap();
+            for entity in [first, second, other] {
+                let drawn = world
+                    .get::<MeshMaterial3d<StandardMaterial>>(entity)
+                    .unwrap();
+                let expected = if index == 2 && entity != other {
+                    &selected
+                } else {
+                    &installed
+                };
+                assert_eq!(&drawn.0, expected, "{pack}");
+            }
+        }
     }
 
     #[test]
