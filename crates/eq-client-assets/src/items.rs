@@ -103,7 +103,7 @@ impl ItemModels {
     pub fn open_with_archive_fallback(
         eq_directory: &Path,
         ids: &[String],
-        mut report: impl FnMut(&io::Error),
+        mut report: impl FnMut(&str, &io::Error),
     ) -> Result<Self, LoadError> {
         let packs =
             crate::GraphicsPacks::open(eq_directory, ids).map_err(LoadError::GraphicsPack)?;
@@ -111,7 +111,7 @@ impl ItemModels {
             crate::graphics_packs::retry_pack_error(
                 packs.index(name),
                 || Ok(crate::TextureIndex::default()),
-                &mut report,
+                |error| report(name, error),
             )
         })
     }

@@ -400,7 +400,11 @@ fn an_unreadable_item_overlay_keeps_other_archives_and_original_model_priority()
         Err(crate::LoadError::GraphicsPack(_))
     ));
     let mut errors = 0;
-    let mut items = ItemModels::open_with_archive_fallback(&dir.0, &ids, |_| errors += 1).unwrap();
+    let mut items = ItemModels::open_with_archive_fallback(&dir.0, &ids, |name, _| {
+        assert_eq!(name, "gequip.s3d");
+        errors += 1;
+    })
+    .unwrap();
     assert_eq!(errors, 1);
     for (key, expected) in [("THREE", 9), ("ONE", 1), ("TWO", 1), ("THREE", 9)] {
         let model = items.model(key).unwrap().unwrap();

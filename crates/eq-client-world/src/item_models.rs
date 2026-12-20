@@ -4,6 +4,7 @@ use crate::asset_loads::{Asset, Loads};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use eq_client_assets::characters::CharacterAsset;
+use eq_client_assets::items::ItemModels;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -93,7 +94,7 @@ pub type Gpu<'a, 'b, 'c> = (
 /// Archive ownership is shared only by background jobs; the frame never locks it.
 #[derive(Default)]
 struct Source {
-    models: Option<eq_client_assets::items::ItemModels>,
+    models: Option<ItemModels>,
     attempted: Option<u64>,
     failed_open_retry: bool,
     actor_attempted: bool,
@@ -112,9 +113,9 @@ impl Source {
             self.attempted = Some(generation);
             self.models = crate::zone::read_textures(packs, |ids| {
                 let result =
-                    eq_client_assets::items::ItemModels::open_with_archive_fallback(directory, ids, |error| {
-                    warn!("Could not open equipment overlay, using installed textures for this archive: {error}");
-                });
+                    ItemModels::open_with_archive_fallback(directory, ids, |name, error| {
+                        warn!("Using installed equipment textures for {name}: {error}");
+                    });
                 self.failed_open_retry = ids != packs && result.is_err();
                 result
             })
