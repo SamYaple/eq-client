@@ -11,9 +11,9 @@ artifacts with separate verification steps.
 
 Protect `v*` tags with a GitHub ruleset. Restrict creation to approved
 release maintainers and prevent changes and deletion. A tag can otherwise
-select a commit with a modified workflow. Review changes to both reusable
-workflow pins together, including Dependabot updates. Use the same full
-commit SHA for both calls.
+select a commit with a modified workflow. Review changes to shared workflow
+and signing pins together, including Dependabot updates. Use the same full
+commit SHA for all three calls.
 
 ## Build a candidate
 
@@ -31,10 +31,24 @@ then check and test the movement crate independently. Record ignored
 probes and their installation or display requirements separately.
 
 The Windows build waits for the Windows checks. It verifies the file and
-product versions on the copied executable, then tests help and version
-output outside the checkout. Only the shared draft job can write a release. It checks
+product versions on the staged executable before recording its digest.
+An isolated runner signs that build. A fresh runner verifies the signature,
+tests help and version output outside the checkout, and hashes the signed
+bytes. Only the shared draft job can write a release. It checks
 the artifact, attests all five files and creates a draft for review.
 The workflow does not publish it.
+
+## Windows signing
+
+Restrict the `windows-signing` environment to protected release tags.
+Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/8729a5b653a39754baa13bcf80faf8ea4b229bca/actions/sign-windows)
+and bind a dedicated GitHub OIDC identity to this environment. Limit Azure
+signing rights to the intended Public Trust profile.
+
+The signing runner checks the unsigned build digest before requesting a
+timestamped Authenticode signature. A missing or invalid signature blocks
+the draft. Verify the published file hashes and GitHub attestations as well
+as the executable's publisher and timestamp before running it.
 
 ## Verify the candidate
 

@@ -23,7 +23,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@ff2ff61636d8fcbfac66ff233778c2315842087b
+    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@8729a5b653a39754baa13bcf80faf8ea4b229bca
     with:
       app: ma
 
@@ -39,6 +39,8 @@ jobs:
       - run: ./contrib/check.ps1 -Test -Toolchain 1.99.0
 
   build:
+    outputs:
+      unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
     needs: [validate, check]
     runs-on: windows-2025
     env:
@@ -59,15 +61,102 @@ jobs:
           Get-FileHash Cargo.lock
           cargo build --locked --release -p eq-client --bin eq-client --target x86_64-pc-windows-msvc
           if (git status --porcelain --untracked-files=no) { throw 'Tracked source changed' }
+      - name: Stage unsigned Windows executable
+        id: unsigned
+        env:
+          WINDOWS_EXE: eq-client-${{ needs.validate.outputs.tag }}-x86_64-pc-windows-msvc.exe
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/unsigned"
+          $exe = Copy-Item -LiteralPath "target/x86_64-pc-windows-msvc/release/eq-client.exe" -Destination "$dir/$env:WINDOWS_EXE" -PassThru
+          ./contrib/check-windows-version.ps1 -Executable $exe.FullName -Version ($env:TAG.Substring(1))
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $dir
+          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "Unsigned Windows executable SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-ma-windows
+          path: ${{ runner.temp }}/unsigned/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign-windows:
+    needs: [validate, build]
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      signed-sha256: ${{ steps.signed.outputs.sha256 }}
+    env:
+      WINDOWS_EXE: eq-client-${{ needs.validate.outputs.tag }}-x86_64-pc-windows-msvc.exe
+    steps:
+      # Isolate signing from repository code, build tools and executable smoke tests.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-ma-windows
+          path: unsigned
+      - name: Verify the approved build digest
+        shell: pwsh
+        env:
+          EXPECTED: ${{ needs.build.outputs.unsigned-sha256 }}
+        run: |
+          $hash = (Get-FileHash -LiteralPath "unsigned/$env:WINDOWS_EXE" -Algorithm SHA256).Hash
+          if ($hash -cne $env:EXPECTED) { throw 'Unsigned executable changed' }
+      - name: Sign the Windows executable
+        uses: eq-p99-tools/release-workflows/actions/sign-windows@8729a5b653a39754baa13bcf80faf8ea4b229bca
+        with:
+          path: ${{ github.workspace }}/unsigned/${{ env.WINDOWS_EXE }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+      - name: Record the signed digest
+        id: signed
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -LiteralPath "unsigned/$env:WINDOWS_EXE" -Algorithm SHA256).Hash
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "Signed Windows executable SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-ma-windows
+          path: |
+            unsigned/${{ env.WINDOWS_EXE }}
+            unsigned/LICENSE
+            unsigned/THIRD-PARTY-NOTICES.md
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  verify-windows:
+    needs: [validate, sign-windows]
+    runs-on: windows-2025
+    env:
+      TAG: ${{ needs.validate.outputs.tag }}
+      SOURCE: ${{ needs.validate.outputs.source }}
+      SIGNED_SHA256: ${{ needs.sign-windows.outputs.signed-sha256 }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-ma-windows
+          path: ${{ runner.temp }}/dist
       - name: Smoke and hash the final bytes outside the checkout
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $dir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/dist"
+          $dir = "$env:RUNNER_TEMP/dist"
           $name = "eq-client-$env:TAG-x86_64-pc-windows-msvc.exe"
-          Copy-Item target/x86_64-pc-windows-msvc/release/eq-client.exe "$dir/$name"
-          ./contrib/check-windows-version.ps1 -Executable "$dir/$name" -Version ($env:TAG.Substring(1))
-          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $dir
           Set-Location $dir
+          if ((Get-FileHash -LiteralPath $name).Hash -cne $env:SIGNED_SHA256 -or
+              (Get-AuthenticodeSignature -LiteralPath $name).Status -ne "Valid") {
+            throw 'Unexpected signed executable'
+          }
           $version = & "./$name" --version
           Write-Output $version
           if ($version -ne "eq-client $($env:TAG.Substring(1)) (git $env:SOURCE; tracked tree clean; checkout)") {
@@ -79,6 +168,7 @@ jobs:
             "$((Get-FileHash $file).Hash.ToLowerInvariant())  $file"
           }
           [IO.File]::WriteAllText("$dir/SHA256SUMS", ($lines -join "`n") + "`n")
+          if ((Get-FileHash -LiteralPath $name).Hash -cne $env:SIGNED_SHA256) { throw 'Signed executable changed during smoke test' }
           Get-Content SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -93,12 +183,12 @@ jobs:
           compression-level: 0
 
   draft:
-    needs: [validate, check, build]
+    needs: [validate, check, verify-windows]
     permissions:
       contents: write
       actions: read
       id-token: write
       attestations: write
-    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@ff2ff61636d8fcbfac66ff233778c2315842087b
+    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@8729a5b653a39754baa13bcf80faf8ea4b229bca
     with:
       app: ma
