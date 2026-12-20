@@ -25,7 +25,7 @@ pub(crate) use registry::{Layer, Opening, Placement, Toggle, WindowId};
 pub(crate) use show::ShownFiles;
 pub(crate) use stack::{SelectorButton, Shown, Stack, restack_popups};
 #[cfg(test)]
-pub(crate) use stack::{raise_opened, restack, toggle};
+pub(crate) use stack::{raise, raise_opened, restack, toggle};
 pub(crate) use store::Store as LayoutFiles;
 
 /// A part of a window a press lands on and stays on, though it is no button

@@ -1201,3 +1201,67 @@ fn a_named_social_page_click_runs_a_real_definition_through_the_ordinary_outbox(
     }
     assert!(rx.try_recv().is_err());
 }
+
+#[test]
+fn a_background_control_press_raises_its_window_without_using_the_desktop_pointer() {
+    use crate::map::{Control, MapControl};
+    use crate::windows::{self, Frame, Stack, WindowId};
+    for focused in [false, true] {
+        let (mut app, window, button, _) = fixture(vec![
+            Step::Click(ClickTarget::MapControl(MapControl::WatchList)),
+            Step::Wait(Duration::from_secs(1)),
+        ]);
+        if focused {
+            set_focus(&mut app, window, true);
+        }
+        let physical = Vec2::new(440., 360.);
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(physical));
+        app.add_systems(Update, (windows::raise, windows::restack).chain());
+        let mut frame = |id, x, side| {
+            app.world_mut()
+                .spawn((
+                    Frame::default(),
+                    id,
+                    Node::default(),
+                    GlobalZIndex(0),
+                    laid_out(Vec2::new(x, 360.), side, 0),
+                ))
+                .id()
+        };
+        // The script presses the exposed control at x=240. The passive
+        // desktop pointer is over the overlap at x=440.
+        let map = frame(WindowId::Map, 340., 360.);
+        let effects = frame(WindowId::Effects, 440., 120.);
+        let row = app.world_mut().spawn(ChildOf(map)).id();
+        app.world_mut()
+            .entity_mut(button)
+            .remove::<crate::give::GiveButton>()
+            .insert((Control::ToggleList, ChildOf(row)));
+        app.world_mut()
+            .resource_mut::<Stack>()
+            .raise(WindowId::Effects);
+        let above = |app: &App, a, b| {
+            let z = |entity| app.world().get::<GlobalZIndex>(entity).unwrap().0;
+            z(a) > z(b)
+        };
+        frame_at(&mut app, 0);
+        assert!(above(&app, effects, map));
+        for ms in (10..=600).step_by(10) {
+            frame_at(&mut app, ms);
+        }
+        let seen = app.world().resource::<Recorded>();
+        assert_eq!(seen.presses, [button]);
+        assert_eq!(seen.left_clicks, [button]);
+        assert_eq!(
+            app.world().get::<Window>(window).unwrap().cursor_position(),
+            Some(physical)
+        );
+        assert!(
+            above(&app, map, effects),
+            "map stayed behind, focused={focused}"
+        );
+    }
+}

@@ -216,6 +216,8 @@ pub(super) struct SelectorLabel(pub(super) WindowId);
 /// open floating windows the pointer is over.
 pub(crate) fn raise(
     mouse: Res<ButtonInput<MouseButton>>,
+    authored: Option<Res<crate::script::AuthoredInput>>,
+    parents: Query<&ChildOf>,
     windows: Query<&Window, With<PrimaryWindow>>,
     frames: Query<
         (
@@ -230,6 +232,20 @@ pub(crate) fn raise(
     mut stack: ResMut<Stack>,
 ) {
     if !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    // The script hit-tested its own pointer before pressing the control.
+    // The desktop pointer may be over another window, or outside the client.
+    if let Some(input) = authored.filter(|input| input.left_button) {
+        if let Some(target) = input.left_control()
+            && let Some((id, node, ..)) = std::iter::once(target)
+                .chain(parents.iter_ancestors(target))
+                .find_map(|entity| frames.get(entity).ok())
+            && id.describe().layer.stacked()
+            && node.display != Display::None
+        {
+            stack.raise(*id);
+        }
         return;
     }
     let Some(cursor) = windows
@@ -267,25 +283,36 @@ pub(crate) fn raise_opened(
     mut open: Local<BTreeSet<WindowId>>,
     mut stack: ResMut<Stack>,
 ) {
-    // A player-opened window can lose its frame during a HUD rebuild.
-    // Forget the opening when its logical state closes, even without a frame.
-    open.retain(|id| id.describe().toggle != Toggle::Opens || shown.displayed(*id));
+    // Restore player windows in logical order. A frame can arrive later
+    // with its first snapshot or be rebuilt without a new opening.
+    if shown.is_changed() {
+        open.retain(|id| id.describe().toggle != Toggle::Opens || shown.displayed(*id));
+        for id in shown.ids() {
+            let description = id.describe();
+            if description.toggle == Toggle::Opens
+                && description.layer.stacked()
+                && description.layer != Layer::Popup
+                && shown.displayed(id)
+                && open.insert(id)
+            {
+                stack.raise(id);
+            }
+        }
+    }
     for (id, node) in &frames {
         let description = id.describe();
         // Inspectors raise when their contents are presented, including
         // updates to a panel that's already visible.
-        if !description.layer.stacked()
+        if description.toggle == Toggle::Opens
+            || !description.layer.stacked()
             || description.layer == Layer::Popup
             || matches!(id, WindowId::ChatGroup(_))
         {
             continue;
         }
-        let player_opened = description.toggle == Toggle::Opens;
         if node.display == Display::None {
-            if !player_opened {
-                open.remove(id);
-            }
-        } else if (!player_opened || shown.displayed(*id)) && open.insert(*id) {
+            open.remove(id);
+        } else if open.insert(*id) {
             stack.raise(*id);
         }
     }

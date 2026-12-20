@@ -522,3 +522,70 @@ fn confirmation_stays_above_entity_info_and_popups_in_world_and_at_login() {
         assert!(z(confirm) > z(popup));
     }
 }
+
+#[test]
+fn restored_windows_keep_their_order_when_an_open_frame_arrives_late() {
+    let mut app = crate::testing::app();
+    app.add_systems(Update, (raise, raise_opened, restack).chain());
+    let frame = |app: &mut App, id, at: Vec2, size| {
+        app.world_mut()
+            .spawn((
+                super::super::Frame::default(),
+                id,
+                Node::default(),
+                GlobalZIndex(0),
+                ComputedNode { size, ..default() },
+                UiGlobalTransform::from_xy(at.x, at.y),
+            ))
+            .id()
+    };
+    let above = |app: &App, a, b| {
+        let z = |entity| app.world().get::<GlobalZIndex>(entity).unwrap().0;
+        z(a) > z(b)
+    };
+    // Both windows are already shown. The effects panel has to wait
+    // for the first buff snapshot before it can build its frame.
+    app.world_mut().resource_mut::<Shown>().open(WindowId::Map);
+    let map = frame(
+        &mut app,
+        WindowId::Map,
+        Vec2::new(365., 295.),
+        Vec2::new(590., 470.),
+    );
+    app.update();
+    let effects = frame(
+        &mut app,
+        WindowId::Effects,
+        Vec2::new(400., 337.5),
+        Vec2::new(200., 375.),
+    );
+    app.update();
+    assert!(
+        above(&app, map, effects),
+        "late frame covered the restored map"
+    );
+    // A real close and reopen must still move the panel to the front.
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .close(WindowId::Effects);
+    app.world_mut().get_mut::<Node>(effects).unwrap().display = Display::None;
+    app.update();
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::Effects);
+    app.world_mut().get_mut::<Node>(effects).unwrap().display = Display::Flex;
+    app.update();
+    assert!(above(&app, effects, map));
+    // A native press in the exposed part of the map raises it again.
+    let world = app.world_mut();
+    world
+        .query_filtered::<&mut Window, With<PrimaryWindow>>()
+        .single_mut(world)
+        .unwrap()
+        .set_physical_cursor_position(Some(bevy::math::DVec2::new(410., 120.)));
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert!(above(&app, map, effects));
+}
