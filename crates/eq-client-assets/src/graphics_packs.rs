@@ -103,8 +103,10 @@ impl TextureIndex {
         name: &str,
     ) -> Result<Option<ZoneTexture>, crate::LoadError> {
         match &mut self.overrides {
-            Some(source) if image_name(name) => {
-                source.texture(name).map_err(crate::LoadError::GraphicsPack)
+            // Stock material names are archive keys. Only portable image
+            // names can also be override keys. Leave the rest to the archive.
+            Some(source) if texture_name(name).is_ok() => {
+                source.lookup(name).map_err(crate::LoadError::GraphicsPack)
             }
             _ => Ok(None),
         }
@@ -126,6 +128,10 @@ impl ArchiveTextures {
     /// through to a lower-priority pack.
     pub fn texture(&mut self, name: &str) -> io::Result<Option<ZoneTexture>> {
         texture_name(name)?;
+        self.lookup(name)
+    }
+
+    fn lookup(&mut self, name: &str) -> io::Result<Option<ZoneTexture>> {
         for (path, source) in &mut self.sources {
             if let Some(bytes) = source.read(path, name).map_err(|e| at(path, &e))? {
                 return decode(path, name, &bytes, self.flip_dds).map(Some);

@@ -241,3 +241,30 @@ fn indexed_replacements_keep_the_original_mask_color() {
     assert_eq!(leaf.color_key, Some([255, 0, 255]));
     assert_eq!(leaf.rgba8, [255, 0, 255, 255, 20, 0, 0, 255]);
 }
+
+#[test]
+fn stock_archive_members_outside_the_pack_namespace_still_load() {
+    let root = Installation::new();
+    root.put("hd/lake.s3d/stone.png", &png(9));
+    let selection = root.select(&["hd"]);
+    let stock = archive(&[("con.bmp", png(3)), ("stone.png", png(4))]);
+    let mut original = PfsReader::open(Cursor::new(stock)).unwrap();
+    let mut textures = Vec::new();
+    let mut index = selection.index("lake.s3d").unwrap();
+    // A reserved device name can be an original PFS member, never a pack path.
+    assert!(
+        selection
+            .archive("lake.s3d")
+            .unwrap()
+            .texture("con.bmp")
+            .is_err()
+    );
+    let first = crate::load_texture(&mut original, "con.bmp", &mut textures, &mut index)
+        .unwrap()
+        .unwrap();
+    assert_eq!(textures[first].rgba8[0], 3);
+    let second = crate::load_texture(&mut original, "stone.png", &mut textures, &mut index)
+        .unwrap()
+        .unwrap();
+    assert_eq!(textures[second].rgba8[0], 9);
+}
