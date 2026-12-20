@@ -13,6 +13,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Read one complete asset. If a selected overlay fails, report it and
+/// retry the same asset once with the installation alone. A missing model
+/// or an error in the original data retains its ordinary meaning.
+///
+/// # Errors
+/// Returns the load error when the installation cannot supply the asset.
+pub fn read_textures<T>(
+    packs: &[String],
+    mut load: impl FnMut(&[String]) -> Result<T, crate::LoadError>,
+    report: impl FnOnce(&io::Error),
+) -> Result<T, crate::LoadError> {
+    match load(packs) {
+        Err(crate::LoadError::GraphicsPack(error)) if !packs.is_empty() => {
+            report(&error);
+            load(&[])
+        }
+        result => result,
+    }
+}
+
 /// A launcher's ordered selection, from lowest to highest priority.
 /// Reopen after changing the installation or selection.
 #[derive(Clone, Debug, Default)]

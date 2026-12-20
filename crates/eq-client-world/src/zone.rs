@@ -102,19 +102,13 @@ impl PreparedEntry {
     }
 }
 
-fn read_textures<T>(
+pub(crate) fn read_textures<T>(
     packs: &[String],
-    mut load: impl FnMut(&[String]) -> Result<T, eq_client_assets::LoadError>,
+    load: impl FnMut(&[String]) -> Result<T, eq_client_assets::LoadError>,
 ) -> Result<T, eq_client_assets::LoadError> {
-    match load(packs) {
-        // A corrupt overlay must not turn a known body into a stand-in
-        // or change the zone's collision source. Retry only that asset.
-        Err(eq_client_assets::LoadError::GraphicsPack(error)) if !packs.is_empty() => {
-            warn!("Could not read graphics pack, using installed textures: {error}");
-            load(&[])
-        }
-        result => result,
-    }
+    eq_client_assets::graphics_packs::read_textures(packs, load, |error| {
+        warn!("Could not read graphics pack, using installed textures: {error}");
+    })
 }
 
 /// The installation and ordered texture packs used by one background read.

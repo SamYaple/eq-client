@@ -155,7 +155,7 @@ impl ItemModels {
     /// # Errors
     /// The installed texture could not be read or decoded.
     pub fn installed_model(&mut self, name: &str) -> Result<Option<ItemModel>, LoadError> {
-        self.model(name)
+        self.build_model(name, true)
     }
 
     /// Builds a model with its textures; None when no archive has it.
@@ -163,6 +163,10 @@ impl ItemModels {
     /// # Errors
     /// Returns [`LoadError`] when a texture cannot be read or decoded.
     pub fn model(&mut self, name: &str) -> Result<Option<ItemModel>, LoadError> {
+        self.build_model(name, false)
+    }
+
+    fn build_model(&mut self, name: &str, installed: bool) -> Result<Option<ItemModel>, LoadError> {
         let key = model_key(name);
         let Some(entry) = self.models.get(&key) else {
             return Ok(None);
@@ -171,14 +175,17 @@ impl ItemModels {
         let mut textures = Vec::new();
         // Reuse the archive readers, but offsets in one model's texture
         // vector cannot refer to images in the next model.
-        archive.textures.entries.clear();
+        let index = if installed {
+            &mut crate::TextureIndex::default()
+        } else {
+            archive.textures.entries.clear();
+            &mut archive.textures
+        };
         let primitives: Vec<ZonePrimitive> = entry
             .primitives
             .iter()
             .cloned()
-            .map(|primitive| {
-                primitive.realize(&mut archive.reader, &mut textures, &mut archive.textures)
-            })
+            .map(|primitive| primitive.realize(&mut archive.reader, &mut textures, index))
             .collect::<Result<_, _>>()?;
         Ok(Some(ItemModel {
             name: key,

@@ -75,26 +75,32 @@ impl Source {
     ) -> Option<eq_client_assets::items::ItemModel> {
         if self.models.is_none() && self.attempted != Some(generation) {
             self.attempted = Some(generation);
-            let opened = eq_client_assets::items::ItemModels::open_with_graphics(directory, packs);
-            self.pack_failed = matches!(opened, Err(eq_client_assets::LoadError::GraphicsPack(_)));
-            self.models = opened
-                .inspect_err(|error| warn!("Item models unavailable: {error}"))
-                .ok();
+            self.models = crate::zone::read_textures(packs, |ids| {
+                self.pack_failed = ids != packs;
+                eq_client_assets::items::ItemModels::open_with_graphics(directory, ids)
+            })
+            .inspect_err(|error| warn!("Item models unavailable: {error}"))
+            .ok();
         }
-        // A rejected selection or damaged replacement is not evidence that
-        // the equipment belongs to the separate EQG actor library.
-        if self.pack_failed {
-            return None;
-        }
+        // Retrying one item must not disable valid replacements for later items.
+        let mut retried = self.pack_failed;
         if let Some(models) = &mut self.models {
-            match models
-                .model(key)
-                .inspect_err(|error| warn!("Item model {key} unavailable: {error}"))
-            {
-                Ok(Some(model)) => return Some(model),
-                Err(eq_client_assets::LoadError::GraphicsPack(_)) => return None,
-                Ok(None) | Err(_) => {}
+            let item = crate::zone::read_textures(packs, |ids| {
+                if ids == packs {
+                    models.model(key)
+                } else {
+                    retried = true;
+                    models.installed_model(key)
+                }
+            })
+            .inspect_err(|error| warn!("Item model {key} unavailable: {error}"));
+            if let Ok(Some(model)) = item {
+                return Some(model);
             }
+        }
+        // A pack failure does not move an item to the separate EQG library.
+        if retried {
+            return None;
         }
         if !self.actor_attempted {
             self.actor_attempted = true;
