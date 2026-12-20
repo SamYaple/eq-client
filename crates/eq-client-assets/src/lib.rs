@@ -11,12 +11,14 @@ pub mod db_strings;
 mod dds;
 pub mod eqg;
 pub mod falls;
+pub mod graphics_packs;
 pub mod items;
 pub mod keys;
 pub mod lighting;
 pub mod maps;
 pub mod merchants;
 pub mod names;
+mod pack_paths;
 pub mod path_style;
 mod pe;
 pub mod precipitation;
@@ -1526,28 +1528,32 @@ fn load_texture_rows(
     let Some(bytes) = archive.get(name)? else {
         return Ok(None);
     };
-    let mut rgba = dds::decode_image(&bytes).map_err(|source| LoadError::DecodeTexture {
+    let index = textures.len();
+    textures.push(decode_texture(name, &bytes, flip_dds)?);
+    indices.insert(name.to_owned(), index);
+    Ok(Some(index))
+}
+
+fn decode_texture(name: &str, bytes: &[u8], flip_dds: bool) -> Result<ZoneTexture, LoadError> {
+    let mut rgba = dds::decode_image(bytes).map_err(|source| LoadError::DecodeTexture {
         name: name.to_owned(),
         source,
     })?;
-    let mut compressed = dds::compressed(&bytes);
-    if flip_dds && dds::is_dds(&bytes) {
+    let mut compressed = dds::compressed(bytes);
+    if flip_dds && dds::is_dds(bytes) {
         image::imageops::flip_vertical_in_place(&mut rgba);
         if let Some(compressed) = &mut compressed {
             dds::flip_blocks(compressed, rgba.width(), rgba.height());
         }
     }
-    let index = textures.len();
-    textures.push(ZoneTexture {
+    Ok(ZoneTexture {
         name: name.to_owned(),
         width: rgba.width(),
         height: rgba.height(),
         rgba8: rgba.into_raw(),
-        color_key: bmp_color_key(&bytes),
+        color_key: bmp_color_key(bytes),
         compressed,
-    });
-    indices.insert(name.to_owned(), index);
-    Ok(Some(index))
+    })
 }
 
 /// The colour an archive texture's masked draws make transparent, as the

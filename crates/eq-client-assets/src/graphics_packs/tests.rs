@@ -1,0 +1,243 @@
+use super::*;
+use crate::test_world::archive;
+use image::{ImageFormat, Rgba, RgbaImage};
+use std::{
+    io::Cursor,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+struct Installation(PathBuf);
+impl Installation {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "texture-packs-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+    fn put(&self, path: &str, bytes: &[u8]) {
+        let p = self.0.join("graphics/packs").join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, bytes).unwrap();
+    }
+    fn select(&self, ids: &[&str]) -> GraphicsPacks {
+        GraphicsPacks::open(
+            &self.0,
+            &ids.iter().map(|&id| id.to_owned()).collect::<Vec<_>>(),
+        )
+        .unwrap()
+    }
+}
+impl Drop for Installation {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn png(value: u8) -> Vec<u8> {
+    let mut data = Cursor::new(Vec::new());
+    RgbaImage::from_pixel(1, 1, Rgba([value, 1, 2, 255]))
+        .write_to(&mut data, ImageFormat::Png)
+        .unwrap();
+    data.into_inner()
+}
+
+#[test]
+fn archive_identity_and_full_member_path_survive_priority_changes() {
+    let root = Installation::new();
+    let stock = archive(&[("lake.wld", vec![11]), ("a/b.png", png(2))]);
+    fs::write(root.0.join("lake.s3d"), &stock).unwrap();
+    let empty = root.select(&[]);
+    assert!(
+        empty
+            .archive("lake.s3d")
+            .unwrap()
+            .texture("a/b.png")
+            .unwrap()
+            .is_none()
+    );
+    root.put(
+        "one/Lake.S3D",
+        &archive(&[
+            ("lake.wld", vec![99]),
+            ("a/b.png", png(3)),
+            ("b.png", png(4)),
+        ]),
+    );
+    root.put("one/hill.s3d/a/b.png", &png(5));
+    root.put("two/lake.s3d/A/B.png", &png(6));
+    for (ids, expected) in [(["one", "two"], 6), (["two", "one"], 3)] {
+        let selected = root.select(&ids);
+        let mut lake = selected.archive("lake.s3d").unwrap();
+        let result = lake.texture("a/b.PNG").unwrap().unwrap();
+        assert_eq!(result.name, "a/b.PNG");
+        assert_eq!(result.rgba8[0], expected);
+        assert_eq!(lake.texture("b.png").unwrap().unwrap().rgba8[0], 4);
+        assert!(lake.texture("c/b.png").unwrap().is_none());
+        assert!(lake.texture("lake.wld").is_err());
+        assert_eq!(
+            selected
+                .archive("hill.s3d")
+                .unwrap()
+                .texture("a/b.png")
+                .unwrap()
+                .unwrap()
+                .rgba8[0],
+            5
+        );
+    }
+    assert_eq!(fs::read(root.0.join("lake.s3d")).unwrap(), stock);
+}
+
+#[test]
+fn dds_under_a_bitmap_name_keeps_the_original_archive_row_convention() {
+    let root = Installation::new();
+    let mut data = vec![0; 128];
+    data[..4].copy_from_slice(b"DDS ");
+    for (at, word) in [
+        (4, 124u32),
+        (12, 2),
+        (16, 1),
+        (76, 32),
+        (80, 0x41),
+        (88, 32),
+        (92, 0xff),
+        (96, 0xff00),
+        (100, 0xff_0000),
+        (104, 0xff00_0000),
+    ] {
+        data[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    data.extend([10, 0, 0, 255, 20, 0, 0, 255]);
+    root.put("hd/lake.s3d", &archive(&[("wall 1.bmp", data.clone())]));
+    root.put("hd/lake.eqg/wall 1.bmp", &data);
+    let packs = root.select(&["hd"]);
+    for (file, first) in [("lake.s3d", 20), ("lake.eqg", 10)] {
+        let t = packs
+            .archive(file)
+            .unwrap()
+            .texture("wall 1.bmp")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (t.width, t.height, t.rgba8[0], t.color_key),
+            (1, 2, first, None)
+        );
+    }
+}
+
+#[test]
+fn missing_and_corrupt_sources_are_distinct_and_reopening_reads_current_bytes() {
+    let root = Installation::new();
+    root.put("one/effects/snow.png", &png(1));
+    root.put("two/effects/snow.png", b"bad");
+    let selected = root.select(&["one", "two"]);
+    assert!(selected.loose_texture("absent.png").unwrap().is_none());
+    let err = selected.loose_texture("effects/snow.png").unwrap_err();
+    assert!(err.to_string().contains("two") && err.to_string().contains("snow.png"));
+    root.put("two/effects/snow.png", &png(8));
+    assert_eq!(
+        root.select(&["one", "two"])
+            .loose_texture("EFFECTS/snow.png")
+            .unwrap()
+            .unwrap()
+            .rgba8[0],
+        8
+    );
+    root.put("two/bad.s3d", b"bad");
+    assert!(selected.archive("bad.s3d").is_err());
+    root.put("two/lake.s3d/snow.png", b"BM");
+    assert!(
+        selected
+            .archive("lake.s3d")
+            .unwrap()
+            .texture("snow.png")
+            .is_err()
+    );
+}
+
+#[test]
+fn pack_and_image_lookups_reject_unsafe_or_unrelated_paths() {
+    let root = Installation::new();
+    root.put("one/tree.bmp", &png(1));
+    for id in ["..", "NUL", "missing", "ONE", "d:", "one/../two"] {
+        assert!(GraphicsPacks::open(&root.0, &[id.into()]).is_err());
+    }
+    assert!(GraphicsPacks::open(&root.0, &["one".into(), "one".into()]).is_err());
+    let packs = root.select(&["one"]);
+    for file in [
+        "../lake.s3d",
+        "/lake.s3d",
+        "NUL.s3d",
+        "sub/lake.s3d",
+        "lake.wld",
+    ] {
+        assert!(packs.archive(file).is_err());
+    }
+    for name in [
+        "../tree.bmp",
+        "t\\x.bmp",
+        "x//t.bmp",
+        "/t.bmp",
+        "a:stream.bmp",
+        "a./x.bmp",
+        "con.bmp",
+        "UiFiles/tree.png",
+        "lake.s3d/tree.bmp",
+        "tree.wld",
+        "door.zon",
+        "data.exe",
+        "script.txt",
+    ] {
+        assert!(packs.loose_texture(name).is_err(), "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_and_case_ambiguous_graphics_paths_are_never_opened() {
+    let root = Installation::new();
+    root.put("hd/A/b.png", &png(1));
+    let pack = root.0.join("graphics/packs/hd");
+    std::os::unix::fs::symlink(pack.join("A"), pack.join("link")).unwrap();
+    let selected = root.select(&["hd"]);
+    assert!(selected.loose_texture("link/b.png").is_err());
+    if !pack.join("a").exists() {
+        root.put("hd/a/b.png", &png(2));
+        assert!(selected.loose_texture("A/b.png").is_err());
+    }
+}
+
+#[test]
+fn indexed_replacements_keep_the_original_mask_color() {
+    let root = Installation::new();
+    let mut bmp = vec![0u8; 66];
+    bmp[..2].copy_from_slice(b"BM");
+    for (at, word) in [
+        (2, 66u32),
+        (10, 62),
+        (14, 40),
+        (18, 2),
+        (22, 1),
+        (26, 0x0008_0001),
+        (34, 4),
+        (46, 2),
+    ] {
+        bmp[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    bmp[54..62].copy_from_slice(&[255, 0, 255, 0, 0, 0, 20, 0]);
+    bmp[63] = 1;
+    root.put("classic/lake.s3d/leaf.bmp", &bmp);
+    let mut lake = root.select(&["classic"]).archive("lake.s3d").unwrap();
+    let leaf = lake.texture("leaf.bmp").unwrap().unwrap();
+    assert_eq!(leaf.color_key, Some([255, 0, 255]));
+    assert_eq!(leaf.rgba8, [255, 0, 255, 255, 20, 0, 0, 255]);
+}

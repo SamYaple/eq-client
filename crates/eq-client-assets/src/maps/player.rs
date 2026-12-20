@@ -1,5 +1,6 @@
 //! Only the player's own toolbar layers can be saved in pack mode.
-use super::{ZoneMap, latin1, latin1_bytes, packs};
+use super::{ZoneMap, latin1, latin1_bytes};
+use crate::pack_paths as packs;
 use std::{
     fs,
     io::{self, Write as _},

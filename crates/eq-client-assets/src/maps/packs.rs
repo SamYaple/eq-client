@@ -1,6 +1,7 @@
 //! Read-only sources for an ordered selection of installed map packs.
+use crate::pack_paths::{directories, invalid, metadata};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -39,97 +40,13 @@ pub fn read_pack_layers(
     Ok(sources(installation, zone, &selection)?.files)
 }
 
-fn invalid(reason: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, reason)
-}
-
-fn valid_id(id: &str) -> bool {
-    if id.len() > 255
-        || !id.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || id.ends_with('.')
-        || !id
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-    {
-        return false;
-    }
-    let stem = id
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    !matches!(stem.as_str(), "con" | "aux" | "nul" | "prn")
-        && !matches!(
-            stem.as_bytes(),
-            [b'c', b'o', b'm', b'0'..=b'9'] | [b'l', b'p', b't', b'0'..=b'9']
-        )
-}
-
-pub(super) fn metadata(path: &Path) -> io::Result<fs::Metadata> {
-    let info = fs::symlink_metadata(path)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt as _;
-        if info.file_attributes() & 0x400 != 0 {
-            return Err(invalid("linked map path"));
-        }
-    }
-    Ok(info)
-}
-
-pub(super) fn directory(path: &Path) -> io::Result<()> {
-    if !metadata(path)?.is_dir() {
-        return Err(invalid("expected a map directory"));
-    }
-    Ok(())
-}
-
 /// Validate a launcher's ordered selection against this installation.
 /// An empty list uses conventional maps and requires no packs folder.
 ///
 /// # Errors
 /// A selected pack is missing, ambiguous, linked or has an invalid ID.
 pub fn validate_map_packs(installation: &Path, ids: &[String]) -> io::Result<()> {
-    directories(&installation.join("maps"), ids).map(drop)
-}
-
-fn directories(maps: &Path, ids: &[String]) -> io::Result<Vec<PathBuf>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut selected = BTreeSet::new();
-    for id in ids {
-        if !valid_id(id) || !selected.insert(id.to_ascii_lowercase()) {
-            return Err(invalid("invalid or duplicate map pack ID"));
-        }
-    }
-    directory(maps)?;
-    let packs = maps.join("packs");
-    directory(&packs)?;
-    let mut found = BTreeMap::new();
-    for entry in fs::read_dir(&packs)? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        let key = name.to_ascii_lowercase();
-        if selected.contains(&key) && found.insert(key, name).is_some() {
-            return Err(invalid("ambiguous map pack directory"));
-        }
-    }
-    ids.iter()
-        .map(|id| {
-            if found.get(&id.to_ascii_lowercase()) != Some(id) {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("missing map pack {id}"),
-                ));
-            }
-            let folder = packs.join(id);
-            directory(&folder)?;
-            Ok(folder)
-        })
-        .collect()
+    directories(&installation.join("maps"), ids, "map").map(drop)
 }
 
 #[derive(Default)]
@@ -141,7 +58,7 @@ pub(super) struct Sources {
 pub(super) fn sources(installation: &Path, zone: &str, ids: &[String]) -> io::Result<Sources> {
     let maps = installation.join("maps");
     let mut result = Sources::default();
-    for (id, folder) in ids.iter().zip(directories(&maps, ids)?) {
+    for (id, folder) in ids.iter().zip(directories(&maps, ids, "map")?) {
         result.read_folder(&folder, zone, Some(id), true)?;
     }
     if result.files.is_empty() {
