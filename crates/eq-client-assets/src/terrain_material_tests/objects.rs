@@ -319,11 +319,7 @@ fn zone_pack_keeps_terrain_and_object_animation_members_in_their_own_archives() 
     assert_eq!(stock.collision, solid.collision);
 }
 
-#[test]
-fn item_packs_follow_the_winning_archive_and_start_each_model_with_fresh_indices() {
-    use crate::items::ItemModels;
-    use crate::test_world::archive;
-
+fn item_archives() -> crate::graphics_packs::tests::Installation {
     let dir = crate::graphics_packs::tests::Installation::new();
     // Skip gequip2. ONE is present twice and must still come from gequip.
     for (stem, second, value) in [
@@ -339,6 +335,15 @@ fn item_packs_follow_the_winning_archive_and_start_each_model_with_fresh_indices
             ],
         );
     }
+    dir
+}
+
+#[test]
+fn item_packs_follow_the_winning_archive_and_start_each_model_with_fresh_indices() {
+    use crate::items::ItemModels;
+    use crate::test_world::archive;
+
+    let dir = item_archives();
     dir.put(
         "low/gequip.s3d",
         &archive(&[("gequip.wld", vec![0]), ("a.png", png([7, 0, 0, 255]))]),
@@ -380,4 +385,27 @@ fn item_packs_follow_the_winning_archive_and_start_each_model_with_fresh_indices
         Err(crate::LoadError::GraphicsPack(_))
     ));
     assert!(items.model("THREE").unwrap().is_some());
+}
+
+#[test]
+fn an_unreadable_item_overlay_keeps_other_archives_and_original_model_priority() {
+    use crate::items::ItemModels;
+    let dir = item_archives();
+    dir.put("low/gequip.s3d/a.png", &png([7, 0, 0, 255]));
+    dir.put("high/gequip.s3d", b"not an archive");
+    dir.put("high/gequip3.s3d/a.png", &png([9, 0, 0, 255]));
+    let ids = ["low".into(), "high".into()];
+    assert!(matches!(
+        ItemModels::open_with_graphics(&dir.0, &ids),
+        Err(crate::LoadError::GraphicsPack(_))
+    ));
+    let mut errors = 0;
+    let mut items = ItemModels::open_with_archive_fallback(&dir.0, &ids, |_| errors += 1).unwrap();
+    assert_eq!(errors, 1);
+    for (key, expected) in [("THREE", 9), ("ONE", 1), ("TWO", 1), ("THREE", 9)] {
+        let model = items.model(key).unwrap().unwrap();
+        let index = model.primitives.iter().find_map(|p| p.texture).unwrap();
+        assert_eq!(model.textures[index].rgba8[0], expected, "{key}");
+    }
+    assert!(items.model("MISSING").unwrap().is_none());
 }

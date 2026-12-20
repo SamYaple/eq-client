@@ -112,7 +112,9 @@ impl Source {
             self.attempted = Some(generation);
             self.models = crate::zone::read_textures(packs, |ids| {
                 let result =
-                    eq_client_assets::items::ItemModels::open_with_graphics(directory, ids);
+                    eq_client_assets::items::ItemModels::open_with_archive_fallback(directory, ids, |error| {
+                    warn!("Could not open equipment overlay, using installed textures for this archive: {error}");
+                });
                 self.failed_open_retry = ids != packs && result.is_err();
                 result
             })
@@ -532,7 +534,7 @@ mod tests {
     }
 
     // Use a disposable subset of the supplied equipment. An image failure
-    // belongs to this item only. An archive failure selects installed readers.
+    // belongs to this item only. A bad archive affects only its own readers.
     fn check_installed_item_retries(directory: &Path) {
         use std::fs;
         let root = Scratch::new();
