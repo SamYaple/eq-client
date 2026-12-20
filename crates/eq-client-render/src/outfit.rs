@@ -64,7 +64,9 @@ impl Wardrobe {
                     let asset = Arc::clone(asset);
                     self.loads.request(texture_key, move || {
                         asset
-                            .material_texture(&selected)
+                            .outfit_texture(&selected, |error| {
+                                warn!("Using installed armor texture {selected}: {error}");
+                            })
                             .inspect_err(|error| {
                                 warn!("Armor texture {selected} unavailable: {error}");
                             })

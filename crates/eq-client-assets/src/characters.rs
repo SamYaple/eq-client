@@ -70,6 +70,25 @@ pub fn load_installed_character(
         .or_else(|classic| model::load_eqg(directory, Some(zone), model).ok_or(classic))
 }
 
+/// Load the creation portrait with the selected classic textures.
+///
+/// # Errors
+/// Returns the original preview error or an invalid graphics pack.
+pub fn load_creation_character_with_graphics(
+    directory: &Path,
+    model: &str,
+    look: CreationAppearance,
+    ids: &[String],
+) -> Result<CharacterAsset, LoadError> {
+    // Resolve the face and its materials before replacing their images.
+    let asset = load_creation_character(directory, model, look)?;
+    if !look.classic || ids.is_empty() {
+        return Ok(asset);
+    }
+    let packs = crate::GraphicsPacks::open(directory, ids).map_err(LoadError::GraphicsPack)?;
+    asset.with_graphics(&packs)
+}
+
 /// Load the requested classic archive exactly as [`load_character`] does,
 /// then apply the selected replacements to its textures.
 ///

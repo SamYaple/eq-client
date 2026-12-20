@@ -24,10 +24,23 @@ pub fn read_textures<T>(
     mut load: impl FnMut(&[String]) -> Result<T, crate::LoadError>,
     report: impl FnOnce(&io::Error),
 ) -> Result<T, crate::LoadError> {
-    match load(packs) {
-        Err(crate::LoadError::GraphicsPack(error)) if !packs.is_empty() => {
+    let result = load(packs);
+    if packs.is_empty() {
+        return result;
+    }
+    retry_pack_error(result, || load(&[]), report)
+}
+
+// An outfit keeps a reader with its character rather than reopening pack IDs.
+pub(crate) fn retry_pack_error<T>(
+    result: Result<T, crate::LoadError>,
+    installed: impl FnOnce() -> Result<T, crate::LoadError>,
+    report: impl FnOnce(&io::Error),
+) -> Result<T, crate::LoadError> {
+    match result {
+        Err(crate::LoadError::GraphicsPack(error)) => {
             report(&error);
-            load(&[])
+            installed()
         }
         result => result,
     }

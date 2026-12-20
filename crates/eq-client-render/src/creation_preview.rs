@@ -8,7 +8,7 @@ use bevy::{
     render::render_resource::TextureFormat,
 };
 use eq_client_assets::characters::{
-    CharacterAsset, CreationAppearance, STANDING_CLIP, load_creation_character,
+    CharacterAsset, CreationAppearance, STANDING_CLIP, load_creation_character_with_graphics,
 };
 use eq_client_core::creation::{Cosmetics, NewCharacter};
 
@@ -28,6 +28,7 @@ pub(super) struct Preview {
     pub image: Handle<Image>,
     pub status: String,
     wanted: Option<Look>,
+    packs: Vec<String>,
     job: u64,
     loading: Background<Result<CharacterAsset, String>>,
     pub angle: f32,
@@ -139,6 +140,24 @@ fn look(character: &NewCharacter, classic: bool) -> Look {
     }
 }
 
+impl Preview {
+    fn request(&mut self, wanted: Option<&Look>, packs: &[String]) -> bool {
+        let packs = if wanted.is_some_and(|look| look.classic) {
+            packs
+        } else {
+            &[]
+        };
+        if self.wanted.as_ref() == wanted && self.packs == packs {
+            return false;
+        }
+        packs.clone_into(&mut self.packs);
+        self.wanted = wanted.cloned();
+        self.loading.clear();
+        self.job += 1;
+        true
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sync(
     mut commands: Commands,
@@ -153,36 +172,37 @@ fn sync(
     mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
 ) {
     let wanted = editor.preview().map(|(c, classic)| look(c, classic));
-    if preview.wanted != wanted {
-        preview.wanted.clone_from(&wanted);
-        preview.loading.clear();
-        preview.job += 1;
+    if preview.request(wanted.as_ref(), &settings.0.graphics_packs) {
         preview.status = "Loading appearance...".into();
         for entity in &figures {
             commands.entity(entity).despawn();
         }
         if let Some(wanted) = wanted {
             let directory = settings.0.eq_directory.clone();
+            let packs = preview.packs.clone();
             let job = preview.job;
             preview.loading.start(job, move || {
                 let directory = directory
                     .ok_or("Choose an EverQuest installation to preview your character.")?;
                 let model = eq_client_core::races::model(wanted.race, wanted.gender)
                     .ok_or("No player model for this race")?;
-                load_creation_character(
-                    &directory,
-                    model,
-                    CreationAppearance {
-                        race: wanted.race,
-                        gender: wanted.gender,
-                        face: wanted.face,
-                        hair: wanted.cosmetics.hair_style,
-                        hair_color: wanted.cosmetics.hair_color,
-                        beard: wanted.cosmetics.beard,
-                        beard_color: wanted.cosmetics.beard_color,
-                        eyes: [wanted.cosmetics.eye_color_1, wanted.cosmetics.eye_color_2],
-                        tattoo: wanted.cosmetics.woad,
-                        classic: wanted.classic,
+                let look = CreationAppearance {
+                    race: wanted.race,
+                    gender: wanted.gender,
+                    face: wanted.face,
+                    hair: wanted.cosmetics.hair_style,
+                    hair_color: wanted.cosmetics.hair_color,
+                    beard: wanted.cosmetics.beard,
+                    beard_color: wanted.cosmetics.beard_color,
+                    eyes: [wanted.cosmetics.eye_color_1, wanted.cosmetics.eye_color_2],
+                    tattoo: wanted.cosmetics.woad,
+                    classic: wanted.classic,
+                };
+                eq_client_assets::graphics_packs::read_textures(
+                    &packs,
+                    |ids| load_creation_character_with_graphics(&directory, model, look, ids),
+                    |error| {
+                        warn!("Using installed creation textures for {model}: {error}");
                     },
                 )
                 .map_err(|error| error.to_string())
@@ -226,5 +246,41 @@ fn sync(
         let target = frame.center;
         let offset = Vec3::new(preview.angle.sin(), 0.03, preview.angle.cos()) * distance;
         *transform = Transform::from_translation(target + offset).looking_at(target, Vec3::Y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_classic_portraits_refresh_a_matching_look_when_the_pack_order_changes() {
+        let mut preview = Preview::default();
+        let draft = eq_client_core::character_creation::Draft::new(
+            eq_client_core::creation::Rules::Titanium,
+            None,
+            0,
+        );
+        let mut packs = ["low".to_owned(), "high".to_owned()];
+        let mut wanted = look(&draft.character, true);
+        assert!(!preview.request(None, &packs));
+        assert!(preview.request(Some(&wanted), &packs));
+        let old = preview.job;
+        preview
+            .loading
+            .start(old, || Err("earlier portrait".into()));
+        assert!(!preview.request(Some(&wanted), &packs));
+        packs.reverse();
+        assert!(preview.request(Some(&wanted), &packs));
+        assert_ne!(preview.job, old);
+        assert!(!preview.loading.pending(Some(old)));
+        assert!(preview.request(Some(&wanted), &[]));
+        wanted.classic = false;
+        assert!(preview.request(Some(&wanted), &[]));
+        assert!(!preview.request(Some(&wanted), &packs));
+        wanted.face = 2;
+        assert!(preview.request(Some(&wanted), &packs));
+        assert!(preview.request(None, &packs));
+        assert!(!preview.request(None, &[]));
     }
 }
