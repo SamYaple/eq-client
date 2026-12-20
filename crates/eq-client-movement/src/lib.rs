@@ -3962,7 +3962,7 @@ fn movement_input(
 
 /// Rotates through the shortest arc without snapping across the heading wrap.
 pub fn turn_toward(current: f32, desired: f32, limit: f32) -> f32 {
-    (current + arc(current, desired).clamp(-limit, limit)).rem_euclid(512.0)
+    key_turn::wrapped_heading(current + arc(current, desired).clamp(-limit, limit))
 }
 
 /// The orbit yaw that puts the camera behind whatever faces the render yaw

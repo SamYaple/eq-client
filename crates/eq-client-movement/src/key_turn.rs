@@ -142,7 +142,7 @@ impl Facing {
     }
 }
 
-fn wrapped_heading(heading: f32) -> f32 {
+pub(super) fn wrapped_heading(heading: f32) -> f32 {
     let wrapped = heading.rem_euclid(512.);
     // A negative angle less than half an ulp from north rounds to a full
     // turn in f32. Its canonical snapshot is zero.
@@ -152,6 +152,24 @@ fn wrapped_heading(heading: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pursuit_turn_toward_north_never_reports_a_whole_turn() {
+        // Adding the half turn in arc() can make the turn slightly larger
+        // than the remaining angle. The tiny overshoot wraps back to north.
+        let heading = crate::turn_toward(0.000_01, 0., 1.);
+        assert!((0.0..512.0).contains(&heading), "heading {heading}");
+        assert_eq!(heading.to_bits(), 0_f32.to_bits());
+        assert_eq!(
+            crate::turn_toward(0.25, 511., 0.5).to_bits(),
+            511.75_f32.to_bits()
+        );
+        assert_eq!(
+            crate::turn_toward(511.75, 1., 0.5).to_bits(),
+            0.25_f32.to_bits()
+        );
+        assert!(crate::turn_toward(f32::NAN, 0., 1.).is_nan());
+    }
 
     #[test]
     fn a_guided_turn_crossing_north_keeps_a_canonical_snapshot() {
