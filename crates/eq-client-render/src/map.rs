@@ -56,7 +56,8 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use eq_client_assets::maps::ZoneMap;
+use eq_client_assets::maps::{MapLayer, ZoneMap};
+use std::collections::BTreeSet;
 
 /// Shared accent for tracked names on the map and in the scene.
 pub(crate) const TRACKED_INK: Color = Color::srgb(1.0, 0.7, 0.1);
@@ -182,6 +183,50 @@ pub(crate) fn button_for_screen(id: &str) -> Option<MapButton> {
 }
 
 impl MapView {
+    fn shows(&self, map: &ZoneMap, layer: MapLayer) -> bool {
+        if !self.hidden_packs.is_empty()
+            && let MapLayer::Installed(index) = layer
+            && let Some(id) = map
+                .installed
+                .as_ref()
+                .and_then(|rows| rows.get(index))
+                .and_then(|row| row.pack.as_ref())
+            && self.hidden_packs.contains(id)
+        {
+            return false;
+        }
+        map.layer_visible(layer, self.layers)
+    }
+
+    // The loader groups each selected pack's layers in selection order.
+    // Neither the conventional fallback nor personal labels are a pack.
+    fn pack_ids(&self) -> impl Iterator<Item = &str> {
+        let mut previous = None;
+        self.zone
+            .as_ref()
+            .and_then(|(_, map)| map.as_ref()?.installed.as_ref())
+            .into_iter()
+            .flatten()
+            .filter_map(|layer| layer.pack.as_deref())
+            .filter(move |&id| previous.replace(id) != Some(id))
+    }
+
+    fn toggle_pack(&mut self, id: &str) {
+        if !self.pack_ids().any(|candidate| candidate == id) {
+            return;
+        }
+        if !self.hidden_packs.remove(id) {
+            self.hidden_packs.insert(id.to_owned());
+        }
+        if let Some((_, label)) = self.selected_label()
+            && let Some((_, Some(map))) = &self.zone
+            && !self.shows(map, label.layer)
+        {
+            self.label = None;
+        }
+        self.drawn = None;
+    }
+
     #[cfg(test)]
     pub(crate) fn with_test_map(map: ZoneMap) -> Self {
         Self {
@@ -232,7 +277,10 @@ pub(crate) struct MapView {
     pan: Vec2,
     /// Whether labels show.
     labels: bool,
-    /// Which layers show, 1 to 3; the base map always does.
+    /// Visibility switches last for this map load. Never change the selected
+    /// sources or their label indices when hiding a pack.
+    hidden_packs: BTreeSet<String>,
+    /// Numbered toolbar switches apply across all visible packs.
     layers: [bool; 3],
     /// What was last drawn, so the picture is drawn again only on a change.
     drawn: Option<Drawn>,
@@ -261,6 +309,7 @@ impl Default for MapView {
             pan: Vec2::ZERO,
             labels: true,
             layers: [true; 3],
+            hidden_packs: default(),
             drawn: None,
             label: None,
             editing: 1,
@@ -595,7 +644,7 @@ pub(crate) fn draw(
         image.image = images.add(picture(
             map,
             projection,
-            view.layers,
+            |layer| view.shows(map, layer),
             wanted.size,
             wanted.plain,
             guide.as_deref().map_or(&[], find::Guide::points),
@@ -608,7 +657,7 @@ pub(crate) fn draw(
                 &mut commands,
                 canvas,
                 map,
-                (projection, view.layers, view.label),
+                (projection, |layer| view.shows(map, layer), view.label),
                 wanted.plain,
             );
         }
@@ -660,12 +709,12 @@ fn draw_labels(
     commands: &mut Commands,
     canvas: Entity,
     map: &ZoneMap,
-    (projection, layers, selected): (Projection, [bool; 3], Option<usize>),
+    (projection, shows, selected): (Projection, impl Fn(MapLayer) -> bool, Option<usize>),
     plain: bool,
 ) {
     commands.entity(canvas).with_children(|canvas| {
         for (index, label) in map.labels.iter().enumerate() {
-            if !map.layer_visible(label.layer, layers) {
+            if !shows(label.layer) {
                 continue;
             }
             let at = projection.place(Vec2::new(label.at[0], label.at[1]));
@@ -768,7 +817,7 @@ fn arrow_picture(fill: [u8; 4], edge: [u8; 4]) -> Image {
 fn picture(
     map: &ZoneMap,
     projection: Projection,
-    layers: [bool; 3],
+    shows: impl Fn(MapLayer) -> bool,
     size: UVec2,
     plain: bool,
     guide: &[Vec2],
@@ -776,7 +825,7 @@ fn picture(
     let (width, height) = (size.x.max(1), size.y.max(1));
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     for line in &map.lines {
-        if !map.layer_visible(line.layer, layers) {
+        if !shows(line.layer) {
             continue;
         }
         let from = projection.place(Vec2::new(line.from[0], line.from[1]));
@@ -1146,6 +1195,155 @@ mod tests {
         unreachable!()
     }
 
+    fn visible_labels(app: &mut App) -> BTreeSet<String> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Text, With<LabelText>>()
+            .iter(world)
+            .map(|text| text.0.clone())
+            .collect()
+    }
+
+    fn pack_button(app: &mut App, caption: &str) -> Entity {
+        let world = app.world_mut();
+        let matches: Vec<_> = world
+            .query_filtered::<(Entity, &Text), With<Button>>()
+            .iter(world)
+            .filter(|(_, text)| text.0 == caption)
+            .map(|(entity, _)| entity)
+            .collect();
+        assert_eq!(matches.len(), 1, "expected one {caption} control");
+        matches[0]
+    }
+
+    fn pack_controls(app: &mut App) {
+        crate::clicks::testing::install(app);
+        app.init_resource::<WatchState>()
+            .init_resource::<Landmarks>()
+            .init_resource::<crate::keys::Typing>()
+            .add_systems(Update, control_actions.before(load))
+            .add_systems(Update, update_controls.after(draw));
+        app.world_mut()
+            .commands()
+            .spawn(Node::default())
+            .with_children(controls::chrome);
+        app.world_mut().flush();
+        app.update();
+        let world = app.world_mut();
+        let toggle = world
+            .query::<(Entity, &controls::Control)>()
+            .iter(world)
+            .find(|(_, c)| matches!(c, controls::Control::ToggleList))
+            .unwrap()
+            .0;
+        crate::clicks::testing::click(app, toggle);
+        assert!(app.world().resource::<WatchState>().list_open);
+    }
+
+    #[test]
+    fn pack_visibility_switches_redraw_lines_and_repick_overlaps_without_editing_files() {
+        use crate::clicks::testing::{click, press, release};
+        use std::fs;
+        let root = pack_root();
+        let maps = root.join("maps");
+        for (id, color) in [("Atlas", 17), ("Trails", 65)] {
+            let pack = maps.join("packs").join(id);
+            fs::create_dir_all(&pack).unwrap();
+            fs::write(
+                pack.join("gfaydark_1.txt"),
+                format!("L -100,0,0,100,0,0,{color},45,93\nP 0,0,0,1,2,3,1,{id}"),
+            )
+            .unwrap();
+        }
+        fs::write(
+            maps.join("packs/Atlas/gfaydark_10.txt"),
+            "L -100,100,0,100,100,0,75,45,93\nP 0,100,0,1,2,3,1,Extra",
+        )
+        .unwrap();
+        fs::write(
+            maps.join("packs/Trails/gfaydark.txt"),
+            "P 0,-100,0,1,2,3,1,Base",
+        )
+        .unwrap();
+        fs::create_dir_all(maps.join("player")).unwrap();
+        let file = maps.join("player/gfaydark_2.txt");
+        let personal = "P 100,0,0,1,2,3,1,Mine";
+        fs::write(&file, personal).unwrap();
+        let (mut app, canvas) = pack_scene(&root, &["Atlas", "Trails"]);
+        pack_controls(&mut app);
+        let point = {
+            let mut view = app.world_mut().resource_mut::<MapView>();
+            let point = view.label_point(canvas, "Atlas").unwrap();
+            view.label = view.label_at(point);
+            point
+        };
+        let hide = pack_button(&mut app, "Hide Atlas");
+        press(&mut app, Some(hide));
+        assert!(has_ink(&app, canvas, [75, 45, 93, 255]));
+        release(&mut app, Some(hide));
+        assert_eq!(
+            visible_labels(&mut app),
+            BTreeSet::from(["Base".into(), "Trails".into(), "Mine".into()])
+        );
+        assert!(!has_ink(&app, canvas, [75, 45, 93, 255]));
+        assert!(has_ink(&app, canvas, [65, 45, 93, 255]));
+        let view = app.world().resource::<MapView>();
+        assert!(view.selected_label().is_none());
+        assert_eq!(view.label_point(canvas, "Trails"), Some(point));
+        assert_eq!(view.label_point(canvas, "Atlas"), None);
+        assert_eq!(view.label_point(canvas, "Extra"), None);
+        let hide = pack_button(&mut app, "Hide Trails");
+        click(&mut app, hide);
+        assert_eq!(visible_labels(&mut app), BTreeSet::from(["Mine".into()]));
+        let view = app.world().resource::<MapView>();
+        assert_eq!(view.label_at(point), None);
+        assert_eq!(view.label_point(canvas, "Base"), None);
+        assert!(view.label_point(canvas, "Mine").is_some());
+        assert!(!has_ink(&app, canvas, [65, 45, 93, 255]));
+        let show = pack_button(&mut app, "Show Atlas");
+        click(&mut app, show);
+        assert!(has_ink(&app, canvas, [17, 45, 93, 255]));
+        assert!(has_ink(&app, canvas, [75, 45, 93, 255]));
+        app.world_mut().resource_mut::<MapView>().layers[0] = false;
+        let show = pack_button(&mut app, "Show Trails");
+        click(&mut app, show);
+        assert!(!has_ink(&app, canvas, [65, 45, 93, 255]));
+        let view = app.world().resource::<MapView>();
+        assert_eq!(view.label_at(point), None);
+        assert!(view.label_point(canvas, "Base").is_some());
+        assert!(!view.unsaved);
+        assert_eq!(fs::read_to_string(file).unwrap(), personal);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn pack_visibility_does_not_turn_fallback_maps_into_named_packs() {
+        use std::fs;
+        let root = pack_root();
+        let maps = root.join("maps");
+        fs::create_dir_all(maps.join("packs/Elsewhere")).unwrap();
+        fs::write(maps.join("gfaydark_8.txt"), "P 0,0,0,1,2,3,1,Local").unwrap();
+        for ids in [&["Elsewhere"][..], &[]] {
+            let (mut app, canvas) = pack_scene(&root, ids);
+            pack_controls(&mut app);
+            pack_button(&mut app, "Tracked (0)");
+            assert!(
+                app.world()
+                    .resource::<MapView>()
+                    .label_point(canvas, "Local")
+                    .is_some()
+            );
+            let world = app.world_mut();
+            assert!(
+                !world
+                    .query::<&controls::Control>()
+                    .iter(world)
+                    .any(|c| matches!(c, controls::Control::Pack { .. }))
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn selected_packs_share_draw_and_pick_order_but_only_player_labels_are_writable() {
         use std::fs;
@@ -1411,7 +1609,14 @@ mod tests {
         .unwrap();
         let mut map = ZoneMap::default();
         map.read("L -50,0,0,50,0,0,255,0,0", 10);
-        let image = picture(&map, projection, [false; 3], size, false, &[]);
+        let image = picture(
+            &map,
+            projection,
+            |layer| map.layer_visible(layer, [false; 3]),
+            size,
+            false,
+            &[],
+        );
         assert!(
             image
                 .data
@@ -1434,12 +1639,20 @@ mod tests {
         )
         .unwrap();
         let drawn = |layers| {
-            picture(&square(), projection, layers, size, false, &[])
-                .data
-                .unwrap()
-                .chunks(4)
-                .filter(|pixel| pixel[3] == 255)
-                .count()
+            let map = square();
+            picture(
+                &map,
+                projection,
+                |layer| map.layer_visible(layer, layers),
+                size,
+                false,
+                &[],
+            )
+            .data
+            .unwrap()
+            .chunks(4)
+            .filter(|pixel| pixel[3] == 255)
+            .count()
         };
         let all = drawn([true; 3]);
         let without_two = drawn([true, false, true]);

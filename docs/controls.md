@@ -228,7 +228,13 @@ numbers are fine. A missing or duplicate pack fails startup.
 The client draws packs in command-line order and layers in numeric order.
 Later lines paint over earlier ones. Clicking overlapping labels still picks
 the first visible label. The three layer switches affect the matching
-numbers across all packs. Base files and higher layers stay visible.
+numbers across all packs. Base files and higher layers ignore those switches.
+
+Open **Packs + Tracked** to hide or show an entire pack in the current zone.
+The change affects lines, labels and picking, including the base file and
+layers above three. Your own labels keep their layer settings. Loading a
+zone again restores all selected packs.
+
 If none of the selected packs supplies a zone, the client reads that zone
 from `maps/`. Ambiguous aliases like `_04` and `_4` in the same folder
 prevent loading that zone's map in pack mode.

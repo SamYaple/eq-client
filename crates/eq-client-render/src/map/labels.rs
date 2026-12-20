@@ -365,7 +365,14 @@ impl MapView {
     pub(super) fn label_at(&self, point: Vec2) -> Option<usize> {
         let projection = self.projection?;
         let (_, map) = self.zone.as_ref()?;
-        label_at(map.as_ref()?, projection, self.layers, self.labels, point)
+        let map = map.as_ref()?;
+        label_at(
+            map,
+            projection,
+            |layer| self.shows(map, layer),
+            self.labels,
+            point,
+        )
     }
 
     /// A unique visible anchor where the ordinary first-hit rule picks
@@ -378,7 +385,7 @@ impl MapView {
         }
         let map = self.zone.as_ref()?.1.as_ref()?;
         let mut matches = map.labels.iter().enumerate().filter_map(|(index, label)| {
-            if label.text != name || !map.layer_visible(label.layer, self.layers) {
+            if label.text != name || !self.shows(map, label.layer) {
                 return None;
             }
             let at = projection.place(Vec2::new(label.at[0], label.at[1]));
@@ -503,7 +510,7 @@ impl MapView {
 fn label_at(
     map: &ZoneMap,
     projection: Projection,
-    layers: [bool; 3],
+    layer_visible: impl Fn(MapLayer) -> bool,
     shown: bool,
     point: Vec2,
 ) -> Option<usize> {
@@ -511,7 +518,7 @@ fn label_at(
         return None;
     }
     map.labels.iter().position(|label| {
-        map.layer_visible(label.layer, layers)
+        layer_visible(label.layer)
             && projection
                 .place(Vec2::new(label.at[0], label.at[1]))
                 .distance(point)

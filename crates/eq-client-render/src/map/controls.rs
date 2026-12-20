@@ -21,6 +21,7 @@ pub(crate) enum Control {
     WatchQuery,
     WatchSelected,
     ToggleList,
+    Pack { id: String, admission: Option<u64> },
     Remove(String),
 }
 
@@ -137,12 +138,28 @@ pub(crate) fn actions(
                     landmarks.open = false;
                 }
             }
+            Control::Pack { id, admission } => {
+                if watches.list_open
+                    && *admission == view.admission
+                    && *admission == online.world().session_id()
+                {
+                    view.toggle_pack(id);
+                }
+            }
             Control::Remove(name) => watches.remove(name),
         }
     }
 }
 
-/// Update compact labels and rebuild the watch list only when its names change.
+pub(crate) struct DrawnList {
+    entity: Entity,
+    names: eq_client_core::maps::Watches,
+    admission: Option<u64>,
+    zone: Option<String>,
+    hidden: std::collections::BTreeSet<String>,
+}
+
+/// Update compact labels and rebuild the shared list only when its contents change.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn update(
     mut commands: Commands,
@@ -152,7 +169,7 @@ pub(crate) fn update(
     typing: Res<Typing>,
     mut labels: Query<(&Label, &mut Text, &mut Node)>,
     mut lists: Query<(Entity, &mut Node), (With<WatchList>, Without<Label>)>,
-    mut drawn: Local<Option<(Entity, eq_client_core::maps::Watches)>>,
+    mut drawn: Local<Option<DrawnList>>,
 ) {
     for (kind, mut text, mut node) in &mut labels {
         let wanted = match kind {
@@ -164,6 +181,7 @@ pub(crate) fn update(
                     format!("{}{}", view.query, if active { "|" } else { "" })
                 }
             }
+            Label::Watches if view.pack_ids().next().is_some() => "Packs + Tracked".into(),
             Label::Watches => format!("Tracked ({})", watches.names.names().count()),
             Label::Alert => watches.last_alert.clone(),
             Label::SelectedWatch => if entities::selected(online.world(), &view)
@@ -197,16 +215,33 @@ pub(crate) fn update(
     } else {
         Display::None
     };
-    if drawn
-        .as_ref()
-        .is_some_and(|(old, names)| *old == list && names == &watches.names)
-    {
+    if drawn.as_ref().is_some_and(|old| {
+        old.entity == list
+            && old.names == watches.names
+            && old.admission == view.admission
+            && old.zone.as_ref() == view.zone.as_ref().map(|(name, _)| name)
+            && old.hidden == view.hidden_packs
+    }) {
         return;
     }
     commands
         .entity(list)
         .despawn_children()
         .with_children(|panel| {
+            for id in view.pack_ids() {
+                let action = if view.hidden_packs.contains(id) {
+                    "Show"
+                } else {
+                    "Hide"
+                };
+                panel.spawn((
+                    Control::Pack {
+                        id: id.to_owned(),
+                        admission: view.admission,
+                    },
+                    button(&format!("{action} {id}")),
+                ));
+            }
             panel.spawn(theme::text(
                 "Exact names · click to remove",
                 theme::Size::Small,
@@ -226,7 +261,13 @@ pub(crate) fn update(
                 ));
             }
         });
-    *drawn = Some((list, watches.names.clone()));
+    *drawn = Some(DrawnList {
+        entity: list,
+        names: watches.names.clone(),
+        admission: view.admission,
+        hidden: view.hidden_packs.clone(),
+        zone: view.zone.as_ref().map(|(name, _)| name.clone()),
+    });
 }
 
 /// Map lists consume wheel input instead of zooming the world camera.
