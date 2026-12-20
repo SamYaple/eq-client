@@ -5,7 +5,6 @@ use super::{
 };
 use libeq::pfs::PfsReader;
 use std::{
-    collections::HashMap,
     fs::File,
     io::{Read, Seek},
     path::Path,
@@ -114,7 +113,7 @@ pub(crate) fn read_open_actor(
         Textures::Realize,
         archive,
         &mut textures,
-        &mut HashMap::new(),
+        &mut crate::TextureIndex::default(),
     )?
     .ok_or_else(|| LoadError::ParseWorld(format!("actor {tag} draws no geometry")))?;
     Ok(ActorAsset {

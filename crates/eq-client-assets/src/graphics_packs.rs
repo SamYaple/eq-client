@@ -74,6 +74,43 @@ impl GraphicsPacks {
     }
 }
 
+/// Local to a single load. Entries are offsets into that load's texture vector.
+#[derive(Default)]
+pub(super) struct TextureIndex {
+    pub(super) entries: std::collections::HashMap<String, usize>,
+    overrides: Option<ArchiveTextures>,
+}
+
+impl GraphicsPacks {
+    pub(super) fn selected(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    pub(super) fn index(&self, name: &str) -> Result<TextureIndex, crate::LoadError> {
+        if !self.selected() {
+            return Ok(TextureIndex::default());
+        }
+        Ok(TextureIndex {
+            entries: std::collections::HashMap::new(),
+            overrides: Some(self.archive(name).map_err(crate::LoadError::GraphicsPack)?),
+        })
+    }
+}
+
+impl TextureIndex {
+    pub(super) fn replacement(
+        &mut self,
+        name: &str,
+    ) -> Result<Option<ZoneTexture>, crate::LoadError> {
+        match &mut self.overrides {
+            Some(source) if image_name(name) => {
+                source.texture(name).map_err(crate::LoadError::GraphicsPack)
+            }
+            _ => Ok(None),
+        }
+    }
+}
+
 /// An archive-specific view. Only image requests can be resolved.
 pub struct ArchiveTextures {
     sources: Vec<(PathBuf, Content)>,
@@ -227,4 +264,4 @@ fn child(root: &Path, name: &str) -> io::Result<Option<PathBuf>> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

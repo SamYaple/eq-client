@@ -234,3 +234,87 @@ fn incomplete_object_sequences_retain_the_initial_texture_without_guessing_timin
         assert_eq!(&zone.textures[texture].rgba8[..4], [30, 60, 90, 255]);
     }
 }
+
+fn overlapping_archives() -> crate::graphics_packs::tests::Installation {
+    let dir = crate::graphics_packs::tests::Installation::new();
+    let mut placements = WorldFile::new(OLD_FORMAT);
+    let name = placements.name("ONE_ACTORDEF");
+    let mut body = words(&[0, name.cast_unsigned(), 2, 0]);
+    body.extend([0_u8; 28]);
+    body.extend(0_u32.to_le_bytes());
+    placements.fragment(0x15, body);
+    write_archive(
+        &dir.0,
+        "test.s3d",
+        &[
+            ("test.wld", super::world(0, Some(120), false, false)),
+            ("objects.wld", placements.bytes()),
+            ("a.png", png([1, 0, 0, 255])),
+            ("b.png", png([2, 0, 0, 255])),
+        ],
+    );
+    write_archive(
+        &dir.0,
+        "test_obj.s3d",
+        &[
+            ("test_obj.wld", object_world(None)),
+            ("a.png", png([3, 0, 0, 255])),
+            ("b.png", png([4, 0, 0, 255])),
+            ("c.png", png([5, 0, 0, 255])),
+        ],
+    );
+    dir
+}
+
+#[test]
+fn zone_pack_keeps_terrain_and_object_animation_members_in_their_own_archives() {
+    let dir = overlapping_archives();
+    dir.put(
+        "one/test.s3d",
+        &crate::test_world::archive(&[("test.wld", vec![0]), ("a.png", png([6, 0, 0, 255]))]),
+    );
+    dir.put("two/test_obj.s3d/b.png", &png([7, 0, 0, 255]));
+    dir.put("two/test.s3d/a.png", &png([8, 0, 0, 255]));
+    let solid = load_zone_collision(&dir.0, "test").unwrap();
+    for (ids, a) in [(["one", "two"], 8), (["two", "one"], 6)] {
+        let zone = crate::load_zone_with_graphics(&dir.0, "test", &ids.map(str::to_owned)).unwrap();
+        assert_eq!(zone.collision, solid.collision);
+        assert_eq!(zone.objects.len(), 1);
+        let object = zone
+            .models
+            .iter()
+            .find(|m| m.name == "ONE_ACTORDEF")
+            .unwrap();
+        assert_eq!(
+            object.collision,
+            solid
+                .models
+                .iter()
+                .find(|m| m.name == "ONE_ACTORDEF")
+                .unwrap()
+                .collision
+        );
+        let red = |i: &usize| zone.textures[*i].rgba8[0];
+        let terrain = &zone.terrain_materials[0].animation.as_ref().unwrap().frames;
+        let model = &object.materials[1].animation.as_ref().unwrap().frames;
+        assert_eq!(terrain.iter().map(red).collect::<Vec<_>>(), [a, 2, a]);
+        assert_eq!(model.iter().map(red).collect::<Vec<_>>(), [3, 7, 3, 5]);
+        assert_eq!(zone.primitives[0].texture, Some(terrain[0]));
+        assert_eq!(object.primitives[1].texture, Some(model[0]));
+        assert_eq!(terrain[0], terrain[2]);
+        assert_eq!(model[0], model[2]);
+    }
+    dir.put("two/test_obj.s3d/b.png", b"broken");
+    assert!(matches!(
+        crate::load_zone_with_graphics(&dir.0, "test", &["two".into()]),
+        Err(crate::LoadError::GraphicsPack(_))
+    ));
+    // Without packs the old single name table is unchanged.
+    let stock = load_zone(&dir.0, "test").unwrap();
+    assert_eq!(stock.textures.len(), 3);
+    assert_eq!(
+        stock.textures[stock.primitives[0].texture.unwrap()].rgba8[0],
+        1
+    );
+    assert_eq!(stock.collision, solid.collision);
+}

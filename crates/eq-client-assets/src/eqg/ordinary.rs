@@ -1,7 +1,7 @@
 //! Bounded ordinary EQG zone geometry and regions; no skeletal or external actors.
 mod validate;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::Path;
 
@@ -29,11 +29,16 @@ struct Read<'a> {
     definitions: BTreeMap<String, Definition>,
     bounds: Vec<(Vec3, Vec3)>,
     textures: Vec<ZoneTexture>,
-    texture_indices: HashMap<String, usize>,
+    texture_indices: crate::TextureIndex,
     roots: usize,
 }
 
-pub(super) fn read(directory: &Path, name: &str, mode: Textures) -> Result<ZoneAsset, LoadError> {
+pub(super) fn read(
+    directory: &Path,
+    name: &str,
+    mode: Textures,
+    packs: &crate::GraphicsPacks,
+) -> Result<ZoneAsset, LoadError> {
     let path = crate::archives::eqg_path(directory, name);
     let file = File::open(&path).map_err(|source| LoadError::OpenArchive { path, source })?;
     let mut archive = PfsReader::open(file)?;
@@ -49,7 +54,14 @@ pub(super) fn read(directory: &Path, name: &str, mode: Textures) -> Result<ZoneA
             &"an ordinary EQG zone requires complete EQGZ1 records",
         ));
     }
-    let mut read = Read::new(name, archive, &descriptor, mode, directory)?;
+    let mut read = Read::new(
+        name,
+        archive,
+        &descriptor,
+        mode,
+        directory,
+        packs.index(&crate::archives::eqg_name(name))?,
+    )?;
     let mut slots = Vec::new();
     for offset in &descriptor.models {
         let offset = offset.ok_or_else(|| unreadable(name, &"undefined mandatory model slot"))?;
@@ -113,6 +125,7 @@ impl<'a> Read<'a> {
         descriptor: &zone::Zone<'_>,
         mode: Textures,
         directory: &Path,
+        texture_indices: crate::TextureIndex,
     ) -> Result<Self, LoadError> {
         let regions = regions::from_descriptor(descriptor, name)?;
         // All modes validate supported mandatory descriptor forms. Only the scene
@@ -147,7 +160,7 @@ impl<'a> Read<'a> {
             definitions: BTreeMap::new(),
             bounds: Vec::new(),
             textures: Vec::new(),
-            texture_indices: HashMap::new(),
+            texture_indices,
             roots: 0,
         })
     }

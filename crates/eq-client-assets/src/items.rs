@@ -139,7 +139,7 @@ impl ItemModels {
         };
         let archive = &mut self.archives[entry.archive];
         let mut textures = Vec::new();
-        let mut indices = HashMap::new();
+        let mut indices = crate::TextureIndex::default();
         let primitives: Vec<ZonePrimitive> = entry
             .primitives
             .iter()

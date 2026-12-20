@@ -24,7 +24,7 @@ mod lights;
 mod ordinary;
 mod regions;
 
-use std::collections::HashMap;
+use crate::TextureIndex;
 use std::fs::File;
 use std::path::Path;
 
@@ -66,8 +66,9 @@ pub(super) fn load_ordinary(
     directory: &Path,
     name: &str,
     mode: crate::Textures,
+    packs: &crate::GraphicsPacks,
 ) -> Result<ZoneAsset, LoadError> {
-    guarded(name, || ordinary::read(directory, name, mode))
+    guarded(name, || ordinary::read(directory, name, mode, packs))
 }
 
 /// Runs an EQG zone's read through its reader, a crate of another project
@@ -105,7 +106,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         .ok_or_else(|| LoadError::MissingWorld(descriptor_name.clone()))?;
     let descriptor = zone::parse(&descriptor).map_err(|error| unreadable(short_name, &error))?;
     let mut textures = Vec::new();
-    let mut texture_indices = HashMap::new();
+    let mut texture_indices = TextureIndex::default();
     let mut asset = ZoneAsset {
         regions: regions::from_descriptor(&descriptor, short_name)?,
         short_name: short_name.to_owned(),
@@ -233,7 +234,7 @@ pub(crate) fn rigid_item(
         MeshUse::Attachment,
         archive,
         &mut textures,
-        &mut HashMap::new(),
+        &mut TextureIndex::default(),
     )
     .map_err(|error| match error {
         Failure::Load(error) => error,
@@ -250,7 +251,7 @@ pub(crate) fn rig_geometry(
     mesh: &Mesh<'_>,
     archive: &mut PfsReader<File>,
     textures: &mut Vec<ZoneTexture>,
-    texture_indices: &mut HashMap<String, usize>,
+    texture_indices: &mut TextureIndex,
 ) -> Result<RigGeometry, LoadError> {
     let staged = Staged::from(
         mesh,
@@ -321,7 +322,7 @@ impl Staged {
         mesh: &Mesh<'_>,
         archive: &mut PfsReader<File>,
         textures: &mut Vec<ZoneTexture>,
-        texture_indices: &mut HashMap<String, usize>,
+        texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
         Self::from(mesh, MeshUse::Zone, archive, textures, texture_indices)
     }
@@ -331,7 +332,7 @@ impl Staged {
         usage: MeshUse,
         archive: &mut PfsReader<File>,
         textures: &mut Vec<ZoneTexture>,
-        texture_indices: &mut HashMap<String, usize>,
+        texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
         Self::read(
             mesh,
@@ -348,7 +349,7 @@ impl Staged {
         mode: crate::Textures,
         archive: &mut PfsReader<File>,
         textures: &mut Vec<ZoneTexture>,
-        texture_indices: &mut HashMap<String, usize>,
+        texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
         Self::read(
             mesh,
@@ -366,7 +367,7 @@ impl Staged {
         mode: crate::Textures,
         archive: &mut PfsReader<File>,
         textures: &mut Vec<ZoneTexture>,
-        texture_indices: &mut HashMap<String, usize>,
+        texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
         let mut by_material: Vec<Option<ZonePrimitive>> = std::iter::repeat_with(|| None)
             .take(if mode == crate::Textures::Realize {
@@ -750,8 +751,13 @@ mod tests {
         assert_eq!(primitives[0].positions[..3], expected);
         let bytes = surfaces(*b"EQGM");
         let mesh = mesh::parse(&bytes).unwrap();
-        let geometry =
-            rig_geometry(&mesh, &mut archive, &mut Vec::new(), &mut HashMap::new()).unwrap();
+        let geometry = rig_geometry(
+            &mesh,
+            &mut archive,
+            &mut Vec::new(),
+            &mut TextureIndex::default(),
+        )
+        .unwrap();
         assert_eq!(geometry[0].1[..3], [0, 2, 1]);
         assert_eq!(geometry[0].0.positions[..3], expected);
     }

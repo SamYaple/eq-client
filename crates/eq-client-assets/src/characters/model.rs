@@ -578,7 +578,12 @@ impl CharacterAsset {
         })?;
         let mut archive = PfsReader::open(file)?;
         let mut textures = Vec::new();
-        let loaded = load_texture(&mut archive, texture, &mut textures, &mut HashMap::new())?;
+        let loaded = load_texture(
+            &mut archive,
+            texture,
+            &mut textures,
+            &mut crate::TextureIndex::default(),
+        )?;
         Ok(loaded
             .and_then(|_| textures.pop())
             .map(|texture| (texture, *mode)))
@@ -1026,7 +1031,7 @@ pub(super) fn load_with_source(
         })
         .collect();
     let mut textures = Vec::new();
-    let mut texture_indices = HashMap::new();
+    let mut texture_indices = crate::TextureIndex::default();
     let mut primitives = Vec::new();
     let mut materials = Vec::new();
     let mut pieces = Vec::new();

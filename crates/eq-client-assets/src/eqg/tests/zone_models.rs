@@ -147,7 +147,7 @@ fn zone_eqgm_bone_metadata_keeps_the_unread_skeletal_order() {
         MeshUse::Zone,
         &mut archive,
         &mut Vec::new(),
-        &mut HashMap::new(),
+        &mut crate::TextureIndex::default(),
     ) else {
         panic!("valid synthetic geometry must stage");
     };

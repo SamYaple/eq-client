@@ -43,6 +43,7 @@ pub mod zone_sounds;
 mod zone_source;
 pub use zone_source::{ZoneSource, zone_source};
 
+use graphics_packs::{GraphicsPacks, TextureIndex};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
@@ -313,6 +314,9 @@ pub enum LoadError {
         /// What the reader said as it stopped.
         message: String,
     },
+    /// A selected graphics pack or requested override could not be read.
+    #[error("could not load graphics pack: {0}")]
+    GraphicsPack(#[source] io::Error),
     /// A texture could not be decoded.
     #[error("could not decode texture {name}: {source}")]
     DecodeTexture {
@@ -352,8 +356,23 @@ pub(crate) fn zone_name(short_name: &str) -> Result<&str, LoadError> {
 /// Returns [`LoadError`] when the name is unsafe, files are missing or
 /// unreadable, or an archive, world, or texture cannot be decoded.
 pub fn load_zone(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
+    load_zone_with_graphics(eq_directory, short_name, &[])
+}
+
+/// Loads an ordinary zone with texture packs ordered from lowest to highest priority.
+/// Only original materials choose which textures to request. Zone data, models
+/// and solids always come from the original zone archives.
+///
+/// # Errors
+/// As for the ordinary zone loader. Invalid selections or unreadable replacements fail the load.
+pub fn load_zone_with_graphics(
+    eq_directory: &Path,
+    short_name: &str,
+    ids: &[String],
+) -> Result<ZoneAsset, LoadError> {
     let short_name = zone_name(short_name)?;
-    read_zone(eq_directory, short_name, Textures::Realize)
+    let packs = GraphicsPacks::open(eq_directory, ids).map_err(LoadError::GraphicsPack)?;
+    read_zone(eq_directory, short_name, Textures::Realize, &packs)
 }
 
 /// Loads a zone's solids alone: its collision, its regions and its placed
@@ -366,7 +385,12 @@ pub fn load_zone(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, Loa
 /// As [`load_zone`], but for textures, which aren't read.
 pub fn load_zone_collision(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
     let short_name = zone_name(short_name)?;
-    read_zone(eq_directory, short_name, Textures::Skip)
+    read_zone(
+        eq_directory,
+        short_name,
+        Textures::Skip,
+        &GraphicsPacks::default(),
+    )
 }
 
 /// Loads the spatial regions from the same archive selected for the scene.
@@ -381,7 +405,13 @@ pub fn load_zone_regions(
 ) -> Result<regions::ZoneRegions, LoadError> {
     let short_name = zone_name(short_name)?;
     if zone_source(eq_directory, short_name)?.is_eqg() {
-        return Ok(eqg::load_ordinary(eq_directory, short_name, Textures::Skip)?.regions);
+        return Ok(eqg::load_ordinary(
+            eq_directory,
+            short_name,
+            Textures::Skip,
+            &GraphicsPacks::default(),
+        )?
+        .regions);
     }
     read_zone_regions(&mut open_zone(eq_directory, short_name)?, short_name)
 }
@@ -445,13 +475,14 @@ fn read_zone(
     eq_directory: &Path,
     short_name: &str,
     textures_read: Textures,
+    packs: &GraphicsPacks,
 ) -> Result<ZoneAsset, LoadError> {
     if zone_source(eq_directory, short_name)?.is_eqg() {
-        return eqg::load_ordinary(eq_directory, short_name, textures_read);
+        return eqg::load_ordinary(eq_directory, short_name, textures_read, packs);
     }
     let mut archive = open_zone(eq_directory, short_name)?;
     let objects = || open_zone_objects(eq_directory, short_name);
-    let mut zone = read_open_zone(&mut archive, objects, short_name, textures_read)?;
+    let mut zone = read_open_zone(&mut archive, objects, short_name, textures_read, packs)?;
     if textures_read == Textures::Realize {
         zone.day_ambient = lighting::day_ambient(eq_directory);
     }
@@ -466,6 +497,7 @@ fn read_open_zone<O: io::Read + io::Seek>(
     objects: impl FnOnce() -> Result<Option<PfsReader<O>>, LoadError>,
     short_name: &str,
     textures_read: Textures,
+    packs: &GraphicsPacks,
 ) -> Result<ZoneAsset, LoadError> {
     let (world_name, world_bytes) = zone_world(archive, short_name)?;
     let world = parse_wld(&world_bytes, &world_name)?;
@@ -490,7 +522,7 @@ fn read_open_zone<O: io::Read + io::Seek>(
     };
 
     let mut textures = Vec::new();
-    let mut texture_indices = HashMap::<String, usize>::new();
+    let mut texture_indices = packs.index(&archives::s3d_name(archives::zone(short_name)))?;
     let mut primitives = Vec::new();
     let mut terrain_materials = Vec::new();
 
@@ -517,8 +549,15 @@ fn read_open_zone<O: io::Read + io::Seek>(
         .flat_map(|mesh| mesh_collision(&mesh))
         .collect();
     let placements = load_object_placements(archive)?;
+    let objects = objects()?;
+    // A replacement must never escape its own archive through a cached name.
+    // Keep the loaded images in the shared vector. With no packs, preserve
+    // the original single name table for the entire zone.
+    if objects.is_some() && packs.selected() {
+        texture_indices = packs.index(&archives::s3d_name(&archives::zone_objects(short_name)))?;
+    }
     let (models, objects, report) = load_object_models(
-        objects()?,
+        objects,
         short_name,
         placements,
         textures_read,
@@ -551,7 +590,7 @@ fn authored_material(
     reference: Option<i32>,
     archive: &mut PfsReader<impl io::Read + io::Seek>,
     textures: &mut Vec<ZoneTexture>,
-    texture_indices: &mut HashMap<String, usize>,
+    texture_indices: &mut TextureIndex,
 ) -> Result<TerrainMaterial, LoadError> {
     let mut result = TerrainMaterial {
         // Keep the previous rendering when the source material cannot be found.
@@ -784,7 +823,7 @@ fn load_object_models(
     short_name: &str,
     placements: Vec<ObjectPlacement>,
     textures_read: Textures,
-    (textures, texture_indices): (&mut Vec<ZoneTexture>, &mut HashMap<String, usize>),
+    (textures, texture_indices): (&mut Vec<ZoneTexture>, &mut TextureIndex),
 ) -> Result<(Vec<ZoneModel>, Vec<ZoneObject>, ObjectReport), LoadError> {
     let Some(mut archive) = archive else {
         let report = ObjectReport {
@@ -922,7 +961,7 @@ fn realize_object(
     textures_read: Textures,
     archive: &mut PfsReader<impl io::Read + io::Seek>,
     textures: &mut Vec<ZoneTexture>,
-    texture_indices: &mut HashMap<String, usize>,
+    texture_indices: &mut TextureIndex,
 ) -> Result<Option<RealizedObject>, LoadError> {
     if staged.is_empty() {
         return Ok(None);
@@ -1214,7 +1253,7 @@ impl StagedPrimitive {
         self,
         archive: &mut PfsReader<impl io::Read + io::Seek>,
         textures: &mut Vec<ZoneTexture>,
-        texture_indices: &mut HashMap<String, usize>,
+        texture_indices: &mut TextureIndex,
     ) -> Result<ZonePrimitive, LoadError> {
         let texture = self
             .texture
@@ -1499,7 +1538,7 @@ fn load_texture(
     archive: &mut PfsReader<impl io::Read + io::Seek>,
     name: &str,
     textures: &mut Vec<ZoneTexture>,
-    indices: &mut HashMap<String, usize>,
+    indices: &mut TextureIndex,
 ) -> Result<Option<usize>, LoadError> {
     load_texture_rows(archive, name, textures, indices, true)
 }
@@ -1510,7 +1549,7 @@ fn load_texture_as_stored(
     archive: &mut PfsReader<impl io::Read + io::Seek>,
     name: &str,
     textures: &mut Vec<ZoneTexture>,
-    indices: &mut HashMap<String, usize>,
+    indices: &mut TextureIndex,
 ) -> Result<Option<usize>, LoadError> {
     load_texture_rows(archive, name, textures, indices, false)
 }
@@ -1519,18 +1558,23 @@ fn load_texture_rows(
     archive: &mut PfsReader<impl io::Read + io::Seek>,
     name: &str,
     textures: &mut Vec<ZoneTexture>,
-    indices: &mut HashMap<String, usize>,
+    indices: &mut TextureIndex,
     flip_dds: bool,
 ) -> Result<Option<usize>, LoadError> {
-    if let Some(index) = indices.get(name) {
+    if let Some(index) = indices.entries.get(name) {
         return Ok(Some(*index));
     }
-    let Some(bytes) = archive.get(name)? else {
-        return Ok(None);
+    let texture = if let Some(texture) = indices.replacement(name)? {
+        texture
+    } else {
+        let Some(bytes) = archive.get(name)? else {
+            return Ok(None);
+        };
+        decode_texture(name, &bytes, flip_dds)?
     };
     let index = textures.len();
-    textures.push(decode_texture(name, &bytes, flip_dds)?);
-    indices.insert(name.to_owned(), index);
+    textures.push(texture);
+    indices.entries.insert(name.to_owned(), index);
     Ok(Some(index))
 }
 

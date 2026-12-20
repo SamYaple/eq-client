@@ -20,7 +20,7 @@ struct Model {
     rig: Rig,
     parts: Vec<(Piece, ZonePrimitive, Skin)>,
     textures: Vec<ZoneTexture>,
-    texture_indices: HashMap<String, usize>,
+    texture_indices: crate::TextureIndex,
 }
 
 impl Model {
@@ -29,7 +29,7 @@ impl Model {
             rig,
             parts: Vec::new(),
             textures: Vec::new(),
-            texture_indices: HashMap::new(),
+            texture_indices: crate::TextureIndex::default(),
         }
     }
 

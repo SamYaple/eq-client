@@ -211,7 +211,7 @@ fn apply_layers(
     };
     let mut replacements = HashMap::new();
     let mut textures = Vec::new();
-    let mut indices = HashMap::new();
+    let mut indices = crate::TextureIndex::default();
     for (primitive, material) in asset.primitives.iter_mut().zip(&asset.materials) {
         let Some(name) = material else {
             continue;
@@ -310,7 +310,7 @@ fn apply_eyes(
             &mut archive,
             texture,
             &mut asset.textures,
-            &mut HashMap::new(),
+            &mut crate::TextureIndex::default(),
         )?;
         let target = format!("{}{}_EYE_MDF", asset.name, ["L", "R"][side]);
         for (primitive, material) in asset.primitives.iter_mut().zip(&asset.materials) {

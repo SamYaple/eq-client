@@ -34,7 +34,11 @@ pub(crate) struct ZoneFile {
 
 /// The file in `directory` that holds the EQG archive `stem`.
 pub(crate) fn eqg_path(directory: &Path, stem: &str) -> PathBuf {
-    directory.join(format!("{stem}.eqg"))
+    directory.join(eqg_name(stem))
+}
+
+pub(crate) fn eqg_name(stem: &str) -> String {
+    format!("{stem}.eqg")
 }
 
 /// Chooses a zone's own archive by the files installed, the same way for
@@ -88,7 +92,11 @@ pub(crate) fn zone_file(
 
 /// The file in `directory` that holds the archive `stem`.
 pub(crate) fn path(directory: &Path, stem: &str) -> PathBuf {
-    directory.join(format!("{stem}.s3d"))
+    directory.join(s3d_name(stem))
+}
+
+pub(crate) fn s3d_name(stem: &str) -> String {
+    format!("{stem}.s3d")
 }
 
 /// A zone's own archive: its terrain, collision and regions.

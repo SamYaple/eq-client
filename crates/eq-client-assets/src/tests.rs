@@ -236,7 +236,13 @@ fn changed_world_files_are_read_or_refused(sweep: Changes) {
                 let read = std::panic::catch_unwind(|| {
                     let read_zone = |textures| {
                         let objects = || Ok(Some(open(&objects)));
-                        crate::read_open_zone(&mut open(&zone), objects, "z", textures)
+                        crate::read_open_zone(
+                            &mut open(&zone),
+                            objects,
+                            "z",
+                            textures,
+                            &crate::GraphicsPacks::default(),
+                        )
                     };
                     if sweep == Changes::Every {
                         let _ = read_zone(Textures::Skip);

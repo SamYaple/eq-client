@@ -485,3 +485,20 @@ fn installed_bazaar_ordinary_consumers_share_complete_static_geometry_and_routes
         assert_eq!(boundaries.zone_line_at(point), expected);
     }
 }
+
+#[test]
+fn zone_pack_changes_only_requested_eqg_images_and_leaves_solids_on_stock_files() {
+    let dir = ordinary_install(b"broken image", true);
+    let pack = dir.path().join("graphics/packs/one/bazaar.eqg");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("bazaar.zon"), b"not a descriptor").unwrap();
+    std::fs::write(pack.join("wall.dds"), texture()).unwrap();
+    assert!(crate::load_zone(dir.path(), "bazaar").is_err());
+    let whole = crate::load_zone_with_graphics(dir.path(), "bazaar", &["one".into()]).unwrap();
+    let solids = crate::load_zone_collision(dir.path(), "bazaar").unwrap();
+    assert_eq!(whole.collision, solids.collision);
+    assert_eq!(model_solids(&whole), model_solids(&solids));
+    assert_eq!(poses(&whole), poses(&solids));
+    let image = &whole.textures[whole.primitives[0].texture.unwrap()];
+    assert_eq!(&image.rgba8[..4], [9, 8, 7, 255]);
+}
