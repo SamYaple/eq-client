@@ -961,6 +961,7 @@ fn viewer_config(
         local_session: local,
         ui_skin: arguments.ui_skin,
         map_packs: arguments.map_pack,
+        graphics_packs: Vec::new(),
         bench: arguments
             .bench
             .map(|output| eq_client_render::bench::BenchConfig {
