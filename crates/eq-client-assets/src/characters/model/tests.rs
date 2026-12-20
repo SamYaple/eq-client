@@ -743,6 +743,43 @@ fn character_packs_report_a_broken_replacement_without_changing_models() {
 }
 
 #[test]
+fn a_broken_outfit_overlay_keeps_the_installed_selected_material_and_other_overrides() {
+    let root = crate::graphics_packs::tests::Installation::new();
+    let model = packed_character(&root);
+    root.put("high/global_chr.s3d/coat.bmp", b"bad coat");
+    root.put(
+        "high/global_chr.s3d/other.bmp",
+        &crate::graphics_packs::tests::png(12),
+    );
+    let packs = crate::GraphicsPacks::open(&root.0, &["low".into(), "high".into()]).unwrap();
+    let loaded = model.with_graphics(&packs).unwrap();
+    let mut reports = 0;
+    let (coat, mode) = loaded
+        .outfit_texture("coat", |_| reports += 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(reports, 1);
+    assert_eq!(mode, MaterialMode::Opaque);
+    assert_eq!(coat.rgba8[0], 2);
+    assert_eq!(loaded.textures[0].rgba8[0], 4);
+    let other = loaded
+        .outfit_texture("other", |_| panic!("healthy overlay"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(other.0.rgba8[0], 12);
+    assert!(
+        loaded
+            .outfit_texture("unknown", |_| panic!("missing material"))
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        loaded.material_texture("coat"),
+        Err(LoadError::GraphicsPack(_))
+    ));
+}
+
+#[test]
 fn outfit_lookups_share_the_open_pack_until_the_model_is_reloaded() {
     use crate::{graphics_packs::tests::png, test_world::archive};
     let root = crate::graphics_packs::tests::Installation::new();

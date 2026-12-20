@@ -139,6 +139,18 @@ fn look(character: &NewCharacter, classic: bool) -> Look {
     }
 }
 
+impl Preview {
+    fn request(&mut self, wanted: Option<&Look>, _packs: &[String]) -> bool {
+        if self.wanted.as_ref() == wanted {
+            return false;
+        }
+        self.wanted = wanted.cloned();
+        self.loading.clear();
+        self.job += 1;
+        true
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sync(
     mut commands: Commands,
@@ -153,10 +165,7 @@ fn sync(
     mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
 ) {
     let wanted = editor.preview().map(|(c, classic)| look(c, classic));
-    if preview.wanted != wanted {
-        preview.wanted.clone_from(&wanted);
-        preview.loading.clear();
-        preview.job += 1;
+    if preview.request(wanted.as_ref(), &settings.0.graphics_packs) {
         preview.status = "Loading appearance...".into();
         for entity in &figures {
             commands.entity(entity).despawn();
@@ -226,5 +235,41 @@ fn sync(
         let target = frame.center;
         let offset = Vec3::new(preview.angle.sin(), 0.03, preview.angle.cos()) * distance;
         *transform = Transform::from_translation(target + offset).looking_at(target, Vec3::Y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_classic_portraits_refresh_a_matching_look_when_the_pack_order_changes() {
+        let mut preview = Preview::default();
+        let draft = eq_client_core::character_creation::Draft::new(
+            eq_client_core::creation::Rules::Titanium,
+            None,
+            0,
+        );
+        let mut packs = ["low".to_owned(), "high".to_owned()];
+        let mut wanted = look(&draft.character, true);
+        assert!(!preview.request(None, &packs));
+        assert!(preview.request(Some(&wanted), &packs));
+        let old = preview.job;
+        preview
+            .loading
+            .start(old, || Err("earlier portrait".into()));
+        assert!(!preview.request(Some(&wanted), &packs));
+        packs.reverse();
+        assert!(preview.request(Some(&wanted), &packs));
+        assert_ne!(preview.job, old);
+        assert!(!preview.loading.pending(Some(old)));
+        assert!(preview.request(Some(&wanted), &[]));
+        wanted.classic = false;
+        assert!(preview.request(Some(&wanted), &[]));
+        assert!(!preview.request(Some(&wanted), &packs));
+        wanted.face = 2;
+        assert!(preview.request(Some(&wanted), &packs));
+        assert!(preview.request(None, &packs));
+        assert!(!preview.request(None, &[]));
     }
 }

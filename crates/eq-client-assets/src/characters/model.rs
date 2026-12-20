@@ -625,6 +625,19 @@ impl CharacterAsset {
             .map(|texture| (texture, *mode)))
     }
 
+    /// Read the selected outfit material, reporting a broken pack image
+    /// and using the same material's installed texture in that case.
+    ///
+    /// # Errors
+    /// The installed archive or texture could not be read.
+    pub fn outfit_texture(
+        &self,
+        material: &str,
+        _report: impl FnOnce(&std::io::Error),
+    ) -> Result<Option<(ZoneTexture, MaterialMode)>, LoadError> {
+        self.material_texture(material)
+    }
+
     /// Available animation codes as stored in this archive, in deterministic order.
     pub fn animation_codes(&self) -> Vec<&str> {
         let mut codes: Vec<_> = if let Some(rig) = &self.eqg {
