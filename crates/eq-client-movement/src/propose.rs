@@ -13,8 +13,8 @@ use super::ready::Ready;
 use super::wet::Swum;
 use super::{
     Before, Controls, Held, InputReads, InputWrites, JumpPosture, MotionInput, MovementMode,
-    TURN_RATE, TURN_STEPS_PER_SECOND, Vec2, Vec3, frame, headroom, melee, ramped_turn,
-    stop_at_zone_line, trace, trace_contact, trace_proposal, turn_cap, turn_toward,
+    TURN_RATE, Vec2, Vec3, frame, headroom, melee, stop_at_zone_line, trace, trace_contact,
+    trace_proposal, turn_cap, turn_toward,
 };
 
 /// The sample a step proposes.
@@ -345,12 +345,9 @@ fn face(
         steered_heading
     } else if Vec2::new(direction.x, direction.z) == Vec2::ZERO || preserve_facing {
         let cap = turn_cap(online.world().player().map_or(0, |player| player.race));
-        // The frame a key goes down already turns at the first step.
-        let held = controls.turn.turn_held.map_or(0.0, |(_, since)| {
-            now.saturating_duration_since(since).as_secs_f32() + 1.0 / TURN_STEPS_PER_SECOND
-        });
-        (shown + controls.turn.released_turn + turn * ramped_turn(held - span, held, cap))
-            .rem_euclid(512.0)
+        controls
+            .turn
+            .sampled_heading(now, shown + controls.turn.released_turn, turn, span, cap)
     } else {
         eq_client_core::world_heading(direction.x.atan2(direction.z))
     };

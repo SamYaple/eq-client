@@ -1,8 +1,8 @@
 //! Completed native dry frames; prediction and local admission remain separate.
 use super::{
     Controls, Drawn, Held, LiquidBasis, MOVE_RESULT_WAIT, MotionInput, PlayerBody,
-    START_CYCLE_DURATION, TURN_RATE, TURN_STEPS_PER_SECOND, TapBuffer, arc, boats, headroom, pose,
-    ramped_turn, stop_at_zone_line, turn_cap, turn_toward,
+    START_CYCLE_DURATION, TURN_RATE, TapBuffer, arc, boats, headroom, pose, stop_at_zone_line,
+    turn_cap, turn_toward,
 };
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::movement::MotionCommand;
@@ -693,11 +693,10 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         facing = mouse;
     } else if intent.preserve_facing || !forward {
         let cap = turn_cap(online.world().player().map_or(0, |player| player.race));
-        let held = controls.turn.turn_held.map_or(0., |(_, since)| {
-            now.saturating_duration_since(since).as_secs_f32() + 1. / TURN_STEPS_PER_SECOND
-        });
-        facing = (facing + intent.turn * ramped_turn(held - seconds.as_secs_f32(), held, cap))
-            .rem_euclid(512.);
+        facing =
+            controls
+                .turn
+                .sampled_heading(now, facing, intent.turn, seconds.as_secs_f32(), cap);
     } else {
         facing = eq_client_core::world_heading(intent.direction.x.atan2(intent.direction.z));
     }

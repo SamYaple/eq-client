@@ -237,23 +237,35 @@ pub(crate) fn started(following: &Following, said: &mut Vec<Notice>) {
     }
 }
 
+#[test]
+fn following_across_north_wraps_the_step_and_both_arrivals() {
+    let over = -0.000_01;
+    assert_eq!(turned(4., over, 0., 1).to_bits(), 0_f32.to_bits());
+    assert_eq!(turned(1., over, 30., 1).to_bits(), 0_f32.to_bits());
+    assert_eq!(
+        turned(4_f32.next_down(), 500., 30., 1).to_bits(),
+        0_f32.to_bits()
+    );
+    assert_eq!(turned(3., 500., 30., 1).to_bits(), 511_f32.to_bits());
+}
+
 /// The heading the program turns to over a number of frames, from where
 /// it faces toward where it wants to: a step of the turn left if under 4,
 /// else 4 a frame up to 128 left and 9 beyond, the short way, and at once
 /// within `SNAP_DISTANCE`.
 pub fn turned(current: f32, desired: f32, distance: f32, frames: u32) -> f32 {
     if distance < SNAP_DISTANCE {
-        return desired.rem_euclid(512.0);
+        return super::key_turn::wrapped_heading(desired);
     }
     let mut heading = current;
     for _ in 0..frames {
         let left = super::arc(heading, desired);
         if left.abs() < 4.0 {
             // What is left of the turn, which ends it.
-            return desired.rem_euclid(512.0);
+            return super::key_turn::wrapped_heading(desired);
         }
         let step: f32 = if left.abs() <= 128.0 { 4.0 } else { 9.0 };
-        heading = (heading + step.copysign(left)).rem_euclid(512.0);
+        heading = super::key_turn::wrapped_heading(heading + step.copysign(left));
     }
     heading
 }

@@ -1729,9 +1729,11 @@ impl Scene {
         };
         self.owner.allow_carrier(carrier);
         self.independent_owner.allow_carrier(carrier);
+        let heading = request.command.position.heading;
+        let rejected = |error| panic!("SDK rejected move at heading {heading:?}: {error}");
         self.independent_owner
             .send_move_sample(request.as_ref(), now, |_| Ok(()))
-            .unwrap();
+            .unwrap_or_else(rejected);
         let witness = self.send_witness(
             "guard-validated prepared admission; actual commit follows successful send",
         );
@@ -1742,7 +1744,7 @@ impl Scene {
             .send_move_sample(request.as_ref(), now, |packet| {
                 submit(packets, submissions, now, witness, packet)
             })
-            .unwrap();
+            .unwrap_or_else(rejected);
         assert_eq!(self.owner.position(), self.independent_owner.position());
         assert_eq!(self.owner.sampled(), self.independent_owner.sampled());
         self.reply(request.stamp.created, None);

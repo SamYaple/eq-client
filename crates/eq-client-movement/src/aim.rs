@@ -8,6 +8,26 @@ use super::{
     Duration, HeadingUpdate, InputReads, InputWrites, Keyboard, MOUSE_WIRE_RATE, MotionInput, arc,
 };
 
+fn mouse_facing(current: f32, step: f32, snapshot: Option<f32>) -> f32 {
+    snapshot.unwrap_or_else(|| {
+        if step == 0.0 {
+            current
+        } else {
+            super::key_turn::wrapped_heading(current + step)
+        }
+    })
+}
+
+#[test]
+fn mouse_facing_across_north_keeps_snapshot_priority() {
+    let step = -0.000_01;
+    assert_eq!(
+        mouse_facing(0., step, Some(42.)).to_bits(),
+        42_f32.to_bits()
+    );
+    assert_eq!(mouse_facing(0., step, None).to_bits(), 0_f32.to_bits());
+}
+
 /// What a sample is asked for before following or melee positioning
 /// change it.
 pub(crate) struct Aim {
@@ -167,13 +187,7 @@ fn turn(writes: &mut InputWrites, settled: &Ready, placed: &Placed, elapsed: Dur
     } else {
         HeadingUpdate::Rate
     };
-    let steered_heading = mouse_snapshot.unwrap_or_else(|| {
-        if mouse_step == 0.0 {
-            current_heading
-        } else {
-            (current_heading + mouse_step).rem_euclid(512.0)
-        }
-    });
+    let steered_heading = mouse_facing(current_heading, mouse_step, mouse_snapshot);
     if mouse_snapshot.is_none() {
         controls.turn.mouse_heading = None;
     }

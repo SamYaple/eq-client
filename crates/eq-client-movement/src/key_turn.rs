@@ -142,6 +142,25 @@ impl Facing {
     }
 }
 
+impl super::TurnControls {
+    /// Ordinary samples include any released turn in the starting heading.
+    /// A ground frame starts from the facing it already integrated.
+    pub(super) fn sampled_heading(
+        &self,
+        now: Instant,
+        start: f32,
+        sign: f32,
+        span: f32,
+        cap: f32,
+    ) -> f32 {
+        // The frame a key goes down already turns at the first step.
+        let held = self.turn_held.map_or(0., |(_, since)| {
+            now.saturating_duration_since(since).as_secs_f32() + 1. / TURN_STEPS_PER_SECOND
+        });
+        wrapped_heading(start + sign * ramped_turn(held - span, held, cap))
+    }
+}
+
 pub(super) fn wrapped_heading(heading: f32) -> f32 {
     let wrapped = heading.rem_euclid(512.);
     // A negative angle less than half an ulp from north rounds to a full
@@ -152,6 +171,32 @@ pub(super) fn wrapped_heading(heading: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ground_turn_across_north_keeps_the_first_ramped_step() {
+        let now = Instant::now();
+        let controls = crate::TurnControls {
+            turn_held: Some((false, now)),
+            ..Default::default()
+        };
+        let span = 1. / TURN_STEPS_PER_SECOND;
+        let step = ramped_turn(0., span, 12.);
+        let facing = controls.sampled_heading(now, step.next_down(), -1., span, 12.);
+        assert_eq!(facing.to_bits(), 0_f32.to_bits());
+        let facing = controls.sampled_heading(now, step + 1., -1., span, 12.);
+        assert!((facing - 1.).abs() < 0.000_01);
+    }
+
+    #[test]
+    fn a_released_turn_across_north_is_counted_without_an_active_key() {
+        let controls = crate::TurnControls {
+            released_turn: -0.25,
+            ..Default::default()
+        };
+        let start = 0.25_f32.next_down() + controls.released_turn;
+        let facing = controls.sampled_heading(Instant::now(), start, 0., 0.1, 12.);
+        assert_eq!(facing.to_bits(), 0_f32.to_bits());
+    }
 
     #[test]
     fn a_pursuit_turn_toward_north_never_reports_a_whole_turn() {
