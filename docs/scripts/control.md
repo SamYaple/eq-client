@@ -140,10 +140,15 @@ Run phases are `queued`, `running`, `waiting_for_focus`, `waiting_for_pointer`,
 line and bounded final message identify an error without copying the script into
 status. A terminal result remains available after the active executor is removed.
 
-Normal client shutdown publishes `client_state: "closed"`; an unfinished run is
-reported as failed. This describes the client, not a clean logout. A crash or file
-failure can leave stale status. A stopped heartbeat, missing file, acceptance
-receipt or process exit never proves script completion or server acceptance.
+On shutdown the client tries to publish `client_state: "closed"` and marks an
+unfinished run as failed. With script control enabled, the client exits with a
+nonzero code if it cannot confirm this write within one second. A crash, file
+error or timeout can leave the last status at `open` or leave no file at all.
+
+After the process exits, stop polling. Check the exit code and require a closed
+status for the same instance. Treat a missing or stale final status as an
+unconfirmed shutdown. Check the requested run's result separately. A closed
+client does not guarantee a clean logout, script completion or server acceptance.
 
 ## Control health
 

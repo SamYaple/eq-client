@@ -759,3 +759,44 @@ fn clean(path: &std::path::Path) {
     );
     fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+fn control_exit_requires_publication_without_masking_a_viewer_error() {
+    let mut app = crate::testing::app();
+    let disabled = install(&mut app).unwrap();
+    assert!(disabled.is_none());
+    assert_eq!(crate::exit_status(&AppExit::Success, disabled), 0);
+
+    let (published, receipt) = std::sync::mpsc::sync_channel(1);
+    published.try_send(()).unwrap();
+    assert_eq!(crate::exit_status(&AppExit::Success, Some(receipt)), 0);
+
+    let (_pending, receipt) = std::sync::mpsc::sync_channel(1);
+    assert_eq!(crate::exit_status(&AppExit::Success, Some(receipt)), 1);
+    let (_pending, receipt) = std::sync::mpsc::sync_channel(1);
+    let error = AppExit::Error(std::num::NonZeroU8::new(7).unwrap());
+    assert_eq!(crate::exit_status(&error, Some(receipt)), 7);
+}
+
+#[test]
+fn failed_final_control_write_turns_an_otherwise_clean_exit_into_failure() {
+    let root = temporary();
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .script_control = Some(root.clone());
+    let receipt = install(&mut app).unwrap();
+    assert!(receipt.is_some());
+    let mut bridge = app.world_mut().resource_mut::<Bridge>();
+    bridge.revision = 1;
+    bridge.writer.exchange(&bridge.snapshot()).unwrap();
+    // Preserve the previous open snapshot, but prevent the closing write.
+    fs::create_dir(root.join("status.json.tmp")).unwrap();
+    drop_and_wait_for_status(app);
+    assert_eq!(crate::exit_status(&AppExit::Success, receipt), 1);
+    let value: Value =
+        serde_json::from_slice(&fs::read(root.join("status.json")).unwrap()).unwrap();
+    assert_eq!(value["client_state"], "open");
+    clean(&root);
+}

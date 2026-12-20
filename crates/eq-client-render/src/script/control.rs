@@ -148,6 +148,8 @@ pub(crate) struct Bridge {
     instance: String,
     closed: bool,
     writer: files::Writer,
+    // Only a successful close within the deadline can acknowledge publication.
+    published: Option<std::sync::mpsc::SyncSender<()>>,
     #[cfg(test)]
     shutdown_done: Option<std::sync::mpsc::Sender<()>>,
     next_poll: Duration,
@@ -198,6 +200,7 @@ impl Bridge {
             instance,
             closed: false,
             writer,
+            published: None,
             #[cfg(test)]
             shutdown_done: None,
             next_poll: Duration::ZERO,
@@ -380,7 +383,7 @@ impl Bridge {
 
 impl Drop for Bridge {
     fn drop(&mut self) {
-        if self.revision == 0 {
+        if self.revision == 0 && self.published.is_none() {
             return;
         }
         self.closed = true;
@@ -415,12 +418,14 @@ impl Drop for Bridge {
             .finish(self.snapshot(), Duration::from_secs(1), off_frame)
         {
             warn!(%error, "Script control shutdown status unavailable");
+        } else if let Some(published) = self.published.take() {
+            let _ = published.try_send(());
         }
     }
 }
 
 /// Install the receiver and its checklist together after creating the inbox.
-pub(crate) fn install(app: &mut App) -> std::io::Result<()> {
+pub(crate) fn install(app: &mut App) -> std::io::Result<Option<std::sync::mpsc::Receiver<()>>> {
     let Some(root) = app
         .world()
         .resource::<crate::ViewerSettings>()
@@ -428,7 +433,7 @@ pub(crate) fn install(app: &mut App) -> std::io::Result<()> {
         .script_control
         .clone()
     else {
-        return Ok(());
+        return Ok(None);
     };
     files::prepare(&root)?;
     let instance = format!(
@@ -439,7 +444,10 @@ pub(crate) fn install(app: &mut App) -> std::io::Result<()> {
             .unwrap_or_default()
             .as_nanos()
     );
-    app.insert_resource(Bridge::new(root, instance))
+    let (published, receipt) = std::sync::mpsc::sync_channel(1);
+    let mut bridge = Bridge::new(root, instance);
+    bridge.published = Some(published);
+    app.insert_resource(bridge)
         .add_systems(
             PreUpdate,
             receive
@@ -449,7 +457,7 @@ pub(crate) fn install(app: &mut App) -> std::io::Result<()> {
         .add_systems(PreUpdate, observe.after(super::drive))
         .add_systems(Last, publish);
     runbook::view::install(app);
-    Ok(())
+    Ok(Some(receipt))
 }
 
 fn observe(script: Option<Res<Script>>, status: Res<RunStatus>, mut bridge: ResMut<Bridge>) {

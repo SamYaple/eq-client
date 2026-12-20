@@ -512,10 +512,13 @@ pub fn run(
     install_overlays(&mut app);
     install_script(&mut app, (steps, follow), online, script_input_mode);
     script::pointer::install(&mut app);
-    if let Err(error) = script::control::install(&mut app) {
-        error!(%error, "Cannot create script control directory; use a new directory");
-        return 2;
-    }
+    let final_status = match script::control::install(&mut app) {
+        Ok(status) => status,
+        Err(error) => {
+            error!(%error, "Cannot create script control directory; use a new directory");
+            return 2;
+        }
+    };
     script_workbench::install(&mut app);
     if let Some(path) = screenshot {
         app.insert_resource(CaptureRequest {
@@ -523,7 +526,7 @@ pub fn run(
             settle_timer: Timer::from_seconds(screenshot_after, TimerMode::Once),
         });
     }
-    exit_status(&app.run())
+    exit_status(&app.run(), final_status)
 }
 
 /// What the tests of the windows start from.
@@ -687,8 +690,10 @@ fn seed_levels(
 }
 
 /// The process exit status for how the viewer ended.
-fn exit_status(exit: &AppExit) -> i32 {
+fn exit_status(exit: &AppExit, final_status: Option<std::sync::mpsc::Receiver<()>>) -> i32 {
     match exit {
+        // The native runner has dropped the app. Never wait a second time.
+        AppExit::Success if final_status.is_some_and(|status| status.try_recv().is_err()) => 1,
         AppExit::Success => 0,
         AppExit::Error(code) => i32::from(code.get()),
     }
