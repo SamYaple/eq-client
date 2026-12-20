@@ -46,6 +46,9 @@ pub struct NearbyEntities {
 }
 
 impl NearbyEntities {
+    /// Select the texture sources before polling the current model load.
+    pub fn select_graphics(&mut self, _commands: &mut Commands, _packs: &[String]) {}
+
     /// Forgets the spawns drawn for an admission the world forgot, and the
     /// models loaded for its zone.
     pub fn forget(&mut self, commands: &mut Commands) {

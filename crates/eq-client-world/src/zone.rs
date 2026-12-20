@@ -102,6 +102,13 @@ impl PreparedEntry {
     }
 }
 
+fn read_textures<T>(
+    packs: &[String],
+    mut load: impl FnMut(&[String]) -> Result<T, eq_client_assets::LoadError>,
+) -> Result<T, eq_client_assets::LoadError> {
+    load(packs)
+}
+
 impl Entry {
     /// The zone the world admitted the player to, with the player where the
     /// server put them, or why it cannot be shown.
@@ -329,6 +336,35 @@ fn selection_placement(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_failed_pack_read_retries_the_same_asset_from_the_installation() {
+        use eq_client_assets::LoadError;
+        let packs = ["one".to_owned(), "two".to_owned()];
+        let mut attempts = Vec::new();
+        let result = read_textures(&packs, |ids| {
+            attempts.push(ids.to_vec());
+            if ids.is_empty() {
+                Ok(42)
+            } else {
+                Err(LoadError::GraphicsPack(std::io::Error::other(
+                    "broken image",
+                )))
+            }
+        });
+        assert_eq!(attempts, [packs.to_vec(), vec![]]);
+        assert_eq!(result.unwrap(), 42);
+        for selected in [&packs[..], &[]] {
+            let mut calls = 0;
+            let result = read_textures(selected, |ids| {
+                calls += 1;
+                assert_eq!(ids, selected);
+                Err::<(), _>(LoadError::MissingWorld("absent".into()))
+            });
+            assert!(matches!(result, Err(LoadError::MissingWorld(_))));
+            assert_eq!(calls, 1);
+        }
+    }
 
     #[test]
     fn select_preview_keeps_the_actual_height_and_checks_updated_zone_bounds() {

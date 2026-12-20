@@ -132,6 +132,39 @@ fn spawns_load_as_far_as_the_view_could_show_one() {
 }
 
 #[test]
+fn changing_pack_order_discards_a_pending_model_and_the_previous_roots() {
+    let mut world = World::new();
+    let mut nearby = NearbyEntities::default();
+    let mut packs = ["one".to_owned(), "two".to_owned()];
+    nearby.select_graphics(&mut world.commands(), &packs);
+    let root = world.spawn_empty().id();
+    nearby.rendered.insert(7, root);
+    nearby.models.insert(("HUM", Generation::Classic), None);
+    nearby.luclin = Some(LuclinModels::default());
+    nearby.loading = Some((("HUF", Generation::Classic), default()));
+    nearby.settled = true;
+    nearby.select_graphics(&mut world.commands(), &packs);
+    world.flush();
+    assert!(world.get_entity(root).is_ok());
+    assert!(nearby.loading.is_some() && nearby.settled);
+    assert_eq!(nearby.models.len(), 1);
+
+    packs.reverse();
+    nearby.select_graphics(&mut world.commands(), &packs);
+    world.flush();
+    assert!(world.get_entity(root).is_err());
+    assert!(nearby.models.is_empty() && nearby.rendered.is_empty());
+    assert!(nearby.loading.is_none() && !nearby.settled);
+    assert!(
+        nearby.luclin.is_some(),
+        "a texture change preserves the model choice"
+    );
+    nearby.models.insert(("BAT", Generation::Classic), None);
+    nearby.select_graphics(&mut world.commands(), &[]);
+    assert!(nearby.models.is_empty());
+}
+
+#[test]
 fn a_model_is_read_in_the_look_asked_for_and_falls_back_to_classic() {
     let asset = |luclin| {
         let mut asset = CharacterAsset::testing();
