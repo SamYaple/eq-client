@@ -211,6 +211,21 @@ and press them again after leaving the field to use them for gameplay.
 **Delete** while typing or **Clear** restores the normal book. Use the
 book's page controls to browse more results.
 
+## Graphics packs
+
+Use `--graphics-pack ID` once per texture pack, for example
+`--graphics-pack Landscape --graphics-pack Armor`. Each ID must match a
+folder in `graphics/packs/`. For the same archive and texture path, the last
+matching pack wins. Missing textures use the installed image. The selection
+applies to classic zone, character and equipment textures. UI skins and map
+packs have separate controls.
+
+Use a separate installation without launcher-managed texture switches.
+The client refuses a graphics selection if `.eq-launcher-graphics` exists,
+even after a switch back to stock. Leave that directory intact so the
+launcher can recover the originals. Omit the flags to read the installed
+files as usual. Restart the client to change the selection.
+
 ## Map
 
 **Backspace** or **M** opens the map on every server, including P99 and Quarm,

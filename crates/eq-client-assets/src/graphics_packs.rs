@@ -53,6 +53,19 @@ impl GraphicsPacks {
     /// # Errors
     /// Returns selection errors or refuses an unresolved managed installation.
     pub fn for_launch(installation: &Path, ids: &[String]) -> io::Result<Self> {
+        // A switched installation may contain a different pack's geometry.
+        // A backup folder alone cannot identify the verified original files.
+        if !ids.is_empty() {
+            match fs::symlink_metadata(installation.join(".eq-launcher-graphics")) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+                Ok(_) => {
+                    return Err(invalid(
+                        "graphics packs require an installation without launcher-managed texture switches",
+                    ));
+                }
+            }
+        }
         Self::open(installation, ids)
     }
 
