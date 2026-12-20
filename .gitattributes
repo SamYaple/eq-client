@@ -1,1 +1,2 @@
 /crates/eq-client-assets/data/skills/*.csv -text
+contrib/macos/*.sh text eol=lf

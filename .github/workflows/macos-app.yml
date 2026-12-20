@@ -1,0 +1,90 @@
+name: macOS app rehearsal
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.99.0
+  MACOSX_DEPLOYMENT_TARGET: '13.0'
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.0 --profile minimal
+      - run: cargo test --workspace --locked
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            arch: x86_64
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.0 --profile minimal
+      - name: Build native release executable
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          test -z "$(git status --porcelain)"
+          cargo build --locked --release -p eq-client --bin eq-client --target "${{ matrix.target }}"
+          git diff --exit-code HEAD
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: slice-${{ matrix.arch }}
+          path: target/${{ matrix.target }}/release/eq-client
+          if-no-files-found: error
+          retention-days: 2
+
+  bundle:
+    needs: [build]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: slice-*
+          path: ${{ runner.temp }}/slices
+      - run: bash contrib/macos/bundle.sh "$RUNNER_TEMP/slices" "$RUNNER_TEMP/dist"
+      - run: bash contrib/macos/verify.sh "$RUNNER_TEMP/dist" arm64
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: macos-development
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+
+  verify-intel:
+    needs: [bundle]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: macos-development
+          path: ${{ runner.temp }}/dist
+      - run: bash contrib/macos/verify.sh "$RUNNER_TEMP/dist" x86_64
