@@ -70,6 +70,29 @@ pub fn load_installed_character(
         .or_else(|classic| model::load_eqg(directory, Some(zone), model).ok_or(classic))
 }
 
+/// Resolve a model from the installed files, then apply texture packs to its
+/// classic materials. With no zone, look only in the global archives. A pack
+/// cannot change the chosen model, its skeleton or its movement donors.
+/// EQG models retain their installed textures.
+///
+/// # Errors
+/// Returns the normal model loading errors and errors selecting or decoding
+/// pack images. A broken replacement cannot select a different model.
+pub fn load_installed_character_with_graphics(
+    directory: &Path,
+    zone: Option<&str>,
+    model: &str,
+    donors: &DonorArchives,
+    ids: &[String],
+) -> Result<CharacterAsset, LoadError> {
+    let packs = crate::GraphicsPacks::open(directory, ids).map_err(LoadError::GraphicsPack)?;
+    let asset = match zone {
+        Some(zone) => load_installed_character(directory, zone, model, donors)?,
+        None => load_global_character(directory, model, donors)?,
+    };
+    asset.with_graphics(packs)
+}
+
 /// Finds a classic model in the installation's global archives alone, as
 /// [`load_installed_character`] does past a zone's own: the model a race
 /// draws with wherever a zone doesn't replace it.

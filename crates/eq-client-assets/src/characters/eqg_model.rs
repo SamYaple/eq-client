@@ -98,6 +98,7 @@ impl Model {
             textures,
             pieces,
             source,
+            graphics: crate::GraphicsPacks::default(),
             luclin: false,
             root_bone: rig.root_bone,
             catalog: HashMap::new(),

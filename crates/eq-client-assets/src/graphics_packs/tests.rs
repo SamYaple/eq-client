@@ -42,7 +42,7 @@ impl Drop for Installation {
     }
 }
 
-fn png(value: u8) -> Vec<u8> {
+pub(crate) fn png(value: u8) -> Vec<u8> {
     let mut data = Cursor::new(Vec::new());
     RgbaImage::from_pixel(1, 1, Rgba([value, 1, 2, 255]))
         .write_to(&mut data, ImageFormat::Png)
