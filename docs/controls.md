@@ -216,9 +216,11 @@ book's page controls to browse more results.
 Use `--graphics-pack ID` once per texture pack, for example
 `--graphics-pack Landscape --graphics-pack Armor`. Each ID must match a
 folder in `graphics/packs/`. For the same archive and texture path, the last
-matching pack wins. Missing textures use the installed image. The selection
-applies to classic zone, character and equipment textures. UI skins and map
-packs have separate controls.
+matching pack wins. Missing textures use the installed image. A missing or
+duplicate pack stops startup. If a selected replacement cannot be read,
+the client warns and retries the affected asset using installed textures.
+The selection applies to classic zone, character and equipment textures.
+UI skins and map packs have separate controls.
 
 Use a separate installation without launcher-managed texture switches.
 The client refuses a graphics selection if `.eq-launcher-graphics` exists,

@@ -629,26 +629,34 @@ fn report_panics() {
     }));
 }
 
+// Startup runs before the viewer installs its tracing subscriber.
+fn texture_warning(error: &std::io::Error) {
+    eprintln!("warning: could not read graphics pack, using installed textures: {error}");
+}
+
 fn preview_character(
     eq_directory: &Path,
-    model: &str,
+    arguments: &Arguments,
     graphics: &eq_client_assets::graphics_packs::GraphicsPacks,
 ) -> Option<eq_client_assets::characters::CharacterAsset> {
-    match eq_client_assets::characters::load_character_with_graphics(
-        &eq_directory.join("global_chr.s3d"),
-        model,
-        graphics,
-    ) {
-        Ok(character) => Some(character),
-        Err(error @ eq_client_assets::LoadError::GraphicsPack(_)) => {
-            eprintln!("error: {error}");
-            std::process::exit(1);
-        }
-        Err(error) => {
-            eprintln!("Character preview unavailable: {error}");
-            None
-        }
-    }
+    let archive = eq_directory.join("global_chr.s3d");
+    eq_client_assets::graphics_packs::read_textures(
+        &arguments.graphics_pack,
+        |ids| {
+            if ids.is_empty() {
+                eq_client_assets::characters::load_character(&archive, &arguments.character_model)
+            } else {
+                eq_client_assets::characters::load_character_with_graphics(
+                    &archive,
+                    &arguments.character_model,
+                    graphics,
+                )
+            }
+        },
+        texture_warning,
+    )
+    .inspect_err(|error| eprintln!("Character preview unavailable: {error}"))
+    .ok()
 }
 
 fn main() {
@@ -707,10 +715,10 @@ fn main() {
         eprintln!("error: cannot select graphics packs: {error}");
         std::process::exit(2);
     });
-    let zone = match eq_client_assets::load_zone_with_graphics(
-        &eq_directory,
-        &arguments.zone,
+    let zone = match eq_client_assets::graphics_packs::read_textures(
         &arguments.graphics_pack,
+        |ids| eq_client_assets::load_zone_with_graphics(&eq_directory, &arguments.zone, ids),
+        texture_warning,
     ) {
         Ok(zone) => zone,
         Err(error) => {
@@ -724,7 +732,7 @@ fn main() {
         return;
     }
 
-    let character = preview_character(&eq_directory, &arguments.character_model, &graphics);
+    let character = preview_character(&eq_directory, &arguments, &graphics);
     // The window's display, kept by the viewer for the session's weekly
     // machine report, which is made off the window's thread.
     let display = DisplaySnapshot::default();
