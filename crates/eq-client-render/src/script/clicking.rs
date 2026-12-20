@@ -183,6 +183,23 @@ pub(super) fn aim_click(
         }
         entity
     };
+    if let ClickTarget::MapLabel(name) = target {
+        let at = aim
+            .map
+            .as_ref()
+            .and_then(|map| map.label_point(heading, name))
+            .and_then(|local| aim.local_point(heading, local))
+            .ok_or("the map label is missing, hidden or ambiguous")?;
+        script
+            .glide
+            .get_or_insert_with(|| pointer::Glide {
+                from: aim.at(),
+                began: now,
+                target: heading,
+                at: None,
+            })
+            .at = Some(at);
+    }
     let Glided::Over(over) = glide(script, (heading, now), (&mut *aim, &mut *commands), buttons)
     else {
         return Ok(None);

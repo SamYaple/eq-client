@@ -1250,6 +1250,7 @@ type Buttons<'w, 's> = Query<
                     Option<&'static super::map::MapButton>,
                     super::map::MapParts,
                     Has<super::map::find::EndFind>,
+                    Has<super::map::MapCanvas>,
                 ),
                 (
                     Option<&'static super::raid::RaidRow>,

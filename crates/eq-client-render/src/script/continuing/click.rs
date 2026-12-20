@@ -36,6 +36,16 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 script.progress.phase = Phase::WaitingForPointer;
                 return false;
             }
+            if matches!(target, ClickTarget::MapLabel(_))
+                && !frame.shown.displayed(crate::windows::WindowId::MapToolbar)
+            {
+                script.stop(
+                    &mut *keys,
+                    &mut *mouse,
+                    "open the map toolbar to select a label",
+                );
+                return false;
+            }
             if let Some(thing) = scene_thing(*target, online.world()) {
                 // A thing in the scene, clicked where it shows
                 // (checklist 6.587); the next frames go through
@@ -66,6 +76,20 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     return false;
                 }
             };
+            if let ClickTarget::MapVisibility(layer, wanted) = *target {
+                match aim
+                    .map
+                    .as_ref()
+                    .and_then(|view| view.checked(MapButton::Layer(layer)))
+                {
+                    Some(current) if current == wanted => return true,
+                    Some(_) => (),
+                    None => {
+                        script.stop(&mut *keys, &mut *mouse, "map layer state is unavailable");
+                        return false;
+                    }
+                }
+            }
             press(
                 &mut *commands,
                 entity,

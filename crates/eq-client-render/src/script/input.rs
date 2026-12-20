@@ -96,6 +96,14 @@ fn after_replay(mut replayed: ResMut<Replayed>, mut keys: ResMut<ButtonInput<Key
 }
 
 impl AuthoredInput {
+    /// Only the control that received this frame's button edge can use
+    /// the script pointer, including on release.
+    pub(crate) fn left_at(&self, entity: Entity, pointer: super::ScriptPointer) -> Option<Vec2> {
+        self.pointer_targets
+            .contains(&(MouseButton::Left, entity))
+            .then_some(pointer.0)
+    }
+
     pub(crate) fn button(&self, button: MouseButton) -> bool {
         self.buttons.contains(&button)
     }

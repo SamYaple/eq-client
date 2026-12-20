@@ -520,6 +520,10 @@ pub enum ClickTarget {
     MapEndFind,
     /// A button of the map's toolbar.
     Map(MapButton),
+    /// Set a numbered visibility switch through its ordinary click, if needed.
+    MapVisibility(u8, bool),
+    /// A named point on the map canvas, selected with the toolbar open.
+    MapLabel(&'static str),
     /// One of the map's search, watch, inspector, landmark or presentation
     /// controls (checklist 6.589).
     MapControl(MapControl),
@@ -1132,6 +1136,10 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
             admission: admission.parse().map_err(|_| "expected an admission ID")?,
             slot: InventorySlot(slot.parse().map_err(|_| "expected an inventory slot")?),
         },
+        ("click", ["map_layer", layer, state]) => Step::Click(map_layer(layer, state)?),
+        ("click", ["map_label", words @ ..]) => {
+            Step::Click(ClickTarget::MapLabel(shown_name(words)?))
+        }
         ("click", target) => Step::Click(parse_click(target)?),
         ("right_click", target) => Step::RightClick(right_clicked(parse_click(target)?)?),
         ("click_with", [keys, target @ ..]) => Step::ClickWith {
@@ -1632,8 +1640,23 @@ fn coin_place(word: &str) -> Result<eq_client_core::money::CoinPlace, String> {
 
 /// A place counted from one, as a script names it, from zero.
 /// The map toolbar's button a script names.
+fn map_layer(layer: &str, state: &str) -> Result<ClickTarget, String> {
+    let number = match layer {
+        "1" => 1,
+        "2" => 2,
+        "3" => 3,
+        _ => return Err("expected a map toolbar layer from 1 to 3".into()),
+    };
+    match state {
+        "visible" | "hidden" => Ok(ClickTarget::MapVisibility(number, state == "visible")),
+        "active" => Ok(ClickTarget::Map(MapButton::ActiveLayer(number))),
+        _ => Err("expected visible, hidden or active".into()),
+    }
+}
+
 fn map_button(action: &str) -> Result<MapButton, String> {
     Ok(match action {
+        "toolbar" => MapButton::Toolbar,
         "zoom_in" => MapButton::ZoomIn,
         "zoom_out" => MapButton::ZoomOut,
         "reset" => MapButton::Reset,
@@ -1649,7 +1672,7 @@ fn map_button(action: &str) -> Result<MapButton, String> {
         "save_map" => MapButton::SaveMap,
         _ => {
             return Err(
-                "expected zoom_in, zoom_out, reset, labels, up, down, left, right, \
+                "expected toolbar, zoom_in, zoom_out, reset, labels, up, down, left, right, \
                  add_label, edit_label, move_label, remove_label or save_map"
                     .into(),
             );

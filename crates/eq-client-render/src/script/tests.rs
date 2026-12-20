@@ -6323,3 +6323,185 @@ fn a_plain_left_release_precedes_the_next_shift_chord() {
     frame_at(&mut app, 350);
     assert_eq!(chord(&app), (false, false));
 }
+
+fn scripted_map(source: &str) -> App {
+    use crate::{
+        map,
+        windows::{Shown, WindowId},
+    };
+    use eq_client_assets::maps::{MapLabel, ZoneMap};
+    let steps = parse::parse(source, Path::new("synthetic")).unwrap();
+    let (mut app, _) = background(steps);
+    app.add_message::<bevy::window::WindowEvent>()
+        .add_systems(Update, (map::buttons, map::navigate, map::draw).chain());
+    let label = |x, layer, text: &str| MapLabel {
+        at: [x, 0., 0.],
+        layer,
+        text: text.into(),
+        color: [1, 2, 3],
+        size: 1,
+    };
+    app.insert_resource(map::MapView::with_test_map(ZoneMap {
+        labels: vec![
+            label(-20., 1, "Bank"),
+            label(30., 10, "Layer Ten Mark"),
+            label(15., 4, "Duplicate"),
+            label(18., 10, "Duplicate"),
+            label(-20., 4, "Behind"),
+            label(200., 1, "Outside"),
+        ],
+        ..default()
+    }));
+    let world = app.world_mut();
+    world.resource_mut::<Shown>().open(WindowId::Map);
+    world.spawn((
+        map::MapCanvas,
+        ImageNode::default(),
+        laid_out(Vec2::new(380., 300.), 300., 1),
+    ));
+    for (i, id) in (0_u8..).zip([
+        "MVW_ToolbarButton",
+        "MVW_Layer1Button",
+        "MVW_Layer2ActiveButton",
+        "MTW_RemoveLabelButton",
+    ]) {
+        let window = if id.starts_with("MTW_") {
+            WindowId::MapToolbar
+        } else {
+            WindowId::Map
+        };
+        world.spawn((
+            Button,
+            crate::skinned::SkinId {
+                window,
+                id: id.into(),
+            },
+            map::button_for_screen(id).unwrap(),
+            laid_out(Vec2::new(100., 100. + 50. * f32::from(i)), 30., 2),
+        ));
+    }
+    app
+}
+
+fn play_map(app: &mut App) -> Vec<MapButton> {
+    let mut presses = Vec::new();
+    for ms in (0..=4000).step_by(16) {
+        frame_at(app, ms);
+        let world = app.world_mut();
+        if world
+            .resource::<ButtonInput<MouseButton>>()
+            .just_pressed(MouseButton::Left)
+        {
+            let mut buttons = world.query::<(&MapButton, &Interaction)>();
+            presses.extend(
+                buttons
+                    .iter(world)
+                    .filter_map(|(b, i)| (*i == Interaction::Pressed).then_some(*b)),
+            );
+        }
+        if !world.contains_resource::<Script>() {
+            break;
+        }
+    }
+    presses
+}
+
+#[test]
+fn map_layers_click_only_for_changes_and_toolbar_uses_its_skin_name() {
+    let mut app = scripted_map(
+        r#"click("map", "toolbar")
+click("map_layer", 1, "hidden")
+click("map_layer", 1, "hidden")
+click("map_layer", 2, "active")
+click("map_layer", 1, "visible")
+click("button", "map-toolbar", "MTW_RemoveLabelButton")
+"#,
+    );
+    assert_eq!(
+        play_map(&mut app),
+        [
+            MapButton::Toolbar,
+            MapButton::Layer(1),
+            MapButton::ActiveLayer(2),
+            MapButton::Layer(1),
+            MapButton::RemoveLabel
+        ]
+    );
+    assert_eq!(
+        app.world().resource::<RunStatus>().phase(),
+        Phase::Completed
+    );
+    assert!(
+        app.world()
+            .resource::<crate::windows::Shown>()
+            .displayed(crate::windows::WindowId::MapToolbar)
+    );
+    let view = app.world().resource::<crate::map::MapView>();
+    assert_eq!(view.checked(MapButton::Layer(1)), Some(true));
+    assert_eq!(view.checked(MapButton::ActiveLayer(2)), Some(true));
+}
+
+#[test]
+fn map_label_click_uses_the_background_pointer_and_preserves_extra_labels() {
+    let mut app = scripted_map(
+        r#"click("button", "map", "MVW_ToolbarButton")
+click("map_label", "Layer", "Ten", "Mark")
+click("map", "remove_label")
+"#,
+    );
+    assert_eq!(
+        play_map(&mut app),
+        [MapButton::Toolbar, MapButton::RemoveLabel]
+    );
+    assert_eq!(
+        app.world().resource::<RunStatus>().phase(),
+        Phase::Completed
+    );
+    let (_, label) = app
+        .world()
+        .resource::<crate::map::MapView>()
+        .selected_label()
+        .unwrap();
+    assert_eq!((label.layer, label.text.as_str()), (10, "Layer Ten Mark"));
+}
+
+#[test]
+fn map_label_click_refuses_hidden_missing_covered_and_closed_toolbar() {
+    let open = "click(\"map\", \"toolbar\")";
+    let missing = "the map label is missing, hidden or ambiguous";
+    for (setup, name, covered, reason) in [
+        ("", "Bank", false, "open the map toolbar to select a label"),
+        (open, "Gone", false, missing),
+        (open, "Duplicate", false, missing),
+        (open, "Behind", false, missing),
+        (open, "Outside", false, missing),
+        (
+            "click(\"map\", \"toolbar\")\nclick(\"map_layer\", 1, \"hidden\")",
+            "Bank",
+            false,
+            missing,
+        ),
+        (open, "Bank", true, "the click target is covered"),
+    ] {
+        let mut app = scripted_map(&format!("{setup}\nclick(\"map_label\", \"{name}\")\n"));
+        if covered {
+            app.world_mut()
+                .spawn((Button, laid_out(Vec2::new(380., 300.), 300., 3)));
+        }
+        play_map(&mut app);
+        let status = app.world().resource::<RunStatus>();
+        assert_eq!(status.phase(), Phase::Failed, "{name}");
+        assert_eq!(
+            status.events().back().map(|event| event.message.as_str()),
+            Some(reason),
+            "{name}"
+        );
+        assert!(!app.world().contains_resource::<Script>());
+        assert!(
+            app.world()
+                .resource::<crate::map::MapView>()
+                .selected_label()
+                .is_none()
+        );
+    }
+}

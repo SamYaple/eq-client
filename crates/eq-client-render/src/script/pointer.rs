@@ -110,6 +110,7 @@ type Nodes<'w, 's> = Query<
 #[derive(SystemParam)]
 pub(crate) struct Aim<'w, 's> {
     pointer: Option<ResMut<'w, ScriptPointer>>,
+    pub(super) map: Option<Res<'w, crate::map::MapView>>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     cameras: Query<'w, 's, &'static Camera, With<crate::OrbitCamera>>,
     nodes: Nodes<'w, 's>,
@@ -263,6 +264,15 @@ impl Aim<'_, '_> {
         } else {
             commands.insert_resource(ScriptPointer(at));
         }
+    }
+
+    /// Convert a control's local point into window coordinates for the
+    /// usual glide and topmost hit test.
+    pub(super) fn local_point(&self, entity: Entity, at: Vec2) -> Option<Vec2> {
+        let (_, transform, node, ..) = self.nodes.get(entity).ok()?;
+        let local = at / node.inverse_scale_factor() - node.size() * 0.5;
+        let point = transform.transform_point2(local) / self.scale();
+        point.is_finite().then_some(point)
     }
 
     /// The middle of a laid-out control, in the window's logical pixels.

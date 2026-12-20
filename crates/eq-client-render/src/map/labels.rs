@@ -365,6 +365,28 @@ impl MapView {
         label_at(map.as_ref()?, projection, self.layers, self.labels, point)
     }
 
+    /// A unique visible anchor where the ordinary first-hit rule picks
+    /// the intended label, even if other labels are nearby.
+    pub(crate) fn label_point(&self, canvas: Entity, name: &str) -> Option<Vec2> {
+        let projection = self.projection?;
+        let drawn = self.drawn.as_ref()?;
+        if drawn.canvas != canvas || !drawn.labels || drawn.layers != self.layers {
+            return None;
+        }
+        let map = self.zone.as_ref()?.1.as_ref()?;
+        let mut matches = map.labels.iter().enumerate().filter_map(|(index, label)| {
+            if label.text != name || !super::layer_visible(label.layer, self.layers) {
+                return None;
+            }
+            let at = projection.place(Vec2::new(label.at[0], label.at[1]));
+            Rect::from_corners(Vec2::ZERO, projection.size)
+                .contains(at)
+                .then_some((index, at))
+        });
+        let (index, at) = matches.next()?;
+        (matches.next().is_none() && self.label_at(at) == Some(index)).then_some(at)
+    }
+
     /// The selected label, while it still exists.
     pub(crate) fn selected_label(&self) -> Option<(usize, &MapLabel)> {
         let index = self.label?;

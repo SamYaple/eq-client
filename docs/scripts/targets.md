@@ -230,6 +230,9 @@ The script pointer glides to the thing's middle on screen, and the click acts on
 - `map add_label`, `map edit_label`, `map move_label`, `map remove_label` or `map save_map`: the map's label buttons (Add Label, Edit Label, Move Label To Me, Remove Label, Save Map).
 - `map up`, `map down`, `map left` or `map right`: pan the map.
 
+- `click("map", "toolbar")` opens the map toolbar. The normal button targets include `click("button", "map", "MVW_ToolbarButton")` and `click("button", "map-toolbar", "MTW_SaveMapButton")`.
+- `click("map_layer", 2, "hidden")` and `click("map_layer", 2, "visible")` click the switch only if a change is needed. `click("map_layer", 2, "active")` chooses the layer for edits. These controls exist for layers 1 through 3.
+- With the toolbar open, `click("map_label", "Layer", "Ten", "Mark")` clicks the anchor of the unique visible label named `Layer Ten Mark`. Use the displayed words, including case. Missing, ambiguous or covered labels stop the script. Labels on higher layers can be selected but remain read-only.
 - `map_search names` or `map_search landmark`: focus the name search or the landmark box. Then `press(...)` types into it, as for any box.
 - `map_watch clear`, `map_watch track`, `map_watch track_selected` or `map_watch list`: clear the search, track the searched name, track (or stop tracking) the inspected entity's name, or open the watch list.
 - `map_watch remove NAME`: the remove control of the watch row showing NAME. A name of several words is given as several arguments, such as `click("map_watch", "remove", "a", "rare", "guard")`.

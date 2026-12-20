@@ -109,17 +109,28 @@ pub(crate) fn input(
     mut gesture: Local<Gesture>,
     mut events: MessageReader<WindowEvent>,
     ui: crate::windows::pointer::PointerUi,
+    authored: Option<Res<crate::script::AuthoredInput>>,
+    pointer: Option<Res<crate::script::ScriptPointer>>,
 ) {
     let Ok((window_id, window)) = windows.single() else {
         events.clear();
         return;
     };
     let pressed = gesture.press(events.read(), window_id, window.scale_factor());
-    let context = window
-        .focused
-        .then(|| window.physical_cursor_position())
-        .flatten()
-        .zip(canvases.single().ok());
+    let canvas = canvases.single().ok();
+    let scripted = authored
+        .as_deref()
+        .zip(pointer.as_deref())
+        .and_then(|(input, pointer)| input.left_at(canvas?.0, *pointer))
+        .map(|at| at * window.scale_factor());
+    let context = scripted
+        .or_else(|| {
+            window
+                .focused
+                .then(|| window.physical_cursor_position())
+                .flatten()
+        })
+        .zip(canvas);
     let Some((cursor, (canvas, node, transform))) =
         context.filter(|_| shown.displayed(WindowId::Map))
     else {
@@ -131,7 +142,7 @@ pub(crate) fn input(
     };
     let size = node.size() * node.inverse_scale_factor();
     if mouse.just_pressed(MouseButton::Left) {
-        let origin = pressed.unwrap_or(cursor);
+        let origin = scripted.or(pressed).unwrap_or(cursor);
         gesture.drag = ui
             .top_at(origin)
             .filter(|surface| surfaces.contains(*surface))

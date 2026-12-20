@@ -276,9 +276,11 @@ pub(super) fn find(target: ClickTarget, buttons: &Buttons, layout: &Layout) -> O
             ClickTarget::Page(forward) => page.is_some_and(|page| page.0 == forward),
             ClickTarget::Combine(slot) => combine.is_some_and(|combine| combine.0.0 == slot),
             ClickTarget::MapEndFind => map.2,
+            ClickTarget::MapLabel(_) => map.3,
+            ClickTarget::MapVisibility(layer, _) => map.0 == Some(&MapButton::Layer(layer)),
             ClickTarget::Map(action) => map.0.is_some_and(|button| *button == action),
             ClickTarget::MapControl(control) => {
-                let (_, (watch, search, marker, target, landmark, style), _) = map;
+                let (watch, search, marker, target, landmark, style) = map.1;
                 crate::map::is_control(control, (watch, search, marker, target, landmark, style))
             }
             ClickTarget::Raid(click) => raid_action.is_some_and(|action| *action == raid(click)),

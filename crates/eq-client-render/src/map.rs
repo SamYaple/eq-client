@@ -182,6 +182,14 @@ pub(crate) fn button_for_screen(id: &str) -> Option<MapButton> {
 }
 
 impl MapView {
+    #[cfg(test)]
+    pub(crate) fn with_test_map(map: ZoneMap) -> Self {
+        Self {
+            zone: Some(("qeynos2".into(), Some(map))),
+            ..default()
+        }
+    }
+
     /// Whether a map button shows as on: a check box's state, or the
     /// active layer's radio button; None for a push button.
     pub(crate) const fn checked(&self, button: MapButton) -> Option<bool> {
