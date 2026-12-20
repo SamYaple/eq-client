@@ -1,9 +1,15 @@
 # Linux x86-64 AppImage candidates
 
-Run **Linux AppImage candidate** from reviewed main, or call the workflow
-from a release workflow after its quality checks. This job only produces
-a test artifact. It has no publishing or signing permissions. It does
-not change the Windows-only v0.1.0 release.
+**Linux releases of Marginal Advantage are unsupported** while development
+continues. Mark the AppImage as unsupported in the
+[release notes](../../docs/releasing.md#promote-the-same-bytes).
+
+Run **Linux AppImage candidate** from reviewed main, or call it from a
+release workflow. The Linux job must pass strict Clippy and the full
+workspace and standalone movement tests before packaging starts. The
+smoke tests then run the same AppImage on four distributions. Require
+the entire workflow to pass before using the artifact. This workflow
+has no publishing or signing permissions.
 
 To reproduce the build, use a clean x86-64 Linux checkout with Docker,
 Rust 1.99.0 via rustup, Bash, Python 3.11 or newer, curl, binutils and

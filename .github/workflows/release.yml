@@ -38,26 +38,8 @@ jobs:
       - run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy
       - run: ./contrib/check.ps1 -Test -Toolchain 1.99.0
 
-  linux:
-    needs: validate
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.validate.outputs.source }}
-          persist-credentials: false
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y pkg-config libasound2-dev
-      - run: rustup toolchain install 1.99.0 --profile minimal --component clippy
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - run: cargo clippy -p eq-client-movement --all-targets --locked -- -D warnings
-      - run: cargo test -p eq-client-movement --locked
-
   build:
-    needs: [validate, check, linux]
+    needs: [validate, check]
     runs-on: windows-2025
     env:
       TAG: ${{ needs.validate.outputs.tag }}
@@ -83,6 +65,7 @@ jobs:
           $dir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/dist"
           $name = "eq-client-$env:TAG-x86_64-pc-windows-msvc.exe"
           Copy-Item target/x86_64-pc-windows-msvc/release/eq-client.exe "$dir/$name"
+          ./contrib/check-windows-version.ps1 -Executable "$dir/$name" -Version ($env:TAG.Substring(1))
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $dir
           Set-Location $dir
           $version = & "./$name" --version
@@ -110,7 +93,7 @@ jobs:
           compression-level: 0
 
   draft:
-    needs: [validate, check, linux, build]
+    needs: [validate, check, build]
     permissions:
       contents: write
       actions: read

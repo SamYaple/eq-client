@@ -1,5 +1,9 @@
 # macOS app rehearsal
 
+**macOS releases of Marginal Advantage are unsupported** while development
+continues. Mark the disk image as unsupported in the
+[release notes](../../docs/releasing.md#promote-the-same-bytes).
+
 Run **macOS app rehearsal** from GitHub Actions on a reviewed revision. The
 workflow runs the locked workspace tests on Apple Silicon and builds the
 release executable once on each native architecture. It combines both

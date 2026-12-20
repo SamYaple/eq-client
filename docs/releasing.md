@@ -1,4 +1,11 @@
-# Publishing a Windows client release
+# Publishing Marginal Advantage
+
+Marginal Advantage releases for **macOS and Linux are unsupported** while
+development continues. List only the downloads included in each version.
+The current tag workflow prepares the Windows release. The
+[Linux AppImage](../contrib/appimage/README.md) and
+[macOS disk image](../contrib/macos/README.md) workflows produce test
+artifacts with separate verification steps.
 
 ## Before enabling tag releases
 
@@ -16,17 +23,16 @@ that `apps/eq-client` inherits the workspace version. Push a new stable
 starts **Release candidate**. Record the run URL and confirm the tag and
 run resolve to the reviewed commit.
 
-Every release requires both platforms in the on-demand CI suite, even
-when the download targets Windows alone. Windows runs
-`contrib/check.ps1 -Test`, including formatting and documentation.
-Windows and Linux each run locked strict Clippy and the full workspace
-tests, then check and test the movement crate independently. Record any
-ignored probes separately, including their installation or display
-requirements and whether they ran.
+Run the full suite for each platform being packaged. The Windows job
+requires `contrib/check.ps1 -Test`, including formatting and documentation.
+The Linux AppImage workflow runs the Linux checks before packaging.
+Both platforms run locked strict Clippy and the full workspace tests,
+then check and test the movement crate independently. Record ignored
+probes and their installation or display requirements separately.
 
-Only after both platforms pass can a separate Windows runner build the
-locked release executable and test its help and version output outside
-the checkout. Only the shared draft job can write a release. It checks
+The Windows build waits for the Windows checks. It verifies the file and
+product versions on the copied executable, then tests help and version
+output outside the checkout. Only the shared draft job can write a release. It checks
 the artifact, attests all five files and creates a draft for review.
 The workflow does not publish it.
 
@@ -66,6 +72,12 @@ executable on Windows in a clean folder before promotion. Its
 checkout. The player supplies game data separately.
 
 ## Promote the same bytes
+
+Use `Marginal Advantage vX.Y.Z` for the release title. When a release includes
+either platform, mark each affected download **unsupported** and include
+this notice in the release notes.
+
+> macOS and Linux builds are unsupported while development continues.
 
 1. Recheck tag resolution and main ancestry. Review the draft notes.
    Include the source, workflow and run links, target, size, digest and

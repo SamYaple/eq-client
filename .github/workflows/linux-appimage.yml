@@ -9,7 +9,29 @@ permissions:
   contents: read
 
 jobs:
+  check:
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      RUSTUP_TOOLCHAIN: 1.99.0
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y pkg-config libasound2-dev
+      - run: rustup toolchain install 1.99.0 --profile minimal --component clippy
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo clippy -p eq-client-movement --all-targets --locked -- -D warnings
+      - run: cargo test -p eq-client-movement --locked
+
   package:
+    needs: check
     runs-on: ubuntu-24.04
     outputs:
       digest: ${{ steps.identity.outputs.digest }}

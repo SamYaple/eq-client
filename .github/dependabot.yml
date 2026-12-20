@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # This action's tag selects the project compiler. Upgrade Rust separately.
+    ignore:
+      - dependency-name: "dtolnay/rust-toolchain"
     groups:
       release-workflows:
         patterns:
