@@ -1,0 +1,73 @@
+name: Linux AppImage candidate
+
+# Standalone packaging rehearsal. No tag, signing key or release access.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.identity.outputs.digest }}
+      version: ${{ steps.identity.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.0 --profile minimal
+      - run: bash contrib/appimage/build.sh "$RUNNER_TEMP/linux"
+      - name: Record the package identity
+        id: identity
+        run: |
+          cd "$RUNNER_TEMP/linux"
+          echo "digest=$(sha256sum *.AppImage | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "version=$(./*.AppImage --appimage-extract-and-run --version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: linux-x64-appimage
+          path: ${{ runner.temp }}/linux/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - almalinux:8@sha256:974135fa35c47f8406ae9f81e8479fe0c372bdd64244a48770848466ceb694ce
+          - debian:12-slim@sha256:89752e4ca018819124905ecbc6990f385c0e2aab3b7cf7ccb104d7ad3fc5ab5b
+          - ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
+          - fedora:44@sha256:b189269dfee735c54ebcd3b4e43ff2dc0d4a4b07855468970217c9df57968eb0
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: linux-x64-appimage
+      - name: Run identical bytes as an ordinary user without FUSE or network access
+        env:
+          BASE: ${{ matrix.image }}
+          DIGEST: ${{ needs.package.outputs.digest }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          file=$(realpath ./*.AppImage)
+          echo "$DIGEST  $file" | sha256sum -c -
+          chmod 755 "$file"
+          docker build -t smoke --build-arg BASE="$BASE" - <<'END'
+          ARG BASE
+          FROM ${BASE}
+          RUN . /etc/os-release && case "$ID" in \
+            ubuntu) apt-get update && apt-get -y install --no-install-recommends libasound2t64 ;; \
+            debian) apt-get update && apt-get -y install --no-install-recommends libasound2 ;; \
+            *) dnf -y install alsa-lib ;; esac
+          END
+          docker run --rm --network none --user 10001:10001 -e HOME=/tmp -e VERSION \
+            -v "$file:/client.AppImage:ro" smoke sh -ec '
+              test "$(/client.AppImage --appimage-extract-and-run --version)" = "$VERSION"
+              /client.AppImage --appimage-extract-and-run --help >/dev/null
+            '

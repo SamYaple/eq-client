@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Marginal Advantage
+Comment=Native EverQuest client
+Exec=eq-client
+Icon=eq-client
+Terminal=false
+Categories=Game;RolePlaying;

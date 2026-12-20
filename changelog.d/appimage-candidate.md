@@ -1,0 +1,1 @@
+- Build portable Linux x86-64 AppImage candidates and check the same package on four distributions.
