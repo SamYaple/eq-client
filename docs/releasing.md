@@ -25,6 +25,8 @@ run resolve to the reviewed commit.
 Run the full suite for each platform being packaged. The Windows job
 requires `contrib/check.ps1 -Test`, including formatting and documentation.
 The Linux AppImage workflow runs the Linux checks before packaging.
+The two packages ship together. A failure on either platform, including
+any Linux smoke test, blocks the entire draft.
 Both platforms run locked strict Clippy and the full workspace tests,
 then check and test the movement crate independently. Record ignored
 probes and their installation or display requirements separately.
@@ -44,7 +46,7 @@ The workflow does not publish it.
 ## Windows signing
 
 Restrict the `windows-signing` environment to protected release tags.
-Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/96e77325b4382791db01f544fab4df9691e95211/actions/sign-windows)
+Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/553e06509f8358f06b87410b7ebf260cc5bbc2e3/actions/sign-windows)
 and bind a dedicated GitHub OIDC identity to this environment. Limit Azure
 signing rights to the intended Public Trust profile.
 
