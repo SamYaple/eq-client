@@ -36,6 +36,7 @@ pub struct Rig {
 pub struct ItemLibrary {
     source: Arc<Mutex<Source>>,
     directory: Option<PathBuf>,
+    packs: Arc<[String]>,
     loads: Loads<String, eq_client_assets::items::ItemModel>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
 }
@@ -59,6 +60,7 @@ pub type Gpu<'a, 'b, 'c> = (
 struct Source {
     models: Option<eq_client_assets::items::ItemModels>,
     attempted: Option<u64>,
+    pack_failed: bool,
     actor_attempted: bool,
     actor_items: Option<eq_client_assets::items::ActorItems>,
 }
@@ -69,22 +71,30 @@ impl Source {
         directory: &Path,
         key: &str,
         generation: u64,
-        _packs: &[String],
+        packs: &[String],
     ) -> Option<eq_client_assets::items::ItemModel> {
         if self.models.is_none() && self.attempted != Some(generation) {
             self.attempted = Some(generation);
-            self.models = eq_client_assets::items::ItemModels::open(directory)
+            let opened = eq_client_assets::items::ItemModels::open_with_graphics(directory, packs);
+            self.pack_failed = matches!(opened, Err(eq_client_assets::LoadError::GraphicsPack(_)));
+            self.models = opened
                 .inspect_err(|error| warn!("Item models unavailable: {error}"))
                 .ok();
         }
-        if let Some(model) = self.models.as_mut().and_then(|models| {
-            models
+        // A rejected selection or damaged replacement is not evidence that
+        // the equipment belongs to the separate EQG actor library.
+        if self.pack_failed {
+            return None;
+        }
+        if let Some(models) = &mut self.models {
+            match models
                 .model(key)
                 .inspect_err(|error| warn!("Item model {key} unavailable: {error}"))
-                .ok()
-                .flatten()
-        }) {
-            return Some(model);
+            {
+                Ok(Some(model)) => return Some(model),
+                Err(eq_client_assets::LoadError::GraphicsPack(_)) => return None,
+                Ok(None) | Err(_) => {}
+            }
         }
         if !self.actor_attempted {
             self.actor_attempted = true;
@@ -103,19 +113,32 @@ impl Source {
 }
 
 impl ItemLibrary {
-    fn select_graphics(&mut self, _packs: &[String]) {}
+    fn select_graphics(&mut self, packs: &[String]) {
+        if self.packs.as_ref() != packs {
+            self.packs = Arc::from(packs);
+            self.reset(true);
+        }
+    }
 
     /// Releases cached shapes and obsolete reads; active entities retain handles.
     pub fn clear_shapes(&mut self) {
+        // A pack may have changed in place. Keep only unmodified installation
+        // readers across admissions.
+        self.reset(!self.packs.is_empty());
+    }
+
+    fn reset(&mut self, reopen: bool) {
         self.shapes.clear();
         self.loads.clear();
+        if reopen {
+            self.source = Arc::default();
+        }
     }
 
     /// Looks up a shape or requests its decode without doing archive work here.
     pub fn shape(&mut self, key: &str, directory: Option<&Path>) -> Asset<Arc<Shape>> {
         if self.directory.as_deref() != directory {
-            self.clear_shapes();
-            self.source = Arc::default();
+            self.reset(true);
             self.directory = directory.map(Path::to_owned);
         }
         if let Some(shape) = self.shapes.get(key) {
@@ -126,10 +149,11 @@ impl ItemLibrary {
             return Asset::Missing;
         };
         let source = Arc::clone(&self.source);
+        let packs = Arc::clone(&self.packs);
         let name = key.to_owned();
         let generation = self.loads.generation();
         self.loads.request(name.clone(), move || {
-            eq_client_core::locks::lock(&source).load(&directory, &name, generation, &[])
+            eq_client_core::locks::lock(&source).load(&directory, &name, generation, &packs)
         });
         Asset::Pending
     }
@@ -144,9 +168,12 @@ impl ItemLibrary {
 /// Installs at most one decoded item each frame, before ground and held items.
 pub fn poll(
     mut library: ResMut<ItemLibrary>,
+    settings: Res<eq_client_state::ViewerSettings>,
     (mut images, mut meshes, mut materials): GpuAssets,
     mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
 ) {
+    // Switch before taking any old result or servicing this frame's lookups.
+    library.select_graphics(&settings.0.graphics_packs);
     if let Some((key, model)) = library.loads.poll() {
         let shape = model.map(|model| {
             Arc::new(build(
