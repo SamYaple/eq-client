@@ -1,0 +1,185 @@
+name: Release candidate
+
+# Build only. Publication uses the verified artifacts from this run.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Proposed tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  RUSTUP_TOOLCHAIN: 1.99.0
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    outputs:
+      source: ${{ steps.check.outputs.source }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        name: Verify main ancestry and workspace version
+        shell: bash
+        env:
+          TAG: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$GITHUB_REF" = refs/heads/main
+          source="$GITHUB_SHA"
+          git merge-base --is-ancestor "$source" origin/main
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            echo "This tag already exists. Use the original artifacts or choose a new version." >&2
+            exit 1
+          fi
+          git checkout --detach "$source"
+          python3 - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          root = tomllib.loads(Path("Cargo.toml").read_text())
+          app = tomllib.loads(Path("apps/eq-client/Cargo.toml").read_text())
+          if app["package"]["version"].get("workspace") is not True:
+              raise SystemExit("Client must inherit the workspace version")
+          if root["workspace"]["package"]["version"] != os.environ["TAG"][1:]:
+              raise SystemExit("Tag does not match the workspace version")
+          PY
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: validate
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate.outputs.source }}
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy
+      - run: ./contrib/check.ps1 -Test -Toolchain 1.99.0
+
+  linux:
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate.outputs.source }}
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y pkg-config libasound2-dev
+      - run: rustup toolchain install 1.99.0 --profile minimal --component clippy
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo clippy -p eq-client-movement --all-targets --locked -- -D warnings
+      - run: cargo test -p eq-client-movement --locked
+
+  build:
+    needs: [validate, check, linux]
+    runs-on: windows-2025
+    env:
+      TAG: ${{ needs.validate.outputs.tag }}
+      SOURCE: ${{ needs.validate.outputs.source }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.validate.outputs.source }}
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.0 --profile minimal
+      - name: Build the locked Windows executable
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -ne $env:SOURCE -or (git status --porcelain)) { throw 'Unexpected checkout' }
+          rustc -vV
+          cargo -V
+          Get-FileHash Cargo.lock
+          cargo build --locked --release -p eq-client --bin eq-client --target x86_64-pc-windows-msvc
+          if (git status --porcelain --untracked-files=no) { throw 'Tracked source changed' }
+      - name: Smoke and hash the final bytes outside the checkout
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/dist"
+          $name = "eq-client-$env:TAG-x86_64-pc-windows-msvc.exe"
+          Copy-Item target/x86_64-pc-windows-msvc/release/eq-client.exe "$dir/$name"
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $dir
+          Set-Location $dir
+          $version = & "./$name" --version
+          Write-Output $version
+          if ($version -ne "eq-client $($env:TAG.Substring(1)) (git $env:SOURCE; tracked tree clean; checkout)") {
+            throw 'Version or source mismatch'
+          }
+          & "./$name" --help | Out-Null
+          [IO.File]::WriteAllText("$dir/SOURCE_COMMIT", "$env:SOURCE`n")
+          $lines = foreach ($file in @($name, 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'SOURCE_COMMIT')) {
+            "$((Get-FileHash $file).Hash.ToLowerInvariant())  $file"
+          }
+          [IO.File]::WriteAllText("$dir/SHA256SUMS", ($lines -join "`n") + "`n")
+          Get-Content SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-x64
+          path: |
+            ${{ runner.temp }}/dist/eq-client-*.exe
+            ${{ runner.temp }}/dist/LICENSE
+            ${{ runner.temp }}/dist/THIRD-PARTY-NOTICES.md
+            ${{ runner.temp }}/dist/SOURCE_COMMIT
+            ${{ runner.temp }}/dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+
+  attest:
+    needs: [validate, check, linux, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: windows-x64
+      - name: Check the exact inventory and digests before attestation
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          SOURCE: ${{ needs.validate.outputs.source }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          exe = f"eq-client-{os.environ['TAG']}-x86_64-pc-windows-msvc.exe"
+          files = [exe, "LICENSE", "THIRD-PARTY-NOTICES.md", "SOURCE_COMMIT"]
+          if sorted(p.name for p in Path.cwd().iterdir()) != sorted(files + ["SHA256SUMS"]):
+              raise SystemExit("Unexpected artifact inventory")
+          if Path("SOURCE_COMMIT").read_bytes() != (os.environ["SOURCE"] + "\n").encode():
+              raise SystemExit("Incorrect revision")
+          sums = []
+          for name in files:
+              with open(name, "rb") as f:
+                  digest = hashlib.file_digest(f, "sha256").hexdigest()
+              sums.append(f"{digest}  {name}\n")
+          if Path("SHA256SUMS").read_bytes() != "".join(sums).encode():
+              raise SystemExit("Checksum mismatch")
+          PY
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: |
+            eq-client-${{ needs.validate.outputs.tag }}-x86_64-pc-windows-msvc.exe
+            SOURCE_COMMIT
+            SHA256SUMS
