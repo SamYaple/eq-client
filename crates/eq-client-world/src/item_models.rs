@@ -95,7 +95,7 @@ pub type Gpu<'a, 'b, 'c> = (
 struct Source {
     models: Option<eq_client_assets::items::ItemModels>,
     attempted: Option<u64>,
-    pack_failed: bool,
+    failed_open_retry: bool,
     actor_attempted: bool,
     actor_items: Option<eq_client_assets::items::ActorItems>,
 }
@@ -111,14 +111,20 @@ impl Source {
         if self.models.is_none() && self.attempted != Some(generation) {
             self.attempted = Some(generation);
             self.models = crate::zone::read_textures(packs, |ids| {
-                self.pack_failed = ids != packs;
-                eq_client_assets::items::ItemModels::open_with_graphics(directory, ids)
+                let result =
+                    eq_client_assets::items::ItemModels::open_with_graphics(directory, ids);
+                self.failed_open_retry = ids != packs && result.is_err();
+                result
             })
             .inspect_err(|error| warn!("Item models unavailable: {error}"))
             .ok();
         }
-        // Retrying one item must not disable valid replacements for later items.
-        let mut retried = self.pack_failed;
+        // A successful archive retry restores the ordinary installed lookup,
+        // including actor-only items. Image retries belong to one item.
+        if self.failed_open_retry {
+            return None;
+        }
+        let mut retried = false;
         if let Some(models) = &mut self.models {
             let item = crate::zone::read_textures(packs, |ids| {
                 if ids == packs {
