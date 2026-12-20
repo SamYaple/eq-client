@@ -425,3 +425,34 @@ fn map_pack_flags_preserve_selection_order_and_do_not_select_by_default() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn graphics_startup_preserves_texture_order_separately_from_maps_and_ui() {
+    let config = |arguments| {
+        super::viewer_config(
+            arguments,
+            None,
+            ("installation".into(), None),
+            (None, None),
+            (false, super::DisplaySnapshot::default()),
+        )
+    };
+    let defaults = config(Arguments::try_parse_from(["eq-client"]).unwrap());
+    assert_eq!(defaults.graphics_packs, Vec::<String>::new());
+    let options = Arguments::try_parse_from([
+        "eq-client",
+        "--graphics-pack",
+        "World.2",
+        "--map-pack",
+        "Atlas",
+        "--ui-skin",
+        "velious",
+        "--graphics-pack",
+        "Armor",
+    ])
+    .unwrap();
+    let selected = config(options);
+    assert_eq!(selected.graphics_packs, ["World.2", "Armor"]);
+    assert_eq!(selected.map_packs, ["Atlas"]);
+    assert_eq!(selected.ui_skin.as_deref(), Some("velious"));
+}

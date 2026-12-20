@@ -1,0 +1,1 @@
+- Select classic texture replacements with repeated `--graphics-pack` options on installations without launcher-managed texture switches.

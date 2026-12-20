@@ -13,6 +13,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Read one complete asset. If a selected overlay fails, report it and
+/// retry the same asset once with the installation alone. A missing model
+/// or an error in the original data retains its ordinary meaning.
+///
+/// # Errors
+/// Returns the load error when the installation cannot supply the asset.
+pub fn read_textures<T>(
+    packs: &[String],
+    mut load: impl FnMut(&[String]) -> Result<T, crate::LoadError>,
+    report: impl FnOnce(&io::Error),
+) -> Result<T, crate::LoadError> {
+    match load(packs) {
+        Err(crate::LoadError::GraphicsPack(error)) if !packs.is_empty() => {
+            report(&error);
+            load(&[])
+        }
+        result => result,
+    }
+}
+
 /// A launcher's ordered selection, from lowest to highest priority.
 /// Reopen after changing the installation or selection.
 #[derive(Clone, Debug, Default)]
@@ -26,6 +46,27 @@ impl GraphicsPacks {
     /// Missing, linked, ambiguous or duplicate selections are refused.
     pub fn open(installation: &Path, ids: &[String]) -> io::Result<Self> {
         directories(&installation.join("graphics"), ids, "graphics").map(Self)
+    }
+
+    /// Select packs at startup only when the installation can supply the originals.
+    ///
+    /// # Errors
+    /// Returns selection errors or refuses an unresolved managed installation.
+    pub fn for_launch(installation: &Path, ids: &[String]) -> io::Result<Self> {
+        // A switched installation may contain a different pack's geometry.
+        // A backup folder alone cannot identify the verified original files.
+        if !ids.is_empty() {
+            match fs::symlink_metadata(installation.join(".eq-launcher-graphics")) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+                Ok(_) => {
+                    return Err(invalid(
+                        "graphics packs require an installation without launcher-managed texture switches",
+                    ));
+                }
+            }
+        }
+        Self::open(installation, ids)
     }
 
     /// Open one original archive's texture sources once per load. A pack may

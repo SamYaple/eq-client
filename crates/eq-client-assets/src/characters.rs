@@ -70,6 +70,19 @@ pub fn load_installed_character(
         .or_else(|classic| model::load_eqg(directory, Some(zone), model).ok_or(classic))
 }
 
+/// Load the requested classic archive exactly as [`load_character`] does,
+/// then apply the selected replacements to its textures.
+///
+/// # Errors
+/// Returns the original character error or an unreadable pack texture.
+pub fn load_character_with_graphics(
+    path: &Path,
+    model: &str,
+    packs: &crate::graphics_packs::GraphicsPacks,
+) -> Result<CharacterAsset, LoadError> {
+    load_character(path, model)?.with_graphics(packs)
+}
+
 /// Resolve a model from the installed files, then apply texture packs to its
 /// classic materials. With no zone, look only in the global archives. A pack
 /// cannot change the chosen model, its skeleton or its movement donors.

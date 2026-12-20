@@ -60,7 +60,7 @@ impl NearbyEntities {
     /// models loaded for its zone.
     pub fn forget(&mut self, commands: &mut Commands) {
         self.luclin = None;
-        self.graphics_packs.clear();
+        // The selection belongs to the viewer, the readers to the old zone.
         self.clear_models(commands);
     }
 
