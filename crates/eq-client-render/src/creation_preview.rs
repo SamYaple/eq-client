@@ -8,7 +8,7 @@ use bevy::{
     render::render_resource::TextureFormat,
 };
 use eq_client_assets::characters::{
-    CharacterAsset, CreationAppearance, STANDING_CLIP, load_creation_character,
+    CharacterAsset, CreationAppearance, STANDING_CLIP, load_creation_character_with_graphics,
 };
 use eq_client_core::creation::{Cosmetics, NewCharacter};
 
@@ -28,6 +28,7 @@ pub(super) struct Preview {
     pub image: Handle<Image>,
     pub status: String,
     wanted: Option<Look>,
+    packs: Vec<String>,
     job: u64,
     loading: Background<Result<CharacterAsset, String>>,
     pub angle: f32,
@@ -140,10 +141,16 @@ fn look(character: &NewCharacter, classic: bool) -> Look {
 }
 
 impl Preview {
-    fn request(&mut self, wanted: Option<&Look>, _packs: &[String]) -> bool {
-        if self.wanted.as_ref() == wanted {
+    fn request(&mut self, wanted: Option<&Look>, packs: &[String]) -> bool {
+        let packs = if wanted.is_some_and(|look| look.classic) {
+            packs
+        } else {
+            &[]
+        };
+        if self.wanted.as_ref() == wanted && self.packs == packs {
             return false;
         }
+        packs.clone_into(&mut self.packs);
         self.wanted = wanted.cloned();
         self.loading.clear();
         self.job += 1;
@@ -172,26 +179,30 @@ fn sync(
         }
         if let Some(wanted) = wanted {
             let directory = settings.0.eq_directory.clone();
+            let packs = preview.packs.clone();
             let job = preview.job;
             preview.loading.start(job, move || {
                 let directory = directory
                     .ok_or("Choose an EverQuest installation to preview your character.")?;
                 let model = eq_client_core::races::model(wanted.race, wanted.gender)
                     .ok_or("No player model for this race")?;
-                load_creation_character(
-                    &directory,
-                    model,
-                    CreationAppearance {
-                        race: wanted.race,
-                        gender: wanted.gender,
-                        face: wanted.face,
-                        hair: wanted.cosmetics.hair_style,
-                        hair_color: wanted.cosmetics.hair_color,
-                        beard: wanted.cosmetics.beard,
-                        beard_color: wanted.cosmetics.beard_color,
-                        eyes: [wanted.cosmetics.eye_color_1, wanted.cosmetics.eye_color_2],
-                        tattoo: wanted.cosmetics.woad,
-                        classic: wanted.classic,
+                let look = CreationAppearance {
+                    race: wanted.race,
+                    gender: wanted.gender,
+                    face: wanted.face,
+                    hair: wanted.cosmetics.hair_style,
+                    hair_color: wanted.cosmetics.hair_color,
+                    beard: wanted.cosmetics.beard,
+                    beard_color: wanted.cosmetics.beard_color,
+                    eyes: [wanted.cosmetics.eye_color_1, wanted.cosmetics.eye_color_2],
+                    tattoo: wanted.cosmetics.woad,
+                    classic: wanted.classic,
+                };
+                eq_client_assets::graphics_packs::read_textures(
+                    &packs,
+                    |ids| load_creation_character_with_graphics(&directory, model, look, ids),
+                    |error| {
+                        warn!("Using installed creation textures for {model}: {error}");
                     },
                 )
                 .map_err(|error| error.to_string())

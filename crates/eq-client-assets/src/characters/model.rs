@@ -601,6 +601,14 @@ impl CharacterAsset {
         &self,
         material: &str,
     ) -> Result<Option<(ZoneTexture, MaterialMode)>, LoadError> {
+        self.read_material(material, self.graphics.as_deref())
+    }
+
+    fn read_material(
+        &self,
+        material: &str,
+        graphics: Option<&Mutex<crate::TextureIndex>>,
+    ) -> Result<Option<(ZoneTexture, MaterialMode)>, LoadError> {
         let Some((Some(texture), mode)) = self.catalog.get(&material.to_ascii_uppercase()) else {
             return Ok(None);
         };
@@ -616,7 +624,7 @@ impl CharacterAsset {
             &mut textures,
             &mut crate::TextureIndex::default(),
         )?;
-        if let Some(index) = &self.graphics {
+        if let Some(index) = graphics {
             let mut index = index.lock().unwrap_or_else(PoisonError::into_inner);
             replace_images(&mut index, &mut textures)?;
         }
@@ -633,9 +641,13 @@ impl CharacterAsset {
     pub fn outfit_texture(
         &self,
         material: &str,
-        _report: impl FnOnce(&std::io::Error),
+        report: impl FnOnce(&std::io::Error),
     ) -> Result<Option<(ZoneTexture, MaterialMode)>, LoadError> {
-        self.material_texture(material)
+        crate::graphics_packs::retry_pack_error(
+            self.material_texture(material),
+            || self.read_material(material, None),
+            report,
+        )
     }
 
     /// Available animation codes as stored in this archive, in deterministic order.
