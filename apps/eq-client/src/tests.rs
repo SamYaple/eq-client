@@ -438,7 +438,7 @@ fn graphics_startup_preserves_texture_order_separately_from_maps_and_ui() {
         )
     };
     let defaults = config(Arguments::try_parse_from(["eq-client"]).unwrap());
-    assert!(defaults.graphics_packs.is_empty());
+    assert_eq!(defaults.graphics_packs, Vec::<String>::new());
     let options = Arguments::try_parse_from([
         "eq-client",
         "--graphics-pack",
