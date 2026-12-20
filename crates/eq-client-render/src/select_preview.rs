@@ -121,6 +121,7 @@ pub(super) struct Preview {
     wanted: Option<Listed>,
     /// Identity can arrive after the list; it also decides which history to read.
     profile: Option<crate::profile_files::CharacterProfile>,
+    packs: Vec<String>,
     /// The character standing on screen.
     shown: Option<Listed>,
     /// The latest load's number; an older load's result is dropped.
@@ -136,6 +137,25 @@ pub(super) struct Preview {
 }
 
 impl Preview {
+    fn request(
+        &mut self,
+        listed: Option<Listed>,
+        profile: Option<&crate::profile_files::CharacterProfile>,
+        packs: &[String],
+    ) -> bool {
+        if listed == self.wanted && profile == self.profile.as_ref() && packs == self.packs {
+            return false;
+        }
+        packs.clone_into(&mut self.packs);
+        self.wanted = listed;
+        self.profile = profile.cloned();
+        self.shown = None;
+        self.framed_distance = None;
+        self.loading.clear();
+        self.job += 1;
+        true
+    }
+
     /// Whether the highlighted character stands on screen, so the screen's
     /// cover gives way to it.
     pub(crate) fn showing(&self) -> bool {
@@ -205,43 +225,40 @@ pub(super) fn show(
     let wanted = wanted(&front, &online, settings.0.eq_directory.as_deref());
     let listed = wanted.as_ref().map(|(listed, ..)| *listed);
     let profile = listed.and_then(|_| listed_profile(&online));
-    if listed != preview.wanted || profile != preview.profile {
-        preview.wanted = listed;
-        preview.profile.clone_from(&profile);
-        preview.shown = None;
-        preview.framed_distance = None;
-        preview.loading.clear();
-        preview.job += 1;
-        if let Some((_, zone, look, directory)) = wanted {
-            let position = front
-                .location_scope()
-                .zip(profile)
-                .and_then(|(scope, profile)| {
-                    history.position(
-                        settings.0.settings_directory.as_ref(),
-                        scope,
-                        &profile,
-                        &zone,
-                    )
-                });
-            let job = preview.job;
-            preview.loading.start(job, move || {
-                super::zone::Entry::preview(&zone, (look.race, look.gender), &directory).map(
-                    |entry| {
-                        let appearance = Look {
-                            race: look.race,
-                            appearance: look.appearance,
-                        };
-                        Loaded {
-                            entry: entry.prepare(false, false),
-                            look: appearance,
-                            zone,
-                            position,
-                        }
-                    },
+    if preview.request(listed, profile.as_ref(), &settings.0.graphics_packs)
+        && let Some((_, zone, look, directory)) = wanted
+    {
+        let position = front
+            .location_scope()
+            .zip(profile)
+            .and_then(|(scope, profile)| {
+                history.position(
+                    settings.0.settings_directory.as_ref(),
+                    scope,
+                    &profile,
+                    &zone,
                 )
             });
-        }
+        let job = preview.job;
+        let packs = preview.packs.clone();
+        preview.loading.start(job, move || {
+            let source = eq_client_world::zone::SceneSource {
+                directory: &directory,
+                packs: &packs,
+            };
+            super::zone::Entry::preview(&zone, (look.race, look.gender), source).map(|entry| {
+                let appearance = Look {
+                    race: look.race,
+                    appearance: look.appearance,
+                };
+                Loaded {
+                    entry: entry.prepare(false, false),
+                    look: appearance,
+                    zone,
+                    position,
+                }
+            })
+        });
     }
     if preview.wanted.is_none() {
         preview.shown = None;
@@ -460,6 +477,25 @@ mod tests {
         let mut none_chosen = listed(Some(look));
         none_chosen.selection = Some(super::super::character_select::Selection::new(7, vec![]));
         assert!(wanted(&front, &none_chosen, Some(directory)).is_none());
+    }
+
+    #[test]
+    fn reordering_packs_refreshes_the_same_highlight_and_drops_its_old_job() {
+        let listed = (0, 7, 2);
+        let mut preview = Preview::default();
+        let mut packs = ["first".to_owned(), "last".to_owned()];
+        assert!(preview.request(Some(listed), None, &packs));
+        preview.shown = Some(listed);
+        let old = preview.job;
+        preview.loading.start(old, || Err("obsolete".to_owned()));
+        assert!(!preview.request(Some(listed), None, &packs));
+        assert!(preview.showing());
+        packs.reverse();
+        assert!(preview.request(Some(listed), None, &packs));
+        assert_ne!(old, preview.job);
+        assert!(!preview.showing());
+        assert!(!preview.loading.pending(Some(old)));
+        assert!(preview.request(Some(listed), None, &[]));
     }
 
     #[test]
