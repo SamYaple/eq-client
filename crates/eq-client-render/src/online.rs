@@ -955,10 +955,15 @@ fn start_entry(
         );
         let titanium_swimming = crate::generations::installed(drawn_by.0).water_read
             && state.world.can(eq_client_core::Capability::Swimming);
+        let packs = settings.graphics_packs.clone();
         state.loading.start(id, move || {
             let loading = std::time::Instant::now();
+            let source = eq_client_world::zone::SceneSource {
+                directory: &directory,
+                packs: &packs,
+            };
             let entry =
-                super::zone::Entry::admission(&zone, &player, drawn_by, &directory, generation, id)
+                super::zone::Entry::admission(&zone, &player, drawn_by, source, generation, id)
                     .map(|entry| entry.prepare(navmesh, titanium_swimming));
             if entry.is_ok() {
                 // Read and prepared off the frame thread, behind the

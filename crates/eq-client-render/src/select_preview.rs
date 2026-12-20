@@ -121,6 +121,7 @@ pub(super) struct Preview {
     wanted: Option<Listed>,
     /// Identity can arrive after the list; it also decides which history to read.
     profile: Option<crate::profile_files::CharacterProfile>,
+    packs: Vec<String>,
     /// The character standing on screen.
     shown: Option<Listed>,
     /// The latest load's number; an older load's result is dropped.
@@ -140,11 +141,12 @@ impl Preview {
         &mut self,
         listed: Option<Listed>,
         profile: Option<&crate::profile_files::CharacterProfile>,
-        _packs: &[String],
+        packs: &[String],
     ) -> bool {
-        if listed == self.wanted && profile == self.profile.as_ref() {
+        if listed == self.wanted && profile == self.profile.as_ref() && packs == self.packs {
             return false;
         }
+        packs.clone_into(&mut self.packs);
         self.wanted = listed;
         self.profile = profile.cloned();
         self.shown = None;
@@ -238,8 +240,13 @@ pub(super) fn show(
                 )
             });
         let job = preview.job;
+        let packs = preview.packs.clone();
         preview.loading.start(job, move || {
-            super::zone::Entry::preview(&zone, (look.race, look.gender), &directory).map(|entry| {
+            let source = eq_client_world::zone::SceneSource {
+                directory: &directory,
+                packs: &packs,
+            };
+            super::zone::Entry::preview(&zone, (look.race, look.gender), source).map(|entry| {
                 let appearance = Look {
                     race: look.race,
                     appearance: look.appearance,

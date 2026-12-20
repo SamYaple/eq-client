@@ -15,6 +15,8 @@ pub struct NearbyEntities {
     pub revisions: BTreeMap<u16, DrawnSpawn>,
     /// Which ordinary roots were prepared for a canonical carrier report.
     pub carrier_roots: BTreeSet<u16>,
+    /// Texture selection shared by loaded models and outstanding reads.
+    pub graphics_packs: Vec<String>,
     /// Each model read for this zone, by code and look; None where neither
     /// look could be read.
     pub models: BTreeMap<(&'static str, Generation), Option<crate::character::PreparedCharacter>>,
@@ -47,16 +49,26 @@ pub struct NearbyEntities {
 
 impl NearbyEntities {
     /// Select the texture sources before polling the current model load.
-    pub fn select_graphics(&mut self, _commands: &mut Commands, _packs: &[String]) {}
+    pub fn select_graphics(&mut self, commands: &mut Commands, packs: &[String]) {
+        if packs != self.graphics_packs {
+            self.clear_models(commands);
+            packs.clone_into(&mut self.graphics_packs);
+        }
+    }
 
     /// Forgets the spawns drawn for an admission the world forgot, and the
     /// models loaded for its zone.
     pub fn forget(&mut self, commands: &mut Commands) {
+        self.luclin = None;
+        self.graphics_packs.clear();
+        self.clear_models(commands);
+    }
+
+    fn clear_models(&mut self, commands: &mut Commands) {
         for (_, entity) in std::mem::take(&mut self.rendered) {
             commands.entity(entity).despawn();
         }
         self.models.clear();
-        self.luclin = None;
         self.donors = DonorArchives::default();
         self.loading = None;
         self.revisions.clear();

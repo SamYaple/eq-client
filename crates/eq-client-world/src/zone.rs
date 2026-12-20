@@ -106,7 +106,54 @@ fn read_textures<T>(
     packs: &[String],
     mut load: impl FnMut(&[String]) -> Result<T, eq_client_assets::LoadError>,
 ) -> Result<T, eq_client_assets::LoadError> {
-    load(packs)
+    match load(packs) {
+        // A corrupt overlay must not turn a known body into a stand-in
+        // or change the zone's collision source. Retry only that asset.
+        Err(eq_client_assets::LoadError::GraphicsPack(error)) if !packs.is_empty() => {
+            warn!("Could not read graphics pack, using installed textures: {error}");
+            load(&[])
+        }
+        result => result,
+    }
+}
+
+/// The installation and ordered texture packs used by one background read.
+#[derive(Clone, Copy)]
+pub struct SceneSource<'a> {
+    /// Original zone, character and collision files.
+    pub directory: &'a std::path::Path,
+    /// Read-only overrides in increasing priority.
+    pub packs: &'a [String],
+}
+
+impl SceneSource<'_> {
+    fn zone(self, name: &str) -> Result<ZoneAsset, String> {
+        read_textures(self.packs, |ids| {
+            eq_client_assets::load_zone_with_graphics(self.directory, name, ids)
+        })
+        .map_err(|error| format!("Zone {name} could not be loaded: {error}"))
+    }
+
+    /// Read the classic character for admission, selection or a nearby spawn.
+    ///
+    /// # Errors
+    /// The original model or its materials could not be loaded.
+    pub fn character(
+        self,
+        zone: &str,
+        model: &str,
+        donors: &eq_client_assets::characters::DonorArchives,
+    ) -> Result<CharacterAsset, eq_client_assets::LoadError> {
+        read_textures(self.packs, |ids| {
+            eq_client_assets::characters::load_installed_character_with_graphics(
+                self.directory,
+                Some(zone),
+                model,
+                donors,
+                ids,
+            )
+        })
+    }
 }
 
 impl Entry {
@@ -126,18 +173,17 @@ impl Entry {
         zone_name: &str,
         player: &eq_client_core::PlayerState,
         (client, flag): (eq_client_assets::ui::InstalledClient, Option<u32>),
-        directory: &std::path::Path,
+        source: SceneSource<'_>,
         generation: eq_client_core::player_models::Generation,
         session: u64,
     ) -> Result<Self, String> {
-        let zone = eq_client_assets::load_zone(directory, zone_name)
-            .map_err(|error| format!("Zone {zone_name} could not be loaded: {error}"))?;
+        let zone = source.zone(zone_name)?;
+        let directory = source.directory;
         let model = eq_client_core::races::model(player.race, player.gender);
         let character = model.and_then(|model| {
             // The player's own model is a single load, so its donor
             // archives need not outlive it.
-            match eq_client_assets::characters::load_installed_character(
-                directory,
+            match source.character(
                 zone_name,
                 model,
                 &eq_client_assets::characters::DonorArchives::default(),
@@ -223,20 +269,19 @@ impl Entry {
     pub fn preview(
         zone_name: &str,
         (race, gender): (u32, u8),
-        directory: &std::path::Path,
+        source: SceneSource<'_>,
     ) -> Result<Self, String> {
-        let zone = eq_client_assets::load_zone(directory, zone_name)
-            .map_err(|error| format!("Zone {zone_name} could not be loaded: {error}"))?;
+        let zone = source.zone(zone_name)?;
         let character = eq_client_core::races::model(race, u32::from(gender))
             .ok_or_else(|| format!("No model for race {race}"))
             .and_then(|model| {
-                eq_client_assets::characters::load_installed_character(
-                    directory,
-                    zone_name,
-                    model,
-                    &eq_client_assets::characters::DonorArchives::default(),
-                )
-                .map_err(|error| format!("Character model: {error}"))
+                source
+                    .character(
+                        zone_name,
+                        model,
+                        &eq_client_assets::characters::DonorArchives::default(),
+                    )
+                    .map_err(|error| format!("Character model: {error}"))
             })?;
         let height = character.height();
         Ok(Self {

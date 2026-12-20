@@ -6,9 +6,7 @@ pub(crate) use eq_client_world::entities::DrawnSpawn;
 
 use super::{ViewerSettings, character, online::OnlineState};
 use bevy::prelude::*;
-use eq_client_assets::characters::{
-    CharacterAsset, load_installed_character, load_luclin_character,
-};
+use eq_client_assets::characters::{CharacterAsset, load_luclin_character};
 use eq_client_core::{
     SpawnKind,
     entities::nearby_with_invisible,
@@ -115,6 +113,7 @@ pub(super) fn reconcile(
         nearby_state.settled = true;
         return;
     };
+    nearby_state.select_graphics(&mut commands, &settings.0.graphics_packs);
     let hurried = loading.is_some_and(|loading| loading.covered());
     if let Some((key, job)) = &mut nearby_state.loading
         && let Some(Loaded {
@@ -330,10 +329,15 @@ impl Resolve for NearbyEntities {
             if self.loading.is_none() {
                 let directory = directory.to_path_buf();
                 let zone = world.zone().to_owned();
+                let packs = self.graphics_packs.clone();
                 let donors = self.donors.clone();
 
                 let mut job = super::background::Background::default();
                 job.start(world.session_id().unwrap_or_default(), move || {
+                    let source = eq_client_world::zone::SceneSource {
+                        directory: &directory,
+                        packs: &packs,
+                    };
                     load_model(
                         generation,
                         || load_luclin_character(&directory, code, (race, gender), &donors),
@@ -341,9 +345,9 @@ impl Resolve for NearbyEntities {
                             // Read once per model and zone: a failure draws the
                             // Human stand-in for the rest of the zone, so it is
                             // said once.
-                            load_installed_character(&directory, &zone, code, &donors).inspect_err(
-                                |error| warn!("Model {code} unavailable in {zone}: {error}"),
-                            )
+                            source.character(&zone, code, &donors).inspect_err(|error| {
+                                warn!("Model {code} unavailable in {zone}: {error}")
+                            })
                         },
                     )
                 });
