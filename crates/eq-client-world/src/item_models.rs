@@ -435,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_equipment_pack_never_falls_through_to_actor_items() {
+    fn after_a_pack_open_retry_an_absent_classic_item_still_checks_actor_items() {
         let mut source = Source::default();
         for key in ["IT63", "IT10"] {
             assert!(
@@ -443,12 +443,114 @@ mod tests {
                     .load(Path::new("absent-equipment"), key, 1, &["..".into()])
                     .is_none()
             );
-            assert!(!source.actor_attempted);
+            assert!(source.actor_attempted);
             assert!(
                 source.models.is_some(),
                 "retry opening the installed library once"
             );
         }
+    }
+
+    #[test]
+    fn unreadable_installed_equipment_after_pack_failure_keeps_the_original_refusal() {
+        let root = Scratch::new();
+        std::fs::write(root.0.join("gequip.s3d"), b"bad archive").unwrap();
+        let mut source = Source::default();
+        for key in ["IT63", "IT10"] {
+            assert!(source.load(&root.0, key, 1, &["..".into()]).is_none());
+            assert!(source.models.is_none());
+            assert!(!source.actor_attempted);
+        }
+    }
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            for n in 0_u64.. {
+                let root =
+                    std::env::temp_dir().join(format!("equipment-{}-{n}", std::process::id()));
+                match std::fs::create_dir(&root) {
+                    Ok(()) => return Self(root),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) => panic!("{e}"),
+                }
+            }
+            unreachable!()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // Use a disposable subset of the supplied equipment. An image failure
+    // belongs to this item only. An archive failure selects installed readers.
+    fn check_installed_item_retries(directory: &Path) {
+        use std::fs;
+        let root = Scratch::new();
+        let stock = Source::default().load(directory, "IT63", 1, &[]).unwrap();
+        let bitmap = &stock.textures[0].name;
+        assert!(
+            bitmap
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._- ".contains(&c))
+        );
+        assert!(!matches!(bitmap.as_str(), "" | "." | ".."));
+        let packs = root.0.join("graphics/packs");
+        fs::create_dir_all(packs.join("unreadable")).unwrap();
+        for file in ["gequip.s3d", "gequip2.s3d"] {
+            fs::copy(directory.join(file), root.0.join(file)).unwrap();
+            fs::write(packs.join("unreadable").join(file), b"bad archive").unwrap();
+            let member = packs.join("damaged").join(file);
+            fs::create_dir_all(&member).unwrap();
+            fs::write(member.join(bitmap), b"bad image").unwrap();
+        }
+        for file in [
+            "ActorEmittersNew.edd",
+            "omensequip.eqg",
+            "donequip.eqg",
+            "dodequip.eqg",
+        ] {
+            if directory.join(file).try_exists().unwrap() {
+                fs::copy(directory.join(file), root.0.join(file)).unwrap();
+            }
+        }
+        let ids = ["damaged".to_owned()];
+        let mut selected =
+            eq_client_assets::items::ItemModels::open_with_graphics(&root.0, &ids).unwrap();
+        assert!(matches!(
+            selected.model("IT63"),
+            Err(eq_client_assets::LoadError::GraphicsPack(_))
+        ));
+        assert!(!selected.contains("IT10750"));
+        let mut source = Source::default();
+        let item = source.load(&root.0, "IT63", 1, &ids).unwrap();
+        assert_eq!(item.textures[0].rgba8, stock.textures[0].rgba8);
+        assert!(!source.actor_attempted);
+        assert!(
+            source
+                .load(&root.0, "IT10750", 1, &ids)
+                .unwrap()
+                .rig
+                .is_some()
+        );
+
+        let ids = ["unreadable".to_owned()];
+        assert!(matches!(
+            eq_client_assets::items::ItemModels::open_with_graphics(&root.0, &ids),
+            Err(eq_client_assets::LoadError::GraphicsPack(_))
+        ));
+        let mut source = Source::default();
+        assert!(source.load(&root.0, "IT63", 1, &ids).is_some());
+        assert!(!source.actor_attempted);
+        let actor = source
+            .load(&root.0, "IT10750", 1, &ids)
+            .expect("actor-only item after archive retry");
+        assert!(actor.rig.is_some());
+        assert!(source.actor_attempted);
     }
 
     use bevy::asset::RenderAssetUsages;
@@ -460,6 +562,7 @@ mod tests {
         use bevy::mesh::VertexAttributeValues;
 
         let directory = PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
+        check_installed_item_retries(&directory);
         let mut items = eq_client_assets::items::ActorItems::open(&directory)
             .unwrap()
             .unwrap();
