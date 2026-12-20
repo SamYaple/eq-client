@@ -165,6 +165,23 @@ fn missing_and_corrupt_sources_are_distinct_and_reopening_reads_current_bytes() 
 }
 
 #[test]
+fn graphics_startup_keeps_managed_files_out_of_the_stock_fallback() {
+    let root = Installation::new();
+    let ids = ["hd".to_owned()];
+    root.put("hd/tree.png", &png(1));
+    assert!(GraphicsPacks::for_launch(&root.0, &ids).unwrap().selected());
+    let cache = root.0.join(".eq-launcher-graphics");
+    assert!(!cache.exists());
+    fs::create_dir(&cache).unwrap();
+    fs::write(cache.join("switch.json"), b"unfinished").unwrap();
+    assert!(GraphicsPacks::for_launch(&root.0, &ids).is_err());
+    fs::remove_file(cache.join("switch.json")).unwrap();
+    fs::create_dir(cache.join("original")).unwrap();
+    assert!(GraphicsPacks::for_launch(&root.0, &ids).is_err());
+    assert!(!GraphicsPacks::for_launch(&root.0, &[]).unwrap().selected());
+}
+
+#[test]
 fn pack_and_image_lookups_reject_unsafe_or_unrelated_paths() {
     let root = Installation::new();
     root.put("one/tree.bmp", &png(1));

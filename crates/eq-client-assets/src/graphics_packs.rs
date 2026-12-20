@@ -48,6 +48,14 @@ impl GraphicsPacks {
         directories(&installation.join("graphics"), ids, "graphics").map(Self)
     }
 
+    /// Select packs at startup only when the installation can supply the originals.
+    ///
+    /// # Errors
+    /// Returns selection errors or refuses an unresolved managed installation.
+    pub fn for_launch(installation: &Path, ids: &[String]) -> io::Result<Self> {
+        Self::open(installation, ids)
+    }
+
     /// Open one original archive's texture sources once per load. A pack may
     /// contain an S3D or a directory named after the S3D or EQG archive.
     ///
