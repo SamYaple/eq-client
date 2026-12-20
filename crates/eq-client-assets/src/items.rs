@@ -149,6 +149,15 @@ impl ItemModels {
         self.models.contains_key(&model_key(name))
     }
 
+    /// Build a model using the original textures, keeping the selected readers
+    /// for the next request.
+    ///
+    /// # Errors
+    /// The installed texture could not be read or decoded.
+    pub fn installed_model(&mut self, name: &str) -> Result<Option<ItemModel>, LoadError> {
+        self.model(name)
+    }
+
     /// Builds a model with its textures; None when no archive has it.
     ///
     /// # Errors
@@ -185,6 +194,63 @@ impl ItemModels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_item_replacement_can_draw_the_original_without_losing_the_next_override() {
+        use crate::graphics_packs::tests::{Installation, png};
+        let root = Installation::new();
+        let path = root.0.join("gequip.s3d");
+        let data = crate::test_world::archive(&[("a.bmp", png(1)), ("b.bmp", png(2))]);
+        std::fs::write(&path, data).unwrap();
+        root.put("hd/gequip.s3d/a.bmp", &png(9));
+        root.put("hd/gequip.s3d/b.bmp", b"broken");
+        let packs = crate::GraphicsPacks::open(&root.0, &["hd".into()]).unwrap();
+        let part = |name: &str| StagedPrimitive {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: Vec::new(),
+            indices: vec![0, 1, 2],
+            texture: Some(name.to_owned()),
+            texture_coordinates: Vec::new(),
+            material: None,
+            material_reference: None,
+            material_mode: crate::MaterialMode::Opaque,
+            light: Vec::new(),
+        };
+        let mut models = ItemModels {
+            archives: vec![ItemArchive {
+                reader: PfsReader::open(File::open(path).unwrap()).unwrap(),
+                textures: packs.index("gequip.s3d").unwrap(),
+            }],
+            models: HashMap::from([
+                (
+                    "IT63".to_owned(),
+                    Entry {
+                        archive: 0,
+                        primitives: vec![part("a.bmp"), part("b.bmp")],
+                    },
+                ),
+                (
+                    "IT1".to_owned(),
+                    Entry {
+                        archive: 0,
+                        primitives: vec![part("a.bmp")],
+                    },
+                ),
+            ]),
+        };
+        assert!(matches!(
+            models.model("IT63"),
+            Err(LoadError::GraphicsPack(_))
+        ));
+        let bag = models.installed_model("IT63").unwrap().unwrap();
+        assert_eq!(bag.primitives.len(), 2);
+        assert_eq!(bag.primitives[0].texture, Some(0));
+        assert_eq!(bag.primitives[1].texture, Some(1));
+        assert_eq!(bag.textures[0].rgba8[0], 1);
+        assert_eq!(bag.textures[1].rgba8[0], 2);
+        let other = models.model("IT1").unwrap().unwrap();
+        assert_eq!(other.textures[0].rgba8[0], 9);
+    }
 
     #[test]
     fn an_installation_without_item_archives_has_no_models() {

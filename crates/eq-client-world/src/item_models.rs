@@ -311,6 +311,10 @@ mod tests {
                     .is_none()
             );
             assert!(!source.actor_attempted);
+            assert!(
+                source.models.is_some(),
+                "retry opening the installed library once"
+            );
         }
     }
 
