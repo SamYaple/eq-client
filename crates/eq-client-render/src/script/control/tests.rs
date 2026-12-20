@@ -236,18 +236,13 @@ fn submit_request(app: &mut App, id: u64, fields: Value) {
     {
         let mut bridge = app.world_mut().resource_mut::<Bridge>();
         assert!(!bridge.job.pending(Some(0)));
-        bridge.job.start(0, move || Ok(Some(bytes)));
+        // These bytes are already in memory. Deliver them on the next real
+        // receive frame regardless of other tests using the shared pool.
+        bridge.job.stage_ready(0, Ok(Some(bytes)));
     }
     let ms = u64::try_from(app.world().resource::<Time<Real>>().elapsed().as_millis()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        frame(app, ms);
-        if !app.world().resource::<Bridge>().job.pending(Some(0)) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "control request did not settle");
-        std::thread::yield_now();
-    }
+    frame(app, ms);
+    assert!(!app.world().resource::<Bridge>().job.pending(Some(0)));
 }
 
 fn start(app: &mut App, id: u64, source: &str) -> Receipt {

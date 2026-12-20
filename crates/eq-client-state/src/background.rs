@@ -60,6 +60,19 @@ impl<T: Send + 'static> Background<T> {
         self.task = None;
     }
 
+    /// Stage a completed task for tests of the normal poll and handoff path.
+    ///
+    /// # Panics
+    /// Panics if the dedicated executor cannot run its single ready task.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn stage_ready(&mut self, admission: u64, result: T) {
+        let executor = bevy::tasks::ThreadExecutor::new();
+        let task = executor.spawn(std::future::ready(result));
+        assert!(executor.ticker().unwrap().try_tick());
+        assert!(task.is_finished());
+        self.task = Some((admission, task));
+    }
+
     /// A job for this admission that never finishes.
     #[cfg(any(test, feature = "testing"))]
     pub fn keep_pending(&mut self, admission: u64) {
@@ -103,6 +116,20 @@ mod tests {
             );
             std::thread::yield_now();
         }
+    }
+
+    #[test]
+    fn a_completed_job_is_delivered_once_and_only_to_its_admission() {
+        let mut job = Background::default();
+        job.stage_ready(7, 42);
+        assert!(job.pending(Some(7)));
+        assert_eq!(job.poll(Some(7)), Some(42));
+        assert!(!job.pending(Some(7)));
+        assert_eq!(job.poll(Some(7)), None);
+
+        job.stage_ready(7, 43);
+        assert_eq!(job.poll(Some(8)), None);
+        assert_eq!(job.poll(Some(7)), None);
     }
 
     #[test]
