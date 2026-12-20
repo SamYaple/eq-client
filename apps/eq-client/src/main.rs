@@ -281,6 +281,10 @@ struct Arguments {
     #[arg(long)]
     ui_skin: Option<String>,
 
+    /// Read a named pack in maps/packs/ (repeat in draw order). Save edits under maps/player/.
+    #[arg(long, value_name = "ID")]
+    map_pack: Vec<String>,
+
     /// A sound font (`.sf2`) for the zones' music, which the installation
     /// plays as MIDI sequences; without one music is silent. Any `.sf2` the
     /// installation ships is not used: the synthesizer refuses those as they
@@ -559,17 +563,23 @@ fn parse_arguments() -> (Arguments, Option<PathBuf>) {
 /// launch preset's, else the standard one.
 fn eq_directory(
     given: Option<PathBuf>,
+    map_packs: &[String],
     start: Option<&(presets::Presets, logins::Launch)>,
 ) -> PathBuf {
     let launch_installation =
         start.and_then(|(presets, launch)| presets.list[launch.preset].installation.clone());
-    given
+    let directory = given
         .or(launch_installation)
         .or_else(default_eq_directory)
         .unwrap_or_else(|| {
             eprintln!("error: pass --eq-dir or set EQ_CLIENT_DIR");
             std::process::exit(2);
-        })
+        });
+    if let Err(error) = eq_client_assets::maps::validate_map_packs(&directory, map_packs) {
+        eprintln!("error: cannot select map packs: {error}");
+        std::process::exit(2);
+    }
+    directory
 }
 
 /// Startup problems print to stderr before the viewer exists; once it
@@ -659,7 +669,7 @@ fn main() {
             eprintln!("error: {error}");
             std::process::exit(2);
         });
-    let eq_directory = eq_directory(arguments.eq_dir.take(), start.as_ref());
+    let eq_directory = eq_directory(arguments.eq_dir.take(), &arguments.map_pack, start.as_ref());
     let client = start
         .as_ref()
         .map(|(presets, launch)| run_client(presets, launch.preset, mode, &eq_directory));
@@ -950,6 +960,7 @@ fn viewer_config(
         hide_script_pointer: arguments.hide_script_pointer,
         local_session: local,
         ui_skin: arguments.ui_skin,
+        map_packs: arguments.map_pack,
         bench: arguments
             .bench
             .map(|output| eq_client_render::bench::BenchConfig {

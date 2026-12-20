@@ -32,46 +32,11 @@ pub fn read_pack_layers(
 ) -> io::Result<Vec<MapSource>> {
     let zone = crate::zone_name(zone)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-    let mut selected = BTreeSet::new();
     if ids.is_empty() {
         return Err(invalid("no map packs selected"));
     }
-    for id in ids {
-        if !valid_id(id) || !selected.insert(id.to_ascii_lowercase()) {
-            return Err(invalid("invalid or duplicate map pack ID"));
-        }
-    }
-    let maps = installation.join("maps");
-    directory(&maps)?;
-    let packs = maps.join("packs");
-    directory(&packs)?;
-    let mut found = BTreeMap::new();
-    for entry in fs::read_dir(&packs)? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        let key = name.to_ascii_lowercase();
-        if selected.contains(&key) && found.insert(key, name).is_some() {
-            return Err(invalid("ambiguous map pack directory"));
-        }
-    }
-    let mut layers = Vec::new();
-    for id in ids {
-        let name = found
-            .get(&id.to_ascii_lowercase())
-            .filter(|name| name.as_str() == *id)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, format!("missing map pack {id}"))
-            })?;
-        let folder = packs.join(name);
-        directory(&folder)?;
-        read_folder(&folder, zone, Some(name), &mut layers)?;
-    }
-    if layers.is_empty() {
-        read_folder(&maps, zone, None, &mut layers)?;
-    }
-    Ok(layers)
+    let selection = ids.iter().map(|&id| id.to_owned()).collect::<Vec<_>>();
+    Ok(sources(installation, zone, &selection)?.files)
 }
 
 fn invalid(reason: &str) -> io::Error {
@@ -100,7 +65,7 @@ fn valid_id(id: &str) -> bool {
         )
 }
 
-fn metadata(path: &Path) -> io::Result<fs::Metadata> {
+pub(super) fn metadata(path: &Path) -> io::Result<fs::Metadata> {
     let info = fs::symlink_metadata(path)?;
     #[cfg(windows)]
     {
@@ -112,41 +77,161 @@ fn metadata(path: &Path) -> io::Result<fs::Metadata> {
     Ok(info)
 }
 
-fn directory(path: &Path) -> io::Result<()> {
+pub(super) fn directory(path: &Path) -> io::Result<()> {
     if !metadata(path)?.is_dir() {
         return Err(invalid("expected a map directory"));
     }
     Ok(())
 }
 
-fn read_folder(
-    folder: &Path,
-    zone: &str,
-    pack: Option<&str>,
-    out: &mut Vec<MapSource>,
-) -> io::Result<()> {
-    let mut files = BTreeMap::<(usize, String), PathBuf>::new();
-    for entry in fs::read_dir(folder)? {
-        let path = entry?.path();
+/// Validate a launcher's ordered selection against this installation.
+/// An empty list uses conventional maps and requires no packs folder.
+///
+/// # Errors
+/// A selected pack is missing, ambiguous, linked or has an invalid ID.
+pub fn validate_map_packs(installation: &Path, ids: &[String]) -> io::Result<()> {
+    directories(&installation.join("maps"), ids).map(drop)
+}
+
+fn directories(maps: &Path, ids: &[String]) -> io::Result<Vec<PathBuf>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut selected = BTreeSet::new();
+    for id in ids {
+        if !valid_id(id) || !selected.insert(id.to_ascii_lowercase()) {
+            return Err(invalid("invalid or duplicate map pack ID"));
+        }
+    }
+    directory(maps)?;
+    let packs = maps.join("packs");
+    directory(&packs)?;
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir(&packs)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let key = name.to_ascii_lowercase();
+        if selected.contains(&key) && found.insert(key, name).is_some() {
+            return Err(invalid("ambiguous map pack directory"));
+        }
+    }
+    ids.iter()
+        .map(|id| {
+            if found.get(&id.to_ascii_lowercase()) != Some(id) {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("missing map pack {id}"),
+                ));
+            }
+            let folder = packs.join(id);
+            directory(&folder)?;
+            Ok(folder)
+        })
+        .collect()
+}
+
+#[derive(Default)]
+pub(super) struct Sources {
+    pub files: Vec<MapSource>,
+    pub unreadable: [bool; 4],
+}
+
+pub(super) fn sources(installation: &Path, zone: &str, ids: &[String]) -> io::Result<Sources> {
+    let maps = installation.join("maps");
+    let mut result = Sources::default();
+    for (id, folder) in ids.iter().zip(directories(&maps, ids)?) {
+        result.read_folder(&folder, zone, Some(id), true)?;
+    }
+    if result.files.is_empty() {
+        result.read_folder(&maps, zone, None, !ids.is_empty())?;
+    }
+    Ok(result)
+}
+
+// Conventional base and toolbar files have canonical paths, even if a
+// directory listing is unavailable. Keep their individual read failures.
+fn paths(folder: &Path, zone: &str, strict: bool) -> io::Result<Vec<(String, PathBuf)>> {
+    let mut files = BTreeMap::new();
+    if !strict {
+        files.insert((0, String::new()), Some(folder.join(format!("{zone}.txt"))));
+        for layer in 1..=3 {
+            files.insert(
+                (1, layer.to_string()),
+                Some(folder.join(format!("{zone}_{layer}.txt"))),
+            );
+        }
+    }
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => Some(entries),
+        Err(e) if strict => return Err(e),
+        Err(_) => None,
+    };
+    for entry in entries.into_iter().flatten() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) if strict => return Err(e),
+            Err(_) => continue,
+        };
+        let path = entry.path();
         let Some(number) = super::layer_digits(&path, zone) else {
             continue;
         };
+        if !strict
+            && (!number.parse::<u32>().is_ok_and(|n| n > 3)
+                || !entry.file_type().is_ok_and(|kind| kind.is_file()))
+        {
+            continue;
+        }
         let key = (number.len(), number.to_owned());
-        if files.insert(key, path).is_some() {
-            return Err(invalid("ambiguous map layer"));
+        if let Some(slot) = files.get_mut(&key) {
+            if strict {
+                return Err(invalid("ambiguous map layer"));
+            }
+            *slot = None;
+        } else {
+            files.insert(key, Some(path));
         }
     }
-    for ((_, number), path) in files {
-        if !metadata(&path)?.is_file() {
-            return Err(invalid("expected an ordinary map file"));
+    Ok(files
+        .into_iter()
+        .filter_map(|((_, number), path)| Some((number, path?)))
+        .collect())
+}
+
+impl Sources {
+    fn read_folder(
+        &mut self,
+        folder: &Path,
+        zone: &str,
+        pack: Option<&str>,
+        strict: bool,
+    ) -> io::Result<()> {
+        for (number, path) in paths(folder, zone, strict)? {
+            if strict && !metadata(&path)?.is_file() {
+                return Err(invalid("expected an ordinary map file"));
+            }
+            match fs::read(path) {
+                Ok(bytes) => self.files.push(MapSource {
+                    pack: pack.map(str::to_owned),
+                    number: (!number.is_empty()).then_some(number),
+                    text: super::latin1(&bytes),
+                }),
+                Err(e) if strict => return Err(e),
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    if let Some(flag) = self
+                        .unreadable
+                        .get_mut(number.parse::<usize>().unwrap_or(0))
+                    {
+                        *flag = true;
+                    }
+                }
+                Err(_) => {}
+            }
         }
-        out.push(MapSource {
-            pack: pack.map(str::to_owned),
-            number: (!number.is_empty()).then_some(number),
-            text: super::latin1(&fs::read(path)?),
-        });
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -160,3 +160,86 @@ fn symbolic_links_and_case_collisions_are_not_pack_sources() {
         assert!(read_pack_layers(&install.0, "else", &["red"]).is_err());
     }
 }
+#[test]
+fn installed_geometry_keeps_its_origin_while_only_player_labels_round_trip() {
+    use crate::maps::{MapLayer, ZoneMap};
+    let install = Installation::new();
+    let original = b"; pack\nP 0,0,0,1,2,3,1,Place\nL 1,2,3,4,5,6,7,8,9";
+    install.put("packs/z/lake_1.txt", original);
+    install.put("packs/a/lake_1.txt", original);
+    install.put("packs/a/lake_9999999999999999999999.txt", original);
+    install.put("lake_1.txt", b"conventional");
+    let ids = ["z".to_owned(), "a".to_owned()];
+    let load = || {
+        ZoneMap::load_with_packs(&install.0, "lake", &ids)
+            .unwrap()
+            .unwrap()
+    };
+    let mut map = load();
+    let list = map.installed.as_ref().unwrap();
+    assert_eq!(
+        list.iter()
+            .map(|item| (item.pack.as_deref(), item.number.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            (Some("z"), Some("1")),
+            (Some("a"), Some("1")),
+            (Some("a"), Some("9999999999999999999999"))
+        ]
+    );
+    assert_eq!((map.lines.len(), map.labels.len()), (3, 3));
+    for n in 0..3 {
+        assert_eq!(map.lines[n].layer, MapLayer::Installed(n));
+        assert_eq!(map.labels[n].layer, map.lines[n].layer);
+        assert_eq!(map.layer_visible(map.lines[n].layer, [false; 3]), n == 2);
+        assert!(map.layer_visible(map.labels[n].layer, [true; 3]));
+    }
+    assert_eq!(map.layer_text(1), "");
+    map.read("; mine\nP 1,2,3,4,5,6,1,Player", 1);
+    map.save(&install.0, "lake").unwrap();
+    let again = load();
+    assert_eq!(again, map);
+    assert_eq!(again.labels[3].layer, MapLayer::Local(1));
+    assert_eq!(
+        fs::read(install.0.join("maps/lake_1.txt")).unwrap(),
+        b"conventional"
+    );
+    for id in ids {
+        assert_eq!(
+            fs::read(install.0.join(format!("maps/packs/{id}/lake_1.txt"))).unwrap(),
+            original
+        );
+    }
+}
+
+#[test]
+fn pack_fallback_and_empty_zones_keep_saves_separate_even_with_hard_links() {
+    use crate::maps::{MapLayer, ZoneMap};
+    let install = Installation::new();
+    let original = b"P 0,0,0,1,2,3,1,Original";
+    install.put("packs/one/other.txt", b"");
+    install.put("lake_1.txt", original);
+    let load = |name| {
+        ZoneMap::load_with_packs(&install.0, name, &["one".to_owned()])
+            .unwrap()
+            .unwrap()
+    };
+    let mut map = load("lake");
+    assert_eq!(map.labels[0].layer, MapLayer::Installed(0));
+    assert_eq!(map.installed.as_ref().unwrap()[0].pack, None);
+    let maps = install.0.join("maps");
+    fs::create_dir(maps.join("player")).unwrap();
+    fs::hard_link(maps.join("lake_1.txt"), maps.join("player/lake_1.txt")).unwrap();
+    map.read("P 1,2,3,4,5,6,1,Mine", 1);
+    map.save(&install.0, "lake").unwrap();
+    assert_eq!(fs::read(maps.join("lake_1.txt")).unwrap(), original);
+    assert_eq!(load("lake"), map);
+    let mut empty = load("nowhere");
+    empty.read("P 1,2,3,4,5,6,1,First", 3);
+    empty.save(&install.0, "nowhere").unwrap();
+    assert_eq!(empty, load("nowhere"));
+    assert!(!maps.join("nowhere_3.txt").exists());
+    fs::create_dir(maps.join("player/nowhere_2.txt")).unwrap();
+    assert!(ZoneMap::load_with_packs(&install.0, "nowhere", &["one".into()]).is_err());
+    assert!(empty.save(&install.0, "nowhere").is_err());
+}

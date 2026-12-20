@@ -218,6 +218,26 @@ unless changed in saved bindings. EqMac uses these as a Titanium-aligned fallbac
 It uses the
 installed map window when usable and a movable, minimizable fallback otherwise.
 Local map files add lines and labels; entity positions work without them.
+
+To combine installed maps, start the client with one `--map-pack ID` per
+folder, for example `--map-pack Atlas --map-pack Trails`. Use the exact
+directory names from `maps/packs/`. Each folder can contain `gfaydark.txt`,
+`gfaydark_1.txt`, `gfaydark_10.txt` and other numbered zone files. Missing
+numbers are fine. A missing or duplicate pack fails startup.
+
+The client draws packs in command-line order and layers in numeric order.
+Later lines paint over earlier ones. Clicking overlapping labels still picks
+the first visible label. The three layer switches affect the matching
+numbers across all packs. Base files and higher layers stay visible.
+If none of the selected packs supplies a zone, the client reads that zone
+from `maps/`. Ambiguous aliases like `_04` and `_4` in the same folder
+prevent loading that zone's map in pack mode.
+
+In pack mode the installed and fallback files are read-only. Add your own
+labels on layers 1–3. The client saves them under `maps/player/` and loads
+them after the installed layers, even if you switch packs next time.
+Omit all pack flags to use conventional map loading and saving again.
+
 Drag a map edge or corner to resize it. The border takes the drag before map
 panning, while the interior keeps its usual pan, zoom and marker controls.
 The plain fallback and installed map skins remember their

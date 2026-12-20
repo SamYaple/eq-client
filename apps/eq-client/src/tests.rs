@@ -413,3 +413,15 @@ fn window_sizes_are_a_positive_width_and_height() {
     assert!(parse_window_size("0x1080").is_err());
     assert!(parse_window_size("1920x-1080").is_err());
 }
+
+#[test]
+fn map_pack_flags_preserve_selection_order_and_do_not_select_by_default() {
+    let options =
+        Arguments::try_parse_from(["eq-client", "--map-pack", "Zoom", "--map-pack", "Atlas.2"])
+            .unwrap();
+    assert_eq!(options.map_pack, ["Zoom", "Atlas.2"]);
+    assert_eq!(
+        Arguments::try_parse_from(["eq-client"]).unwrap().map_pack,
+        Vec::<String>::new()
+    );
+}

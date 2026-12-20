@@ -212,6 +212,8 @@ const ZOOM_STEPS: i32 = 8;
 pub(crate) struct MapView {
     /// The zone whose map is loaded, and its map if the installation has one.
     zone: Option<(String, Option<ZoneMap>)>,
+    /// A refused pack must never redirect a later label save to conventional maps.
+    load_failed: bool,
     /// Zone admission, so reconnecting to the same zone drops old selections.
     admission: Option<u64>,
     /// Stable extent chosen by Nearby or Fit all, independent of moving spawns.
@@ -248,6 +250,7 @@ impl Default for MapView {
     fn default() -> Self {
         Self {
             zone: None,
+            load_failed: false,
             admission: None,
             bounds: None,
             projection: None,
@@ -374,9 +377,19 @@ pub(crate) fn load(
         || view.zone.as_ref().is_none_or(|(loaded, _)| loaded != zone)
     {
         let saved = leaving(&mut view);
-        let map = directory.and_then(|directory| ZoneMap::load(directory, zone));
+        let (map, load_failed) = match directory {
+            Some(root) => match ZoneMap::load_with_packs(root, zone, &settings.0.map_packs) {
+                Ok(map) => (map, false),
+                Err(error) => {
+                    warn!("Could not load map for {zone}: {error}");
+                    (None, true)
+                }
+            },
+            None => (None, !settings.0.map_packs.is_empty()),
+        };
         *view = MapView {
             zone: Some((zone.to_owned(), map)),
+            load_failed,
             admission: world.session_id(),
             saved,
             ..default()
@@ -500,7 +513,7 @@ pub(crate) fn buttons(
                 }
             }
             MapButton::AddLabel => {
-                if view.zone.is_some() {
+                if view.zone.is_some() && !view.load_failed {
                     dialog.open(labels::Draft::add());
                 }
             }
@@ -642,17 +655,6 @@ pub(crate) fn draw(
     }
 }
 
-/// The three toolbar switches control their own numbered layers. The
-/// base map and additional read-only layers are always part of the map.
-fn layer_visible(layer: u32, layers: [bool; 3]) -> bool {
-    match layer {
-        1 => layers[0],
-        2 => layers[1],
-        3 => layers[2],
-        _ => true,
-    }
-}
-
 /// Rebuild local geometry labels only when the map image changes.
 fn draw_labels(
     commands: &mut Commands,
@@ -663,7 +665,7 @@ fn draw_labels(
 ) {
     commands.entity(canvas).with_children(|canvas| {
         for (index, label) in map.labels.iter().enumerate() {
-            if !layer_visible(label.layer, layers) {
+            if !map.layer_visible(label.layer, layers) {
                 continue;
             }
             let at = projection.place(Vec2::new(label.at[0], label.at[1]));
@@ -774,7 +776,7 @@ fn picture(
     let (width, height) = (size.x.max(1), size.y.max(1));
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     for line in &map.lines {
-        if !layer_visible(line.layer, layers) {
+        if !map.layer_visible(line.layer, layers) {
             continue;
         }
         let from = projection.place(Vec2::new(line.from[0], line.from[1]));
@@ -1046,7 +1048,7 @@ mod tests {
             from,
             to,
             color: [0, 0, 0],
-            layer,
+            layer: eq_client_assets::maps::MapLayer::Local(layer),
         };
         ZoneMap {
             lines: vec![
@@ -1058,10 +1060,176 @@ mod tests {
         }
     }
 
+    fn geometry_scene(
+        root: &std::path::Path,
+        capabilities: Vec<eq_client_core::Capability>,
+        choices: Vec<eq_client_core::Capability>,
+    ) -> (App, Entity) {
+        use crate::online::testing as session;
+        use eq_client_core::WorldEvent;
+        let mut online = OnlineState::new(true);
+        session::news(
+            &mut online,
+            [WorldEvent::Entered {
+                capabilities,
+                choices,
+                session_id: 1,
+                zone: "gfaydark".into(),
+                player: Box::new(session::player(1)),
+                far_clip: None,
+                spell_landing_flag: None,
+                zone_id: 54,
+            }],
+        );
+        let mut app = App::new();
+        app.insert_resource(online)
+            .init_resource::<crate::ViewerSettings>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<MapView>()
+            .init_resource::<MapMotion>()
+            .init_resource::<Presentation>()
+            .add_systems(Update, (load, draw).chain());
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .eq_directory = Some(root.to_owned());
+        let canvas = app
+            .world_mut()
+            .spawn((
+                MapCanvas,
+                ImageNode::default(),
+                ComputedNode {
+                    size: Vec2::splat(500.0),
+                    ..default()
+                },
+            ))
+            .id();
+
+        (app, canvas)
+    }
+
+    fn pack_scene(root: &std::path::Path, ids: &[&str]) -> (App, Entity) {
+        let (mut app, canvas) = geometry_scene(root, Vec::new(), Vec::new());
+        app.world_mut()
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .map_packs = ids.iter().map(|id| (*id).to_owned()).collect();
+        app.update();
+        (app, canvas)
+    }
+
+    fn has_ink(app: &App, canvas: Entity, color: [u8; 4]) -> bool {
+        let world = app.world();
+        let image = &world.get::<ImageNode>(canvas).unwrap().image;
+        world
+            .resource::<Assets<Image>>()
+            .get(image)
+            .unwrap()
+            .data
+            .as_ref()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .contains(&color)
+    }
+
+    fn pack_root() -> std::path::PathBuf {
+        for counter in 0.. {
+            let root = std::env::temp_dir()
+                .join(format!("map-selection-{}-{counter}", std::process::id()));
+            match std::fs::create_dir(&root) {
+                Ok(()) => return root,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn selected_packs_share_draw_and_pick_order_but_only_player_labels_are_writable() {
+        use std::fs;
+        let root = pack_root();
+        let maps = root.join("maps");
+        for (name, label, r) in [("z", "First", 17), ("a", "Second", 65)] {
+            let pack = maps.join("packs").join(name);
+            fs::create_dir_all(&pack).unwrap();
+            fs::write(
+                pack.join("gfaydark_1.txt"),
+                format!("L -100,0,0,100,0,0,{r},45,93\nP 0,0,0,1,2,3,1,{label}"),
+            )
+            .unwrap();
+        }
+        fs::write(
+            maps.join("packs/a/gfaydark_10.txt"),
+            "L -100,100,0,100,100,0,75,45,93\nP 0,100,0,1,2,3,1,Extra",
+        )
+        .unwrap();
+        let (mut app, canvas) = pack_scene(&root, &["z", "a"]);
+        // The later line paints last. Label picking keeps the ordinary first-hit rule.
+        assert!(has_ink(&app, canvas, [65, 45, 93, 255]));
+        assert!(!has_ink(&app, canvas, [17, 45, 93, 255]));
+        {
+            let mut view = app.world_mut().resource_mut::<MapView>();
+            let point = view.label_point(canvas, "First").unwrap();
+            assert_eq!(view.label_point(canvas, "Second"), None);
+            view.label = view.label_at(point);
+            assert_eq!(view.label, Some(0));
+            let mut draft = labels::Draft::edit(0, view.selected_label().unwrap().1);
+            draft.text = "Changed".into();
+            view.finish(draft, None);
+            view.remove_label();
+            view.move_label([10.; 3]);
+            assert!(!view.unsaved);
+            assert_eq!(view.label_point(canvas, "First"), Some(point));
+            view.layers[0] = false;
+        }
+        app.update();
+        assert!(!has_ink(&app, canvas, [65, 45, 93, 255]));
+        assert!(has_ink(&app, canvas, [75, 45, 93, 255]));
+        {
+            let mut view = app.world_mut().resource_mut::<MapView>();
+            assert_eq!(view.label_point(canvas, "First"), None);
+            assert!(view.label_point(canvas, "Extra").is_some());
+            let mut draft = labels::Draft::add();
+            draft.text = "Mine".into();
+            view.finish(draft, Some([-100., 0., 0.]));
+            fs::write(maps.join("player"), b"obstruction").unwrap();
+            assert_eq!(view.save(Some(&root)), None);
+            assert!(view.unsaved);
+            fs::remove_file(maps.join("player")).unwrap();
+            assert!(view.save(Some(&root)).is_some());
+        }
+        assert!(!maps.join("gfaydark_1.txt").exists());
+        assert!(maps.join("player/gfaydark_1.txt").is_file());
+        let (other, canvas) = pack_scene(&root, &["a", "z"]);
+        assert!(has_ink(&other, canvas, [17, 45, 93, 255]));
+        let view = other.world().resource::<MapView>();
+        assert!(view.label_point(canvas, "Second").is_some());
+        assert!(view.label_point(canvas, "Mine").is_some());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unavailable_pack_cannot_redirect_a_save_to_the_conventional_folder() {
+        let root = pack_root();
+        let maps = root.join("maps");
+        std::fs::create_dir_all(maps.join("packs")).unwrap();
+        let file = maps.join("gfaydark_1.txt");
+        std::fs::write(&file, b"preserved").unwrap();
+        let (mut app, _) = pack_scene(&root, &["gone"]);
+        let mut view = app.world_mut().resource_mut::<MapView>();
+        assert!(view.load_failed);
+        view.finish(labels::Draft::add(), Some([0.; 3]));
+        assert!(!view.unsaved);
+        assert_eq!(view.save(Some(&root)), None);
+        assert_eq!(std::fs::read(&file).unwrap(), b"preserved");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn local_geometry_draws_whether_the_session_offers_the_map_or_leaves_it_to_the_player() {
-        use crate::online::testing as session;
-        use eq_client_core::{Capability, WorldEvent};
+        use eq_client_core::Capability;
 
         let root = std::env::temp_dir().join(format!("eq-map-capability-{}", std::process::id()));
         let folder = root.join("maps");
@@ -1076,54 +1244,9 @@ mod tests {
             (vec![Capability::Map], vec![]),
             (vec![], vec![]),
         ] {
-            let mut online = OnlineState::new(true);
-            session::news(
-                &mut online,
-                [WorldEvent::Entered {
-                    capabilities,
-                    choices,
-                    session_id: 1,
-                    zone: "gfaydark".into(),
-                    player: Box::new(session::player(1)),
-                    far_clip: None,
-                    spell_landing_flag: None,
-                    zone_id: 54,
-                }],
-            );
-            let mut app = App::new();
-            app.insert_resource(online)
-                .init_resource::<crate::ViewerSettings>()
-                .init_resource::<Assets<Image>>()
-                .init_resource::<MapView>()
-                .init_resource::<MapMotion>()
-                .init_resource::<Presentation>()
-                .add_systems(Update, (load, draw).chain());
-            app.world_mut()
-                .resource_mut::<crate::ViewerSettings>()
-                .0
-                .eq_directory = Some(root.clone());
-            let canvas = app
-                .world_mut()
-                .spawn((
-                    MapCanvas,
-                    ImageNode::default(),
-                    ComputedNode {
-                        size: Vec2::splat(500.0),
-                        ..default()
-                    },
-                ))
-                .id();
+            let (mut app, canvas) = geometry_scene(&root, capabilities, choices);
             app.update();
-            let world = app.world();
-            let image = &world.get::<ImageNode>(canvas).unwrap().image;
-            let pixels = world
-                .resource::<Assets<Image>>()
-                .get(image)
-                .unwrap()
-                .data
-                .as_ref()
-                .unwrap();
-            assert!(pixels.as_chunks::<4>().0.contains(&[17, 45, 93, 255]));
+            assert!(has_ink(&app, canvas, [17, 45, 93, 255]));
         }
         std::fs::remove_file(folder.join("gfaydark.txt")).unwrap();
         std::fs::remove_dir(folder).unwrap();

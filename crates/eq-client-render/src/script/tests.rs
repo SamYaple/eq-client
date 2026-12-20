@@ -6329,14 +6329,14 @@ fn scripted_map(source: &str) -> App {
         map,
         windows::{Shown, WindowId},
     };
-    use eq_client_assets::maps::{MapLabel, ZoneMap};
+    use eq_client_assets::maps::{MapLabel, MapLayer, ZoneMap};
     let steps = parse::parse(source, Path::new("synthetic")).unwrap();
     let (mut app, _) = background(steps);
     app.add_message::<bevy::window::WindowEvent>()
         .add_systems(Update, (map::buttons, map::navigate, map::draw).chain());
     let label = |x, layer, text: &str| MapLabel {
         at: [x, 0., 0.],
-        layer,
+        layer: MapLayer::Local(layer),
         text: text.into(),
         color: [1, 2, 3],
         size: 1,
@@ -6462,7 +6462,13 @@ click("map", "remove_label")
         .resource::<crate::map::MapView>()
         .selected_label()
         .unwrap();
-    assert_eq!((label.layer, label.text.as_str()), (10, "Layer Ten Mark"));
+    assert_eq!(
+        (label.layer, label.text.as_str()),
+        (
+            eq_client_assets::maps::MapLayer::Local(10),
+            "Layer Ten Mark"
+        )
+    );
 }
 
 #[test]

@@ -26,7 +26,7 @@ use bevy::{
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
 };
-use eq_client_assets::maps::{MapLabel, ZoneMap};
+use eq_client_assets::maps::{MapLabel, MapLayer, ZoneMap};
 
 const WINDOW: WindowId = WindowId::EditLabel;
 /// The longest label the dialog takes, as Save Map writes at most 255
@@ -338,9 +338,9 @@ pub(crate) fn feet(position: eq_client_core::WorldPosition, race: u32, size: f32
     [-position.x, -position.y, position.z - 0.625 * size]
 }
 
-/// Labels on extra layers can be selected, but Save Map never writes those files.
+/// Installed labels and extra layers can be selected but never edited.
 pub(super) fn editable(label: &MapLabel) -> bool {
-    label.layer <= 3
+    matches!(label.layer, MapLayer::Local(0..=3))
 }
 
 impl MapView {
@@ -352,6 +352,9 @@ impl MapView {
     /// The map to add a label to: the zone's, or an empty one for a zone
     /// the installation has no map for, so its labels can still be saved.
     fn map_or_new(&mut self) -> Option<&mut ZoneMap> {
+        if self.load_failed {
+            return None;
+        }
         self.zone
             .as_mut()
             .map(|(_, map)| map.get_or_insert_with(ZoneMap::default))
@@ -375,7 +378,7 @@ impl MapView {
         }
         let map = self.zone.as_ref()?.1.as_ref()?;
         let mut matches = map.labels.iter().enumerate().filter_map(|(index, label)| {
-            if label.text != name || !super::layer_visible(label.layer, self.layers) {
+            if label.text != name || !map.layer_visible(label.layer, self.layers) {
                 return None;
             }
             let at = projection.place(Vec2::new(label.at[0], label.at[1]));
@@ -397,7 +400,7 @@ impl MapView {
     /// Done on the label dialog: adds the label at `feet` on the layer being
     /// edited, or changes the one it was opened for.
     pub(crate) fn finish(&mut self, draft: Draft, feet: Option<[f32; 3]>) {
-        let layer = u32::from(self.editing);
+        let layer = MapLayer::Local(u32::from(self.editing));
         let Draft {
             target,
             text,
@@ -463,15 +466,21 @@ impl MapView {
     }
 
     /// Save Map: writes layers 1 to 3, and gives the zone's name for the
-    /// line that follows, its first letter upper-cased, whether or not a
-    /// file could be written.
+    /// line that follows. Preserve conventional save feedback. A failed
+    /// player-layer write in pack mode stays dirty while this map is open.
     pub(crate) fn save(&mut self, eq_directory: Option<&std::path::Path>) -> Option<String> {
+        if self.load_failed {
+            return None;
+        }
         let (zone, map) = self.zone.as_ref()?;
         let empty = ZoneMap::default();
         if let Some(folder) = eq_directory
             && let Err(error) = map.as_ref().unwrap_or(&empty).save(folder, zone)
         {
             warn!("Could not save the map of {zone}: {error}");
+            if map.as_ref().is_some_and(|map| map.installed.is_some()) {
+                return None;
+            }
         }
         let mut letters = zone.chars();
         let named = letters
@@ -502,7 +511,7 @@ fn label_at(
         return None;
     }
     map.labels.iter().position(|label| {
-        super::layer_visible(label.layer, layers)
+        map.layer_visible(label.layer, layers)
             && projection
                 .place(Vec2::new(label.at[0], label.at[1]))
                 .distance(point)
@@ -520,7 +529,7 @@ mod tests {
             color: [1, 2, 3],
             size: 2,
             text: text.into(),
-            layer,
+            layer: MapLayer::Local(layer),
         }
     }
 
@@ -552,7 +561,16 @@ mod tests {
             .unwrap()
             .labels
             .iter()
-            .map(|label| (label.text.clone(), label.at, label.layer))
+            .map(|label| {
+                (
+                    label.text.clone(),
+                    label.at,
+                    match label.layer {
+                        MapLayer::Local(n) => n,
+                        MapLayer::Installed(_) => panic!("expected local label"),
+                    },
+                )
+            })
             .collect()
     }
 
@@ -618,7 +636,7 @@ mod tests {
         let (_, edited) = view.selected_label().unwrap();
         assert_eq!(
             (edited.text.as_str(), edited.size, edited.at, edited.layer),
-            ("Old bank", 3, [5.0, 0.0, 0.0], 0)
+            ("Old bank", 3, [5.0, 0.0, 0.0], MapLayer::Local(0))
         );
 
         view.move_label([7.0, 8.0, 9.0]);
@@ -696,7 +714,7 @@ mod tests {
         let label = map.labels[0].clone();
         assert_eq!(
             (label.text.as_str(), label.size, label.layer),
-            ("Camp", 3, 1)
+            ("Camp", 3, MapLayer::Local(1))
         );
         assert_eq!(label.at, [-10.0, 0.0, -3.75]);
 

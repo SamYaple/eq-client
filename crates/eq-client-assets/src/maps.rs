@@ -5,9 +5,28 @@
 //! label's spaces written as `_`). A map's x and y are the world's negated,
 //! so they grow to the east and to the south.
 mod packs;
-pub use packs::{MapSource, read_pack_layers};
+mod player;
+pub use packs::{MapSource, read_pack_layers, validate_map_packs};
 
 use std::path::Path;
+
+/// Identity of a line or label in its owning map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapLayer {
+    /// Base or numbered local file. In pack mode only player files are local.
+    Local(u32),
+    /// Index in the ordered read-only source list, independent of layer number.
+    Installed(usize),
+}
+
+/// One read-only layer in a pack selection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledLayer {
+    /// Exact pack ID, or None for a conventional file used as fallback.
+    pub pack: Option<String>,
+    /// Normalized positive decimal suffix, or None for a base file.
+    pub number: Option<String>,
+}
 
 /// One line of a zone map.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,8 +37,8 @@ pub struct MapLine {
     pub to: [f32; 3],
     /// Its colour.
     pub color: [u8; 3],
-    /// The file it came from: 0 for the base map or the numeric layer suffix.
-    pub layer: u32,
+    /// The file it came from.
+    pub layer: MapLayer,
 }
 
 /// One labelled point of a zone map.
@@ -33,13 +52,15 @@ pub struct MapLabel {
     pub size: u8,
     /// Its words, spaces restored.
     pub text: String,
-    /// The file it came from: 0 for the base map or the numeric layer suffix.
-    pub layer: u32,
+    /// The file it came from.
+    pub layer: MapLayer,
 }
 
 /// A zone's map: its lines and labels from every file the installation has.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ZoneMap {
+    /// Read-only origins in draw order. None retains conventional load and save.
+    pub installed: Option<Vec<InstalledLayer>>,
     /// The lines, in file order.
     pub lines: Vec<MapLine>,
     /// The labelled points, in file order.
@@ -58,41 +79,95 @@ impl ZoneMap {
     /// could reach outside the folder has none.
     #[must_use]
     pub fn load(eq_directory: &Path, zone: &str) -> Option<Self> {
-        let zone = crate::zone_name(zone).ok()?;
-        let folder = eq_directory.join("maps");
-        let mut map = Self::default();
-        let mut found = false;
-        for layer in 0..=3u8 {
-            let name = if layer == 0 {
-                format!("{zone}.txt")
+        Self::load_with_packs(eq_directory, zone, &[])
+            .ok()
+            .flatten()
+    }
+
+    /// Read conventional maps or an ordered pack selection. In pack mode
+    /// even an empty zone retains its separate player save destination.
+    ///
+    /// # Errors
+    /// Invalid zone or pack, ambiguous installed layer, or failed read in pack mode.
+    pub fn load_with_packs(
+        eq_directory: &Path,
+        zone: &str,
+        ids: &[String],
+    ) -> std::io::Result<Option<Self>> {
+        let zone = crate::zone_name(zone)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        let sources = packs::sources(eq_directory, zone, ids)?;
+        if ids.is_empty() && sources.files.is_empty() {
+            return Ok(None);
+        }
+        let mut map = Self {
+            installed: (!ids.is_empty()).then(Vec::new),
+            unreadable: sources.unreadable,
+            ..Self::default()
+        };
+        for file in sources.files {
+            let layer = if let Some(installed) = &mut map.installed {
+                let index = installed.len();
+                installed.push(InstalledLayer {
+                    pack: file.pack,
+                    number: file.number,
+                });
+                MapLayer::Installed(index)
             } else {
-                format!("{zone}_{layer}.txt")
+                MapLayer::Local(
+                    file.number
+                        .as_deref()
+                        .unwrap_or("0")
+                        .parse()
+                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?,
+                )
             };
-            match std::fs::read(folder.join(name)) {
-                Ok(bytes) => {
-                    found = true;
-                    map.read(&latin1(&bytes), u32::from(layer));
-                }
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    map.unreadable[usize::from(layer)] = true;
-                }
-                Err(_) => {}
-            }
+            map.read_layer(&file.text, layer);
         }
-        for (layer, path) in extra_layers(&folder, zone) {
-            if let Ok(bytes) = std::fs::read(path) {
-                found = true;
-                map.read(&latin1(&bytes), layer);
-            }
+        if map.installed.is_some() {
+            player::load(&mut map, &eq_directory.join("maps"), zone)?;
         }
-        found.then_some(map)
+        Ok(Some(map))
+    }
+
+    /// The same numbered toolbar switch applies across all selected packs.
+    /// Base files and extra layers are visible independently of the switches.
+    #[must_use]
+    pub fn layer_visible(&self, layer: MapLayer, switches: [bool; 3]) -> bool {
+        let number = match layer {
+            MapLayer::Local(number) => number,
+            MapLayer::Installed(index) => {
+                let Some(source) = self.installed.as_ref().and_then(|list| list.get(index)) else {
+                    return false;
+                };
+                match source.number.as_deref() {
+                    Some("1") => 1,
+                    Some("2") => 2,
+                    Some("3") => 3,
+                    _ => return true,
+                }
+            }
+        };
+        match number {
+            1 => switches[0],
+            2 => switches[1],
+            3 => switches[2],
+            _ => true,
+        }
     }
 
     /// Adds the lines and labels of one file's text; a line it cannot read
     /// is kept as it is ([`ZoneMap::kept`]).
     pub fn read(&mut self, text: &str, layer: u32) {
+        self.read_layer(text, MapLayer::Local(layer));
+    }
+
+    fn read_layer(&mut self, text: &str, layer: MapLayer) {
         for line in text.lines() {
-            if !self.read_line(line.trim(), layer) && !line.trim().is_empty() {
+            if !self.read_line(line.trim(), layer)
+                && !line.trim().is_empty()
+                && let MapLayer::Local(layer) = layer
+            {
                 self.kept
                     .push((layer, line.trim_end_matches('\r').to_owned()));
             }
@@ -101,7 +176,7 @@ impl ZoneMap {
 
     /// Adds one line of a file: a map line or a label; false when it is
     /// neither.
-    fn read_line(&mut self, line: &str, layer: u32) -> bool {
+    fn read_line(&mut self, line: &str, layer: MapLayer) -> bool {
         if let Some(rest) = line.strip_prefix('L') {
             let numbers: Vec<f32> = rest
                 .split(',')
@@ -172,14 +247,22 @@ impl ZoneMap {
         for (_, line) in self.kept.iter().filter(|(kept, _)| *kept == layer) {
             let _ = write!(text, "{line}\r\n");
         }
-        for line in self.lines.iter().filter(|line| line.layer == layer) {
+        for line in self
+            .lines
+            .iter()
+            .filter(|line| line.layer == MapLayer::Local(layer))
+        {
             let ([x1, y1, z1], [x2, y2, z2], [red, green, blue]) = (line.from, line.to, line.color);
             let _ = write!(
                 text,
                 "L {x1:.4}, {y1:.4}, {z1:.4},  {x2:.4}, {y2:.4}, {z2:.4},  {red}, {green}, {blue}\r\n"
             );
         }
-        for label in self.labels.iter().filter(|label| label.layer == layer) {
+        for label in self
+            .labels
+            .iter()
+            .filter(|label| label.layer == MapLayer::Local(layer))
+        {
             let ([x, y, z], [red, green, blue], size) = (label.at, label.color, label.size);
             let words: String = label
                 .text
@@ -195,7 +278,8 @@ impl ZoneMap {
         text
     }
 
-    /// Writes layers 1 to 3 to `maps/<zone>_1.txt` to `maps/<zone>_3.txt`,
+    /// In pack mode only the player files under maps/player/ are written.
+    /// Otherwise writes layers 1 to 3 to `maps/<zone>_1.txt` to `maps/<zone>_3.txt`,
     /// replacing them, as the original's Save Map does; the base map
     /// (`<zone>.txt`) is never written, and neither is a layer whose file
     /// could not be read. The text is written a byte a character, as it was
@@ -210,6 +294,9 @@ impl ZoneMap {
         let zone = crate::zone_name(zone)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
         let folder = eq_directory.join("maps");
+        if self.installed.is_some() {
+            return player::save(self, &folder, zone);
+        }
         let mut first = Ok(());
         for layer in 1..=3u8 {
             if self.unreadable[usize::from(layer)] {
@@ -227,37 +314,6 @@ impl ZoneMap {
         }
         first
     }
-}
-
-/// Discover only files for this zone. The three toolbar layers keep their
-/// original load and save rules. A higher suffix is read-only and need not
-/// have a predecessor. Ambiguous aliases (such as 4 and 04) are skipped.
-fn extra_layers(folder: &Path, zone: &str) -> impl Iterator<Item = (u32, std::path::PathBuf)> {
-    let mut paths = std::collections::BTreeMap::new();
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(layer) = extra_layer(&path, zone) else {
-                continue;
-            };
-            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
-                paths
-                    .entry(layer)
-                    .and_modify(|file| *file = None)
-                    .or_insert(Some(path));
-            }
-        }
-    }
-    paths
-        .into_iter()
-        .filter_map(|(layer, path)| Some((layer, path?)))
-}
-
-fn extra_layer(path: &Path, zone: &str) -> Option<u32> {
-    layer_digits(path, zone)?
-        .parse()
-        .ok()
-        .filter(|&layer| layer > 3)
 }
 
 /// Empty digits denote the base map. Normalize aliases before detecting
@@ -319,13 +375,13 @@ mod tests {
                     from: [1.5, -2.0, 0.0],
                     to: [3.0, 4.0, 1.0],
                     color: [64, 64, 64],
-                    layer: 0,
+                    layer: MapLayer::Local(0),
                 },
                 MapLine {
                     from: [0.0, 0.0, 0.0],
                     to: [-5.0, 0.0, 0.0],
                     color: [255, 0, 0],
-                    layer: 2,
+                    layer: MapLayer::Local(2),
                 }
             ]
         );
@@ -399,7 +455,7 @@ mod tests {
             color: [0; 3],
             size: 1,
             text: "\u{3042}".into(),
-            layer: 3,
+            layer: MapLayer::Local(3),
         });
         map.save(&folder, "inside").unwrap();
         assert_eq!(std::fs::read(maps.join("inside_1.txt")).unwrap(), first);
@@ -426,7 +482,7 @@ mod tests {
                 color: [0; 3],
                 size: 1,
                 text: "New one".into(),
-                layer: 1,
+                layer: MapLayer::Local(1),
             },
         );
         let text = map.layer_text(1);
@@ -478,7 +534,10 @@ mod tests {
         let ids = |map: &ZoneMap| {
             map.labels
                 .iter()
-                .map(|label| label.layer)
+                .map(|label| match label.layer {
+                    MapLayer::Local(n) => n,
+                    MapLayer::Installed(_) => panic!("expected a conventional layer"),
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(&map), [4, 10, 256, u32::MAX]);

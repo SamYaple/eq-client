@@ -188,14 +188,14 @@ fn geometry_map() -> ZoneMap {
             from,
             to,
             color: [60, 65, 70],
-            layer: 0,
+            layer: eq_client_assets::maps::MapLayer::Local(0),
         })
         .collect(),
         labels: vec![MapLabel {
             at: [0.0, -220.0, 0.0],
             text: "Synthetic courtyard".into(),
             color: [50, 50, 50],
-            layer: 0,
+            layer: eq_client_assets::maps::MapLayer::Local(0),
             size: 1,
         }],
         ..ZoneMap::default()
