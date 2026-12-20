@@ -1,10 +1,20 @@
 # Publishing a Windows client release
 
-Use **Actions → Release candidate → Run workflow** on reviewed `main`.
-Enter the proposed tag, for example `v0.2.0`. The version must match
-the workspace package version. The workflow rejects existing tags.
-Record the run URL and its full source revision. A release uses one
-successful run for both validation and packaging.
+## Before enabling tag releases
+
+Protect `v*` tags with a GitHub ruleset. Restrict creation to approved
+release maintainers and prevent changes and deletion. A tag can otherwise
+select a commit with a modified workflow. Review changes to both reusable
+workflow pins together, including Dependabot updates. Use the same full
+commit SHA for both calls.
+
+## Build a candidate
+
+Review the intended commit on `main` and record its full revision. Confirm
+that `apps/eq-client` inherits the workspace version. Push a new stable
+`vX.Y.Z` tag on that commit matching the workspace version. The tag push
+starts **Release candidate**. Record the run URL and confirm the tag and
+run resolve to the reviewed commit.
 
 Every release requires both platforms in the on-demand CI suite, even
 when the download targets Windows alone. Windows runs
@@ -16,8 +26,9 @@ requirements and whether they ran.
 
 Only after both platforms pass can a separate Windows runner build the
 locked release executable and test its help and version output outside
-the checkout. Attestation requires all three jobs to pass. The workflow
-has no release publishing permission.
+the checkout. Only the shared draft job can write a release. It checks
+the artifact, attests all five files and creates a draft for review.
+The workflow does not publish it.
 
 ## Verify the candidate
 
@@ -30,20 +41,24 @@ exactly five files. For tag `vX.Y.Z` these are
 - `SHA256SUMS` covering the preceding four files
 
 Compare the revision to the reviewed main commit and the run head.
-Verify all four checksums. For the executable, `SHA256SUMS` and
-`SOURCE_COMMIT`, verify GitHub provenance with the expected revision
-from the run. The example uses shell variables `file` and `revision`.
+Verify all four checksums. Check provenance for each of the five files
+using the expected tag, source revision and reviewed shared workflow SHA.
+Set `tag` to the full tag including `v`, `revision` to the reviewed client
+commit and `shared_sha` to the 40-character pin from that commit's
+`.github/workflows/release.yml`.
 
 ```sh
-gh attestation verify "$file" --repo eq-p99-tools/eq-client \
-  --signer-workflow eq-p99-tools/eq-client/.github/workflows/release.yml \
-  --source-ref refs/heads/main --source-digest "$revision" \
-  --deny-self-hosted-runners
+set -eu
+for file in "eq-client-${tag}-x86_64-pc-windows-msvc.exe" LICENSE \
+  THIRD-PARTY-NOTICES.md SOURCE_COMMIT SHA256SUMS
+do
+  gh attestation verify "$file" --repo eq-p99-tools/eq-client \
+    --signer-workflow eq-p99-tools/release-workflows/.github/workflows/draft.yml \
+    --signer-digest "$shared_sha" \
+    --source-ref "refs/tags/$tag" --source-digest "$revision" \
+    --deny-self-hosted-runners
+done
 ```
-
-A branch can change its own workflow guard, so require the exact
-`--source-ref`, `--source-digest` and `--signer-workflow` above and never
-promote a candidate that fails verification.
 
 Confirm the verified invocation matches the selected run. Check the
 executable on Windows in a clean folder before promotion. Its
@@ -52,15 +67,14 @@ checkout. The player supplies game data separately.
 
 ## Promote the same bytes
 
-1. Recheck tag availability and ancestry on main. Create a GitHub release
-   draft targeting the full revision. Include the source, workflow and run
-   links, target, size, digest and any validation limits in the notes.
-2. Upload only the five verified files. Download the draft into a fresh
-   directory and compare the complete file list, byte sizes and hashes to
-   the run artifact. Stop on any difference.
-3. After approval, publish the unchanged draft. Verify the remote tag
-   resolves to the expected revision and repeat the comparisons on the
-   public downloads before sharing a launcher pin.
+1. Recheck tag resolution and main ancestry. Review the draft notes.
+   Include the source, workflow and run links, target, size, digest and
+   any validation limits.
+2. Download the draft into a fresh directory and compare the complete
+   file list, sizes and hashes to the run artifact. Stop on any difference.
+3. After approval, publish the unchanged draft. Verify the remote tag and
+   compare the public downloads again before sharing a launcher pin.
+   Keep launcher update metadata and signing separate from this workflow.
 
 Keep published versions stable. Use a new version for a replacement.
 A checksum downloaded alongside a binary needs an independent trust

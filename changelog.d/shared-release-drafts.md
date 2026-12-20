@@ -1,0 +1,1 @@
+- Build Windows release candidates from stable version tags and prepare a draft with verified checksums and GitHub provenance for all five release files.
