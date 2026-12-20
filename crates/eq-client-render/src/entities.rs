@@ -346,7 +346,7 @@ impl Resolve for NearbyEntities {
                             // Human stand-in for the rest of the zone, so it is
                             // said once.
                             source.character(&zone, code, &donors).inspect_err(|error| {
-                                warn!("Model {code} unavailable in {zone}: {error}")
+                                warn!("Model {code} unavailable in {zone}: {error}");
                             })
                         },
                     )
