@@ -36,7 +36,7 @@ jobs:
     if: inputs.platform == 'linux'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       # The audio backend links ALSA even when tests do not open a device.
       - name: Install Linux build dependencies
         run: |
@@ -59,7 +59,7 @@ jobs:
     name: Native Windows tests
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ inputs.toolchain || '1.99.0' }}
