@@ -4,6 +4,10 @@ name: Linux AppImage candidate
 on:
   workflow_dispatch:
   workflow_call:
+    outputs:
+      digest:
+        description: SHA-256 of the AppImage checked by every smoke job
+        value: ${{ jobs.package.outputs.digest }}
 
 permissions:
   contents: read
@@ -20,6 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: python3 -B -m unittest discover -s contrib -p test_release_metadata.py
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update

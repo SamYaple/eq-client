@@ -148,6 +148,102 @@ class ReleaseMetadata(unittest.TestCase):
             },
         )
 
+    def platform_inputs(self):
+        self.app = self.dist.parent / "linux"
+        self.app.mkdir()
+        (self.app / self.linux).write_bytes(b"portable")
+        self.output = self.dist.parent / "verified"
+        self.notices = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
+        for name in self.notices:
+            text = (metadata.ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+            (self.dist / name).write_bytes(text.replace(b"\n", b"\r\n"))
+        self.windows_files = [self.windows, *self.notices, "SOURCE_COMMIT"]
+        self.refresh_windows_sums()
+        self.argv = [
+            "release_metadata.py",
+            "stage",
+            "--windows",
+            str(self.dist),
+            "--linux",
+            str(self.app),
+            "--tag",
+            "v2.3.4",
+            "--source",
+            self.commit,
+            "--run-id",
+            "123",
+            "--windows-sha256",
+            hashlib.sha256(b"exe").hexdigest().upper(),
+            "--linux-sha256",
+            hashlib.sha256(b"portable").hexdigest(),
+            "--output",
+            str(self.output),
+        ]
+
+    def refresh_windows_sums(self):
+        lines = [
+            f"{hashlib.sha256((self.dist / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in self.windows_files
+        ]
+        (self.dist / "SHA256SUMS").write_bytes("".join(lines).encode())
+
+    def stage(self):
+        with (
+            patch("sys.argv", self.argv),
+            patch.object(metadata, "identity", return_value=(self.version, self.commit)),
+        ):
+            metadata.main()
+
+    def test_stage_binds_both_jobs_to_one_ordered_inventory_without_overwriting(self):
+        self.platform_inputs()
+        self.stage()
+        names = [self.windows, self.linux, *self.notices, "SOURCE_COMMIT", "eq-client-release.json"]
+        self.assertCountEqual([p.name for p in self.output.iterdir()], [*names, "SHA256SUMS"])
+        for name in names[:-1]:
+            folder = self.app if name == self.linux else self.dist
+            self.assertEqual((self.output / name).read_bytes(), (folder / name).read_bytes())
+        expected = self.collect(dist=self.output, targets=[WINDOWS, LINUX])
+        self.assertEqual(
+            (self.output / names[-1]).read_bytes(), (json.dumps(expected, indent=2) + "\n").encode()
+        )
+        lines = [
+            f"{hashlib.sha256((self.output / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in names
+        ]
+        self.assertEqual((self.output / "SHA256SUMS").read_bytes(), "".join(lines).encode())
+        with self.assertRaises(FileExistsError):
+            self.stage()
+
+    def test_stage_rejects_substitution_even_with_updated_artifact_checksums(self):
+        self.platform_inputs()
+        for path in (self.dist / self.windows, self.app / self.linux, self.dist / "LICENSE"):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(b"substituted")
+                self.refresh_windows_sums()
+                with self.assertRaises(ValueError):
+                    self.stage()
+                self.assertFalse(self.output.exists())
+                path.write_bytes(original)
+                self.refresh_windows_sums()
+
+    def test_stage_rejects_missing_extra_or_inconsistent_inputs(self):
+        self.platform_inputs()
+        for folder in (self.app, self.dist):
+            extra = folder / "extra"
+            extra.write_bytes(b"unexpected")
+            with self.assertRaises(ValueError):
+                self.stage()
+            extra.unlink()
+        (self.dist / "SHA256SUMS").write_bytes(b"wrong")
+        with self.assertRaises(ValueError):
+            self.stage()
+        self.refresh_windows_sums()
+        (self.app / self.linux).unlink()
+        with self.assertRaises(ValueError):
+            self.stage()
+        self.assertFalse(self.output.exists())
+
     def test_checkout_version_must_be_inherited_and_numeric(self):
         manifest = self.dist / "Cargo.toml"
         client = self.dist / "apps/eq-client/Cargo.toml"

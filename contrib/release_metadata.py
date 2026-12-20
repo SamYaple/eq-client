@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -31,9 +33,13 @@ def identity(root):
     return version, commit
 
 
-def measure(path):
+def require_file(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"expected a regular file at {path}")
+
+
+def measure(path):
+    require_file(path)
     digest = hashlib.sha256()
     size = 0
     with path.open("rb") as data:
@@ -45,8 +51,12 @@ def measure(path):
     return {"size": size, "sha256": digest.hexdigest()}
 
 
+def filename(tag, target):
+    return f"eq-client-{tag}-{target}.{SUFFIX[target]}"
+
+
 def package(dist, tag, target):
-    name = f"eq-client-{tag}-{target}.{SUFFIX[target]}"
+    name = filename(tag, target)
     triples = [target] if target != MAC else ["aarch64-apple-darwin", "x86_64-apple-darwin"]
     return {
         "target": target,
@@ -122,22 +132,86 @@ def collect(dist, version, commit, tag, source, run_id, targets, record=None):
     }
 
 
+def checksums(entries):
+    return "".join(f"{digest}  {name}\n" for name, digest in entries).encode("ascii")
+
+
+def stage(args, version, commit):
+    """Combine the two verified jobs in a fresh directory without executing their files."""
+    exe = filename(f"v{version}", WINDOWS)
+    app = filename(f"v{version}", LINUX)
+    notices = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
+    windows = [exe, *notices, "SOURCE_COMMIT"]
+    for folder, names in ((args.windows, [*windows, "SHA256SUMS"]), (args.linux, [app])):
+        if folder.is_symlink() or {p.name for p in folder.iterdir()} != set(names):
+            raise ValueError(f"unexpected inventory in {folder}")
+        for name in names:
+            require_file(folder / name)
+
+    if args.output.exists() or args.output.is_symlink():
+        raise FileExistsError(args.output)
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as work:
+        dist = Path(work) / "files"
+        dist.mkdir()
+        for name in windows:
+            shutil.copyfile(args.windows / name, dist / name)
+        shutil.copyfile(args.linux / app, dist / app)
+        doc = collect(dist, version, commit, args.tag, args.source, args.run_id, [WINDOWS, LINUX])
+        digests = {a["name"]: a["sha256"] for a in doc["assets"]}
+        if digests[exe] != args.windows_sha256.lower() or digests[app] != args.linux_sha256.lower():
+            raise ValueError("package differs from the verified job output")
+
+        for name in notices:
+            # The two checkout hosts may use different line endings.
+            staged = (dist / name).read_bytes().replace(b"\r\n", b"\n")
+            if staged != (ROOT / name).read_bytes().replace(b"\r\n", b"\n"):
+                raise ValueError(f"{name} differs from the release source")
+        for name in windows[1:]:
+            digests[name] = measure(dist / name)["sha256"]
+        if (args.windows / "SHA256SUMS").read_bytes() != checksums(
+            (name, digests[name]) for name in windows
+        ):
+            raise ValueError("Windows checksums disagree with the staged files")
+
+        manifest = dist / "eq-client-release.json"
+        write_record(manifest, doc)
+        digests[manifest.name] = measure(manifest)["sha256"]
+        (dist / "SHA256SUMS").write_bytes(checksums(digests.items()))
+        dist.rename(args.output)
+
+
+def write_record(path, result):
+    with path.open("x", encoding="utf-8", newline="\n") as output:
+        json.dump(result, output, indent=2)
+        output.write("\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     mac = commands.add_parser("mac-record", help="record the verified installed Mac binary")
     mac.add_argument("installed", type=Path)
     release = commands.add_parser("collect", help="generate eq-client-release.json")
-    release.add_argument("--tag", required=True)
-    release.add_argument("--source", required=True)
-    release.add_argument("--run-id", required=True)
+    combine = commands.add_parser("stage", help="stage verified Windows and Linux artifacts")
+    combine.add_argument("--windows", type=Path, required=True)
+    combine.add_argument("--linux", type=Path, required=True)
+    combine.add_argument("--windows-sha256", required=True)
+    combine.add_argument("--linux-sha256", required=True)
+    for command in (release, combine):
+        command.add_argument("--tag", required=True)
+        command.add_argument("--source", required=True)
+        command.add_argument("--run-id", required=True)
     release.add_argument("--target", action="append", choices=SUFFIX, required=True)
     release.add_argument("--mac-record", type=Path)
     for command in (mac, release):
         command.add_argument("--dist", type=Path, required=True)
+    for command in (mac, release, combine):
         command.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     version, commit = identity(ROOT)
+    if args.command == "stage":
+        stage(args, version, commit)
+        return
     if args.command == "mac-record":
         result = mac_record(args.dist, args.installed, version, commit)
     else:
@@ -147,9 +221,7 @@ def main():
         result = collect(
             args.dist, version, commit, args.tag, args.source, args.run_id, args.target, record
         )
-    with args.output.open("x", encoding="utf-8", newline="\n") as output:
-        json.dump(result, output, indent=2)
-        output.write("\n")
+    write_record(args.output, result)
 
 
 if __name__ == "__main__":

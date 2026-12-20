@@ -25,3 +25,16 @@ Schema 1 identifies the product, Cargo version, tag, full commit and decimal run
 Collection checks source and package identity against the requested inputs. The release workflow must verify the complete inventory, tag protection, signatures and provenance separately. Treat metadata from an unauthenticated download as untrusted. Launchers should use independently authenticated pins for detection without executing files.
 
 Run the portable tests with `python3 -B -m unittest discover -s contrib -p test_release_metadata.py`.
+
+## Staging Windows and Linux together
+
+Use the `stage` command for a two-platform rehearsal after the Windows signature and smoke checks and the entire Linux AppImage workflow succeed. Download `windows-x64` and `linux-x64-appimage` from that run into separate fresh directories. Take the Windows digest from the signing job's `signed-sha256` output and the Linux digest from the reusable workflow's `digest` output. Require both jobs to succeed even if an output is already available.
+
+```bash
+python3 -B contrib/release_metadata.py stage \
+    --windows "$windows" --linux "$linux" --output "$work/combined" \
+    --windows-sha256 "$SIGNED_SHA256" --linux-sha256 "$APPIMAGE_SHA256" \
+    --tag "$TAG" --source "$SOURCE" --run-id "$GITHUB_RUN_ID"
+```
+
+The output directory must be new. Staging checks the exact input filenames, both executable digests, Windows checksums, notices and source. It preserves both packages byte for byte and writes `eq-client-release.json`. The combined `SHA256SUMS` covers the EXE, AppImage, LICENSE, THIRD-PARTY-NOTICES.md, SOURCE_COMMIT and JSON in that order. Pass all seven files through shared verification and attestation together once the draft workflow accepts this inventory. The command does not publish or authenticate the inputs.
