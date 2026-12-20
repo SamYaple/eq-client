@@ -4,6 +4,9 @@
 //! g, b`) and labelled points (`P x, y, z, r, g, b, size, label`, the
 //! label's spaces written as `_`). A map's x and y are the world's negated,
 //! so they grow to the east and to the south.
+mod packs;
+pub use packs::{MapSource, read_pack_layers};
+
 use std::path::Path;
 
 /// One line of a zone map.
@@ -251,14 +254,28 @@ fn extra_layers(folder: &Path, zone: &str) -> impl Iterator<Item = (u32, std::pa
 }
 
 fn extra_layer(path: &Path, zone: &str) -> Option<u32> {
+    layer_digits(path, zone)?
+        .parse()
+        .ok()
+        .filter(|&layer| layer > 3)
+}
+
+/// Empty digits denote the base map. Normalize aliases before detecting
+/// duplicates, without requiring a pack layer to fit a fixed-width integer.
+fn layer_digits<'a>(path: &'a Path, zone: &str) -> Option<&'a str> {
     if !path.extension()?.to_str()?.eq_ignore_ascii_case("txt") {
         return None;
     }
-    let (stem, suffix) = path.file_stem()?.to_str()?.rsplit_once('_')?;
-    if !stem.eq_ignore_ascii_case(zone) || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
+    let stem = path.file_stem()?.to_str()?;
+    if stem.eq_ignore_ascii_case(zone) {
+        return Some("");
     }
-    suffix.parse().ok().filter(|&layer| layer > 3)
+    let (name, suffix) = stem.rsplit_once('_')?;
+    let digits = suffix.trim_start_matches('0');
+    (name.eq_ignore_ascii_case(zone)
+        && !digits.is_empty()
+        && digits.bytes().all(|byte| byte.is_ascii_digit()))
+    .then_some(digits)
 }
 
 /// A file's bytes as text, a character each, as the program reads them
