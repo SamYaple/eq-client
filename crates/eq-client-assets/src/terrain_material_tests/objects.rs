@@ -34,6 +34,10 @@ fn actor(world: &mut WorldFile, name: &str, sprite: i32) {
 }
 
 fn object_world(incomplete: Option<Incomplete>) -> Vec<u8> {
+    model_world(incomplete, "TWO_ACTORDEF")
+}
+
+fn model_world(incomplete: Option<Incomplete>, second: &str) -> Vec<u8> {
     let mut world = WorldFile::new(OLD_FORMAT);
     let a = bitmap(&mut world, &["a.png"]);
     let b = bitmap(&mut world, &["b.png"]);
@@ -99,11 +103,7 @@ fn object_world(incomplete: Option<Incomplete>) -> Vec<u8> {
         let sprite = world.fragment(0x2d, words(&[0, mesh.cast_unsigned(), 0]));
         actor(
             &mut world,
-            if index == 0 {
-                "ONE_ACTORDEF"
-            } else {
-                "TWO_ACTORDEF"
-            },
+            if index == 0 { "ONE_ACTORDEF" } else { second },
             sprite,
         );
         sprites.push(sprite);
@@ -317,4 +317,67 @@ fn zone_pack_keeps_terrain_and_object_animation_members_in_their_own_archives() 
         1
     );
     assert_eq!(stock.collision, solid.collision);
+}
+
+#[test]
+fn item_packs_follow_the_winning_archive_and_start_each_model_with_fresh_indices() {
+    use crate::items::ItemModels;
+    use crate::test_world::archive;
+
+    let dir = crate::graphics_packs::tests::Installation::new();
+    // Skip gequip2. ONE is present twice and must still come from gequip.
+    for (stem, second, value) in [
+        ("gequip", "TWO_ACTORDEF", 1),
+        ("gequip3", "THREE_ACTORDEF", 3),
+    ] {
+        write_archive(
+            &dir.0,
+            &format!("{stem}.s3d"),
+            &[
+                (&format!("{stem}.wld"), model_world(None, second)),
+                ("a.png", png([value, 0, 0, 255])),
+            ],
+        );
+    }
+    dir.put(
+        "low/gequip.s3d",
+        &archive(&[("gequip.wld", vec![0]), ("a.png", png([7, 0, 0, 255]))]),
+    );
+    dir.put("high/gequip.s3d/a.png", &png([9, 0, 0, 255]));
+    dir.put("high/gequip2.s3d/a.png", &png([2, 0, 0, 255]));
+    dir.put("high/gequip3.s3d/a.png", &png([8, 0, 0, 255]));
+    let mut stock = ItemModels::open(&dir.0).unwrap();
+    for (ids, first, third) in [
+        (vec![], 1, 3),
+        (vec!["low".into()], 7, 3),
+        (vec!["low".into(), "high".into()], 9, 8),
+        (vec!["high".into(), "low".into()], 7, 8),
+    ] {
+        let mut items = ItemModels::open_with_graphics(&dir.0, &ids).unwrap();
+        assert_eq!(items.len(), stock.len());
+        for (key, expected) in [
+            ("ONE", first),
+            ("THREE", third),
+            ("TWO", first),
+            ("ONE", first),
+        ] {
+            let model = items.model(key).unwrap().unwrap();
+            let original = stock.model(key).unwrap().unwrap();
+            assert_eq!(model.flat, original.flat);
+            assert_eq!(model.primitives.len(), original.primitives.len());
+            for (part, before) in model.primitives.iter().zip(&original.primitives) {
+                assert_eq!(part.positions, before.positions);
+                assert_eq!(part.indices, before.indices);
+            }
+            let index = model.primitives.iter().find_map(|p| p.texture).unwrap();
+            assert_eq!(model.textures[index].rgba8[0], expected, "{ids:?} {key}");
+        }
+    }
+    dir.put("high/gequip.s3d/a.png", b"broken");
+    let mut items = ItemModels::open_with_graphics(&dir.0, &["low".into(), "high".into()]).unwrap();
+    assert!(matches!(
+        items.model("ONE"),
+        Err(crate::LoadError::GraphicsPack(_))
+    ));
+    assert!(items.model("THREE").unwrap().is_some());
 }
