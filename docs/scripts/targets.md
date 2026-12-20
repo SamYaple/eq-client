@@ -235,6 +235,7 @@ The script pointer glides to the thing's middle on screen, and the click acts on
 - With the toolbar open, `click("map_label", "Layer", "Ten", "Mark")` clicks the anchor of the unique visible label named `Layer Ten Mark`. Use the displayed words, including case. Missing, ambiguous or covered labels stop the script. Labels on higher layers can be selected but remain read-only.
 - `map_search names` or `map_search landmark`: focus the name search or the landmark box. Then `press(...)` types into it, as for any box.
 - `map_watch clear`, `map_watch track`, `map_watch track_selected` or `map_watch list`: clear the search, track the searched name, track (or stop tracking) the inspected entity's name, or open the watch list.
+- `map_pack ID` toggles one listed pack across all its layers. Open the list with `click("map_watch", "list")` first, then use the exact pack ID, for example `click("map_pack", "Atlas-HD.4")`. The same click restores a hidden pack.
 - `map_watch remove NAME`: the remove control of the watch row showing NAME. A name of several words is given as several arguments, such as `click("map_watch", "remove", "a", "rare", "guard")`.
 - `map_marker admission id revision`: a spawn's marker, which pins it in the inspector. The report's surroundings line lists the tuple for the 64 nearest spawns as `map_markers` (with how many there are), and the map shows every known spawn. A stale admission or revision is refused, as for a click in the world. A marker that isn't drawn can't be clicked.
 - `map_inspector clear`: the inspector's Clear.

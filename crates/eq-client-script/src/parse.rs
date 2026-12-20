@@ -612,6 +612,8 @@ pub enum MapControl {
     TrackSelected,
     /// Opens or closes the watch list.
     WatchList,
+    /// The visibility switch of the listed map pack with this exact ID.
+    Pack(&'static str),
     /// The remove control of the watch row with this name.
     RemoveWatch(&'static str),
     /// The marker of a spawn, by the ids a report gives; its click pins it.
@@ -1837,6 +1839,9 @@ fn map_control(words: &[&str]) -> Result<MapControl, String> {
         ["map_watch", "track"] => MapControl::Track,
         ["map_watch", "track_selected"] => MapControl::TrackSelected,
         ["map_watch", "list"] => MapControl::WatchList,
+        ["map_pack", id] if !id.is_empty() && id.len() <= 255
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) =>
+            MapControl::Pack(keep_map_name((*id).to_owned())),
         ["map_watch", "remove", name @ ..] => MapControl::RemoveWatch(shown_name(name)?),
         ["map_marker", admission, id, revision] => MapControl::Marker {
             admission: admission.parse().map_err(|_| "expected an admission ID")?,
@@ -1856,7 +1861,7 @@ fn map_control(words: &[&str]) -> Result<MapControl, String> {
         ["map_style", "outlines"] => MapControl::Outlines,
         _ => return Err(concat!(
             "expected map_search names|landmark, map_watch clear|track|track_selected|list|remove NAME, ",
-            "map_marker ADMISSION ID REVISION, map_inspector clear, map_target, ",
+            "map_pack ID, map_marker ADMISSION ID REVISION, map_inspector clear, map_target, ",
             "map_landmarks toggle|save|remove|locate NAME, or map_style less|more|style|lock|outlines"
         ).into()),
     })
@@ -1866,19 +1871,24 @@ fn map_control(words: &[&str]) -> Result<MapControl, String> {
 /// spaces: printable, 1 to 64 bytes. Kept for the run, once per name, as
 /// [`screen_id`] keeps its names.
 fn shown_name(words: &[&str]) -> Result<&'static str, String> {
-    static NAMES: std::sync::Mutex<std::collections::BTreeSet<&'static str>> =
-        std::sync::Mutex::new(std::collections::BTreeSet::new());
     let name = words.join(" ");
     if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
         return Err("expected a name as the map shows it, up to 64 bytes".into());
     }
+    Ok(keep_map_name(name))
+}
+
+// A pack ID can be longer than a watch name. Both identify existing controls.
+fn keep_map_name(name: String) -> &'static str {
+    static NAMES: std::sync::Mutex<std::collections::BTreeSet<&'static str>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
     let mut names = eq_client_core::locks::lock(&NAMES);
     if let Some(kept) = names.get(name.as_str()) {
-        return Ok(kept);
+        return kept;
     }
     let kept: &'static str = Box::leak(name.into_boxed_str());
     names.insert(kept);
-    Ok(kept)
+    kept
 }
 
 /// A skin button's `ScreenID` as a script names it: letters, digits and

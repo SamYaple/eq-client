@@ -556,6 +556,10 @@ fn map_controls_name_the_maps_own_buttons_and_rows() {
         ),
         ("click(\"map_watch\", \"list\")", MapControl::WatchList),
         (
+            "click(\"map_pack\", \"Atlas-HD.4\")",
+            MapControl::Pack("Atlas-HD.4"),
+        ),
+        (
             "click(\"map_watch\", \"remove\", \"a\", \"rare\", \"guard\")",
             MapControl::RemoveWatch("a rare guard"),
         ),
@@ -603,6 +607,9 @@ fn map_controls_name_the_maps_own_buttons_and_rows() {
     for line in [
         "click(\"map_search\", \"items\")",
         "click(\"map_watch\", \"remove\")",
+        "click(\"map_pack\")",
+        "click(\"map_pack\", \"../Atlas\")",
+        "click(\"map_pack\", \"Atlas\", \"Trails\")",
         "click(\"map_marker\", 5, 42)",
         "click(\"map_style\", \"bright\")",
     ] {

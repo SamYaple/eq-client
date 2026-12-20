@@ -3645,6 +3645,58 @@ fn a_map_control_click_presses_the_row_it_names() {
 }
 
 #[test]
+fn a_map_pack_click_presses_only_the_switch_with_that_exact_id() {
+    use crate::map::Control;
+    use crate::online::testing as session;
+
+    let mut online = crate::online::OnlineState::new(true);
+    session::admit(&mut online, 7, session::player(7));
+    let admission = online.world().session_id();
+    let mut app = pointing(Vec::new());
+    let [watch, other, wanted] = [
+        (260.0, Control::Remove("Atlas-HD.4".into())),
+        (
+            320.0,
+            Control::Pack {
+                id: "atlas-hd.4".into(),
+                admission,
+            },
+        ),
+        (
+            380.0,
+            Control::Pack {
+                id: "Atlas-HD.4".into(),
+                admission,
+            },
+        ),
+    ]
+    .map(|(y, control)| {
+        app.world_mut()
+            .spawn((Button, control, laid_out(Vec2::new(240.0, y), 40.0, 1)))
+            .id()
+    });
+    let program = Program::parse(
+        "click(\"map_pack\", \"Atlas-HD.4\")\nwait(1000)",
+        Path::new("."),
+    )
+    .unwrap();
+    app.insert_resource(online)
+        .insert_resource(Script::from_program(program).offline_preview(true));
+    let mut pressed = false;
+    for ms in (0..1000).step_by(16) {
+        frame_at(&mut app, ms);
+        assert_ne!(interaction(&app, watch), Interaction::Pressed);
+        assert_ne!(interaction(&app, other), Interaction::Pressed);
+        if interaction(&app, wanted) == Interaction::Pressed {
+            pressed = true;
+        } else if pressed {
+            return;
+        }
+    }
+    panic!("the named switch never received a press and release");
+}
+
+#[test]
 fn the_reported_markers_leave_out_a_spawn_the_map_cannot_place() {
     use crate::online::testing as session;
     let mut online = crate::online::OnlineState::new(true);

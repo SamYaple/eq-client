@@ -132,6 +132,9 @@ pub(crate) fn is_control(
         Named::Track => matches!(control, Some(Control::WatchQuery)),
         Named::TrackSelected => matches!(control, Some(Control::WatchSelected)),
         Named::WatchList => matches!(control, Some(Control::ToggleList)),
+        Named::Pack(wanted) => {
+            matches!(control, Some(Control::Pack { id, .. }) if id == wanted)
+        }
         Named::RemoveWatch(wanted) => {
             matches!(control, Some(Control::Remove(name)) if name == wanted)
         }
