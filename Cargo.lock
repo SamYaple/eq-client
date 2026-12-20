@@ -2678,6 +2678,7 @@ dependencies = [
  "eq-client-crash",
  "eq-client-render",
  "eq-network",
+ "find-msvc-tools",
  "jiff",
  "serde",
  "serde_json",

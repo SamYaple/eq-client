@@ -22,6 +22,7 @@ repository = "https://github.com/eq-p99-tools/eq-client"
 rust-version = "1.99"
 
 [workspace.dependencies]
+find-msvc-tools = "0.1.12"
 encoding_rs = "0.8"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }

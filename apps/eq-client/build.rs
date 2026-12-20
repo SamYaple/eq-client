@@ -1,5 +1,7 @@
 //! Stamp only this application; libraries keep their normal rebuild behavior.
 mod build_identity;
+#[cfg(windows)]
+mod windows_version;
 
 use std::{env, path::Path};
 
@@ -8,6 +10,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=EQ_CLIENT_BUILD_DIRTY");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_identity.rs");
+    println!("cargo:rerun-if-changed=windows_version.rs");
     let manifest = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets the manifest directory");
     let root = Path::new(&manifest).join("../..");
     let sha = env::var("EQ_CLIENT_BUILD_SHA").ok();
@@ -22,6 +25,8 @@ fn main() {
         watch_git(&root);
     }
     let version = env::var("CARGO_PKG_VERSION").expect("Cargo sets the package version");
+    #[cfg(windows)]
+    windows_version::stamp(&version);
     println!(
         "cargo:rustc-env=EQ_CLIENT_BUILD_IDENTITY={}",
         identity.version(&version)
