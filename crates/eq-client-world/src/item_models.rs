@@ -69,6 +69,7 @@ impl Source {
         directory: &Path,
         key: &str,
         generation: u64,
+        _packs: &[String],
     ) -> Option<eq_client_assets::items::ItemModel> {
         if self.models.is_none() && self.attempted != Some(generation) {
             self.attempted = Some(generation);
@@ -102,6 +103,8 @@ impl Source {
 }
 
 impl ItemLibrary {
+    fn select_graphics(&mut self, _packs: &[String]) {}
+
     /// Releases cached shapes and obsolete reads; active entities retain handles.
     pub fn clear_shapes(&mut self) {
         self.shapes.clear();
@@ -126,7 +129,7 @@ impl ItemLibrary {
         let name = key.to_owned();
         let generation = self.loads.generation();
         self.loads.request(name.clone(), move || {
-            eq_client_core::locks::lock(&source).load(&directory, &name, generation)
+            eq_client_core::locks::lock(&source).load(&directory, &name, generation, &[])
         });
         Asset::Pending
     }
@@ -236,6 +239,54 @@ mod tests {
         drop(active);
         assert!(lifetime.upgrade().is_none());
     }
+    #[test]
+    fn equipment_cache_follows_ordered_packs_and_reopens_them_on_reload() {
+        let mut library = ItemLibrary::default();
+        let a = String::from("first");
+        let b = String::from("second");
+        let mut packs = [a, b];
+        for ids in [&packs[..], &packs[..1], &packs[..]] {
+            check_switch(&mut library, ids);
+        }
+        packs.reverse();
+        check_switch(&mut library, &packs);
+        let source = Arc::clone(&library.source);
+        library.clear_shapes();
+        assert!(!Arc::ptr_eq(&source, &library.source));
+        check_switch(&mut library, &[]);
+    }
+
+    fn check_switch(library: &mut ItemLibrary, ids: &[String]) {
+        let source = Arc::clone(&library.source);
+        let generation = library.loads.generation();
+        library.shapes.insert("IT63".into(), None);
+        library.select_graphics(ids);
+        assert_ne!(library.loads.generation(), generation);
+        assert!(!Arc::ptr_eq(&source, &library.source));
+        assert!(library.shapes.is_empty());
+
+        let selected = Arc::clone(&library.source);
+        let current = library.loads.generation();
+        library.shapes.insert("IT63".into(), None);
+        library.select_graphics(ids);
+        assert!(Arc::ptr_eq(&selected, &library.source));
+        assert_eq!(library.loads.generation(), current);
+        assert!(library.shapes.contains_key("IT63"));
+    }
+
+    #[test]
+    fn a_rejected_equipment_pack_never_falls_through_to_actor_items() {
+        let mut source = Source::default();
+        for key in ["IT63", "IT10"] {
+            assert!(
+                source
+                    .load(Path::new("absent-equipment"), key, 1, &["..".into()])
+                    .is_none()
+            );
+            assert!(!source.actor_attempted);
+        }
+    }
+
     use bevy::asset::RenderAssetUsages;
     use eq_client_assets::{MaterialMode, ZonePrimitive, items::ItemModel};
 
