@@ -23,9 +23,13 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@8729a5b653a39754baa13bcf80faf8ea4b229bca
+    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@96e77325b4382791db01f544fab4df9691e95211
     with:
       app: ma
+
+  linux:
+    needs: validate
+    uses: ./.github/workflows/linux-appimage.yml
 
   check:
     needs: validate
@@ -107,7 +111,7 @@ jobs:
           $hash = (Get-FileHash -LiteralPath "unsigned/$env:WINDOWS_EXE" -Algorithm SHA256).Hash
           if ($hash -cne $env:EXPECTED) { throw 'Unsigned executable changed' }
       - name: Sign the Windows executable
-        uses: eq-p99-tools/release-workflows/actions/sign-windows@8729a5b653a39754baa13bcf80faf8ea4b229bca
+        uses: eq-p99-tools/release-workflows/actions/sign-windows@96e77325b4382791db01f544fab4df9691e95211
         with:
           path: ${{ github.workspace }}/unsigned/${{ env.WINDOWS_EXE }}
         env:
@@ -182,13 +186,50 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  collect:
+    # Wait for the entire Linux workflow, including every smoke test.
+    needs: [validate, sign-windows, verify-windows, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+          path: ${{ runner.temp }}/windows-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x64-appimage
+          path: ${{ runner.temp }}/linux-x64-appimage
+      - name: Verify both packages and collect release metadata
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          SOURCE: ${{ needs.validate.outputs.source }}
+          SIGNED_SHA256: ${{ needs.sign-windows.outputs.signed-sha256 }}
+          APPIMAGE_SHA256: ${{ needs.linux.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python3 -B contrib/release_metadata.py stage \
+            --windows "$RUNNER_TEMP/windows-x64" --linux "$RUNNER_TEMP/linux-x64-appimage" \
+            --windows-sha256 "$SIGNED_SHA256" --linux-sha256 "$APPIMAGE_SHA256" \
+            --tag "$TAG" --source "$SOURCE" --run-id "$GITHUB_RUN_ID" \
+            --output "$RUNNER_TEMP/ma-release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ma-release
+          path: ${{ runner.temp }}/ma-release/
+          if-no-files-found: error
+          compression-level: 0
+
   draft:
-    needs: [validate, check, verify-windows]
+    needs: [validate, collect]
     permissions:
       contents: write
       actions: read
       id-token: write
       attestations: write
-    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@8729a5b653a39754baa13bcf80faf8ea4b229bca
+    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@96e77325b4382791db01f544fab4df9691e95211
     with:
       app: ma

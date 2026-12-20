@@ -1,6 +1,6 @@
 name: Linux AppImage candidate
 
-# Standalone packaging rehearsal. No tag, signing key or release access.
+# Rehearsal or release build. Only the tag caller can prepare a draft.
 on:
   workflow_dispatch:
   workflow_call:

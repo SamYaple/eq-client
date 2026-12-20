@@ -28,7 +28,7 @@ Run the portable tests with `python3 -B -m unittest discover -s contrib -p test_
 
 ## Staging Windows and Linux together
 
-Use the `stage` command for a two-platform rehearsal after the Windows signature and smoke checks and the entire Linux AppImage workflow succeed. Download `windows-x64` and `linux-x64-appimage` from that run into separate fresh directories. Take the Windows digest from the signing job's `signed-sha256` output and the Linux digest from the reusable workflow's `digest` output. Require both jobs to succeed even if an output is already available.
+Use the `stage` command to reproduce the two-platform release artifact after the Windows signature and smoke checks and the entire Linux AppImage workflow succeed. Download `windows-x64` and `linux-x64-appimage` from that run into separate fresh directories. Take the Windows digest from the signing job's `signed-sha256` output and the Linux digest from the reusable workflow's `digest` output. Require both jobs to succeed even if an output is already available.
 
 ```bash
 python3 -B contrib/release_metadata.py stage \
@@ -37,4 +37,4 @@ python3 -B contrib/release_metadata.py stage \
     --tag "$TAG" --source "$SOURCE" --run-id "$GITHUB_RUN_ID"
 ```
 
-The output directory must be new. Staging checks the exact input filenames, both executable digests, Windows checksums, notices and source. It preserves both packages byte for byte and writes `eq-client-release.json`. The combined `SHA256SUMS` covers the EXE, AppImage, LICENSE, THIRD-PARTY-NOTICES.md, SOURCE_COMMIT and JSON in that order. Pass all seven files through shared verification and attestation together once the draft workflow accepts this inventory. The command does not publish or authenticate the inputs.
+The output directory must be new. Staging checks the exact input filenames, both executable digests, Windows checksums, notices and source. It preserves both packages byte for byte and writes `eq-client-release.json`. The combined `SHA256SUMS` covers the EXE, AppImage, LICENSE, THIRD-PARTY-NOTICES.md, SOURCE_COMMIT and JSON in that order. The release workflow passes all seven files to shared verification and attestation as one `ma-release` artifact. The command does not publish or authenticate the inputs.

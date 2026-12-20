@@ -2,10 +2,9 @@
 
 Marginal Advantage releases for **macOS and Linux are unsupported** while
 development continues. List only the downloads included in each version.
-The current tag workflow prepares the Windows release. The
-[Linux AppImage](../contrib/appimage/README.md) and
-[macOS disk image](../contrib/macos/README.md) workflows produce test
-artifacts with separate verification steps.
+The tag workflow prepares the signed Windows executable and the
+[Linux AppImage](../contrib/appimage/README.md). The
+[macOS disk image](../contrib/macos/README.md) remains a separate rehearsal.
 
 ## Before enabling tag releases
 
@@ -34,14 +33,18 @@ The Windows build waits for the Windows checks. It verifies the file and
 product versions on the staged executable before recording its digest.
 An isolated runner signs that build. A fresh runner verifies the signature,
 tests help and version output outside the checkout, and hashes the signed
-bytes. Only the shared draft job can write a release. It checks
-the artifact, attests all five files and creates a draft for review.
+bytes. Collection waits for this check and all four Linux smoke tests.
+It checks the package digests against the Windows signing and Linux
+packaging jobs and [stages the release metadata](../contrib/release-metadata.md)
+without running the downloads. Only the shared draft job can write a
+release. It checks the artifact, attests all seven files and creates a
+draft for review.
 The workflow does not publish it.
 
 ## Windows signing
 
 Restrict the `windows-signing` environment to protected release tags.
-Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/8729a5b653a39754baa13bcf80faf8ea4b229bca/actions/sign-windows)
+Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/96e77325b4382791db01f544fab4df9691e95211/actions/sign-windows)
 and bind a dedicated GitHub OIDC identity to this environment. Limit Azure
 signing rights to the intended Public Trust profile.
 
@@ -52,16 +55,19 @@ as the executable's publisher and timestamp before running it.
 
 ## Verify the candidate
 
-Download the `windows-x64` artifact into an empty directory. Expect
-exactly five files. For tag `vX.Y.Z` these are
+Download the `ma-release` artifact into an empty directory. Expect
+exactly seven files. For tag `vX.Y.Z` these are
 
 - `eq-client-vX.Y.Z-x86_64-pc-windows-msvc.exe`
+- `eq-client-vX.Y.Z-x86_64-unknown-linux-gnu.AppImage`
 - `LICENSE` and `THIRD-PARTY-NOTICES.md` from the source revision
 - `SOURCE_COMMIT` containing the full commit ID and a final LF
-- `SHA256SUMS` covering the preceding four files
+- `eq-client-release.json` identifying the run, source, tag and both binaries
+- `SHA256SUMS` covering the preceding six files
 
 Compare the revision to the reviewed main commit and the run head.
-Verify all four checksums. Check provenance for each of the five files
+Verify all six checksums and compare both package records to the files,
+source, tag and run. Check provenance for each of the seven files
 using the expected tag, source revision and reviewed shared workflow SHA.
 Set `tag` to the full tag including `v`, `revision` to the reviewed client
 commit and `shared_sha` to the 40-character pin from that commit's
@@ -69,8 +75,9 @@ commit and `shared_sha` to the 40-character pin from that commit's
 
 ```sh
 set -eu
-for file in "eq-client-${tag}-x86_64-pc-windows-msvc.exe" LICENSE \
-  THIRD-PARTY-NOTICES.md SOURCE_COMMIT SHA256SUMS
+for file in "eq-client-${tag}-x86_64-pc-windows-msvc.exe" \
+  "eq-client-${tag}-x86_64-unknown-linux-gnu.AppImage" LICENSE \
+  THIRD-PARTY-NOTICES.md SOURCE_COMMIT eq-client-release.json SHA256SUMS
 do
   gh attestation verify "$file" --repo eq-p99-tools/eq-client \
     --signer-workflow eq-p99-tools/release-workflows/.github/workflows/draft.yml \
