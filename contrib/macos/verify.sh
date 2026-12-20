@@ -1,7 +1,8 @@
 #!/bin/bash
 # Smoke the installed app, including the executable bit and both slices.
 set -euo pipefail
-dist=$1
+dist=$(cd "$1" && pwd)
+receipt=${3:-}
 test "$(uname -m)" = "$2"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -45,8 +46,14 @@ for arch in arm64 x86_64; do
         NR > 1 && $1 !~ /^\/(usr\/lib|System\/Library)\// {print "Unexpected dependency", $0; exit 1}
         END {if (NR < 2) exit 1}'
 done
+checkout=$PWD
 cd "$work"
 actual=$("$bin" --version)
 echo "$actual"
 test "$actual" = "eq-client $version (git $source; tracked tree clean; checkout)"
 "$bin" --help >/dev/null
+if [[ -n "$receipt" ]]; then
+    cd "$checkout"
+    python3 -B contrib/release_metadata.py mac-record "$work/Installed apps" \
+        --dist "$dist" --output "$receipt"
+fi

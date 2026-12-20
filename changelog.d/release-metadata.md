@@ -1,0 +1,1 @@
+- Add a release metadata tool that records the sizes and hashes of downloads and installed executables, including the app inside a Mac disk image.
