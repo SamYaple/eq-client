@@ -4,6 +4,7 @@ use std::{
     collections::HashMap,
     fs::File,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use glam::{Mat4, Quat, Vec3};
@@ -48,8 +49,9 @@ pub struct CharacterAsset {
     pub pieces: Vec<Piece>,
     /// The archive the model came from, for the textures of other looks.
     source: PathBuf,
-    /// Reuse the same selection when equipment requests another material.
-    graphics: crate::GraphicsPacks,
+    /// Keep the same pack readers for base textures and later equipment.
+    /// Clones share their seek positions, so each lookup takes the lock.
+    graphics: Option<Arc<Mutex<crate::TextureIndex>>>,
     /// Whether it is a newer (Luclin) player model, which the classic
     /// dressing rules don't describe.
     luclin: bool,
@@ -286,18 +288,9 @@ struct AnimationTrack {
 // Only decoded images from the winning archive are eligible. A pack cannot
 // add a material or make a missing stock texture appear.
 fn replace_images(
-    source: &Path,
-    packs: &crate::GraphicsPacks,
+    index: &mut crate::TextureIndex,
     textures: &mut [ZoneTexture],
 ) -> Result<(), LoadError> {
-    if !packs.selected() || textures.is_empty() {
-        return Ok(());
-    }
-    let archive = source
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| invalid("character archive name"))?;
-    let mut index = packs.index(archive)?;
     for texture in textures {
         if let Some(replacement) = index.replacement(&texture.name)? {
             *texture = replacement;
@@ -559,10 +552,16 @@ impl CharacterAsset {
         )
     }
 
-    pub(super) fn with_graphics(mut self, packs: crate::GraphicsPacks) -> Result<Self, LoadError> {
-        if self.eqg.is_none() && !self.luclin {
-            replace_images(&self.source, &packs, &mut self.textures)?;
-            self.graphics = packs;
+    pub(super) fn with_graphics(mut self, packs: &crate::GraphicsPacks) -> Result<Self, LoadError> {
+        if self.eqg.is_none() && !self.luclin && packs.selected() {
+            let archive = self
+                .source
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| invalid("character archive name"))?;
+            let mut index = packs.index(archive)?;
+            replace_images(&mut index, &mut self.textures)?;
+            self.graphics = Some(Arc::new(Mutex::new(index)));
         }
         Ok(self)
     }
@@ -617,7 +616,10 @@ impl CharacterAsset {
             &mut textures,
             &mut crate::TextureIndex::default(),
         )?;
-        replace_images(&self.source, &self.graphics, &mut textures)?;
+        if let Some(index) = &self.graphics {
+            let mut index = index.lock().unwrap_or_else(PoisonError::into_inner);
+            replace_images(&mut index, &mut textures)?;
+        }
         Ok(loaded
             .and_then(|_| textures.pop())
             .map(|texture| (texture, *mode)))
@@ -870,7 +872,7 @@ impl CharacterAsset {
             materials: vec![None],
             pieces: vec![Piece::Body(0)],
             source: PathBuf::new(),
-            graphics: crate::GraphicsPacks::default(),
+            graphics: None,
             luclin: false,
             root_bone: false,
             catalog: HashMap::from([("TSTHE0301_MDF".into(), (None, MaterialMode::Opaque))]),
@@ -1155,7 +1157,7 @@ pub(super) fn load_with_source(
         materials,
         pieces,
         source: path.to_owned(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: has_root_bone(skeleton.dags.iter().filter_map(|bone| {
             doc.get_string(libeq::wld::parser::StringReference(bone.name_reference))

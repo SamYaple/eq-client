@@ -87,7 +87,7 @@ fn held_pose_keeps_final_frame_while_locomotion_still_loops() {
         materials: Vec::new(),
         pieces: Vec::new(),
         source: PathBuf::new(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -143,7 +143,7 @@ fn a_clip_lasts_as_long_as_its_longest_track() {
         materials: Vec::new(),
         pieces: Vec::new(),
         source: PathBuf::new(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -217,7 +217,7 @@ fn a_clip_moves_the_body_only_with_a_track_below_the_root() {
         materials: Vec::new(),
         pieces: Vec::new(),
         source: PathBuf::new(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -299,7 +299,7 @@ fn attachments_come_in_the_poses_frame() {
         materials: Vec::new(),
         pieces: Vec::new(),
         source: PathBuf::new(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -335,7 +335,7 @@ fn the_top_is_the_drawn_heads_else_the_highest_drawn_point() {
         materials: Vec::new(),
         pieces: vec![Piece::Body(0), Piece::Head(0), Piece::Head(1)],
         source: PathBuf::new(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -394,7 +394,7 @@ fn a_model_stands_on_the_lowest_point_its_standing_clip_reaches() {
             materials: vec![None],
             pieces: vec![Piece::Body(0)],
             source: PathBuf::new(),
-            graphics: crate::GraphicsPacks::default(),
+            graphics: None,
             luclin: false,
             root_bone: false,
             catalog: HashMap::new(),
@@ -453,7 +453,7 @@ fn joints_place_the_bind_vertices_where_wld_skinning_puts_them() {
         materials: Vec::new(),
         pieces: vec![Piece::Body(0)],
         source: PathBuf::new(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -545,7 +545,7 @@ fn turning() -> CharacterAsset {
         materials: Vec::new(),
         pieces: Vec::new(),
         source: PathBuf::new(),
-        graphics: crate::GraphicsPacks::default(),
+        graphics: None,
         luclin: false,
         root_bone: false,
         catalog: HashMap::new(),
@@ -714,7 +714,7 @@ fn character_packs_keep_the_chosen_archive_for_base_and_later_materials() {
         (vec!["high".into(), "low".into()], 4, 5),
     ] {
         let packs = crate::GraphicsPacks::open(&root.0, &ids).unwrap();
-        let loaded = model.clone().with_graphics(packs).unwrap();
+        let loaded = model.clone().with_graphics(&packs).unwrap();
         assert_eq!(loaded.source(), model.source());
         assert_eq!(loaded.animation_codes(), model.animation_codes());
         assert_eq!(loaded.textures[0].rgba8[0], base);
@@ -730,14 +730,56 @@ fn character_packs_report_a_broken_replacement_without_changing_models() {
     let model = packed_character(&root);
     root.put("broken/global_chr.s3d/coat.bmp", b"bad coat");
     let packs = crate::GraphicsPacks::open(&root.0, &["broken".into()]).unwrap();
-    let loaded = model.clone().with_graphics(packs.clone()).unwrap();
+    let loaded = model.clone().with_graphics(&packs).unwrap();
     assert!(matches!(
         loaded.material_texture("coat"),
         Err(LoadError::GraphicsPack(_))
     ));
     root.put("broken/global_chr.s3d/face.bmp", b"bad face");
     assert!(matches!(
-        model.with_graphics(packs),
+        model.with_graphics(&packs),
         Err(LoadError::GraphicsPack(_))
     ));
+}
+
+#[test]
+fn outfit_lookups_share_the_open_pack_until_the_model_is_reloaded() {
+    use crate::{graphics_packs::tests::png, test_world::archive};
+    let root = crate::graphics_packs::tests::Installation::new();
+    let model = packed_character(&root);
+    let load = || {
+        let packs = crate::GraphicsPacks::open(&root.0, &["low".into()]).unwrap();
+        model.clone().with_graphics(&packs).unwrap()
+    };
+    let coat = |asset: &CharacterAsset| asset.material_texture("coat").unwrap().unwrap().0.rgba8[0];
+    let first = load();
+    assert_eq!(first.textures[0].rgba8[0], 4);
+    let copy = first.clone();
+    let path = root.0.join("graphics/packs/low/global_chr.s3d");
+    std::fs::rename(&path, path.with_file_name("previous.s3d")).unwrap();
+    root.put(
+        "low/global_chr.s3d",
+        &archive(&[("face.bmp", png(9)), ("coat.bmp", png(10))]),
+    );
+
+    // The first outfit request is after the replacement, even on the clone.
+    assert_eq!(coat(&copy), 5);
+    let second = load();
+    assert_eq!(second.textures[0].rgba8[0], 9);
+    assert_eq!(coat(&second), 10);
+    assert_eq!(coat(&first), 5);
+}
+
+#[test]
+fn luclin_characters_keep_installed_base_and_outfit_textures() {
+    let root = crate::graphics_packs::tests::Installation::new();
+    let mut model = packed_character(&root);
+    model.set_luclin(true);
+    let packs = crate::GraphicsPacks::open(&root.0, &["low".into()]).unwrap();
+    let loaded = model.with_graphics(&packs).unwrap();
+    assert_eq!(loaded.textures[0].rgba8[0], 1);
+    assert_eq!(
+        loaded.material_texture("coat").unwrap().unwrap().0.rgba8[0],
+        2
+    );
 }

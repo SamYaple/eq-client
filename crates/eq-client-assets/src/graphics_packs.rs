@@ -81,6 +81,15 @@ pub(super) struct TextureIndex {
     overrides: Option<ArchiveTextures>,
 }
 
+impl std::fmt::Debug for TextureIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TextureIndex")
+            .field("entries", &self.entries.len())
+            .field("has_overrides", &self.overrides.is_some())
+            .finish()
+    }
+}
+
 impl GraphicsPacks {
     pub(super) fn selected(&self) -> bool {
         !self.0.is_empty()

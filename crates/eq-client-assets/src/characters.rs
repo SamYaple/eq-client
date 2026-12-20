@@ -73,7 +73,9 @@ pub fn load_installed_character(
 /// Resolve a model from the installed files, then apply texture packs to its
 /// classic materials. With no zone, look only in the global archives. A pack
 /// cannot change the chosen model, its skeleton or its movement donors.
-/// EQG models retain their installed textures.
+/// EQG and Luclin models retain their installed textures. Classic models and
+/// their clones share open pack archives for subsequent equipment changes.
+/// Reload the model after changing packs. Loose files are read on demand.
 ///
 /// # Errors
 /// Returns the normal model loading errors and errors selecting or decoding
@@ -90,7 +92,7 @@ pub fn load_installed_character_with_graphics(
         Some(zone) => load_installed_character(directory, zone, model, donors)?,
         None => load_global_character(directory, model, donors)?,
     };
-    asset.with_graphics(packs)
+    asset.with_graphics(&packs)
 }
 
 /// Finds a classic model in the installation's global archives alone, as
