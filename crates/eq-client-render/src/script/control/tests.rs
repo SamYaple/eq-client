@@ -658,6 +658,17 @@ fn structured_status_separates_source_actions_from_executed_work() {
     assert_eq!(run["total_steps"], Value::Null);
 }
 
+// Drop bounds its wait to one second. The detached writer may still be
+// running then. Observe that one write completing before reading its file.
+fn drop_and_wait_for_status(mut app: App) {
+    let (done, finished) = std::sync::mpsc::channel();
+    app.world_mut().resource_mut::<Bridge>().shutdown_done = Some(done);
+    drop(app);
+    finished
+        .recv_timeout(Duration::from_secs(5))
+        .expect("final control status worker did not finish");
+}
+
 #[test]
 fn file_control_publishes_receipts_and_shutdown_without_claiming_run_completion() {
     let root = temporary();
@@ -691,7 +702,7 @@ fn file_control_publishes_receipts_and_shutdown_without_claiming_run_completion(
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
-    drop(app);
+    drop_and_wait_for_status(app);
     let value: Value =
         serde_json::from_slice(&fs::read(root.join("status.json")).unwrap()).unwrap();
     assert_eq!(value["client_state"], "closed");

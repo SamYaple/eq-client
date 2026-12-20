@@ -148,6 +148,8 @@ pub(crate) struct Bridge {
     instance: String,
     closed: bool,
     writer: files::Writer,
+    #[cfg(test)]
+    shutdown_done: Option<std::sync::mpsc::Sender<()>>,
     next_poll: Duration,
     revision: u64,
     next_run: u64,
@@ -196,6 +198,8 @@ impl Bridge {
             instance,
             closed: false,
             writer,
+            #[cfg(test)]
+            shutdown_done: None,
             next_poll: Duration::ZERO,
             revision: 0,
             next_run: 0,
@@ -393,9 +397,17 @@ impl Drop for Bridge {
             current.snapshot.message = Some("Client closed before run completed".into());
         }
         self.archive();
+        #[cfg(test)]
+        let done = self.shutdown_done.take();
         let off_frame = |work: Box<dyn FnOnce() + Send>| {
             bevy::tasks::AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::new)
-                .spawn(async move { work() })
+                .spawn(async move {
+                    work();
+                    #[cfg(test)]
+                    if let Some(done) = done {
+                        let _ = done.send(());
+                    }
+                })
                 .detach();
         };
         if let Err(error) = self

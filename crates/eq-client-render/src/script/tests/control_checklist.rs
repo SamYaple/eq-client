@@ -608,7 +608,7 @@ fn a_window_export_can_finish_while_a_harness_export_is_unconfirmed_at_shutdown(
 
     app.add_systems(Last, super::super::publish);
     frame(&mut app, 0);
-    drop(app);
+    super::drop_and_wait_for_status(app);
     let closed: Value =
         serde_json::from_slice(&fs::read(root.join("status.json")).unwrap()).unwrap();
     assert_eq!(closed["client_state"], "closed");
