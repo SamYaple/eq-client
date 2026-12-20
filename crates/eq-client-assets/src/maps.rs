@@ -1,6 +1,6 @@
 //! The zone maps the installed client keeps in its `maps` folder: a zone's
-//! base map (`<zone>.txt`) and up to three layers (`<zone>_1.txt` to
-//! `<zone>_3.txt`). Each is a list of lines (`L x1, y1, z1, x2, y2, z2, r,
+//! base map (`<zone>.txt`) and numbered layers (`<zone>_1.txt` and up).
+//! Each is a list of lines (`L x1, y1, z1, x2, y2, z2, r,
 //! g, b`) and labelled points (`P x, y, z, r, g, b, size, label`, the
 //! label's spaces written as `_`). A map's x and y are the world's negated,
 //! so they grow to the east and to the south.
@@ -15,8 +15,8 @@ pub struct MapLine {
     pub to: [f32; 3],
     /// Its colour.
     pub color: [u8; 3],
-    /// The file it came from: 0 for the base map, 1 to 3 for a layer.
-    pub layer: u8,
+    /// The file it came from: 0 for the base map or the numeric layer suffix.
+    pub layer: u32,
 }
 
 /// One labelled point of a zone map.
@@ -30,8 +30,8 @@ pub struct MapLabel {
     pub size: u8,
     /// Its words, spaces restored.
     pub text: String,
-    /// The file it came from: 0 for the base map, 1 to 3 for a layer.
-    pub layer: u8,
+    /// The file it came from: 0 for the base map or the numeric layer suffix.
+    pub layer: u32,
 }
 
 /// A zone's map: its lines and labels from every file the installation has.
@@ -43,8 +43,8 @@ pub struct ZoneMap {
     pub labels: Vec<MapLabel>,
     /// Lines of a file that are neither a map line nor a label, with their
     /// layer, kept so a save writes them back rather than losing them.
-    pub kept: Vec<(u8, String)>,
-    /// The layers whose file is there but could not be read: a save leaves
+    pub kept: Vec<(u32, String)>,
+    /// Base and toolbar layers that could not be read. A save leaves
     /// those files as they are.
     pub unreadable: [bool; 4],
 }
@@ -68,7 +68,7 @@ impl ZoneMap {
             match std::fs::read(folder.join(name)) {
                 Ok(bytes) => {
                     found = true;
-                    map.read(&latin1(&bytes), layer);
+                    map.read(&latin1(&bytes), u32::from(layer));
                 }
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     map.unreadable[usize::from(layer)] = true;
@@ -76,12 +76,18 @@ impl ZoneMap {
                 Err(_) => {}
             }
         }
+        for (layer, path) in extra_layers(&folder, zone) {
+            if let Ok(bytes) = std::fs::read(path) {
+                found = true;
+                map.read(&latin1(&bytes), layer);
+            }
+        }
         found.then_some(map)
     }
 
     /// Adds the lines and labels of one file's text; a line it cannot read
     /// is kept as it is ([`ZoneMap::kept`]).
-    pub fn read(&mut self, text: &str, layer: u8) {
+    pub fn read(&mut self, text: &str, layer: u32) {
         for line in text.lines() {
             if !self.read_line(line.trim(), layer) && !line.trim().is_empty() {
                 self.kept
@@ -92,7 +98,7 @@ impl ZoneMap {
 
     /// Adds one line of a file: a map line or a label; false when it is
     /// neither.
-    fn read_line(&mut self, line: &str, layer: u8) -> bool {
+    fn read_line(&mut self, line: &str, layer: u32) -> bool {
         if let Some(rest) = line.strip_prefix('L') {
             let numbers: Vec<f32> = rest
                 .split(',')
@@ -154,7 +160,7 @@ impl ZoneMap {
     /// list, reverses a file's order at each load and save. A label's spaces are written as `_`
     /// and its words cut to 255 characters.
     #[must_use]
-    pub fn layer_text(&self, layer: u8) -> String {
+    pub fn layer_text(&self, layer: u32) -> String {
         use std::fmt::Write as _;
         let mut text = String::new();
         // The program drops these (0x532bcd writes only lines and labels);
@@ -209,7 +215,7 @@ impl ZoneMap {
             let written = std::fs::create_dir_all(&folder).and_then(|()| {
                 std::fs::write(
                     folder.join(format!("{zone}_{layer}.txt")),
-                    latin1_bytes(&self.layer_text(layer)),
+                    latin1_bytes(&self.layer_text(u32::from(layer))),
                 )
             });
             if first.is_ok() {
@@ -218,6 +224,41 @@ impl ZoneMap {
         }
         first
     }
+}
+
+/// Discover only files for this zone. The three toolbar layers keep their
+/// original load and save rules. A higher suffix is read-only and need not
+/// have a predecessor. Ambiguous aliases (such as 4 and 04) are skipped.
+fn extra_layers(folder: &Path, zone: &str) -> impl Iterator<Item = (u32, std::path::PathBuf)> {
+    let mut paths = std::collections::BTreeMap::new();
+    if let Ok(entries) = std::fs::read_dir(folder) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(layer) = extra_layer(&path, zone) else {
+                continue;
+            };
+            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                paths
+                    .entry(layer)
+                    .and_modify(|file| *file = None)
+                    .or_insert(Some(path));
+            }
+        }
+    }
+    paths
+        .into_iter()
+        .filter_map(|(layer, path)| Some((layer, path?)))
+}
+
+fn extra_layer(path: &Path, zone: &str) -> Option<u32> {
+    if !path.extension()?.to_str()?.eq_ignore_ascii_case("txt") {
+        return None;
+    }
+    let (stem, suffix) = path.file_stem()?.to_str()?.rsplit_once('_')?;
+    if !stem.eq_ignore_ascii_case(zone) || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    suffix.parse().ok().filter(|&layer| layer > 3)
 }
 
 /// A file's bytes as text, a character each, as the program reads them
@@ -377,6 +418,71 @@ mod tests {
         assert!(lines[1].starts_with("L "));
         assert!(lines[2].ends_with("New_one"));
         assert!(lines[3].ends_with("Old"));
+    }
+
+    #[test]
+    fn sparse_layers_load_without_a_base_in_numeric_order_and_survive_a_save() {
+        let root = std::env::temp_dir();
+        let folder = (0..)
+            .find_map(|number| {
+                let path = root.join(format!("eq-sparse-map-{}-{number}", std::process::id()));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => Some(path),
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                    Err(error) => panic!("{error}"),
+                }
+            })
+            .unwrap();
+        let maps = folder.join("maps");
+        std::fs::create_dir(&maps).unwrap();
+        let extra = b"; preserve this comment\nP 1,2,3,4,5,6,2,Caf\xe9\nL 1,2,3,4,5,6,7,8,9\n";
+        for name in [
+            "lake_10.txt",
+            "LAKE_4.TXT",
+            "lake_256.txt",
+            "lake_4294967295.txt",
+        ] {
+            std::fs::write(maps.join(name), extra).unwrap();
+        }
+        for name in [
+            "lakes_6.txt",
+            "lake_4.txt.bak",
+            "lake_+9.txt",
+            "lake_0.txt",
+            "lake_4294967296.txt",
+            "lake_2_4.txt",
+            "lake_07.txt",
+            "lake_7.txt",
+        ] {
+            std::fs::write(maps.join(name), "P 0,0,0,1,2,3,1,Decoy").unwrap();
+        }
+        std::fs::create_dir(maps.join("lake_5.txt")).unwrap();
+        let mut map = ZoneMap::load(&folder, "lake").unwrap();
+        let ids = |map: &ZoneMap| {
+            map.labels
+                .iter()
+                .map(|label| label.layer)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&map), [4, 10, 256, u32::MAX]);
+        assert_eq!(map.lines.len(), 4);
+        assert_eq!(map.labels[0].text, "Café");
+        assert_eq!(map.kept.len(), 4);
+        map.read("P 1,2,3,4,5,6,2,Mine", 2);
+        map.save(&folder, "lake").unwrap();
+        let again = ZoneMap::load(&folder, "lake").unwrap();
+        assert_eq!(ids(&again), [2, 4, 10, 256, u32::MAX]);
+        assert_eq!(again.labels[0].text, "Mine");
+        for name in [
+            "lake_10.txt",
+            "LAKE_4.TXT",
+            "lake_256.txt",
+            "lake_4294967295.txt",
+        ] {
+            assert_eq!(std::fs::read(maps.join(name)).unwrap(), extra);
+        }
+        assert!(maps.join("lake_5.txt").is_dir());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

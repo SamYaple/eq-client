@@ -338,10 +338,15 @@ pub(crate) fn feet(position: eq_client_core::WorldPosition, race: u32, size: f32
     [-position.x, -position.y, position.z - 0.625 * size]
 }
 
+/// Labels on extra layers can be selected, but Save Map never writes those files.
+pub(super) fn editable(label: &MapLabel) -> bool {
+    label.layer <= 3
+}
+
 impl MapView {
-    /// The zone's map, when it has one.
-    fn map_mut(&mut self) -> Option<&mut ZoneMap> {
-        self.zone.as_mut().and_then(|(_, map)| map.as_mut())
+    fn map_for_edit(&mut self, index: usize) -> Option<&mut ZoneMap> {
+        let map = self.zone.as_mut()?.1.as_mut()?;
+        map.labels.get(index).is_some_and(editable).then_some(map)
     }
 
     /// The map to add a label to: the zone's, or an empty one for a zone
@@ -370,7 +375,7 @@ impl MapView {
     /// Done on the label dialog: adds the label at `feet` on the layer being
     /// edited, or changes the one it was opened for.
     pub(crate) fn finish(&mut self, draft: Draft, feet: Option<[f32; 3]>) {
-        let layer = self.editing;
+        let layer = u32::from(self.editing);
         let Draft {
             target,
             text,
@@ -395,7 +400,10 @@ impl MapView {
                 self.label = self.label.map(|index| index + 1);
             }
             Target::Edit(index) => {
-                let Some(label) = self.map_mut().and_then(|map| map.labels.get_mut(index)) else {
+                let Some(label) = self
+                    .map_for_edit(index)
+                    .and_then(|map| map.labels.get_mut(index))
+                else {
                     return;
                 };
                 label.text = text;
@@ -409,7 +417,10 @@ impl MapView {
     /// Move Label To Me: the selected label goes to `feet`.
     pub(crate) fn move_label(&mut self, feet: [f32; 3]) {
         let Some(index) = self.label else { return };
-        let Some(label) = self.map_mut().and_then(|map| map.labels.get_mut(index)) else {
+        let Some(label) = self
+            .map_for_edit(index)
+            .and_then(|map| map.labels.get_mut(index))
+        else {
             return;
         };
         label.at = feet;
@@ -418,13 +429,14 @@ impl MapView {
 
     /// Remove Label: the selected label is deleted, without asking.
     pub(crate) fn remove_label(&mut self) {
-        let Some(index) = self.label.take() else {
+        let Some(index) = self.label else {
             return;
         };
-        let Some(map) = self.map_mut().filter(|map| index < map.labels.len()) else {
+        let Some(map) = self.map_for_edit(index) else {
             return;
         };
         map.labels.remove(index);
+        self.label = None;
         self.changed();
     }
 
@@ -468,7 +480,7 @@ fn label_at(
         return None;
     }
     map.labels.iter().position(|label| {
-        (label.layer == 0 || layers[usize::from(label.layer - 1)])
+        super::layer_visible(label.layer, layers)
             && projection
                 .place(Vec2::new(label.at[0], label.at[1]))
                 .distance(point)
@@ -480,7 +492,7 @@ fn label_at(
 mod tests {
     use super::*;
 
-    fn label(x: f32, layer: u8, text: &str) -> MapLabel {
+    fn label(x: f32, layer: u32, text: &str) -> MapLabel {
         MapLabel {
             at: [x, 0.0, 0.0],
             color: [1, 2, 3],
@@ -509,7 +521,7 @@ mod tests {
         }
     }
 
-    fn labels(view: &MapView) -> Vec<(String, [f32; 3], u8)> {
+    fn labels(view: &MapView) -> Vec<(String, [f32; 3], u32)> {
         view.zone
             .as_ref()
             .unwrap()
@@ -520,6 +532,26 @@ mod tests {
             .iter()
             .map(|label| (label.text.clone(), label.at, label.layer))
             .collect()
+    }
+
+    #[test]
+    fn sparse_labels_can_be_selected_but_never_edited_as_a_toolbar_layer() {
+        let mut view = view(vec![label(0.0, 1, "Hidden"), label(0.0, 10, "Extra")]);
+        view.layers = [false; 3];
+        let point = view.projection.unwrap().place(Vec2::ZERO);
+        view.label = view.label_at(point);
+        assert_eq!(view.label, Some(1));
+        let before = labels(&view);
+        let mut draft = Draft::edit(1, view.selected_label().unwrap().1);
+        draft.text = "Replacement".into();
+        view.finish(draft, None);
+        view.move_label([1.0; 3]);
+        view.remove_label();
+        assert_eq!(labels(&view), before);
+        assert_eq!(view.label, Some(1));
+        assert!(!view.unsaved);
+        view.labels = false;
+        assert_eq!(view.label_at(point), None);
     }
 
     #[test]

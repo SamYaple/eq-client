@@ -497,7 +497,9 @@ pub(crate) fn buttons(
                 }
             }
             MapButton::EditLabel => {
-                if let Some((index, label)) = view.selected_label() {
+                if let Some((index, label)) = view.selected_label()
+                    && labels::editable(label)
+                {
                     dialog.open(labels::Draft::edit(index, label));
                 }
             }
@@ -632,6 +634,17 @@ pub(crate) fn draw(
     }
 }
 
+/// The three toolbar switches control their own numbered layers. The
+/// base map and additional read-only layers are always part of the map.
+fn layer_visible(layer: u32, layers: [bool; 3]) -> bool {
+    match layer {
+        1 => layers[0],
+        2 => layers[1],
+        3 => layers[2],
+        _ => true,
+    }
+}
+
 /// Rebuild local geometry labels only when the map image changes.
 fn draw_labels(
     commands: &mut Commands,
@@ -642,7 +655,7 @@ fn draw_labels(
 ) {
     commands.entity(canvas).with_children(|canvas| {
         for (index, label) in map.labels.iter().enumerate() {
-            if label.layer > 0 && !layers[usize::from(label.layer - 1)] {
+            if !layer_visible(label.layer, layers) {
                 continue;
             }
             let at = projection.place(Vec2::new(label.at[0], label.at[1]));
@@ -753,7 +766,7 @@ fn picture(
     let (width, height) = (size.x.max(1), size.y.max(1));
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     for line in &map.lines {
-        if line.layer > 0 && !layers[usize::from(line.layer - 1)] {
+        if !layer_visible(line.layer, layers) {
             continue;
         }
         let from = projection.place(Vec2::new(line.from[0], line.from[1]));
@@ -1253,6 +1266,30 @@ mod tests {
             .single(world)
             .unwrap();
         assert!(facing_depth < controls_depth.0);
+    }
+
+    #[test]
+    fn sparse_layers_draw_outside_the_three_toolbar_switches() {
+        let size = UVec2::new(100, 60);
+        let projection = Projection::new(
+            map_bounds(&square()).unwrap(),
+            size.as_vec2(),
+            0,
+            Vec2::ZERO,
+        )
+        .unwrap();
+        let mut map = ZoneMap::default();
+        map.read("L -50,0,0,50,0,0,255,0,0", 10);
+        let image = picture(&map, projection, [false; 3], size, false, &[]);
+        assert!(
+            image
+                .data
+                .unwrap()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] == 255)
+        );
     }
 
     #[test]
