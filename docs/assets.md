@@ -92,7 +92,7 @@ cargo run -p eq-client --release --locked -- --eq-dir "/path/to/EverQuest" --off
 | `--demo-bank` | Personal storage; requires `--demo-inventory` |
 | `--demo-spellbook` | Synthetic spellbook with installed names/icons |
 | `--demo-character-select` | Character selection without a connection |
-| `--demo-character-creation [FACE]` | Open an editable classic human male draft offline. Faces are numbered 0 through 7 and default to 0. |
+| `--demo-character-creation [FACE]` | Open the Appearance page of an editable classic human male draft offline. Use Back to edit Identity. Faces are numbered 0 through 7 and default to 0. |
 | `--demo-trade` | Loot, merchant and trade windows |
 | `--demo-weather [KIND]` | Synthetic weather: `light-rain`, `heavy-rain` or `snow` held steady; with no kind, all three then clearing |
 | `--terrain-only` | Hide placed objects to inspect terrain/materials |

@@ -79,10 +79,15 @@ impl Editor {
         selection: &Selection,
         world: &ClientWorld,
         draft: Draft,
+        start_on_identity: bool,
     ) {
         self.open(selection, world);
         if let Some(form) = self.form.as_mut() {
             form.draft = draft;
+            if !start_on_identity {
+                form.page = 1;
+                form.typing = false;
+            }
         }
     }
 

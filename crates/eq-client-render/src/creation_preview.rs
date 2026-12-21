@@ -141,6 +141,13 @@ fn look(character: &NewCharacter, classic: bool) -> Look {
 }
 
 impl Preview {
+    #[cfg(test)]
+    pub(super) fn stage_portrait(&mut self, character: &NewCharacter) {
+        self.request(Some(&look(character, true)), &[]);
+        self.loading
+            .stage_ready(self.job, Ok(CharacterAsset::testing()));
+    }
+
     fn request(&mut self, wanted: Option<&Look>, packs: &[String]) -> bool {
         let packs = if wanted.is_some_and(|look| look.classic) {
             packs

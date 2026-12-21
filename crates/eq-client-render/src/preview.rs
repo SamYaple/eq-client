@@ -38,6 +38,9 @@ pub struct Preview {
     pub selection: Option<SelectionPreview>,
     /// A synthetic creation draft for offline visual checks.
     pub creation: Option<eq_client_core::character_creation::Draft>,
+    /// Start the offline draft on Identity for scripts that walk every page.
+    /// Otherwise show the chosen face immediately on Appearance.
+    pub creation_identity: bool,
     /// Loot and merchant windows with synthetic items.
     pub trade: bool,
     /// Synthetic weather: one kind held steady, or a sequence of them.
@@ -204,7 +207,12 @@ fn creation(
     if let Some(draft) = &switches.0.creation
         && let Some(selection) = &online.selection
     {
-        editor.open_preview(selection, online.world(), draft.clone());
+        editor.open_preview(
+            selection,
+            online.world(),
+            draft.clone(),
+            switches.0.creation_identity,
+        );
         preview.close = true;
         *done = true;
     }

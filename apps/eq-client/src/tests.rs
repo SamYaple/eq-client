@@ -34,6 +34,7 @@ fn offline_creation_opens_the_classic_face_with_the_selected_packs() {
         let Source::Offline(preview) = offline_source(&args) else {
             panic!("expected an offline draft")
         };
+        assert!(!preview.creation_identity);
         let draft = preview.creation.unwrap();
         assert!(draft.rules.classic_appearance());
         assert_ne!(draft.name, "");

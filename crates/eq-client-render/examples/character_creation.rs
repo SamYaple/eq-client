@@ -67,6 +67,7 @@ fn main() -> Result<()> {
         Source::Offline(Preview {
             character_select: true,
             creation: Some(draft),
+            creation_identity: true,
             ..Default::default()
         }),
     );

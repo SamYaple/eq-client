@@ -16,6 +16,75 @@ pub(super) fn setup() -> (Editor, OnlineState, Outbox, Receiver<ClientCommand>) 
 }
 
 #[test]
+fn offline_face_preview_shows_the_portrait_without_a_page_change() {
+    use crate::creation_preview::{Figure, Preview};
+    use bevy::{camera::RenderTarget, mesh::skinning::SkinnedMeshInverseBindposes};
+
+    let (_, mut online, outbox, rx) = setup();
+    online.selection = Some(Selection::new(1, vec![]).with_creation(Some(Rules::Classic)));
+    let mut draft = Draft::new(Rules::Classic, None, 0);
+    draft.name = "Testhero".into();
+    draft.character.face = 1;
+    let mut app = crate::testing::app();
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<SkinnedMeshInverseBindposes>>()
+        .insert_resource(online)
+        .insert_resource(outbox)
+        .insert_resource(Editor::default())
+        .add_systems(Update, present.in_set(crate::Stage::Input));
+    crate::creation_preview::register(&mut app);
+    let _news = crate::preview::install(
+        &mut app,
+        crate::Preview {
+            creation: Some(draft.clone()),
+            ..default()
+        },
+    )
+    .unwrap();
+
+    app.update();
+    // Complete just the archive load with a small model. Keep the production
+    // camera, mesh preparation, form, and portrait binding.
+    app.world_mut()
+        .resource_mut::<Preview>()
+        .stage_portrait(&draft.character);
+    app.update();
+    let world = app.world_mut();
+    let preview = world.resource::<Preview>();
+    assert!(
+        preview.close && preview.status.is_empty(),
+        "{}",
+        preview.status
+    );
+    let image = preview.image.clone();
+    assert_ne!(image, Handle::default());
+    assert_eq!(world.query::<&Figure>().iter(world).count(), 1);
+    assert!(
+        world
+            .query::<(&Camera, &RenderTarget)>()
+            .iter(world)
+            .any(|(camera, target)| {
+                camera.is_active
+                    && matches!(target, RenderTarget::Image(handle) if handle.handle == image)
+            })
+    );
+    assert_eq!(
+        world
+            .query::<&ImageNode>()
+            .iter(world)
+            .filter(|node| node.image == image)
+            .count(),
+        1
+    );
+    let form = world.resource::<Editor>().form.as_ref().unwrap();
+    assert_eq!(form.draft.character.face, 1);
+    assert_eq!(form.page, 1);
+    assert!(!form.typing);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn name_generation_obeys_policy_and_never_creates_a_character() {
     let (mut editor, mut online, outbox, rx) = setup();
     let form = editor.form.as_mut().unwrap();
