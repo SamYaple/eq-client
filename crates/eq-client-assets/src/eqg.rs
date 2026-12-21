@@ -736,6 +736,48 @@ mod tests {
     }
 
     #[test]
+    fn equipment_geometry_does_not_require_particle_files_or_an_emitter_catalog() {
+        let dir = install(&[
+            ("it42.mod", &mesh(*b"EQGM")),
+            ("wall.dds", &texture()),
+            ("it43.mod", &surfaces(*b"EQGM")),
+            ("it43.pts", b"unused"),
+            ("it44.mod", &surfaces(*b"EQGM")),
+            ("it44.pts", b""),
+            ("it44.prt", b""),
+        ]);
+        std::fs::rename(
+            dir.path().join("example.eqg"),
+            dir.path().join("omensequip.eqg"),
+        )
+        .unwrap();
+        for catalog in [true, false] {
+            let path = dir.path().join("ActorEmittersNew.edd");
+            if catalog {
+                std::fs::write(&path, b"EDD\x00110\0").unwrap();
+            } else {
+                std::fs::remove_file(&path).unwrap();
+            }
+            let mut items = crate::items::ActorItems::open(dir.path()).unwrap().unwrap();
+            for name in ["IT42", "IT43", "IT44"] {
+                let model = items
+                    .model(name)
+                    .unwrap()
+                    .expect("equipment without particles");
+                assert_eq!(model.name, name);
+                assert!(!model.primitives.is_empty());
+                assert!(model.actor_emitters.is_empty());
+                assert!(model.rig.is_none());
+                if name == "IT42" {
+                    assert_eq!(model.textures[0].name, "wall.dds");
+                }
+            }
+            assert!(items.model("IT45").unwrap().is_none());
+            assert!(items.model("IT42x").unwrap().is_none());
+        }
+    }
+
+    #[test]
     fn eqgm_zone_plane_keeps_item_and_rig_winding_isolated() {
         let dir = install(&[
             ("example.zon", &descriptor(&["surface.mod", "surface.mod"])),

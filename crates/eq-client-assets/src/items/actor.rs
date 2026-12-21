@@ -54,24 +54,31 @@ pub enum ActorTiming {
     },
 }
 
-/// The installed global EQG equipment archives with an actor effect catalog.
+/// The installed global EQG equipment archives with optional actor effects.
 /// The classic item loader retains precedence when both formats name a model.
 pub struct ActorItems {
     archives: Vec<(PathBuf, PfsReader<File>)>,
-    effects: ActorEffects,
+    effects: Option<ActorEffects>,
 }
 
 impl ActorItems {
-    /// Opens the optional actor effect catalog and installed EQG equipment.
-    /// Missing data leaves this source unavailable.
+    /// Opens installed EQG equipment and its optional actor effect catalog.
+    /// Without the catalog, items still draw without particle effects.
     ///
     /// # Errors
     /// Returns an error if a present catalog or archive cannot be read.
     pub fn open(directory: &Path) -> Result<Option<Self>, LoadError> {
         let catalog = directory.join("ActorEmittersNew.edd");
-        let bytes = match std::fs::read(&catalog) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        let effects = match std::fs::read(&catalog) {
+            Ok(bytes) => {
+                Some(
+                    ActorEffects::parse(&bytes).map_err(|error| LoadError::Unreadable {
+                        zone: "actor equipment emitters".into(),
+                        message: error.to_string(),
+                    })?,
+                )
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(source) => {
                 return Err(LoadError::OpenArchive {
                     path: catalog,
@@ -79,10 +86,6 @@ impl ActorItems {
                 });
             }
         };
-        let effects = ActorEffects::parse(&bytes).map_err(|error| LoadError::Unreadable {
-            zone: "actor equipment emitters".into(),
-            message: error.to_string(),
-        })?;
         let mut archives = Vec::new();
         for name in ARCHIVES {
             let path = directory.join(name);
@@ -92,11 +95,11 @@ impl ActorItems {
                 Err(source) => return Err(LoadError::OpenArchive { path, source }),
             }
         }
-        Ok(Some(Self { archives, effects }))
+        Ok((!archives.is_empty()).then_some(Self { archives, effects }))
     }
 
-    /// Loads an EQG model only when a matching point and actor emitter
-    /// are present in the same archive.
+    /// Loads an EQG equipment model. Only matching point and particle data
+    /// from that same archive can add emitters to its geometry.
     ///
     /// # Errors
     /// Returns an error on archive, model geometry or texture decoding failure.
@@ -110,12 +113,6 @@ impl ActorItems {
         }
         let stem = key.to_ascii_lowercase();
         for (path, archive) in &mut self.archives {
-            let (Some(particles), Some(points)) = (
-                archive.get(&format!("{stem}.prt"))?,
-                archive.get(&format!("{stem}.pts"))?,
-            ) else {
-                continue;
-            };
             let (primitives, textures, rig) =
                 if let Some((primitives, textures)) = crate::eqg::rigid_item(archive, &stem)? {
                     (primitives, textures, None)
@@ -133,10 +130,14 @@ impl ActorItems {
             let bones = rig
                 .as_deref()
                 .map_or(&[][..], crate::characters::CharacterAsset::eqg_bones);
-            let actor_emitters = attachments(&particles, &points, &self.effects, bones);
-            if actor_emitters.is_empty() {
-                continue;
-            }
+            let actor_emitters = if let Some(effects) = &self.effects
+                && let Some(particles) = archive.get(&format!("{stem}.prt"))?
+                && let Some(points) = archive.get(&format!("{stem}.pts"))?
+            {
+                attachments(&particles, &points, effects, bones)
+            } else {
+                Vec::new()
+            };
             return Ok(Some(ItemModel {
                 name: key,
                 flat: super::flat(&primitives),
