@@ -403,6 +403,10 @@ fn a_texture_change_keeps_the_current_frame_deadline_and_mirrored_door_material(
 }
 
 fn reload_fixture() -> App {
+    reload_scene(textured_zone(false))
+}
+
+fn reload_scene(zone: ZoneAsset) -> App {
     let mut app = App::new();
     app.init_resource::<ViewerSettings>()
         .init_resource::<skinned::pack_options::Browser>()
@@ -410,7 +414,7 @@ fn reload_fixture() -> App {
         .init_resource::<item_models::ItemLibrary>()
         .insert_resource(online::OnlineState::new(false))
         .insert_resource(SceneInfo {
-            zone_name: "synthetic".into(),
+            zone_name: zone.short_name.clone(),
         })
         .add_systems(
             Update,
@@ -419,7 +423,7 @@ fn reload_fixture() -> App {
     let settings = &mut app.world_mut().resource_mut::<ViewerSettings>().0;
     settings.eq_directory = Some("fixture".into());
     settings.graphics_packs = vec!["initial".into()];
-    spawn(&mut app, textured_zone(false));
+    spawn(&mut app, zone);
     app
 }
 
@@ -495,4 +499,98 @@ fn a_new_admission_directory_or_scene_cannot_receive_a_previous_refresh() {
     app.update();
     assert_eq!(active(&app), ["initial"]);
     assert_eq!(ground_image(&mut app), before);
+}
+
+fn door_zone(red: u8) -> ZoneAsset {
+    let mut zone = textured_zone(false);
+    zone.short_name = "qeytoqrg".into();
+    zone.models[0].primitives[1].texture = Some(0);
+    zone.textures[0].rgba8[0] = red;
+    zone
+}
+
+fn lit_door() -> (App, Entity, Entity) {
+    use crate::online::testing;
+    let mut app = reload_scene(door_zone(30));
+    let mut state = online::OnlineState::new(true);
+    testing::admit(&mut state, 5, testing::player(7));
+    let mut bytes = [0u8; 80];
+    bytes[..4].copy_from_slice(b"TEST");
+    bytes[52] = 100;
+    let update = eq_client_core::doors::decode(0x4c24, &bytes)
+        .unwrap()
+        .unwrap();
+    testing::doors(&mut state, &update, std::time::Instant::now());
+    let mut options = options::OptionsState::default();
+    options
+        .options
+        .qol
+        .set(eq_client_core::qol::Fix::RichLighting, true);
+    app.insert_resource(state)
+        .insert_resource(options)
+        .init_resource::<Time>()
+        .init_resource::<doors::Hinges>()
+        .init_resource::<doors::LiftReach>()
+        .init_resource::<entities::NearbyEntities>()
+        .init_resource::<Assets<rich_light::RichMaterial>>()
+        .init_resource::<rich_light::RichState>()
+        .init_resource::<rich_light::Tuning>()
+        .add_systems(
+            Update,
+            (
+                doors::reconcile,
+                rich_light::gather,
+                rich_light::swap,
+                rich_light::follow_frames,
+            )
+                .chain()
+                .after(skinned::pack_refresh::poll),
+        );
+    app.update();
+    let world = app.world_mut();
+    let (root, children) = world
+        .query_filtered::<(Entity, &Children), With<doors::DoorEntity>>()
+        .single(world)
+        .unwrap();
+    let leaf = children[0];
+    (app, root, leaf)
+}
+
+#[test]
+fn applying_and_clearing_graphics_refresh_the_drawn_lit_door_in_place() {
+    let (mut app, root, leaf) = lit_door();
+    let model = app.world().resource::<doors::Models>().0["TEST"].primitives[0].clone();
+    let check = |app: &App, red| {
+        let world = app.world();
+        assert_eq!(world.get::<ChildOf>(leaf).unwrap().parent(), root);
+        assert_eq!(world.get::<Mesh3d>(leaf).unwrap().0, model.0);
+        assert_eq!(world.get::<rich_light::Parked>(leaf).unwrap().0, model.1);
+        assert_eq!(frame(app, &model.1)[0], red);
+        let draw = world
+            .get::<MeshMaterial3d<rich_light::RichMaterial>>(leaf)
+            .unwrap();
+        let rich = world
+            .resource::<Assets<rich_light::RichMaterial>>()
+            .get(&draw.0)
+            .unwrap();
+        let image = rich.base.base_color_texture.as_ref().unwrap();
+        assert_eq!(
+            world
+                .resource::<Assets<Image>>()
+                .get(image)
+                .unwrap()
+                .data
+                .as_ref()
+                .unwrap()[0],
+            red,
+            "the door child still displays the old image"
+        );
+    };
+    check(&app, 30);
+    for (order, red) in [(&["pack"][..], 81), (&[][..], 30)] {
+        skinned::pack_refresh::stage(app.world_mut(), order, Ok(door_zone(red)));
+        app.update();
+        assert_eq!(active(&app), order);
+        check(&app, red);
+    }
 }

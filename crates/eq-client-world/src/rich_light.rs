@@ -541,7 +541,9 @@ pub(crate) fn refresh_textures(world: &mut World) {
     };
     state.materials.clear();
     state.frames.clear();
-    let mut query = world.query_filtered::<(Entity, &Parked), With<crate::scene::SceneEntity>>();
+    // Restore every surface parked by swap. A door's root owns SceneEntity,
+    // while its child meshes hold the cached materials.
+    let mut query = world.query::<(Entity, &Parked)>();
     let restore: Vec<_> = query
         .iter(world)
         .map(|(id, parked)| (id, parked.0.clone()))
