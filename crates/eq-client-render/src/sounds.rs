@@ -20,6 +20,7 @@ use std::{
 };
 
 use super::background::Background;
+use crate::frame_trace::{SoundTrace, Trace};
 
 mod combat;
 mod doors;
@@ -66,6 +67,7 @@ const UNKNOWN_LENGTH: f32 = 30.0;
 pub(super) struct Sounds {
     /// The installation, once its sounds are asked for.
     directory: Option<PathBuf>,
+    timing: Option<SoundTrace>,
     /// The bank's opening, under way.
     open: Background<Option<(SoundBank, SoundNumbers, RaceSounds)>>,
     /// The bank, once open; None while opening, or when this client has no
@@ -97,6 +99,7 @@ impl Default for Sounds {
     fn default() -> Self {
         Self {
             directory: None,
+            timing: None,
             open: Background::default(),
             bank: None,
             numbers: SoundNumbers::default(),
@@ -272,7 +275,8 @@ impl Sounds {
         {
             let mut job = Background::default();
             let file = key.clone();
-            job.start(0, move || read(&bank, &file));
+            let timing = self.timing.clone();
+            job.start(0, move || read(&bank, &file, timing.as_ref()));
             self.clips.insert(key, Clip::Reading(job));
         }
         None
@@ -333,9 +337,14 @@ impl Sounds {
 }
 
 /// Opens the installation's sound files off the frame thread, once.
-pub(super) fn load(settings: Res<super::ViewerSettings>, mut sounds: ResMut<Sounds>) {
+pub(super) fn load(
+    settings: Res<super::ViewerSettings>,
+    mut sounds: ResMut<Sounds>,
+    trace: Option<Res<Trace>>,
+) {
     let config = &settings.0;
     if sounds.directory.is_none() {
+        sounds.timing = trace.map(|trace| trace.sounds.clone());
         let Some(directory) = config.eq_directory.clone() else {
             return;
         };
@@ -381,10 +390,33 @@ pub(super) fn load(settings: Res<super::ViewerSettings>, mut sounds: ResMut<Soun
 /// Reads a file from the bank and checks that the decoder Bevy's audio uses
 /// can start on it; the file's bytes and how long it plays, None when the
 /// bank has no such file.
-fn read(bank: &Mutex<SoundBank>, name: &str) -> Read {
-    let sound = eq_client_core::locks::lock(bank)
-        .read(name)
-        .map_err(|error: SoundError| error.to_string())?;
+fn read(bank: &Mutex<SoundBank>, name: &str, timing: Option<&SoundTrace>) -> Read {
+    use std::time::Instant;
+    let Some(timing) = timing else {
+        let bytes = eq_client_core::locks::lock(bank).read(name);
+        return decoded(bytes, name);
+    };
+    let start = Instant::now();
+    let mut guard = eq_client_core::locks::lock(bank);
+    let locked = Instant::now();
+    let bytes = guard.read(name);
+    drop(guard);
+    let loaded = Instant::now();
+    let attempted = matches!(bytes, Ok(Some(_)));
+    let result = decoded(bytes, name);
+    timing.record(
+        locked - start,
+        loaded - locked,
+        attempted.then(|| loaded.elapsed()),
+    );
+    result
+}
+
+fn decoded(
+    result: Result<Option<eq_client_assets::sounds::Sound>, SoundError>,
+    name: &str,
+) -> Read {
+    let sound = result.map_err(|error| error.to_string())?;
     let Some(sound) = sound else {
         return Ok(None);
     };
@@ -562,7 +594,8 @@ pub(super) fn update(
                 let mut job = Background::default();
                 let bank = Arc::clone(&bank);
                 let name = asked.name.clone();
-                job.start(0, move || read(&bank, &name));
+                let timing = sounds.timing.clone();
+                job.start(0, move || read(&bank, &name, timing.as_ref()));
                 reading += 1;
                 sounds.clips.insert(asked.name.clone(), Clip::Reading(job));
                 sounds.asked.push(asked);

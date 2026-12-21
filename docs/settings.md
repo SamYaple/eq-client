@@ -394,6 +394,12 @@ them to the total. GPU time and background writer cost are unknown. A null
 value marks an unavailable measurement. The trace contains frame numbers and
 timings, with no chat, credentials or packet contents.
 
+The `background_sound` fields total sound jobs completed since the previous
+frame boundary. They separate time waiting for the sound bank, reading a
+loose or archived cue and starting its decoder. Missing cues count as reads
+only. Parallel jobs can span several frames and their sum can exceed frame
+time. These measurements exclude playback, queuing and the initial bank scan.
+
 These choices take effect in the current session. Controls are unavailable where
 their required session feature is absent. Walk While Winded, Move While
 Feigned, Stay Sitting When Hit, Memorize Without Sitting, Run a Little

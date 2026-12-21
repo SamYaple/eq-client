@@ -48,6 +48,37 @@ impl Span {
     }
 }
 
+/// Only completed background operations are counted. They may span frames
+/// or run in parallel. These totals are never added to frame wall time.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SoundWork {
+    pub(crate) reads: u64,
+    pub(crate) decodes: u64,
+    lock_wait: Duration,
+    bank: Duration,
+    decode: Duration,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct SoundTrace(std::sync::Arc<std::sync::Mutex<SoundWork>>);
+
+impl SoundTrace {
+    pub(crate) fn record(&self, lock_wait: Duration, bank: Duration, decode: Option<Duration>) {
+        let mut work = eq_client_core::locks::lock(&self.0);
+        work.reads += 1;
+        work.lock_wait += lock_wait;
+        work.bank += bank;
+        if let Some(duration) = decode {
+            work.decodes += 1;
+            work.decode += duration;
+        }
+    }
+
+    pub(crate) fn take(&self) -> SoundWork {
+        std::mem::take(&mut *eq_client_core::locks::lock(&self.0))
+    }
+}
+
 #[derive(Clone)]
 struct Frame {
     number: u64,
@@ -55,6 +86,7 @@ struct Frame {
     stages: [Span; STAGES.len()],
     limit: Span,
     log: Span,
+    sounds: SoundWork,
 }
 
 fn micros(time: Duration) -> u64 {
@@ -69,6 +101,7 @@ impl Frame {
             stages: [Span::default(); STAGES.len()],
             limit: Span::default(),
             log: Span::default(),
+            sounds: SoundWork::default(),
         }
     }
 
@@ -109,6 +142,13 @@ impl Frame {
             "last_windows_us": {
                 "frame_limit": self.limit.elapsed().map(micros),
                 "frame_log": self.log.elapsed().map(micros)
+            },
+            "background_sound": {
+                "reads": self.sounds.reads,
+                "decode_attempts": self.sounds.decodes,
+                "lock_wait_us": micros(self.sounds.lock_wait),
+                "bank_read_us": micros(self.sounds.bank),
+                "decoder_start_us": micros(self.sounds.decode),
             },
             "gpu_us": null,
             "writer_us": null,
@@ -255,6 +295,7 @@ impl Output {
 #[derive(Resource)]
 pub(super) struct Trace {
     current: Option<Frame>,
+    pub(super) sounds: SoundTrace,
     history: History,
     #[cfg(test)]
     clock: Instant,
@@ -278,9 +319,10 @@ impl Trace {
 fn first(mut trace: ResMut<Trace>, mut output: Option<ResMut<Output>>) {
     let now = trace.now();
     let number = trace.current.as_ref().map_or(1, |f| f.number + 1);
-    let Some(frame) = trace.current.replace(Frame::new(number, now)) else {
+    let Some(mut frame) = trace.current.replace(Frame::new(number, now)) else {
         return;
     };
+    frame.sounds = trace.sounds.take();
     let manual = output
         .as_mut()
         .is_some_and(|o| o.requested(now, trace.history.manual));
@@ -343,6 +385,7 @@ struct Finished(Stage);
 pub(super) fn observe(app: &mut App, threshold: Option<Duration>) {
     app.insert_resource(Trace {
         current: None,
+        sounds: SoundTrace::default(),
         history: History::new(threshold),
         #[cfg(test)]
         clock: Instant::now(),

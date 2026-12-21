@@ -1,6 +1,27 @@
 use super::*;
 use crate::profile_files::Scratch;
 
+#[test]
+fn background_sound_work_is_drained_once_without_inflating_frame_time() {
+    let trace = SoundTrace::default();
+    let worker = trace.clone();
+    worker.record(ms(3), ms(40), Some(ms(10)));
+    worker.record(ms(1), ms(5), None);
+    let start = Instant::now();
+    let mut frame = Frame::new(1, start);
+    frame.sounds = trace.take();
+    let row = frame.json(start + ms(2));
+    assert_eq!(row["wall_us"], 2000);
+    assert_eq!(
+        row["background_sound"],
+        json!({
+            "reads": 2, "decode_attempts": 1, "lock_wait_us": 4000,
+            "bank_read_us": 45000, "decoder_start_us": 10000
+        })
+    );
+    assert_eq!(trace.take().reads, 0);
+}
+
 fn ms(value: u64) -> Duration {
     Duration::from_millis(value)
 }

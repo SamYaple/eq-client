@@ -30,6 +30,32 @@ fn install(tag: &str) -> PathBuf {
     folder
 }
 
+#[test]
+fn frame_trace_separates_sound_bank_wait_read_and_decoder_startup() {
+    use crate::frame_trace::SoundTrace;
+
+    let folder = install("timed-cues");
+    let files = eq_client_assets::sounds::SoundFiles {
+        archive_stem: "snd",
+        folders: &[],
+        numbers: "SoundAssets.txt",
+    };
+    let bank = Mutex::new(SoundBank::open(&folder, files).unwrap());
+    let trace = SoundTrace::default();
+    let untraced = read(&bank, "swing.wav", None).unwrap().unwrap();
+    assert_eq!(trace.take().reads, 0);
+    let traced = read(&bank, "swing.wav", Some(&trace)).unwrap().unwrap();
+    assert_eq!(traced.0.bytes.as_ref(), untraced.0.bytes.as_ref());
+    assert_eq!(traced.1.to_bits(), untraced.1.to_bits());
+    assert!(read(&bank, "absent.wav", Some(&trace)).unwrap().is_none());
+    let totals = trace.take();
+    assert_eq!((totals.reads, totals.decodes), (2, 1));
+    assert_eq!(trace.take().reads, 0);
+    drop(bank);
+    std::fs::remove_file(folder.join("snd1.pfs")).unwrap();
+    std::fs::remove_dir(folder).unwrap();
+}
+
 /// With an audio output a sound plays and is gone; with none, as in a
 /// container, the app keeps running, says once that sounds are off, and
 /// asks for no more.
