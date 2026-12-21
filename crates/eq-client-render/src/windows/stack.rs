@@ -367,6 +367,10 @@ pub(crate) fn toggle(
     keys: crate::keys::Keys,
     (escape, mut chat): (Res<crate::escape::Escape>, ResMut<crate::chat::ChatState>),
     buttons: crate::clicks::Clicks<SelectorButton>,
+    (mut latency, clock): (
+        Option<ResMut<super::latency::Trace>>,
+        crate::real_clock::RealClock,
+    ),
     online: Res<crate::online::OnlineState>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
 ) {
@@ -387,7 +391,19 @@ pub(crate) fn toggle(
                     .any(|button| button.0 == *id && button.offered(online.world())))
     });
     for id in pressed.collect::<Vec<_>>() {
+        let measured = latency
+            .as_deref_mut()
+            .filter(|_| {
+                id == WindowId::Inventory
+                    && typed != Some(id)
+                    && *escape != crate::escape::Escape::Close(id)
+                    && !buttons.iter().any(|button| button.0 == id)
+            })
+            .and_then(|trace| trace.dispatch(&keys, shown.is_open(id), &clock));
         shown.toggle(id);
+        if let Some(dispatch) = measured {
+            dispatch.changed(shown.is_open(id), &clock);
+        }
         if shown.displayed(id) {
             stack.raise(id);
         }

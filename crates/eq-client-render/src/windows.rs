@@ -9,6 +9,7 @@ pub(crate) mod context;
 mod defaults_tests;
 #[cfg(test)]
 mod dialog_tests;
+mod latency;
 mod layout;
 pub(super) mod menu;
 pub(super) mod pointer;
@@ -44,6 +45,7 @@ pub(crate) struct PositionLocked;
 pub(super) fn register_layout(app: &mut App) {
     app.init_resource::<ShownFiles>()
         .init_resource::<LayoutFiles>();
+    latency::install(app);
     menu::install(app);
     context::install(app);
     app.add_systems(
