@@ -18,7 +18,7 @@ pub mod lighting;
 pub mod maps;
 pub mod merchants;
 pub mod names;
-mod pack_paths;
+pub mod pack_paths;
 pub mod path_style;
 mod pe;
 pub mod precipitation;

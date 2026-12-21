@@ -499,6 +499,7 @@ fn write_with(
     result
 }
 
+pub mod packs;
 #[cfg(any(test, feature = "testing"))]
 mod scratch;
 #[cfg(test)]

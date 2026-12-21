@@ -408,6 +408,7 @@ pub(super) fn schedule(app: &mut App) {
                 crate::camera::turn,
                 move_player,
                 options::toggle,
+                skinned::pack_options::update,
                 options::step_filters,
                 liquid_and_movement(),
                 spellbook::sets::ui::input,

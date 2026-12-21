@@ -127,7 +127,10 @@ impl SkinWindow for Skin {
         tabs: &eq_client_assets::sidl::TabBox,
         size: Vec2,
     ) -> Option<Vec<eq_client_assets::sidl::Page>> {
-        Some(super::extensions::options_pages(tabs, size))
+        let mut pages = super::extensions::options_pages(tabs, size);
+        let width = super::extensions::page_client_width(size.x, tabs.page_frame.as_ref());
+        super::pack_options::append(&mut pages, width);
+        Some(pages)
     }
 
     fn slider(&self, id: &str, _owner: WindowId) -> Option<super::Sets> {
@@ -209,6 +212,9 @@ impl SkinWindow for Skin {
         name: &str,
         _owner: crate::windows::WindowId,
     ) -> Option<crate::skinned::Labelled> {
+        if let Some(line) = super::pack_options::label(name) {
+            return Some(line);
+        }
         (name == "OGP_CurrentFont").then(|| {
             crate::skinned::Labelled::carries(crate::theme::CurrentFont)
                 .first()
@@ -217,6 +223,9 @@ impl SkinWindow for Skin {
     }
 
     fn button(&self, id: &str, _owner: WindowId) -> Option<Bound> {
+        if let Some(button) = super::pack_options::button(id) {
+            return Some(button);
+        }
         if let Some(kind) = super::colors::authored_kind(id) {
             return Some(Bound::makes(("ChatColor", kind), move || {
                 color_picker::Swatch::chat(kind)

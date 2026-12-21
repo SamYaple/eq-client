@@ -582,23 +582,27 @@ fn parse_arguments() -> (Arguments, Option<PathBuf>) {
 /// The installation a run uses: `--eq-dir` or `EQ_CLIENT_DIR`, else the
 /// launch preset's, else the standard one.
 fn eq_directory(
-    given: Option<PathBuf>,
-    map_packs: &[String],
+    arguments: &mut Arguments,
+    settings: Option<&Path>,
     start: Option<&(presets::Presets, logins::Launch)>,
 ) -> PathBuf {
     let launch_installation =
         start.and_then(|(presets, launch)| presets.list[launch.preset].installation.clone());
-    let directory = given
+    let directory = arguments
+        .eq_dir
+        .take()
         .or(launch_installation)
         .or_else(default_eq_directory)
         .unwrap_or_else(|| {
             eprintln!("error: pass --eq-dir or set EQ_CLIENT_DIR");
             std::process::exit(2);
         });
-    if let Err(error) = eq_client_assets::maps::validate_map_packs(&directory, map_packs) {
+    if let Err(error) = eq_client_assets::maps::validate_map_packs(&directory, &arguments.map_pack)
+    {
         eprintln!("error: cannot select map packs: {error}");
         std::process::exit(2);
     }
+    restore_packs(arguments, &directory, settings);
     directory
 }
 
@@ -675,6 +679,19 @@ fn preview_character(
     .ok()
 }
 
+fn restore_packs(arguments: &mut Arguments, directory: &Path, settings: Option<&Path>) {
+    use eq_client_assets::pack_paths::PackKind;
+    let Some(settings) = settings else { return };
+    for (kind, ids) in [
+        (PackKind::Maps, &mut arguments.map_pack),
+        (PackKind::Graphics, &mut arguments.graphics_pack),
+    ] {
+        if let Err(error) = eq_client_render::packs::restore(settings, directory, kind, ids) {
+            eprintln!("warning: could not restore {kind:?} packs: {error}");
+        }
+    }
+}
+
 fn main() {
     report_panics();
     let (mut arguments, typed_installation) = parse_arguments();
@@ -694,16 +711,16 @@ fn main() {
         eprintln!("error: {error}");
         std::process::exit(2);
     });
-    let settings_directory = arguments
+    let settings = arguments
         .settings_dir
         .clone()
         .or_else(default_settings_directory);
-    crash_reports(settings_directory.as_deref(), arguments.crash_test);
+    crash_reports(settings.as_deref(), arguments.crash_test);
     let start = (mode != Mode::Offline).then(|| {
         start_point(
             &arguments,
             mode,
-            settings_directory.as_deref(),
+            settings.as_deref(),
             typed_installation.as_deref(),
         )
         .unwrap_or_else(|error| {
@@ -719,7 +736,7 @@ fn main() {
             eprintln!("error: {error}");
             std::process::exit(2);
         });
-    let eq_directory = eq_directory(arguments.eq_dir.take(), &arguments.map_pack, start.as_ref());
+    let eq_directory = eq_directory(&mut arguments, settings.as_deref(), start.as_ref());
     let client = start
         .as_ref()
         .map(|(presets, launch)| run_client(presets, launch.preset, mode, &eq_directory));
@@ -761,10 +778,10 @@ fn main() {
                 directory: eq_directory.clone(),
                 client: client.unwrap_or_default(),
             },
-            settings_directory.clone(),
+            settings.clone(),
             session_options(
                 &arguments,
-                (&eq_directory, settings_directory.as_deref()),
+                (&eq_directory, settings.as_deref()),
                 local,
                 display.clone(),
             ),
@@ -774,7 +791,7 @@ fn main() {
     let config = viewer_config(
         arguments,
         client,
-        (eq_directory, settings_directory),
+        (eq_directory, settings),
         (script, script_follow),
         (local, display),
     );

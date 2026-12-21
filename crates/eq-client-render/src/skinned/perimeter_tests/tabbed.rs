@@ -990,3 +990,94 @@ fn every_options_page_scrolls_to_its_controls_including_the_last_map_section() {
         "all Options variants must pass: {failures:#?}"
     );
 }
+
+#[test]
+fn pack_buttons_edit_independent_orders_without_replacing_the_running_override() {
+    use crate::clicks::testing::{click, install};
+    use crate::skinned::pack_options::{Action, Line};
+    use eq_client_assets::pack_paths::PackKind::{Graphics, Maps};
+
+    let root = crate::profile_files::Scratch::new();
+    let settings = crate::profile_files::Scratch::new();
+    for path in ["maps/packs/A", "maps/packs/B", "graphics/packs/A"] {
+        std::fs::create_dir_all(root.0.join(path)).unwrap();
+    }
+    let (_, pixels) = fixture();
+    let mut app = app(1.0, pixels);
+    let config = &mut app.world_mut().resource_mut::<crate::ViewerSettings>().0;
+    config.settings_directory = Some(settings.0.clone());
+    config.eq_directory = Some(root.0.clone());
+    config.map_packs = vec!["B".into()];
+    install(&mut app);
+    app.add_systems(Update, crate::skinned::pack_options::update);
+    spawn_tab_box(
+        &mut app,
+        WindowId::Options,
+        two_row_options(),
+        Vec2::new(395.0, 432.0),
+    );
+    app.update();
+    let press = |app: &mut App, action| {
+        let world = app.world_mut();
+        let targets: Vec<_> = world
+            .query::<(Entity, &Action)>()
+            .iter(world)
+            .filter(|(_, a)| **a == action)
+            .map(|(e, _)| e)
+            .collect();
+        assert_eq!(targets.len(), 1, "{action:?}");
+        click(app, targets[0]);
+    };
+    let line = |app: &mut App, number: usize| {
+        let world = app.world_mut();
+        world
+            .query::<(&Line, &Text)>()
+            .iter(world)
+            .find(|(l, _)| l.0 == number)
+            .unwrap()
+            .1
+            .0
+            .clone()
+    };
+    let saved = |kind| crate::packs::saved(&settings.0, &root.0, kind).unwrap();
+    press(&mut app, Action::Open(Maps));
+    assert_eq!(line(&mut app, 1), "A");
+    press(&mut app, Action::Enable);
+    press(&mut app, Action::Next);
+    assert_eq!(line(&mut app, 2), "Active 1     Draft off");
+    press(&mut app, Action::Enable);
+    press(&mut app, Action::Lower);
+    assert_eq!(line(&mut app, 1), "B");
+    assert!(!settings.0.join("packs.json").exists());
+    press(&mut app, Action::Open(Graphics));
+    press(&mut app, Action::Enable);
+    press(&mut app, Action::Save);
+    assert_eq!(saved(Graphics), ["A"]);
+    assert_eq!(saved(Maps), Vec::<String>::new());
+    press(&mut app, Action::Open(Maps));
+    press(&mut app, Action::Save);
+    assert_eq!(saved(Maps), ["B", "A"]);
+    press(&mut app, Action::Higher);
+    press(&mut app, Action::Save);
+    assert_eq!(saved(Maps), ["A", "B"]);
+    std::fs::remove_dir(root.0.join("maps/packs/A")).unwrap();
+    press(&mut app, Action::Rescan);
+    press(&mut app, Action::Previous);
+    assert!(line(&mut app, 0).contains("Missing"));
+    press(&mut app, Action::Save);
+    assert!(line(&mut app, 3).contains("failed"));
+    assert_eq!(saved(Maps), ["A", "B"]);
+    press(&mut app, Action::Disable);
+    press(&mut app, Action::Save);
+    assert_eq!(saved(Maps), ["B"]);
+    press(&mut app, Action::Clear);
+    press(&mut app, Action::Revert);
+    assert_eq!(line(&mut app, 1), "B");
+    press(&mut app, Action::Clear);
+    press(&mut app, Action::Save);
+    assert_eq!(saved(Maps), Vec::<String>::new());
+    assert_eq!(saved(Graphics), ["A"]);
+    let config = &app.world().resource::<crate::ViewerSettings>().0;
+    assert_eq!(config.map_packs, ["B"]);
+    assert_eq!(config.graphics_packs, Vec::<String>::new());
+}

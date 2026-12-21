@@ -211,19 +211,40 @@ and press them again after leaving the field to use them for gameplay.
 **Delete** while typing or **Clear** restores the normal book. Use the
 book's page controls to browse more results.
 
+## Choose packs for this installation
+
+Scroll down in **Options → General** to **Map and graphics packs**.
+Choose **Maps** or **Graphics**, then use **Previous** and **Next** to
+browse packs. **Active** shows the priority for this run. **Draft** shows
+the proposed order, with enabled packs first. Use **Enable** to give a
+pack the highest priority, **Lower** or **Higher** to move it, **Disable**
+to remove it from the order, or **Clear** to disable the whole group.
+Higher numbers take priority where packs overlap.
+
+**Save** keeps the displayed group's choices for the next start.
+**Revert** restores that group's saved order. **Rescan** checks for new
+folders without changing your draft. Installing a pack never enables it.
+Missing packs and duplicate entries stay in the saved list but are skipped
+at startup. Restore the missing folders or disable the affected rows before
+saving. None of these controls changes installed files or your map edits.
+
+Command-line selections override the saved order for that group for one
+run. You can still edit the saved order while an override is active.
+
 ## Graphics packs
 
 Use `--graphics-pack ID` once per texture pack, for example
 `--graphics-pack Landscape --graphics-pack Armor`. Each ID must match a
 folder in `graphics/packs/`. For the same archive and texture path, the last
-matching pack wins. Missing textures use the installed image. A missing or
-duplicate pack stops startup. If a selected replacement cannot be read,
+matching pack wins. Missing textures use the installed image. An explicit missing or
+duplicate command-line selection stops startup. If a selected replacement cannot be read,
 the client warns and retries the affected asset using installed textures.
 The selection applies to classic zone, character and equipment textures.
 UI skins and map packs have separate controls.
 
 Packs layer over the files currently installed, including texture changes
-you made for the original game. Omit the flags to use those files alone.
+you made for the original game. Clear and save the graphics order
+and omit the flags to use those files alone.
 You can keep custom textures without repairing them. Close the client
 before switching the original game's files in the launcher. Restart the
 client to change the selection.
@@ -236,13 +257,14 @@ It uses the
 installed map window when usable and a movable, minimizable fallback otherwise.
 Local map files add lines and labels; entity positions work without them.
 
-To combine installed maps, start the client with one `--map-pack ID` per
+To override the saved map order, start the client with one `--map-pack ID` per
 folder, for example `--map-pack Atlas --map-pack Trails`. Use the exact
 directory names from `maps/packs/`. Each folder can contain `gfaydark.txt`,
 `gfaydark_1.txt`, `gfaydark_10.txt` and other numbered zone files. Missing
-numbers are fine. A missing or duplicate pack fails startup.
+numbers are fine. A missing or duplicate pack named on the command line
+stops startup.
 
-The client draws packs in command-line order and layers in numeric order.
+The client draws packs in the selected order and layers in numeric order.
 Later lines paint over earlier ones. Clicking overlapping labels still picks
 the first visible label. The three layer switches affect the matching
 numbers across all packs. Base files and higher layers ignore those switches.

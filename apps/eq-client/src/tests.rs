@@ -500,3 +500,124 @@ fn graphics_startup_preserves_texture_order_separately_from_maps_and_ui() {
     assert_eq!(selected.map_packs, ["Atlas"]);
     assert_eq!(selected.ui_skin.as_deref(), Some("velious"));
 }
+
+fn write_overlapping_packs(root: &Path) {
+    use std::fs;
+    for (id, red) in [("One", 31_u8), ("Two", 72)] {
+        let map = root.join("maps/packs").join(id);
+        let graphics = root.join("graphics/packs").join(id);
+        fs::create_dir_all(&map).unwrap();
+        fs::create_dir_all(&graphics).unwrap();
+        fs::write(map.join("lake_9.txt"), id).unwrap();
+        // Single uncompressed 24-bit BMP pixel, with row padding.
+        let mut bmp = [0_u8; 58];
+        bmp[..2].copy_from_slice(b"BM");
+        for (offset, byte) in [
+            (2, 58),
+            (10, 54),
+            (14, 40),
+            (18, 1),
+            (22, 1),
+            (26, 1),
+            (28, 24),
+            (56, red),
+        ] {
+            bmp[offset] = byte;
+        }
+        fs::write(graphics.join("wall.bmp"), bmp).unwrap();
+    }
+}
+
+#[test]
+fn startup_restores_pack_orders_before_reading_overlapping_layers_and_textures() {
+    use eq_client_assets::{
+        graphics_packs::GraphicsPacks, maps::read_pack_layers, pack_paths::PackKind,
+    };
+    use eq_client_render::packs::save;
+    use std::{fs, io};
+
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    let scratch = (0..)
+        .find_map(|n| {
+            let path = std::env::temp_dir().join(format!("ma-startup-{}-{n}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => Some(Scratch(path)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+                Err(e) => panic!("{e}"),
+            }
+        })
+        .unwrap();
+    let root = scratch.0.join("installation");
+    let settings = scratch.0.join("settings");
+    write_overlapping_packs(&root);
+    let start = |flags: &[&str]| {
+        let mut args =
+            Arguments::try_parse_from(["eq-client"].into_iter().chain(flags.iter().copied()))
+                .unwrap();
+        args.eq_dir = Some(root.clone());
+        let path = super::eq_directory(&mut args, Some(&settings), None);
+        super::viewer_config(
+            args,
+            None,
+            (path, Some(settings.clone())),
+            (None, None),
+            (false, super::DisplaySnapshot::default()),
+        )
+    };
+    let initial = start(&[]);
+    assert!(initial.map_packs.is_empty() && initial.graphics_packs.is_empty());
+    save(
+        &settings,
+        &root,
+        PackKind::Maps,
+        &["Two".into(), "One".into()],
+    )
+    .unwrap();
+    save(
+        &settings,
+        &root,
+        PackKind::Graphics,
+        &["One".into(), "Two".into()],
+    )
+    .unwrap();
+    let inspect = |flags: &[&str], maps: &[&str], pixel| {
+        let selected = start(flags);
+        let ids: Vec<_> = selected.map_packs.iter().map(String::as_str).collect();
+        let layers = read_pack_layers(&root, "lake", &ids).unwrap();
+        assert!(
+            layers
+                .iter()
+                .all(|layer| layer.number.as_deref() == Some("9"))
+        );
+        assert_eq!(
+            layers
+                .iter()
+                .map(|layer| layer.text.as_str())
+                .collect::<Vec<_>>(),
+            maps
+        );
+        let textures = GraphicsPacks::open(&root, &selected.graphics_packs).unwrap();
+        assert_eq!(
+            textures.loose_texture("wall.bmp").unwrap().unwrap().rgba8[0],
+            pixel
+        );
+    };
+    inspect(&[], &["Two", "One"], 72);
+    inspect(
+        &["--map-pack", "One", "--map-pack", "Two"],
+        &["One", "Two"],
+        72,
+    );
+    inspect(
+        &["--graphics-pack", "Two", "--graphics-pack", "One"],
+        &["Two", "One"],
+        31,
+    );
+    inspect(&[], &["Two", "One"], 72);
+}

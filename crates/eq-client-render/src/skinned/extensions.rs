@@ -152,7 +152,10 @@ fn append_button(
 
 /// The width that `tree::tabbed_page_contents` gives its controls after the
 /// parent tab's page frame. A Page's own authored size does not size that view.
-fn page_client_width(width: f32, look: Option<&eq_client_assets::sidl::FrameLook>) -> f32 {
+pub(super) fn page_client_width(
+    width: f32,
+    look: Option<&eq_client_assets::sidl::FrameLook>,
+) -> f32 {
     let insets = look.map_or_else(super::frame::Insets::default, super::frame::insets);
     width - insets.left - insets.right
 }

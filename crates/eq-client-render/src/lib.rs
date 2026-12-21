@@ -21,6 +21,7 @@ use camera::{
     OrbitCamera, behind, camera_relative_direction, orbit_camera, spawn_camera, start_behind,
 };
 pub use eq_client_state::SightProvider;
+pub use eq_client_state::profile_files::packs;
 use eq_client_world::scene::{Player, SceneEntity, SceneInfo};
 pub use eq_client_world::scene_collision::{
     SpotVerdict, check_select_spot, propose_select_spot, select_spot_main_island, select_spot_mesh,
