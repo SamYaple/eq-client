@@ -1,0 +1,1 @@
+- Keep animated object textures moving under Rich Lighting and outdoor shadows.

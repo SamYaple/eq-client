@@ -196,6 +196,15 @@ type FrameKey = (AssetId<StandardMaterial>, Option<AssetId<Image>>);
 #[derive(Component)]
 pub struct Parked(pub Handle<StandardMaterial>);
 
+/// A placement whose plain material follows a shared zone object timer.
+#[derive(Component)]
+pub struct AnimatedObject;
+
+type Animated = Or<(
+    With<crate::gpu_assets::TerrainAnimation>,
+    With<AnimatedObject>,
+)>;
+
 /// A placed light drawn as a point light.
 #[derive(Component)]
 pub struct Lamp {
@@ -545,7 +554,10 @@ pub fn swap(
         ),
         Without<Parked>,
     >,
-    parked: Query<(Entity, &Parked, Has<crate::water::WaterSurface>)>,
+    (parked, objects): (
+        Query<(Entity, &Parked, Has<crate::water::WaterSurface>)>,
+        Query<&crate::gpu_assets::ObjectAnimation>,
+    ),
     (standard, mut rich): (Res<Assets<StandardMaterial>>, ResMut<Assets<RichMaterial>>),
     options: Res<OptionsState>,
 ) {
@@ -561,7 +573,7 @@ pub fn swap(
             commands
                 .entity(entity)
                 .insert(MeshMaterial3d(material.clone()))
-                .remove::<(Parked, MeshMaterial3d<RichMaterial>)>();
+                .remove::<(Parked, MeshMaterial3d<RichMaterial>, AnimatedObject)>();
         }
     }
     if !draws_with_shader {
@@ -577,6 +589,9 @@ pub fn swap(
             }
         }
     }
+    // Only collect timer targets on a swap. Static placements then stay
+    // out of the per-frame query, even when they share an animated mesh.
+    let mut targets = None;
     for (entity, mesh, material, water) in &plain {
         if !state.lit.contains(&mesh.id()) || (water && better_water) {
             continue;
@@ -605,8 +620,17 @@ pub fn swap(
                 handle
             }
         };
-        commands
-            .entity(entity)
+        let animated = targets.get_or_insert_with(|| {
+            objects
+                .iter()
+                .flat_map(crate::gpu_assets::ObjectAnimation::targets)
+                .collect::<HashSet<_>>()
+        });
+        let mut placement = commands.entity(entity);
+        if animated.contains(&material.id()) {
+            placement.insert(AnimatedObject);
+        }
+        placement
             .insert((MeshMaterial3d(handle), Parked(material.0.clone())))
             .remove::<MeshMaterial3d<StandardMaterial>>();
     }
@@ -620,10 +644,7 @@ pub fn swap(
 pub fn follow_frames(
     mut commands: Commands,
     mut state: ResMut<RichState>,
-    surfaces: Query<
-        (Entity, &Parked, &MeshMaterial3d<RichMaterial>),
-        With<crate::gpu_assets::TerrainAnimation>,
-    >,
+    surfaces: Query<(Entity, &Parked, &MeshMaterial3d<RichMaterial>), Animated>,
     standard: Res<Assets<StandardMaterial>>,
     mut rich: ResMut<Assets<RichMaterial>>,
 ) {

@@ -432,6 +432,106 @@ fn night_falling_outdoors_leaves_the_materials_alone() {
 }
 
 #[test]
+fn shared_object_frames_reach_lit_placements_and_their_reflections() {
+    use crate::gpu_assets::{ObjectAnimation, animate_objects, mirrored_material};
+    use bevy::render::render_resource::Face;
+    use std::time::Duration;
+
+    let (mut app, mesh, plain) = zone(1);
+    let shadows = |app: &mut App, on| {
+        let mut options = app.world_mut().resource_mut::<OptionsState>();
+        options.options.presentation.shadows = on;
+        options.options.presentation.shadow_clip = 100;
+    };
+    shadows(&mut app, false);
+    let mut images = Assets::<Image>::default();
+    let first = images.add(Image::default());
+    let second = images.add(Image::default());
+    let world = app.world_mut();
+    let surface = world
+        .query_filtered::<Entity, With<Mesh3d>>()
+        .single(world)
+        .unwrap();
+    let mut mirrors = HashMap::new();
+    let reflected = {
+        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+        materials.get_mut(&plain).unwrap().base_color_texture = Some(first.clone());
+        mirrored_material(&plain, &mut materials, &mut mirrors)
+    };
+    assert_ne!(plain, reflected);
+    let reflection = world
+        .spawn((Mesh3d(mesh), MeshMaterial3d(reflected.clone())))
+        .id();
+    let mut timer = ObjectAnimation::testing(vec![first.clone(), second.clone()], plain.clone());
+    timer.include_mirrored(&mirrors);
+    world.spawn(timer);
+    // The scene binds materials before presentation advances the shared timer.
+    app.add_systems(Update, animate_objects.after(grade));
+    let tick = |app: &mut App| {
+        for elapsed in [Duration::from_millis(1001), Duration::ZERO] {
+            app.world_mut().resource_mut::<Time>().advance_by(elapsed);
+            app.update();
+        }
+    };
+    let check = |app: &App, expected: &Handle<Image>, lit: bool| {
+        let world = app.world();
+        let standard = world.resource::<Assets<StandardMaterial>>();
+        for source in [&plain, &reflected] {
+            assert_eq!(
+                standard.get(source).unwrap().base_color_texture.as_ref(),
+                Some(expected)
+            );
+        }
+        for (entity, source, face) in [
+            (surface, &plain, Face::Back),
+            (reflection, &reflected, Face::Front),
+        ] {
+            if lit {
+                let handle = &world.get::<MeshMaterial3d<RichMaterial>>(entity).unwrap().0;
+                let drawn = &world
+                    .resource::<Assets<RichMaterial>>()
+                    .get(handle)
+                    .unwrap()
+                    .base;
+                assert_eq!(drawn.cull_mode, Some(face));
+                assert_eq!(drawn.base_color_texture.as_ref(), Some(expected));
+            } else {
+                assert_eq!(
+                    &world
+                        .get::<MeshMaterial3d<StandardMaterial>>(entity)
+                        .unwrap()
+                        .0,
+                    source
+                );
+            }
+        }
+    };
+    set(&mut app, true);
+    app.update();
+    check(&app, &first, true);
+    tick(&mut app);
+    check(&app, &second, true);
+    set(&mut app, false);
+    app.update();
+    check(&app, &second, false);
+    tick(&mut app);
+    check(&app, &first, false);
+    set(&mut app, true);
+    app.update();
+    app.update();
+    check(&app, &first, true);
+    // Outdoor shadows use the same shader even without Rich Lighting.
+    set(&mut app, false);
+    shadows(&mut app, true);
+    tick(&mut app);
+    check(&app, &second, true);
+    let made = app.world().resource::<Assets<RichMaterial>>().len();
+    tick(&mut app);
+    check(&app, &first, true);
+    assert_eq!(app.world().resource::<Assets<RichMaterial>>().len(), made);
+}
+
+#[test]
 fn an_animated_surface_takes_each_frames_material_without_changing_any() {
     let (mut app, _, plain) = palace();
     let mut images = Assets::<Image>::default();
