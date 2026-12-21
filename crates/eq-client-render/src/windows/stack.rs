@@ -397,9 +397,15 @@ pub(crate) fn toggle(
                 id == WindowId::Inventory
                     && typed != Some(id)
                     && *escape != crate::escape::Escape::Close(id)
-                    && !buttons.iter().any(|button| button.0 == id)
             })
-            .and_then(|trace| trace.dispatch(&keys, shown.is_open(id), &clock));
+            .and_then(|trace| {
+                trace.dispatch(
+                    &keys,
+                    shown.is_open(id),
+                    buttons.iter().filter(|button| button.0 == id).count(),
+                    &clock,
+                )
+            });
         shown.toggle(id);
         if let Some(dispatch) = measured {
             dispatch.changed(shown.is_open(id), &clock);

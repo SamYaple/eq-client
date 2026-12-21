@@ -1,4 +1,4 @@
-//! Inventory key response, starting when Bevy's keyboard messages are first
+//! Inventory response, starting when Bevy's key or mouse messages are first
 //! sampled here. Only a matching dispatch in this update can consume an edge.
 //! The last checkpoint observes CPU UI state in Last, before render extraction.
 
@@ -26,9 +26,14 @@ struct Sample {
     layout: Option<Duration>,
 }
 
+#[derive(Clone, Copy)]
+enum Origin {
+    Key(KeyCode),
+    Release(Duration),
+}
+
 struct Edge {
-    // Only the bound physical key, discarded by Last and never logged.
-    key: KeyCode,
+    origin: Origin,
     observed: Instant,
     before: Option<(Entity, bool)>,
 }
@@ -54,6 +59,8 @@ pub(crate) struct Trace {
     edge: Option<Edge>,
     dispatch: Option<Dispatch>,
     recent: VecDeque<Sample>,
+    mouse: VecDeque<Sample>,
+    down: Option<(Entity, Instant)>,
 }
 
 impl Trace {
@@ -61,19 +68,28 @@ impl Trace {
         &mut self,
         keys: &Keys,
         was_open: bool,
+        button_clicks: usize,
         clock: &RealClock,
     ) -> Option<&mut Dispatch> {
         let edge = self.edge.take()?;
         // A rebound chord, second fresh binding or script makes the source ambiguous.
-        if keys.script_active()
-            || !keys.pressed(ACTION)
-            || !keys.input.just_pressed(edge.key)
-            || !keys.map.keys(ACTION).any(|code| code == edge.key)
-            || keys
-                .map
-                .keys(ACTION)
-                .any(|code| code != edge.key && keys.input.just_pressed(code))
-        {
+        if keys.script_active() {
+            return None;
+        }
+        let matched = match edge.origin {
+            Origin::Key(key) => {
+                button_clicks == 0
+                    && keys.pressed(ACTION)
+                    && keys.input.just_pressed(key)
+                    && keys.map.keys(ACTION).any(|code| code == key)
+                    && !keys
+                        .map
+                        .keys(ACTION)
+                        .any(|code| code != key && keys.input.just_pressed(code))
+            }
+            Origin::Release(_) => button_clicks == 1 && !keys.pressed(ACTION),
+        };
+        if !matched {
             return None;
         }
         Some(self.dispatch.insert(Dispatch {
@@ -84,25 +100,23 @@ impl Trace {
         }))
     }
 
-    fn record(&mut self, sample: Sample) {
-        if self.recent.len() == LIMIT {
-            self.recent.pop_front();
+    fn record(recent: &mut VecDeque<Sample>, sample: Sample) {
+        if recent.len() == LIMIT {
+            recent.pop_front();
         }
-        self.recent.push_back(sample);
+        recent.push_back(sample);
     }
 
-    fn layout_figures(&self) -> Option<Figures> {
-        Figures::of(
-            &self
-                .recent
-                .iter()
-                .filter_map(|s| s.layout)
-                .collect::<Vec<_>>(),
-        )
+    fn layout_figures(recent: &VecDeque<Sample>) -> Option<Figures> {
+        Figures::of(&recent.iter().filter_map(|s| s.layout).collect::<Vec<_>>())
     }
 
-    fn report(&self, open: bool) {
-        let Some(sample) = self.recent.back() else {
+    fn report(&self, origin: Origin, open: bool) {
+        let (recent, kind, held) = match origin {
+            Origin::Key(_) => (&self.recent, "key_press", None),
+            Origin::Release(held) => (&self.mouse, "mouse_release", Some(held)),
+        };
+        let Some(sample) = recent.back() else {
             return;
         };
         let ms = |time: Duration| time.as_secs_f64() * 1000.0;
@@ -113,20 +127,20 @@ impl Trace {
             })
         };
         let summary = |get: fn(&Sample) -> Duration| {
-            Figures::of(&self.recent.iter().map(get).collect::<Vec<_>>()).map(ranks)
+            Figures::of(&recent.iter().map(get).collect::<Vec<_>>()).map(ranks)
         };
         let row = serde_json::json!({
-            "update": self.update, "hardware_to_client_ms": null, "presentation_ms": null,
+            "source": kind, "hold_ms": held.map(ms), "update": self.update, "hardware_to_client_ms": null, "presentation_ms": null,
             "panel": sample.layout.map(|_| if open { "measured_open" } else { "display_none" }),
             "open": open, "dispatch_ms": ms(sample.dispatch), "change_ms": ms(sample.change),
             "cpu_layout_ms": sample.layout.map(ms),
             "rolling_ms": {
                 "dispatch": summary(|s| s.dispatch),
                 "change": summary(|s| s.change),
-                "cpu_layout": self.layout_figures().map(ranks),
+                "cpu_layout": Self::layout_figures(recent).map(ranks),
             }
         });
-        info!("Inventory key latency from PreUpdate (GPU presentation unknown) {row}");
+        info!("Inventory latency from PreUpdate (GPU presentation unknown) {row}");
     }
 }
 
@@ -165,7 +179,10 @@ fn panel(panels: &Panels) -> Option<(Entity, bool)> {
 
 fn observe(
     mut trace: ResMut<Trace>,
-    mut events: MessageReader<KeyboardInput>,
+    (mut events, mut mouse): (
+        MessageReader<KeyboardInput>,
+        MessageReader<bevy::input::mouse::MouseButtonInput>,
+    ),
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     authored: Option<Res<AuthoredInput>>,
     map: Res<KeyMap>,
@@ -179,6 +196,31 @@ fn observe(
         .ok()
         .filter(|(_, window)| window.focused)
         .map(|(id, _)| id);
+    // A release counts only after one left press in the same focused window.
+    // Keep the human hold separate from client response after release.
+    let mut left = mouse
+        .read()
+        .filter(|event| event.button == MouseButton::Left);
+    let event = left.next();
+    if primary.is_none() || left.count() != 0 {
+        trace.down = None;
+    } else if let Some(event) = event {
+        let previous = trace.down.take();
+        if Some(event.window) == primary {
+            if event.state.is_pressed() {
+                trace.down = Some((event.window, clock.now()));
+            } else if let Some((window, down)) = previous
+                && window == event.window
+            {
+                let observed = clock.now();
+                trace.edge = Some(Edge {
+                    origin: Origin::Release(observed.saturating_duration_since(down)),
+                    observed,
+                    before: panel(&panels),
+                });
+            }
+        }
+    }
     // Drain every message even on ambiguity, including last update's script replay.
     let mut edges = events.read_with_id().filter(|(event, id)| {
         event.state.is_pressed()
@@ -188,9 +230,10 @@ fn observe(
     });
     if let Some((event, _)) = edges.next() {
         let observed = clock.now();
-        if edges.count() == 0 && Some(event.window) == primary {
+        let unique = edges.count() == 0 && Some(event.window) == primary;
+        if trace.edge.take().is_none() && unique {
             trace.edge = Some(Edge {
-                key: event.key_code,
+                origin: Origin::Key(event.key_code),
                 observed,
                 before: panel(&panels),
             });
@@ -216,12 +259,19 @@ fn finish(mut trace: ResMut<Trace>, panels: Panels, shown: Res<Shown>, clock: Re
             && panel(&panels) == Some((id, open)))
         .then(|| clock.now().duration_since(start))
     });
-    trace.record(Sample {
-        dispatch: dispatch.at.duration_since(start),
-        change: change.duration_since(start),
-        layout,
-    });
-    trace.report(open);
+    let recent = match dispatch.edge.origin {
+        Origin::Key(_) => &mut trace.recent,
+        Origin::Release(_) => &mut trace.mouse,
+    };
+    Trace::record(
+        recent,
+        Sample {
+            dispatch: dispatch.at.duration_since(start),
+            change: change.duration_since(start),
+            layout,
+        },
+    );
+    trace.report(dispatch.edge.origin, open);
 }
 
 #[cfg(test)]
@@ -345,7 +395,7 @@ mod tests {
         let trace = app.world().resource::<Trace>();
         assert_eq!(trace.recent.len(), 1);
         assert_eq!(trace.recent[0].layout, None);
-        assert!(trace.layout_figures().is_none());
+        assert!(Trace::layout_figures(&trace.recent).is_none());
     }
 
     #[test]
@@ -418,17 +468,114 @@ mod tests {
         assert!(trace.edge.is_none() && trace.dispatch.is_none() && trace.recent.is_empty());
     }
 
+    fn selector() -> (App, Entity) {
+        let (mut app, _) = fixture();
+        // The shared app already installs the tracker. Order that one instance after input.
+        app.configure_sets(PreUpdate, InputSystems.before(crate::clicks::track));
+        let entity = app
+            .world_mut()
+            .spawn((Button, crate::windows::SelectorButton(WindowId::Inventory)))
+            .id();
+        (app, entity)
+    }
+
+    fn left(app: &mut App, selector: Entity, state: ButtonState) {
+        let world = app.world_mut();
+        let window = world
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(world)
+            .unwrap();
+        *world.get_mut::<Interaction>(selector).unwrap() = if state.is_pressed() {
+            Interaction::Pressed
+        } else {
+            Interaction::Hovered
+        };
+        world.write_message(bevy::input::mouse::MouseButtonInput {
+            button: MouseButton::Left,
+            state,
+            window,
+        });
+    }
+
+    #[test]
+    fn mouse_release_excludes_hold_and_keeps_keyboard_statistics_separate() {
+        let (mut app, button) = selector();
+        left(&mut app, button, ButtonState::Pressed);
+        app.update();
+        assert!(!app.world().resource::<Shown>().is_open(WindowId::Inventory));
+        app.world_mut().resource_mut::<TestNow>().0 += MS(500);
+        left(&mut app, button, ButtonState::Released);
+        app.update();
+        assert!(app.world().resource::<Shown>().is_open(WindowId::Inventory));
+        let trace = app.world().resource::<Trace>();
+        assert_eq!(trace.mouse.len(), 1);
+        assert_eq!(
+            trace.mouse[0],
+            Sample {
+                dispatch: MS(7),
+                change: MS(7),
+                layout: Some(MS(31))
+            }
+        );
+        assert_eq!(trace.recent.len(), 0);
+        key(&mut app, KeyCode::KeyI, ButtonState::Pressed, false);
+        app.update();
+        let trace = app.world().resource::<Trace>();
+        assert_eq!((trace.mouse.len(), trace.recent.len()), (1, 1));
+    }
+
+    #[test]
+    fn missing_mixed_or_unfocused_mouse_edges_cannot_supply_a_sample() {
+        for case in ["unfocused", "mixed", "missed"] {
+            let (mut app, button) = selector();
+            left(&mut app, button, ButtonState::Pressed);
+            app.update();
+            if case == "unfocused" {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<&mut Window, With<PrimaryWindow>>()
+                    .single_mut(world)
+                    .unwrap()
+                    .focused = false;
+                app.update();
+                let world = app.world_mut();
+                world
+                    .query_filtered::<&mut Window, With<PrimaryWindow>>()
+                    .single_mut(world)
+                    .unwrap()
+                    .focused = true;
+            } else if case == "mixed" {
+                key(&mut app, KeyCode::KeyI, ButtonState::Pressed, false);
+            } else {
+                app.world_mut()
+                    .resource_mut::<crate::clicks::LeftButton>()
+                    .claim(button);
+            }
+            left(&mut app, button, ButtonState::Released);
+            app.update();
+            let trace = app.world().resource::<Trace>();
+            assert_eq!((trace.mouse.len(), trace.recent.len()), (0, 0), "{case}");
+            assert_eq!(
+                app.world().resource::<Shown>().is_open(WindowId::Inventory),
+                case != "missed"
+            );
+        }
+    }
+
     #[test]
     fn nearest_ranks_cover_only_the_last_hundred_toggles() {
         let mut trace = Trace::default();
         for delay in (1..=101).rev() {
-            trace.record(Sample {
-                dispatch: MS(1),
-                change: MS(2),
-                layout: Some(MS(delay + 2)),
-            });
+            Trace::record(
+                &mut trace.recent,
+                Sample {
+                    dispatch: MS(1),
+                    change: MS(2),
+                    layout: Some(MS(delay + 2)),
+                },
+            );
         }
-        let stats = trace.layout_figures().unwrap();
+        let stats = Trace::layout_figures(&trace.recent).unwrap();
         assert_eq!(stats.frames, LIMIT);
         for (actual, wanted) in [
             (stats.p50_ms, 52.),
