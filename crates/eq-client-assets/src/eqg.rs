@@ -100,10 +100,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         source,
     })?;
     let mut archive = PfsReader::open(file)?;
-    let descriptor_name = format!("{short_name}.zon");
-    let descriptor = archive
-        .get(&descriptor_name)?
-        .ok_or_else(|| LoadError::MissingWorld(descriptor_name.clone()))?;
+    let descriptor = descriptor(&mut archive, short_name)?;
     let descriptor = zone::parse(&descriptor).map_err(|error| unreadable(short_name, &error))?;
     let mut textures = Vec::new();
     let mut texture_indices = TextureIndex::default();
@@ -196,6 +193,23 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
     }
     asset.textures = textures;
     Ok(asset)
+}
+
+/// The zone archive's descriptor. The original takes the member whose name
+/// holds `.ZON` and never compares it with the zone (`EQGraphicsDX9.dll`
+/// 0x10054f40): Lavastorm's is `lava.zon`. An archive with several is
+/// refused, since only their order in the archive would tell them apart.
+fn descriptor(archive: &mut PfsReader<File>, zone: &str) -> Result<Vec<u8>, LoadError> {
+    let missing = || LoadError::MissingWorld(format!("{zone}.zon"));
+    let mut found = archive.filenames()?.into_iter().filter(|name| {
+        name.rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("zon"))
+    });
+    let name = found.next().ok_or_else(missing)?;
+    if found.next().is_some() {
+        return Err(unreadable(zone, &"several EQG zone descriptors"));
+    }
+    archive.get(&name)?.ok_or_else(missing)
 }
 
 /// A model name's file in the archive: the name as it is, else with the
@@ -1137,6 +1151,8 @@ mod tests {
         for (name, expected) in [
             ("ATP_00012_synthetic", 120),
             ("ATP_99999_synthetic", 999_990),
+            ("ATP_01name", 10),
+            ("ATP_Name", 0),
         ] {
             let zone = region_zone(1, &[(name, data)]).unwrap();
             assert_eq!(
@@ -1147,9 +1163,125 @@ mod tests {
     }
 
     #[test]
+    fn eqgz1_liquid_volumes_fill_every_view_the_classic_regions_fill() {
+        use crate::regions::{Liquid, Medium, RegionKind, ZoneLine};
+        let at = |x: f32| [x, 0., 0., 0., 0., 0., 2., -2., 2.];
+        let zone = region_zone(
+            1,
+            &[
+                ("ALV_pool", at(0.)),
+                ("AWT_pool", at(10.)),
+                ("AVW_pool", at(20.)),
+                ("ATP_02_exit", at(30.)),
+                ("unknown", at(40.)),
+                ("atp_03", at(50.)),
+                ("AWT", at(60.)),
+                // Listed after the pool it shares space with, so hidden there.
+                ("AWT_under", [0., 0., -2., 0., 0., 0., 2., 2., 2.]),
+            ],
+        )
+        .unwrap();
+        let regions = &zone.regions;
+        for (x, kind, liquid, medium) in [
+            (0., RegionKind::LAVA, Some(Liquid::Lava), Medium::Lava),
+            (10., RegionKind::WATER, Some(Liquid::Water), Medium::Water),
+            (
+                20.,
+                RegionKind::VELIOUS_WATER,
+                None,
+                Medium::OtherSubmerging,
+            ),
+            (30., RegionKind::DRY, None, Medium::Air),
+            (40., RegionKind::DRY, None, Medium::Air),
+            (50., RegionKind::DRY, None, Medium::Air),
+            (60., RegionKind::DRY, None, Medium::Air),
+            (70., RegionKind::DRY, None, Medium::Air),
+        ] {
+            let point = render([x, 0., 0.]);
+            assert_eq!(regions.kind_at(point), Some(kind), "{x}");
+            assert_eq!(regions.liquid_at(point), liquid, "{x}");
+            assert_eq!(regions.medium_at(point), Some(medium), "{x}");
+        }
+        assert_eq!(regions.boundary_region_count(), 1);
+        assert_eq!(
+            region_at_graphics(&zone, [30., 0., 0.]),
+            Some(ZoneLine::Reference(20))
+        );
+        // From above, the pool's own top; below its floor, the later water.
+        let top = render([0., 0., 9.]);
+        assert_eq!(regions.liquid_surface(top, -9.), Some((2., Liquid::Lava)));
+        assert!(regions.passes_through(top, render([0., 0., -9.]), Liquid::Water));
+        assert_eq!(
+            regions.liquid_at(render([0., 0., -3.])),
+            Some(Liquid::Water)
+        );
+        let own = regions.clone().with_titanium_own_liquids();
+        assert_eq!(own.liquid_at(render([20., 0., 0.])), Some(Liquid::Water));
+        assert_ne!(own.liquid_fingerprint(), regions.liquid_fingerprint());
+    }
+
+    #[test]
+    fn a_box_over_many_volumes_copies_their_shared_list_once() {
+        use crate::regions::Liquid;
+        // A stream of overlapping pools, as Lavastorm's: copying the rest of
+        // the list from each face would take 7^40 nodes.
+        let pools: Vec<_> = (0..40_u8)
+            .map(|at| {
+                let x = f32::from(at) * 3.;
+                ("ALV_pool", [x, 0., 0., 0., 0., 0., 2., 2., 2.])
+            })
+            .collect();
+        let regions = region_zone(1, &pools).unwrap().regions;
+        let inside = regions.within([-9., -1., -9.], [130., 9., 9.]).unwrap();
+        for x in 0..130_u8 {
+            for height in [-0.5, 1.9, 2.1] {
+                let point = render([f32::from(x), 0.5, height]);
+                assert_eq!(inside.liquid_at(point), regions.liquid_at(point));
+            }
+        }
+        assert_eq!(inside.liquid_at(render([4., 0., 0.])), Some(Liquid::Lava));
+        assert!(regions.within([-9., 3., -9.], [130., 9., 9.]).is_none());
+    }
+
+    #[test]
+    fn floor_points_reach_the_last_of_many_volumes_under_one_floor() {
+        use crate::regions::ZoneLine;
+        // One large floor lies in every pool, cut by each before the exit.
+        let mut volumes: Vec<_> = [-60., -30., 0., 30., 60.]
+            .into_iter()
+            .map(|x| ("ALV_pool", [x, 0., 0., 0., 0., 0., 5., 5., 5.]))
+            .collect();
+        volumes.push(("ATP_04_exit", [0., 40., 0., 0., 0., 0., 5., 5., 5.]));
+        let zone = region_zone(1, &volumes).unwrap();
+        let floor = [[-200., 0., -200.], [-200., 0., 200.], [300., 0., 0.]];
+        let points = zone
+            .regions
+            .zone_line_floor_points(&[floor], 0.5, |_| true, &|| false);
+        assert_ne!(points, [] as [[f32; 3]; 0]);
+        for [x, y, z] in points {
+            assert_eq!(
+                zone.regions.zone_line_at([x, y + 0.5, z]),
+                Some(ZoneLine::Reference(40))
+            );
+        }
+    }
+
+    #[test]
+    fn a_zone_s_descriptor_is_its_archive_s_only_one_whatever_its_name() {
+        let zon = region_descriptor(1, &[]);
+        let named = install(&[("Exam.ZON", &zon)]);
+        assert!(load_eqg_zone(named.path(), "example").is_ok());
+        let two = install(&[("example.zon", &zon), ("other.zon", &zon)]);
+        assert!(matches!(
+            load_eqg_zone(two.path(), "example"),
+            Err(LoadError::Unreadable { .. })
+        ));
+    }
+
+    #[test]
     fn eqgz1_regions_reject_unsupported_or_unusable_records_instead_of_losing_them() {
         let data = [0., 0., 0., 0., 0., 0., 2., 4., 8.];
-        for name in ["unknown", "atp_01", "ATP_-1", "ATP_100000", "ATP_01garbage"] {
+        for name in ["ATP_-1", "ATP_100000"] {
             assert!(region_zone(1, &[(name, data)]).is_err(), "{name}");
         }
         for (index, invalid) in [(0, f32::NAN), (3, f32::INFINITY), (6, 0.0)] {

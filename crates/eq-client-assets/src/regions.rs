@@ -50,6 +50,16 @@ fn clip_boundary(polygon: &[Vec3], node: &Node, front: bool, inclusive: bool) ->
     clipped
 }
 
+/// The side a polygon lies on without touching the plane: true in front.
+/// None when it touches or crosses, or a distance is not a number.
+fn whole_side(polygon: &[Vec3], node: &Node) -> Option<bool> {
+    let normal = Vec3::from_array(node.normal);
+    let side = |point: &Vec3| (normal.dot(*point) + node.distance).partial_cmp(&0.0);
+    let first = side(polygon.first()?)?;
+    (first.is_ne() && polygon.iter().all(|point| side(point) == Some(first)))
+        .then_some(first.is_gt())
+}
+
 /// Destination metadata encoded by a local WLD boundary.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ZoneLine {
@@ -174,10 +184,13 @@ pub struct ZoneRegions {
     kinds: BTreeMap<usize, RegionKind>,
 }
 
-/// Six inward planes of an explicit volume, tested in descriptor order.
+/// Six inward planes of an explicit volume, tested in descriptor order, and
+/// what its tag gives the space inside. A volume whose tag gives neither a
+/// liquid nor a route is dry, and still hides the volumes listed after it.
 pub(crate) struct BoundaryVolume {
     pub(crate) planes: [[f32; 4]; 6],
-    pub(crate) route: ZoneLine,
+    pub(crate) kind: RegionKind,
+    pub(crate) route: Option<ZoneLine>,
 }
 
 impl ZoneRegions {
@@ -220,7 +233,23 @@ impl ZoneRegions {
                 });
             }
             result.nodes.push(leaf(region));
-            result.routes.insert(region, volume.route);
+            if let Some(route) = volume.route {
+                result.routes.insert(region, route);
+            }
+            if volume.kind != RegionKind::DRY {
+                result.kinds.insert(region, volume.kind);
+            }
+            // The server's own map of these volumes knows water and lava, as
+            // `liquid_tag` reads it for a classic zone.
+            match volume.kind {
+                RegionKind::WATER => result.liquids.insert(region, Liquid::Water),
+                RegionKind::LAVA => result.liquids.insert(region, Liquid::Lava),
+                _ => None,
+            };
+            let medium = volume.kind.medium();
+            if medium != Medium::Air {
+                result.media.insert(region, medium);
+            }
         }
         // An explicit-volume miss is dry; it does not assert a WLD BSP leaf.
         result.nodes.push(leaf(count));
@@ -553,12 +582,10 @@ impl ZoneRegions {
                 c + Vec3::Y * feet_offset,
             ];
             let mut pending = vec![(0_usize, polygon, 0_usize)];
-            let mut visits = 0;
+            // Each plane cuts a convex polygon at most once, and `depth` ends
+            // every piece's own descent, so the work is bounded even where
+            // pieces share the rest of an explicit volume list.
             while let Some((index, polygon, depth)) = pending.pop() {
-                visits += 1;
-                if visits > self.nodes.len().saturating_mul(2) {
-                    break;
-                }
                 if depth >= self.nodes.len() || cancelled() {
                     continue;
                 }
@@ -573,6 +600,12 @@ impl ZoneRegions {
                         if self.zone_line_at(centre.to_array()).is_some_and(&keep) {
                             points.push((centre - Vec3::Y * feet_offset).to_array());
                         }
+                    }
+                    continue;
+                }
+                if let Some(front) = whole_side(&polygon, node) {
+                    if let Some(child) = if front { node.front } else { node.back } {
+                        pending.push((child, polygon, depth + 1));
                     }
                     continue;
                 }
@@ -1031,13 +1064,15 @@ impl ZoneRegions {
             boundaries_inclusive: self.boundaries_inclusive,
             ..Self::default()
         };
-        self.prune(0, middle, half, 0, &mut pruned)?;
+        self.prune(0, middle, half, 0, &mut pruned, &mut BTreeMap::new())?;
         (!pruned.liquids.is_empty()).then_some(pruned)
     }
 
     /// Copies the node at `cursor` into `pruned`, as [`within`](Self::within)
     /// keeps it, and gives its new index; None for a missing node, or one
-    /// past as many steps as the tree has nodes, a cycle.
+    /// past as many steps as the tree has nodes, a cycle. `kept` holds each
+    /// finished node's new index: explicit volumes share the rest of their
+    /// list from all six faces, which is copied once.
     fn prune(
         &self,
         cursor: usize,
@@ -1045,7 +1080,11 @@ impl ZoneRegions {
         half: Vec3,
         depth: usize,
         pruned: &mut Self,
+        kept: &mut BTreeMap<usize, usize>,
     ) -> Option<usize> {
+        if let Some(&index) = kept.get(&cursor) {
+            return Some(index);
+        }
         let node = self
             .nodes
             .get(cursor)
@@ -1058,6 +1097,7 @@ impl ZoneRegions {
                 pruned.routes.insert(region, route);
             }
             pruned.nodes.push(node.clone());
+            kept.insert(cursor, pruned.nodes.len() - 1);
             return Some(pruned.nodes.len() - 1);
         }
         let normal = Vec3::from_array(node.normal);
@@ -1068,10 +1108,10 @@ impl ZoneRegions {
             return None;
         }
         if distance - reach > 0.0 {
-            return self.prune(node.front?, middle, half, depth + 1, pruned);
+            return self.prune(node.front?, middle, half, depth + 1, pruned, kept);
         }
         if distance + reach < 0.0 {
-            return self.prune(node.back?, middle, half, depth + 1, pruned);
+            return self.prune(node.back?, middle, half, depth + 1, pruned, kept);
         }
         let index = pruned.nodes.len();
         pruned.nodes.push(Node {
@@ -1082,11 +1122,12 @@ impl ZoneRegions {
         });
         let front = node
             .front
-            .and_then(|next| self.prune(next, middle, half, depth + 1, pruned));
+            .and_then(|next| self.prune(next, middle, half, depth + 1, pruned, kept));
         let back = node
             .back
-            .and_then(|next| self.prune(next, middle, half, depth + 1, pruned));
+            .and_then(|next| self.prune(next, middle, half, depth + 1, pruned, kept));
         (pruned.nodes[index].front, pruned.nodes[index].back) = (front, back);
+        kept.insert(cursor, index);
         Some(index)
     }
 }
@@ -1140,7 +1181,7 @@ fn titanium_medium(name: &str, user_data: &str) -> Medium {
 /// callback's `A` forms of water, lava and Velious water. The classic
 /// lookup uses the last region-list assignment and prefers nonempty user
 /// data. Movement's `liquid_tag` uses Awater's name-first rule.
-fn titanium_kind(name: &str, user_data: &str) -> RegionKind {
+pub(crate) fn titanium_kind(name: &str, user_data: &str) -> RegionKind {
     // The region callback receives nonempty user data first and otherwise
     // the fragment name. Its tag must have at least four bytes.
     let tag = if user_data.is_empty() {
@@ -1170,7 +1211,7 @@ fn titanium_kind(name: &str, user_data: &str) -> RegionKind {
 }
 
 /// The 255 destination marker means the next six digits name a server route.
-fn zone_line_tag(tag: &str) -> Option<ZoneLine> {
+pub(crate) fn zone_line_tag(tag: &str) -> Option<ZoneLine> {
     let tag = tag.to_ascii_uppercase();
     if !["DRNTP", "WTNTP", "LANTP"]
         .iter()

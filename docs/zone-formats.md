@@ -29,10 +29,19 @@ Scene geometry, collision-only reads, region reads and navigation discovery
 share that choice. The supported EQGZ1 profile requires one raw terrain root,
 complete boneless model definitions, supported ordinary/passable face flags,
 finite geometry and representable positive-scale placements. Unread skeletons,
-actor lists, extra terrain roots, ambiguous model identities and unsupported
-region forms are refused. Navigation checks the current geometry and liquid
+actor lists, extra terrain roots, ambiguous model identities and region
+transforms or zone-line numbers that cannot be represented are refused. Navigation checks the current geometry and liquid
 identity rather than trusting a cache entry from a different source. Moving
 an ATP boundary alone does not alter the walkable mesh.
+
+The descriptor is the archive's one `.zon` member, whatever its name: the
+original looks for the extension and never compares the name with the zone.
+Its region volumes take their meaning from their tags by the same rules as a
+classic zone's regions, since the original reads both through one callback:
+`AWT`, `ALV` and `AVW` volumes are water, lava and Velious water, and `ATP`
+volumes are zone lines, numbered by the digits after the prefix or zero without
+any. A volume with a tag that callback does not know is dry. Where volumes
+overlap, the one listed first decides.
 
 The actor catalog includes supported model definitions from the selected
 archive even when the descriptor does not place them. Catalog membership does

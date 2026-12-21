@@ -43,10 +43,7 @@ pub(super) fn read(
     let file = File::open(&path).map_err(|source| LoadError::OpenArchive { path, source })?;
     let mut archive = PfsReader::open(file)?;
     let files = validate::files(&mut archive, name)?;
-    let descriptor_name = format!("{name}.zon");
-    let bytes = archive
-        .get(&descriptor_name)?
-        .ok_or(LoadError::MissingWorld(descriptor_name))?;
+    let bytes = super::descriptor(&mut archive, name)?;
     let descriptor = zone::parse(&bytes).map_err(|error| unreadable(name, &error))?;
     if descriptor.version != 1 || !descriptor.trailing_data.is_empty() {
         return Err(unreadable(

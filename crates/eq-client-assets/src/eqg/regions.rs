@@ -1,10 +1,13 @@
-//! Explicit EQGZ1 ATP boundary volumes. Other region effects remain unsupported.
+//! Explicit EQGZ1 region volumes: liquids and zone lines, by the tags the
+//! original's one region callback takes for classic and newer zones alike.
 
 use glam::{Mat4, Vec3};
 use libeq_eqg::zone;
 
 use crate::LoadError;
-use crate::regions::{BoundaryVolume, ZoneLine, ZoneRegions};
+use crate::regions::{
+    BoundaryVolume, RegionKind, ZoneLine, ZoneRegions, titanium_kind, zone_line_tag,
+};
 
 pub(super) fn from_descriptor(
     descriptor: &zone::Zone<'_>,
@@ -26,8 +29,8 @@ pub(super) fn from_descriptor(
             let tag = descriptor
                 .string(region.name_offset)
                 .map_err(|error| super::unreadable(name, &error))?;
-            let route = atp_route(tag)
-                .ok_or_else(|| super::unreadable(name, &"unsupported EQGZ1 region tag"))?;
+            let (kind, route) = tagged(tag)
+                .ok_or_else(|| super::unreadable(name, &"unsupported EQGZ1 zone line number"))?;
             let data = region.data.map(f32::from_bits);
             if !data.iter().all(|value| value.is_finite()) {
                 return Err(super::unreadable(
@@ -61,19 +64,46 @@ pub(super) fn from_descriptor(
                 let side = if index % 2 == 0 { 1.0 } else { -1.0 };
                 [row.x * side, row.y * side, row.z * side, 1.0 + row.w * side]
             });
-            Ok(BoundaryVolume { planes, route })
+            Ok(BoundaryVolume {
+                planes,
+                kind,
+                route,
+            })
         })
         .collect::<Result<Vec<_>, LoadError>>()?;
     ZoneRegions::from_boundary_volumes(volumes)
 }
 
-fn atp_route(tag: &[u8]) -> Option<ZoneLine> {
-    let rest = tag.strip_prefix(b"ATP_")?;
-    let digits = rest.split(|byte| *byte == b'_').next()?;
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+/// What a volume's tag gives it. A tag the original's callback does not know
+/// leaves the space dry and without a route, as it does for a classic region.
+/// None for a zone line whose number no reference holds.
+fn tagged(tag: &[u8]) -> Option<(RegionKind, Option<ZoneLine>)> {
+    // Every prefix and number is ASCII, so a damaged letter matches none.
+    let tag = String::from_utf8_lossy(tag);
+    if tag.len() < 4 {
+        return Some((RegionKind::DRY, None));
+    }
+    let route = match tag.strip_prefix("ATP") {
+        Some(rest) => Some(atp_route(rest)?),
+        None => zone_line_tag(&tag),
+    };
+    Some((titanium_kind(&tag, ""), route))
+}
+
+fn atp_route(rest: &str) -> Option<ZoneLine> {
+    // eqgame.exe 0x435e84 skips four bytes, `ATP` and whatever follows it,
+    // and 0x435e8e reads a number as C's `atoi`: leading digits, or zero.
+    let rest = rest.get(1..)?;
+    if rest.starts_with(['-', '+', ' ']) {
         return None;
     }
-    let number: u32 = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    let end = rest
+        .find(|letter: char| !letter.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let number: u32 = match &rest[..end] {
+        "" => 0,
+        digits => digits.parse().ok()?,
+    };
     if number > 99_999 {
         return None;
     }

@@ -360,7 +360,7 @@ fn incompatible_descriptor(descriptor: &mut Vec<u8>, reason: &str) {
                 .windows(6)
                 .position(|bytes| bytes == b"ATP_01")
                 .unwrap();
-            descriptor[at..at + 3].copy_from_slice(b"UNK");
+            descriptor[at + 4] = b'-';
         }
         "descriptor-suffix" => descriptor.push(1),
         "descriptor-version" => descriptor[4..8].copy_from_slice(&2_u32.to_le_bytes()),

@@ -22,7 +22,6 @@ pub(super) fn files(archive: &mut PfsReader<File>, zone: &str) -> Result<Vec<Str
         if stem.is_empty()
             || !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
             || !matches!(extension, "mod" | "ter" | "zon" | "dds" | "lit" | "bat")
-            || (extension == "zon" && stem != zone)
             || !names.insert(file)
         {
             return Err(unreadable(
