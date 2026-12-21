@@ -435,6 +435,11 @@ pub fn captured(run: impl FnOnce()) -> Vec<String> {
         }
     }
 
+    // With a single registered dispatcher, tracing-core can cache the first
+    // caller's thread-local interest for every thread. Keep a second, silent
+    // dispatcher registered during capture so first use on an unrelated test
+    // thread cannot disable our event. Only this thread installs a subscriber.
+    let _silent = bevy::log::tracing::Dispatch::new(subscriber::NoSubscriber::default());
     let capture = Capture::default();
     subscriber::with_default(Registry::default().with(capture.clone()), run);
     std::mem::take(&mut *capture.0.lock().unwrap())

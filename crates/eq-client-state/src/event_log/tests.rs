@@ -52,6 +52,20 @@ use eq_client_core::{
 };
 
 #[test]
+fn capture_keeps_a_callsite_first_used_on_another_thread() {
+    let lines = captured(|| {
+        // A different test can reach this same log statement before the
+        // capturing thread does. Order those calls without relying on timing.
+        std::thread::spawn(|| cursor_drop(1, 20, 30, false))
+            .join()
+            .unwrap();
+        cursor_drop(2, 21, 31, true);
+    });
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("admission=2") && lines[0].contains("queued=true"));
+}
+
+#[test]
 fn spawn_log_fields_keep_geometry_without_names() {
     let mut spawn = testing::pet(42, 7);
     spawn.name = "Fixture NPC".into();
