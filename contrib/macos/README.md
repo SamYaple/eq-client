@@ -1,16 +1,18 @@
-# macOS app rehearsal
+# Universal macOS disk image
 
 **macOS releases of Marginal Advantage are unsupported** while development
 continues. Mark the disk image as unsupported in the
 [release notes](../../docs/releasing.md#promote-the-same-bytes).
 
-Run **macOS app rehearsal** from GitHub Actions on a reviewed revision. The
+The protected tag build calls **Universal macOS app**. The
 workflow runs the locked workspace tests on Apple Silicon and builds the
 release executable once on each native architecture. It combines both
 executables into one app. Require all jobs to pass before using the result.
-The development artifact can exist while other checks are still running.
+Manual dispatch rehearses the same layout with ad hoc signing. It cannot
+access signing credentials or create a release. Keep these development
+images out of the update feed.
 
-The `macos-development` artifact contains `SHA256SUMS` and
+The `macos-signed` release artifact contains `SHA256SUMS` and
 `eq-client-vX.Y.Z-universal-apple-darwin.dmg`. The deployment target is
 macOS 13.0. The hosted checks run on macOS 15 and do not establish
 compatibility with older systems.
@@ -39,19 +41,14 @@ The launcher can set `EQ_CLIENT_DIR` instead. The app does not discover an
 installation on macOS by default. User settings live under
 `~/Library/Application Support/eq-client`.
 
-## Before public distribution
+## Release verification
 
-The workflow signs the app with an ad hoc identity for testing. It has no
-Apple credentials or release permissions. The checksum detects file damage.
-It does not authenticate the publisher. Keep development images out of the
-update feed.
+The [tag workflow](../../docs/releasing.md#mac-signing) signs and notarizes
+the image on an isolated runner. Each native verifier checks the final
+digest, ticket, publisher, signature and installed app, then measures the
+installed executable after ejection. Only matching measurements can reach
+the draft. Manual rehearsals produce `macos-development` instead.
 
-For public distribution, confirm the bundle identifier and sign the app
-with a Developer ID Application certificate, hardened runtime and a secure
-timestamp. Sign the finished disk image and submit it to Apple's notary
-service. Staple and validate the ticket on the image. Test the final image
-and copied app with Gatekeeper on both architectures before publishing the
-image and its authenticated digest. Keep the full release test gates.
 Exercise rendering, audio, input and a real launcher install and rollback on
 a Mac before claiming gameplay support.
 

@@ -9,6 +9,13 @@ trap 'rm -rf "$work"' EXIT
 version=$(python3 contrib/macos/info.py "$work/expected.plist")
 archive="eq-client-v$version-universal-apple-darwin.dmg"
 (cd "$dist" && shasum -a 256 -c SHA256SUMS)
+if [[ -n "$receipt" ]]; then
+    [[ $EXPECTED_TEAM =~ ^[A-Z0-9]{10}$ ]]
+    requirement="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$EXPECTED_TEAM\""
+    codesign --verify --strict -R="$requirement" "$dist/$archive"
+    xcrun stapler validate "$dist/$archive"
+    spctl --assess --type open --context context:primary-signature "$dist/$archive"
+fi
 hdiutil verify "$dist/$archive"
 
 # Mount outside the disposable install tree. Never recursively clean a mount.
@@ -33,6 +40,10 @@ contents="$app/Contents"
 bin="$contents/MacOS/eq-client"
 test -x "$bin"
 codesign --verify --deep --strict --verbose=2 "$app"
+if [[ -n "$receipt" ]]; then
+    codesign --verify --strict --all-architectures -R="$requirement" "$app"
+    spctl --assess --type execute "$app"
+fi
 cmp "$work/expected.plist" "$contents/Info.plist"
 cmp LICENSE "$contents/Resources/LICENSE"
 cmp THIRD-PARTY-NOTICES.md "$contents/Resources/THIRD-PARTY-NOTICES.md"

@@ -137,28 +137,51 @@ def checksums(entries):
 
 
 def stage(args, version, commit):
-    """Combine the two verified jobs in a fresh directory without executing their files."""
+    """Combine verified jobs in a fresh directory without executing their files."""
     exe = filename(f"v{version}", WINDOWS)
     app = filename(f"v{version}", LINUX)
     notices = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
     windows = [exe, *notices, "SOURCE_COMMIT"]
-    for folder, names in ((args.windows, [*windows, "SHA256SUMS"]), (args.linux, [app])):
+    inputs = [(args.windows, [*windows, "SHA256SUMS"]), (args.linux, [app])]
+    packages = [
+        (WINDOWS, args.windows, exe, args.windows_sha256),
+        (LINUX, args.linux, app, args.linux_sha256),
+    ]
+    mac_inputs = (args.macos, args.macos_sha256, args.mac_record_sha256)
+    if any(value is not None for value in mac_inputs):
+        if not all(mac_inputs):
+            raise ValueError("Mac staging requires the image and both verification digests")
+        dmg = filename(f"v{version}", MAC)
+        inputs.append((args.macos, [dmg, "mac-record.json"]))
+        packages.append((MAC, args.macos, dmg, args.macos_sha256))
+    for folder, names in inputs:
         if folder.is_symlink() or {p.name for p in folder.iterdir()} != set(names):
             raise ValueError(f"unexpected inventory in {folder}")
         for name in names:
             require_file(folder / name)
+
+    record = None
+    if args.macos:
+        # The installed executable cannot be measured again on this Linux job.
+        # Authenticate the exact bytes from the Mac verifier before parsing them.
+        data = (args.macos / "mac-record.json").read_bytes()
+        if hashlib.sha256(data).hexdigest() != args.mac_record_sha256.lower():
+            raise ValueError("Mac record differs from the verified job output")
+        record = json.loads(data)
 
     if args.output.exists() or args.output.is_symlink():
         raise FileExistsError(args.output)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as work:
         dist = Path(work) / "files"
         dist.mkdir()
-        for name in windows:
+        for name in windows[1:]:
             shutil.copyfile(args.windows / name, dist / name)
-        shutil.copyfile(args.linux / app, dist / app)
-        doc = collect(dist, version, commit, args.tag, args.source, args.run_id, [WINDOWS, LINUX])
+        for _, folder, name, _ in packages:
+            shutil.copyfile(folder / name, dist / name)
+        targets = [target for target, *_ in packages]
+        doc = collect(dist, version, commit, args.tag, args.source, args.run_id, targets, record)
         digests = {a["name"]: a["sha256"] for a in doc["assets"]}
-        if digests[exe] != args.windows_sha256.lower() or digests[app] != args.linux_sha256.lower():
+        if any(digests[name] != digest.lower() for _, _, name, digest in packages):
             raise ValueError("package differs from the verified job output")
 
         for name in notices:
@@ -192,11 +215,14 @@ def main():
     mac = commands.add_parser("mac-record", help="record the verified installed Mac binary")
     mac.add_argument("installed", type=Path)
     release = commands.add_parser("collect", help="generate eq-client-release.json")
-    combine = commands.add_parser("stage", help="stage verified Windows and Linux artifacts")
+    combine = commands.add_parser("stage", help="stage Windows, Linux and optional macOS artifacts")
     combine.add_argument("--windows", type=Path, required=True)
     combine.add_argument("--linux", type=Path, required=True)
     combine.add_argument("--windows-sha256", required=True)
     combine.add_argument("--linux-sha256", required=True)
+    combine.add_argument("--macos", type=Path)
+    combine.add_argument("--macos-sha256")
+    combine.add_argument("--mac-record-sha256")
     for command in (release, combine):
         command.add_argument("--tag", required=True)
         command.add_argument("--source", required=True)

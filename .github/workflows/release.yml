@@ -23,13 +23,20 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@553e06509f8358f06b87410b7ebf260cc5bbc2e3
+    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a
     with:
       app: ma
 
   linux:
     needs: validate
     uses: ./.github/workflows/linux-appimage.yml
+
+  macos:
+    needs: validate
+    uses: ./.github/workflows/macos-app.yml
+    with:
+      tag: ${{ needs.validate.outputs.tag }}
+      source: ${{ needs.validate.outputs.source }}
 
   check:
     needs: validate
@@ -111,7 +118,7 @@ jobs:
           $hash = (Get-FileHash -LiteralPath "unsigned/$env:WINDOWS_EXE" -Algorithm SHA256).Hash
           if ($hash -cne $env:EXPECTED) { throw 'Unsigned executable changed' }
       - name: Sign the Windows executable
-        uses: eq-p99-tools/release-workflows/actions/sign-windows@553e06509f8358f06b87410b7ebf260cc5bbc2e3
+        uses: eq-p99-tools/release-workflows/actions/sign-windows@28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a
         with:
           path: ${{ github.workspace }}/unsigned/${{ env.WINDOWS_EXE }}
         env:
@@ -188,7 +195,7 @@ jobs:
 
   collect:
     # Wait for the entire Linux workflow, including every smoke test.
-    needs: [validate, sign-windows, verify-windows, linux]
+    needs: [validate, sign-windows, verify-windows, linux, macos]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,15 +210,32 @@ jobs:
         with:
           name: linux-x64-appimage
           path: ${{ runner.temp }}/linux-x64-appimage
-      - name: Verify both packages and collect release metadata
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-signed
+          path: ${{ runner.temp }}/macos-signed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mac-record-*
+          path: ${{ runner.temp }}/receipts
+      - name: Verify all three packages and collect release metadata
         env:
           TAG: ${{ needs.validate.outputs.tag }}
           SOURCE: ${{ needs.validate.outputs.source }}
           SIGNED_SHA256: ${{ needs.sign-windows.outputs.signed-sha256 }}
           APPIMAGE_SHA256: ${{ needs.linux.outputs.digest }}
+          DMG_SHA256: ${{ needs.macos.outputs.digest }}
+          RECORD_SHA256: ${{ needs.macos.outputs.record }}
         run: |
           set -euo pipefail
+          [[ "$DMG_SHA256" =~ ^[0-9a-f]{64}$ && "$RECORD_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          mac="$RUNNER_TEMP/macos"
+          mkdir "$mac"
+          cmp "$RUNNER_TEMP/receipts/mac-record-arm64/mac-record.json" "$RUNNER_TEMP/receipts/mac-record-x86_64/mac-record.json"
+          cp "$RUNNER_TEMP/receipts/mac-record-arm64/mac-record.json" "$mac/"
+          cp "$RUNNER_TEMP/macos-signed/eq-client-$TAG-universal-apple-darwin.dmg" "$mac/"
           python3 -B contrib/release_metadata.py stage \
+            --macos "$mac" --macos-sha256 "$DMG_SHA256" --mac-record-sha256 "$RECORD_SHA256" \
             --windows "$RUNNER_TEMP/windows-x64" --linux "$RUNNER_TEMP/linux-x64-appimage" \
             --windows-sha256 "$SIGNED_SHA256" --linux-sha256 "$APPIMAGE_SHA256" \
             --tag "$TAG" --source "$SOURCE" --run-id "$GITHUB_RUN_ID" \
@@ -224,12 +248,13 @@ jobs:
           compression-level: 0
 
   draft:
-    needs: [validate, collect]
+    needs: [validate, collect, macos]
     permissions:
       contents: write
       actions: read
       id-token: write
       attestations: write
-    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@553e06509f8358f06b87410b7ebf260cc5bbc2e3
+    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a
     with:
       app: ma
+      ma-mac-record-sha256: ${{ needs.macos.outputs.record }}

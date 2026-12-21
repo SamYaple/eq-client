@@ -214,6 +214,66 @@ class ReleaseMetadata(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.stage()
 
+    def mac_inputs(self):
+        self.platform_inputs()
+        self.mac_dir = self.dist.parent / "macos"
+        self.mac_dir.mkdir()
+        record = self.mac_record()
+        (self.dist / self.mac).rename(self.mac_dir / self.mac)
+        self.receipt = self.mac_dir / "mac-record.json"
+        metadata.write_record(self.receipt, record)
+        self.argv.extend(
+            [
+                "--macos", str(self.mac_dir),
+                "--macos-sha256", hashlib.sha256(b"final DMG").hexdigest(),
+                "--mac-record-sha256", hashlib.sha256(self.receipt.read_bytes()).hexdigest(),
+            ]
+        )
+        return record
+
+    def test_stage_binds_the_installed_app_to_the_dmg_without_shipping_the_receipt(self):
+        record = self.mac_inputs()
+        self.stage()
+        manifest = "eq-client-release.json"
+        names = [self.windows, self.linux, self.mac, *self.notices, "SOURCE_COMMIT", manifest]
+        self.assertCountEqual([p.name for p in self.output.iterdir()], [*names, "SHA256SUMS"])
+        self.assertEqual((self.output / self.mac).read_bytes(), b"final DMG")
+        expected = self.collect(dist=self.output, targets=[WINDOWS, LINUX, MAC], record=record)
+        self.assertEqual(json.loads((self.output / manifest).read_bytes()), expected)
+        sums = "".join(
+            f"{hashlib.sha256((self.output / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in names
+        )
+        self.assertEqual((self.output / "SHA256SUMS").read_bytes(), sums.encode())
+
+    def test_stage_refuses_partial_or_substituted_mac_inputs(self):
+        record = self.mac_inputs()
+        full = self.argv.copy()
+        for index in range(len(full) - 6, len(full), 2):
+            self.argv = full.copy()
+            del self.argv[index : index + 2]
+            with self.subTest(missing=full[index]), self.assertRaises(ValueError):
+                self.stage()
+            self.assertFalse(self.output.exists())
+        self.argv = full
+        extra = self.mac_dir / "unexpected"
+        extra.touch()
+        with self.assertRaises(ValueError):
+            self.stage()
+        extra.unlink()
+        record["executable"]["sha256"] = "b" * 64
+        self.receipt.write_text(json.dumps(record), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "record differs"):
+            self.stage()
+        # Even a matching receipt for a different package cannot override the DMG job digest.
+        (self.mac_dir / self.mac).write_bytes(b"another DMG")
+        record["package"] = metadata.package(self.mac_dir, "v2.3.4", MAC)
+        self.receipt.write_text(json.dumps(record), encoding="utf-8")
+        self.argv[-1] = hashlib.sha256(self.receipt.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "package differs"):
+            self.stage()
+        self.assertFalse(self.output.exists())
+
     def test_stage_rejects_substitution_even_with_updated_artifact_checksums(self):
         self.platform_inputs()
         for path in (self.dist / self.windows, self.app / self.linux, self.dist / "LICENSE"):

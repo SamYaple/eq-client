@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build one ad-hoc signed development app. Never publish this as a trusted update.
+# Prepare one universal app for isolated signing or an ad-hoc development image.
 set -euo pipefail
 slices=$1
 out=$2
@@ -17,6 +17,15 @@ git rev-parse HEAD > "$contents/Resources/SOURCE_COMMIT"
 
 version=$(python3 contrib/macos/info.py "$contents/Info.plist")
 plutil -lint "$contents/Info.plist"
+case ${3:-development} in
+    release)
+        test "v$version" = "$GITHUB_REF_NAME"
+        tar -cf "$out/app.tar" -C "$stage" "Marginal Advantage.app"
+        exit 0
+        ;;
+    development) ;;
+    *) exit 2 ;;
+esac
 codesign --force --options runtime --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 # Manual users can drag the app to the shortcut. A launcher copies only the app.
