@@ -221,7 +221,15 @@ pack the highest priority, **Lower** or **Higher** to move it, **Disable**
 to remove it from the order, or **Clear** to disable the whole group.
 Higher numbers take priority where packs overlap.
 
-**Save** keeps the displayed group's choices for the next start.
+With **Graphics** selected and a zone loaded, **Apply** tries the draft
+for this run. You can apply the same order again after updating a pack,
+or use **Clear** then **Apply** to return to installed textures. Keep
+playing while the files load. If the scene changes or a read fails, check
+the status and the **Active** column before trying again. Equipment may
+take longer to update than the zone.
+
+**Save** keeps the displayed group's choices for the next start. Applying
+a graphics draft does not save it. Map changes take effect on restart.
 **Revert** restores that group's saved order. **Rescan** checks for new
 folders without changing your draft. Installing a pack never enables it.
 Missing packs and duplicate entries stay in the saved list but are skipped
@@ -246,8 +254,7 @@ Packs layer over the files currently installed, including texture changes
 you made for the original game. Clear and save the graphics order
 and omit the flags to use those files alone.
 You can keep custom textures without repairing them. Close the client
-before switching the original game's files in the launcher. Restart the
-client to change the selection.
+before switching the original game's files in the launcher.
 
 ## Map
 

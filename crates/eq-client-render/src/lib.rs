@@ -866,42 +866,13 @@ fn setup_scene(
 #[allow(clippy::too_many_lines)] // Keep the terrain and object material registration together.
 fn spawn_static_zone(
     commands: &mut Commands,
-    zone: ZoneAsset,
+    mut zone: ZoneAsset,
     terrain_only: bool,
     images: &mut Assets<Image>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    // Only the textures a masked or additive terrain or object draw shows
-    // need a masked image of their own.
-    let terrain_draws = zone
-        .primitives
-        .iter()
-        .enumerate()
-        .map(|(index, primitive)| {
-            let animation = zone
-                .terrain_materials
-                .get(index)
-                .and_then(|m| m.animation.as_ref());
-            (primitive, animation)
-        });
-    let object_draws = zone.models.iter().flat_map(|model| {
-        model
-            .primitives
-            .iter()
-            .enumerate()
-            .map(|(index, primitive)| {
-                let animation = model
-                    .materials
-                    .get(index)
-                    .and_then(|m| m.animation.as_ref());
-                (primitive, animation)
-            })
-    });
-    let masked_use =
-        gpu_assets::masked_texture_use(zone.textures.len(), terrain_draws.chain(object_draws));
-    let texture_images =
-        gpu_assets::create_texture_images_masking(zone.textures, Some(&masked_use), images);
+    let (mut bindings, texture_images) = gpu_assets::ZoneTextures::upload(&mut zone, images);
     // Which drawn terrain is the top of water or lava, for Better Water.
     let solid = water::solid_centroids(&zone.collision);
     let liquids = water::surface_liquids(&zone.primitives, &zone.regions, &solid);
@@ -947,7 +918,7 @@ fn spawn_static_zone(
                 light,
                 primitive.positions.clone(),
                 primitive.normals.clone(),
-                primitive.material_mode == MaterialMode::Additive,
+                primitive.material_mode,
             )
         })
         .collect();
@@ -958,7 +929,7 @@ fn spawn_static_zone(
         &texture_images,
         (meshes, materials),
     );
-    for ((draw, (light, positions, normals, additive)), surface) in
+    for ((draw, (light, positions, normals, mode)), surface) in
         terrain.into_iter().zip(lit_terrain).zip(surfaces)
     {
         let placed_at = (normals.len() == positions.len()).then_some((positions, normals));
@@ -969,11 +940,12 @@ fn spawn_static_zone(
             offset: draw.offset,
             light,
             placed_at,
-            additive,
+            additive: mode == MaterialMode::Additive,
         });
         if !draw.spawn {
             continue;
         }
+        bindings.terrain(&draw, mode);
         let mut entity = commands.spawn((
             SceneEntity,
             Mesh3d(draw.mesh),
@@ -988,6 +960,7 @@ fn spawn_static_zone(
     }
 
     if terrain_only {
+        commands.spawn((SceneEntity, bindings));
         commands.insert_resource(lights);
         commands.insert_resource(doors::Models::default());
         return;
@@ -1018,7 +991,8 @@ fn spawn_static_zone(
             object_animations.extend(object_render.animations);
             // A model's meshes are shared by its doors and the placements
             // drawn apart without a light of their own: the base pass alone.
-            for ((mesh, _), source) in primitives.iter().zip(&drawn) {
+            for ((mesh, material), source) in primitives.iter().zip(&drawn) {
+                bindings.object(material, source.material_mode);
                 lights.meshes.push(lighting::LitMesh {
                     offset: 0,
                     mesh: mesh.clone(),
@@ -1139,6 +1113,8 @@ fn spawn_static_zone(
             })
             .collect::<Vec<_>>(),
     );
+    bindings.mirrored(&mirrored_materials);
+    commands.spawn((SceneEntity, bindings));
     for mut animation in object_animations {
         animation.include_mirrored(&mirrored_materials);
         commands.spawn((SceneEntity, animation));

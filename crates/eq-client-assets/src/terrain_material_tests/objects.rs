@@ -303,6 +303,12 @@ fn zone_pack_keeps_terrain_and_object_animation_members_in_their_own_archives() 
         assert_eq!(object.primitives[1].texture, Some(model[0]));
         assert_eq!(terrain[0], terrain[2]);
         assert_eq!(model[0], model[2]);
+        // Neither the name nor the old image index alone identifies a draw
+        // across a change from stock to packs. Both shared frames split.
+        for i in 0..2 {
+            assert_eq!(zone.textures[terrain[i]].name, zone.textures[model[i]].name);
+            assert_ne!(terrain[i], model[i]);
+        }
     }
     dir.put("two/test_obj.s3d/b.png", b"broken");
     assert!(matches!(
@@ -316,7 +322,125 @@ fn zone_pack_keeps_terrain_and_object_animation_members_in_their_own_archives() 
         stock.textures[stock.primitives[0].texture.unwrap()].rgba8[0],
         1
     );
+    let terrain = &stock.terrain_materials[0]
+        .animation
+        .as_ref()
+        .unwrap()
+        .frames;
+    let object = &stock.models[stock.objects[0].model];
+    assert_eq!(object.name, "ONE_ACTORDEF");
+    let model = &object.materials[1].animation.as_ref().unwrap().frames;
+    assert_eq!(terrain[..], model[..3]);
+    assert_eq!(stock.textures[model[1]].rgba8[0], 2);
+    assert_eq!(stock.textures[model[3]].rgba8[0], 5);
     assert_eq!(stock.collision, solid.collision);
+}
+
+#[test]
+fn replacing_and_clearing_packs_resolves_shared_frames_by_draw_role() {
+    use crate::graphics_packs::ZoneTextureLayout;
+    let dir = overlapping_archives();
+    let stock = load_zone(&dir.0, "test").unwrap();
+    let layout = ZoneTextureLayout::capture(&stock);
+    let model = stock.objects[0].model;
+    let shared = &stock.terrain_materials[0]
+        .animation
+        .as_ref()
+        .unwrap()
+        .frames;
+    let old = &stock.models[model].materials[1]
+        .animation
+        .as_ref()
+        .unwrap()
+        .frames;
+    assert_eq!(shared, &old[..3]);
+    for value in [7, 9] {
+        // Re-read the same pack ID after editing a single object member.
+        dir.put("hd/test_obj.s3d/b.png", &png([value, 0, 0, 255]));
+        let fresh = crate::load_zone_with_graphics(&dir.0, "test", &["hd".into()]).unwrap();
+        let split = ZoneTextureLayout::capture(&fresh);
+        let enable = layout.remap(&split).unwrap();
+        let clear = split.remap(&layout).unwrap();
+        let terrain = shared
+            .iter()
+            .map(|&i| enable.terrain(i).unwrap())
+            .collect::<Vec<_>>();
+        let objects = old
+            .iter()
+            .map(|&i| enable.object(i).unwrap())
+            .collect::<Vec<_>>();
+        let red = |i: &usize| fresh.textures[*i].rgba8[0];
+        assert_eq!(terrain.iter().map(red).collect::<Vec<_>>(), [1, 2, 1]);
+        assert_eq!(
+            objects.iter().map(red).collect::<Vec<_>>(),
+            [3, value, 3, 5]
+        );
+        assert_eq!(enable.terrain(old[3]), None);
+        for (&new, &orig) in terrain.iter().zip(shared) {
+            assert_eq!(clear.terrain(new), Some(orig));
+            assert_eq!(clear.object(new), None);
+        }
+        for (&new, &orig) in objects.iter().zip(old) {
+            assert_eq!(clear.object(new), Some(orig));
+            assert_eq!(clear.terrain(new), None);
+        }
+    }
+}
+
+#[test]
+fn incompatible_zone_draws_cannot_partially_replace_the_current_textures() {
+    use crate::graphics_packs::ZoneTextureLayout;
+    let dir = overlapping_archives();
+    let stock = load_zone(&dir.0, "test").unwrap();
+    let layout = ZoneTextureLayout::capture(&stock);
+    let incompatible = |change: fn(&mut ZoneAsset)| {
+        let mut next = stock.clone();
+        change(&mut next);
+        assert!(layout.remap(&ZoneTextureLayout::capture(&next)).is_none());
+    };
+    incompatible(|next| next.short_name.push('x'));
+    incompatible(|next| next.models[0].name.push('x'));
+    incompatible(|next| next.models.clear());
+    incompatible(|next| next.primitives.clear());
+    incompatible(|next| next.textures.clear());
+    incompatible(|next| next.textures[0].name.push('x'));
+    incompatible(|next| next.primitives[0].texture = None);
+    incompatible(|next| {
+        let mode = &mut next.primitives[0].material_mode;
+        *mode = if *mode == MaterialMode::Opaque {
+            MaterialMode::Masked
+        } else {
+            MaterialMode::Opaque
+        };
+    });
+    incompatible(|next| {
+        let a = next.terrain_materials[0].animation.as_mut().unwrap();
+        a.frames.push(a.frames[0]);
+    });
+    incompatible(|next| next.terrain_materials[0].animation = None);
+    incompatible(|next| {
+        let m = &mut next.models[next.objects[0].model].materials[1];
+        m.double_sided = !m.double_sided;
+    });
+    incompatible(|next| {
+        let a = next.terrain_materials[0].animation.as_mut().unwrap();
+        a.frames.swap(0, 1);
+    });
+    incompatible(|next| {
+        let a = next.terrain_materials[0].animation.as_mut().unwrap();
+        a.skip_frames = !a.skip_frames;
+    });
+    incompatible(|next| {
+        let a = next.terrain_materials[0].animation.as_mut().unwrap();
+        a.frame_millis = std::num::NonZeroU32::new(1).unwrap();
+    });
+    incompatible(|next| {
+        let shared = next.primitives[0].texture.unwrap();
+        next.textures.push(next.textures[shared].clone());
+        let a = next.terrain_materials[0].animation.as_mut().unwrap();
+        a.frames[2] = next.textures.len() - 1;
+    });
+    assert!(layout.remap(&ZoneTextureLayout::capture(&stock)).is_some());
 }
 
 fn item_archives() -> crate::graphics_packs::tests::Installation {

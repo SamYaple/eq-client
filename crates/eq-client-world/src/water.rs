@@ -105,6 +105,15 @@ pub struct WaterSurface {
 }
 
 impl WaterSurface {
+    pub(crate) fn frames(&self) -> &[Handle<Image>] {
+        &self.frames
+    }
+
+    pub(crate) fn replace_frames(&mut self, frames: Vec<Handle<Image>>) {
+        self.frames = frames;
+        self.look = None;
+        self.shown = None;
+    }
     /// A liquid's surface with its frames, each shown `frame_millis`.
     #[must_use]
     pub fn new(
@@ -557,36 +566,39 @@ fn wear(
 ) {
     let on = better(&options);
     for (entity, mut surface, material, parked) in &mut surfaces {
-        match (on, material, parked) {
-            (true, Some(material), None) => {
-                let look = surface.look.clone().unwrap_or_else(|| {
-                    let plain = plain.get(&material.0);
-                    let alike = Alike::of(&surface, plain);
-                    let look = made
-                        .get(&alike)
-                        .and_then(|id| looks.get_strong_handle(*id))
-                        .unwrap_or_else(|| {
-                            let look = looks.add(new_look(&surface, plain));
-                            made.insert(alike, look.id());
-                            look
-                        });
-                    surface.look = Some(look.clone());
-                    look
-                });
-                surface.shown = None;
-                commands
-                    .entity(entity)
-                    .remove::<MeshMaterial3d<StandardMaterial>>()
-                    .insert((Parked(material.0.clone()), MeshMaterial3d(look)));
-            }
+        let base = match (on, material, parked) {
+            (true, Some(material), None) => &material.0,
+            // A fresh surface can replace one that already wears a look.
+            // Keep its plain material and resolve the new frames together.
+            (true, None, Some(parked)) if surface.look.is_none() => &parked.0,
             (false, _, Some(parked)) => {
                 commands
                     .entity(entity)
                     .remove::<(Parked, MeshMaterial3d<WaterMaterial>)>()
                     .insert(MeshMaterial3d(parked.0.clone()));
+                continue;
             }
-            _ => {}
-        }
+            _ => continue,
+        };
+        let look = surface.look.clone().unwrap_or_else(|| {
+            let plain = plain.get(base);
+            let alike = Alike::of(&surface, plain);
+            let look = made
+                .get(&alike)
+                .and_then(|id| looks.get_strong_handle(*id))
+                .unwrap_or_else(|| {
+                    let look = looks.add(new_look(&surface, plain));
+                    made.insert(alike, look.id());
+                    look
+                });
+            surface.look = Some(look.clone());
+            look
+        });
+        surface.shown = None;
+        commands
+            .entity(entity)
+            .remove::<MeshMaterial3d<StandardMaterial>>()
+            .insert((Parked(base.clone()), MeshMaterial3d(look)));
     }
     made.retain(|_, id| looks.contains(*id));
 }
@@ -1028,7 +1040,7 @@ fn into_water(toward: Vec3) -> Vec3 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use eq_client_assets::MaterialMode;
 
@@ -1110,8 +1122,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn surfaces_alike_wear_one_look_and_it_moves_once_a_tick() {
+    fn water_app() -> App {
         let mut app = App::new();
         app.init_resource::<eq_client_state::options::OptionsState>()
             .init_resource::<Time>()
@@ -1124,6 +1135,244 @@ mod tests {
             .options
             .qol
             .set(Fix::BetterWater, true);
+        app
+    }
+
+    pub(crate) fn sheet(red: u8) -> eq_client_assets::ZoneAsset {
+        let mut primitive = square(0.0, true);
+        primitive.texture = Some(0);
+        primitive.material_mode = MaterialMode::Masked;
+        eq_client_assets::ZoneAsset {
+            short_name: "sheet".into(),
+            regions: default(),
+            primitives: vec![primitive],
+            terrain_materials: vec![eq_client_assets::TerrainMaterial {
+                double_sided: true,
+                animation: Some(eq_client_assets::TextureAnimation {
+                    frames: vec![0, 1],
+                    frame_millis: std::num::NonZeroU32::new(250).unwrap(),
+                    skip_frames: false,
+                }),
+            }],
+            textures: [red, red + 1]
+                .into_iter()
+                .enumerate()
+                .map(|(i, r)| eq_client_assets::ZoneTexture {
+                    name: format!("sheet{i}.bmp"),
+                    width: 1,
+                    height: 1,
+                    rgba8: vec![r, 0, 0, 255],
+                    color_key: Some([r, 0, 0]),
+                    compressed: None,
+                })
+                .collect(),
+            point_lights: vec![],
+            day_ambient: None,
+            models: vec![],
+            objects: vec![],
+            objects_unplaced: 0,
+            object_skins_skipped: 0,
+            object_lights_skipped: 0,
+            collision: vec![],
+        }
+    }
+
+    pub(crate) fn lit_sheet() -> (App, Entity, Entity, Entity) {
+        use crate::{gpu_assets, rich_light, scene::SceneEntity};
+        let (mut app, mesh, _) = rich_light::tests::palace();
+        app.init_resource::<Assets<Image>>()
+            .init_resource::<Assets<WaterMaterial>>()
+            .add_systems(Update, (wear, animate).chain().after(rich_light::grade));
+        let world = app.world_mut();
+        for option in [Fix::RichLighting, Fix::BetterWater] {
+            world
+                .resource_mut::<eq_client_state::options::OptionsState>()
+                .options
+                .qol
+                .set(option, true);
+        }
+        let ground = world
+            .query_filtered::<Entity, With<Mesh3d>>()
+            .single(world)
+            .unwrap();
+        let mut zone = sheet(10);
+        let (mut bindings, images) =
+            gpu_assets::ZoneTextures::upload(&mut zone, &mut world.resource_mut::<Assets<Image>>());
+        let (frames, interval) =
+            gpu_assets::opaque_frames(Some(0), zone.terrain_materials.first(), &images);
+        let draw = gpu_assets::create_terrain_primitives(
+            zone.primitives,
+            &zone.terrain_materials,
+            &images,
+            &mut Assets::default(),
+            &mut world.resource_mut::<Assets<StandardMaterial>>(),
+        )
+        .pop()
+        .unwrap();
+        bindings.terrain(&draw, MaterialMode::Masked);
+        let scene = world.spawn((SceneEntity, bindings)).id();
+        world.entity_mut(ground).insert((
+            SceneEntity,
+            MeshMaterial3d(draw.material.clone()),
+            draw.animation.unwrap(),
+        ));
+        let water = world
+            .spawn((
+                SceneEntity,
+                Mesh3d(mesh),
+                MeshMaterial3d(draw.material),
+                WaterSurface::new(Liquid::Water, frames, interval),
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(300));
+        app.update();
+        (app, scene, ground, water)
+    }
+
+    #[test]
+    fn one_refresh_replaces_the_lit_mask_and_opaque_water_together_or_neither() {
+        use crate::{gpu_assets::ZoneTextures, rich_light::RichMaterial, scene::SceneEntity};
+        let (mut app, scene, ground, water) = lit_sheet();
+        let check = |app: &App, red: u8| {
+            let world = app.world();
+            let light = &world.get::<MeshMaterial3d<RichMaterial>>(ground).unwrap().0;
+            let drawn = &world
+                .resource::<Assets<RichMaterial>>()
+                .get(light)
+                .unwrap()
+                .base;
+            let wet = &world.get::<MeshMaterial3d<WaterMaterial>>(water).unwrap().0;
+            let look = &world
+                .resource::<Assets<WaterMaterial>>()
+                .get(wet)
+                .unwrap()
+                .extension;
+            let pixel = |handle: &Option<Handle<Image>>| {
+                let image = world
+                    .resource::<Assets<Image>>()
+                    .get(handle.as_ref().unwrap())
+                    .unwrap();
+                image.data.as_ref().unwrap()[..4].to_vec()
+            };
+            let dry = &world.get::<crate::rich_light::Parked>(ground).unwrap().0;
+            assert_eq!(dry, &world.get::<Parked>(water).unwrap().0);
+            let source = world
+                .resource::<Assets<StandardMaterial>>()
+                .get(dry)
+                .unwrap();
+            assert_eq!(source.base_color_texture, drawn.base_color_texture);
+            assert_eq!(pixel(&drawn.base_color_texture), [red, 0, 0, 0]);
+            // The water clock is on frame one throughout, with no artificial tick.
+            assert_eq!(pixel(&look.frame), [red + 1, 0, 0, 255]);
+            assert_eq!(pixel(&look.next), [red, 0, 0, 255]);
+            (light.id(), wet.id())
+        };
+        let old = check(&app, 10);
+        // An unbound water image fails the last staging pass, after the
+        // replacement material and terrain frames have been resolved.
+        let unknown = app
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .add(Image::default());
+        let extra = app
+            .world_mut()
+            .spawn((
+                SceneEntity,
+                WaterSurface::new(Liquid::Water, vec![unknown], None),
+            ))
+            .id();
+        assert!(!ZoneTextures::replace(app.world_mut(), scene, sheet(20)));
+        app.world_mut().despawn(extra);
+        app.update();
+        assert_eq!(check(&app, 10), old);
+        for red in [40, 70, 10] {
+            assert!(ZoneTextures::replace(app.world_mut(), scene, sheet(red)));
+            app.update();
+            let current = check(&app, red);
+            assert_ne!(current.0, old.0);
+            assert_ne!(current.1, old.1);
+        }
+    }
+
+    #[test]
+    fn replacing_one_surface_splits_its_cached_look_even_within_the_same_tick() {
+        let mut app = water_app();
+        let [first, second, changed] = {
+            let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+            std::array::from_fn(|_| images.add(Image::default()))
+        };
+        let plain = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let surface = |a: &Handle<Image>| {
+            WaterSurface::new(
+                Liquid::Water,
+                vec![a.clone(), second.clone()],
+                std::num::NonZeroU32::new(250),
+            )
+        };
+        let [left, right] = std::array::from_fn(|_| {
+            app.world_mut()
+                .spawn((surface(&first), MeshMaterial3d(plain.clone())))
+                .id()
+        });
+        let worn = |app: &App, id| {
+            app.world()
+                .get::<MeshMaterial3d<WaterMaterial>>(id)
+                .unwrap()
+                .0
+                .id()
+        };
+        let enable = |app: &mut App, on| {
+            app.world_mut()
+                .resource_mut::<eq_client_state::options::OptionsState>()
+                .options
+                .qol
+                .set(Fix::BetterWater, on);
+            app.update();
+        };
+        // Stay on frame 1. A replacement on frame 0 must update the next
+        // image without resetting the phase or touching the other surface.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(300));
+        app.update();
+        let original = worn(&app, right);
+        assert_eq!(worn(&app, left), original);
+        for enabled in [false, true] {
+            enable(&mut app, enabled);
+            app.world_mut().entity_mut(left).insert(surface(&changed));
+            enable(&mut app, true);
+            let replacement = worn(&app, left);
+            assert_ne!(replacement, original);
+            assert_eq!(worn(&app, right), original);
+            let looks = app.world().resource::<Assets<WaterMaterial>>();
+            for (id, next) in [(original, &first), (replacement, &changed)] {
+                let ext = &looks.get(id).unwrap().extension;
+                assert_eq!(ext.frame.as_ref(), Some(&second));
+                assert_eq!(ext.next.as_ref(), Some(next));
+            }
+            enable(&mut app, false);
+            for id in [left, right] {
+                let material = app
+                    .world()
+                    .get::<MeshMaterial3d<StandardMaterial>>(id)
+                    .unwrap();
+                assert_eq!(material.0, plain);
+                assert!(app.world().get::<Parked>(id).is_none());
+            }
+            app.world_mut().entity_mut(left).insert(surface(&first));
+            enable(&mut app, true);
+            assert_eq!(worn(&app, left), original);
+        }
+    }
+
+    #[test]
+    fn surfaces_alike_wear_one_look_and_it_moves_once_a_tick() {
+        let mut app = water_app();
         let (ripple, swell) = {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             (images.add(Image::default()), images.add(Image::default()))

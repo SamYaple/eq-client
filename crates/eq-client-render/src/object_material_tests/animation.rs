@@ -221,6 +221,7 @@ fn shared_object_timers_keep_authored_intervals_reflected_frames_and_material_st
 #[test]
 fn the_production_zone_leave_drops_controllers_and_reentry_starts_at_frame_zero() {
     let mut app = fixture();
+    let previous_scene = scene_id(&mut app);
     let previous = app.world().resource::<doors::Models>().0["TEST"].primitives[1]
         .1
         .clone();
@@ -240,6 +241,11 @@ fn the_production_zone_leave_drops_controllers_and_reentry_starts_at_frame_zero(
     assert_eq!(frame(&app, &previous), COLORS[1]);
     spawn(&mut app, zone());
     assert_eq!(controllers(&mut app), 2);
+    assert!(!gpu_assets::ZoneTextures::replace(
+        app.world_mut(),
+        previous_scene,
+        zone()
+    ));
     let next = &app.world().resource::<doors::Models>().0["TEST"].primitives[1].1;
     assert_ne!(next, &previous);
     assert_eq!(frame(&app, next), COLORS[0]);
@@ -265,4 +271,228 @@ fn still_actor_callers_keep_their_texture_and_do_not_install_object_timers() {
     app.insert_resource(images).insert_resource(materials);
     assert_eq!(controllers(&mut app), 0);
     assert_eq!(frame(&app, &draws[1].1), COLORS[0]);
+}
+
+// Preserve the source clock and material handles across a texture-only swap.
+fn textured_zone(split: bool) -> ZoneAsset {
+    let mut zone = zone();
+    let mut ground = triangle(MaterialMode::Opaque);
+    ground.texture = Some(0);
+    zone.primitives.push(ground);
+    zone.terrain_materials
+        .push(eq_client_assets::TerrainMaterial {
+            double_sided: true,
+            animation: Some(TextureAnimation {
+                frames: vec![0, 1, 0],
+                frame_millis: NonZeroU32::new(100).unwrap(),
+                skip_frames: false,
+            }),
+        });
+    if split {
+        let mut separate = zone.textures.clone();
+        for texture in &mut separate {
+            texture.rgba8[0] += 1;
+        }
+        // The same named, keyed member is whole on the terrain.
+        let key = [90, 60, 30];
+        zone.textures[1].color_key = Some(key);
+        separate[1].color_key = Some([91, 60, 30]);
+        zone.textures.extend(separate);
+        let model = &mut zone.models[0];
+        for part in &mut model.primitives {
+            if let Some(i) = &mut part.texture {
+                *i += 4;
+            }
+        }
+        for material in &mut model.materials {
+            if let Some(animation) = &mut material.animation {
+                for i in &mut animation.frames {
+                    *i += 4;
+                }
+            }
+        }
+    }
+    zone
+}
+
+fn scene_id(app: &mut App) -> Entity {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<gpu_assets::ZoneTextures>>()
+        .single(world)
+        .unwrap()
+}
+
+fn ground_image(app: &mut App) -> Vec<u8> {
+    let world = app.world_mut();
+    let material = world
+        .query_filtered::<&MeshMaterial3d<StandardMaterial>, With<gpu_assets::TerrainAnimation>>()
+        .single(world)
+        .unwrap()
+        .0
+        .clone();
+    frame(app, &material)
+}
+
+#[test]
+fn a_texture_change_keeps_the_current_frame_deadline_and_mirrored_door_material() {
+    let mut app = App::new();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (gpu_assets::animate_terrain, gpu_assets::animate_objects).chain(),
+    );
+    spawn(&mut app, textured_zone(false));
+    let scene = scene_id(&mut app);
+    let door = app.world().resource::<doors::Models>().0["TEST"].primitives[1]
+        .1
+        .clone();
+    let mut draws = app.world_mut().query::<&MeshMaterial3d<StandardMaterial>>();
+    let materials = app.world().resource::<Assets<StandardMaterial>>();
+    let reflected = draws
+        .iter(app.world())
+        .find(|draw| {
+            let mat = materials.get(&draw.0).unwrap();
+            mat.alpha_mode == AlphaMode::Add && mat.cull_mode == Some(Face::Front)
+        })
+        .unwrap()
+        .0
+        .clone();
+    let meshes = app.world().resource::<Assets<Mesh>>().len();
+    tick(&mut app, 101);
+    assert_eq!(ground_image(&mut app), COLORS[1]);
+    assert_eq!(frame(&app, &door), COLORS[1]);
+    let mut bad = textured_zone(true);
+    bad.models[0].name.clear();
+    assert!(!gpu_assets::ZoneTextures::replace(
+        app.world_mut(),
+        scene,
+        bad
+    ));
+    assert_eq!(ground_image(&mut app), COLORS[1]);
+    assert_eq!(frame(&app, &door), COLORS[1]);
+    assert!(gpu_assets::ZoneTextures::replace(
+        app.world_mut(),
+        scene,
+        textured_zone(true)
+    ));
+    assert_eq!(ground_image(&mut app), COLORS[1]);
+    for handle in [&door, &reflected] {
+        assert_eq!(frame(&app, handle), [91, 60, 30, 0]);
+    }
+    tick(&mut app, 100);
+    assert_eq!(frame(&app, &door), [91, 60, 30, 0]);
+    tick(&mut app, 1);
+    assert_eq!(ground_image(&mut app), COLORS[0]);
+    for handle in [&door, &reflected] {
+        assert_eq!(frame(&app, handle), [41, 80, 120, 255]);
+    }
+    assert!(gpu_assets::ZoneTextures::replace(
+        app.world_mut(),
+        scene,
+        textured_zone(false)
+    ));
+    assert_eq!(frame(&app, &door), COLORS[2]);
+    tick(&mut app, 101);
+    assert_eq!(frame(&app, &reflected), COLORS[3]);
+    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), meshes);
+    assert_eq!(controllers(&mut app), 2);
+    assert_eq!(
+        app.world().resource::<doors::Models>().0["TEST"].primitives[1].1,
+        door
+    );
+}
+
+fn reload_fixture() -> App {
+    let mut app = App::new();
+    app.init_resource::<ViewerSettings>()
+        .init_resource::<skinned::pack_options::Browser>()
+        .init_resource::<outfit::Wardrobe>()
+        .init_resource::<item_models::ItemLibrary>()
+        .insert_resource(online::OnlineState::new(false))
+        .insert_resource(SceneInfo {
+            zone_name: "synthetic".into(),
+        })
+        .add_systems(
+            Update,
+            skinned::pack_refresh::poll.run_if(resource_exists::<skinned::pack_refresh::Pending>),
+        );
+    let settings = &mut app.world_mut().resource_mut::<ViewerSettings>().0;
+    settings.eq_directory = Some("fixture".into());
+    settings.graphics_packs = vec!["initial".into()];
+    spawn(&mut app, textured_zone(false));
+    app
+}
+
+fn active(app: &App) -> &[String] {
+    &app.world().resource::<ViewerSettings>().0.graphics_packs
+}
+
+#[test]
+fn applying_graphics_keeps_the_last_good_scene_until_a_matching_result() {
+    use skinned::pack_refresh::stage;
+    let mut app = reload_fixture();
+    let original = ground_image(&mut app);
+    let fresh = |red| {
+        let mut zone = textured_zone(false);
+        zone.textures[0].rgba8[0] = red;
+        Ok(zone)
+    };
+    // A second request supersedes a ready but unpolled result.
+    stage(app.world_mut(), &["first"], fresh(11));
+    stage(app.world_mut(), &["second"], Err("unreadable".into()));
+    app.update();
+    assert_eq!(active(&app), ["initial"]);
+    assert_eq!(ground_image(&mut app), original);
+
+    let scene = scene_id(&mut app);
+    for (ids, red) in [
+        (&["low", "high"][..], 12),
+        (&["high", "low"][..], 13),
+        (&["high", "low"][..], 14),
+        (&[][..], 15),
+    ] {
+        stage(app.world_mut(), ids, fresh(red));
+        app.update();
+        assert_eq!(active(&app), ids);
+        assert_eq!(scene_id(&mut app), scene);
+        assert_eq!(ground_image(&mut app)[0], red);
+        assert!(
+            !app.world()
+                .contains_resource::<skinned::pack_refresh::Pending>()
+        );
+    }
+}
+
+#[test]
+fn a_new_admission_directory_or_scene_cannot_receive_a_previous_refresh() {
+    use crate::online::testing;
+    use skinned::pack_refresh::stage;
+    let mut app = reload_fixture();
+    let before = ground_image(&mut app);
+    stage(app.world_mut(), &["other"], Ok(textured_zone(true)));
+    testing::admit(
+        &mut app.world_mut().resource_mut::<online::OnlineState>(),
+        5,
+        testing::player(7),
+    );
+    app.update();
+    assert_eq!(active(&app), ["initial"]);
+    stage(app.world_mut(), &["other"], Ok(textured_zone(true)));
+    app.world_mut()
+        .resource_mut::<ViewerSettings>()
+        .0
+        .eq_directory = Some("other".into());
+    app.update();
+    assert_eq!(active(&app), ["initial"]);
+    stage(app.world_mut(), &["other"], Ok(textured_zone(true)));
+    let prior = scene_id(&mut app);
+    let bindings = app
+        .world_mut()
+        .entity_mut(prior)
+        .take::<gpu_assets::ZoneTextures>()
+        .unwrap();
+    app.world_mut().spawn((SceneEntity, bindings));
+    app.update();
+    assert_eq!(active(&app), ["initial"]);
+    assert_eq!(ground_image(&mut app), before);
 }

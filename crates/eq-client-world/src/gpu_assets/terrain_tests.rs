@@ -17,6 +17,10 @@ fn primitive(mode: MaterialMode) -> ZonePrimitive {
 }
 
 fn textures(images: &mut Assets<Image>) -> Vec<TextureImages> {
+    texture_pair(images, true)
+}
+
+fn texture_pair(images: &mut Assets<Image>, keyed: bool) -> Vec<TextureImages> {
     create_texture_images(
         [[20, 40, 60], [60, 40, 20]]
             .into_iter()
@@ -25,7 +29,7 @@ fn textures(images: &mut Assets<Image>) -> Vec<TextureImages> {
                 width: 1,
                 height: 1,
                 rgba8: vec![rgb[0], rgb[1], rgb[2], 255],
-                color_key: Some(rgb),
+                color_key: keyed.then_some(rgb),
                 compressed: None,
             })
             .collect(),
@@ -146,6 +150,55 @@ fn authored(double_sided: bool) -> TerrainMaterial {
             skip_frames: false,
         }),
     }
+}
+
+#[test]
+fn water_stays_opaque_when_replacement_frames_need_a_separate_mask() {
+    let mut images = Assets::default();
+    let mut materials = Assets::default();
+    let original = texture_pair(&mut images, false);
+    let replacement = textures(&mut images);
+    let mut source = authored(false);
+    let animation = source.animation.as_ref().unwrap();
+    let make = |set: &[TextureImages], materials: &mut Assets<StandardMaterial>| {
+        let draw = create_material(MaterialMode::Masked, Some(&set[0]), materials, true);
+        let sequence =
+            material_animation(animation, MaterialMode::Masked, set, &draw, materials).unwrap();
+        let (water, interval) = opaque_frames(Some(0), Some(&source), set);
+        assert_eq!(interval, Some(animation.frame_millis));
+        assert_eq!(water.len(), animation.frames.len());
+        for (frame, index) in animation.frames.iter().copied().enumerate() {
+            assert_eq!(water[frame], set[index].opaque);
+            assert_eq!(sequence.frames[frame], set[index].masked);
+        }
+        (draw, water)
+    };
+    let (active, old_water) = make(&original, &mut materials);
+    let (staged, new_water) = make(&replacement, &mut materials);
+    assert_ne!(old_water, new_water);
+    let first = |draw: &Handle<StandardMaterial>| {
+        materials
+            .get(draw)
+            .unwrap()
+            .base_color_texture
+            .as_ref()
+            .unwrap()
+            .id()
+    };
+    assert_eq!(first(&active), old_water[0].id());
+    assert_ne!(first(&staged), new_water[0].id());
+    assert_eq!(first(&staged), replacement[0].masked.id());
+
+    // An incomplete sequence still falls back as a whole, even for a keyed image.
+    source.animation.as_mut().unwrap().frames.push(2);
+    assert_eq!(
+        opaque_frames(Some(1), Some(&source), &replacement),
+        (vec![replacement[1].opaque.clone()], None)
+    );
+    assert_eq!(
+        opaque_frames(None, Some(&source), &replacement),
+        (vec![], None)
+    );
 }
 
 #[test]

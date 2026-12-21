@@ -14,8 +14,9 @@ use std::sync::Arc;
 #[path = "outfit/wear_tests.rs"]
 mod wear_tests;
 
-/// A dressed material: the model's archive, the material's name and its tint.
-type Look = (PathBuf, String, [u8; 3]);
+/// A dye belongs to the resolved material. Reloading the same archive
+/// can supply a different image for the same material name.
+type Look = (AssetId<StandardMaterial>, [u8; 3]);
 
 /// Texture identity excludes tint so all colors share one decoded image.
 type Texture = (PathBuf, String);
@@ -84,7 +85,7 @@ impl Wardrobe {
         let Some(tint) = outfit::tint(&name, helm, look).filter(|rgb| *rgb != [0; 3]) else {
             return Asset::Ready(original);
         };
-        let key = (asset.source().to_owned(), name, tint);
+        let key = (original.id(), tint);
         if let Some(handle) = self.materials.get(&key) {
             return Asset::Ready(handle.clone());
         }
@@ -174,10 +175,11 @@ pub(super) fn dress(
     mut parts: Query<(&mut MeshMaterial3d<StandardMaterial>, &mut Visibility)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let generation = wardrobe.loads.generation();
     for (mut character, remote, listed) in &mut characters {
         let ((race, look), flag) = worn(listed, remote, online.world(), options.options.show_helm);
         let helm = shown_helm(remote.is_some(), character.dressed.as_ref(), &look, flag);
-        if character.dressed == Some((look, helm)) {
+        if character.dressed_generation == generation && character.dressed == Some((look, helm)) {
             continue;
         }
         let directory = settings.0.eq_directory.as_deref();
@@ -188,7 +190,7 @@ pub(super) fn dress(
             // A Luclin model keeps its base look: its worn armour, tints and
             // helms are named by rules not yet probed (Luclin slice L3), so
             // only its held items change (6.554).
-            character.dressed = ready.then_some((look, helm));
+            finish_look(&mut character, (look, helm), generation, ready);
             continue;
         }
         let shape = shape_of(&character.asset, race, &look, helm);
@@ -239,8 +241,24 @@ pub(super) fn dress(
                 };
             }
         }
-        character.dressed = ready.then_some((look, helm));
+        finish_look(character, (look, helm), generation, ready);
     }
+}
+
+fn finish_look(
+    character: &mut super::character::AnimatedCharacter,
+    look: (Appearance, bool),
+    generation: u64,
+    ready: bool,
+) {
+    if ready {
+        character.dressed = Some(look);
+        character.dressed_generation = generation;
+    } else if character.dressed != Some(look) {
+        character.dressed = None;
+    }
+    // While the same gear loads again, the old generation keeps us polling.
+    // Its drawn helm must still inform shown_helm until a real head change.
 }
 
 /// Whether the helm shows, given the flag [`worn`] gives and what was last
@@ -432,6 +450,47 @@ mod tests {
             Color::WHITE.with_alpha(0.5)
         );
         assert_eq!(images.len(), 1);
+    }
+
+    #[test]
+    fn a_reloaded_chest_keeps_its_own_texture_under_the_same_dye() {
+        let asset = Arc::new(CharacterAsset::testing());
+        let mut wardrobe = Wardrobe::default();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let mut images = Assets::<Image>::default();
+        let mut look = Appearance::default();
+        look.tints[outfit::TextureSlot::Chest.index()] = Some([12, 35, 180]);
+
+        // Two prepared looks for the same archive and material can coexist
+        // while a replacement is staged. They share the dye, not the pixels.
+        let bases = [48, 192].map(|red| {
+            let image = images.add(super::super::create_image(1, 1, vec![red, 0, 0, 255]));
+            materials.add(StandardMaterial {
+                base_color_texture: Some(image),
+                ..default()
+            })
+        });
+        for index in [0, 1, 0, 1] {
+            let base = &bases[index];
+            let Asset::Ready(dyed) = wardrobe.material(
+                &asset,
+                ("TSTCH0101_MDF", false),
+                base,
+                &look,
+                &mut materials,
+            ) else {
+                panic!("the chest already has its base material");
+            };
+            let drawn = materials.get(&dyed).unwrap();
+            assert_eq!(drawn.base_color, Color::srgb_u8(12, 35, 180));
+            assert_eq!(
+                drawn.base_color_texture,
+                materials.get(base).unwrap().base_color_texture,
+                "prepared look {index} must retain its image"
+            );
+        }
+        assert_eq!(materials.len(), 4, "one tinted material per prepared base");
+        assert_eq!(images.len(), 2);
     }
 
     #[test]

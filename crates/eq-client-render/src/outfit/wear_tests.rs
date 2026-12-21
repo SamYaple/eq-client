@@ -296,6 +296,89 @@ fn received_secondary_replacement_moves_to_the_left_hand_and_preserves_the_prima
 }
 
 #[test]
+fn unchanged_wear_rebuilds_a_dyed_base_after_the_wardrobe_reopens() {
+    use crate::online::{OnlineState, testing};
+    let mut online = OnlineState::new(true);
+    let mut player = testing::player(7);
+    let tint = [12, 35, 180];
+    player.appearance.tints[TextureSlot::Chest.index()] = Some(tint);
+    testing::admit(&mut online, 5, player);
+    let mut world = World::new();
+    crate::character::testing::stores(&mut world);
+    let mut asset = CharacterAsset::testing();
+    asset.materials[0] = Some("TSTCH0101_MDF".into());
+    let prepared = crate::character::testing::prepared_from(&mut world, asset);
+    let root = crate::character::testing::drawn(&mut world, &prepared);
+    world.insert_resource(online);
+    world.insert_resource(crate::ViewerSettings::default());
+    world.insert_resource(crate::options::OptionsState::new(&default()));
+    world.init_resource::<crate::item_models::ItemLibrary>();
+    world.init_resource::<Wardrobe>();
+    let actor = world
+        .get::<crate::character::AnimatedCharacter>(root)
+        .unwrap();
+    let part = actor.parts[0].entity;
+    let base = actor.parts[0].base.clone();
+    let drawn = |world: &World| {
+        world
+            .get::<MeshMaterial3d<StandardMaterial>>(part)
+            .unwrap()
+            .0
+            .clone()
+    };
+    let mut previous = None;
+    for red in [7, 33] {
+        // A successful scene refresh retains the base handle, swaps its
+        // image in place and retires the derived material cache.
+        let image = world
+            .resource_mut::<Assets<Image>>()
+            .add(crate::create_image(1, 1, vec![red, 0, 0, 255]));
+        world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .get_mut(&base)
+            .unwrap()
+            .base_color_texture = Some(image.clone());
+        if previous.is_some() {
+            world.resource_mut::<Wardrobe>().clear();
+        }
+        world.run_system_once(dress).unwrap();
+        let current = drawn(&world);
+        assert_ne!(current, base);
+        let material = world
+            .resource::<Assets<StandardMaterial>>()
+            .get(&current)
+            .unwrap();
+        assert_eq!(material.base_color, Color::srgb_u8(12, 35, 180));
+        assert_eq!(material.base_color_texture.as_ref(), Some(&image));
+        assert_ne!(previous.as_ref(), Some(&current));
+        world.run_system_once(dress).unwrap();
+        assert_eq!(drawn(&world), current);
+        previous = Some(current);
+    }
+}
+
+#[test]
+fn a_pending_texture_refresh_keeps_the_remote_helm_until_a_head_change() {
+    let mut world = World::new();
+    let root = character(&mut world);
+    let mut actor = world
+        .get_mut::<crate::character::AnimatedCharacter>(root)
+        .unwrap();
+    let mut look = Appearance::default();
+    finish_look(&mut actor, (look, true), 1, true);
+    // The server changed the show flag without changing the head.
+    let visible = shown_helm(true, actor.dressed.as_ref(), &look, false);
+    assert!(visible);
+    finish_look(&mut actor, (look, visible), 2, false);
+    assert_eq!(actor.dressed_generation, 1);
+    assert!(shown_helm(true, actor.dressed.as_ref(), &look, false));
+    finish_look(&mut actor, (look, visible), 2, true);
+    assert_eq!(actor.dressed_generation, 2);
+    look.materials[TextureSlot::Head.index()] = 1;
+    assert!(!shown_helm(true, actor.dressed.as_ref(), &look, false));
+}
+
+#[test]
 fn reordering_texture_packs_refreshes_an_unchanged_ground_item() {
     check_retained_item::<crate::ground::GroundEntity>();
 }
@@ -337,13 +420,22 @@ fn check_retained_item<T: Component>() {
         Color::WHITE,
         Color::BLACK,
         Color::WHITE,
+        Color::srgb(0.3, 0.3, 0.3),
         Color::srgb(0.5, 0.5, 0.5),
+        Color::srgb(0.8, 0.8, 0.8),
     ]
     .into_iter()
     .enumerate()
     {
-        if step == 3 {
+        if step == 4 {
             packs.clear();
+        }
+        if matches!(step, 3 | 5) {
+            // Explicit reload after editing a selected pack or the installation
+            // in place, without a change of name or selection order.
+            world
+                .resource_mut::<crate::item_models::ItemLibrary>()
+                .reload_graphics(&packs);
         }
         world
             .resource_mut::<crate::ViewerSettings>()
@@ -380,7 +472,9 @@ fn check_retained_item<T: Component>() {
             .get(&drawn.0)
             .unwrap();
         assert_eq!(material.base_color, ink, "selected {packs:?}");
-        packs.reverse();
+        if step < 2 {
+            packs.reverse();
+        }
     }
 }
 

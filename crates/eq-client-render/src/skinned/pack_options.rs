@@ -1,5 +1,5 @@
 //! Installation-wide pack preferences on the Options window's General page.
-//! Only explicit clicks read the filesystem. Active packs stay with this run.
+//! Save changes the next start. Apply changes only graphics for this run.
 use super::{Bound, Labelled, extensions};
 use crate::{ViewerSettings, clicks::Clicks, packs::Selection};
 use bevy::prelude::*;
@@ -23,9 +23,10 @@ pub(crate) enum Action {
     Higher,
     Clear,
     Save,
+    Apply,
 }
 
-const BUTTONS: [(&str, &str, Action); 12] = [
+const BUTTONS: [(&str, &str, Action); 13] = [
     ("EQC_Packs_Maps", "Maps", Action::Open(PackKind::Maps)),
     (
         "EQC_Packs_Graphics",
@@ -42,6 +43,7 @@ const BUTTONS: [(&str, &str, Action); 12] = [
     ("EQC_Packs_Higher", "Higher", Action::Higher),
     ("EQC_Packs_Clear", "Clear", Action::Clear),
     ("EQC_Packs_Save", "Save", Action::Save),
+    ("EQC_Packs_Apply", "Apply", Action::Apply),
 ];
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -177,7 +179,7 @@ impl Draft {
                 self.current = (row + 1).min(rows.len().saturating_sub(1));
                 return;
             }
-            Action::Open(_) | Action::Revert => return,
+            Action::Open(_) | Action::Revert | Action::Apply => return,
             Action::Save => {
                 self.status = if self.selection.save().is_ok() {
                     "Saved for next start"
@@ -269,7 +271,7 @@ impl Draft {
     }
 }
 
-#[derive(Default)]
+#[derive(Resource, Default)]
 pub(crate) struct Browser {
     paths: Option<(PathBuf, PathBuf)>,
     kind: Option<PackKind>,
@@ -279,7 +281,19 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
-    fn click(&mut self, action: Action, settings: &ViewerSettings) {
+    pub(super) fn finished(&mut self, settings: &ViewerSettings, status: &'static str) {
+        if let Some(draft) = &mut self.graphics {
+            // Keep newer edits and save errors visible when an earlier Apply finishes.
+            if draft.status == LOADING {
+                draft.status = status;
+            }
+            if self.kind == Some(PackKind::Graphics) {
+                self.lines = draft.lines("Graphics", &settings.0.graphics_packs);
+            }
+        }
+    }
+
+    fn click(&mut self, action: Action, settings: &ViewerSettings, commands: &mut Commands) {
         let config = &settings.0;
         let Some((root, directory)) = config
             .eq_directory
@@ -332,14 +346,27 @@ impl Browser {
             });
         }
         if let Some(draft) = slot {
-            draft.edit(action, active);
+            if action == Action::Apply {
+                if kind == PackKind::Graphics {
+                    let ids = draft.selection.wanted().to_vec();
+                    commands.queue(move |world: &mut World| super::pack_refresh::start(world, ids));
+                    draft.status = LOADING;
+                } else {
+                    draft.status = "Maps use Save and restart.";
+                }
+            } else {
+                draft.edit(action, active);
+            }
             self.lines = draft.lines(title, active);
         }
     }
 }
 
+const LOADING: &str = "Refreshing graphics...";
+
 pub(crate) fn update(
-    mut browser: Local<Browser>,
+    mut commands: Commands,
+    mut browser: ResMut<Browser>,
     clicks: Clicks<Action>,
     settings: Res<ViewerSettings>,
     mut labels: Query<(&Line, &mut Text)>,
@@ -348,13 +375,13 @@ pub(crate) fn update(
         return;
     }
     for &action in clicks.iter() {
-        browser.click(action, &settings);
+        browser.click(action, &settings, &mut commands);
     }
     for (line, mut text) in &mut labels {
         let value = match (browser.kind, line.0) {
             (None, 0) => "Map and graphics packs",
             (None, 1) => "Choose Maps or Graphics to browse.",
-            (None, 2) => "Saved changes apply on restart.",
+            (None, 2) => "Apply graphics now. Save for next start.",
             _ => &browser.lines[line.0],
         };
         if text.0 != value {

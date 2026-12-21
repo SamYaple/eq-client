@@ -54,6 +54,7 @@ pub(crate) mod gem;
 mod items;
 pub(crate) mod options_window;
 pub(crate) mod pack_options;
+pub(crate) mod pack_refresh;
 #[cfg(test)]
 pub(crate) use items::testing_loot_slot;
 mod bazaar_fit;

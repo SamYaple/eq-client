@@ -94,6 +94,7 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<item_models::ItemLibrary>()
         .init_resource::<projectiles::Flights>()
         .init_resource::<outfit::Wardrobe>()
+        .init_resource::<skinned::pack_options::Browser>()
         .init_resource::<select_preview::Preview>()
         .init_resource::<select_preview::History>()
         .init_resource::<windows::DragState>()
@@ -258,6 +259,8 @@ pub(super) fn schedule(app: &mut App) {
                 .chain()
                 .in_set(Stage::Receive),
             (
+                skinned::pack_refresh::poll
+                    .run_if(resource_exists::<skinned::pack_refresh::Pending>),
                 item_models::poll,
                 item_models::refresh,
                 outfit::poll_materials,

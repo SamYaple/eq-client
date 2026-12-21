@@ -165,10 +165,16 @@ impl Source {
 impl ItemLibrary {
     fn select_graphics(&mut self, packs: &[String]) {
         if self.packs.as_ref() != packs {
-            self.packs = Arc::from(packs);
-            self.reset(true);
-            self.refreshing = true;
+            self.reload_graphics(packs);
         }
+    }
+
+    /// Reopen even the same selection on explicit refresh. Installed files
+    /// and pack contents can change without their directory names changing.
+    pub fn reload_graphics(&mut self, packs: &[String]) {
+        self.packs = Arc::from(packs);
+        self.reset(true);
+        self.refreshing = true;
     }
 
     /// Releases cached shapes and obsolete reads; active entities retain handles.

@@ -699,6 +699,68 @@ fn packed_character(root: &crate::graphics_packs::tests::Installation) -> Charac
 }
 
 #[test]
+fn changing_the_live_character_pack_starts_with_installed_pixels_and_a_fresh_outfit_reader() {
+    use crate::{graphics_packs::tests::png, test_world::archive};
+    let root = crate::graphics_packs::tests::Installation::new();
+    let model = packed_character(&root);
+    let write_stock = |red| {
+        std::fs::write(
+            model.source(),
+            archive(&[
+                ("face.bmp", png(red)),
+                ("coat.bmp", png(2)),
+                ("other.bmp", png(3)),
+            ]),
+        )
+        .unwrap();
+    };
+    write_stock(1);
+    let selection = |ids: &[&str]| {
+        let ids = ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        crate::GraphicsPacks::open(&root.0, &ids).unwrap()
+    };
+    let old = model.clone().with_graphics(&selection(&["low"])).unwrap();
+    let check = |asset: &CharacterAsset, base: u8, coat: u8| {
+        assert_eq!(asset.source(), model.source());
+        assert_eq!(asset.animation_codes(), model.animation_codes());
+        assert_eq!(asset.joints("", 0.0, false), model.joints("", 0.0, false));
+        assert_eq!(asset.textures[0].rgba8[0], base);
+        assert_eq!(
+            asset.material_texture("coat").unwrap().unwrap().0.rgba8[0],
+            coat
+        );
+    };
+    check(&old, 4, 5);
+    let path = root.0.join("graphics/packs/low/global_chr.s3d");
+    std::fs::rename(&path, path.with_file_name("previous.s3d")).unwrap();
+    root.put(
+        "low/global_chr.s3d",
+        &archive(&[("face.bmp", png(9)), ("coat.bmp", png(10))]),
+    );
+    check(&old.reloaded_graphics(&selection(&["low"])).unwrap(), 9, 10);
+    check(&old, 4, 5);
+    let high = old.reloaded_graphics(&selection(&["high"])).unwrap();
+    check(&high, 1, 6);
+    let plain = old.reloaded_graphics(&selection(&[])).unwrap();
+    check(&plain, 1, 2);
+    // The installed archive itself may also have changed since loading.
+    write_stock(11);
+    check(&plain.reloaded_graphics(&selection(&[])).unwrap(), 11, 2);
+    root.put("high/global_chr.s3d/face.bmp", b"bad");
+    assert!(matches!(
+        old.reloaded_graphics(&selection(&["high"])),
+        Err(crate::LoadError::GraphicsPack(_))
+    ));
+    check(&old, 4, 5);
+    root.put("high/global_chr.s3d/face.bmp", &png(12));
+    let repaired = high.reloaded_graphics(&selection(&["high"])).unwrap();
+    check(&repaired, 12, 6);
+    std::fs::write(model.source(), archive(&[("coat.bmp", png(2))])).unwrap();
+    assert!(repaired.reloaded_graphics(&selection(&[])).is_err());
+    check(&old, 4, 5);
+}
+
+#[test]
 fn character_packs_keep_the_chosen_archive_for_base_and_later_materials() {
     let root = crate::graphics_packs::tests::Installation::new();
     let model = packed_character(&root);

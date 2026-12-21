@@ -1009,7 +1009,8 @@ fn pack_buttons_edit_independent_orders_without_replacing_the_running_override()
     config.eq_directory = Some(root.0.clone());
     config.map_packs = vec!["B".into()];
     install(&mut app);
-    app.add_systems(Update, crate::skinned::pack_options::update);
+    app.init_resource::<crate::skinned::pack_options::Browser>()
+        .add_systems(Update, crate::skinned::pack_options::update);
     spawn_tab_box(
         &mut app,
         WindowId::Options,
@@ -1048,9 +1049,15 @@ fn pack_buttons_edit_independent_orders_without_replacing_the_running_override()
     press(&mut app, Action::Enable);
     press(&mut app, Action::Lower);
     assert_eq!(line(&mut app, 1), "B");
+    press(&mut app, Action::Apply);
+    assert!(line(&mut app, 3).contains("restart"));
     assert!(!settings.0.join("packs.json").exists());
     press(&mut app, Action::Open(Graphics));
     press(&mut app, Action::Enable);
+    press(&mut app, Action::Apply);
+    app.update();
+    assert!(line(&mut app, 3).contains("loaded zone"));
+    assert!(!settings.0.join("packs.json").exists());
     press(&mut app, Action::Save);
     assert_eq!(saved(Graphics), ["A"]);
     assert_eq!(saved(Maps), Vec::<String>::new());

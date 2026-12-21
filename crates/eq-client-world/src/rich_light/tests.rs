@@ -74,7 +74,7 @@ fn the_wash_tints_by_the_lights_nearby_and_fades_smoothly_to_nothing() {
     );
 }
 
-fn palace() -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
+pub(crate) fn palace() -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
     zone(0)
 }
 

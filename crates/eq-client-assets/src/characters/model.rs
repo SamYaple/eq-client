@@ -552,6 +552,36 @@ impl CharacterAsset {
         )
     }
 
+    /// Read a replacement classic texture set off the frame thread, retaining
+    /// the selected model, skin, animation donors and equipment catalog. A new
+    /// set owns its own archive reader. EQG and Luclin retain their textures.
+    ///
+    /// # Errors
+    /// Returns an error on a missing original or unreadable replacement.
+    pub fn reloaded_graphics(&self, packs: &crate::GraphicsPacks) -> Result<Self, LoadError> {
+        let mut next = self.clone();
+        if next.eqg.is_some() || next.luclin {
+            return Ok(next);
+        }
+        // Read the installed members again before applying overlays. The
+        // previous pixels may belong to a pack that is no longer selected.
+        next.graphics = None;
+        if !next.textures.is_empty() {
+            let file = File::open(&next.source).map_err(|source| LoadError::OpenArchive {
+                path: next.source.clone(),
+                source,
+            })?;
+            let mut archive = PfsReader::open(file)?;
+            for texture in &mut next.textures {
+                let bytes = archive.get(&texture.name)?.ok_or_else(|| {
+                    invalid(&format!("missing character texture {}", texture.name))
+                })?;
+                *texture = crate::decode_texture(&texture.name, &bytes, true)?;
+            }
+        }
+        next.with_graphics(packs)
+    }
+
     pub(super) fn with_graphics(mut self, packs: &crate::GraphicsPacks) -> Result<Self, LoadError> {
         if self.eqg.is_none() && !self.luclin && packs.selected() {
             let archive = self

@@ -13,6 +13,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod layout;
+pub use layout::{TextureRemap, ZoneTextureLayout};
+
 /// Read one complete asset. If a selected overlay fails, report it and
 /// retry the same asset once with the installation alone. A missing model
 /// or an error in the original data retains its ordinary meaning.

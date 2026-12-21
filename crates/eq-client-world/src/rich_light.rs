@@ -533,6 +533,27 @@ pub fn gather(
     };
 }
 
+/// Return to the plain sources so the normal swap picks up the new images.
+/// Only a committed texture change retires the zone's cached frame materials.
+pub(crate) fn refresh_textures(world: &mut World) {
+    let Some(mut state) = world.get_resource_mut::<RichState>() else {
+        return;
+    };
+    state.materials.clear();
+    state.frames.clear();
+    let mut query = world.query_filtered::<(Entity, &Parked), With<crate::scene::SceneEntity>>();
+    let restore: Vec<_> = query
+        .iter(world)
+        .map(|(id, parked)| (id, parked.0.clone()))
+        .collect();
+    for (id, material) in restore {
+        world
+            .entity_mut(id)
+            .insert(MeshMaterial3d(material))
+            .remove::<(Parked, MeshMaterial3d<RichMaterial>, AnimatedObject)>();
+    }
+}
+
 /// Draws the zone's surfaces by their rich materials while Rich Lighting is
 /// on, and by their plain ones otherwise.
 #[allow(clippy::type_complexity)] // Bevy system parameters.
@@ -950,4 +971,4 @@ pub fn grade(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
