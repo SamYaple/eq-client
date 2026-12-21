@@ -583,6 +583,28 @@ impl InventoryState {
         self.actions.split = Some(selection);
     }
 
+    /// Prepare one controlled test move into carried storage. Unlike
+    /// /autoinventory, this rule never chooses a worn slot or moves coins.
+    pub(crate) fn store_test_item(
+        &mut self,
+        online: &mut OnlineState,
+        sender: &Outbox,
+    ) -> Result<(), &'static str> {
+        if self.demo || self.actions.coins.is_some() || self.actions.pending_use.is_some() {
+            return Err("cursor_unavailable");
+        }
+        let actor = self.actor(online).map_err(|_| "cursor_unavailable")?;
+        let slot = online
+            .world()
+            .inventory()
+            .auto_store_destination(actor)
+            .map_err(|_| "cursor_no_room")?;
+        self.try_click(slot, None, online, sender)
+            .map_err(|_| "cursor_move_refused")?;
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
     /// Advances automatic storage by one validated move against the latest local projection.
     pub(super) fn store_cursor(&mut self, online: &mut OnlineState, sender: &Outbox) {
         if !self.actions.auto_store {

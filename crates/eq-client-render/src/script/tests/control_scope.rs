@@ -142,6 +142,378 @@ fn cursor_preflight_rechecks_received_inventory_before_first_input_dispatch() {
     );
 }
 
+mod cursor_storage {
+    use super::*;
+    use crate::inventory::InventoryState;
+    use eq_client_core::{
+        ClientCommand,
+        inventory::{
+            InventoryAnswer, InventoryCommand, InventoryMove, InventorySlot, InventoryUpdate,
+            MoveRules,
+        },
+        stamp::Admitted,
+    };
+    use std::sync::mpsc::Receiver;
+
+    fn setup(queued: bool, full: bool) -> (App, Receiver<ClientCommand>) {
+        let mut app = admitted();
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        app.insert_resource(crate::outbox::Outbox::new(Some(tx)));
+        {
+            let mut bridge = app.world_mut().resource_mut::<Bridge>();
+            bridge.require_empty_cursor = true;
+            bridge.store_cursor_items = true;
+        }
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            online.plan_inventory_as(Some(MoveRules::EqEmu));
+            session::empty_carried_coins(&mut online);
+            let mut item = crate::preview::items().remove(0);
+            item.slot = InventorySlot::CURSOR;
+            let mut items = vec![item.clone()];
+            if full {
+                for slot in 22..=29 {
+                    let mut occupied = item.clone();
+                    occupied.slot = InventorySlot(slot);
+                    occupied.details.id += u32::try_from(slot).unwrap();
+                    items.push(occupied);
+                }
+            }
+            session::inventory(&mut online, InventoryUpdate::Snapshot(items));
+            if queued {
+                item.details.id += 1;
+                session::inventory(&mut online, InventoryUpdate::Cursor(vec![item]));
+            }
+        }
+        (app, rx)
+    }
+
+    fn begin(app: &mut App) {
+        assert_eq!(
+            start(app, 1, "press(\"W\")\nwait(1000)\n").code,
+            "start_queued"
+        );
+        frame(app, 10);
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyW)
+        );
+    }
+
+    fn movement(rx: &Receiver<ClientCommand>, destination: i32) -> InventoryMove {
+        let ClientCommand::Inventory(Stamped {
+            stamp,
+            command: InventoryCommand::Move(command),
+        }) = rx.try_recv().unwrap()
+        else {
+            panic!("expected inventory move")
+        };
+        assert_eq!(stamp.session_id, 7);
+        assert_eq!(command.from, InventorySlot::CURSOR);
+        assert_eq!(command.to, InventorySlot(destination));
+        assert!(command.sequence.is_some());
+        assert!(rx.try_recv().is_err());
+        command
+    }
+
+    // The real outbox and projection were used. Deliver the corresponding
+    // worker result and controller notification without a network connection.
+    fn answer(app: &mut App, command: &InventoryMove, sent: bool) {
+        let error = (!sent).then(|| "Move refused".to_owned());
+        let data = {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            let update = sent.then(|| {
+                // Plan from the worker's pre-move snapshot. Queue promotion
+                // happens when the prediction is applied, not in the reply.
+                let player = online.world().player().unwrap();
+                let actor = eq_client_core::inventory::InventoryActor {
+                    bank_access: false,
+                    class: player.class,
+                    deity: player.deity,
+                    dual_wield: None,
+                    race: player.race,
+                    level: player.level,
+                    trade_slots: 0,
+                    trade_no_drop: true,
+                    world_container: false,
+                };
+                online
+                    .world()
+                    .worker_inventory()
+                    .plan_move_for(MoveRules::EqEmu, command, actor)
+                    .unwrap()
+            });
+            session::news(
+                &mut online,
+                [WorldEvent::InventoryAnswer(Admitted {
+                    session_id: 7,
+                    event: InventoryAnswer::Action {
+                        revision: command.revision,
+                        sequence: command.sequence,
+                        update,
+                        error: error.clone(),
+                    },
+                })],
+            );
+            online.world().inventory().clone()
+        };
+        app.world_mut()
+            .resource_mut::<InventoryState>()
+            .action_result(7, command.revision, error, true, &data);
+    }
+
+    fn settle(app: &mut App) {
+        session::inventory(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            InventoryUpdate::Settled,
+        );
+    }
+
+    fn failed(app: &App, rx: &Receiver<ClientCommand>, reason: &str) {
+        assert!(rx.try_recv().is_err());
+        assert!(!app.world().contains_resource::<Script>());
+        let status = app.world().resource::<RunStatus>();
+        assert_eq!(status.phase(), Phase::Failed);
+        let message = &status.events().back().unwrap().message;
+        assert!(message.contains(reason), "{message}");
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyW)
+        );
+    }
+
+    #[test]
+    fn stores_each_queued_item_once_and_requires_settlement_before_script_input() {
+        let (mut app, rx) = setup(true, false);
+        begin(&mut app);
+        let first = movement(&rx, 22);
+        frame(&mut app, 20);
+        assert!(rx.try_recv().is_err());
+        answer(&mut app, &first, true);
+        frame(&mut app, 30);
+        assert!(rx.try_recv().is_err());
+        settle(&mut app);
+        frame(&mut app, 40);
+        let second = movement(&rx, 23);
+        answer(&mut app, &second, true);
+        frame(&mut app, 50);
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyW)
+        );
+        settle(&mut app);
+        frame(&mut app, 60);
+        let inventory = app
+            .world()
+            .resource::<OnlineState>()
+            .world()
+            .worker_inventory();
+        assert_eq!(inventory.queued().count(), 0);
+        assert!(!inventory.items().contains_key(&InventorySlot::CURSOR));
+        assert_eq!(inventory.items()[&InventorySlot(22)].details.id, 1);
+        assert_eq!(inventory.items()[&InventorySlot(23)].details.id, 2);
+        assert!(
+            app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyW)
+        );
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn full_inventory_keeps_item_and_stops_before_script_input() {
+        let (mut app, rx) = setup(false, true);
+        begin(&mut app);
+        failed(&app, &rx, "cursor_no_room");
+        assert!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .worker_inventory()
+                .items()
+                .contains_key(&InventorySlot::CURSOR)
+        );
+    }
+
+    #[test]
+    fn refusal_timeout_and_replacement_never_repeat_the_move() {
+        for case in ["refusal", "timeout", "replacement"] {
+            let (mut app, rx) = setup(false, false);
+            begin(&mut app);
+            let command = movement(&rx, 22);
+            let expected = match case {
+                "refusal" => {
+                    answer(&mut app, &command, false);
+                    "cursor_move_changed"
+                }
+                "timeout" => "cursor_timeout",
+                _ => {
+                    enter(
+                        &mut app.world_mut().resource_mut::<OnlineState>(),
+                        8,
+                        "samplezone",
+                    );
+                    "cursor_admission_changed"
+                }
+            };
+            frame(&mut app, if case == "timeout" { 61_000 } else { 20 });
+            failed(&app, &rx, expected);
+        }
+    }
+
+    #[test]
+    fn partial_stack_uses_free_capacity_and_leaves_the_remainder_if_full() {
+        let (mut app, rx) = setup(false, true);
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            let mut carried = crate::preview::items().remove(4);
+            carried.slot = InventorySlot(26);
+            carried.stack_count = Some(18);
+            let mut cursor = carried.clone();
+            cursor.slot = InventorySlot::CURSOR;
+            cursor.stack_count = Some(5);
+            session::inventory(&mut online, InventoryUpdate::Set(vec![carried]));
+            session::inventory(&mut online, InventoryUpdate::Set(vec![cursor]));
+        }
+        begin(&mut app);
+        let first = movement(&rx, 26);
+        answer(&mut app, &first, true);
+        settle(&mut app);
+        frame(&mut app, 20);
+        failed(&app, &rx, "cursor_no_room");
+        let inventory = app
+            .world()
+            .resource::<OnlineState>()
+            .world()
+            .worker_inventory();
+        assert_eq!(inventory.items()[&InventorySlot(26)].stack_count, Some(20));
+        assert_eq!(
+            inventory.items()[&InventorySlot::CURSOR].stack_count,
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn stop_during_storage_never_advances_to_the_next_item() {
+        let (mut app, rx) = setup(true, false);
+        begin(&mut app);
+        let first = movement(&rx, 22);
+        let stop = request(&mut app, 2, json!({"op":"stop","run_id":1}));
+        assert_eq!(stop.code, "stop_requested");
+        answer(&mut app, &first, true);
+        settle(&mut app);
+        frame(&mut app, 30);
+        assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Stopped);
+        assert!(rx.try_recv().is_err());
+        assert!(
+            app.world()
+                .resource::<OnlineState>()
+                .world()
+                .worker_inventory()
+                .items()
+                .contains_key(&InventorySlot::CURSOR)
+        );
+    }
+
+    #[test]
+    fn a_scoped_start_cannot_store_in_the_wrong_zone() {
+        let (mut app, rx) = setup(true, false);
+        let receipt = request(
+            &mut app,
+            1,
+            json!({"op":"start","source":"wait(1000)\n","expected_world":{"admission_id":7,"zone":"other"}}),
+        );
+        assert_eq!(receipt.code, "start_queued");
+        frame(&mut app, 10);
+        refused(&app);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn empty_cursor_dispatches_the_first_step_after_the_receive_pass_in_both_modes() {
+        for store in [false, true] {
+            let (mut app, rx) = setup(false, false);
+            app.world_mut().resource_mut::<Bridge>().store_cursor_items = store;
+            session::inventory(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                InventoryUpdate::Remove(InventorySlot::CURSOR),
+            );
+            let receipt = request(
+                &mut app,
+                1,
+                json!({"op":"start","source":"press(\"W\")\nwait(1000)\n","require_empty_cursor":true}),
+            );
+            assert_eq!(receipt.code, "start_queued");
+            assert!(
+                !app.world()
+                    .resource::<ButtonInput<KeyCode>>()
+                    .pressed(KeyCode::KeyW)
+            );
+            frame(&mut app, 10);
+            assert!(
+                app.world()
+                    .resource::<ButtonInput<KeyCode>>()
+                    .pressed(KeyCode::KeyW)
+            );
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn currency_or_a_changed_cursor_never_authorizes_automatic_storage() {
+        for change_item in [false, true] {
+            let (mut app, rx) = setup(false, false);
+            assert_eq!(
+                start(&mut app, 1, "press(\"W\")\nwait(1000)\n").code,
+                "start_queued"
+            );
+            let reason = if change_item {
+                session::inventory(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    InventoryUpdate::Remove(InventorySlot::CURSOR),
+                );
+                "cursor_inventory_changed"
+            } else {
+                session::news(
+                    &mut app.world_mut().resource_mut::<OnlineState>(),
+                    [WorldEvent::CoinsElsewhere {
+                        cursor: eq_client_core::Coins {
+                            gold: 1,
+                            ..default()
+                        },
+                        bank: default(),
+                        given: default(),
+                        offered: default(),
+                    }],
+                );
+                "cursor_coins"
+            };
+            frame(&mut app, 10);
+            failed(&app, &rx, reason);
+        }
+    }
+
+    #[test]
+    fn intentional_preloaded_start_never_moves_an_item() {
+        let (mut app, rx) = setup(true, false);
+        assert_eq!(
+            request(
+                &mut app,
+                1,
+                json!({"op":"start","source":"wait(1000)\n","require_empty_cursor":false})
+            )
+            .code,
+            "start_queued"
+        );
+        frame(&mut app, 10);
+        assert!(rx.try_recv().is_err());
+        assert!(app.world().contains_resource::<Script>());
+    }
+}
+
 fn admitted() -> App {
     let mut app = app();
     app.world_mut()

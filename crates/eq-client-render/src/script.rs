@@ -32,6 +32,7 @@ pub(super) use input::{install as install_input, interrupt_walk};
 mod chase_route;
 mod clicking;
 mod continuing;
+mod cursor_storage;
 mod delivery;
 mod doors;
 mod finding;
@@ -159,6 +160,7 @@ pub struct Script {
     /// Whether this run has entered a live session that must remain connected.
     session: RunSession,
     cursor_start: Option<u64>,
+    cursor_storage: Option<cursor_storage::Storage>,
     crossing: Option<safeguards::Crossing>,
     guards: safeguards::Guards,
     paused: bool,
@@ -337,6 +339,7 @@ impl Script {
             started: None,
             session: RunSession::BeforeAdmission,
             cursor_start: None,
+            cursor_storage: None,
             crossing: None,
             guards: safeguards::Guards::default(),
             paused: false,
@@ -1302,7 +1305,7 @@ type Services<'w> = (
     Res<'w, super::windows::menu::Menu>,
     ResMut<'w, super::windows::Shown>,
     ResMut<'w, super::items::ItemState>,
-    Option<Res<'w, crate::inventory::InventoryState>>,
+    Option<ResMut<'w, crate::inventory::InventoryState>>,
 );
 
 /// The effective choices shown in a script report, including launch overrides.
@@ -1488,7 +1491,12 @@ pub(super) fn guard_scope(
             if online.world().session_id() != Some(admission) {
                 return Some("Admission changed during cursor setup".to_owned());
             }
-            if let Some(code) = control::cursor_setup(&online, inventory.as_deref()).blocked {
+            if let Some(storage) = &script.cursor_storage {
+                if let Err(code) = storage.initial(&online) {
+                    return Some(format!("Cursor setup changed: {code}"));
+                }
+            } else if let Some(code) = control::cursor_setup(&online, inventory.as_deref()).blocked
+            {
                 return Some(format!("Cursor setup changed: {code}"));
             }
         }
@@ -1694,7 +1702,7 @@ fn run<'w, 's>(
     script: Option<ResMut<Script>>,
     input: Input<'w, 's>,
     mut online: ResMut<'w, super::online::OnlineState>,
-    (mut chat, mut front, mut sounds, menu, mut shown, mut item, inventory): Services<'w>,
+    (mut chat, mut front, mut sounds, menu, mut shown, mut item, mut inventory): Services<'w>,
     mut observed: Observed<'w, 's>,
     players: Query<'w, 's, &'static Transform, With<super::Player>>,
     bodies: Query<'w, 's, &'static super::PlayerBody, With<super::Player>>,
@@ -2031,6 +2039,33 @@ fn run<'w, 's>(
     if std::mem::take(&mut script.paused) {
         // Regaining focus or input does not cancel a requested boundary pause.
         info!("Script input available again");
+    }
+    if script.cursor_storage.is_some() && script.mode == RunMode::PauseRequested {
+        script.advance(now);
+        return;
+    }
+    if let Some(storage) = &mut script.cursor_storage {
+        if native_busy {
+            return;
+        }
+        match storage.advance(
+            now,
+            &mut online,
+            inventory.as_deref_mut(),
+            &observed.1,
+            observed.10.as_deref(),
+        ) {
+            Ok(false) => return,
+            Ok(true) => {
+                script.cursor_storage = None;
+                script.progress.event("Cursor storage settled");
+            }
+            Err(reason) => {
+                script.stop(&mut keys, &mut mouse, reason);
+                script.retire(&mut commands);
+                return;
+            }
+        }
     }
     // The focus system clears a hover no pointer is over; a hovered control
     // stays hovered.

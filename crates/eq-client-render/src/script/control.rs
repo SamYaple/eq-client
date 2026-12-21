@@ -215,6 +215,7 @@ pub(crate) struct Bridge {
     admission_id: Option<u64>,
     world: Option<super::ExpectedWorld>,
     require_empty_cursor: bool,
+    store_cursor_items: bool,
     cursor: CursorSetup,
     export: runbook::export::Export,
     ui_export: runbook::export::Export,
@@ -268,6 +269,7 @@ impl Bridge {
             admission_id: None,
             world: None,
             require_empty_cursor: false,
+            store_cursor_items: false,
             cursor: CursorSetup::unknown("cursor_unavailable"),
             export: runbook::export::Export::default(),
             ui_export: runbook::export::Export::default(),
@@ -433,7 +435,8 @@ impl Bridge {
             "cursor_setup":{
                 "state":self.cursor.blocked.unwrap_or("empty"),
                 "queued":self.cursor.queued,
-                "required_by_default":self.require_empty_cursor
+                "required_by_default":self.require_empty_cursor,
+                "store_items":self.store_cursor_items
             },
             "runbook":self.runbook.as_ref().map(runbook::Run::json),
             "runbook_export":self.export.json(self.closed),
@@ -508,8 +511,10 @@ pub(crate) fn install(app: &mut App) -> std::io::Result<Option<std::sync::mpsc::
     );
     let (published, receipt) = std::sync::mpsc::sync_channel(1);
     let mut bridge = Bridge::new(root, instance);
+    let flag = std::env::var_os("EQ_TEST_EMPTY_CURSOR");
+    bridge.store_cursor_items = flag.as_deref().is_some_and(|v| v == "store");
     bridge.require_empty_cursor =
-        std::env::var_os("EQ_TEST_EMPTY_CURSOR").is_some_and(|flag| flag == "1");
+        bridge.store_cursor_items || flag.as_deref().is_some_and(|v| v == "1");
     bridge.published = Some(published);
     app.insert_resource(bridge)
         .add_systems(
@@ -598,7 +603,7 @@ fn receive(
                 request.expected_world.as_ref(),
                 require_empty,
             ),
-            (&settings.0, online.enabled),
+            (&settings.0, &online),
             &mut commands,
             focus.as_deref_mut(),
         ),
@@ -646,12 +651,19 @@ fn start_request(
         Option<&super::ExpectedWorld>,
         bool,
     ),
-    (settings, online): (&crate::ViewerConfig, bool),
+    (settings, online): (&crate::ViewerConfig, &crate::online::OnlineState),
     commands: &mut Commands,
     focus: Option<&mut InputFocus>,
 ) -> Receipt {
+    let mut storage = None;
     if require_empty && let Some(reason) = bridge.cursor.blocked {
-        return Receipt::rejected(request_id, reason);
+        if !bridge.store_cursor_items || !matches!(reason, "cursor_item" | "cursor_queued") {
+            return Receipt::rejected(request_id, reason);
+        }
+        let Some(admission) = bridge.admission_id else {
+            return Receipt::rejected(request_id, "cursor_unavailable");
+        };
+        storage = Some(super::cursor_storage::Storage::new(admission, online));
     }
     let program = match prepare(source, &bridge.root) {
         Ok(program) => program,
@@ -662,7 +674,8 @@ fn start_request(
             return receipt;
         }
     };
-    let mut script = Script::for_viewer(program, settings, online);
+    let mut script = Script::for_viewer(program, settings, online.enabled);
+    script.cursor_storage = storage;
     script.progress.expected_world = expected_world.cloned();
     if require_empty {
         script.cursor_start = bridge.admission_id;
