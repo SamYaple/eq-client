@@ -28,6 +28,7 @@ env:
 
 jobs:
   test:
+    if: vars.ENABLE_MACOS == 'true'
     runs-on: macos-15
     timeout-minutes: 100
     steps:
@@ -38,6 +39,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   build:
+    if: vars.ENABLE_MACOS == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +71,7 @@ jobs:
           retention-days: 2
 
   bundle:
+    if: vars.ENABLE_MACOS == 'true'
     needs: [build]
     outputs:
       digest: ${{ steps.archive.outputs.digest }}
@@ -110,7 +113,7 @@ jobs:
           if-no-files-found: error
 
   verify-intel:
-    if: github.event_name == 'workflow_dispatch'
+    if: vars.ENABLE_MACOS == 'true' && github.event_name == 'workflow_dispatch'
     needs: [bundle]
     runs-on: macos-15-intel
     steps:
@@ -125,7 +128,7 @@ jobs:
 
   sign:
     needs: [test, bundle]
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name == inputs.tag && github.sha == inputs.source
+    if: vars.ENABLE_MACOS == 'true' && github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name == inputs.tag && github.sha == inputs.source
     runs-on: macos-15
     environment: macos-signing
     timeout-minutes: 60
@@ -151,7 +154,7 @@ jobs:
           tar -xf unsigned/app.tar -C volume
           ln -s /Applications volume/Applications
       - name: Sign the app and disk image, notarize and staple
-        uses: eq-p99-tools/release-workflows/actions/sign-macos@28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a
+        uses: eq-p99-tools/release-workflows/actions/sign-macos@9fcf8eec392f8eac216467157c7f96d144c7dd6b
         with:
           volume-directory: ${{ runner.temp }}/volume
           app-path: ${{ runner.temp }}/volume/Marginal Advantage.app
@@ -180,6 +183,7 @@ jobs:
           compression-level: 0
 
   verify:
+    if: vars.ENABLE_MACOS == 'true'
     needs: sign
     strategy:
       fail-fast: false

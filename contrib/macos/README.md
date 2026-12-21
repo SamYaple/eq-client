@@ -4,7 +4,9 @@
 continues. Mark the disk image as unsupported in the
 [release notes](../../docs/releasing.md#promote-the-same-bytes).
 
-The protected tag build calls **Universal macOS app**. The
+Set the repository Actions variable `ENABLE_MACOS` to `true` to enable
+Mac builds. When unset, both tag builds and manual dispatch skip all Mac
+jobs. With Mac builds enabled, protected tags call **Universal macOS app**. The
 workflow runs the locked workspace tests on Apple Silicon and builds the
 release executable once on each native architecture. It combines both
 executables into one app. Require all jobs to pass before using the result.

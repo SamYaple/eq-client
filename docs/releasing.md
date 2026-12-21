@@ -2,11 +2,16 @@
 
 Marginal Advantage releases for **macOS and Linux are unsupported** while
 development continues. List only the downloads included in each version.
-The tag workflow prepares the signed Windows executable, the
-[Linux AppImage](../contrib/appimage/README.md) and the signed, notarized
-[universal macOS disk image](../contrib/macos/README.md). GitHub signs build
+The tag workflow prepares the signed Windows executable and the
+[Linux AppImage](../contrib/appimage/README.md). GitHub signs build
 provenance for every file, including the AppImage. The AppImage has no
 embedded signing key.
+
+Mac builds are paused by default. Set the repository Actions variable
+`ENABLE_MACOS` to `true` before dispatching a Mac rehearsal or pushing
+a tag to include the signed, notarized
+[universal Mac disk image](../contrib/macos/README.md). Leave the variable
+unset to skip Mac jobs. Record the intended platforms before starting a run.
 
 ## Before enabling tag releases
 
@@ -14,7 +19,7 @@ Protect `v*` tags with a GitHub ruleset. Restrict creation to approved
 release maintainers and prevent changes and deletion. A tag can otherwise
 select a commit with a modified workflow. Review changes to shared workflow
 and signing pins together, including Dependabot updates. Use the same full
-commit SHA for all four references.
+commit SHA for all four release references.
 
 ## Build a candidate
 
@@ -27,8 +32,9 @@ run resolve to the reviewed commit.
 Run the full suite for each platform being packaged. The Windows job
 requires `contrib/check.ps1 -Test`, including formatting and documentation.
 The Linux AppImage workflow runs the Linux checks before packaging.
-Apple Silicon runs the locked workspace tests. Both Mac architectures
-must pass the installed image checks. Any platform failure blocks the draft.
+When enabled, Apple Silicon runs the locked workspace tests and both Mac
+architectures must pass the installed image checks. Any required platform
+failure blocks the draft.
 Windows and Linux run locked strict Clippy and the full workspace tests,
 then check and test the movement crate independently. Record ignored
 probes and their installation or display requirements separately.
@@ -37,18 +43,18 @@ The Windows build waits for the Windows checks. It verifies the file and
 product versions on the staged executable before recording its digest.
 An isolated runner signs that build. A fresh runner verifies the signature,
 tests help and version output outside the checkout, and hashes the signed
-bytes. Collection waits for this check, all four Linux smoke tests and
-both Mac receipts. It checks all three package digests against the producing
-jobs and [stages the release metadata](../contrib/release-metadata.md)
+bytes. Collection waits for this check, all four Linux smoke tests and,
+when enabled, both Mac receipts. It checks each package digest against its
+producing job and [stages the release metadata](../contrib/release-metadata.md)
 without running the downloads. Only the shared draft job can write a
-release. It checks the artifact, attests all eight files and creates a
-draft for review.
+release. It checks the artifact, attests every file and creates a draft
+for review.
 The workflow does not publish it.
 
 ## Windows signing
 
 Restrict the `windows-signing` environment to protected release tags.
-Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a/actions/sign-windows)
+Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/9fcf8eec392f8eac216467157c7f96d144c7dd6b/actions/sign-windows)
 and bind a dedicated GitHub OIDC identity to this environment. Limit Azure
 signing rights to the intended Public Trust profile.
 
@@ -60,7 +66,7 @@ as the executable's publisher and timestamp before running it.
 ## Mac signing
 
 Restrict `macos-signing` to the protected release tags. Configure the
-[Apple credentials](https://github.com/eq-p99-tools/release-workflows/tree/28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a/actions/sign-macos)
+[Apple credentials](https://github.com/eq-p99-tools/release-workflows/tree/9fcf8eec392f8eac216467157c7f96d144c7dd6b/actions/sign-macos)
 in that environment. Review the source and unsigned archive digest before
 approval. A fresh runner verifies the archive, signs both the app and DMG
 with Developer ID, notarizes the image and staples its ticket. Each native
@@ -71,31 +77,37 @@ and intermediate unsigned files out of the public draft.
 ## Verify the candidate
 
 Download the `ma-release` artifact into an empty directory. Expect
-exactly eight files. For tag `vX.Y.Z` these are
+exactly seven files, or eight with macOS enabled. For tag `vX.Y.Z` these are
 
 - `eq-client-vX.Y.Z-x86_64-pc-windows-msvc.exe`
 - `eq-client-vX.Y.Z-x86_64-unknown-linux-gnu.AppImage`
-- `eq-client-vX.Y.Z-universal-apple-darwin.dmg`
+- `eq-client-vX.Y.Z-universal-apple-darwin.dmg` only with macOS enabled
 - `LICENSE` and `THIRD-PARTY-NOTICES.md` from the source revision
 - `SOURCE_COMMIT` containing the full commit ID and a final LF
-- `eq-client-release.json` identifying the run, source, tag and all three packages
-- `SHA256SUMS` covering the preceding seven files
+- `eq-client-release.json` identifying the run, source, tag and every included package
+- `SHA256SUMS` covering every preceding file
 
 Compare the revision to the reviewed main commit and the run head.
-Verify all seven checksums and compare all three package records to the files,
-source, tag and run. Check provenance for each of the eight files
+Verify every checksum and compare each package record to the files,
+source, tag and run. Check provenance for each file
 using the expected tag, source revision and reviewed shared workflow SHA.
 Set `tag` to the full tag including `v`, `revision` to the reviewed client
 commit and `shared_sha` to the 40-character pin from that commit's
-`.github/workflows/release.yml`.
+`.github/workflows/release.yml`. Set `include_macos` to `true` or `false`
+according to the reviewed release plan.
 
 ```sh
 set -eu
-for file in "eq-client-${tag}-x86_64-pc-windows-msvc.exe" \
+set -- "eq-client-${tag}-x86_64-pc-windows-msvc.exe" \
   "eq-client-${tag}-x86_64-unknown-linux-gnu.AppImage" \
-  "eq-client-${tag}-universal-apple-darwin.dmg" LICENSE \
+  LICENSE \
   THIRD-PARTY-NOTICES.md SOURCE_COMMIT eq-client-release.json SHA256SUMS
-do
+case "$include_macos" in
+  true) set -- "$@" "eq-client-${tag}-universal-apple-darwin.dmg" ;;
+  false) ;;
+  *) exit 1 ;;
+esac
+for file do
   gh attestation verify "$file" --repo eq-p99-tools/eq-client \
     --signer-workflow eq-p99-tools/release-workflows/.github/workflows/draft.yml \
     --signer-digest "$shared_sha" \
@@ -111,9 +123,9 @@ checkout. The player supplies game data separately.
 
 ## Promote the same bytes
 
-Use `Marginal Advantage vX.Y.Z` for the release title. When a release includes
-either platform, mark each affected download **unsupported** and include
-this notice in the release notes.
+Use `Marginal Advantage vX.Y.Z` for the release title. Mark Linux and any
+included Mac download **unsupported**. Adapt this notice to list only
+the platforms included in the release.
 
 > macOS and Linux builds are unsupported while development continues.
 

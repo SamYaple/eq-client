@@ -1,6 +1,6 @@
 # Measuring final client downloads
 
-The tag workflow stages all three platforms into one `ma-release` artifact.
+The tag workflow stages Windows and Linux into one `ma-release` artifact. It includes macOS only when the repository Actions variable `ENABLE_MACOS` is `true`.
 Older releases retain their original inventories.
 
 Use Python 3.11 or later in a clean checkout of the verified release commit. First run each platform's build and smoke checks, including signing and notarization where applicable. Stage the final files with their original versioned names and the same `SOURCE_COMMIT` as the Windows job.
@@ -38,10 +38,10 @@ python3 -B contrib/release_metadata.py stage \
     --tag "$TAG" --source "$SOURCE" --run-id "$GITHUB_RUN_ID"
 ```
 
-The output directory must be new. Staging checks the exact input filenames, both executable digests, Windows checksums, notices and source. It preserves both packages byte for byte and writes `eq-client-release.json`. The combined `SHA256SUMS` covers the EXE, AppImage, LICENSE, THIRD-PARTY-NOTICES.md, SOURCE_COMMIT and JSON in that order. This reproduces the historical seven-file inventory. The command does not publish or authenticate the inputs.
+The output directory must be new. Staging checks the exact input filenames, both executable digests, Windows checksums, notices and source. It preserves both packages byte for byte and writes `eq-client-release.json`. The combined `SHA256SUMS` covers the EXE, AppImage, LICENSE, THIRD-PARTY-NOTICES.md, SOURCE_COMMIT and JSON in that order. The shared draft workflow verifies this seven-file inventory when `include-macos` is false and no Mac receipt digest is supplied. The command does not publish or authenticate the inputs.
 
-### Include the required universal Mac package
+### Include the universal Mac package when enabled
 
-For a new tag release, add `--macos "$mac"`, `--macos-sha256 "$DMG_SHA256"` and `--mac-record-sha256 "$RECORD_SHA256"` to the stage command. Supply all three together. The Mac directory must contain only the versioned DMG and `mac-record.json` from the post-eject verifier. Take the DMG digest from the signing job. Require identical Apple Silicon and Intel receipts and check against the native verification output digest.
+With `ENABLE_MACOS` set to `true`, add `--macos "$mac"`, `--macos-sha256 "$DMG_SHA256"` and `--mac-record-sha256 "$RECORD_SHA256"` to the stage command. Supply all three together. The Mac directory must contain only the versioned DMG and `mac-record.json` from the post-eject verifier. Take the DMG digest from the signing job. Require identical Apple Silicon and Intel receipts and check against the native verification output digest.
 
-Staging checks the record against the source and DMG, includes the installed app executable digest in the release metadata, and inserts the DMG after the AppImage in the checksum list. The record stays private to the build. Pass the receipt digest to the shared draft workflow to require the eight-file inventory and verify all eight attestations.
+Staging checks the record against the source and DMG, includes the installed app executable digest in the release metadata, and inserts the DMG after the AppImage in the checksum list. The record stays private to the build. Set `include-macos` to true and pass the receipt digest to the shared draft workflow to require the eight-file inventory and verify all eight attestations.

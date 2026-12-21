@@ -42,11 +42,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y pkg-config libasound2-dev
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: eq-p99-tools/release-workflows/actions/rust-ci@9fcf8eec392f8eac216467157c7f96d144c7dd6b
         with:
           toolchain: ${{ inputs.toolchain || '1.99.0' }}
           components: clippy
-      - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       # The workspace builds the movement crate with the engine's derives and
@@ -60,12 +59,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: eq-p99-tools/release-workflows/actions/rust-ci@9fcf8eec392f8eac216467157c7f96d144c7dd6b
         with:
           toolchain: ${{ inputs.toolchain || '1.99.0' }}
           components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
           shared-key: windows
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked

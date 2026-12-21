@@ -23,7 +23,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a
+    uses: eq-p99-tools/release-workflows/.github/workflows/validate.yml@9fcf8eec392f8eac216467157c7f96d144c7dd6b
     with:
       app: ma
 
@@ -32,6 +32,7 @@ jobs:
     uses: ./.github/workflows/linux-appimage.yml
 
   macos:
+    if: vars.ENABLE_MACOS == 'true'
     needs: validate
     uses: ./.github/workflows/macos-app.yml
     with:
@@ -118,7 +119,7 @@ jobs:
           $hash = (Get-FileHash -LiteralPath "unsigned/$env:WINDOWS_EXE" -Algorithm SHA256).Hash
           if ($hash -cne $env:EXPECTED) { throw 'Unsigned executable changed' }
       - name: Sign the Windows executable
-        uses: eq-p99-tools/release-workflows/actions/sign-windows@28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a
+        uses: eq-p99-tools/release-workflows/actions/sign-windows@9fcf8eec392f8eac216467157c7f96d144c7dd6b
         with:
           path: ${{ github.workspace }}/unsigned/${{ env.WINDOWS_EXE }}
         env:
@@ -196,6 +197,14 @@ jobs:
   collect:
     # Wait for the entire Linux workflow, including every smoke test.
     needs: [validate, sign-windows, verify-windows, linux, macos]
+    if: >-
+      ${{ !cancelled() &&
+          needs.validate.result == 'success' &&
+          needs.sign-windows.result == 'success' &&
+          needs.verify-windows.result == 'success' &&
+          needs.linux.result == 'success' &&
+          ((vars.ENABLE_MACOS == 'true' && needs.macos.result == 'success') ||
+           (vars.ENABLE_MACOS != 'true' && needs.macos.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -211,15 +220,18 @@ jobs:
           name: linux-x64-appimage
           path: ${{ runner.temp }}/linux-x64-appimage
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: vars.ENABLE_MACOS == 'true'
         with:
           name: macos-signed
           path: ${{ runner.temp }}/macos-signed
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: vars.ENABLE_MACOS == 'true'
         with:
           pattern: mac-record-*
           path: ${{ runner.temp }}/receipts
-      - name: Verify all three packages and collect release metadata
+      - name: Verify requested packages and collect release metadata
         env:
+          INCLUDE_MACOS: ${{ vars.ENABLE_MACOS == 'true' }}
           TAG: ${{ needs.validate.outputs.tag }}
           SOURCE: ${{ needs.validate.outputs.source }}
           SIGNED_SHA256: ${{ needs.sign-windows.outputs.signed-sha256 }}
@@ -228,14 +240,19 @@ jobs:
           RECORD_SHA256: ${{ needs.macos.outputs.record }}
         run: |
           set -euo pipefail
-          [[ "$DMG_SHA256" =~ ^[0-9a-f]{64}$ && "$RECORD_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          mac="$RUNNER_TEMP/macos"
-          mkdir "$mac"
-          cmp "$RUNNER_TEMP/receipts/mac-record-arm64/mac-record.json" "$RUNNER_TEMP/receipts/mac-record-x86_64/mac-record.json"
-          cp "$RUNNER_TEMP/receipts/mac-record-arm64/mac-record.json" "$mac/"
-          cp "$RUNNER_TEMP/macos-signed/eq-client-$TAG-universal-apple-darwin.dmg" "$mac/"
-          python3 -B contrib/release_metadata.py stage \
-            --macos "$mac" --macos-sha256 "$DMG_SHA256" --mac-record-sha256 "$RECORD_SHA256" \
+          mac_args=()
+          if [[ "$INCLUDE_MACOS" == true ]]; then
+            [[ "$DMG_SHA256" =~ ^[0-9a-f]{64}$ && "$RECORD_SHA256" =~ ^[0-9a-f]{64}$ ]]
+            mac="$RUNNER_TEMP/macos"
+            mkdir "$mac"
+            cmp "$RUNNER_TEMP/receipts/mac-record-arm64/mac-record.json" "$RUNNER_TEMP/receipts/mac-record-x86_64/mac-record.json"
+            cp "$RUNNER_TEMP/receipts/mac-record-arm64/mac-record.json" "$mac/"
+            cp "$RUNNER_TEMP/macos-signed/eq-client-$TAG-universal-apple-darwin.dmg" "$mac/"
+            mac_args=(--macos "$mac" --macos-sha256 "$DMG_SHA256" --mac-record-sha256 "$RECORD_SHA256")
+          else
+            [[ "$INCLUDE_MACOS" == false && -z "$DMG_SHA256" && -z "$RECORD_SHA256" ]]
+          fi
+          python3 -B contrib/release_metadata.py stage "${mac_args[@]}" \
             --windows "$RUNNER_TEMP/windows-x64" --linux "$RUNNER_TEMP/linux-x64-appimage" \
             --windows-sha256 "$SIGNED_SHA256" --linux-sha256 "$APPIMAGE_SHA256" \
             --tag "$TAG" --source "$SOURCE" --run-id "$GITHUB_RUN_ID" \
@@ -249,12 +266,19 @@ jobs:
 
   draft:
     needs: [validate, collect, macos]
+    if: >-
+      ${{ !cancelled() &&
+          needs.validate.result == 'success' &&
+          needs.collect.result == 'success' &&
+          ((vars.ENABLE_MACOS == 'true' && needs.macos.result == 'success') ||
+           (vars.ENABLE_MACOS != 'true' && needs.macos.result == 'skipped')) }}
     permissions:
       contents: write
       actions: read
       id-token: write
       attestations: write
-    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@28612c8d851f8d85dbfc61901d3ae1aafcd4ac7a
+    uses: eq-p99-tools/release-workflows/.github/workflows/draft.yml@9fcf8eec392f8eac216467157c7f96d144c7dd6b
     with:
       app: ma
-      ma-mac-record-sha256: ${{ needs.macos.outputs.record }}
+      include-macos: ${{ vars.ENABLE_MACOS == 'true' }}
+      ma-mac-record-sha256: ${{ vars.ENABLE_MACOS == 'true' && needs.macos.outputs.record || '' }}
