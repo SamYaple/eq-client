@@ -165,20 +165,33 @@ fn missing_and_corrupt_sources_are_distinct_and_reopening_reads_current_bytes() 
 }
 
 #[test]
-fn graphics_startup_keeps_managed_files_out_of_the_stock_fallback() {
+fn ordered_packs_do_not_depend_on_launcher_metadata() {
     let root = Installation::new();
-    let ids = ["hd".to_owned()];
-    root.put("hd/tree.png", &png(1));
-    assert!(GraphicsPacks::for_launch(&root.0, &ids).unwrap().selected());
+    root.put("one/tree.png", &png(1));
+    root.put("two/tree.png", &png(2));
     let cache = root.0.join(".eq-launcher-graphics");
+    let check = || {
+        assert!(!GraphicsPacks::open(&root.0, &[]).unwrap().selected());
+        for (ids, expected) in [(["one", "two"], 2), (["two", "one"], 1)] {
+            let packs = GraphicsPacks::open(&root.0, &ids.map(String::from)).unwrap();
+            let tree = packs.loose_texture("tree.png").unwrap().unwrap();
+            assert_eq!(tree.rgba8[0], expected);
+        }
+    };
+    check();
     assert!(!cache.exists());
     fs::create_dir(&cache).unwrap();
     fs::write(cache.join("switch.json"), b"unfinished").unwrap();
-    assert!(GraphicsPacks::for_launch(&root.0, &ids).is_err());
+    check();
     fs::remove_file(cache.join("switch.json")).unwrap();
     fs::create_dir(cache.join("original")).unwrap();
-    assert!(GraphicsPacks::for_launch(&root.0, &ids).is_err());
-    assert!(!GraphicsPacks::for_launch(&root.0, &[]).unwrap().selected());
+    fs::write(cache.join("active.json"), b"stale").unwrap();
+    check();
+    assert!(!cache.join("switch.lock").exists());
+    let unrelated = File::create(cache.join("switch.lock")).unwrap();
+    unrelated.try_lock().unwrap();
+    check();
+    assert_eq!(fs::read(cache.join("active.json")).unwrap(), b"stale");
 }
 
 #[test]

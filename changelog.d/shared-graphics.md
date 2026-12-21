@@ -1,0 +1,1 @@
+- You can now use graphics packs on a shared installation without restoring the original game's textures.

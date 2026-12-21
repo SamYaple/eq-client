@@ -723,7 +723,7 @@ fn main() {
     let client = start
         .as_ref()
         .map(|(presets, launch)| run_client(presets, launch.preset, mode, &eq_directory));
-    let graphics = eq_client_assets::graphics_packs::GraphicsPacks::for_launch(
+    let graphics = eq_client_assets::graphics_packs::GraphicsPacks::open(
         &eq_directory,
         &arguments.graphics_pack,
     )

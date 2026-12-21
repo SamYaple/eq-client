@@ -46,7 +46,7 @@ pub(crate) fn retry_pack_error<T>(
     }
 }
 
-/// A launcher's ordered selection, from lowest to highest priority.
+/// An ordered texture pack selection, from lowest to highest priority.
 /// Reopen after changing the installation or selection.
 #[derive(Clone, Debug, Default)]
 pub struct GraphicsPacks(Vec<PathBuf>);
@@ -59,27 +59,6 @@ impl GraphicsPacks {
     /// Missing, linked, ambiguous or duplicate selections are refused.
     pub fn open(installation: &Path, ids: &[String]) -> io::Result<Self> {
         directories(&installation.join("graphics"), ids, "graphics").map(Self)
-    }
-
-    /// Select packs at startup only when the installation can supply the originals.
-    ///
-    /// # Errors
-    /// Returns selection errors or refuses an unresolved managed installation.
-    pub fn for_launch(installation: &Path, ids: &[String]) -> io::Result<Self> {
-        // A switched installation may contain a different pack's geometry.
-        // A backup folder alone cannot identify the verified original files.
-        if !ids.is_empty() {
-            match fs::symlink_metadata(installation.join(".eq-launcher-graphics")) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-                Ok(_) => {
-                    return Err(invalid(
-                        "graphics packs require an installation without launcher-managed texture switches",
-                    ));
-                }
-            }
-        }
-        Self::open(installation, ids)
     }
 
     /// Open one original archive's texture sources once per load. A pack may
