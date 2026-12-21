@@ -1295,6 +1295,13 @@ type Services<'w> = (
     ResMut<'w, super::items::ItemState>,
 );
 
+/// The effective choices shown in a script report, including launch overrides.
+pub(crate) fn reported_toggles(state: &crate::options::OptionsState) -> Vec<(&'static str, bool)> {
+    eq_client_core::options::Toggle::all()
+        .map(|toggle| (toggle.key(), state.options.get(toggle)))
+        .collect()
+}
+
 type Observed<'w, 's> = (
     Res<'w, super::hud::HudState>,
     ResMut<'w, crate::outbox::Outbox>,

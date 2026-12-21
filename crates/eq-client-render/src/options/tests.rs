@@ -893,3 +893,66 @@ fn consent_checkboxes_require_both_the_capability_and_a_known_profile_value() {
         no_options_command(&receiver);
     }
 }
+
+#[test]
+fn saved_rich_lighting_and_the_script_report_agree_across_profiles_and_forcing() {
+    use eq_client_core::qol::Fix;
+
+    let directory = crate::profile_files::Scratch::new();
+    let shared = directory.0.join(SHARED);
+    let personal = directory.0.join("options-ExampleWorld-Example.txt");
+    let off = "rich_lighting=false\nscene_shadows=true\n";
+    std::fs::write(&shared, off).unwrap();
+    let check = |app: &App, expected| {
+        let state = app.world().resource::<OptionsState>();
+        let entries = crate::script::reported_toggles(state);
+        let values = |name: &str| {
+            entries
+                .iter()
+                .filter_map(|&(key, on)| (key == name).then_some(on))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(values("rich_lighting"), [expected]);
+        assert_eq!(state.options.qol.on(Fix::RichLighting), expected);
+        assert_eq!(values("scene_shadows"), [true]);
+    };
+
+    let mut first = app(&directory.0);
+    first.update();
+    check(&first, false);
+    // The character file wins even when the shared choice changes.
+    std::fs::write(&shared, "rich_lighting=true\nscene_shadows=true\n").unwrap();
+    std::fs::write(&personal, off).unwrap();
+    let mut normal = app(&directory.0);
+    normal.update();
+    check(&normal, true);
+    enter(&mut normal, 1, "Example");
+    normal.update();
+    check(&normal, false);
+    let click = |app: &mut App| {
+        let button = app
+            .world_mut()
+            .spawn((
+                Interaction::None,
+                OptionCheckbox(Toggle::Qol(Fix::RichLighting)),
+            ))
+            .id();
+        crate::clicks::testing::click(app, button);
+    };
+    click(&mut normal);
+    check(&normal, true);
+    click(&mut normal);
+    check(&normal, false);
+
+    let mut forced = app(&directory.0);
+    forced.insert_resource(OptionsState::default().forcing(&[Fix::RichLighting]));
+    enter(&mut forced, 2, "Example");
+    forced.update();
+    check(&forced, true);
+    click(&mut forced);
+    check(&forced, true);
+    let mut restarted = app(&directory.0);
+    enter(&mut restarted, 3, "Example");
+    restarted.update();
+    check(&restarted, false);
+}

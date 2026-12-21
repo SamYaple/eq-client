@@ -42,11 +42,7 @@ pub(super) fn state(
     let hud = &observed.0;
     let trade = &observed.2;
     let spells = observed.8.as_deref();
-    let option_values = observed.9.as_ref().map(|state| {
-        eq_client_core::options::Toggle::all()
-            .map(|toggle| (toggle.key(), state.options.get(toggle)))
-            .collect::<Vec<_>>()
-    });
+    let option_values = observed.9.as_deref().map(super::reported_toggles);
     let option_levels = observed.9.as_ref().map(|state| {
         eq_client_core::options::Level::ALL.map(|level| (level.key(), state.options.level(level)))
     });
