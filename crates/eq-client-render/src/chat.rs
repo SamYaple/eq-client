@@ -1235,7 +1235,7 @@ fn tab_strip(
     bare: bool,
     skin: Option<(eq_client_assets::sidl::FrameLook, Option<String>)>,
 ) {
-    let gap = if skin.is_some() { 2.0 } else { 3.0 };
+    let framed = skin.is_some();
     parent.spawn((
         TabStrip {
             id,
@@ -1248,8 +1248,8 @@ fn tab_strip(
         BackgroundColor(Color::NONE),
         Node {
             flex_wrap: FlexWrap::Wrap,
-            column_gap: px(gap),
-            row_gap: px(gap),
+            column_gap: px(if framed { 0 } else { 3 }),
+            row_gap: px(if framed { 2 } else { 3 }),
             min_height: px(20),
             flex_shrink: 0.0,
             ..default()

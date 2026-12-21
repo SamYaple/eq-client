@@ -812,6 +812,12 @@ fn tabbed_pages(
         depth: context.depth,
         index,
     };
+    // Framed text tabs meet at their bottom corners. Keep the usual
+    // spacing for strips with icons or unframed buttons.
+    let framed = tabs.tab_frame.is_some()
+        && pages
+            .iter()
+            .all(|page| page.icon[0].is_none() && page.title.is_some());
     let strip = tab_strip(pages.iter());
     let row = if wrapping {
         Node {
@@ -835,7 +841,7 @@ fn tabbed_pages(
         .spawn(Node {
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::FlexStart,
-            column_gap: px(2),
+            column_gap: px(if framed { 0 } else { 2 }),
             ..row
         })
         .with_children(|row| {

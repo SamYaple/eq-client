@@ -3601,6 +3601,10 @@ fn an_empty_skinned_chat_strip_keeps_its_drop_target_without_a_client_hint() {
         strips.keys().copied().collect::<Vec<_>>(),
         [(false, false), (true, false), (true, true)]
     );
+    for (&(_, framed), &entity) in &strips {
+        let strip = world.get::<Node>(entity).unwrap();
+        assert_eq!(strip.column_gap, px(if framed { 0 } else { 3 }));
+    }
     let labels: Vec<_> = world
         .query::<(&Text, &ChildOf)>()
         .iter(world)

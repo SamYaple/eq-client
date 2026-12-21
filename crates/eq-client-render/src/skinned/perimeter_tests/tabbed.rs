@@ -157,6 +157,12 @@ fn actions_tabs_keep_their_single_row_and_authored_page_geometry() {
     app.update();
     let window = bounds(app.world(), root);
     let first = bounds(app.world(), controls[0].1);
+    let second = bounds(app.world(), controls[1].1);
+    assert_eq!(
+        second.min.x - first.max.x,
+        2.0,
+        "unframed tabs keep their gap"
+    );
     for &(index, control) in &controls {
         assert_eq!(bounds(app.world(), control).min.y, first.min.y);
         let id = app.world().get::<SkinId>(control).unwrap();
@@ -298,6 +304,12 @@ fn default_size_wrapped_qol_reaches_speed(wheel_lines: Option<f32>) {
         assert_eq!(controls.len(), 9);
         let first_tab = bounds(app.world(), controls[0].1);
         let filters_tab = bounds(app.world(), controls[7].1);
+        // The two bottom corners form one continuous line across each join.
+        for pair in controls[..8].windows(2) {
+            let left = bounds(app.world(), pair[0].1);
+            let right = bounds(app.world(), pair[1].1);
+            assert_eq!(left.max.x, right.min.x, "framed tabs must meet");
+        }
         let qol_tab = bounds(app.world(), controls[8].1);
         assert!((filters_tab.min.y - first_tab.min.y).abs() < f32::EPSILON);
         assert!(qol_tab.min.y >= first_tab.max.y);
