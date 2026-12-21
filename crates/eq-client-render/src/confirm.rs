@@ -238,7 +238,7 @@ impl Asked {
 }
 
 /// The server question that takes precedence in the confirmation window.
-fn current_consent(
+pub(crate) fn current_consent(
     online: &OnlineState,
     options: Option<&crate::options::OptionsState>,
     client: Option<eq_client_assets::ui::InstalledClient>,

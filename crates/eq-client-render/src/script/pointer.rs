@@ -352,6 +352,17 @@ impl Aim<'_, '_> {
             .map(|(entity, _)| entity)
     }
 
+    /// A delivery check needs the placed pointer inside the actual window.
+    /// The initial glide's default starting point is not a delivered edge.
+    pub(super) fn hit_point(&self, entity: Entity) -> Option<Vec2> {
+        let point = self.pointer.as_ref()?.0;
+        let bounds = self.windows.single().ok()?.size();
+        (point.cmpge(Vec2::ZERO).all()
+            && point.cmplt(bounds).all()
+            && self.under(point) == Some(entity))
+        .then_some(point)
+    }
+
     /// Records UI identities and geometry when a click is refused. The
     /// outside-click shield and a window's frame can otherwise both look
     /// like an unexplained invisible blocker in a screenshot.

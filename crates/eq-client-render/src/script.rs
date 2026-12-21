@@ -32,6 +32,7 @@ pub(super) use input::{install as install_input, interrupt_walk};
 mod chase_route;
 mod clicking;
 mod continuing;
+mod delivery;
 mod doors;
 mod finding;
 mod frame;
@@ -150,6 +151,7 @@ pub struct Script {
     /// The control a scripted click pressed, which the pointer is over as
     /// the button is let go.
     pressed: Option<Entity>,
+    answer: Option<delivery::Press>,
     /// A click on a thing in the scene under way (checklist 6.587).
     scene: Option<SceneClick>,
     started: Option<Duration>,
@@ -327,6 +329,7 @@ impl Script {
             world_gesture: None,
             resize: None,
             pressed: None,
+            answer: None,
             scene: None,
             started: None,
             session: RunSession::BeforeAdmission,
@@ -942,6 +945,7 @@ impl Script {
 
     /// Forget only work and UI targets belonging to the previous world.
     fn clear_world_step(&mut self) {
+        self.answer = None;
         self.current = None;
         self.hovering = None;
         self.pointed = None;
@@ -1459,6 +1463,7 @@ pub(super) fn guard_scope(
     (mut keys, mut mouse): Input,
     mut buttons: Buttons,
     real: crate::real_clock::RealClock,
+    delivery: delivery::Check,
 ) {
     let Some(mut script) = script else { return };
     let scope = script.checked_scope(&online);
@@ -1479,9 +1484,20 @@ pub(super) fn guard_scope(
             .refusal(&online, real.now(), transferring)
             .map(str::to_owned)
     });
-    if reason.is_none() && !changing {
-        return;
-    }
+    let reason = if reason.is_none() && !changing {
+        match delivery.verify(
+            &mut script,
+            &online,
+            &buttons,
+            &mouse,
+            keys.authored.as_deref(),
+        ) {
+            Ok(()) => return,
+            Err(reason) => Some(reason.to_owned()),
+        }
+    } else {
+        reason
+    };
     let pointer_presses = script
         .clicked
         .zip(script.pressed)

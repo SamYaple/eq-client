@@ -115,6 +115,15 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 }
                 script.held.clone_from(modifiers);
             }
+            if button == MouseButton::Left {
+                script.answer = delivery::Press::capture(
+                    entity,
+                    *target,
+                    buttons,
+                    frame.observed.10.as_deref(),
+                    online.world(),
+                );
+            }
             keys.mark_pointer(button, Some(entity), true);
             mouse.press(button);
             script.clicked = Some(button);
@@ -159,6 +168,13 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     *target,
                     &mut *buttons,
                     &mut *pointers,
+                );
+                script.answer = delivery::Press::capture(
+                    entity,
+                    *target,
+                    buttons,
+                    frame.observed.10.as_deref(),
+                    online.world(),
                 );
                 keys.mark_pointer(MouseButton::Left, Some(entity), true);
                 mouse.press(MouseButton::Left);

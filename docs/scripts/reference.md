@@ -81,6 +81,13 @@ Run a script from the workbench while logged in to act on your current character
   For `click("answer", "no")`, wait for a fresh question to appear. Named
   confirmation buttons use the skin's `ScreenID`. The stock No button has
   `ScreenID` `No_Button` and XML item name `CD_No_Button`.
+  A scripted left click on a Yes or No control checks the current question
+  and the same visible control from press through release. Changing the
+  question, covering the button or losing the tracked click fails the run.
+  The execution history records `Confirmation click delivered: Yes` or
+  `Confirmation click delivered: No` when the UI registers the click. Verify
+  the action separately. For example, after No on a drop, check that the
+  question closed and the cursor still holds the original item.
 - `right_click(target...)`: right-click a named control.
 - `click_with(keys, target...)` and `right_click_with(keys, target...)`: click a named control with modifier keys held, as a person holds them. `keys` is `"shift"`, `"ctrl"`, `"alt"` or a chord of them such as `"ctrl+shift"`. The keys go down with the button and come up the frame after it, so each window reads them as it reads yours. For example:
   - `right_click("slot", 22)` uses the item on release;
