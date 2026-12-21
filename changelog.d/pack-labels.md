@@ -1,0 +1,1 @@
+- Scripts can read the title, name, priority and status of map and graphics packs in Options.

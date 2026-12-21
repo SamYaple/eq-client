@@ -40,6 +40,8 @@ impl Scene {
         })
     }
 
+    // Startup can fall back to installed assets. An explicit Apply already has a
+    // working scene to keep if either the zone or the characters fail to load.
     fn read(&self, wanted: &[String], actors: CharacterSources) -> Result<Loaded, String> {
         let packs = GraphicsPacks::open(&self.root, wanted).map_err(|e| e.to_string())?;
         let zone = eq_client_assets::load_zone_with_graphics(&self.root, &self.zone, wanted)

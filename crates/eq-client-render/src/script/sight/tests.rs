@@ -29,6 +29,7 @@ fn p99_script_gem_readiness_matches_the_inclusive_early_start_boundary() {
             chat: None,
             text_mark: 0,
             filters: None,
+            pack_lines: [None; 4],
             shown: None,
         };
         assert_eq!(see(&sight, "gem1.ready"), Value::Bool(ready));
@@ -62,6 +63,7 @@ fn read_with(
             chat: None,
             text_mark: 0,
             filters: None,
+            pack_lines: [None; 4],
             shown: None,
         },
         name,
@@ -79,6 +81,7 @@ fn read_chat(online: &OnlineState, name: &str, chat: &crate::chat::ChatState) ->
             chat: Some(chat),
             text_mark: 0,
             filters: None,
+            pack_lines: [None; 4],
             shown: None,
         },
         name,
@@ -102,6 +105,7 @@ fn melee_queries_are_typed_local_state_and_do_not_invent_an_admission_or_target(
         chat: None,
         text_mark: 0,
         filters: None,
+        pack_lines: [None; 4],
         shown: None,
     };
     for (name, expected) in [
@@ -119,6 +123,47 @@ fn melee_queries_are_typed_local_state_and_do_not_invent_an_admission_or_target(
         ..sight
     };
     assert_eq!(see(&absent, "melee.state"), Value::Unknown);
+}
+
+#[test]
+fn pack_fields_read_the_open_options_labels_even_offline() {
+    use crate::windows::{Shown, WindowId};
+    let online = OnlineState::new(true);
+    let mut shown = Shown::default();
+    let read_labels = |shown: &Shown, lines| {
+        let sight = Sight {
+            world: online.world(),
+            spells: None,
+            clock: TITANIUM,
+            now: std::time::Instant::now(),
+            motion: None,
+            chat: None,
+            text_mark: 0,
+            filters: None,
+            shown: Some(shown),
+            pack_lines: lines,
+        };
+        [
+            "packs.title",
+            "packs.name",
+            "packs.priority",
+            "packs.status",
+        ]
+        .map(|name| see(&sight, name))
+    };
+    let labels = [
+        "Map packs  1/2  Installed",
+        "A.4",
+        "Active off     Draft 1/2",
+        "",
+    ];
+    let unknown = || std::array::from_fn(|_| Value::Unknown);
+    assert_eq!(read_labels(&shown, labels.map(Some)), unknown());
+    shown.open(WindowId::Options);
+    assert_eq!(read_labels(&shown, [None; 4]), unknown());
+    assert_eq!(read_labels(&shown, labels.map(Some)), labels.map(text));
+    shown.hide(WindowId::Options, true);
+    assert_eq!(read_labels(&shown, labels.map(Some)), unknown());
 }
 
 #[test]
@@ -140,6 +185,7 @@ fn filter_fields_read_what_the_filters_page_shows() {
                 chat: None,
                 text_mark: 0,
                 filters,
+                pack_lines: [None; 4],
                 shown: None,
             },
             name,
@@ -530,6 +576,7 @@ fn inventory_fields_read_the_inventory_and_bag_windows() {
             chat: None,
             text_mark: 0,
             filters: None,
+            pack_lines: [None; 4],
             shown: Some(shown),
         }
         .read(field)
@@ -679,6 +726,7 @@ fn chat_lines_count_for_seen_text_only_past_the_mark() {
             chat: Some(&chat),
             text_mark: mark,
             filters: None,
+            pack_lines: [None; 4],
             shown: None,
         }
         .seen_text(words)

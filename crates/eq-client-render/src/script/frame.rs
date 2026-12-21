@@ -16,7 +16,7 @@ pub(super) struct Frame<'f, 'w, 's> {
     pub(super) menu: &'f Res<'w, crate::windows::menu::Menu>,
     pub(super) shown: &'f mut ResMut<'w, crate::windows::Shown>,
     pub(super) item: &'f mut ResMut<'w, crate::items::ItemState>,
-    pub(super) observed: &'f mut Observed<'w>,
+    pub(super) observed: &'f mut Observed<'w, 's>,
     pub(super) players: &'f Query<'w, 's, &'static Transform, With<crate::Player>>,
     pub(super) bodies: &'f Query<'w, 's, &'static crate::PlayerBody, With<crate::Player>>,
     pub(super) collision: &'f Option<Res<'w, crate::Collision>>,

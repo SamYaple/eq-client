@@ -1295,7 +1295,7 @@ type Services<'w> = (
     ResMut<'w, super::items::ItemState>,
 );
 
-type Observed<'w> = (
+type Observed<'w, 's> = (
     Res<'w, super::hud::HudState>,
     ResMut<'w, crate::outbox::Outbox>,
     ResMut<'w, super::trade::TradeState>,
@@ -1318,6 +1318,7 @@ type Observed<'w> = (
         Option<Res<'w, crate::report_windows::ReportWindows>>,
         Option<Res<'w, crate::select_preview::Preview>>,
         crate::skills::ListInputs<'w>,
+        Query<'w, 's, (&'static crate::skinned::pack_options::Line, &'static Text)>,
     ),
 );
 
@@ -1654,7 +1655,7 @@ fn run<'w, 's>(
     input: Input<'w, 's>,
     mut online: ResMut<'w, super::online::OnlineState>,
     (mut chat, mut front, mut sounds, menu, mut shown, mut item): Services<'w>,
-    mut observed: Observed<'w>,
+    mut observed: Observed<'w, 's>,
     players: Query<'w, 's, &'static Transform, With<super::Player>>,
     bodies: Query<'w, 's, &'static super::PlayerBody, With<super::Player>>,
     (collision, bare_terrain): (

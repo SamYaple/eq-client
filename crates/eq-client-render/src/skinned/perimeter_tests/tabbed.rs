@@ -1031,21 +1031,21 @@ fn pack_buttons_edit_independent_orders_without_replacing_the_running_override()
     };
     let line = |app: &mut App, number: usize| {
         let world = app.world_mut();
-        world
-            .query::<(&Line, &Text)>()
-            .iter(world)
-            .find(|(l, _)| l.0 == number)
+        let mut query = world.query::<(&Line, &Text)>();
+        crate::skinned::pack_options::label_text(query.iter(world))[number]
             .unwrap()
-            .1
-            .0
-            .clone()
+            .to_owned()
     };
+    assert_eq!(line(&mut app, 0), "Map and graphics packs");
+    assert_eq!(line(&mut app, 3), "");
     let saved = |kind| crate::packs::saved(&settings.0, &root.0, kind).unwrap();
     press(&mut app, Action::Open(Maps));
     assert_eq!(line(&mut app, 1), "A");
     press(&mut app, Action::Enable);
     press(&mut app, Action::Next);
     assert_eq!(line(&mut app, 2), "Active 1     Draft off");
+    assert_eq!(line(&mut app, 1), "B");
+    assert_eq!(line(&mut app, 3), "Unsaved. Save for next start.");
     press(&mut app, Action::Enable);
     press(&mut app, Action::Lower);
     assert_eq!(line(&mut app, 1), "B");

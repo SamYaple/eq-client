@@ -57,6 +57,7 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
                 .as_deref()
                 .map(|options| &options.options.chat_filters),
             shown: Some(&*shown),
+            pack_lines: crate::skinned::pack_options::label_text(observed.15.6.iter()),
         };
         if let Err(reason) = script.queue_statement(&sight, now) {
             script.stop(&mut *keys, &mut *mouse, &reason);

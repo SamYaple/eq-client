@@ -146,6 +146,36 @@ merchant action.
 - `choice number`: a dropdown choice counted from 1.
 - `chat_tab label`: a chat tab by its displayed label, ignoring case.
 
+### Map and graphics packs
+
+Open Options on the General page. Use the full button ID, as in
+`click("button", "options", "EQC_Packs_Graphics")`. Each button below
+starts with `EQC_Packs_`.
+
+| Button suffix | Action |
+| --- | --- |
+| `Maps`, `Graphics` | Choose which list to edit. |
+| `Previous`, `Next` | Select another row. |
+| `Enable`, `Disable`, `Clear` | Add or remove the selection, or empty the draft. |
+| `Lower`, `Higher` | Change priority. Higher numbers win. |
+| `Rescan`, `Revert` | Refresh the list while keeping edits, or reload the saved order. |
+| `Save` | Save the draft for the next start. |
+| `Apply` | Refresh graphics for this run. Map changes require a restart. |
+
+Read the labels as [text fields](language.md#current-client-observations).
+They contain the actual words from the window, including prompts and errors.
+
+| Label ID | Field |
+| --- | --- |
+| `EQC_Packs_Title` | `packs.title` |
+| `EQC_Packs_Name` | `packs.name` |
+| `EQC_Packs_Priority` | `packs.priority` |
+| `EQC_Packs_Status` | `packs.status` |
+
+For example, after selecting a list, check `packs.name == "Atlas-HD.4"`
+before enabling that pack. Read `packs.status` again after Apply finishes.
+Save and Apply are independent.
+
 ## Characters and actions
 
 - `character number`: character slot 1 to 8.

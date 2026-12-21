@@ -148,6 +148,14 @@ pub enum Field {
     // A Filters page row as the Options window shows it (6.494, K3).
     /// `filter.ooc` and the rest: a Filters page row's mode.
     Filter(eq_client_core::filters::FilterCategory),
+    /// `packs.title`: the Options pack list heading.
+    PackTitle,
+    /// `packs.name`: the selected pack or the prompt shown in its place.
+    PackName,
+    /// `packs.priority`: the active and draft order label.
+    PackPriority,
+    /// `packs.status`: the result or guidance below the pack selection.
+    PackStatus,
     // The inventory and bag windows. The places are read by the
     // `item_name(...)` family, whose numbers may be expressions.
     /// `inventory.open`: whether the inventory window is open.
@@ -318,6 +326,10 @@ impl Field {
             "melee.admission_id" => Some(Self::MeleeAdmission),
             "melee.motion_proposed" => Some(Self::MeleeProposed),
             "melee.facing_owner" => Some(Self::MeleeFacing),
+            "packs.title" => Some(Self::PackTitle),
+            "packs.name" => Some(Self::PackName),
+            "packs.priority" => Some(Self::PackPriority),
+            "packs.status" => Some(Self::PackStatus),
             "client.ready" => Some(Self::Ready),
             "zone.name" => Some(Self::Zone),
             "player.level" => Some(Self::Level),
@@ -444,6 +456,10 @@ impl Field {
             | Self::LastTellFrom
             | Self::LastLine
             | Self::Filter(_)
+            | Self::PackTitle
+            | Self::PackName
+            | Self::PackPriority
+            | Self::PackStatus
             | Self::CursorName
             | Self::ItemName(_) => Kind::Text,
             Self::MeleeTarget
@@ -536,6 +552,10 @@ mod tests {
         for (name, kind) in [
             ("melee.admission_id", Kind::Text),
             ("filter.ooc", Kind::Text),
+            ("packs.title", Kind::Text),
+            ("packs.name", Kind::Text),
+            ("packs.priority", Kind::Text),
+            ("packs.status", Kind::Text),
             ("melee.target_id", Kind::Int),
             ("player.platinum", Kind::Int),
             ("gem1.ready", Kind::Bool),

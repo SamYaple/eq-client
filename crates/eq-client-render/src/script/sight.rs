@@ -21,6 +21,20 @@ pub(in crate::script) struct Sight<'a> {
     pub motion: Option<&'a crate::motion::Controls>,
     /// The windows open, for the inventory's and each bag's.
     pub shown: Option<&'a crate::windows::Shown>,
+    pub pack_lines: [Option<&'a str>; 4],
+}
+
+impl Sight<'_> {
+    fn pack_line(&self, index: usize) -> Value {
+        if self
+            .shown
+            .is_some_and(|windows| windows.displayed(crate::windows::WindowId::Options))
+        {
+            self.pack_lines[index].map_or(Value::Unknown, |text| Value::Text(text.into()))
+        } else {
+            Value::Unknown
+        }
+    }
 }
 
 impl Observe for Sight<'_> {
@@ -36,6 +50,10 @@ impl Observe for Sight<'_> {
         if !matches!(
             field,
             Field::Ready
+                | Field::PackTitle
+                | Field::PackName
+                | Field::PackPriority
+                | Field::PackStatus
                 | Field::MeleeState
                 | Field::MeleeReason
                 | Field::MeleeFacing
@@ -74,6 +92,10 @@ impl Observe for Sight<'_> {
                     .map(i64::from),
             ),
             Field::Ready => Value::Bool(world.in_world()),
+            Field::PackTitle => sight.pack_line(0),
+            Field::PackName => sight.pack_line(1),
+            Field::PackPriority => sight.pack_line(2),
+            Field::PackStatus => sight.pack_line(3),
             Field::Zone if world.zone().is_empty() => Value::Unknown,
             Field::Zone => Value::Text(world.zone().into()),
             Field::Level => number(world.player().map(|player| i64::from(player.level))),

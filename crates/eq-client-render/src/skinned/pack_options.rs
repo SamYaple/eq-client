@@ -49,6 +49,18 @@ const BUTTONS: [(&str, &str, Action); 13] = [
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Line(pub(super) usize);
 
+/// Read the last labels the Options window presented, including empty status
+/// text. Never rescan a directory or reconstruct a result from the saved order.
+pub(crate) fn label_text<'a>(
+    labels: impl IntoIterator<Item = (&'a Line, &'a Text)>,
+) -> [Option<&'a str>; 4] {
+    let mut values = [None; 4];
+    for (line, text) in labels {
+        values[line.0] = Some(text.0.as_str());
+    }
+    values
+}
+
 const LINES: [&str; 4] = [
     "EQC_Packs_Title",
     "EQC_Packs_Name",
