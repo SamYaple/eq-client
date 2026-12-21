@@ -4,6 +4,7 @@ use crate::asset_loads::{Asset, Loads};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use eq_client_assets::characters::CharacterAsset;
+use eq_client_assets::items::ItemModels;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -93,7 +94,7 @@ pub type Gpu<'a, 'b, 'c> = (
 /// Archive ownership is shared only by background jobs; the frame never locks it.
 #[derive(Default)]
 struct Source {
-    models: Option<eq_client_assets::items::ItemModels>,
+    models: Option<ItemModels>,
     attempted: Option<u64>,
     failed_open_retry: bool,
     actor_attempted: bool,
@@ -112,7 +113,9 @@ impl Source {
             self.attempted = Some(generation);
             self.models = crate::zone::read_textures(packs, |ids| {
                 let result =
-                    eq_client_assets::items::ItemModels::open_with_graphics(directory, ids);
+                    ItemModels::open_with_archive_fallback(directory, ids, |name, error| {
+                        warn!("Using installed equipment textures for {name}: {error}");
+                    });
                 self.failed_open_retry = ids != packs && result.is_err();
                 result
             })
@@ -492,8 +495,47 @@ mod tests {
         }
     }
 
+    // These two installed members come from different classic archives. A
+    // broken image in the first must not change even the next model there.
+    fn check_archive_isolation(root: &Path) {
+        let color = [13_u8, 29, 71, 255];
+        let marker = image::RgbaImage::from_pixel(1, 1, image::Rgba(color));
+        for damaged in ["damaged", "unreadable"] {
+            let ids = [damaged.to_owned()];
+            let pack = root.join("graphics/packs").join(damaged);
+            let other = pack.join("gequip5.s3d");
+            std::fs::create_dir(&other).unwrap();
+            marker
+                .save_with_format(other.join("it1040handle.dds"), image::ImageFormat::Png)
+                .unwrap();
+            if damaged == "damaged" {
+                marker
+                    .save_with_format(pack.join("gequip.s3d/flat.bmp"), image::ImageFormat::Png)
+                    .unwrap();
+            }
+            let mut source = Source::default();
+            let bag = source.load(root, "IT63", 1, &ids).unwrap();
+            assert_eq!(bag.textures[0].name, "sack1.bmp");
+            let stock = Source::default().load(root, "IT63", 1, &[]).unwrap();
+            assert_eq!(bag.textures[0].rgba8, stock.textures[0].rgba8);
+            if damaged == "damaged" {
+                let same = source.load(root, "IT1", 1, &ids).unwrap();
+                assert_eq!(same.textures[0].rgba8, color);
+            }
+            let held = source.load(root, "IT10400", 1, &ids).unwrap();
+            assert_eq!(held.textures[0].name, "it1040handle.dds");
+            assert_eq!(
+                held.textures[0].width, 1,
+                "{damaged}: gequip5 lost its replacement"
+            );
+            assert_eq!(held.textures[0].rgba8, color);
+            assert!(!source.actor_attempted);
+            assert!(source.load(root, "IT10750", 1, &ids).unwrap().rig.is_some());
+        }
+    }
+
     // Use a disposable subset of the supplied equipment. An image failure
-    // belongs to this item only. An archive failure selects installed readers.
+    // belongs to this item only. A bad archive affects only its own readers.
     fn check_installed_item_retries(directory: &Path) {
         use std::fs;
         let root = Scratch::new();
@@ -524,6 +566,8 @@ mod tests {
                 fs::copy(directory.join(file), root.0.join(file)).unwrap();
             }
         }
+        fs::copy(directory.join("gequip5.s3d"), root.0.join("gequip5.s3d")).unwrap();
+        check_archive_isolation(&root.0);
         let ids = ["damaged".to_owned()];
         let mut selected =
             eq_client_assets::items::ItemModels::open_with_graphics(&root.0, &ids).unwrap();

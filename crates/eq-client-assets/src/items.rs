@@ -90,6 +90,36 @@ impl ItemModels {
     pub fn open_with_graphics(eq_directory: &Path, ids: &[String]) -> Result<Self, LoadError> {
         let packs =
             crate::GraphicsPacks::open(eq_directory, ids).map_err(LoadError::GraphicsPack)?;
+        Self::read_archives(eq_directory, |name| packs.index(name))
+    }
+
+    /// As [`Self::open_with_graphics`], but report a broken replacement archive
+    /// and use installed textures for that archive alone. An individual image
+    /// that fails to decode later still belongs to [`Self::model`].
+    ///
+    /// # Errors
+    /// Invalid pack selections and failures in the installed archives are
+    /// returned to the caller.
+    pub fn open_with_archive_fallback(
+        eq_directory: &Path,
+        ids: &[String],
+        mut report: impl FnMut(&str, &io::Error),
+    ) -> Result<Self, LoadError> {
+        let packs =
+            crate::GraphicsPacks::open(eq_directory, ids).map_err(LoadError::GraphicsPack)?;
+        Self::read_archives(eq_directory, |name| {
+            crate::graphics_packs::retry_pack_error(
+                packs.index(name),
+                || Ok(crate::TextureIndex::default()),
+                |error| report(name, error),
+            )
+        })
+    }
+
+    fn read_archives(
+        eq_directory: &Path,
+        mut index: impl FnMut(&str) -> Result<crate::TextureIndex, LoadError>,
+    ) -> Result<Self, LoadError> {
         let mut archives = Vec::new();
         let mut models = HashMap::new();
         for stem in crate::archives::ITEMS {
@@ -120,7 +150,7 @@ impl ItemModels {
             }
             archives.push(ItemArchive {
                 reader: archive,
-                textures: packs.index(&crate::archives::s3d_name(stem))?,
+                textures: index(&crate::archives::s3d_name(stem))?,
             });
         }
         Ok(Self { archives, models })
