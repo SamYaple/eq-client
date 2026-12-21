@@ -773,19 +773,22 @@ pub(super) fn tabbed(
         // Added client pages can exceed the skin's single row. As with chat's
         // tabs, let the row wrap at its measured intrinsic widths. Its height
         // participates in layout so no tab overlaps the page below it.
-        window
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                ..at(inside.x, inside.y, inside.width, inside.height)
-            })
-            .with_children(|column| {
-                let origin = Area {
-                    x: 0.0,
-                    y: 0.0,
-                    ..*inside
-                };
-                tabbed_pages(column, art, tabs, pages, &origin, context);
-            });
+        let mut column = at(inside.x, inside.y, inside.width, inside.height);
+        column.flex_direction = FlexDirection::Column;
+        // A stretched root tab box follows the client area during a drag.
+        // Nested and explicitly placed tab boxes keep their authored bounds.
+        if tabs.area.is_none() && context.depth == 0 {
+            column.width = percent(100);
+            column.height = percent(100);
+        }
+        window.spawn(column).with_children(|column| {
+            let origin = Area {
+                x: 0.0,
+                y: 0.0,
+                ..*inside
+            };
+            tabbed_pages(column, art, tabs, pages, &origin, context);
+        });
     } else {
         tabbed_pages(window, art, tabs, pages, inside, context);
     }
@@ -812,13 +815,12 @@ fn tabbed_pages(
     let strip = tab_strip(pages.iter());
     let row = if wrapping {
         Node {
-            width: px((inside.width - 4.0).max(0.0)),
             min_height: px(strip - 2.0),
             flex_wrap: FlexWrap::Wrap,
             flex_shrink: 0.0,
             row_gap: px(2),
-            align_self: AlignSelf::Center,
-            margin: UiRect::vertical(px(1)),
+            align_self: AlignSelf::Stretch,
+            margin: UiRect::axes(px(2), px(1)),
             ..default()
         }
     } else {
@@ -995,7 +997,7 @@ fn tabbed_page_contents(
         };
         viewport
             .spawn(Node {
-                width: px(area.width),
+                width: percent(100),
                 flex_shrink: 0.0,
                 ..vertical
             })

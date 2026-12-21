@@ -254,13 +254,19 @@ mod tests {
                 super::super::WindowId::ChatGroup(1),
                 super::super::WindowId::Map,
                 super::super::WindowId::BazaarSearch,
+                super::super::WindowId::Options,
                 super::super::WindowId::Inventory,
                 super::super::WindowId::Spellbook,
             ] {
                 assert_eq!(
                     eligible_scope("synthetic", id, &screen).is_some(),
                     id == super::super::WindowId::Map
-                        || ((id.is_chat() || id == super::super::WindowId::BazaarSearch)
+                        || ((id.is_chat()
+                            || matches!(
+                                id,
+                                super::super::WindowId::BazaarSearch
+                                    | super::super::WindowId::Options
+                            ))
                             && sizable == Sizable::Enabled)
                 );
             }
@@ -287,9 +293,15 @@ mod tests {
         ] {
             screen.area.width = size.x;
             screen.area.height = size.y;
-            assert!(
-                eligible_scope("custom", super::super::WindowId::BazaarSearch, &screen).is_none()
-            );
+            for id in [
+                super::super::WindowId::BazaarSearch,
+                super::super::WindowId::Options,
+            ] {
+                assert!(
+                    eligible_scope("custom", id, &screen).is_none(),
+                    "{id:?} {size:?}"
+                );
+            }
         }
     }
 }

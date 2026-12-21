@@ -97,6 +97,10 @@ const LEVEL_SLIDERS: [(&str, &str, Level); 17] = [
 pub(crate) struct Skin;
 
 impl SkinWindow for Skin {
+    fn resizing(&self) -> Option<super::Resizing> {
+        Some(super::Resizing::Declared)
+    }
+
     /// A colour the player may change shows as its swatch.
     fn plain_label(
         &self,

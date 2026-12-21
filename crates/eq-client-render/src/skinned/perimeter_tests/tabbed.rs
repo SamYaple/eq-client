@@ -125,6 +125,24 @@ fn options_tabs_wrap_inside_the_window_and_keep_page_contents_reachable() {
             "wrapping preserves the authored page height as scrollable content"
         );
         assert!(app.world().get::<ScrolledView>(page).is_some());
+
+        // Widening a stretched tab box should free a row and give the
+        // selected page all the new space without recreating its controls.
+        {
+            let mut node = app.world_mut().get_mut::<Node>(root).unwrap();
+            node.width = px(550);
+            node.height = px(300);
+        }
+        app.update();
+        app.update();
+        let larger = bounds(app.world(), root);
+        let first = bounds(app.world(), controls[0].1);
+        let last = bounds(app.world(), controls[8].1);
+        assert!((first.min.y - last.min.y).abs() <= 1.0);
+        let grown = bounds(app.world(), page);
+        assert!(grown.min.y >= last.max.y);
+        assert!((grown.max - larger.max).abs().max_element() <= 1.0);
+        assert!(grown.height() > viewport.height());
     }
 }
 
