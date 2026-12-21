@@ -1,1 +1,0 @@
-Correct trade accept addressing and peer-ready/reset handling. Titanium readiness appears on red/green names, keeps the Trade button's ordinary press behavior, clears on either side's content changes, and reports the partner's offered item in the installed wording. Preserve initial-offer and walked-away checks.

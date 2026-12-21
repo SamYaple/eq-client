@@ -1,1 +1,0 @@
-`/follow` can now follow a targeted living NPC on every server, using the normal follow movement and cancellation rules. This extends the original client's grouped-player-only command; player targets still require group membership.

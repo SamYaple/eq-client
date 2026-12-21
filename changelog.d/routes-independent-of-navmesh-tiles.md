@@ -1,1 +1,0 @@
-Routes over the navmesh no longer depend on where its tiles fall: a route opens a door only when that beats the straightened way round, keeps its room at wall ends, and the last stretch to a goal now pays or refuses a door like any other.

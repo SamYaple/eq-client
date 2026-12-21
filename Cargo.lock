@@ -2669,7 +2669,7 @@ checksum = "773fa9c96dd0dbef887e39d0ed6177f141cce4d68e6041df77570aa3702dfa13"
 
 [[package]]
 name = "eq-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2689,7 +2689,7 @@ dependencies = [
 
 [[package]]
 name = "eq-client-assets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "encoding_rs",
  "eq-client-axes",
@@ -2703,14 +2703,14 @@ dependencies = [
 
 [[package]]
 name = "eq-client-axes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "glam 0.32.1",
 ]
 
 [[package]]
 name = "eq-client-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "eq-client-axes",
@@ -2726,7 +2726,7 @@ dependencies = [
 
 [[package]]
 name = "eq-client-crash"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "minidump-writer",
@@ -2737,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "eq-client-movement"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy_ecs",
  "eq-client-assets",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "eq-client-render"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "bevy",
@@ -2778,7 +2778,7 @@ dependencies = [
 
 [[package]]
 name = "eq-client-script"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy_ecs",
  "bevy_input",
@@ -2789,7 +2789,7 @@ dependencies = [
 
 [[package]]
 name = "eq-client-state"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "bevy",
@@ -2804,7 +2804,7 @@ dependencies = [
 
 [[package]]
 name = "eq-client-world"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy",
  "eq-client-assets",
@@ -2882,7 +2882,7 @@ dependencies = [
 
 [[package]]
 name = "eq-visual-check"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",

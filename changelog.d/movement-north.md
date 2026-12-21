@@ -1,1 +1,0 @@
-- Keep mouse, follow and keyboard turns across north in range when the heading rounds to a full turn.

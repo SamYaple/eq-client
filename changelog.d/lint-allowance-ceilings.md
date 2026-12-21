@@ -1,1 +1,0 @@
-Removed lint allowances that no longer applied, replaced the per-system pass-by-value allowances with one for the renderer crate, added a test that keeps the remaining allowances from growing, and moved two feature notes out of the architecture contracts; nothing a player sees changes.

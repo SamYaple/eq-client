@@ -1,1 +1,0 @@
-The Loot window’s Link All button inserts received item links into the active chat draft. The Tracking window’s color buttons and sorting and player menus use the same settings as the tracking commands. The Inventory window’s alternate advancement button opens or closes the AA window.

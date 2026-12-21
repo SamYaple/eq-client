@@ -1,1 +1,0 @@
-- Show Titanium buffs in explicitly received server slot order and retain overwrite slots across a bounded receive-frame fade/landing association. Conflicting occupant evidence blocks click-off until resolved.

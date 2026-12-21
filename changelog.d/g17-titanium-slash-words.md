@@ -1,1 +1,0 @@
-`/rewind`, `/guildwar`, `/guildpeace`, `/viewpetition` and `/deletepetition` now go to servers that take them, as Titanium sends them. A war goes at any rank and prints its line only for the leader. Peace goes only from the leader; anyone else gets the original's line and nothing is sent. The petition queue words print nothing.

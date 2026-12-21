@@ -1,1 +1,0 @@
-- Log spawn, corpse, loot and world-object activity at INFO level with separate local intent and received-state evidence.

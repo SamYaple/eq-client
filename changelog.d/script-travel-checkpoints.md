@@ -1,1 +1,0 @@
-- Scripts can walk to a point on their current mesh floor, cross into a named zone, mark a Runbook item and stop on changes to HP, height, connection or popup state.

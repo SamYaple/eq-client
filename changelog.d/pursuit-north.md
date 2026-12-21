@@ -1,1 +1,0 @@
-- Keep turns toward north within the accepted heading range when rounding would otherwise produce a full turn.

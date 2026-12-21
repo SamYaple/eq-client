@@ -1,1 +1,0 @@
-- Raid Options now uses loot-rule names from the skin and shows the current mode number separately. Missing looter selections and malformed loot commands use installed feedback. Invalid or stale editor updates stay local and silent.

@@ -1,2 +1,0 @@
-- Raid Options class-color swatches now open the standard color picker. Accept saves the color per character. Closing cancels the change. The roster updates the class column and preserves names, ranks and selection.
-- The Raid window Dump button now exports the roster and received member notes. Unknown notes stay blank and drafts stay local. Raid interaction on Project 1999 remains disabled.

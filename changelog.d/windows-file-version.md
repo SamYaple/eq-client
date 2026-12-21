@@ -1,1 +1,0 @@
-- Show the client version in Windows file properties so a launcher can identify a build without running it.

@@ -1,1 +1,0 @@
-- Tip of the Day now stays closed by default on world entry. Saved choices still apply.

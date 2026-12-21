@@ -1,1 +1,0 @@
-- Keep the Bazaar search skin's authored controls clear of the fallback-only status footer and fit its Query button within the real client area; detailed progress remains available in script reports.

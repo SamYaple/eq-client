@@ -1,1 +1,0 @@
-- Show one Raid MOTD control for the current role and align Raid notes with the skin's group, player name and note columns.

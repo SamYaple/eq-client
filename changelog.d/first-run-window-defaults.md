@@ -1,1 +1,0 @@
-New Titanium skin windows read first-run positions from the installation's top-level defaults.ini for the current resolution, with anchored fallback for unlisted sizes. Saved player layouts remain in control. Background look and position locks inherit installed defaults while honoring character overrides.

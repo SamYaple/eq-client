@@ -1,1 +1,0 @@
-- Populate the explicit EQGZ1 reader's static point lights with their descriptor positions, colors and radii, preserving repeated records and refusing unsupported or invalid light forms. Ordinary zone admission and external baked lighting samples are unchanged.

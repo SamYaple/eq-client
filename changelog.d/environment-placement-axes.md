@@ -1,1 +1,0 @@
-Fix Titanium environmental particles appearing away from their authored zone locations by interpreting their placement list in the zone mesh coordinate frame. Preserve emitter selection, height and lifespan; ordinary world positions and spell effects keep their existing conversions.

@@ -1,1 +1,0 @@
-- Keep idle Titanium ship riders synchronized with the ship.

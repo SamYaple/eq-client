@@ -1,1 +1,0 @@
-Seven Titanium default keys now act as the original's do: Ctrl+W runs `/who`, Ctrl+I invites the target or accepts a waiting invitation, Ctrl+D disbands, Ctrl+X camps, Ctrl+T targets whoever last sent a tell, Shift+S stops casting, and Alt+M opens or closes the Actions window. They appear in the Options key list under Commands and UI.

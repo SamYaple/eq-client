@@ -1,1 +1,0 @@
-- Start pickup at the full stack and honor Shift for all or Ctrl for one on both the item and its count.

@@ -1,1 +1,0 @@
-- Show the original armor texture when a worn item has a zero RGB tint.

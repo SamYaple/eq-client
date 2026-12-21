@@ -1,1 +1,0 @@
-- Scripts now click the Decline button in the Group window when declining an invitation.

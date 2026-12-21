@@ -1,1 +1,0 @@
-Inventory right-click now uses the item on release. Hold the right button over the slot for more than 750 ms to inspect it. Alt+right-click no longer activates a click effect. Ctrl+right-click remains the client shortcut for linking an owned item in chat.

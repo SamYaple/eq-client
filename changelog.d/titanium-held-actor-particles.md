@@ -1,1 +1,0 @@
-- **Player particles.** Titanium's actor particle settings now control steady effects authored on compatible installed EQG held items. The effects follow the item's hand or shield transform and stop when it is removed. Skeletal EQG effects and animation triggers remain pending.

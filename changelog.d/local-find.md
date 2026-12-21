@@ -1,1 +1,0 @@
-- Type `/find <name>` to show a walkable route to a known, visible character in the current zone. End Find clears the map guide. This uses local zone geometry on every server.

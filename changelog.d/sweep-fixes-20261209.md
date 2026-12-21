@@ -1,1 +1,0 @@
-Fixes from a live check of the newest windows: Help pages show `&nbsp;` and other named characters as the characters themselves instead of the raw code. The EQ menu now names the Storyline and Help entries, which were blank. `/url` and `/www` with nothing after them print their usage on separate lines, as Titanium does, instead of showing `\n` in the text.

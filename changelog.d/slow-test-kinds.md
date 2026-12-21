@@ -1,1 +1,0 @@
-- The test suite now limits slow tests and uses fewer timed waits, with no change to what players see.

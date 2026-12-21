@@ -1,1 +1,0 @@
-- Keep empty or in-process Destroy presses quiet, without saving intent for a later cursor item. Use installed string 2043 for item confirmation. Consecutive whole-item pickups can be explicitly destroyed before earlier removals settle; unresolved removed mass never falls back to the lighter visible-only fall estimate.

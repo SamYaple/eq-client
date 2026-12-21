@@ -1,1 +1,0 @@
-- Keep a newly chosen merchant ware available for an explicit purchase after unrelated stock or settled inventory updates.

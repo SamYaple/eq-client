@@ -1,1 +1,0 @@
-- Make script control tests process in-memory requests in one frame even when other tests occupy the worker pool.

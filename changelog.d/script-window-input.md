@@ -1,2 +1,0 @@
-- Scripts can focus Alarm and Notes fields by their skin IDs and type into them.
-- Scripts can drag an exposed window edge or corner with `resize` and check that the size changed on release.

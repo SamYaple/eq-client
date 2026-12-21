@@ -1,1 +1,0 @@
-- Preserve overlapping layers and sparse layer numbers in the new read-only map pack reader. The game still loads the conventional maps folder.

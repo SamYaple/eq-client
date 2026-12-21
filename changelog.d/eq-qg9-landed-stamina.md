@@ -1,1 +1,0 @@
-- Show effective Stamina immediately from a proven native landed-buff record, without waiting for a numbered slot or re-entry. Keep unresolved inputs numeric as a UI-only estimate prefixed with `~`, retaining independently known contributions and explaining the marker on hover. Preserve record selection, fade, received-copy deduplication and HP authority.

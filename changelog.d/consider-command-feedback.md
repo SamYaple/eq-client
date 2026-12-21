@@ -1,1 +1,0 @@
-On Project 1999 and Titanium EQEmu, typed `/consider` and slash-bound buttons now request the selected target through the normal combat path. With no target, they show the installed client's local Consider prompt.

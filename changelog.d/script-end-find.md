@@ -1,1 +1,0 @@
-- Scripts can click End Find in the map and Actions windows. The window click target `actions` now opens or closes Actions, and `hotbar` selects the first hotbar.

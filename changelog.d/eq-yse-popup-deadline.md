@@ -1,1 +1,0 @@
-- Keep a timed server popup available through its exact deadline. The network session sends the timeout response once the deadline has passed.

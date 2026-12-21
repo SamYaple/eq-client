@@ -1,1 +1,0 @@
-- Place skinned minimize and close buttons at opposite ends of the centered title and keep the running-script hint on Scripts alone.

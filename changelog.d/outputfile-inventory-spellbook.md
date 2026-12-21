@@ -1,1 +1,0 @@
-`/outputfile inventory` and `/outputfile spellbook` write the character's inventory and spellbook to `<name>-Inventory.txt` and `<name>-Spellbook.txt` in the game folder, or to the file named after the word, in the original's format. `/outputfile guildbank` says the original's Guild Hall line, and `/outputfile` alone says its usage line. `guild` and `raid` aren't written yet.

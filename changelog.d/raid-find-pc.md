@@ -1,1 +1,0 @@
-- Find PC in the Raid window uses the selected living member in the current zone when the raid has the required leadership ability. End Find clears the display locally. The route does not move the character.

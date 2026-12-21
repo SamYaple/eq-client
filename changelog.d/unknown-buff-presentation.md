@@ -1,1 +1,0 @@
-Occupied own buff slots with a missing spell in a readable, ready spell index now show Unknown Spell with their duration and the skin's unknown buff icon and red normal frame. Unavailable or unresolved spell data stays neutral; cancellation permissions are unchanged.

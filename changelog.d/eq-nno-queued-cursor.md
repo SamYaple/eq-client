@@ -1,1 +1,0 @@
-- Test that summoned items appear in cursor order and that confirming Destroy applies only to the item shown when the question opened.

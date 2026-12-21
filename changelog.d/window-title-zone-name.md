@@ -1,1 +1,0 @@
-- Use `%Z` in a window title to show the full zone name.

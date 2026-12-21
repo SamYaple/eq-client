@@ -1,1 +1,0 @@
-- When the server enables the Customer Service window, /petition opens Knowledge Base and /viewpetition opens Open Tickets even after the window has been closed. /deletepetition keeps the selected tab.

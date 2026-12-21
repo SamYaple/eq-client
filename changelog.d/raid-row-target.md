@@ -1,1 +1,0 @@
-- Request the ordinary target when deliberately left-clicking a current Raid member in Members or Notes, preserving roster selection, Disband and Find PC controls. Stale or blocked row input does not replay after a roster, actor or admission change.

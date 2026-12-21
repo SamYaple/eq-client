@@ -1,1 +1,0 @@
-When the server selects petition window mode, `/petition` now toggles the existing customer service window and opens Knowledge Base. Its words are ignored rather than sent as a text petition. Ticket form submission remains unsupported; text mode and `/guidehelp` retain their existing behavior.

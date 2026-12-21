@@ -1,1 +1,0 @@
-- Apply the existing scene white balance in the HDR outdoor-glow path, preserving the night exposure and saturation correction.

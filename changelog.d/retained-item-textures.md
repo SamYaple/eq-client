@@ -1,2 +1,0 @@
-- Refresh equipped, dropped and flying item textures together when the graphics pack order changes, keeping their meshes and placement.
-- Keep actor-only equipment available after a broken graphics pack falls back to installed equipment archives.

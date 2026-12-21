@@ -1,1 +1,0 @@
-- Allow eligible cursor items to be dropped on P99 with the existing confirmation and Fast Drop settings.

@@ -1,1 +1,0 @@
-A zone's archive format is now chosen from the installed files by one rule for every zone (the classic archive when installed, otherwise the EQG) in place of a rule that named Bazaar; installations that work today load the same worlds.

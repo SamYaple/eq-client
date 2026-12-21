@@ -1,1 +1,0 @@
-- Include known self-cast buff records in Stamina before re-entry, and show its estimate help across the full value field.

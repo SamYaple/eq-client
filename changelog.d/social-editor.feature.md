@@ -1,1 +1,0 @@
-Right-click a slot on the Actions Socials page to edit its name, color, and five command lines using the installed skin's social editor. Accept saves to the current character profile. Clear resets the draft, and closing discards changes.

@@ -1,1 +1,0 @@
-Scripts run without the client window's focus on every server. A run ends early when the player's own movement keys or mouse steering take the character, or on a real key or button press in the client while the script holds one of its own; other input in the client only makes the run wait. `--script-background` now only asks for a window that does not take focus as it opens.

@@ -1,1 +1,0 @@
-- Draw received Find PC routes in 3D with installed textures and terrain height checks. Clear the route on zone changes and End Find.

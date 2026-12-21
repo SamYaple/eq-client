@@ -1,1 +1,0 @@
-- The Actions window now switches between Invite and Follow using the waiting group invitation, disables unavailable group actions, and lets Walk and Run change the same pace as the keyboard toggle.

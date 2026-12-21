@@ -1,1 +1,0 @@
-- Keep the initial automatic Actions position when returning to the same UI scale.

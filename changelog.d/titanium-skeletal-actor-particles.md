@@ -1,1 +1,0 @@
-Titanium's Player particle options now apply to supported skeletal EQG bodies and equipment as well as rigid held items. Authored attack, cast and movement effects follow their posed attachment and stop emitting on their own schedule.

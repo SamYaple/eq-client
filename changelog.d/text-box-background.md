@@ -1,1 +1,0 @@
-- Draw the skin's background inside framed text boxes, including the Bazaar search fields on Velious.

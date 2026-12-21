@@ -1,1 +1,0 @@
-- Buff frames now show beneficial or detrimental colors consistently as effects change slots.

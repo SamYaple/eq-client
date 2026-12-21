@@ -1,1 +1,0 @@
-- Scripts can select the visible part of an oversized list row and stop when scrolling cannot reach it.

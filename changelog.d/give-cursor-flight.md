@@ -1,3 +1,0 @@
-- Close the Titanium Give window when either participant moves out of range, while waiting for the server to return any offered items.
-- Use the active skin's cursors for text and window controls, release mouse input on focus loss, and give pending loot priority when Escape is pressed.
-- Let a flyer already intersecting an incline retrace its path while still blocking new solid contacts.

@@ -1,1 +1,0 @@
-`--bench FILE` measures the offline viewer's frame times over one camera turn without vsync or a frame cap and writes them as JSON (mean, median, 95th and 99th percentile, slowest frame, hitches) for the nightly performance run.

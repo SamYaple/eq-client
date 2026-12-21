@@ -1,1 +1,0 @@
-- Avoid hard links when importing Socials on Windows and make one final save attempt for pending edits on exit.

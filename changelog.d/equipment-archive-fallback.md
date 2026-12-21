@@ -1,1 +1,0 @@
-- Keep graphics pack textures on other equipment when one replacement archive cannot be opened.

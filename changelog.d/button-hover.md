@@ -1,1 +1,0 @@
-Ordinary Titanium buttons show their tooltip after the pointer rests for half a second. A background script that waits or reports leaves physical hover in place, and skinned buttons show their held artwork during a press.

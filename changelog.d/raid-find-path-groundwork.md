@@ -1,1 +1,0 @@
-- Read Find Person path shapes, colors and animation timing from the installed SpellEffects/Path.ini file.

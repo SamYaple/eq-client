@@ -1,1 +1,0 @@
-- Escape now clears the target when it closes an ordinary window, while preserving input and safety guards.

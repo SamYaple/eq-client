@@ -1,1 +1,0 @@
-On Titanium, Alt-click a spell gem, spellbook entry or buff to read its information in the skin’s item display. Holding the right mouse button previews it until release. Item inspection also shows descriptions for received spell effects when the installation provides them.

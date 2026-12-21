@@ -1,1 +1,0 @@
-In a zone with no water or lava, such as Greater Faydark, the Titanium body now collides at its real width, and a character who enters the world a little above the ground no longer stays unable to move.

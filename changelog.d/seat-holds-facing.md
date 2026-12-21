@@ -1,1 +1,0 @@
-A seated player's facing is now held like the original's: the turn keys, a mouse turn and a follow no longer turn the body while it sits, camping or not, and a mouse look turns the view round it instead.

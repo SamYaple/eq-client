@@ -1,1 +1,0 @@
-- Add the read-only Titanium Bazaar search form through `/bazaar`, its window key, installed skins and normal scripted UI input where the session offers it. Search and Welcome are explicit; opening sends nothing. Keep safe integer price bounds, received completion, pacing, admission resets and explicit timeout recovery separate from any transaction.

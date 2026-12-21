@@ -1,1 +1,0 @@
-- Ovens, brew barrels, pottery wheels and kilns are offered as world stations alongside the forge, including type-zero placements named after them, and whole stacks can be placed into and swapped within their slots (eq-network #535).
