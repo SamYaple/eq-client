@@ -1,14 +1,13 @@
 //! Past completed held-input frames; no tentative XYZ enters presentation.
 use super::{
-    Controls, Duration, HeadingUpdate, Instant, MotionInput, MovementMode, MovementRequest, Pace,
-    START_CYCLE_DURATION, StrafeSide, Vec3, owned_swim,
+    Controls, Duration, HeadingUpdate, Instant, MotionInput, MovementMode, MovementRequest,
+    START_CYCLE_DURATION, Vec3, owned_swim,
 };
 use eq_client_core::{
     ClientCommand, StepCommand, WorldPosition,
     movement::{
         CollisionWorld, SwimBasis, SwimCalibration, SwimCollision, SwimControl, SwimControls,
-        SwimInput, SwimSceneHandle, SwimSceneMotion,
-        water::{WetInput, WetVelocity},
+        SwimInput, SwimSceneHandle, SwimSceneMotion, water::WetVelocity,
     },
     stamp::{Stamp, Stamped},
 };
@@ -236,8 +235,7 @@ pub(crate) fn supports(controls: &Controls, intent: &MotionInput, facing: f32, p
     let Some(swim) = controls.granted.swim else {
         return false;
     };
-    let Some(native) = native_input(
-        input,
+    let Ok(native) = input.wet_input(
         heading,
         pitch,
         swim,
@@ -384,7 +382,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
                 owner.retire();
                 return false;
             };
-            let Some(native) = native_input(input, heading, pitch, swim, strafe, walk) else {
+            let Ok(native) = input.wet_input(heading, pitch, swim, strafe, walk) else {
                 if owner.pending() {
                     owner.invalidated = true;
                     return true;
@@ -580,54 +578,6 @@ fn swim_kind(
 ) -> eq_client_core::movement::water::WetKind {
     world.wet_kind(origin - Vec3::Y * offset, height)
 }
-fn native_input(
-    input: SwimInput,
-    heading: f32,
-    pitch: f32,
-    swim: SwimCalibration,
-    strafe: Option<f32>,
-    walk: Option<f32>,
-) -> Option<WetInput> {
-    let rate = |pace| {
-        if pace == Pace::Run {
-            swim.forward
-        } else {
-            swim.walk
-        }
-    };
-    let side_sign = |side| if side == StrafeSide::Left { 1.0 } else { -1.0 };
-    let (across, along, vertical) = match input {
-        SwimInput::Idle => (0.0, 0.0, 0.0),
-        SwimInput::Backward => (0.0, -swim.backward, 0.0),
-        SwimInput::Forward(pace) => (0.0, rate(pace), rate(pace) * pitch.sin()),
-        SwimInput::Strafe(side, pace) => {
-            let run = strafe?;
-            let selected = if pace == Pace::Walk {
-                walk.unwrap_or(run)
-            } else {
-                run
-            };
-            (
-                side_sign(side) * swim.strafe * selected / run.max(f32::EPSILON),
-                0.0,
-                0.0,
-            )
-        }
-        SwimInput::ForwardStrafe(side, pace) => {
-            strafe?;
-            let along = rate(pace) * std::f32::consts::FRAC_1_SQRT_2;
-            (side_sign(side) * along, along, rate(pace) * pitch.sin())
-        }
-        _ => return None,
-    };
-    let (sin, cos) = (heading / 512.0 * std::f32::consts::TAU).sin_cos();
-    Some(WetInput {
-        horizontal: [sin * along + cos * across, cos * along - sin * across],
-        vertical,
-        jump: false,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
