@@ -53,6 +53,34 @@ impl Press {
         })
     }
 
+    pub(super) fn check_decline(
+        &self,
+        world: &ClientWorld,
+        inventory: Option<&crate::inventory::InventoryState>,
+        asked: Option<&Asked>,
+        shown: &crate::windows::Shown,
+        buttons: &Buttons,
+        layout: &Layout,
+    ) -> Result<(), &'static str> {
+        let Some(Prompt::Local(question @ Question::DropItem { .. })) = self.prompt else {
+            return Err("unexpected confirmation after drop");
+        };
+        if !inventory.is_some_and(|owner| owner.declined_drop(question)) {
+            return Err("drop owner did not accept No");
+        }
+        if !self.current(world) {
+            return Err("cursor or session changed after declining drop");
+        }
+        if asked.is_none_or(|owner| {
+            owner.has_pending_answer() || owner.question().is_some() || owner.presented().is_some()
+        }) || shown.is_open(crate::windows::WindowId::Confirmation)
+            || find(ClickTarget::Answer(false), buttons, layout).is_some()
+        {
+            return Err("drop confirmation remained visible or was replaced");
+        }
+        Ok(())
+    }
+
     fn current(&self, world: &ClientWorld) -> bool {
         if self.admission != world.session_id()
             || self.player != world.player().map(|player| player.spawn_id)
@@ -177,7 +205,11 @@ impl Check<'_, '_> {
         };
         script.progress.event(message);
         info!(?entity, line = ?script.progress.line(), "{message}");
-        script.answer = None;
+        if !press.yes && matches!(press.prompt, Some(Prompt::Local(Question::DropItem { .. }))) {
+            script.declined_drop = script.answer.take();
+        } else {
+            script.answer = None;
+        }
         Ok(())
     }
 }

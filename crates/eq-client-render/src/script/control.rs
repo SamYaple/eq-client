@@ -141,6 +141,59 @@ struct Tracked {
     archived: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct CursorSetup {
+    pub(super) blocked: Option<&'static str>,
+    queued: Option<usize>,
+}
+
+impl CursorSetup {
+    const fn unknown(code: &'static str) -> Self {
+        Self {
+            blocked: Some(code),
+            queued: None,
+        }
+    }
+}
+
+/// Read only settled local evidence. A missing snapshot is never empty.
+pub(super) fn cursor_setup(
+    online: &crate::online::OnlineState,
+    controller: Option<&crate::inventory::InventoryState>,
+) -> CursorSetup {
+    let world = online.world();
+    if runbook::admission_id(online).is_none() || world.player().is_none() {
+        return CursorSetup::unknown("cursor_unavailable");
+    }
+    let inventory = world.worker_inventory();
+    if !inventory.received() || inventory.stale() {
+        return CursorSetup::unknown("cursor_inventory_unknown");
+    }
+    let queued = inventory.queued().count();
+    let blocked = if world.inventory_moves_pending()
+        || controller.is_none_or(crate::inventory::InventoryState::cursor_unsettled)
+    {
+        Some("cursor_pending")
+    } else if queued > 0 {
+        Some("cursor_queued")
+    } else if inventory
+        .items()
+        .contains_key(&eq_client_core::inventory::InventorySlot::CURSOR)
+    {
+        Some("cursor_item")
+    } else {
+        match world.known_cursor_coins() {
+            None => Some("cursor_coins_unknown"),
+            Some(coins) if !coins.is_empty() => Some("cursor_coins"),
+            Some(_) => None,
+        }
+    };
+    CursorSetup {
+        blocked,
+        queued: Some(queued),
+    }
+}
+
 /// The active local control channel. Its presence enables the Runbook menu entry.
 #[derive(Resource)]
 pub(crate) struct Bridge {
@@ -161,6 +214,8 @@ pub(crate) struct Bridge {
     runbook: Option<runbook::Run>,
     admission_id: Option<u64>,
     world: Option<super::ExpectedWorld>,
+    require_empty_cursor: bool,
+    cursor: CursorSetup,
     export: runbook::export::Export,
     ui_export: runbook::export::Export,
     history: VecDeque<Snapshot>,
@@ -212,6 +267,8 @@ impl Bridge {
             runbook: None,
             admission_id: None,
             world: None,
+            require_empty_cursor: false,
+            cursor: CursorSetup::unknown("cursor_unavailable"),
             export: runbook::export::Export::default(),
             ui_export: runbook::export::Export::default(),
             history: VecDeque::new(),
@@ -373,6 +430,11 @@ impl Bridge {
             "run":self.current.as_ref().map(|run| run.snapshot.json()),
             "admission_id":self.admission_id,"control_health":self.channel_health(),
             "world":world_json(self.world.as_ref()),
+            "cursor_setup":{
+                "state":self.cursor.blocked.unwrap_or("empty"),
+                "queued":self.cursor.queued,
+                "required_by_default":self.require_empty_cursor
+            },
             "runbook":self.runbook.as_ref().map(runbook::Run::json),
             "runbook_export":self.export.json(self.closed),
             "runbook_ui_export":self.ui_export.json(self.closed),
@@ -446,6 +508,8 @@ pub(crate) fn install(app: &mut App) -> std::io::Result<Option<std::sync::mpsc::
     );
     let (published, receipt) = std::sync::mpsc::sync_channel(1);
     let mut bridge = Bridge::new(root, instance);
+    bridge.require_empty_cursor =
+        std::env::var_os("EQ_TEST_EMPTY_CURSOR").is_some_and(|flag| flag == "1");
     bridge.published = Some(published);
     app.insert_resource(bridge)
         .add_systems(
@@ -477,7 +541,11 @@ fn receive(
     mut bridge: ResMut<Bridge>,
     script: Option<Res<Script>>,
     status: Res<RunStatus>,
-    (settings, online): (Res<crate::ViewerSettings>, Res<crate::online::OnlineState>),
+    (settings, online, inventory): (
+        Res<crate::ViewerSettings>,
+        Res<crate::online::OnlineState>,
+        Option<Res<crate::inventory::InventoryState>>,
+    ),
     mut control: ResMut<RunControl>,
     mut focus: Option<ResMut<InputFocus>>,
     real: crate::real_clock::RealClock,
@@ -486,6 +554,7 @@ fn receive(
     let admission_id = runbook::admission_id(&online);
     bridge.admission_id = admission_id;
     bridge.world = super::scope::current(&online);
+    bridge.cursor = cursor_setup(&online, inventory.as_deref());
     bridge.export.poll();
     bridge.ui_export.poll();
     let Some(result) = bridge.job.poll(Some(0)) else {
@@ -516,11 +585,19 @@ fn receive(
     if !bridge.fresh(&request) {
         return;
     }
+    let require_empty = request
+        .require_empty_cursor
+        .unwrap_or(bridge.require_empty_cursor);
     let receipt = match &request.operation {
         Operation::Start(_) if script.is_some() => Receipt::rejected(request.id, "busy"),
         Operation::Start(source) => start_request(
             &mut bridge,
-            (request.id, source, request.expected_world.as_ref()),
+            (
+                request.id,
+                source,
+                request.expected_world.as_ref(),
+                require_empty,
+            ),
             (&settings.0, online.enabled),
             &mut commands,
             focus.as_deref_mut(),
@@ -563,11 +640,19 @@ fn receive(
 
 fn start_request(
     bridge: &mut Bridge,
-    (request_id, source, expected_world): (u64, &str, Option<&super::ExpectedWorld>),
+    (request_id, source, expected_world, require_empty): (
+        u64,
+        &str,
+        Option<&super::ExpectedWorld>,
+        bool,
+    ),
     (settings, online): (&crate::ViewerConfig, bool),
     commands: &mut Commands,
     focus: Option<&mut InputFocus>,
 ) -> Receipt {
+    if require_empty && let Some(reason) = bridge.cursor.blocked {
+        return Receipt::rejected(request_id, reason);
+    }
     let program = match prepare(source, &bridge.root) {
         Ok(program) => program,
         Err(error) => {
@@ -579,6 +664,9 @@ fn start_request(
     };
     let mut script = Script::for_viewer(program, settings, online);
     script.progress.expected_world = expected_world.cloned();
+    if require_empty {
+        script.cursor_start = bridge.admission_id;
+    }
     let Some(id) = bridge.bind(script.status(), "control") else {
         return Receipt::rejected(request_id, "run_ids_exhausted");
     };
@@ -629,11 +717,13 @@ fn publish(
     script: Option<Res<Script>>,
     status: Res<RunStatus>,
     online: Res<crate::online::OnlineState>,
+    inventory: Option<Res<crate::inventory::InventoryState>>,
     mut bridge: ResMut<Bridge>,
 ) {
     observe_run(&mut bridge, script.as_deref(), &status);
     bridge.admission_id = runbook::admission_id(&online);
     bridge.world = super::scope::current(&online);
+    bridge.cursor = cursor_setup(&online, inventory.as_deref());
     if bridge.job.pending(Some(0)) || time.elapsed() < bridge.next_poll {
         return;
     }

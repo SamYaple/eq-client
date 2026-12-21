@@ -34,6 +34,25 @@ beside `request.json`, then atomically rename/replace it as `request.json`. Do n
 edit the inbox in place or append requests. Submit one request at a time and wait
 for its receipt before replacing the inbox.
 
+For a test session that needs empty hands, set `EQ_TEST_EMPTY_CURSOR=1`
+before launching the client. Each start then requires a connected character,
+known inventory and cursor money, no unsettled cursor operation, and no held
+or queued item or coins. A rejected request sends no input. The client checks
+again after the first receive pass before running any steps. A change during
+that pass fails the run. Later steps can pick up items normally.
+
+Status includes `cursor_setup` with `required_by_default`, the observed
+`queued` count (null when unavailable) and `state`. A ready state is
+`empty`. Rejections use `cursor_unavailable`, `cursor_inventory_unknown`,
+`cursor_pending`, `cursor_item`, `cursor_queued`, `cursor_coins_unknown`
+or `cursor_coins`. Wait for missing data or explicitly prepare the character,
+then use a new request ID. This checks the local view and never moves or
+destroys anything. It cannot predict future server updates.
+
+A start may set `"require_empty_cursor": true` for a single check or
+`false` for an intentional preloaded cursor, login or cleanup. Without
+the environment setting or a request override, starts work as before.
+
 To start an immutable source snapshot:
 
 ```json

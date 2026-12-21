@@ -22,6 +22,8 @@ pub struct Envelope {
     pub operation: Operation,
     /// The world a started run must stay in, when the caller names one.
     pub expected_world: Option<ExpectedWorld>,
+    /// Override the local test session's cursor precondition for this start.
+    pub require_empty_cursor: Option<bool>,
 }
 
 /// What a request asks.
@@ -124,10 +126,11 @@ pub fn parse(bytes: &[u8]) -> Result<Envelope, &'static str> {
     if expected_world.is_some() && !matches!(operation, Operation::Start(_)) {
         return Err("Only start accepts expected_world");
     }
+    let require_empty_cursor = cursor_requirement(object.get("require_empty_cursor"), &operation)?;
     if object.keys().any(|key| {
         !matches!(
             key.as_str(),
-            "version" | "instance" | "id" | "op" | "expected_world"
+            "version" | "instance" | "id" | "op" | "expected_world" | "require_empty_cursor"
         ) && Some(key.as_str()) != extra
     }) {
         return Err("Request contains an unexpected field");
@@ -137,7 +140,24 @@ pub fn parse(bytes: &[u8]) -> Result<Envelope, &'static str> {
         id,
         operation,
         expected_world,
+        require_empty_cursor,
     })
+}
+
+fn cursor_requirement(
+    value: Option<&Value>,
+    operation: &Operation,
+) -> Result<Option<bool>, &'static str> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if !matches!(operation, Operation::Start(_)) {
+        return Err("Only start accepts require_empty_cursor");
+    }
+    value
+        .as_bool()
+        .map(Some)
+        .ok_or("require_empty_cursor must be a boolean")
 }
 
 fn expected_world(value: &Value) -> Result<ExpectedWorld, &'static str> {
@@ -231,6 +251,23 @@ mod tests {
         let bounded = message(&"é".repeat(MAX_MESSAGE_BYTES));
         assert_eq!(bounded.len(), MAX_MESSAGE_BYTES);
         assert!(bounded.chars().all(|character| character == 'é'));
+    }
+
+    #[test]
+    fn cursor_setup_is_a_boolean_override_only_for_start() {
+        let mut request =
+            json!({"version":1,"instance":"one","id":1,"op":"start","source":"wait(1)\n"});
+        let decode = |value: &Value| parse(&serde_json::to_vec(value).unwrap());
+        assert_eq!(decode(&request).unwrap().require_empty_cursor, None);
+        for flag in [true, false] {
+            request["require_empty_cursor"] = json!(flag);
+            assert_eq!(decode(&request).unwrap().require_empty_cursor, Some(flag));
+        }
+        for invalid in [json!(null), json!(1), json!("false")] {
+            request["require_empty_cursor"] = invalid;
+            assert!(decode(&request).is_err());
+        }
+        assert!(decode(&json!({"version":1,"instance":"one","id":2,"op":"status","require_empty_cursor":true})).is_err());
     }
 
     #[test]

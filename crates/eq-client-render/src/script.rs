@@ -152,11 +152,13 @@ pub struct Script {
     /// the button is let go.
     pressed: Option<Entity>,
     answer: Option<delivery::Press>,
+    declined_drop: Option<delivery::Press>,
     /// A click on a thing in the scene under way (checklist 6.587).
     scene: Option<SceneClick>,
     started: Option<Duration>,
     /// Whether this run has entered a live session that must remain connected.
     session: RunSession,
+    cursor_start: Option<u64>,
     crossing: Option<safeguards::Crossing>,
     guards: safeguards::Guards,
     paused: bool,
@@ -330,9 +332,11 @@ impl Script {
             resize: None,
             pressed: None,
             answer: None,
+            declined_drop: None,
             scene: None,
             started: None,
             session: RunSession::BeforeAdmission,
+            cursor_start: None,
             crossing: None,
             guards: safeguards::Guards::default(),
             paused: false,
@@ -946,6 +950,7 @@ impl Script {
     /// Forget only work and UI targets belonging to the previous world.
     fn clear_world_step(&mut self) {
         self.answer = None;
+        self.declined_drop = None;
         self.current = None;
         self.hovering = None;
         self.pointed = None;
@@ -1297,6 +1302,7 @@ type Services<'w> = (
     Res<'w, super::windows::menu::Menu>,
     ResMut<'w, super::windows::Shown>,
     ResMut<'w, super::items::ItemState>,
+    Option<Res<'w, crate::inventory::InventoryState>>,
 );
 
 /// The effective choices shown in a script report, including launch overrides.
@@ -1459,7 +1465,10 @@ impl Keyboard<'_, '_> {
 pub(super) fn guard_scope(
     mut commands: Commands,
     script: Option<ResMut<Script>>,
-    online: Res<crate::online::OnlineState>,
+    (online, inventory): (
+        Res<crate::online::OnlineState>,
+        Option<Res<crate::inventory::InventoryState>>,
+    ),
     (mut keys, mut mouse): Input,
     mut buttons: Buttons,
     real: crate::real_clock::RealClock,
@@ -1475,6 +1484,14 @@ pub(super) fn guard_scope(
     );
     let scope_error = scope.err();
     let reason = scope_error.clone().or_else(|| {
+        if let Some(admission) = script.cursor_start.take() {
+            if online.world().session_id() != Some(admission) {
+                return Some("Admission changed during cursor setup".to_owned());
+            }
+            if let Some(code) = control::cursor_setup(&online, inventory.as_deref()).blocked {
+                return Some(format!("Cursor setup changed: {code}"));
+            }
+        }
         let transferring = script
             .crossing
             .as_ref()
@@ -1606,7 +1623,7 @@ pub(super) fn drive(
     script: Option<ResMut<Script>>,
     input: Input,
     online: ResMut<super::online::OnlineState>,
-    (chat, front, sounds, menu, shown, item): Services,
+    (chat, front, sounds, menu, shown, item, inventory): Services,
     observed: Observed,
     players: Query<&'static Transform, With<super::Player>>,
     bodies: Query<&'static super::PlayerBody, With<super::Player>>,
@@ -1644,7 +1661,7 @@ pub(super) fn drive(
         script,
         input,
         online,
-        (chat, front, sounds, menu, shown, item),
+        (chat, front, sounds, menu, shown, item, inventory),
         observed,
         players,
         bodies,
@@ -1677,7 +1694,7 @@ fn run<'w, 's>(
     script: Option<ResMut<Script>>,
     input: Input<'w, 's>,
     mut online: ResMut<'w, super::online::OnlineState>,
-    (mut chat, mut front, mut sounds, menu, mut shown, mut item): Services<'w>,
+    (mut chat, mut front, mut sounds, menu, mut shown, mut item, inventory): Services<'w>,
     mut observed: Observed<'w, 's>,
     players: Query<'w, 's, &'static Transform, With<super::Player>>,
     bodies: Query<'w, 's, &'static super::PlayerBody, With<super::Player>>,
@@ -1721,6 +1738,27 @@ fn run<'w, 's>(
     let Some(mut script) = script else {
         return;
     };
+    // The previous Update has dispatched the answer and presented its result.
+    // Verify it before the program can advance, pause or claim completion.
+    if let Some(press) = script.declined_drop.take() {
+        if let Err(reason) = press.check_decline(
+            online.world(),
+            inventory.as_deref(),
+            observed.10.as_deref(),
+            &shown,
+            &buttons,
+            &layout,
+        ) {
+            script.stop(&mut keys, &mut mouse, reason);
+            script.retire(&mut commands);
+            return;
+        }
+        script.progress.event("Drop declined and cursor retained");
+    }
+    // Let the first receive and guard pass run before dispatching any command.
+    if script.cursor_start.is_some() {
+        return;
+    }
     let client = settings.map_or_else(Default::default, |settings| settings.0.installed_client);
     // Plain borrows of the fields, so a walk can hold its route and note
     // where it heads at once.

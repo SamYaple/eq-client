@@ -86,8 +86,11 @@ Run a script from the workbench while logged in to act on your current character
   question, covering the button or losing the tracked click fails the run.
   The execution history records `Confirmation click delivered: Yes` or
   `Confirmation click delivered: No` when the UI registers the click. Verify
-  the action separately. For example, after No on a drop, check that the
-  question closed and the cursor still holds the original item.
+  the action separately. For No on a ground drop the next frame also requires
+  the drop handler to have accepted No, the confirmation to have closed
+  and the original cursor item and revision to remain. An expired prompt
+  cannot satisfy that check. The history records a separate result,
+  `Drop declined and cursor retained`.
 - `right_click(target...)`: right-click a named control.
 - `click_with(keys, target...)` and `right_click_with(keys, target...)`: click a named control with modifier keys held, as a person holds them. `keys` is `"shift"`, `"ctrl"`, `"alt"` or a chord of them such as `"ctrl+shift"`. The keys go down with the button and come up the frame after it, so each window reads them as it reads yours. For example:
   - `right_click("slot", 22)` uses the item on release;

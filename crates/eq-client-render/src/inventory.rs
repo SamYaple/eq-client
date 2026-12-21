@@ -124,6 +124,14 @@ impl InventoryState {
         &self.banker
     }
 
+    /// A controller can still change what a test would find on its cursor.
+    pub(crate) fn cursor_unsettled(&self) -> bool {
+        self.action_under_way()
+            || self.destruction.waiting()
+            || self.ground_drop.waiting()
+            || self.actions.pending.is_some()
+    }
+
     /// Whether Escape can cancel a pending cursor action or split.
     pub(super) const fn action_under_way(&self) -> bool {
         self.actions.auto_store

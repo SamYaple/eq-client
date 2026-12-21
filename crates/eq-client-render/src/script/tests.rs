@@ -1874,9 +1874,18 @@ fn scripted_drop_answer_no_misses_an_expired_question() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DropAnswer {
     Click(bool),
+    StillDrawn,
+    ExpiredAtRelease,
     WrongName,
     Expired,
     Ineligible,
+}
+
+#[test]
+fn scripted_drop_no_fails_if_the_owner_expired_or_the_dialog_stays_visible() {
+    for issue in [DropAnswer::ExpiredAtRelease, DropAnswer::StillDrawn] {
+        drop_script(false, r#"click("answer", "no")"#, issue);
+    }
 }
 
 fn drop_script(world_gesture: bool, answer: &str, expected: DropAnswer) {
@@ -2094,14 +2103,22 @@ fn run_drop_answer(
     for ms in (0..=1_500).step_by(10) {
         let before = app.world().resource::<Asked>().question();
         let visible = showing(app);
-        app.world_mut().get_mut::<Node>(dialog).unwrap().display = if visible {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        app.world_mut().get_mut::<Node>(dialog).unwrap().display =
+            if visible || (clicked.is_some() && expected == DropAnswer::StillDrawn) {
+                Display::Flex
+            } else {
+                Display::None
+            };
         // Skip idle frames inside the long wait. Both clocks pass the real drop deadline.
         let at = if ms >= 600 { ms + skip } else { ms };
-        app.insert_resource(TestNow(startup + Duration::from_millis(at)));
+        // Advance only the owner clock after a genuine press. Withdrawal on
+        // expiry must not count as accepting No.
+        let owner_at = if pressed.is_some() && expected == DropAnswer::ExpiredAtRelease {
+            at + 21_000
+        } else {
+            at
+        };
+        app.insert_resource(TestNow(startup + Duration::from_millis(owner_at)));
         checked_piece |= drop_answer_frame(app, at, prompt);
         let after = app.world().resource::<Asked>().question();
         if ms == 600 && expired {
@@ -2128,12 +2145,51 @@ fn run_drop_answer(
         }
     }
     assert_eq!(asked, expected != DropAnswer::Ineligible);
-    let status = app.world().resource::<RunStatus>();
+    check_drop_outcome(
+        app.world().resource::<RunStatus>(),
+        expected,
+        pressed,
+        clicked,
+    );
+    assert_eq!(checked_piece, expected == DropAnswer::WrongName);
+    assert!(!app.world().contains_resource::<Script>());
+    let owner = app.world().resource::<Asked>();
+    assert!(owner.question().is_none());
+    assert!(!owner.has_pending_answer());
+    assert!(!showing(app));
+}
+
+fn check_drop_outcome(
+    status: &RunStatus,
+    expected: DropAnswer,
+    pressed: Option<bool>,
+    clicked: Option<bool>,
+) {
     match expected {
         DropAnswer::Click(yes) => {
             assert_eq!(status.phase(), Phase::Completed);
             assert_eq!((pressed, clicked), (Some(yes), Some(yes)));
             check_answer_receipt(status, yes);
+            assert_eq!(
+                status
+                    .events()
+                    .iter()
+                    .filter(|e| e.message == "Drop declined and cursor retained")
+                    .count(),
+                usize::from(!yes)
+            );
+        }
+        DropAnswer::ExpiredAtRelease | DropAnswer::StillDrawn => {
+            assert_eq!((pressed, clicked), (Some(false), Some(false)));
+            check_answer_receipt(status, false);
+            assert_eq!(status.phase(), Phase::Failed);
+            let reason = if expected == DropAnswer::StillDrawn {
+                "drop confirmation remained visible"
+            } else {
+                "drop owner did not accept No"
+            };
+            let last = &status.events().back().unwrap().message;
+            assert!(last.contains(reason), "{last}");
         }
         DropAnswer::WrongName | DropAnswer::Expired | DropAnswer::Ineligible => {
             assert_eq!(status.phase(), Phase::Failed);
@@ -2143,12 +2199,6 @@ fn run_drop_answer(
             assert_eq!((pressed, clicked), (None, None));
         }
     }
-    assert_eq!(checked_piece, expected == DropAnswer::WrongName);
-    assert!(!app.world().contains_resource::<Script>());
-    let owner = app.world().resource::<Asked>();
-    assert!(owner.question().is_none());
-    assert!(!owner.has_pending_answer());
-    assert!(!showing(app));
 }
 
 /// On the XML-name attempt, check the actual lookup immediately before the driver

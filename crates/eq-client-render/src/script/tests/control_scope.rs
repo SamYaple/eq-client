@@ -3,6 +3,145 @@ use crate::online::OnlineState;
 use eq_client_core::{WorldEvent, ZoneOffer};
 use eq_client_core::{chat::ChatCommand, stamp::Stamp, stamp::Stamped};
 
+#[test]
+fn cursor_preflight_blocks_unknown_held_and_promoted_items_without_touching_them() {
+    use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
+    let mut app = admitted();
+    app.world_mut()
+        .resource_mut::<Bridge>()
+        .require_empty_cursor = true;
+    let source = "press(\"W\")\n";
+    assert_eq!(start(&mut app, 1, source).code, "cursor_inventory_unknown");
+    let mut item = crate::preview::items().remove(0);
+    item.slot = InventorySlot::CURSOR;
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        session::inventory(&mut online, InventoryUpdate::Snapshot(vec![item.clone()]));
+        session::empty_carried_coins(&mut online);
+    }
+    assert_eq!(start(&mut app, 2, source).code, "cursor_item");
+    item.details.id += 1;
+    session::inventory(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        InventoryUpdate::Cursor(vec![item.clone()]),
+    );
+    assert_eq!(start(&mut app, 3, source).code, "cursor_queued");
+    let value: Value =
+        serde_json::from_slice(&app.world().resource::<Bridge>().snapshot()).unwrap();
+    assert_eq!(value["cursor_setup"]["queued"], 1);
+    assert_eq!(value["cursor_setup"]["required_by_default"], true);
+    assert!(!app.world().contains_resource::<Script>());
+    assert!(
+        !app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::KeyW)
+    );
+    // Only received removals, never the start check, may clear the queue.
+    session::inventory(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        InventoryUpdate::Remove(InventorySlot::CURSOR),
+    );
+    assert_eq!(start(&mut app, 4, source).code, "cursor_item");
+    let world = app.world().resource::<OnlineState>().world();
+    assert_eq!(
+        world.inventory().items().get(&InventorySlot::CURSOR),
+        Some(&item)
+    );
+    session::inventory(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        InventoryUpdate::Remove(InventorySlot::CURSOR),
+    );
+    assert_eq!(start(&mut app, 5, "wait(100)\n").code, "start_queued");
+}
+
+#[test]
+fn cursor_preflight_requires_known_empty_money_and_allows_an_explicit_fixture() {
+    use eq_client_core::{Coins, inventory::InventoryUpdate};
+    let mut app = admitted();
+    app.world_mut()
+        .resource_mut::<Bridge>()
+        .require_empty_cursor = true;
+    session::inventory(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        InventoryUpdate::Snapshot(vec![]),
+    );
+    assert_eq!(
+        start(&mut app, 1, "wait(100)\n").code,
+        "cursor_coins_unknown"
+    );
+    session::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [WorldEvent::CoinsElsewhere {
+            cursor: Coins {
+                copper: 1,
+                ..default()
+            },
+            bank: Coins::default(),
+            given: Coins::default(),
+            offered: Coins::default(),
+        }],
+    );
+    assert_eq!(start(&mut app, 2, "wait(100)\n").code, "cursor_coins");
+    assert_eq!(
+        request(
+            &mut app,
+            3,
+            json!({
+                "op":"start", "source":"wait(100)\n", "require_empty_cursor":false
+            })
+        )
+        .code,
+        "start_queued"
+    );
+}
+
+#[test]
+fn cursor_preflight_rechecks_received_inventory_before_first_input_dispatch() {
+    use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
+    let mut app = admitted();
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        session::empty_carried_coins(&mut online);
+        session::inventory(&mut online, InventoryUpdate::Snapshot(vec![]));
+    }
+    app.add_systems(
+        Update,
+        (|mut online: ResMut<OnlineState>| {
+            let mut item = crate::preview::items().remove(0);
+            item.slot = InventorySlot::CURSOR;
+            session::inventory(&mut online, InventoryUpdate::Cursor(vec![item]));
+        })
+        .before(super::super::super::guard_scope),
+    );
+    assert_eq!(
+        request(
+            &mut app,
+            1,
+            json!({
+                "op":"start", "source":"press(\"W\")\n", "require_empty_cursor":true
+            })
+        )
+        .code,
+        "start_queued"
+    );
+    assert!(!app.world().contains_resource::<Script>());
+    let status = app.world().resource::<RunStatus>();
+    assert_eq!(status.phase(), Phase::Failed);
+    assert!(
+        status
+            .events()
+            .back()
+            .unwrap()
+            .message
+            .contains("cursor_item")
+    );
+    assert!(
+        !app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::KeyW)
+    );
+}
+
 fn admitted() -> App {
     let mut app = app();
     app.world_mut()

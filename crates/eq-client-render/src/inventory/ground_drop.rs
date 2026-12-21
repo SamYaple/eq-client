@@ -33,6 +33,8 @@ pub(crate) struct DropButton;
 #[derive(Default)]
 pub(super) struct State {
     selected: Option<Selection>,
+    // Only a consumed No qualifies. Expiry can also remove a pending answer.
+    declined: Option<Question>,
     queued: Option<Queued>,
     requested: Option<Stamped<InventoryDrop>>,
     next_id: u64,
@@ -67,6 +69,9 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
 }
 
 impl InventoryState {
+    pub(crate) fn declined_drop(&self, question: Question) -> bool {
+        self.ground_drop.declined == Some(question) && !self.ground_drop.waiting()
+    }
     /// Queue an owned world release for the same controller as the fallback button.
     pub(crate) fn request_world_drop(&mut self, request: Stamped<InventoryDrop>) {
         if self.ground_drop.selected.is_none()
@@ -193,6 +198,9 @@ pub(crate) fn input(
     ),
     real: crate::real_clock::RealClock,
 ) {
+    if state.ground_drop.declined.is_some() {
+        state.ground_drop.declined = None;
+    }
     let now = real.now();
     let on_carrier = controls
         .as_ref()
@@ -236,6 +244,9 @@ pub(crate) fn input(
             let _ = asked.answer(prompt);
         } else if let Some(yes) = asked.answer(prompt) {
             let selected = state.ground_drop.selected.take().expect("selected drop");
+            if !yes {
+                state.ground_drop.declined = Some(prompt);
+            }
             if yes
                 && let Err(error) = state.submit_ground_drop(
                     &online,

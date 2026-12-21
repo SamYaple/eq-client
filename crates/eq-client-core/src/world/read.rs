@@ -1032,6 +1032,13 @@ impl ClientWorld {
         super::LootContinuation::of(self.generation)
     }
 
+    /// Cursor coins reported during this admission. A fresh wallet may show
+    /// zero before the first report has arrived.
+    #[must_use]
+    pub const fn known_cursor_coins(&self) -> Option<Coins> {
+        self.known_cursor_coins
+    }
+
     /// The coins in a place, where the client knows them: a trade window's
     /// only while it is open.
     #[must_use]
