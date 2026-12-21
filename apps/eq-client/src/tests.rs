@@ -17,6 +17,49 @@ fn version_reports_the_same_compile_time_identity_as_startup() {
 }
 
 #[test]
+fn offline_creation_opens_the_classic_face_with_the_selected_packs() {
+    let demo = "--demo-character-creation";
+    let login = Program::parse("login()\nwait_servers()", Path::new(".")).unwrap();
+    for (face, expected) in [(None, 0), (Some("1"), 1), (Some("7"), 7)] {
+        let args = Arguments::try_parse_from(["eq-client", demo].into_iter().chain(face).chain([
+            "--graphics-pack",
+            "Base",
+            "--graphics-pack",
+            "Faces",
+        ]))
+        .unwrap();
+        assert_eq!(mode(&args, None), Ok(Mode::Offline));
+        assert!(mode(&args, Some(&login)).is_err());
+        assert_eq!(args.graphics_pack, ["Base", "Faces"]);
+        let Source::Offline(preview) = offline_source(&args) else {
+            panic!("expected an offline draft")
+        };
+        let draft = preview.creation.unwrap();
+        assert!(draft.rules.classic_appearance());
+        assert_ne!(draft.name, "");
+        let c = draft.character;
+        assert_eq!((c.race, c.gender, c.face), (1, 0, expected));
+    }
+    for invalid in [
+        "8",
+        "bad",
+        "--online",
+        "--demo-character-select",
+        "--demo-inventory",
+    ] {
+        assert!(
+            Arguments::try_parse_from(["eq-client", demo, invalid]).is_err(),
+            "{invalid}"
+        );
+    }
+    let select = Arguments::try_parse_from(["eq-client", "--demo-character-select"]).unwrap();
+    let Source::Offline(preview) = offline_source(&select) else {
+        panic!("expected offline selection")
+    };
+    assert!(preview.character_select && preview.creation.is_none());
+}
+
+#[test]
 fn the_weather_demo_requires_no_session_and_conflicts_with_online() {
     let args = Arguments::try_parse_from(["eq-client", "--demo-weather"]).unwrap();
     assert_eq!(mode(&args, None), Ok(Mode::Offline));

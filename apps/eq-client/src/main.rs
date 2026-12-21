@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 
 use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum, parser::ValueSource};
 use eq_client_assets::{ZoneAsset, ui::InstalledClient};
-use eq_client_core::{WorldPosition, machine::DisplaySnapshot};
+use eq_client_core::{
+    WorldPosition, character_creation::Draft, creation::Rules, machine::DisplaySnapshot,
+};
 use eq_client_render::{
     Preview, ProjectionStyle, Source, ValidationAction, ViewerConfig, WeatherPreview,
     script::{Program, Step},
@@ -131,6 +133,19 @@ struct Arguments {
     /// Preview character selection with synthetic names and no network connection.
     #[arg(long, conflicts_with = "online")]
     demo_character_select: bool,
+    /// Open an offline classic creation draft with a human male face (0 to 7, default 0).
+    #[arg(
+        long,
+        value_name = "FACE",
+        num_args = 0..=1,
+        default_missing_value = "0",
+        value_parser = creation_draft,
+        conflicts_with_all = [
+            "online", "demo_character_select", "demo_entities", "demo_inventory",
+            "demo_spellbook", "demo_trade", "demo_weather", "inspect_only", "bench"
+        ]
+    )]
+    demo_character_creation: Option<Draft>,
     /// Preview loot, merchant and trade windows with synthetic items and no network connection.
     #[arg(long, conflicts_with = "online")]
     demo_trade: bool,
@@ -468,6 +483,7 @@ fn mode(arguments: &Arguments, script: Option<&Program>) -> Result<Mode, &'stati
         || arguments.demo_inventory
         || arguments.demo_spellbook
         || arguments.demo_character_select
+        || arguments.demo_character_creation.is_some()
         || arguments.demo_trade
         || arguments.demo_weather.is_some();
     if arguments.offline || arguments.inspect_only || arguments.bench.is_some() || demo {
@@ -797,6 +813,20 @@ fn crash_reports(settings_directory: Option<&Path>, test: Option<CrashTest>) {
     }
 }
 
+/// Reject a face the editor would otherwise silently reset to its default.
+fn creation_draft(face: &str) -> Result<Draft, &'static str> {
+    let invalid = "choose a classic face from 0 to 7";
+    let face = face.parse::<u8>().map_err(|_| invalid)?;
+    let mut draft = Draft::new(Rules::Classic, None, 0);
+    draft.name = "Testhero".into();
+    draft.character.face = face;
+    draft.reconcile();
+    if draft.character.face != face {
+        return Err(invalid);
+    }
+    Ok(draft)
+}
+
 /// Configures the synthetic content of an offline run.
 fn offline_source(arguments: &Arguments) -> Source {
     Source::Offline(Preview {
@@ -805,6 +835,7 @@ fn offline_source(arguments: &Arguments) -> Source {
         bank: arguments.demo_bank,
         spellbook: arguments.demo_spellbook,
         character_select: arguments.demo_character_select,
+        creation: arguments.demo_character_creation.clone(),
         trade: arguments.demo_trade,
         weather: arguments.demo_weather.map(Into::into),
         ..Preview::default()
