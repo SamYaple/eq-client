@@ -330,7 +330,8 @@ fn hold(
         if character.held[hand].as_ref().map_or(0, |held| held.number) == number {
             continue;
         }
-        let model = outfit::held_model(look, slot).map_or(Asset::Missing, |name| shape(&name));
+        let name = outfit::held_model(look, slot);
+        let model = name.as_deref().map_or(Asset::Missing, &mut shape);
         if matches!(model, Asset::Pending) {
             ready = false;
             continue;
@@ -338,7 +339,7 @@ fn hold(
         if let Some(held) = character.held[hand].take() {
             commands.entity(held.entity).despawn();
         }
-        let Asset::Ready(model) = model else {
+        let (Some(name), Asset::Ready(model)) = (name, model) else {
             continue;
         };
         let point = if slot == TextureSlot::Primary {
@@ -356,7 +357,7 @@ fn hold(
             });
         let layers = character.layers.clone();
         let mut held = commands.spawn((super::character::HeldItem, placed, shown, layers.clone()));
-        populate_held(&mut held, &model, &layers);
+        populate_held(&mut held, &name, &model, &layers);
         let entity = held.id();
         commands.entity(character.model).add_child(entity);
         character.held[hand] = Some(super::character::Held {
@@ -370,6 +371,7 @@ fn hold(
 
 fn populate_held(
     held: &mut EntityCommands<'_>,
+    name: &str,
     model: &super::item_models::Shape,
     layers: &bevy::camera::visibility::RenderLayers,
 ) {
@@ -385,12 +387,8 @@ fn populate_held(
                     .id()
             }));
         }
-        for (mesh, material) in &model.primitives {
-            let mut child = parent.spawn((
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                layers.clone(),
-            ));
+        for surface in model.surfaces(name) {
+            let mut child = parent.spawn((surface, layers.clone()));
             if let Some(rig) = &model.rig {
                 child.insert(SkinnedMesh {
                     inverse_bindposes: rig.inverse_bindposes.clone(),

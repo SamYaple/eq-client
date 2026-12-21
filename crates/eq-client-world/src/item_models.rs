@@ -22,6 +22,40 @@ pub struct Shape {
     pub rig: Option<Arc<Rig>>,
 }
 
+/// A drawn primitive belongs to the resolved equipment model, including when
+/// an unrecognised drop was drawn with the default bag. Zone props are separate.
+#[derive(Component)]
+pub struct Surface {
+    pub(crate) model: Arc<str>,
+    index: usize,
+    count: usize,
+}
+
+impl Shape {
+    /// Attach the source of each item material without relying on child order.
+    pub fn surfaces(
+        &self,
+        key: &str,
+    ) -> impl Iterator<Item = (Mesh3d, MeshMaterial3d<StandardMaterial>, Surface)> {
+        let model: Arc<str> = Arc::from(key);
+        let count = self.primitives.len();
+        self.primitives
+            .iter()
+            .enumerate()
+            .map(move |(index, (mesh, material))| {
+                (
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Surface {
+                        model: Arc::clone(&model),
+                        index,
+                        count,
+                    },
+                )
+            })
+    }
+}
+
 /// A held item's own skeleton, for models that move with joints.
 pub struct Rig {
     /// The skeleton and its clips.
@@ -37,6 +71,7 @@ pub struct ItemLibrary {
     source: Arc<Mutex<Source>>,
     directory: Option<PathBuf>,
     packs: Arc<[String]>,
+    refreshing: bool,
     loads: Loads<String, eq_client_assets::items::ItemModel>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
 }
@@ -60,7 +95,7 @@ pub type Gpu<'a, 'b, 'c> = (
 struct Source {
     models: Option<eq_client_assets::items::ItemModels>,
     attempted: Option<u64>,
-    pack_failed: bool,
+    failed_open_retry: bool,
     actor_attempted: bool,
     actor_items: Option<eq_client_assets::items::ActorItems>,
 }
@@ -76,14 +111,20 @@ impl Source {
         if self.models.is_none() && self.attempted != Some(generation) {
             self.attempted = Some(generation);
             self.models = crate::zone::read_textures(packs, |ids| {
-                self.pack_failed = ids != packs;
-                eq_client_assets::items::ItemModels::open_with_graphics(directory, ids)
+                let result =
+                    eq_client_assets::items::ItemModels::open_with_graphics(directory, ids);
+                self.failed_open_retry = ids != packs && result.is_err();
+                result
             })
             .inspect_err(|error| warn!("Item models unavailable: {error}"))
             .ok();
         }
-        // Retrying one item must not disable valid replacements for later items.
-        let mut retried = self.pack_failed;
+        // A successful archive retry restores the ordinary installed lookup,
+        // including actor-only items. Image retries belong to one item.
+        if self.failed_open_retry {
+            return None;
+        }
+        let mut retried = false;
         if let Some(models) = &mut self.models {
             let item = crate::zone::read_textures(packs, |ids| {
                 if ids == packs {
@@ -123,6 +164,7 @@ impl ItemLibrary {
         if self.packs.as_ref() != packs {
             self.packs = Arc::from(packs);
             self.reset(true);
+            self.refreshing = true;
         }
     }
 
@@ -134,6 +176,7 @@ impl ItemLibrary {
     }
 
     fn reset(&mut self, reopen: bool) {
+        self.refreshing = false;
         self.shapes.clear();
         self.loads.clear();
         if reopen {
@@ -190,6 +233,47 @@ pub fn poll(
         });
         library.shapes.insert(key, shape);
     }
+}
+
+/// Rebind retained equipment after pack selection. Wait for the entire drawn
+/// set, keeping the original meshes, skeletons, emitters and pick boxes.
+pub fn refresh(
+    mut library: ResMut<ItemLibrary>,
+    settings: Res<eq_client_state::ViewerSettings>,
+    mut surfaces: Query<(&Surface, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    if !library.refreshing {
+        return;
+    }
+    let directory = settings.0.eq_directory.as_deref();
+    if library.directory.as_deref() != directory {
+        library.refreshing = false;
+        return;
+    }
+    let mut pending = false;
+    for (surface, _) in &surfaces {
+        match library.shape(&surface.model, directory) {
+            Asset::Ready(shape) if shape.primitives.len() == surface.count => {}
+            Asset::Pending => pending = true,
+            Asset::Missing | Asset::Ready(_) => {
+                warn!(
+                    "Keeping previous item textures: {} is missing or changed shape",
+                    surface.model
+                );
+                library.refreshing = false;
+                return;
+            }
+        }
+    }
+    if pending {
+        return;
+    }
+    for (surface, mut material) in &mut surfaces {
+        if let Some(Some(shape)) = library.shapes.get(surface.model.as_ref()) {
+            material.0 = shape.primitives[surface.index].1.clone();
+        }
+    }
+    library.refreshing = false;
 }
 
 fn build(
@@ -308,7 +392,56 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_equipment_pack_never_falls_through_to_actor_items() {
+    fn an_incomplete_equipment_switch_keeps_every_drawn_material() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(eq_client_state::ViewerSettings::default());
+        world.init_resource::<ItemLibrary>();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let installed = materials.add(StandardMaterial::default());
+        let selected = materials.add(StandardMaterial::default());
+        let shape = |material: &Handle<StandardMaterial>| Shape {
+            primitives: vec![(Handle::default(), material.clone())],
+            bounds: None,
+            flat: false,
+            actor_emitters: Arc::default(),
+            rig: None,
+        };
+        let first = world
+            .spawn(shape(&installed).surfaces("IT42").next().unwrap())
+            .id();
+        let second = world
+            .spawn(shape(&installed).surfaces("IT63").next().unwrap())
+            .id();
+        let other = world.spawn(MeshMaterial3d(installed.clone())).id();
+        for (index, pack) in ["missing", "mismatch", "valid"].into_iter().enumerate() {
+            let mut library = world.resource_mut::<ItemLibrary>();
+            library.select_graphics(&[pack.into()]);
+            library.insert("IT42", shape(&selected));
+            if index != 0 {
+                let mut bag = shape(&selected);
+                if index == 1 {
+                    bag.primitives.clear();
+                }
+                library.insert("IT63", bag);
+            }
+            world.run_system_once(refresh).unwrap();
+            for entity in [first, second, other] {
+                let drawn = world
+                    .get::<MeshMaterial3d<StandardMaterial>>(entity)
+                    .unwrap();
+                let expected = if index == 2 && entity != other {
+                    &selected
+                } else {
+                    &installed
+                };
+                assert_eq!(&drawn.0, expected, "{pack}");
+            }
+        }
+    }
+
+    #[test]
+    fn after_a_pack_open_retry_an_absent_classic_item_still_checks_actor_items() {
         let mut source = Source::default();
         for key in ["IT63", "IT10"] {
             assert!(
@@ -316,12 +449,114 @@ mod tests {
                     .load(Path::new("absent-equipment"), key, 1, &["..".into()])
                     .is_none()
             );
-            assert!(!source.actor_attempted);
+            assert!(source.actor_attempted);
             assert!(
                 source.models.is_some(),
                 "retry opening the installed library once"
             );
         }
+    }
+
+    #[test]
+    fn unreadable_installed_equipment_after_pack_failure_keeps_the_original_refusal() {
+        let root = Scratch::new();
+        std::fs::write(root.0.join("gequip.s3d"), b"bad archive").unwrap();
+        let mut source = Source::default();
+        for key in ["IT63", "IT10"] {
+            assert!(source.load(&root.0, key, 1, &["..".into()]).is_none());
+            assert!(source.models.is_none());
+            assert!(!source.actor_attempted);
+        }
+    }
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            for n in 0_u64.. {
+                let root =
+                    std::env::temp_dir().join(format!("equipment-{}-{n}", std::process::id()));
+                match std::fs::create_dir(&root) {
+                    Ok(()) => return Self(root),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) => panic!("{e}"),
+                }
+            }
+            unreachable!()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // Use a disposable subset of the supplied equipment. An image failure
+    // belongs to this item only. An archive failure selects installed readers.
+    fn check_installed_item_retries(directory: &Path) {
+        use std::fs;
+        let root = Scratch::new();
+        let stock = Source::default().load(directory, "IT63", 1, &[]).unwrap();
+        let bitmap = &stock.textures[0].name;
+        assert!(
+            bitmap
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._- ".contains(&c))
+        );
+        assert!(!matches!(bitmap.as_str(), "" | "." | ".."));
+        let packs = root.0.join("graphics/packs");
+        fs::create_dir_all(packs.join("unreadable")).unwrap();
+        for file in ["gequip.s3d", "gequip2.s3d"] {
+            fs::copy(directory.join(file), root.0.join(file)).unwrap();
+            fs::write(packs.join("unreadable").join(file), b"bad archive").unwrap();
+            let member = packs.join("damaged").join(file);
+            fs::create_dir_all(&member).unwrap();
+            fs::write(member.join(bitmap), b"bad image").unwrap();
+        }
+        for file in [
+            "ActorEmittersNew.edd",
+            "omensequip.eqg",
+            "donequip.eqg",
+            "dodequip.eqg",
+        ] {
+            if directory.join(file).try_exists().unwrap() {
+                fs::copy(directory.join(file), root.0.join(file)).unwrap();
+            }
+        }
+        let ids = ["damaged".to_owned()];
+        let mut selected =
+            eq_client_assets::items::ItemModels::open_with_graphics(&root.0, &ids).unwrap();
+        assert!(matches!(
+            selected.model("IT63"),
+            Err(eq_client_assets::LoadError::GraphicsPack(_))
+        ));
+        assert!(!selected.contains("IT10750"));
+        let mut source = Source::default();
+        let item = source.load(&root.0, "IT63", 1, &ids).unwrap();
+        assert_eq!(item.textures[0].rgba8, stock.textures[0].rgba8);
+        assert!(!source.actor_attempted);
+        assert!(
+            source
+                .load(&root.0, "IT10750", 1, &ids)
+                .unwrap()
+                .rig
+                .is_some()
+        );
+
+        let ids = ["unreadable".to_owned()];
+        assert!(matches!(
+            eq_client_assets::items::ItemModels::open_with_graphics(&root.0, &ids),
+            Err(eq_client_assets::LoadError::GraphicsPack(_))
+        ));
+        let mut source = Source::default();
+        assert!(source.load(&root.0, "IT63", 1, &ids).is_some());
+        assert!(!source.actor_attempted);
+        let actor = source
+            .load(&root.0, "IT10750", 1, &ids)
+            .expect("actor-only item after archive retry");
+        assert!(actor.rig.is_some());
+        assert!(source.actor_attempted);
     }
 
     use bevy::asset::RenderAssetUsages;
@@ -333,6 +568,7 @@ mod tests {
         use bevy::mesh::VertexAttributeValues;
 
         let directory = PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
+        check_installed_item_retries(&directory);
         let mut items = eq_client_assets::items::ActorItems::open(&directory)
             .unwrap()
             .unwrap();

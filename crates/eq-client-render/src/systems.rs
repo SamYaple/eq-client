@@ -259,6 +259,7 @@ pub(super) fn schedule(app: &mut App) {
                 .in_set(Stage::Receive),
             (
                 item_models::poll,
+                item_models::refresh,
                 outfit::poll_materials,
                 entities::reconcile,
                 entities::interpolate,

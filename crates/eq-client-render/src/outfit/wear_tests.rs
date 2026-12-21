@@ -294,3 +294,115 @@ fn received_secondary_replacement_moves_to_the_left_hand_and_preserves_the_prima
         Vec3::Y
     );
 }
+
+#[test]
+fn reordering_texture_packs_refreshes_an_unchanged_ground_item() {
+    check_retained_item::<crate::ground::GroundEntity>();
+}
+
+#[test]
+fn reordering_texture_packs_refreshes_an_unchanged_held_item() {
+    check_retained_item::<crate::character::HeldItem>();
+}
+
+fn check_retained_item<T: Component>() {
+    use crate::online::{OnlineState, testing};
+    use eq_client_core::ground::{GroundObject, ObjectUpdate};
+
+    let mut state = OnlineState::new(true);
+    let mut player = testing::player(7);
+    player.appearance.materials[TextureSlot::Primary.index()] = 42;
+    testing::admit(&mut state, 5, player);
+    testing::objects(
+        &mut state,
+        &ObjectUpdate::Spawn(GroundObject {
+            drop_id: 71,
+            model: "IT42_ACTORDEF".into(),
+            position: default(),
+            object_type: 0,
+        }),
+    );
+    let mut world = World::new();
+    let root = character(&mut world);
+    world.insert_resource(state);
+    world.insert_resource(crate::ViewerSettings::default());
+    world.insert_resource(crate::options::OptionsState::new(&default()));
+    world.init_resource::<crate::doors::Models>();
+    world.init_resource::<crate::item_models::ItemLibrary>();
+    world.init_resource::<Wardrobe>();
+
+    let mut packs = vec![String::from("first"), String::from("second")];
+    let mut retained = None;
+    for (step, ink) in [
+        Color::WHITE,
+        Color::BLACK,
+        Color::WHITE,
+        Color::srgb(0.5, 0.5, 0.5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if step == 3 {
+            packs.clear();
+        }
+        world
+            .resource_mut::<crate::ViewerSettings>()
+            .0
+            .graphics_packs
+            .clone_from(&packs);
+        world.run_system_once(crate::item_models::poll).unwrap();
+        supply_item(&mut world, ink);
+        world.run_system_once(crate::item_models::refresh).unwrap();
+        world.run_system_once(poll_materials).unwrap();
+        world.run_system_once(crate::ground::reconcile).unwrap();
+        world.run_system_once(dress).unwrap();
+
+        assert_eq!(
+            world.resource::<OnlineState>().world().session_id(),
+            Some(5)
+        );
+        assert!(
+            world
+                .get::<crate::character::AnimatedCharacter>(root)
+                .is_some()
+        );
+        let children = world
+            .query_filtered::<&Children, With<T>>()
+            .single(&world)
+            .unwrap();
+        assert_eq!(children.len(), 1);
+        assert_eq!(*retained.get_or_insert(children[0]), children[0]);
+        let drawn = world
+            .get::<MeshMaterial3d<StandardMaterial>>(children[0])
+            .unwrap();
+        let material = world
+            .resource::<Assets<StandardMaterial>>()
+            .get(&drawn.0)
+            .unwrap();
+        assert_eq!(material.base_color, ink, "selected {packs:?}");
+        packs.reverse();
+    }
+}
+
+// Supply a completed decode at the existing library seam. The material's ink
+// distinguishes two looks for the same geometry without a device or files.
+fn supply_item(world: &mut World, ink: Color) {
+    use crate::item_models::{ItemLibrary, Shape};
+
+    let material = world
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial {
+            base_color: ink,
+            ..default()
+        });
+    world.resource_mut::<ItemLibrary>().insert(
+        "IT42",
+        Shape {
+            primitives: vec![(Handle::default(), material)],
+            bounds: None,
+            flat: false,
+            actor_emitters: Arc::default(),
+            rig: None,
+        },
+    );
+}

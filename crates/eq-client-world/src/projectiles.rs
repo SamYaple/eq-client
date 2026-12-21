@@ -272,8 +272,8 @@ pub fn update(
                 Visibility::Inherited,
             ))
             .with_children(|parent| {
-                for (mesh, material) in &shape.primitives {
-                    parent.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+                for surface in shape.surfaces(&flight.model) {
+                    parent.spawn(surface);
                 }
             });
         flights.spawned = flights.spawned.saturating_add(1);
