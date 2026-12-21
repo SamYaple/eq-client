@@ -19,7 +19,22 @@ pub(super) fn register(app: &mut App) {
         .add_systems(Startup, spawn_meter)
         .add_systems(Last, show_meter);
     if log {
-        app.add_systems(Last, frame_log);
+        install_log(app);
+    }
+}
+
+fn install_log(app: &mut App) {
+    use crate::frame_trace::{Part, Trace, begin, end};
+
+    app.add_systems(Last, frame_log);
+    if app.world().contains_resource::<Trace>() {
+        app.add_systems(
+            Last,
+            (
+                begin(Part::Log).before_ignore_deferred(frame_log),
+                end(Part::Log).after_ignore_deferred(frame_log),
+            ),
+        );
     }
 }
 
@@ -444,5 +459,40 @@ mod tests {
                 .qol
                 .on(Fix::ShowFps)
         );
+    }
+
+    #[test]
+    fn frame_trace_measures_each_stage_with_the_frame_log_off_and_on() {
+        use crate::{Stage, frame_trace};
+
+        for enabled in [false, true] {
+            let mut app = app(false);
+            crate::systems::configure_stages(&mut app);
+            app.world_mut()
+                .resource_mut::<OptionsState>()
+                .options
+                .set_level(eq_client_core::options::Level::MaxFps, 0);
+            frame_trace::observe(&mut app, None);
+            crate::frame_limit::install(&mut app);
+            app.add_message::<AssetEvent<RichMaterial>>()
+                .add_message::<AssetEvent<StandardMaterial>>()
+                .add_message::<AssetEvent<Mesh>>();
+            if enabled {
+                install_log(&mut app);
+            }
+            for (stage, _) in frame_trace::STAGES {
+                app.add_systems(Update, (|| {}).in_set(stage));
+            }
+            app.add_systems(Update, frame_trace::delay.in_set(Stage::Scene));
+            app.update();
+            app.update();
+            let row = frame_trace::last(app.world().resource());
+            assert_eq!(row["wall_us"], 80_000);
+            assert_eq!(row["stages_us"]["scene"], 80_000);
+            assert_eq!(row["stages_us"]["input"], 0);
+            assert_eq!(row["outside_stages_us"], 0);
+            assert_eq!(row["last_windows_us"]["frame_log"].is_number(), enabled);
+            assert_eq!(row["last_windows_us"]["frame_limit"], 0);
+        }
     }
 }

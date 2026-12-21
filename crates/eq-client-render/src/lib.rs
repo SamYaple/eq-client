@@ -89,6 +89,7 @@ mod fastdrop;
 mod file_window;
 pub use eq_client_world::find_path;
 mod frame_limit;
+mod frame_trace;
 pub(crate) use eq_client_state::generations;
 mod give;
 pub(crate) use eq_client_world::ground;
@@ -501,6 +502,7 @@ pub fn run(
     scene(&mut app);
     navigation::install(&mut app);
     zone_navmesh::install(&mut app, navmesh);
+    frame_trace::install(&mut app);
     frame_limit::install(&mut app);
     display_options::install(&mut app);
     app.add_systems(Last, display_report::update);

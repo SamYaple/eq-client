@@ -372,7 +372,27 @@ windows keep their positions and receive only a temporary reachable fit.
 For testing, launch with `--force-qol show_fps` to keep Show FPS on over saved
 choices. The persisted option key is `show_fps`. `EQ_FPS` and `EQ_FRAME_LOG`
 remain presence-based overrides: even an empty value or `0` forces the meter
-on, as before. Only `EQ_FRAME_LOG` enables frame diagnostic logging.
+on, as before. Only `EQ_FRAME_LOG` enables the meter's diagnostic logging.
+
+To diagnose long frames, set `EQ_FRAME_TRACE` to an existing private
+directory before starting the viewer. The trace keeps the last 180 completed
+frames. It saves a new `frames-*.json` there when a frame takes at least
+50 ms. Set `EQ_FRAME_TRACE_MS` to another whole number of milliseconds,
+or 0 for manual saves only. Automatic saves are at least 15 seconds apart,
+with up to eight attempts per run. To request up to four additional saves,
+create `save-1.flag` in that directory, then `save-2.flag` and so on.
+The viewer checks for each file about four times a second and leaves it
+in place. Start with an empty directory to avoid replaying old requests.
+Wait for the file to finish writing before exiting. Keep captures private.
+
+Each row covers elapsed wall time between consecutive starts of Bevy's
+`First` schedule. The six windows measure the ordered Update stages, including
+scheduling delays and concurrent work. `outside_stages_us` includes other work,
+trace overhead and waits between frames. The limiter and optional
+`EQ_FRAME_LOG` windows in `Last` can overlap within that remainder. Do not add
+them to the total. GPU time and background writer cost are unknown. A null
+value marks an unavailable measurement. The trace contains frame numbers and
+timings, with no chat, credentials or packet contents.
 
 These choices take effect in the current session. Controls are unavailable where
 their required session feature is absent. Walk While Winded, Move While

@@ -14,10 +14,21 @@ struct FrameLimit {
 
 /// Holds the client to the frame rate the options set.
 pub(crate) fn install(app: &mut App) {
+    use crate::frame_trace::{Part, Trace, begin, end};
+
     app.insert_resource(FrameLimit {
         next: Instant::now(),
     })
     .add_systems(Last, wait_for_next_frame);
+    if app.world().contains_resource::<Trace>() {
+        app.add_systems(
+            Last,
+            (
+                begin(Part::Limit).before_ignore_deferred(wait_for_next_frame),
+                end(Part::Limit).after_ignore_deferred(wait_for_next_frame),
+            ),
+        );
+    }
 }
 
 /// Sleeps out the rest of the frame's interval; with no cap, the next frame
