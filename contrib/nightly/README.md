@@ -29,7 +29,9 @@ Each run:
   release client: in the background, with its own settings folder holding one
   login server, straight to `server` and `character`. Once in the world, a
   `--script-control` script camps out and closes the client. The report gives
-  the zone and the seconds to reach it. It refuses any login server not on a
+  the zone and the seconds to reach it. A login that never reaches the world is
+  tried once more after `retry_after_seconds` (120), since a character left
+  linkdead by a run that was cut short can refuse it for a while. It refuses any login server not on a
   loopback, private or Tailscale (100.64.0.0/10) address. The account file is a
   JSON object with `user` and `pass` (git-ignored, kept outside this folder);
   its values only ever go into the client's environment. Use an account no one

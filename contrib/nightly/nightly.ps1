@@ -161,6 +161,13 @@ try {
     } else {
         try {
             $Results.smoke_login = Invoke-SmokeLogin $exe $smoke
+            # A character left linkdead by a run that was cut short (a killed client stays in the world
+            # for a while) can refuse the next login; the server clears it, so wait and try once more.
+            if (-not $Results.smoke_login.ok -and $Results.smoke_login.retry) {
+                $Results.smoke_first_try = $Results.smoke_login.message
+                Start-Sleep -Seconds ([int](Get-Field $smoke 'retry_after_seconds' 120))
+                $Results.smoke_login = Invoke-SmokeLogin $exe $smoke 2
+            }
         } catch {
             $Results.smoke_login = [ordered]@{ ok = $false; message = $_.Exception.Message }
         }
