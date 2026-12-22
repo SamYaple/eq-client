@@ -26,7 +26,10 @@
         -55.0625
       ],
       "heading": 0,
-      "camera_distance": 120
+      "camera_distance": 120,
+      "demo": [
+        "player"
+      ]
     },
     {
       "name": "zone-freporte",
@@ -46,6 +49,9 @@
           90,
           110
         ]
+      ],
+      "demo": [
+        "player"
       ]
     },
     {
@@ -72,6 +78,9 @@
           185,
           106
         ]
+      ],
+      "demo": [
+        "player"
       ]
     },
     {
@@ -101,7 +110,10 @@
       ],
       "tolerance": {
         "tile_fraction": 0.25
-      }
+      },
+      "demo": [
+        "player"
+      ]
     },
     {
       "name": "zone-gfaydark",
@@ -113,7 +125,10 @@
         -3.84375
       ],
       "heading": 0,
-      "camera_distance": 150
+      "camera_distance": 150,
+      "demo": [
+        "player"
+      ]
     },
     {
       "name": "zone-befallen",
@@ -128,7 +143,10 @@
       "camera_distance": 120,
       "tolerance": {
         "tile_fraction": 0.25
-      }
+      },
+      "demo": [
+        "player"
+      ]
     },
     {
       "name": "zone-lavastorm",
@@ -143,7 +161,10 @@
       "camera_distance": 120,
       "tolerance": {
         "tile_fraction": 0.08
-      }
+      },
+      "demo": [
+        "player"
+      ]
     },
     {
       "name": "zone-everfrost",
@@ -155,7 +176,10 @@
         -13.9
       ],
       "heading": 0,
-      "camera_distance": 300
+      "camera_distance": 300,
+      "demo": [
+        "player"
+      ]
     },
     {
       "name": "ui-inventory",
@@ -183,8 +207,24 @@
       ]
     },
     {
+      "name": "ui-loot",
+      "guards": "Loot window with its items.",
+      "zone": "ecommons",
+      "demo": [
+        "loot"
+      ]
+    },
+    {
+      "name": "ui-merchant",
+      "guards": "Merchant window with its goods and prices.",
+      "zone": "ecommons",
+      "demo": [
+        "merchant"
+      ]
+    },
+    {
       "name": "ui-trade",
-      "guards": "Loot, merchant and trade windows with their items and coins.",
+      "guards": "Trade window with both sides, the offered items and coins.",
       "zone": "ecommons",
       "demo": [
         "trade"

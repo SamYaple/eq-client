@@ -4,7 +4,7 @@ use super::{
     parse_window_size, presets, run_client, script_session, seconds,
 };
 use clap::Parser;
-use eq_client_render::{Source, WeatherPreview};
+use eq_client_render::{Preview, Source, TradePreview, WeatherPreview};
 
 #[test]
 fn version_reports_the_same_compile_time_identity_as_startup() {
@@ -91,6 +91,40 @@ fn the_weather_demo_runs_its_sequence_or_holds_the_named_kind() {
     assert_eq!(weather(&["snow"]), Some(WeatherPreview::Snow));
     assert_eq!(weather(&["heavy-rain"]), Some(WeatherPreview::HeavyRain));
     assert!(Arguments::try_parse_from(["eq-client", "--demo-weather", "hail"]).is_err());
+}
+
+#[test]
+fn the_trade_demo_opens_every_window_or_the_named_one() {
+    let trade = |extra: &[&str]| {
+        let args =
+            Arguments::try_parse_from(["eq-client", "--demo-trade"].iter().chain(extra)).unwrap();
+        assert_eq!(mode(&args, None), Ok(Mode::Offline));
+        let Source::Offline(preview) = offline_source(&args) else {
+            panic!("an offline run has an offline source");
+        };
+        preview.trade
+    };
+    assert_eq!(trade(&[]), Some(TradePreview::All));
+    assert_eq!(trade(&["loot"]), Some(TradePreview::Loot));
+    assert_eq!(trade(&["merchant"]), Some(TradePreview::Merchant));
+    assert_eq!(trade(&["trade"]), Some(TradePreview::Trade));
+}
+
+#[test]
+fn the_player_demo_shows_only_a_player_and_conflicts_with_online() {
+    let args = Arguments::try_parse_from(["eq-client", "--demo-player"]).unwrap();
+    assert_eq!(mode(&args, None), Ok(Mode::Offline));
+    let Source::Offline(preview) = offline_source(&args) else {
+        panic!("an offline run has an offline source");
+    };
+    assert_eq!(
+        preview,
+        Preview {
+            player: true,
+            ..Preview::default()
+        }
+    );
+    assert!(Arguments::try_parse_from(["eq-client", "--demo-player", "--online"]).is_err());
 }
 
 #[test]

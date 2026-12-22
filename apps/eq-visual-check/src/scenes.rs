@@ -78,6 +78,8 @@ impl Tolerance {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Demo {
+    /// A synthetic player and nothing else.
+    Player,
     /// Synthetic moving players and creatures.
     Entities,
     /// Synthetic inventory.
@@ -88,20 +90,33 @@ pub enum Demo {
     Spellbook,
     /// Character selection.
     CharacterSelect,
-    /// Loot, merchant and trade windows.
+    /// A corpse's loot.
+    Loot,
+    /// A merchant's goods.
+    Merchant,
+    /// A trade with another player.
     Trade,
 }
 
 impl Demo {
-    const fn flag(self) -> &'static str {
+    /// The client's arguments for the preview.
+    const fn arguments(self) -> &'static [&'static str] {
         match self {
-            Self::Entities => "--demo-entities",
-            Self::Inventory => "--demo-inventory",
-            Self::Bank => "--demo-bank",
-            Self::Spellbook => "--demo-spellbook",
-            Self::CharacterSelect => "--demo-character-select",
-            Self::Trade => "--demo-trade",
+            Self::Player => &["--demo-player"],
+            Self::Entities => &["--demo-entities"],
+            Self::Inventory => &["--demo-inventory"],
+            Self::Bank => &["--demo-bank"],
+            Self::Spellbook => &["--demo-spellbook"],
+            Self::CharacterSelect => &["--demo-character-select"],
+            Self::Loot => &["--demo-trade", "loot"],
+            Self::Merchant => &["--demo-trade", "merchant"],
+            Self::Trade => &["--demo-trade", "trade"],
         }
+    }
+
+    /// Whether the preview opens one of the windows `--demo-trade` picks from.
+    const fn picks_trade_window(self) -> bool {
+        matches!(self, Self::Loot | Self::Merchant | Self::Trade)
     }
 }
 
@@ -219,6 +234,15 @@ impl SceneFile {
                     scene.name
                 );
             }
+            if scene
+                .demo
+                .iter()
+                .filter(|demo| demo.picks_trade_window())
+                .count()
+                > 1
+            {
+                bail!("scene {}: use one of loot, merchant and trade", scene.name);
+            }
             let tolerance = self.tolerance(scene);
             if tolerance.tile == 0 {
                 bail!("scene {}: tile size must be above zero", scene.name);
@@ -278,7 +302,13 @@ impl SceneFile {
         if scene.terrain_only {
             arguments.push("--terrain-only".to_owned());
         }
-        arguments.extend(scene.demo.iter().map(|demo| demo.flag().to_owned()));
+        arguments.extend(
+            scene
+                .demo
+                .iter()
+                .flat_map(|demo| demo.arguments())
+                .map(|&argument| argument.to_owned()),
+        );
         if let Some(weather) = scene.weather {
             arguments.extend(["--demo-weather".to_owned(), weather.kind().to_owned()]);
         }
@@ -341,6 +371,26 @@ mod tests {
                 .ends_with("--demo-weather snow")
         );
         assert!(file(r#"{"name": "a", "guards": "", "zone": "z", "demo": ["weather"]}"#).is_err());
+    }
+
+    #[test]
+    fn a_scene_opens_one_trade_window_at_a_time() {
+        let scenes = file(
+            r#"{"name": "a", "guards": "", "zone": "z", "demo": ["player"]},
+               {"name": "b", "guards": "", "zone": "z", "demo": ["merchant"]}"#,
+        )
+        .unwrap();
+        let ends = |scene: usize, with: &str| {
+            scenes
+                .arguments(&scenes.scenes[scene])
+                .join(" ")
+                .ends_with(with)
+        };
+        assert!(ends(0, " --demo-player"));
+        assert!(ends(1, " --demo-trade merchant"));
+        assert!(
+            file(r#"{"name": "a", "guards": "", "zone": "z", "demo": ["loot", "trade"]}"#).is_err()
+        );
     }
 
     #[test]

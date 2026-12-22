@@ -20,7 +20,7 @@ use eq_client_core::{
     WorldPosition, character_creation::Draft, creation::Rules, machine::DisplaySnapshot,
 };
 use eq_client_render::{
-    Preview, ProjectionStyle, Source, ValidationAction, ViewerConfig, WeatherPreview,
+    Preview, ProjectionStyle, Source, TradePreview, ValidationAction, ViewerConfig, WeatherPreview,
     script::{Program, Step},
 };
 use eq_network::client::ServerProtocol;
@@ -118,6 +118,10 @@ struct Arguments {
     #[arg(long = "navmesh", hide = true, conflicts_with = "no_navmesh")]
     _navmesh: bool,
 
+    /// Put a synthetic player in the offline zone, so the compass and the
+    /// player's windows show.
+    #[arg(long, conflicts_with = "online")]
+    demo_player: bool,
     /// Show synthetic moving entities offline, without connecting to a server.
     #[arg(long, conflicts_with = "online")]
     demo_entities: bool,
@@ -141,14 +145,22 @@ struct Arguments {
         default_missing_value = "0",
         value_parser = creation_draft,
         conflicts_with_all = [
-            "online", "demo_character_select", "demo_entities", "demo_inventory",
+            "online", "demo_character_select", "demo_player", "demo_entities", "demo_inventory",
             "demo_spellbook", "demo_trade", "demo_weather", "inspect_only", "bench"
         ]
     )]
     demo_character_creation: Option<Draft>,
-    /// Preview loot, merchant and trade windows with synthetic items and no network connection.
-    #[arg(long, conflicts_with = "online")]
-    demo_trade: bool,
+    /// Preview loot, merchant and trade windows with synthetic items and no
+    /// network connection: one of them, or with no value all three at once.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "KIND",
+        num_args = 0..=1,
+        default_missing_value = "all",
+        conflicts_with = "online"
+    )]
+    demo_trade: Option<DemoTrade>,
     /// Preview synthetic weather offline: one kind held steady, or with no
     /// value light rain, heavy rain, snow and clearing in sequence.
     #[arg(
@@ -364,6 +376,26 @@ struct Arguments {
     crash_test: Option<CrashTest>,
 }
 
+/// The item windows `--demo-trade` offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum DemoTrade {
+    All,
+    Loot,
+    Merchant,
+    Trade,
+}
+
+impl From<DemoTrade> for TradePreview {
+    fn from(trade: DemoTrade) -> Self {
+        match trade {
+            DemoTrade::All => Self::All,
+            DemoTrade::Loot => Self::Loot,
+            DemoTrade::Merchant => Self::Merchant,
+            DemoTrade::Trade => Self::Trade,
+        }
+    }
+}
+
 /// The synthetic weather `--demo-weather` offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum DemoWeather {
@@ -479,12 +511,13 @@ fn mode(arguments: &Arguments, script: Option<&Program>) -> Result<Mode, &'stati
             .iter()
             .any(|instruction| matches!(instruction.step(), Step::Login))
     });
-    let demo = arguments.demo_entities
+    let demo = arguments.demo_player
+        || arguments.demo_entities
         || arguments.demo_inventory
         || arguments.demo_spellbook
         || arguments.demo_character_select
         || arguments.demo_character_creation.is_some()
-        || arguments.demo_trade
+        || arguments.demo_trade.is_some()
         || arguments.demo_weather.is_some();
     if arguments.offline || arguments.inspect_only || arguments.bench.is_some() || demo {
         return if logs_in {
@@ -847,13 +880,14 @@ fn creation_draft(face: &str) -> Result<Draft, &'static str> {
 /// Configures the synthetic content of an offline run.
 fn offline_source(arguments: &Arguments) -> Source {
     Source::Offline(Preview {
+        player: arguments.demo_player,
         entities: arguments.demo_entities,
         inventory: arguments.demo_inventory,
         bank: arguments.demo_bank,
         spellbook: arguments.demo_spellbook,
         character_select: arguments.demo_character_select,
         creation: arguments.demo_character_creation.clone(),
-        trade: arguments.demo_trade,
+        trade: arguments.demo_trade.map(Into::into),
         weather: arguments.demo_weather.map(Into::into),
         ..Preview::default()
     })

@@ -197,8 +197,8 @@ and [run controls](docs/scripts/running.md).
 cargo run -p eq-client --release --locked -- --eq-dir "/path/to/EverQuest" --offline --zone ecommons
 ```
 
-Add `--demo-entities`, `--demo-inventory`, `--demo-spellbook`,
-`--demo-character-select`, `--demo-trade` or `--demo-weather` for synthetic
+Add `--demo-player`, `--demo-entities`, `--demo-inventory`,
+`--demo-spellbook`, `--demo-character-select`, `--demo-trade` or `--demo-weather` for synthetic
 previews. `--inspect-only` checks that a zone loads without opening a window,
 and `--screenshot offline.png` renders a frame in a hidden window, saves it and
 exits. These modes still need your installation and say nothing about live
