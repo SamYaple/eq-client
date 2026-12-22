@@ -243,6 +243,9 @@ impl ClientWorld {
             self.control.withdraw_basis();
             self.refresh_item_hp();
             self.show_hp();
+            if let Some(line) = self.vitals.hp_report_line(self.dying.dead()) {
+                tracing::debug!(target: "eq_client_core::vitals", "Own HP {line}");
+            }
             self.bleed_out_news();
         } else {
             changes.ignore(match self.about_another() {

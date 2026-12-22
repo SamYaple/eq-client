@@ -149,6 +149,25 @@ impl Vitals {
     }
 }
 
+impl Vitals {
+    /// One line for the own-vitals debug log: the server's report as it came,
+    /// the item HP the client adds back, and what the client then shows, so a
+    /// recorded run tells a server's change from the client's.
+    pub(super) fn hp_report_line(&self, dead: bool) -> Option<String> {
+        let report = self.reported_hp?;
+        let items = self
+            .item_hp
+            .map_or_else(|| "unknown".to_owned(), |items| items.to_string());
+        let (current, maximum) = self.hit_points(dead)?;
+        let percent = percent((current, maximum))
+            .map_or_else(|| "none".to_owned(), |percent| percent.to_string());
+        Some(format!(
+            "reported {}/{} ({:?}), item hp {items}, shown {current}/{maximum} ({percent}%)",
+            report.current, report.maximum, report.items
+        ))
+    }
+}
+
 /// The share of `maximum` that `current` is, in percent, when there is a
 /// maximum.
 pub(super) fn percent((current, maximum): (u32, u32)) -> Option<u8> {
@@ -205,6 +224,24 @@ mod tests {
         };
         assert_eq!(unknown.hit_points(false), Some((50, 100)));
         assert_eq!(Vitals::default().hit_points(false), None);
+    }
+
+    #[test]
+    fn the_hp_log_line_keeps_the_report_apart_from_what_is_shown() {
+        use ItemHitPoints::LeftOut;
+        assert_eq!(
+            reported(50, 100, LeftOut).hp_report_line(false).as_deref(),
+            Some("reported 50/100 (LeftOut), item hp 25, shown 75/125 (60%)")
+        );
+        let unknown = Vitals {
+            item_hp: None,
+            ..reported(-3, 0, LeftOut)
+        };
+        assert_eq!(
+            unknown.hp_report_line(false).as_deref(),
+            Some("reported -3/0 (LeftOut), item hp unknown, shown 0/0 (none%)")
+        );
+        assert_eq!(Vitals::default().hp_report_line(false), None);
     }
 
     #[test]
