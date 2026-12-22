@@ -8,6 +8,8 @@
 //! baked light, the directional light and up to three point lights; the
 //! sum saturates to 0-1 and multiplies the texture (stage 0 MODULATE).
 
+use bevy::math::Vec3;
+
 /// What the frame routine 0x10076f20 hands the effects, each already
 /// halved there: the zone ambient and the special ambient (the floor plus
 /// the scene's third colour, clamped to 1).
@@ -45,6 +47,25 @@ impl BaseInputs {
                 ..sun
             }),
         }
+    }
+
+    /// The most a vertex's light differs between these inputs and `other`, by
+    /// whichever effect: the ground counts the whole ambient twice, and the
+    /// floor and the sun whole.
+    #[must_use]
+    pub fn most_change(&self, other: &Self) -> f32 {
+        let sun = |inputs: &Self, channel: usize| {
+            inputs
+                .sun
+                .map_or(Vec3::ZERO, |sun| Vec3::from(sun.toward) * sun.rgb[channel])
+        };
+        (0..3)
+            .map(|channel| {
+                4.0 * (self.ambient[channel] - other.ambient[channel]).abs()
+                    + 2.0 * (self.special[channel] - other.special[channel]).abs()
+                    + 2.0 * sun(self, channel).distance(sun(other, channel))
+            })
+            .fold(0.0, f32::max)
     }
 
     /// The same without the halving, as an EQG's own effects take them.

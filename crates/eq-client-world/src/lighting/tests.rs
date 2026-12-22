@@ -92,6 +92,7 @@ fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
         .insert_resource(ViewerSettings(eq_client_state::ViewerConfig::default()))
         .init_resource::<OptionsState>()
         .init_resource::<NearbyEntities>()
+        .init_resource::<Time>()
         .add_systems(Update, update);
     app.world_mut().spawn((
         Player,
@@ -509,11 +510,11 @@ fn a_carried_light_writes_only_what_shows_it_move() {
             rgb: [0.4, 0.996, 0.996],
         }]
     };
-    scene.colour(&mut meshes, night, lamp(0), &tuning);
+    scene.colour(&mut meshes, night, lamp(0), &tuning, 0.0);
     assert_eq!(scene.written.len(), scene.meshes.len());
     scene.written.clear();
     for step in 1..=100 {
-        scene.colour(&mut meshes, night, lamp(step), &tuning);
+        scene.colour(&mut meshes, night, lamp(step), &tuning, 0.0);
         // At most half of the ground and the nearest models, never them all.
         assert!(scene.written.len() <= 11, "{}", scene.written.len());
         // Two parts of a mesh go in the same frame.
@@ -526,15 +527,15 @@ fn a_carried_light_writes_only_what_shows_it_move() {
         }
     }
     // Once it stands still, those that waited are written and then nothing.
-    scene.colour(&mut meshes, night, lamp(100), &tuning);
+    scene.colour(&mut meshes, night, lamp(100), &tuning, 0.0);
     assert!(!scene.waiting);
     scene.written.clear();
-    scene.colour(&mut meshes, night, lamp(100), &tuning);
+    scene.colour(&mut meshes, night, lamp(100), &tuning, 0.0);
     assert_eq!(scene.written, []);
 
     let mut fresh_meshes = Assets::<Mesh>::default();
     let mut fresh = crater(&mut fresh_meshes);
-    fresh.colour(&mut fresh_meshes, night, lamp(100), &tuning);
+    fresh.colour(&mut fresh_meshes, night, lamp(100), &tuning, 0.0);
     for (kept, new) in scene.meshes.iter().zip(&fresh.meshes) {
         let colours = |meshes: &Assets<Mesh>, lit: &LitMesh| {
             let mesh = meshes.get(&lit.mesh).unwrap();
@@ -557,4 +558,96 @@ fn a_carried_light_writes_only_what_shows_it_move() {
             }
         }
     }
+}
+
+/// Every colour the scene's meshes show.
+fn shown(scene: &SceneLights, meshes: &Assets<Mesh>) -> Vec<[f32; 4]> {
+    let drawn: HashMap<_, _> = scene
+        .meshes
+        .iter()
+        .map(|lit| (lit.mesh.id(), &lit.mesh))
+        .collect();
+    let mut drawn: Vec<_> = drawn.into_iter().collect();
+    drawn.sort_by_key(|(id, _)| *id);
+    drawn
+        .into_iter()
+        .flat_map(
+            |(_, mesh)| match meshes.get(mesh).unwrap().attribute(Mesh::ATTRIBUTE_COLOR) {
+                Some(bevy::mesh::VertexAttributeValues::Float32x4(all)) => all.clone(),
+                _ => panic!("no colours"),
+            },
+        )
+        .collect()
+}
+
+/// The light of an open zone as the sun stands this many degrees from
+/// overhead.
+fn sunlit(degrees: f32) -> Colouring {
+    let (away, up) = degrees.to_radians().sin_cos();
+    let sun = Sunlight {
+        rgb: [0.8; 3],
+        toward: [away, up, 0.0],
+    };
+    Colouring::Lit(BaseInputs::new([0.4; 3], [0.08; 3], Some(sun)), false, true)
+}
+
+#[test]
+fn a_turning_sun_writes_a_few_meshes_a_frame() {
+    let tuning = crate::rich_light::Tuning::default();
+    let at_once = |light: Colouring| {
+        let mut meshes = Assets::<Mesh>::default();
+        let mut scene = crater(&mut meshes);
+        scene.colour(&mut meshes, light, Vec::new(), &tuning, 0.0);
+        shown(&scene, &meshes)
+    };
+    let mut meshes = Assets::<Mesh>::default();
+    let mut scene = crater(&mut meshes);
+    // The first light reaches every mesh at once.
+    scene.colour(&mut meshes, sunlit(40.0), Vec::new(), &tuning, 0.0);
+    assert_eq!(scene.written.len(), scene.meshes.len());
+    assert!(std::mem::take(&mut scene.fresh));
+    scene.written.clear();
+
+    // A minute later the sun has turned a quarter of a degree.
+    let mut frames = |scene: &mut SceneLights, light, count| {
+        let mut writes = Vec::new();
+        for _ in 0..count {
+            scene.colour(&mut meshes, light, Vec::new(), &tuning, 0.05);
+            // One mesh, with both its parts where it has two.
+            let written: std::collections::HashSet<_> =
+                scene.written.iter().map(|part| part.0).collect();
+            assert!(written.len() <= 1, "{written:?}");
+            let parts = scene
+                .meshes
+                .iter()
+                .filter(|lit| written.contains(&lit.mesh.id()));
+            assert_eq!(scene.written.len(), parts.count());
+            writes.extend(written);
+            scene.written.clear();
+        }
+        (writes, shown(scene, &meshes))
+    };
+    // Halfway, the next minute comes: it goes on with the meshes still to do.
+    let (first, colours) = frames(&mut scene, sunlit(40.25), 20);
+    assert_ne!(colours, at_once(sunlit(40.25)));
+    assert!(!scene.spread_out);
+    let (rest, colours) = frames(&mut scene, sunlit(40.5), 45);
+    assert_eq!(colours, at_once(sunlit(40.5)));
+    assert!(std::mem::take(&mut scene.spread_out) && !scene.fresh);
+    assert!(
+        rest[..22 - first.len()]
+            .iter()
+            .all(|id| !first.contains(id))
+    );
+    // It writes nothing while the light stays as it is.
+    assert_eq!(frames(&mut scene, sunlit(40.5), 45).0.len(), 0);
+    assert!(!scene.spread_out);
+
+    // One long frame does all that has come due.
+    scene.colour(&mut meshes, sunlit(40.75), Vec::new(), &tuning, 5.0);
+    assert_eq!(shown(&scene, &meshes), at_once(sunlit(40.75)));
+    // A change that would show from one mesh to the next is never spread.
+    scene.colour(&mut meshes, sunlit(60.0), Vec::new(), &tuning, 0.0);
+    assert_eq!(shown(&scene, &meshes), at_once(sunlit(60.0)));
+    assert!(scene.fresh);
 }

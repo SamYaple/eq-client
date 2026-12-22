@@ -435,10 +435,12 @@ struct Evening {
 /// colours afresh when it is turned off.
 ///
 /// The whole of it is worked out when the zone light colours every mesh
-/// afresh (a new zone, the hour, the setting turned on). The light a torch
-/// carries rewrites only the parts near it, often as its bearer walks, and
-/// changes smoothly from one piece to the next, so those parts take the
-/// same change as before rather than the whole sea being worked again.
+/// afresh (a new zone, the setting turned on) and again when a change of the
+/// hour has reached every mesh. The light a torch carries rewrites only the
+/// parts near it, often as its bearer walks, and changes smoothly from one
+/// piece to the next, and the hour's comes to a few meshes a frame, so those
+/// parts take the same change as before rather than the whole sea being
+/// worked again.
 fn even_light(
     options: Res<eq_client_state::options::OptionsState>,
     scene: Option<ResMut<crate::lighting::SceneLights>>,
@@ -451,6 +453,7 @@ fn even_light(
         return;
     };
     let fresh = std::mem::take(&mut scene.fresh);
+    let spread_out = std::mem::take(&mut scene.spread_out);
     let written = std::mem::take(&mut scene.written);
     if !better(&options) {
         if evening.take().is_some() {
@@ -466,16 +469,12 @@ fn even_light(
             .map(|mesh| mesh.0.id())
             .collect()
     };
-    let whole = fresh
-        || evening
-            .as_ref()
-            .is_none_or(|evening| evening.meshes != handles.len());
-    if !whole {
-        let Some(evening) = evening.as_ref() else {
-            return;
-        };
+    // What was written since shows its own colours: it takes the same change,
+    // unless all of it was written.
+    let last = evening.take().filter(|_| !fresh);
+    if let Some(last) = &last {
         for (id, start, count) in written {
-            let Some(change) = evening
+            let Some(change) = last
                 .changes
                 .get(&id)
                 .and_then(|change| change.get(start..start + count))
@@ -494,9 +493,30 @@ fn even_light(
                 }
             }
         }
+    }
+    if !spread_out
+        && last
+            .as_ref()
+            .is_some_and(|last| last.meshes == handles.len())
+    {
+        *evening = last;
         return;
     }
-    let taken: Vec<Taken> = handles.iter().map(|id| taken(meshes.get(*id))).collect();
+    let taken: Vec<Taken> = handles
+        .iter()
+        .map(|id| {
+            let (positions, normals, mut colours) = taken(meshes.get(*id));
+            // The zone light's own colours, before the change they show.
+            if let Some(change) = last.as_ref().and_then(|last| last.changes.get(id)) {
+                for (colour, by) in colours.iter_mut().zip(change) {
+                    for (channel, by) in colour.iter_mut().zip(by) {
+                        *channel -= by;
+                    }
+                }
+            }
+            (positions, normals, colours)
+        })
+        .collect();
     let views: Vec<Evened<'_>> = taken
         .iter()
         .filter(|(_, _, colours)| !colours.is_empty())
@@ -1504,5 +1524,90 @@ pub(crate) mod tests {
         }
         // The side facing down keeps its own.
         assert_eq!(even[2], dark);
+    }
+
+    /// Two pieces of one sheet, one baked bright and one dim, whose colours
+    /// the zone light has just written at this much light.
+    fn two_pieces(app: &mut App, light: f32) -> [Handle<Mesh>; 2] {
+        let mut meshes = app.world_mut().resource_mut::<Assets<Mesh>>();
+        [(0.0, 0.8), (24.0, 0.4)].map(|(west, baked)| {
+            let corners = [[0.0, 0.0], [24.0, 0.0], [24.0, 24.0]];
+            meshes.add(
+                Mesh::new(
+                    bevy::mesh::PrimitiveTopology::TriangleList,
+                    bevy::asset::RenderAssetUsages::default(),
+                )
+                .with_inserted_attribute(
+                    Mesh::ATTRIBUTE_POSITION,
+                    corners.map(|[x, z]| [west + x, -2.0, z]).to_vec(),
+                )
+                .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 3])
+                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[baked * light; 4]; 3]),
+            )
+        })
+    }
+
+    #[test]
+    fn a_new_hour_is_evened_from_the_lights_own_colours() {
+        let start = |light: f32| {
+            let mut app = crate::testing::app();
+            app.init_resource::<Assets<Mesh>>()
+                .init_resource::<eq_client_state::options::OptionsState>()
+                .insert_resource(crate::lighting::SceneLights::new(
+                    "pond".to_owned(),
+                    Vec::new(),
+                    None,
+                ))
+                .add_systems(Update, even_light);
+            app.world_mut()
+                .resource_mut::<eq_client_state::options::OptionsState>()
+                .options
+                .qol
+                .set(Fix::BetterWater, true);
+            let pieces = two_pieces(&mut app, light);
+            for mesh in &pieces {
+                let surface = WaterSurface {
+                    liquid: Liquid::Water,
+                    frames: Vec::new(),
+                    frame_secs: 1.0,
+                    look: None,
+                    shown: None,
+                };
+                app.world_mut().spawn((surface, Mesh3d(mesh.clone())));
+            }
+            app.world_mut()
+                .resource_mut::<crate::lighting::SceneLights>()
+                .fresh = true;
+            app.update();
+            (app, pieces)
+        };
+        let shown = |app: &App, pieces: &[Handle<Mesh>; 2]| {
+            let meshes = app.world().resource::<Assets<Mesh>>();
+            pieces.each_ref().map(|mesh| taken(meshes.get(mesh)).2)
+        };
+        // The light falls by half, a piece at a time.
+        let (mut app, pieces) = start(1.0);
+        for (index, piece) in pieces.iter().enumerate() {
+            let baked = [0.8, 0.4][index];
+            app.world_mut()
+                .resource_mut::<Assets<Mesh>>()
+                .get_mut(piece)
+                .unwrap()
+                .insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[baked * 0.5; 4]; 3]);
+            let mut scene = app
+                .world_mut()
+                .resource_mut::<crate::lighting::SceneLights>();
+            scene.written.push((piece.id(), 0, 3));
+            scene.spread_out = index == 1;
+            app.update();
+        }
+        // As if it had been so from the start.
+        let (other, others) = start(0.5);
+        let (now, right) = (shown(&app, &pieces), shown(&other, &others));
+        for (now, right) in now.iter().flatten().zip(right.iter().flatten()) {
+            for (now, right) in now.iter().zip(right) {
+                assert!((now - right).abs() < 1e-5, "{now} {right}");
+            }
+        }
     }
 }

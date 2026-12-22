@@ -152,6 +152,12 @@ both the ambient and the sun by the vertex's weight A, but not the point lights.
 So open snow is bright at noon, while halls whose vertices carry little weight
 stay dim.
 
+The engine works this sum out on the graphics card every frame. This client writes it
+into the vertex colours, so a change of the light means new colours for the whole zone.
+The sun turns with each minute of the game's day (three seconds), which changes a colour
+by a step or two of 255: such a change reaches the meshes over two seconds, a few each
+frame. A change that would show between two meshes reaches them all in one frame.
+
 ## The effects of an EQG
 
 An EQG's placed models and its ground blended from two pictures have effects of their

@@ -39,6 +39,19 @@ enum Colouring {
     Lit(BaseInputs, bool, bool),
 }
 
+impl Colouring {
+    /// Whether meshes coloured this way and that can be drawn side by side
+    /// without the difference showing.
+    fn blends_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Lit(from, rich, dynamic), Self::Lit(to, now_rich, now_dynamic)) => {
+                (rich, dynamic) == (now_rich, now_dynamic) && from.most_change(to) <= UNSEEN_STEP
+            }
+            _ => self == other,
+        }
+    }
+}
+
 /// One drawn zone mesh whose vertices the zone light colours.
 pub struct LitMesh {
     /// The mesh.
@@ -67,8 +80,8 @@ pub struct LitMesh {
 struct Worked {
     bounds: Option<([f32; 3], [f32; 3])>,
     placed: Vec<PassLight>,
-    /// Its mesh's turn ([`TURNS`]), the same for every part of that mesh.
-    turn: usize,
+    /// Which of the scene's drawn meshes it is part of, by number.
+    mesh: usize,
     base: Vec<[f32; 3]>,
     assigned: Vec<PassLight>,
 }
@@ -102,11 +115,15 @@ pub struct SceneLights {
     turn: usize,
     /// Whether a mesh still waits for its turn.
     waiting: bool,
+    /// The small change of light on its way to every mesh.
+    spread: Spread,
     /// For a look that reworks the colours after they are written (Better
     /// Water's even light on water): whether every mesh was coloured
     /// afresh, and each part written since, by mesh, start and length.
     /// That look takes them each frame.
     pub fresh: bool,
+    /// Whether a change spread over many frames has reached every mesh.
+    pub spread_out: bool,
     /// Each part written since, by mesh, start and length.
     pub written: Vec<(AssetId<Mesh>, usize, usize)>,
 }
@@ -128,7 +145,9 @@ impl SceneLights {
             carried: Vec::new(),
             turn: 0,
             waiting: false,
+            spread: Spread::default(),
             fresh: false,
+            spread_out: false,
             written: Vec::new(),
         }
     }
@@ -145,7 +164,8 @@ impl SceneLights {
                 rgb: light.rgb.map(|channel| channel * light.level),
             })
             .collect();
-        let mut turns = HashMap::new();
+        let mut numbers = HashMap::new();
+        let mut vertices = Vec::new();
         self.worked = self
             .meshes
             .iter()
@@ -154,10 +174,15 @@ impl SceneLights {
                     .placed_at
                     .as_ref()
                     .and_then(|(positions, _)| bounds(positions));
-                let next = turns.len() % TURNS;
+                let next = numbers.len();
+                let mesh = *numbers.entry(lit.mesh.id()).or_insert(next);
+                if mesh == vertices.len() {
+                    vertices.push(0);
+                }
+                vertices[mesh] += lit.light.len();
                 Worked {
                     bounds,
-                    turn: *turns.entry(lit.mesh.id()).or_insert(next),
+                    mesh,
                     placed: bounds.map_or_else(Vec::new, |bounds| {
                         taken(lit.effect, bounds, placed.iter().copied())
                     }),
@@ -165,17 +190,22 @@ impl SceneLights {
                 }
             })
             .collect();
+        self.spread = Spread::over(&vertices);
         self.applied = None;
     }
 
     /// Colours the meshes, under the lights people carry. A mesh is written
-    /// again when the lights its draw takes change.
+    /// again when the lights its draw takes change. A change of the zone's own
+    /// light too small to see reaches the meshes over [`SPREAD_SECONDS`], of
+    /// which `seconds` have passed since the last call; any other reaches
+    /// them all now.
     fn colour(
         &mut self,
         meshes: &mut Assets<Mesh>,
         colouring: Colouring,
         carried: Vec<PassLight>,
         tuning: &crate::rich_light::Tuning,
+        seconds: f64,
     ) {
         if self.worked.len() != self.meshes.len() {
             self.prepare();
@@ -184,15 +214,30 @@ impl SceneLights {
             Colouring::White => (None, false, false),
             Colouring::Lit(inputs, rich, dynamic) => (Some(inputs), rich, dynamic),
         };
-        let refresh = self.applied != Some(colouring);
+        let refresh = self
+            .applied
+            .is_none_or(|applied| !applied.blends_with(&colouring));
+        if refresh {
+            self.spread.stop();
+        } else if self.applied != Some(colouring) {
+            self.spread.start();
+        }
+        let spreading = self.spread.left > 0;
+        let share = self.spread.share(seconds);
+        self.spread_out |= spreading && self.spread.left == 0;
+        let moved = self.waiting || carried != self.carried;
         // Nothing a draw takes can have changed: the placed lights stay put.
-        if !refresh && !self.waiting && carried == self.carried {
+        if !refresh && !spreading && !moved {
             return;
         }
         self.turn = (self.turn + 1) % TURNS;
         self.waiting = false;
         for (lit, worked) in self.meshes.iter().zip(&mut self.worked) {
-            if refresh {
+            let renew = refresh || share.contains(&worked.mesh);
+            if !renew && !moved {
+                continue;
+            }
+            if renew {
                 worked.base = match inputs {
                     Some(inputs) if !lit.additive && rich => {
                         let near = match (&lit.placed_at, worked.bounds) {
@@ -238,7 +283,7 @@ impl SceneLights {
                 ),
                 _ => Vec::new(),
             };
-            if !refresh
+            if !renew
                 && (assigned == worked.assigned
                     || worked.bounds.is_some_and(|bounds| {
                         most_change(lit.effect, bounds, &worked.assigned, &assigned) <= UNSEEN
@@ -246,7 +291,7 @@ impl SceneLights {
             {
                 continue;
             }
-            if !refresh && worked.turn != self.turn {
+            if !renew && worked.mesh % TURNS != self.turn {
                 self.waiting = true;
                 continue;
             }
@@ -623,6 +668,73 @@ const TURNS: usize = 2;
 /// it: two steps of 255.
 const UNSEEN: f32 = 2.0 / 255.0;
 
+/// The most a change of the zone's light may come to for some meshes to show
+/// it before others: eight steps of 255. A minute of the game's day changes it
+/// by a step or two.
+const UNSEEN_STEP: f32 = 8.0 / 255.0;
+
+/// How long a change of the zone's light takes to reach every mesh. The sun
+/// turns with each minute of the game's day, which is three seconds long, and
+/// a zone's colours are too many to write and send to the graphics card in
+/// one frame.
+const SPREAD_SECONDS: f64 = 2.0;
+
+/// A change of light on its way to a scene's drawn meshes, a few each frame,
+/// going round them by number.
+#[derive(Default)]
+struct Spread {
+    /// How long each mesh takes, by its share of the scene's vertices.
+    seconds: Vec<f64>,
+    /// The mesh whose turn is next.
+    next: usize,
+    /// How many meshes the change has yet to reach.
+    left: usize,
+    /// The time not yet spent on a mesh, or below zero, spent ahead.
+    time: f64,
+}
+
+impl Spread {
+    /// Nothing on its way yet, over meshes of this many vertices.
+    fn over(vertices: &[usize]) -> Self {
+        let share = |count: usize| f64::from(u32::try_from(count).unwrap_or(u32::MAX));
+        let all = share(vertices.iter().sum::<usize>().max(1));
+        Self {
+            seconds: vertices
+                .iter()
+                .map(|count| SPREAD_SECONDS * share(*count) / all)
+                .collect(),
+            ..Self::default()
+        }
+    }
+
+    /// A change sets out. One still on its way gives way to it, and the
+    /// meshes it had yet to reach come first.
+    fn start(&mut self) {
+        self.left = self.seconds.len();
+    }
+
+    /// No change is on its way any more.
+    fn stop(&mut self) {
+        (self.left, self.time) = (0, 0.0);
+    }
+
+    /// The meshes the change reaches as this much time passes.
+    fn share(&mut self, seconds: f64) -> Vec<usize> {
+        let mut share = Vec::new();
+        self.time += seconds;
+        while self.left > 0 && self.time > 0.0 {
+            share.push(self.next);
+            self.time -= self.seconds[self.next];
+            self.next = (self.next + 1) % self.seconds.len();
+            self.left -= 1;
+        }
+        if self.left == 0 {
+            self.stop();
+        }
+        share
+    }
+}
+
 /// The most the light on a vertex in a draw's box can have changed since its
 /// colours were written. A carried light moves every frame, and each writing
 /// sends the whole mesh to the graphics card again.
@@ -781,7 +893,7 @@ pub fn update(
     (eye, player, transforms): Positions,
     mut meshes: ResMut<Assets<Mesh>>,
     tuning: Option<Res<crate::rich_light::Tuning>>,
-    real: eq_client_state::real_clock::RealClock,
+    (real, time): (eq_client_state::real_clock::RealClock, Res<Time>),
 ) {
     let tuning = tuning.map_or_else(crate::rich_light::Tuning::default, |tuning| *tuning);
     let world = online.world();
@@ -833,7 +945,13 @@ pub fn update(
     let colouring = inputs.map_or(Colouring::White, |inputs| {
         Colouring::Lit(inputs, rich, dynamic)
     });
-    scene.colour(&mut meshes, colouring, carried, &tuning);
+    scene.colour(
+        &mut meshes,
+        colouring,
+        carried,
+        &tuning,
+        time.delta_secs_f64(),
+    );
 }
 
 #[cfg(test)]
