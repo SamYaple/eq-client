@@ -39,7 +39,9 @@ defaults:
 | Sit/stand toggle | Ctrl+S | Ctrl+S |
 | Use what is at the centre of the view | U | U |
 | Inventory / spellbook | I / Ctrl+B | I / Ctrl+B |
-| Target self / next | F1 / Tab | F1 / Tab |
+| Target self | F1 | F1 |
+| Swap between yourself and your last target | Tab | Unbound |
+| Target next | Unbound | Tab |
 | Spell gems / hotbuttons | Alt+1…8 / 1…0 | Alt+1…8 / 1…0 |
 | Map / Options | Backspace or M / Alt+O | Backspace or M (map fallback) / Alt+O |
 | Quest Journal | Alt+Q | Unbound |
