@@ -590,9 +590,13 @@ fn a_control_being_dragged_is_saved_as_it_goes_and_not_every_frame() {
         store.save("options.txt".into(), format!("scale = {frame}"), now);
         assert_eq!(store.text("options.txt"), Some(format!("scale = {frame}")));
         assert!(!store.pending("options.txt"), "nothing failed");
-        if !store.writing.is_empty() {
-            finish(&mut store, now);
-            writes.push(std::fs::read_to_string(&file).unwrap());
+        // A write is told by what it left in the file. One that was quick
+        // enough to be done within this frame is under way no longer.
+        finish(&mut store, now);
+        if let Ok(saved) = std::fs::read_to_string(&file)
+            && writes.last() != Some(&saved)
+        {
+            writes.push(saved);
         }
     }
     assert!((3..=4).contains(&writes.len()), "{writes:?}");
