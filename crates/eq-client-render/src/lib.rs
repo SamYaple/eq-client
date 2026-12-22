@@ -416,6 +416,7 @@ fn assemble(
     let navmesh = config.navmesh;
     let mut option_defaults = config.option_defaults;
     let forced_qol = config.forced_qol.clone();
+    let settings_directory = config.settings_directory.clone();
     seed_official_options(&config, &mut option_defaults);
     if let Some(cap) = config.max_fps {
         option_defaults.max_fps = cap;
@@ -486,7 +487,11 @@ fn assemble(
     .insert_resource(online::Updates(std::sync::Mutex::new(updates)))
     .insert_resource(outbox);
     init_presentation(&mut app);
-    app.insert_resource(options::OptionsState::new(&option_defaults).forcing(&forced_qol));
+    app.insert_resource(
+        options::OptionsState::new(&option_defaults)
+            .kept_in(settings_directory.as_deref())
+            .forcing(&forced_qol),
+    );
     app.add_plugins(platform(
         DefaultPlugins
             .set(WindowPlugin {

@@ -1,0 +1,3 @@
+fixes:
+  - "The first zone after login now uses the character's own options from the start. When the character entered the world while the client was still starting, that zone was built from the defaults, which could mean the wrong player model or the wrong version of the zone."
+  - "With a Luclin player model, other players now see your armor come off in that first zone too."

@@ -38,7 +38,7 @@ fn app(directory: &std::path::Path) -> App {
         .resource_mut::<crate::ViewerSettings>()
         .0
         .settings_directory = Some(directory.to_owned());
-    app.insert_resource(OptionsState::new(&Options::default()))
+    app.insert_resource(OptionsState::new(&Options::default()).kept_in(Some(directory)))
         .add_systems(
             Update,
             (crate::profile_files::follow, toggle, persist).chain(),
@@ -312,6 +312,44 @@ fn a_character_just_admitted_draws_by_their_own_luclin_choice() {
         chosen(&app),
         eq_client_core::player_models::LuclinModels::NONE
     );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_character_admitted_before_the_first_frame_plays_by_their_own_options() {
+    use eq_client_core::{player_models::LuclinModels, qol::Fix};
+    let directory = std::env::temp_dir().join(format!(
+        "eq-client-options-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut human = LuclinModels::NONE;
+    human.set(1, 0, Some(true));
+    let mut saved = Options {
+        luclin_models: human,
+        ..Options::default()
+    };
+    saved.qol.set(Fix::RevampedZones, true);
+    std::fs::write(
+        directory.join("options-ExampleWorld-Example.txt"),
+        saved.text(),
+    )
+    .unwrap();
+    // A session the launch began can admit the character while the client
+    // still starts, before any options loaded.
+    let mut app = app(&directory);
+    enter(&mut app, 1, "Example");
+    let own = |app: &App| {
+        let options = app.world().resource::<OptionsState>();
+        let playing = crate::profile_files::playing(app.world().resource::<OnlineState>().world());
+        let own = options.of(playing.as_ref());
+        (own.luclin_models, own.qol.on(Fix::RevampedZones))
+    };
+    assert_eq!(own(&app), (human, true));
+    app.update();
+    assert_eq!(own(&app), (human, true));
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -721,13 +759,13 @@ fn a_characters_saved_filters_read_before_they_play() {
         saved.text(),
     )
     .unwrap();
-    let state = OptionsState::new(&Options::default());
+    let state = OptionsState::new(&Options::default()).kept_in(Some(&directory));
     let profile = CharacterProfile {
         world: "ExampleWorld".into(),
         character: "Example".into(),
     };
     let titanium = state
-        .saved_options(Some(&directory), Some(&profile))
+        .of(Some(&profile))
         .chat_filters
         .for_session(eq_client_core::GameDialect::Titanium);
     assert_eq!(
@@ -737,7 +775,7 @@ fn a_characters_saved_filters_read_before_they_play() {
     assert_eq!(titanium.get(FilterCategory::Ooc), FilterMode::Hide);
     // EQMac's packet has no damage-over-time word.
     let eqmac = state
-        .saved_options(Some(&directory), Some(&profile))
+        .of(Some(&profile))
         .chat_filters
         .for_session(eq_client_core::GameDialect::EqMac);
     assert_eq!(eqmac.get(FilterCategory::DamageOverTime), FilterMode::Show);
@@ -749,7 +787,7 @@ fn a_characters_saved_filters_read_before_they_play() {
     };
     assert_eq!(
         state
-            .saved_options(Some(&directory), Some(&other))
+            .of(Some(&other))
             .chat_filters
             .for_session(eq_client_core::GameDialect::Titanium),
         eq_client_core::filters::ServerFilters::default()

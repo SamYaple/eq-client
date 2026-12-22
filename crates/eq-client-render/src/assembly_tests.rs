@@ -48,7 +48,10 @@ fn session() -> (Session, Far) {
 }
 
 fn assembled(launch: Launch) -> (App, Option<Far>) {
-    let mut config = ViewerConfig::default();
+    assembled_with(launch, ViewerConfig::default())
+}
+
+fn assembled_with(launch: Launch, mut config: ViewerConfig) -> (App, Option<Far>) {
     let (source, far) = match launch {
         Launch::Offline => (Source::Offline(Preview::default()), None),
         Launch::Login => (
@@ -153,4 +156,35 @@ fn a_login_launch_builds_and_runs() {
 #[test]
 fn a_scripted_session_launch_builds_and_runs() {
     builds_and_runs(Launch::Scripted);
+}
+
+/// A session the launch began can admit the character before the first
+/// frame, so the options know where their files are from the start.
+#[test]
+fn a_characters_own_options_are_read_before_the_first_frame() {
+    let directory =
+        std::env::temp_dir().join(format!("eq-client-assembled-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut saved = eq_client_core::options::Options::default();
+    saved.wheel_zoom = !saved.wheel_zoom;
+    std::fs::write(
+        directory.join("options-ExampleWorld-Example.txt"),
+        saved.text(),
+    )
+    .unwrap();
+    let config = ViewerConfig {
+        settings_directory: Some(directory.clone()),
+        ..ViewerConfig::default()
+    };
+    let (app, _far) = assembled_with(Launch::Scripted, config);
+    let example = profile_files::CharacterProfile {
+        world: "ExampleWorld".into(),
+        character: "Example".into(),
+    };
+    let own = app
+        .world()
+        .resource::<options::OptionsState>()
+        .of(Some(&example));
+    assert_eq!(own.wheel_zoom, saved.wheel_zoom);
+    let _ = std::fs::remove_dir_all(&directory);
 }

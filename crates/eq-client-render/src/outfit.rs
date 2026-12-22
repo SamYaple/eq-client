@@ -171,12 +171,20 @@ pub(super) fn tell_model(
     }
     let on = player.asset.luclin();
     told.tell(stamp.session_id, &on, || {
-        outbox.tell(
+        let queued = outbox.tell(
             world,
             eq_client_core::ClientCommand::Setting(
                 stamp.on(eq_client_core::settings::SettingCommand::TellArmor { on }),
             ),
-        )
+        );
+        debug!(
+            admission = stamp.session_id,
+            model = player.asset.name,
+            on,
+            queued,
+            "Told the session whether to tell others of armor"
+        );
+        queued
     });
 }
 

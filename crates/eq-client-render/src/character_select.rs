@@ -59,10 +59,7 @@ pub(super) fn update(
         Res<crate::hud::messages::Messages>,
         crate::real_clock::RealClock,
     ),
-    (mut options, settings): (
-        ResMut<crate::options::OptionsState>,
-        Res<crate::ViewerSettings>,
-    ),
+    mut options: ResMut<crate::options::OptionsState>,
 ) {
     let focused = keys.has_keyboard();
     let keys = navigation.sample(&keys.input);
@@ -129,7 +126,7 @@ pub(super) fn update(
             world: world_name.to_owned(),
             character: name.to_owned(),
         };
-        let saved = options.saved_options(settings.0.settings_directory.as_ref(), Some(&profile));
+        let saved = options.of(Some(&profile));
         (
             Some(saved.chat_filters.for_session(world.generation())),
             saved.player_trade,

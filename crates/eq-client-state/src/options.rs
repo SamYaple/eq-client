@@ -78,6 +78,16 @@ impl OptionsState {
         }
     }
 
+    /// These options, whose files are in the settings `directory`, where the
+    /// user has one. [`Self::of`] reads a character's file there before any
+    /// options load: a session the launch began can admit the character
+    /// before the first frame.
+    #[must_use]
+    pub fn kept_in(mut self, directory: Option<&std::path::Path>) -> Self {
+        self.store.directory = directory.map(std::path::Path::to_path_buf);
+        self
+    }
+
     /// These options, with `fixes` kept on for every character whatever
     /// their saved choice.
     #[must_use]
@@ -135,7 +145,8 @@ impl OptionsState {
     /// already that character's, else what [`persist`] will load for them
     /// (their own file, else the shared one, over the defaults). An
     /// admission is read before the options follow it in the frame, so what
-    /// is built for it then asks here.
+    /// is built for it then asks here, as the character list does for a
+    /// character who does not play yet.
     pub fn of(&self, profile: Option<&CharacterProfile>) -> Options {
         if self.store.loaded && self.store.profile.as_ref() == profile {
             return self.options;
@@ -150,25 +161,6 @@ impl OptionsState {
     pub fn choose_filters(&mut self, chosen: Option<eq_client_core::filters::ServerFilters>) {
         self.filters = Told::default();
         self.chosen = chosen;
-    }
-
-    /// A character's saved server filters for the generation, read from
-    /// their options file, or the shared one where they have none, before
-    /// they play: what the character list gives the session for them.
-    pub fn saved_options(
-        &self,
-        directory: Option<&std::path::PathBuf>,
-        profile: Option<&CharacterProfile>,
-    ) -> Options {
-        // Before the options first load, a store of its own reads the files.
-        let mut unopened = Store::default();
-        let store = if self.store.loaded {
-            &self.store
-        } else {
-            unopened.directory = directory.cloned();
-            &unopened
-        };
-        start_from(store.peek(&FILES, profile), &self.defaults).0
     }
 }
 
@@ -213,7 +205,8 @@ pub fn initial_player_trade(
         character: character.to_owned(),
     });
     OptionsState::new(&defaults)
-        .saved_options(directory, profile.as_ref())
+        .kept_in(directory.map(std::path::PathBuf::as_path))
+        .of(profile.as_ref())
         .player_trade
 }
 
