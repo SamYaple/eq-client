@@ -2,4 +2,4 @@
 pub(crate) use eq_client_world::body_model::*;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -341,3 +341,67 @@ fn surface_present_follows_only_the_accepted_endpoint_without_extra_distance() {
         "presentation adds no sample"
     );
 }
+
+/// A dry origin selects the program's body sphere, whose height is not the
+/// swimmer's. The surface run rises out of the water and falls back in, and
+/// it keeps the body it began with, so the sphere changes nothing in it.
+#[test]
+fn a_surface_run_keeps_the_swimmers_body_while_its_origin_is_dry() {
+    use eq_client_assets::{body::DefinitionRadius, regions::ZoneRegions};
+    use eq_client_core::{PostureState, WorldEvent};
+    let start = Instant::now();
+    let travel = |sphere: bool, degrees: f32| {
+        let mut f = Native::new(degrees.to_radians(), -0.1, false, start);
+        let world = f.app.world_mut();
+        let regions =
+            ZoneRegions::test_liquid_surface(0., eq_client_assets::regions::Liquid::Water)
+                .with_titanium_liquids();
+        let mut collision = world.resource_mut::<Collision>();
+        let pool = collision.0.take().unwrap();
+        collision.0 = Some(pool.with_liquids(crate::scene_collision::ZoneLiquids(regions.clone())));
+        let mut state = world.resource_mut::<online::OnlineState>();
+        state.regions = regions;
+        online::testing::news(
+            &mut state,
+            [
+                super::body_model::tests::header(Some(1)),
+                WorldEvent::BuffSnapshot(Vec::new()),
+                WorldEvent::Posture {
+                    spawn_id: 7,
+                    posture: PostureState::Standing,
+                },
+            ],
+        );
+        let identity = super::body_model::identity(state.world()).unwrap();
+        if sphere {
+            let body = eq_client_movement::body_model::NativeBody::read(
+                DefinitionRadius::for_testing(12.),
+                "",
+                "HUM",
+                identity,
+            )
+            .unwrap();
+            let player = world
+                .query_filtered::<Entity, With<Player>>()
+                .single(world)
+                .unwrap();
+            world
+                .entity_mut(player)
+                .insert(super::body_model::Selected::testing(body));
+        }
+        let from = f.session.position();
+        let mut dry = 0;
+        for _ in 0..50 {
+            let (request, _) = f.step(100);
+            f.accept(&request);
+            dry += u32::from(f.session.position().z > 0.);
+        }
+        assert!(dry > 0, "the run must leave the water at {degrees} degrees");
+        let to = f.session.position();
+        (to.x - from.x).hypot(to.y - from.y)
+    };
+    for degrees in [5., 10., 30., 52.] {
+        let (capsule, sphere) = (travel(false, degrees), travel(true, degrees));
+        assert_eq!(sphere.to_bits(), capsule.to_bits(), "at {degrees} degrees");
+    }
+}

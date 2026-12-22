@@ -70,8 +70,8 @@ impl Selected {
         Self { source }
     }
 
-    /// The dry body query for this frame, or None where a carrier, flight,
-    /// a mount or a missing input leaves the body unselected.
+    /// The dry body query for this frame, or None where a carrier, a surface
+    /// run, flight, a mount or a missing input leaves the body unselected.
     #[must_use]
     pub fn frame(
         self,
@@ -88,6 +88,13 @@ impl Selected {
         // boat's rider is this same body: the program has one move, and its
         // carrier link (actor +0x158) selects no other (eqgame.exe 0x48acef).
         if permissions?.fly || mounted? || controls.carrier.riding.is_some() {
+            return None;
+        }
+        // A swimmer whose surface run lifts the origin out of the water keeps
+        // the swimmer's body until the run ends. The program has one body for
+        // both; here the two differ in height, and a run ends when its body
+        // changes (6.663).
+        if controls.water.surface.active() {
             return None;
         }
         let world = online.world();
