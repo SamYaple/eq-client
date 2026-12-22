@@ -1,0 +1,2 @@
+fixes:
+  - "A script’s click that picks an object up off the ground no longer ends the script with “that object is not in this zone's list” when the object leaves the ground at once."

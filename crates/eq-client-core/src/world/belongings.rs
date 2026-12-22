@@ -79,13 +79,14 @@ impl ClientWorld {
     pub(super) fn loot_request_result(
         &mut self,
         session_id: u64,
-        created: Option<std::time::Instant>,
+        created: Option<Instant>,
         request: crate::loot::LootRequest,
         status: &crate::loot::LootRequestStatus,
+        now: Instant,
         changes: &mut Changes,
     ) {
         if self.connected {
-            if let Some(reason) = self.loot_disposed(request, (session_id, created), status) {
+            if let Some(reason) = self.loot_disposed(request, (session_id, created), status, now) {
                 changes.replies.push(Reply::LootRefused { request, reason });
             }
         } else {

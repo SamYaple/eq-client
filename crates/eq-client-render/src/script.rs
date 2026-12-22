@@ -2136,14 +2136,18 @@ fn run<'w, 's>(
             return;
         };
         // The thing must still be the one reported, every frame up to the
-        // last release: an id reused mid-click is refused, not clicked.
+        // last release: an id reused mid-click is refused, not clicked. An
+        // object picked up by the click leaves the ground, which is no fault.
+        let picked_up = script
+            .scene
+            .is_some_and(|click| click.picked_up(scene.acted));
         let named = match &step {
             Step::Click(target) | Step::RightClick(target) | Step::ClickWith { target, .. } => {
                 scene_thing(*target, online.world())
             }
             _ => None,
         };
-        if let Some(Err(reason)) = named {
+        if let Some(Err(reason)) = named.filter(|_| !picked_up) {
             script.stop(&mut keys, &mut mouse, reason);
             return;
         }

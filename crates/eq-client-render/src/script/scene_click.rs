@@ -38,6 +38,18 @@ impl SceneClick {
             },
         }
     }
+
+    /// Whether the press has taken an object off the ground, given whether
+    /// the scene says the press acted. The server's word that the object is
+    /// gone can come before the button is up again.
+    pub(super) const fn picked_up(self, acted: bool) -> bool {
+        matches!(self.thing, crate::target::Thing::Object(_))
+            && match self.stage {
+                SceneStage::Aiming | SceneStage::Gliding(..) => false,
+                SceneStage::Pressed => acted,
+                SceneStage::Released => true,
+            }
+    }
 }
 
 /// One frame of a scene click under way (checklist 6.587), through the

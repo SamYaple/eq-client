@@ -1,0 +1,2 @@
+fixes:
+  - "Loot All and Loot Corpses Automatically keep to the short pause EQEmu servers want between two items, so a server on your own network no longer ends the looting early at high frame rates."

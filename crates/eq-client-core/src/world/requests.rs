@@ -162,6 +162,9 @@ pub struct Waiting {
 struct Arrival {
     item_id: u32,
     units: u64,
+    /// When the server takes the next item request, once this one was sent:
+    /// it ends the loot for one sooner.
+    next_from: Option<Instant>,
     /// When it is waited for no more, once granted.
     until: Option<Instant>,
 }
@@ -286,6 +289,7 @@ impl ClientWorld {
                     .map(|item| Arrival {
                         item_id: item.details.id,
                         units: self.units_held(item.details.id) + units(item),
+                        next_from: None,
                         until: None,
                     });
         }
@@ -302,19 +306,13 @@ impl ClientWorld {
             .sum()
     }
 
-    /// Ends the wait for a looted item that is in the inventory now.
-    pub(super) fn looted_item_arrived(&mut self) {
+    /// Ends the wait for a granted item that is in the inventory, or that has
+    /// not come in time, once the server takes the next request.
+    pub(super) fn settle_looted_item(&mut self, now: Instant) {
         if let Some(arrival) = self.requests.arriving()
-            && self.units_held(arrival.item_id) >= arrival.units
-        {
-            self.requests.end(Asked::Loot);
-        }
-    }
-
-    /// Ends the wait for a looted item that has not come in time.
-    pub(super) fn looted_item_overdue(&mut self, now: Instant) {
-        if let Some(arrival) = self.requests.arriving()
-            && arrival.until.is_some_and(|until| until <= now)
+            && arrival.next_from.is_none_or(|from| from <= now)
+            && (arrival.until.is_some_and(|until| until <= now)
+                || self.units_held(arrival.item_id) >= arrival.units)
         {
             self.requests.end(Asked::Loot);
         }
@@ -454,6 +452,7 @@ impl ClientWorld {
         request: LootRequest,
         (session_id, created): (u64, Option<Instant>),
         status: &LootRequestStatus,
+        now: Instant,
     ) -> Option<String> {
         let Some(request) = Request::of_loot(request) else {
             // Nothing waits on a close, which has no creation time: its
@@ -464,10 +463,16 @@ impl ClientWorld {
                 _ => None,
             };
         };
+        let pace = self.rules().and_then(|rules| rules.loot_item_pace.value);
         let waiting = self.requests.queued(request, session_id, created)?;
         match status {
             LootRequestStatus::Sent => {
                 waiting.stage = Stage::Submitted;
+                if let (Request::TakeLoot { .. }, Some(arrival)) =
+                    (request, self.requests.arrival.as_mut())
+                {
+                    arrival.next_from = pace.map(|pace| now + pace);
+                }
                 None
             }
             LootRequestStatus::Refused(reason) => {

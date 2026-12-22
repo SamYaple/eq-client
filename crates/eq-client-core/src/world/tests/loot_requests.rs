@@ -381,3 +381,40 @@ fn an_item_that_never_arrives_is_waited_for_only_so_long() {
     world.tick(granted + Duration::from_secs(3), &NoSpells);
     assert_eq!(waiting(&world), []);
 }
+
+/// The server ends the loot for an item request too soon after the last, so
+/// an item that arrives at once still holds the next one back that long.
+#[test]
+fn the_next_item_waits_out_the_servers_pause() {
+    let rules = eq_network_game::server_rules::Server::Takp.rules();
+    let pause = rules.loot_item_pace.value.unwrap();
+    let mut world = asked_for(stack(PACK, 50, None), Vec::new());
+    world.play_by(rules);
+    let sent = Instant::now();
+    let request = LootRequest::Item {
+        corpse_id: 9,
+        own_id: 7,
+        place: 0,
+        auto: true,
+    };
+    let created = world
+        .requests()
+        .get(Asked::Loot)
+        .map(|waiting| waiting.stamp.created);
+    let item = stack(PACK, 50, None);
+    for event in [
+        result(request, created, LootRequestStatus::Sent),
+        WorldEvent::Loot(LootUpdate::Taken {
+            place: 0,
+            accepted: true,
+        }),
+        WorldEvent::Inventory(InventoryUpdate::Set(vec![item])),
+    ] {
+        world.apply(&WorldUpdate::Game(event), sent, &NoSpells);
+    }
+    assert_eq!(world.inventory().items().len(), 1);
+    world.tick(sent + pause / 2, &NoSpells);
+    assert_eq!(waiting(&world), ARRIVING);
+    world.tick(sent + pause, &NoSpells);
+    assert_eq!(waiting(&world), []);
+}

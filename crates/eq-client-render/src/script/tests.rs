@@ -4852,6 +4852,96 @@ fn a_spawn_replaced_mid_glide_stops_the_click_and_nothing_is_pressed() {
     assert!(seen.iter().all(|(_, down, _)| !down), "{seen:?}");
 }
 
+/// Whether a frame the stand-in scene saw is one of a kind.
+type Sight = fn(&(Vec2, bool, bool)) -> bool;
+
+/// The server's word that the object is gone ends a click that has not
+/// pressed yet, and is what a click that has pressed asked for.
+#[test]
+fn an_object_that_leaves_the_ground_ends_only_a_click_that_has_not_pressed() {
+    use eq_client_core::ground::{GroundObject, ObjectUpdate};
+    let frames = |app: &App, is: Sight| {
+        app.world()
+            .resource::<SceneSeen>()
+            .0
+            .iter()
+            .filter(|seen| is(seen))
+            .count()
+    };
+    // When it leaves: as the pointer glides, or after the press or release.
+    let moments: [(&str, Sight); 3] = [
+        ("glide", |_| true),
+        ("press", |(_, down, _)| *down),
+        ("release", |(_, _, up)| *up),
+    ];
+    for (moment, seen) in moments {
+        let mut app = scene_app(|admission, _| {
+            vec![
+                Step::Click(ClickTarget::Object {
+                    admission,
+                    drop_id: 72,
+                }),
+                Step::Wait(Duration::from_secs(1)),
+            ]
+        });
+        app.init_resource::<RunStatus>()
+            .add_systems(Update, observe.after(drive));
+        let tell = |app: &mut App, update: ObjectUpdate| {
+            let mut online = app.world_mut().resource_mut::<crate::online::OnlineState>();
+            crate::online::testing::objects(&mut online, &update);
+        };
+        tell(
+            &mut app,
+            ObjectUpdate::Spawn(GroundObject {
+                drop_id: 72,
+                model: "IT36_ACTORDEF".into(),
+                object_type: 13,
+                position: default(),
+            }),
+        );
+        let mut ms = 0;
+        while frames(&app, seen) == 0 {
+            assert!(ms < 1000, "{moment}");
+            frame_at(&mut app, ms);
+            ms += 16;
+        }
+        tell(
+            &mut app,
+            ObjectUpdate::Remove {
+                drop_id: 72,
+                taken_by: Some(7),
+            },
+        );
+        for _ in 0..4 {
+            frame_at(&mut app, ms);
+            ms += 16;
+        }
+        let pressed = moment != "glide";
+        assert_eq!(
+            stop_reason(&app).as_deref(),
+            (!pressed).then_some("that object is not in this zone's list"),
+            "{moment}"
+        );
+        assert_eq!(
+            frames(&app, |(_, down, _)| *down),
+            usize::from(pressed),
+            "{moment}"
+        );
+        if pressed {
+            assert_eq!(frames(&app, |(_, _, up)| *up), 1, "{moment}");
+            assert!(matches!(
+                app.world().resource::<Script>().current,
+                Some((Step::Wait(_), _))
+            ));
+        }
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<MouseButton>>()
+                .pressed(MouseButton::Left)
+        );
+    }
+}
+
 #[test]
 fn a_run_stopped_mid_glide_hands_the_scene_its_real_pointer() {
     let mut app = scene_app(|admission, revision| {

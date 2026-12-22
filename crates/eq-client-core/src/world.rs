@@ -466,7 +466,7 @@ impl ClientWorld {
             changes.merchant_trade = self.follow_trade(update);
         }
         self.void_requests();
-        self.looted_item_arrived();
+        self.settle_looted_item(now);
         self.attack.news(changes.reset, changes.attack_ended);
         changes
     }
@@ -481,7 +481,7 @@ impl ClientWorld {
         self.bazaar.tick(now);
         self.casting.gems.resolve(spells);
         self.expire_casts(now);
-        self.looted_item_overdue(now);
+        self.settle_looted_item(now);
     }
 
     /// The player's choice, from their options, of what a session may leave
@@ -1084,7 +1084,7 @@ impl ClientWorld {
                     color: self.consider_color(id),
                 });
             }
-            WorldEvent::LootAnswer(answer) => self.loot_answer(answer, news),
+            WorldEvent::LootAnswer(answer) => self.loot_answer(answer, now, news),
             WorldEvent::TaskAnswer(answer) => self.task_answer(answer, news),
             WorldEvent::CombatAnswer(answer) => self.combat_answer(answer, news),
             WorldEvent::Damage(damage) => self.damage(damage, now, spells, news),

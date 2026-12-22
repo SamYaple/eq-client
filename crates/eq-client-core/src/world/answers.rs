@@ -701,7 +701,12 @@ impl ClientWorld {
     }
 
     /// What became of a loot request.
-    pub(super) fn loot_answer(&mut self, answer: &Admitted<LootAnswer>, news: &mut Changes) {
+    pub(super) fn loot_answer(
+        &mut self,
+        answer: &Admitted<LootAnswer>,
+        now: Instant,
+        news: &mut Changes,
+    ) {
         let Some(event) = self.admitted(answer, news) else {
             return;
         };
@@ -711,7 +716,7 @@ impl ClientWorld {
                 request,
                 status,
             } => {
-                self.loot_request_result(answer.session_id, *created, *request, status, news);
+                self.loot_request_result(answer.session_id, *created, *request, status, now, news);
             }
         }
     }
