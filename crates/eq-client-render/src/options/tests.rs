@@ -97,7 +97,7 @@ fn forced_launch_choices_never_leak_into_shared_or_character_files() {
         app.update();
         let path = directory.join(format!("options-ExampleWorld-{name}.txt"));
         let read = Options::read(&std::fs::read_to_string(&path).unwrap(), Options::default());
-        assert_eq!(read.qol, saved.qol);
+        assert_eq!(read.qol, saved.qol.without_dangerous());
         assert!(!read.wheel_zoom);
         assert_eq!(read.combat_text_incoming[2], 77);
         let mut restarted = self::app(&directory);
@@ -116,6 +116,50 @@ fn forced_launch_choices_never_leak_into_shared_or_character_files() {
     );
     std::fs::remove_file(directory.join("options.txt")).unwrap();
     std::fs::remove_dir(directory).unwrap();
+}
+
+#[test]
+fn a_new_character_takes_over_the_shared_options_but_no_dangerous_choice() {
+    use eq_client_core::{options::Level, qol::Fix};
+    let directory = crate::profile_files::Scratch::new();
+    let mut shared = Options::default();
+    for fix in Fix::settings() {
+        shared.qol.set(fix, true);
+    }
+    shared.set_level(Level::RunSpeed, 120);
+    let text = shared.text() + "later_dangerous_choice = true\n";
+    std::fs::write(directory.0.join("options.txt"), &text).unwrap();
+    // One who chose these before keeps them all.
+    let own = directory.0.join("options-ExampleWorld-Example.txt");
+    std::fs::write(&own, &text).unwrap();
+    let mut app = app(&directory.0);
+    // At the login screen, where nobody plays yet, the shared ones hold.
+    app.update();
+    assert_eq!(app.world().resource::<OptionsState>().options, shared);
+    let safe = Options {
+        qol: shared.qol.without_dangerous(),
+        ..shared
+    };
+    assert_ne!(safe, shared);
+    for (session, name, expected) in [(1, "Example", shared), (2, "Another", safe)] {
+        enter(&mut app, session, name);
+        let profile = crate::profile_files::playing(app.world().resource::<OnlineState>().world());
+        let state = app.world().resource::<OptionsState>();
+        assert_eq!(state.of(profile.as_ref()), expected, "{name} before");
+        app.update();
+        let mut state = app.world_mut().resource_mut::<OptionsState>();
+        assert_eq!(state.options, expected, "{name}");
+        state.options.invert_y = !state.options.invert_y;
+        app.update();
+        let file = directory.0.join(format!("options-ExampleWorld-{name}.txt"));
+        let saved = std::fs::read_to_string(file).unwrap();
+        assert_eq!(saved.contains("later_dangerous_choice"), expected == shared);
+        let read = Options::read(&saved, Options::default());
+        assert_eq!(read.qol, expected.qol, "{name} saved");
+    }
+    // The shared file itself is nobody's to change by entering.
+    let after = std::fs::read_to_string(directory.0.join("options.txt")).unwrap();
+    assert_eq!(after, text);
 }
 
 #[test]

@@ -785,6 +785,18 @@ impl Settings {
             self.fixes[fix as usize] = on;
         }
     }
+
+    /// These choices without the Dangerous ones, the run speed included:
+    /// what a new character takes over from the settings all characters
+    /// start from. Each character chooses its own risks.
+    #[must_use]
+    pub fn without_dangerous(mut self) -> Self {
+        for fix in Fix::settings().filter(|fix| fix.is_unsafe()) {
+            self.set(fix, false);
+        }
+        self.run_speed_multiplier = RunSpeedMultiplier::NORMAL;
+        self
+    }
 }
 
 #[cfg(test)]
@@ -987,6 +999,16 @@ mod tests {
             assert_eq!(fix.availability(), Availability::Setting { default: false });
             assert!(!settings.on(fix), "{fix:?}");
         }
+        let mut all = settings;
+        for fix in Fix::settings() {
+            all.set(fix, true);
+        }
+        all.run_speed_multiplier = RunSpeedMultiplier::MAX;
+        let safe = all.without_dangerous();
+        for fix in Fix::settings() {
+            assert_eq!(safe.on(fix), !fix.is_unsafe(), "{fix:?}");
+        }
+        assert_eq!(safe.run_speed_multiplier, settings.run_speed_multiplier);
     }
 
     #[test]

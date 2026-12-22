@@ -637,3 +637,5 @@ Old saved `stand_when_hit` and `take_environmental_damage` values are inverted
 when read, preserving the chosen behavior. Missing values use the new OFF
 defaults. Saved files use the new keys; a valid new key wins over an old key
 regardless of their order in a file. Every Dangerous option defaults OFF.
+A character with no options file takes over the shared `options.txt`, except the
+Dangerous options and the run speed: each character chooses those for itself.

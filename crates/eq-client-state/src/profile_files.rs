@@ -471,14 +471,18 @@ impl Store {
 
     /// What `profile` would start from, read without following it: their
     /// own file, else the shared one, where it can be read.
-    pub fn peek(&self, kind: &FileKind, profile: Option<&CharacterProfile>) -> Option<String> {
-        let read = |name: &str| {
-            let text = self.read(name).and_then(|text| kind.check(text));
-            text.ok().flatten()
-        };
-        kind.file(profile)
-            .and_then(|own| read(&own))
-            .or_else(|| read(kind.shared?))
+    pub fn peek(&self, kind: &FileKind, profile: Option<&CharacterProfile>) -> Found {
+        let read = |name: &str| self.read(name).and_then(|text| kind.check(text));
+        match kind.file(profile).map(|own| read(&own)) {
+            Some(Ok(Some(text))) => return Found::Own(text),
+            Some(Err(_)) => return Found::Unreadable,
+            Some(Ok(None)) | None => {}
+        }
+        match kind.shared.map(read) {
+            Some(Ok(Some(text))) => Found::Shared(text),
+            Some(Err(_)) => Found::Unreadable,
+            Some(Ok(None)) | None => Found::Missing,
+        }
     }
 
     /// Reads a file for an owner that names its own, unsaved changes before

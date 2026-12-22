@@ -1,6 +1,6 @@
 //! The player's options: loaded for whoever is playing, saved as they
 //! change, and told to the session where it acts on them.
-use crate::profile_files::{CharacterProfile, FileKind, Store};
+use crate::profile_files::{CharacterProfile, FileKind, Found, Store};
 use bevy::prelude::*;
 use eq_client_core::food::FoodCommand;
 use eq_client_core::options::{Options, Toggle};
@@ -137,7 +137,8 @@ impl OptionsState {
         if self.store.loaded && self.store.profile.as_ref() == profile {
             return self.options;
         }
-        self.read(&self.store.peek(&FILES, profile).unwrap_or_default())
+        let (options, _) = start_from(self.store.peek(&FILES, profile), &self.defaults);
+        self.with_forced(options)
     }
 
     /// Notes the server filters given at the character list for the
@@ -164,9 +165,22 @@ impl OptionsState {
             unopened.directory = directory.cloned();
             &unopened
         };
-        let text = store.peek(&FILES, profile).unwrap_or_default();
-        Options::read(&text, self.defaults)
+        start_from(store.peek(&FILES, profile), &self.defaults).0
     }
+}
+
+/// The options a character starts from, and the lines of their file it does
+/// not know. A character with no file of their own takes over the shared
+/// one's, but none of its Dangerous choices nor a line that could be one.
+fn start_from(found: Found, defaults: &Options) -> (Options, Vec<String>) {
+    let shared = matches!(found, Found::Shared(_));
+    let (mut options, mut unknown) =
+        Options::read_keeping(&found.text().unwrap_or_default(), *defaults);
+    if shared {
+        options.qol = options.qol.without_dangerous();
+        unknown.clear();
+    }
+    (options, unknown)
 }
 
 /// The incoming trade policy the official client's saved setting means.
@@ -226,8 +240,7 @@ pub fn persist(
         return;
     };
     let state = &mut *state;
-    let text = found.text().unwrap_or_default();
-    let (saved, unknown) = Options::read_keeping(&text, state.defaults);
+    let (saved, unknown) = start_from(found, &state.defaults);
     state.forced_base = saved.qol;
     state.options = state.with_forced(saved);
     state.track_filter = state.options.track_filter;
