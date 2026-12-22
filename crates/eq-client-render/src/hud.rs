@@ -503,16 +503,7 @@ impl GemPress {
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct GemRightClick<'w, 's> {
     mouse: Res<'w, ButtonInput<MouseButton>>,
-    gems: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SpellGem,
-            &'static Interaction,
-            Has<crate::tooltip::ScriptPressed>,
-        ),
-    >,
+    gems: Query<'w, 's, (Entity, &'static SpellGem, &'static Interaction)>,
     pressed: ResMut<'w, GemPress>,
 }
 
@@ -529,11 +520,10 @@ impl GemRightClick<'_, '_> {
         }
         let under_pointer = || {
             let session = world.session_id()?;
-            let (entity, SpellGem(gem), ..) =
-                self.gems.iter().find(|(_, _, interaction, scripted)| {
-                    **interaction == Interaction::Hovered
-                        || (press && *scripted && **interaction == Interaction::Pressed)
-                })?;
+            let (entity, SpellGem(gem), _) = self
+                .gems
+                .iter()
+                .find(|(_, _, interaction)| **interaction == Interaction::Hovered)?;
             Some(GemTarget {
                 entity,
                 gem: *gem,

@@ -157,12 +157,7 @@ fn open(
     (mouse, keys): (Res<ButtonInput<MouseButton>>, crate::keys::Keys),
     state: Res<State>,
     online: Res<OnlineState>,
-    targets: Query<(
-        Entity,
-        &page::Control,
-        &Interaction,
-        Has<crate::tooltip::ScriptPressed>,
-    )>,
+    targets: Query<(Entity, &page::Control, &Interaction)>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
     mut editor: ResMut<Editor>,
     mut held: Local<Option<(Entity, u8, u64)>>,
@@ -189,17 +184,12 @@ fn open(
         }
         return;
     }
-    let hovered = targets
-        .iter()
-        .filter_map(|(entity, control, interaction, scripted)| {
-            let page::Control::Slot(cell) = control else {
-                return None;
-            };
-            (*interaction != Interaction::None)
-                .then_some((scripted, (entity, state.page * 12 + cell, admission)))
-        })
-        .max_by_key(|(scripted, _)| *scripted)
-        .map(|(_, target)| target);
+    let hovered = targets.iter().find_map(|(entity, control, interaction)| {
+        let page::Control::Slot(cell) = control else {
+            return None;
+        };
+        (*interaction != Interaction::None).then_some((entity, state.page * 12 + cell, admission))
+    });
     if mouse.just_pressed(MouseButton::Right) {
         *held = hovered;
     }

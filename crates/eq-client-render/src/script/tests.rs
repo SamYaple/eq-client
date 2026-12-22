@@ -1436,16 +1436,17 @@ fn scripted_clicks_reach_only_buttons_in_open_windows() {
             .id()
     };
     let closed = button(&mut world, Display::None);
-    let mut state = SystemState::<(Commands, Buttons, Layout, Pointers)>::new(&mut world);
-    let (_, buttons, layout, _) = state.get_mut(&mut world).unwrap();
+    let mut state =
+        SystemState::<(Commands, Buttons, Layout, Pointers, pointer::Aim)>::new(&mut world);
+    let (_, buttons, layout, ..) = state.get_mut(&mut world).unwrap();
     assert_eq!(find(ClickTarget::Give, &buttons, &layout), None);
     let open = button(&mut world, Display::Flex);
-    let (mut commands, mut buttons, layout, mut pointers) = state.get_mut(&mut world).unwrap();
+    let (mut commands, mut buttons, layout, mut pointers, aim) = state.get_mut(&mut world).unwrap();
     assert_eq!(find(ClickTarget::Give, &buttons, &layout), Some(open));
     press(
         &mut commands,
-        open,
-        ClickTarget::Give,
+        (open, marked(MouseButton::Left, ClickTarget::Give)),
+        &aim,
         &mut buttons,
         &mut pointers,
     );
@@ -4130,16 +4131,20 @@ fn scripts_set_each_combat_color_through_the_ordinary_slider_input() {
     };
     use bevy::ui::RelativeCursorPosition;
     use eq_client_core::options::Level;
-    for level in [
+    // The ends count too: each must land on the control, not beside it.
+    for (level, percent) in [
         Level::CombatTextOutgoingRed,
         Level::CombatTextOutgoingGreen,
         Level::CombatTextOutgoingBlue,
         Level::CombatTextIncomingRed,
         Level::CombatTextIncomingGreen,
         Level::CombatTextIncomingBlue,
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|level| [0, 67, 100].map(|percent| (level, percent)))
+    {
         let program = Program::parse(
-            &format!("click(\"slider\", \"{}\", 67)\n", level.key()),
+            &format!("click(\"slider\", \"{}\", {percent})\n", level.key()),
             Path::new("."),
         )
         .unwrap();
@@ -4172,7 +4177,7 @@ fn scripts_set_each_combat_color_through_the_ordinary_slider_input() {
         );
         assert_eq!(
             app.world().resource::<OptionsState>().options.level(level),
-            67
+            percent
         );
     }
 }
@@ -4474,7 +4479,7 @@ fn a_modified_click_holds_its_keys_from_the_press_until_after_the_release() {
     }
     // The press: the button and the modifier go down together.
     frame_at(&mut app, 250);
-    assert_eq!(interaction(&app, give), Interaction::Pressed);
+    assert_eq!(interaction(&app, give), Interaction::Hovered);
     assert_eq!(held(&app), (true, true));
     // The release: the button goes up first, as a person lets go,
     // so a control that acts on the release still reads Alt.
@@ -6277,15 +6282,20 @@ fn gem_take_observation(app: &App, ms: u64, button: MouseButton) -> (String, usi
     );
     if pressed {
         assert_eq!(script.clicked, Some(button), "{trace}");
+        let shown = if button == MouseButton::Left {
+            Interaction::Pressed
+        } else {
+            Interaction::Hovered
+        };
         assert!(
             matches!(
                 cell,
                 Some((
                     _,
                     Some(crate::trade::Action::Take { place: 0, .. }),
-                    Some(Interaction::Pressed),
+                    Some(interaction),
                     true
-                ))
+                )) if *interaction == shown
             ),
             "a real press must reach the original Take cell: {trace}"
         );

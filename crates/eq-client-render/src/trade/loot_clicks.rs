@@ -55,16 +55,7 @@ pub(crate) struct Buttons<'w, 's> {
     items: Option<ResMut<'w, crate::items::ItemState>>,
     keys: Option<Res<'w, ButtonInput<KeyCode>>>,
     mouse: Option<Res<'w, ButtonInput<MouseButton>>>,
-    controls: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Action,
-            &'static Interaction,
-            Has<crate::tooltip::ScriptPressed>,
-        ),
-    >,
+    controls: Query<'w, 's, (Entity, &'static Action, &'static Interaction)>,
 }
 
 impl Buttons<'_, '_> {
@@ -85,7 +76,7 @@ impl Buttons<'_, '_> {
             return if mouse.just_pressed(MouseButton::Left) && take_allowed {
                 self.controls
                     .iter()
-                    .filter_map(|(_, action, interaction, _)| match action {
+                    .filter_map(|(_, action, interaction)| match action {
                         Action::Take { place, .. } if *interaction == Interaction::Pressed => {
                             Some(Action::Take {
                                 place: *place,
@@ -100,27 +91,17 @@ impl Buttons<'_, '_> {
             };
         }
         let hovered = if mouse.just_pressed(MouseButton::Right) {
-            self.controls
-                .iter()
-                .find(|(_, action, interaction, scripted)| {
-                    matches!(action, Action::Take { .. })
-                        && *scripted
-                        && **interaction == Interaction::Pressed
-                })
-                .or_else(|| {
-                    self.controls.iter().find(|(_, action, interaction, _)| {
-                        matches!(action, Action::Take { .. })
-                            && **interaction == Interaction::Hovered
-                    })
-                })
+            self.controls.iter().find(|(_, action, interaction)| {
+                matches!(action, Action::Take { .. }) && **interaction == Interaction::Hovered
+            })
         } else {
             pressed
                 .0
                 .started()
                 .and_then(|start| self.controls.get(start.entity).ok())
-                .filter(|(_, _, i, _)| **i != Interaction::None)
+                .filter(|(_, _, i)| **i != Interaction::None)
         };
-        let over = hovered.and_then(|(entity, action, ..)| target(world, entity, *action));
+        let over = hovered.and_then(|(entity, action, _)| target(world, entity, *action));
         match pressed.0.action(mouse, now, over) {
             Some(Right::Tap(start))
                 if take_allowed

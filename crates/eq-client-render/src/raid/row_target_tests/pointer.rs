@@ -11,14 +11,6 @@ use bevy::{
 };
 use std::{path::Path, time::Duration};
 
-#[derive(Clone, Copy, Default)]
-enum Interference {
-    #[default]
-    None,
-    NativeLeftDuringScriptRight,
-    MissingMarker,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ReleaseTarget {
     #[default]
@@ -28,55 +20,36 @@ enum ReleaseTarget {
 
 #[derive(Resource, Default)]
 struct Witness {
-    interference: Interference,
+    /// The player's left button goes down during the script's right click.
+    native_left: bool,
     changed: bool,
-    captures: Vec<(bool, bool, bool, bool)>,
+    captures: Vec<(bool, bool, bool)>,
     last_left: Option<Entity>,
     after_release: ReleaseTarget,
 }
 
 fn interfere(
-    mut commands: Commands,
     script: Option<Res<Script>>,
     rows: Query<Entity, With<RaidRow>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut witness: ResMut<Witness>,
 ) {
-    if witness.changed {
+    if witness.changed || !witness.native_left {
         return;
     }
     let Some(script) = script else {
         return;
     };
     for row in &rows {
-        match witness.interference {
-            Interference::NativeLeftDuringScriptRight
-                if script.pressing(MouseButton::Right, row) =>
-            {
-                mouse.press(MouseButton::Left);
-                witness.changed = true;
-            }
-            Interference::MissingMarker if script.pressing(MouseButton::Left, row) => {
-                commands
-                    .entity(row)
-                    .remove::<crate::tooltip::ScriptPressed>();
-                witness.changed = true;
-            }
-            _ => {}
+        if script.pressing(MouseButton::Right, row) {
+            mouse.press(MouseButton::Left);
+            witness.changed = true;
         }
     }
 }
 
-type CapturedRows<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Interaction,
-        Has<crate::tooltip::ScriptPressed>,
-    ),
-    (With<RaidRow>, Changed<Interaction>),
->;
+type CapturedRows<'w, 's> =
+    Query<'w, 's, (Entity, &'static Interaction), (With<RaidRow>, Changed<Interaction>)>;
 
 fn capture(
     rows: CapturedRows<'_, '_>,
@@ -84,11 +57,10 @@ fn capture(
     mouse: Res<ButtonInput<MouseButton>>,
     mut witness: ResMut<Witness>,
 ) {
-    for (row, interaction, marker) in &rows {
+    for (row, interaction) in &rows {
         if *interaction == Interaction::Pressed {
             witness.captures.push((
                 mouse.just_pressed(MouseButton::Left),
-                marker,
                 script
                     .as_ref()
                     .is_some_and(|script| script.pressing(MouseButton::Left, row)),
@@ -332,7 +304,7 @@ fn raid_row_physical_left_uses_normal_ui_focus_and_targets_on_press_only() {
         );
         assert_eq!(
             app.world().resource::<Witness>().captures,
-            [(true, false, false, false)]
+            [(true, false, false)]
         );
         // The ordinary target request must exist in the press frame, before
         // the next PreUpdate may release the click and advance a script.
@@ -397,7 +369,7 @@ fn raid_row_scripted_left_observes_exact_origin_after_preupdate_flush() {
             app.world()
                 .resource::<Witness>()
                 .captures
-                .contains(&(true, true, true, false))
+                .contains(&(true, true, false))
         );
         // A completed executor may have retired its resource entirely.
         assert!(app.world().get_resource::<Script>().is_none_or(|script| {
@@ -410,13 +382,12 @@ fn raid_row_scripted_left_observes_exact_origin_after_preupdate_flush() {
 fn raid_row_scripted_right_with_simultaneous_native_left_never_targets() {
     for list in [RaidList::Grouped, RaidList::Ungrouped, RaidList::Notes] {
         let (mut app, _, receiver) = fixture(list);
-        app.world_mut().resource_mut::<Witness>().interference =
-            Interference::NativeLeftDuringScriptRight;
+        app.world_mut().resource_mut::<Witness>().native_left = true;
         run(&mut app, &format!("right_click({})", selector(list)));
         let witness = app.world().resource::<Witness>();
         assert!(witness.changed);
         assert!(
-            witness.captures.contains(&(true, true, false, true)),
+            witness.captures.contains(&(true, false, true)),
             "{:?}",
             witness.captures
         );
@@ -448,25 +419,11 @@ fn raid_row_scripted_right_alone_preserves_choice_without_targeting() {
         app.world()
             .resource::<Witness>()
             .captures
-            .contains(&(false, true, false, true))
+            .contains(&(false, false, true))
     );
     assert_eq!(
         app.world().resource::<RaidChoice>().0.as_deref(),
         Some("Friend")
-    );
-    assert!(receiver.try_recv().is_err());
-}
-
-#[test]
-fn raid_row_missing_script_marker_is_not_reinterpreted_as_a_native_press() {
-    let (mut app, _, receiver) = fixture(RaidList::Grouped);
-    app.world_mut().resource_mut::<Witness>().interference = Interference::MissingMarker;
-    run(&mut app, &format!("click({})", selector(RaidList::Grouped)));
-    assert!(
-        app.world()
-            .resource::<Witness>()
-            .captures
-            .contains(&(true, false, true, false))
     );
     assert!(receiver.try_recv().is_err());
 }
@@ -506,7 +463,7 @@ fn raid_row_script_hold_and_release_do_not_duplicate_the_press_request() {
         app.world()
             .resource::<Witness>()
             .captures
-            .contains(&(true, true, true, false))
+            .contains(&(true, true, false))
     );
 }
 

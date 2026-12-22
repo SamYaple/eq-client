@@ -33,26 +33,14 @@ pub(crate) struct Input<'w> {
 }
 
 impl Input<'_> {
-    /// The marker and the current executor must agree about synthetic input.
-    /// Missing/mismatched metadata never turns a scripted right press into left.
-    pub(crate) fn left_press(
-        &self,
-        entity: Entity,
-        scripted: bool,
-        mouse: &ButtonInput<MouseButton>,
-    ) -> bool {
-        if !mouse.just_pressed(MouseButton::Left) {
-            return false;
-        }
-        let left = self
-            .script
-            .as_ref()
-            .is_some_and(|script| script.pressing(MouseButton::Left, entity));
-        let right = self
-            .script
-            .as_ref()
-            .is_some_and(|script| script.pressing(MouseButton::Right, entity));
-        if scripted { left } else { !left && !right }
+    /// Whether the left button's press began on this row. A left press that
+    /// begins elsewhere while a script right-clicks the row isn't the row's.
+    pub(crate) fn left_press(&self, entity: Entity, mouse: &ButtonInput<MouseButton>) -> bool {
+        mouse.just_pressed(MouseButton::Left)
+            && !self
+                .script
+                .as_ref()
+                .is_some_and(|script| script.pressing(MouseButton::Right, entity))
     }
 
     pub(crate) fn queue(&mut self, online: &OnlineState, name: &str) {

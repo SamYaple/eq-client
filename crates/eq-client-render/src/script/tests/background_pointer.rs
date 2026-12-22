@@ -580,12 +580,13 @@ fn owned_background_clicks_and_holds_isolate_the_passive_physical_pointer() {
                 );
             }
             let seen = app.world().resource::<Recorded>();
-            // Stable held interaction is essential: OnPress consumers must not repeat.
-            assert_eq!(seen.presses, [give]);
             if button == MouseButton::Left {
+                // Stable held interaction is essential: OnPress consumers must not repeat.
+                assert_eq!(seen.presses, [give]);
                 assert_eq!(seen.left_clicks, [give]);
                 assert_eq!(seen.right_releases, [] as [Entity; 0]);
             } else {
+                assert_eq!(seen.presses, [] as [Entity; 0]);
                 assert_eq!(seen.left_clicks, [] as [Entity; 0]);
                 assert_eq!(seen.right_releases, [give]);
             }
@@ -697,7 +698,7 @@ fn a_native_right_release_cannot_complete_a_cancelled_script_gem_click() {
         for ms in [0, 10, 260] {
             frame_at(&mut app, ms);
         }
-        assert_eq!(interaction(&app, gem), Interaction::Pressed);
+        assert_eq!(interaction(&app, gem), Interaction::Hovered);
         assert!(rx.try_recv().is_err());
 
         let native = |app: &mut App, state, ms| {
@@ -784,7 +785,7 @@ fn a_native_right_release_cannot_complete_a_cancelled_script_buff_click() {
     for ms in [0, 10, 260] {
         frame_at(&mut app, ms);
     }
-    assert_eq!(interaction(&app, button), Interaction::Pressed);
+    assert_eq!(interaction(&app, button), Interaction::Hovered);
     assert!(rx.try_recv().is_err());
 
     let native = |app: &mut App, state, ms| {
@@ -881,6 +882,11 @@ fn empty_frame_over_give(app: &mut App, give: Entity, other: Entity) -> Entity {
 /// Presses and releases the real left button at `at`, as a player clicks,
 /// with no script running.
 fn native_click(app: &mut App, window: Entity, at: Vec2, from_ms: u64) {
+    native_click_with(app, window, at, MouseButton::Left, from_ms);
+}
+
+/// The same with either button.
+fn native_click_with(app: &mut App, window: Entity, at: Vec2, button: MouseButton, from_ms: u64) {
     app.world_mut().remove_resource::<Script>();
     set_focus(app, window, true);
     app.world_mut()
@@ -890,7 +896,7 @@ fn native_click(app: &mut App, window: Entity, at: Vec2, from_ms: u64) {
     frame_at(app, from_ms);
     for (offset, state) in [(10, ButtonState::Pressed), (20, ButtonState::Released)] {
         app.world_mut().write_message(MouseButtonInput {
-            button: MouseButton::Left,
+            button,
             state,
             window,
         });
@@ -1263,5 +1269,134 @@ fn a_background_control_press_raises_its_window_without_using_the_desktop_pointe
             above(&app, map, effects),
             "map stayed behind, focused={focused}"
         );
+    }
+}
+
+/// What the give button's owner reads on each frame a mouse button changes:
+/// the button's edge, and where the pointer is on the control.
+#[derive(Default, Resource)]
+struct Read(Vec<(bool, Interaction, bool, Option<Vec2>)>);
+
+fn read(
+    controls: Query<
+        (&Interaction, &bevy::ui::RelativeCursorPosition),
+        With<crate::give::GiveButton>,
+    >,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut seen: ResMut<Read>,
+) {
+    let down = mouse.get_just_pressed().next().is_some();
+    if !down && mouse.get_just_released().next().is_none() {
+        return;
+    }
+    for (interaction, pointer) in &controls {
+        seen.0
+            .push((down, *interaction, pointer.cursor_over, pointer.normalized));
+    }
+}
+
+#[test]
+fn a_control_reads_a_scripts_click_as_it_reads_a_players() {
+    let middle = Vec2::new(240.0, 360.0);
+    for button in [MouseButton::Left, MouseButton::Right] {
+        let clicked = |scripted: bool| {
+            let step = if button == MouseButton::Left {
+                Step::Click(ClickTarget::Give)
+            } else {
+                Step::RightClick(ClickTarget::Give)
+            };
+            let (mut app, window, give, _) =
+                fixture(if scripted { vec![step] } else { Vec::new() });
+            app.world_mut()
+                .entity_mut(give)
+                .insert(bevy::ui::RelativeCursorPosition::default());
+            app.init_resource::<Read>().add_systems(Update, read);
+            if scripted {
+                for ms in [0, 10, 260, 270, 280] {
+                    frame_at(&mut app, ms);
+                }
+            } else {
+                native_click_with(&mut app, window, middle, button, 0);
+            }
+            app.world_mut().remove_resource::<Read>().unwrap().0
+        };
+        let player = clicked(false);
+        let pressed = if button == MouseButton::Left {
+            Interaction::Pressed
+        } else {
+            Interaction::Hovered
+        };
+        assert_eq!(
+            player,
+            [
+                (true, pressed, true, Some(Vec2::ZERO)),
+                (false, Interaction::Hovered, true, Some(Vec2::ZERO)),
+            ]
+        );
+        assert_eq!(clicked(true), player, "{button:?}");
+    }
+}
+
+/// How often the window changed: its cursor's place, its focus and the rest
+/// of what the operating system would be asked for.
+#[derive(Default, Resource)]
+struct WindowChanges(usize);
+
+type ChangedWindow = Or<(
+    Changed<Window>,
+    Changed<bevy::window::CursorOptions>,
+    Changed<bevy::window::CursorIcon>,
+)>;
+
+fn count_window_changes(windows: Query<(), ChangedWindow>, mut changes: ResMut<WindowChanges>) {
+    changes.0 += windows.iter().count();
+}
+
+/// The condition scripts run in the background on: the player's own mouse,
+/// keyboard and focus are left alone. Writing the window's cursor position
+/// would move the real mouse, so nothing a script does may touch it.
+#[test]
+fn a_scripts_input_never_touches_the_players_cursor_or_focus() {
+    for focused in [false, true] {
+        let (mut app, entity, ..) = fixture(vec![
+            Step::Hover(ClickTarget::Attack),
+            Step::Click(ClickTarget::Give),
+            Step::RightClick(ClickTarget::Give),
+            Step::ClickWith {
+                keys: vec![KeyCode::AltLeft],
+                target: ClickTarget::Give,
+                right: true,
+            },
+            Step::HoldClick(ClickTarget::Give, Duration::from_millis(300)),
+            Step::Press(vec![KeyCode::ShiftLeft, KeyCode::KeyA]),
+            Step::Hold(vec![KeyCode::ArrowUp], Duration::from_millis(100)),
+        ]);
+        let physical = Vec2::splat(20.0);
+        app.world_mut()
+            .get_mut::<Window>(entity)
+            .unwrap()
+            .set_cursor_position(Some(physical));
+        if focused {
+            set_focus(&mut app, entity, true);
+        }
+        app.init_resource::<WindowChanges>()
+            .add_systems(Last, count_window_changes);
+        frame_at(&mut app, 0);
+        app.world_mut().resource_mut::<WindowChanges>().0 = 0;
+        for ms in (10..=4_000).step_by(10) {
+            frame_at(&mut app, ms);
+        }
+        assert_eq!(
+            app.world().resource::<RunStatus>().phase(),
+            Phase::Completed
+        );
+        assert_eq!(app.world().resource::<WindowChanges>().0, 0);
+        let window = app.world().get::<Window>(entity).unwrap();
+        assert_eq!(window.cursor_position(), Some(physical));
+        assert_eq!(window.focused, focused);
+        // The count does see a change.
+        set_focus(&mut app, entity, !focused);
+        frame_at(&mut app, 4_010);
+        assert_eq!(app.world().resource::<WindowChanges>().0, 1);
     }
 }

@@ -262,8 +262,7 @@ pub(crate) fn slide(
 ) {
     let down = |button| mouse.as_ref().is_some_and(|mouse| mouse.pressed(button));
     let left = down(MouseButton::Left);
-    // A right-click, the player's or a script's (which also marks the
-    // control pressed), and not part of a left drag.
+    // A right-click that isn't part of a left drag.
     let right_click = !left
         && mouse
             .as_ref()

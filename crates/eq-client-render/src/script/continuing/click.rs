@@ -90,13 +90,6 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     }
                 }
             }
-            press(
-                &mut *commands,
-                entity,
-                *target,
-                &mut *buttons,
-                &mut *pointers,
-            );
             let button = if matches!(
                 step,
                 Step::RightClick(_) | Step::ClickWith { right: true, .. }
@@ -105,6 +98,13 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             } else {
                 MouseButton::Left
             };
+            press(
+                &mut *commands,
+                (entity, marked(button, *target)),
+                aim,
+                &mut *buttons,
+                &mut *pointers,
+            );
             if let Step::ClickWith {
                 keys: modifiers, ..
             } = step
@@ -164,8 +164,8 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 };
                 press(
                     &mut *commands,
-                    entity,
-                    *target,
+                    (entity, Interaction::Pressed),
+                    aim,
                     &mut *buttons,
                     &mut *pointers,
                 );

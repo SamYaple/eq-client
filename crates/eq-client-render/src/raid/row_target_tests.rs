@@ -308,20 +308,6 @@ fn raid_row_queue_refusal_keeps_target_and_does_not_replay() {
 mod pointer;
 
 #[test]
-fn raid_row_marker_without_current_script_origin_fails_closed() {
-    let (mut app, row, receiver) = fixture(RaidList::Grouped);
-    app.world_mut()
-        .entity_mut(row)
-        .insert(crate::tooltip::ScriptPressed);
-    click(&mut app, row);
-    assert!(receiver.try_recv().is_err());
-    assert_eq!(
-        app.world().resource::<RaidChoice>().0.as_deref(),
-        Some("Friend")
-    );
-}
-
-#[test]
 fn raid_row_confirmation_at_capture_or_consume_discards_the_request() {
     for at_capture in [false, true] {
         let (mut app, row, receiver) = fixture(RaidList::Grouped);

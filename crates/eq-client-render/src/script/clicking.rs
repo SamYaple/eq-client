@@ -183,13 +183,24 @@ pub(super) fn aim_click(
         }
         entity
     };
-    if let ClickTarget::MapLabel(name) = target {
-        let at = aim
-            .map
-            .as_ref()
-            .and_then(|map| map.label_point(heading, name))
-            .and_then(|local| aim.local_point(heading, local))
-            .ok_or("the map label is missing, hidden or ambiguous")?;
+    // Where on the control the click goes, when the middle isn't the place.
+    let place = match target {
+        ClickTarget::MapLabel(name) => Some(
+            aim.map
+                .as_ref()
+                .and_then(|map| map.label_point(heading, name))
+                .and_then(|local| aim.local_point(heading, local))
+                .ok_or("the map label is missing, hidden or ambiguous")?,
+        ),
+        ClickTarget::Slider(_, percent) => match buttons.get(heading) {
+            Ok((.., (Some(slider), ..))) => {
+                aim.across(heading, slider.across(f32::from(percent) / 100.0))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(at) = place {
         script
             .glide
             .get_or_insert_with(|| pointer::Glide {
@@ -215,28 +226,54 @@ pub(super) fn aim_click(
     }
 }
 
-/// Marks a found control pressed, a slider where the setting is to go; the
-/// focus system clears it next frame. No pointer rests on it, so it shows no
-/// tooltip.
+/// What a control shows as a button goes down on it, as Bevy's UI focus
+/// marks it: the left button presses it, and any other leaves it hovered.
+pub(super) fn marked(button: MouseButton, target: ClickTarget) -> Interaction {
+    // A script's right click on a raid row is documented to select the row
+    // without targeting. A person's does nothing there, so this is a
+    // script's alone.
+    if button == MouseButton::Left
+        || matches!(
+            target,
+            ClickTarget::RaidRow(..) | ClickTarget::RaidNotesRow(_)
+        )
+    {
+        Interaction::Pressed
+    } else {
+        Interaction::Hovered
+    }
+}
+
+/// Gives the control the script pointer is on what Bevy's UI focus gives one
+/// the real pointer is on, so its owner reads both alike. It shows no tooltip
+/// for a click.
 pub(super) fn press(
     commands: &mut Commands,
-    entity: Entity,
-    target: impl Into<Option<ClickTarget>>,
+    (entity, marked): (Entity, Interaction),
+    aim: &pointer::Aim,
     buttons: &mut Buttons,
     pointers: &mut Pointers,
 ) {
     commands
         .entity(entity)
         .insert(crate::tooltip::ScriptPressed);
-    let Ok((_, mut interaction, .., (slider, ..))) = buttons.get_mut(entity) else {
+    let Ok((_, mut interaction, ..)) = buttons.get_mut(entity) else {
         return;
     };
-    if let (Some(ClickTarget::Slider(_, percent)), Some(slider), Ok(mut pointer)) =
-        (target.into(), slider, pointers.get_mut(entity))
-    {
-        pointer.normalized = Some(Vec2::new(slider.across(f32::from(percent) / 100.0), 0.0));
+    if marked == Interaction::Pressed {
+        // Even one still pressed reads as pressed afresh.
+        *interaction = marked;
+    } else {
+        interaction.set_if_neq(marked);
     }
-    *interaction = Interaction::Pressed;
+    rest(entity, aim, pointers);
+}
+
+/// Where the script pointer is over a control, for one that reads it.
+pub(super) fn rest(entity: Entity, aim: &pointer::Aim, pointers: &mut Pointers) {
+    if let Ok(mut relative) = pointers.get_mut(entity) {
+        relative.set_if_neq(aim.relative(entity));
+    }
 }
 
 /// Whether a node and every node above it are laid out, as a pointer needs

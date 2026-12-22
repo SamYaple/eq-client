@@ -448,17 +448,8 @@ impl DisbandPress {
     }
 }
 
-type RowInputs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Interaction,
-        &'static RaidRow,
-        Has<crate::tooltip::ScriptPressed>,
-    ),
-    Changed<Interaction>,
->;
+type RowInputs<'w, 's> =
+    Query<'w, 's, (Entity, &'static Interaction, &'static RaidRow), Changed<Interaction>>;
 
 type DisbandInput<'w, 's> = (
     Option<Res<'w, Messages>>,
@@ -476,11 +467,11 @@ pub(crate) fn capture_target(
 ) {
     let world = online.world();
     let identity = (world.session_id(), world.raid_revision());
-    for (entity, interaction, row, scripted) in &rows {
+    for (entity, interaction, row) in &rows {
         if row.identity == identity
             && row.list != RaidList::Looters
             && *interaction == Interaction::Pressed
-            && targeting.left_press(entity, scripted, &mouse)
+            && targeting.left_press(entity, &mouse)
         {
             targeting.queue(&online, &row.name);
         }

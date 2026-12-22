@@ -78,16 +78,7 @@ pub(super) type SlotPress = Press<Target>;
 pub(crate) struct Buttons<'w, 's> {
     clock: crate::real_clock::RealClock<'w>,
     mouse: Res<'w, ButtonInput<MouseButton>>,
-    controls: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Interaction,
-            &'static SlotButton,
-            Has<crate::tooltip::ScriptPressed>,
-        ),
-    >,
+    controls: Query<'w, 's, (Entity, &'static Interaction, &'static SlotButton)>,
 }
 
 impl Buttons<'_, '_> {
@@ -100,19 +91,14 @@ impl Buttons<'_, '_> {
         let hovered = if self.mouse.just_pressed(MouseButton::Right) {
             self.controls
                 .iter()
-                .find(|(_, i, _, scripted)| *scripted && **i == Interaction::Pressed)
-                .or_else(|| {
-                    self.controls
-                        .iter()
-                        .find(|(_, i, ..)| **i == Interaction::Hovered)
-                })
+                .find(|(_, i, _)| **i == Interaction::Hovered)
         } else {
             press
                 .started()
                 .and_then(|start| self.controls.get(start.entity).ok())
-                .filter(|(_, i, ..)| **i != Interaction::None)
+                .filter(|(_, i, _)| **i != Interaction::None)
         };
-        let over = hovered.and_then(|(entity, _, slot, _)| {
+        let over = hovered.and_then(|(entity, _, slot)| {
             inventory.items().get(&slot.0).map(|item| Target {
                 entity,
                 slot: slot.0,

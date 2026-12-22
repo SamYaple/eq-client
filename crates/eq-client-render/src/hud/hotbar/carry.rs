@@ -327,7 +327,6 @@ type Controls<'w, 's> = Query<
         Option<&'static Pickable>,
         Has<crate::clicks::OnPress>,
         Option<&'static RelativeCursorPosition>,
-        Has<crate::tooltip::ScriptPressed>,
     ),
 >;
 
@@ -434,14 +433,13 @@ pub(crate) fn route(
     let Some(mut held) = presses.held else {
         return;
     };
-    let over_source =
-        controls
-            .get(held.entity)
-            .ok()
-            .map(|(_, interaction, _, _, relative, scripted)| {
-                *interaction != Interaction::None
-                    && (scripted || relative.is_some_and(RelativeCursorPosition::cursor_over))
-            });
+    let over_source = controls
+        .get(held.entity)
+        .ok()
+        .map(|(_, interaction, _, _, relative)| {
+            *interaction != Interaction::None
+                && relative.is_some_and(RelativeCursorPosition::cursor_over)
+        });
     // A layout switch can reuse the same entity for another social. Compare
     // the shortcut captured on press before turning a release into a click.
     if over_source.is_none()
@@ -492,20 +490,18 @@ pub(crate) fn route(
     presses.taken = true;
     button.cancel();
     if let Some(hotkey) = carry.0 {
-        let over = controls
-            .iter()
-            .find_map(
-                |(_, interaction, pickable, _, relative, scripted)| match pickable {
+        let over =
+            controls
+                .iter()
+                .find_map(|(_, interaction, pickable, _, relative)| match pickable {
                     Some(Pickable(Source::Slot(index)))
                         if *interaction != Interaction::None
-                            && (scripted
-                                || relative.is_some_and(RelativeCursorPosition::cursor_over)) =>
+                            && relative.is_some_and(RelativeCursorPosition::cursor_over) =>
                     {
                         Some(*index)
                     }
                     _ => None,
-                },
-            );
+                });
         match over {
             Some(index) if held.source != Source::Slot(index) => {
                 carry.0 = put_down(&mut bindings, index, hotkey);

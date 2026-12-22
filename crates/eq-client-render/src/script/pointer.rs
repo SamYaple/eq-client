@@ -275,6 +275,29 @@ impl Aim<'_, '_> {
         point.is_finite().then_some(point)
     }
 
+    /// The point this far across a control, from -0.5 at its left edge to
+    /// 0.5 at its right, and halfway down it. It stays just inside the ends,
+    /// because a point on the edge itself is off the control.
+    pub(super) fn across(&self, entity: Entity, across: f32) -> Option<Vec2> {
+        let across = across.clamp(-0.499, 0.499);
+        let (_, transform, node, ..) = self.nodes.get(entity).ok()?;
+        let point = transform.transform_point2(node.size() * Vec2::new(across, 0.0)) / self.scale();
+        point.is_finite().then_some(point)
+    }
+
+    /// Where the script pointer is over a control, as Bevy's UI focus says
+    /// where the real one is.
+    pub(super) fn relative(&self, entity: Entity) -> bevy::ui::RelativeCursorPosition {
+        let point = self.at() * self.scale();
+        self.nodes.get(entity).map_or_else(
+            |_| default(),
+            |(_, transform, node, ..)| bevy::ui::RelativeCursorPosition {
+                cursor_over: self.covers(entity, point),
+                normalized: node.normalize_point(*transform, point),
+            },
+        )
+    }
+
     /// The middle of a laid-out control, in the window's logical pixels.
     pub(super) fn middle(&self, entity: Entity) -> Option<Vec2> {
         let (_, transform, ..) = self.nodes.get(entity).ok()?;
@@ -403,24 +426,26 @@ impl Aim<'_, '_> {
         )
     }
 
+    /// Whether a node is drawn at a physical point, unclipped.
+    fn covers(&self, entity: Entity, point: Vec2) -> bool {
+        self.nodes
+            .get(entity)
+            .is_ok_and(|(_, transform, node, _, visibility, ..)| {
+                visibility.is_none_or(|visibility| visibility.get())
+                    && node.size().cmpgt(Vec2::ZERO).all()
+                    && node.contains_point(*transform, point)
+                    && bevy::ui::clip_check_recursive(point, entity, &self.clipping, &self.parents)
+            })
+    }
+
     fn top(&self, at: Vec2) -> Option<(Entity, bool)> {
         let point = at * self.scale();
         self.nodes
             .iter()
-            .filter(
-                |(entity, transform, node, _, visibility, focus, interactive)| {
-                    (*interactive || focus.is_none_or(|focus| *focus == FocusPolicy::Block))
-                        && visibility.is_none_or(|visibility| visibility.get())
-                        && node.size().cmpgt(Vec2::ZERO).all()
-                        && node.contains_point(**transform, point)
-                        && bevy::ui::clip_check_recursive(
-                            point,
-                            *entity,
-                            &self.clipping,
-                            &self.parents,
-                        )
-                },
-            )
+            .filter(|(entity, _, _, _, _, focus, interactive)| {
+                (*interactive || focus.is_none_or(|focus| *focus == FocusPolicy::Block))
+                    && self.covers(*entity, point)
+            })
             .max_by_key(|(_, _, _, stack, ..)| stack.map_or(0, |stack| stack.0))
             .map(|(entity, .., interactive)| (entity, interactive))
     }

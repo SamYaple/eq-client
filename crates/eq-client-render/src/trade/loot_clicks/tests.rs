@@ -117,17 +117,8 @@ fn fixture(skin: bool, no_drop_item: bool) -> (App, Receiver<ClientCommand>, [En
     (app, rx, cells)
 }
 
-fn right_press(app: &mut App, cell: Entity, scripted: bool) {
-    *app.world_mut().get_mut::<Interaction>(cell).unwrap() = if scripted {
-        Interaction::Pressed
-    } else {
-        Interaction::Hovered
-    };
-    if scripted {
-        app.world_mut()
-            .entity_mut(cell)
-            .insert(crate::tooltip::ScriptPressed);
-    }
+fn right_press(app: &mut App, cell: Entity) {
+    *app.world_mut().get_mut::<Interaction>(cell).unwrap() = Interaction::Hovered;
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
         .press(MouseButton::Right);
@@ -219,50 +210,44 @@ fn request_at(app: &App, rx: &Receiver<ClientCommand>, expected_place: u16, auto
 }
 
 #[test]
-fn competing_hover_cannot_redirect_a_right_gesture_or_hide_a_scripted_press() {
+fn competing_hover_cannot_redirect_a_right_gesture() {
     for skin in [false, true] {
-        for scripted in [false, true] {
-            for no_drop in [false, true] {
-                let (mut app, rx, cells) = fixture(skin, no_drop);
-                // A populated row-one press must survive an empty row-zero hover.
-                crate::online::testing::news(
-                    &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
-                    [WorldEvent::Loot(LootUpdate::Taken {
-                        place: 0,
-                        accepted: true,
-                    })],
-                );
-                if scripted {
-                    *app.world_mut().get_mut::<Interaction>(cells[0]).unwrap() =
-                        Interaction::Hovered;
-                }
-                right_press(&mut app, cells[1], scripted);
-                assert!(rx.try_recv().is_err());
-                // Check the original cell on release, independent of query order.
-                for cell in cells {
-                    *app.world_mut().get_mut::<Interaction>(cell).unwrap() = Interaction::Hovered;
-                }
-                app.world_mut()
-                    .resource_mut::<ButtonInput<MouseButton>>()
-                    .release(MouseButton::Right);
-                app.update();
-                if no_drop {
-                    assert!(rx.try_recv().is_err());
-                    assert!(matches!(
-                        app.world().resource::<crate::confirm::Asked>().question(),
-                        Some(crate::confirm::Question::LootNoDrop {
-                            place: 1,
-                            auto: true,
-                            ..
-                        })
-                    ));
-                    app.world_mut()
-                        .resource_mut::<crate::confirm::Asked>()
-                        .give(true);
-                    app.update();
-                }
-                request_at(&app, &rx, 1, true);
+        for no_drop in [false, true] {
+            let (mut app, rx, cells) = fixture(skin, no_drop);
+            // The press is on row one, and row zero is already empty.
+            crate::online::testing::news(
+                &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+                [WorldEvent::Loot(LootUpdate::Taken {
+                    place: 0,
+                    accepted: true,
+                })],
+            );
+            right_press(&mut app, cells[1]);
+            assert!(rx.try_recv().is_err());
+            // Check the original cell on release, independent of query order.
+            for cell in cells {
+                *app.world_mut().get_mut::<Interaction>(cell).unwrap() = Interaction::Hovered;
             }
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .release(MouseButton::Right);
+            app.update();
+            if no_drop {
+                assert!(rx.try_recv().is_err());
+                assert!(matches!(
+                    app.world().resource::<crate::confirm::Asked>().question(),
+                    Some(crate::confirm::Question::LootNoDrop {
+                        place: 1,
+                        auto: true,
+                        ..
+                    })
+                ));
+                app.world_mut()
+                    .resource_mut::<crate::confirm::Asked>()
+                    .give(true);
+                app.update();
+            }
+            request_at(&app, &rx, 1, true);
         }
     }
 }
@@ -292,7 +277,7 @@ fn own_no_drop_loot_never_asks_in_either_ui_or_destination() {
                     .options
                     .loot_no_drop = LootNoDrop::Ask;
                 if auto {
-                    right_press(&mut app, cells[0], false);
+                    right_press(&mut app, cells[0]);
                     right_release(&mut app, Some(cells[0]));
                 } else {
                     crate::clicks::testing::press(&mut app, Some(cells[0]));
@@ -321,22 +306,20 @@ fn real_ordinary_and_skinned_cells_keep_both_button_destinations() {
             rx.try_recv().is_err(),
             "left release must not queue an auto request"
         );
-        right_press(&mut app, cells[1], false);
+        right_press(&mut app, cells[1]);
         right_release(&mut app, Some(cells[1]));
         assert!(
             rx.try_recv().is_err(),
             "pending pickup excludes another item request"
         );
-        for scripted in [false, true] {
-            let (mut app, rx, cells) = fixture(skin, false);
-            right_press(&mut app, cells[0], scripted);
-            assert!(
-                rx.try_recv().is_err(),
-                "right press waits for same-cell release"
-            );
-            right_release(&mut app, Some(cells[0]));
-            request(&app, &rx, true);
-        }
+        let (mut app, rx, cells) = fixture(skin, false);
+        right_press(&mut app, cells[0]);
+        assert!(
+            rx.try_recv().is_err(),
+            "right press waits for same-cell release"
+        );
+        right_release(&mut app, Some(cells[0]));
+        request(&app, &rx, true);
     }
 }
 
@@ -344,44 +327,42 @@ fn real_ordinary_and_skinned_cells_keep_both_button_destinations() {
 fn right_loot_courtesy_uses_the_real_release_and_keeps_no_drop_consent() {
     use crate::online::{OnlineState, testing};
     for skin in [false, true] {
-        for scripted in [false, true] {
-            let (mut app, rx, cells) = fixture(skin, true);
-            {
-                let mut online = app.world_mut().resource_mut::<OnlineState>();
-                testing::spell(
-                    &mut online,
-                    eq_client_core::SpellUpdate::Began {
-                        caster_id: 7,
-                        spell_id: 42,
-                        duration_ms: 1000,
-                    },
-                );
-            }
-            right_press(&mut app, cells[0], scripted);
-            right_release(&mut app, Some(cells[0]));
-            assert!(rx.try_recv().is_err());
-            assert!(
-                app.world()
-                    .resource::<crate::confirm::Asked>()
-                    .question()
-                    .is_none()
+        let (mut app, rx, cells) = fixture(skin, true);
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            testing::spell(
+                &mut online,
+                eq_client_core::SpellUpdate::Began {
+                    caster_id: 7,
+                    spell_id: 42,
+                    duration_ms: 1000,
+                },
             );
-            testing::casting_options(&mut app.world_mut().resource_mut::<OnlineState>(), true);
-            app.update();
-            assert!(rx.try_recv().is_err(), "the refused release was not queued");
-            right_press(&mut app, cells[0], scripted);
-            right_release(&mut app, Some(cells[0]));
-            assert!(matches!(
-                app.world().resource::<crate::confirm::Asked>().question(),
-                Some(crate::confirm::Question::LootNoDrop { auto: true, .. })
-            ));
-            assert!(rx.try_recv().is_err());
-            app.world_mut()
-                .resource_mut::<crate::confirm::Asked>()
-                .give(true);
-            app.update();
-            request(&app, &rx, true);
         }
+        right_press(&mut app, cells[0]);
+        right_release(&mut app, Some(cells[0]));
+        assert!(rx.try_recv().is_err());
+        assert!(
+            app.world()
+                .resource::<crate::confirm::Asked>()
+                .question()
+                .is_none()
+        );
+        testing::casting_options(&mut app.world_mut().resource_mut::<OnlineState>(), true);
+        app.update();
+        assert!(rx.try_recv().is_err(), "the refused release was not queued");
+        right_press(&mut app, cells[0]);
+        right_release(&mut app, Some(cells[0]));
+        assert!(matches!(
+            app.world().resource::<crate::confirm::Asked>().question(),
+            Some(crate::confirm::Question::LootNoDrop { auto: true, .. })
+        ));
+        assert!(rx.try_recv().is_err());
+        app.world_mut()
+            .resource_mut::<crate::confirm::Asked>()
+            .give(true);
+        app.update();
+        request(&app, &rx, true);
     }
 }
 
@@ -390,7 +371,7 @@ fn right_release_off_cell_stale_item_and_script_cancellation_queue_nothing() {
     for skin in [false, true] {
         for outcome in [0, 1, 2, 3, 4, 5] {
             let (mut app, rx, cells) = fixture(skin, false);
-            right_press(&mut app, cells[0], outcome == 3);
+            right_press(&mut app, cells[0]);
             match outcome {
                 0 => right_release(&mut app, Some(cells[1])),
                 1 => right_release(&mut app, None),
@@ -440,7 +421,7 @@ fn both_destinations_require_an_empty_cursor_even_after_confirmation() {
                 let (mut app, rx, cells) = fixture(skin, after_question);
                 if after_question {
                     if auto {
-                        right_press(&mut app, cells[0], false);
+                        right_press(&mut app, cells[0]);
                         right_release(&mut app, Some(cells[0]));
                     } else {
                         crate::clicks::testing::click(&mut app, cells[0]);
@@ -464,7 +445,7 @@ fn both_destinations_require_an_empty_cursor_even_after_confirmation() {
                         .give(true);
                     app.update();
                 } else if auto {
-                    right_press(&mut app, cells[0], false);
+                    right_press(&mut app, cells[0]);
                     right_release(&mut app, Some(cells[0]));
                 } else {
                     crate::clicks::testing::click(&mut app, cells[0]);
@@ -505,7 +486,7 @@ fn no_drop_yes_retains_the_original_button_and_no_never_sends() {
             for yes in [false, true] {
                 let (mut app, rx, cells) = fixture(skin, true);
                 if auto {
-                    right_press(&mut app, cells[0], false);
+                    right_press(&mut app, cells[0]);
                     right_release(&mut app, Some(cells[0]));
                 } else {
                     crate::clicks::testing::click(&mut app, cells[0]);
@@ -534,7 +515,7 @@ fn holding_a_corpse_cell_shows_its_details_without_looting_on_release() {
     let (mut app, rx, cells) = fixture(true, false);
     let since = std::time::Instant::now();
     app.insert_resource(crate::real_clock::TestNow(since));
-    right_press(&mut app, cells[1], false);
+    right_press(&mut app, cells[1]);
     app.insert_resource(crate::real_clock::TestNow(
         since + std::time::Duration::from_millis(751),
     ));
@@ -592,7 +573,7 @@ fn loot_casting_both_take_buttons_share_the_manual_initiation_gate() {
                 let (mut app, rx, cells) = fixture(skin, false);
                 loot_casting_begin(&mut app, enabled, pending, song);
                 if right {
-                    right_press(&mut app, cells[0], false);
+                    right_press(&mut app, cells[0]);
                     right_release(&mut app, Some(cells[0]));
                 } else {
                     crate::clicks::testing::click(&mut app, cells[0]);
@@ -650,7 +631,7 @@ fn loot_casting_confirmation_keeps_both_destinations_when_a_cast_starts_after_th
                     .options
                     .loot_no_drop = eq_client_core::no_drop::LootNoDrop::Ask;
                 if right {
-                    right_press(&mut app, cells[0], false);
+                    right_press(&mut app, cells[0]);
                     right_release(&mut app, Some(cells[0]));
                 } else {
                     crate::clicks::testing::click(&mut app, cells[0]);
@@ -776,7 +757,7 @@ fn loot_casting_refused_take_never_asks_no_drop_after_the_hold_clears() {
                     .loot_no_drop = eq_client_core::no_drop::LootNoDrop::Ask;
                 loot_casting_begin(&mut app, enabled, pending, false);
                 if right {
-                    right_press(&mut app, cells[0], false);
+                    right_press(&mut app, cells[0]);
                     right_release(&mut app, Some(cells[0]));
                 } else {
                     crate::clicks::testing::click(&mut app, cells[0]);
@@ -876,7 +857,7 @@ fn loot_casting_hold_inspect_is_independent_of_the_take_gate() {
             loot_casting_begin(&mut app, enabled, pending, false);
             let since = std::time::Instant::now();
             app.insert_resource(crate::real_clock::TestNow(since));
-            right_press(&mut app, cells[1], false);
+            right_press(&mut app, cells[1]);
             app.insert_resource(crate::real_clock::TestNow(
                 since + std::time::Duration::from_millis(751),
             ));

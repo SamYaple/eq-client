@@ -1281,7 +1281,7 @@ type Buttons<'w, 's> = Query<
     ),
 >;
 
-/// Where the pointer is over each slider, which a scripted press sets.
+/// Where the pointer is over each control that reads it, set for the script's.
 type Pointers<'w, 's> = Query<'w, 's, &'static mut bevy::ui::RelativeCursorPosition>;
 
 /// Every UI node's display and parent: a closed window is only left out of
@@ -2074,6 +2074,10 @@ fn run<'w, 's>(
         && let Ok((_, mut interaction, ..)) = buttons.get_mut(entity)
     {
         interaction.set_if_neq(Interaction::Hovered);
+    }
+    // The focus system forgets where a pointer it does not own is too.
+    if let Some(entity) = script.pressed {
+        rest(entity, &aim, &mut pointers);
     }
     // A click on a thing in the scene runs frame by frame through the
     // scene's own pick, until it is done.

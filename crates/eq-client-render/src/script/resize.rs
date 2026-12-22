@@ -151,7 +151,13 @@ pub(super) fn advance(
     {
         return Err("cannot press the drag handle");
     }
-    press(commands, handle, None, buttons, pointers);
+    press(
+        commands,
+        (handle, Interaction::Pressed),
+        aim,
+        buttons,
+        pointers,
+    );
     keys.mark_pointer(MouseButton::Left, Some(handle), true);
     mouse.press(MouseButton::Left);
     script.clicked = Some(MouseButton::Left);

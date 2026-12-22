@@ -119,7 +119,7 @@ fn raid_notes_script_left_and_right_use_real_rows_without_synthetic_ids() {
             app.world()
                 .resource::<Witness>()
                 .captures
-                .contains(&(!right, true, !right, right,))
+                .contains(&(!right, !right, right))
         );
     }
 }
