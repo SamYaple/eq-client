@@ -136,7 +136,7 @@ pub enum MaterialMode {
     Additive,
 }
 
-/// Fixed opacity values encoded by classic WLD materials.
+/// How see-through a blended material is, beside its texture's own alpha.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BlendOpacity {
     /// 25 percent opacity.
@@ -145,6 +145,8 @@ pub enum BlendOpacity {
     Half,
     /// 75 percent opacity.
     ThreeQuarters,
+    /// The texture's own alpha alone, as an EQG's `Alpha_` materials blend.
+    Texture,
 }
 
 /// A reusable static model loaded from `<zone>_obj.s3d`.

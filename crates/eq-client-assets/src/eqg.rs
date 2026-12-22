@@ -33,8 +33,8 @@ use libeq_eqg::mesh::{self, Mesh, MeshKind};
 use libeq_eqg::zone;
 
 use crate::{
-    GroundBlend, LoadError, MaterialMode, ObjectMaterial, TerrainMaterial, ZoneAsset, ZoneModel,
-    ZoneObject, ZonePrimitive, ZoneTexture, load_texture_as_stored, zone_name,
+    BlendOpacity, GroundBlend, LoadError, MaterialMode, ObjectMaterial, TerrainMaterial, ZoneAsset,
+    ZoneModel, ZoneObject, ZonePrimitive, ZoneTexture, load_texture_as_stored, zone_name,
 };
 
 /// A triangle the zone's solids leave out: walked and seen through
@@ -389,6 +389,21 @@ enum MeshUse {
     Attachment,
 }
 
+impl MeshUse {
+    /// How a material meets the scene behind it. An attachment's stays solid.
+    fn material_mode(
+        self,
+        mesh: &Mesh<'_>,
+        material: &mesh::Material,
+    ) -> Result<MaterialMode, mesh::ParseError> {
+        let shader = match (self, material.shader_offset) {
+            (Self::Zone, Some(offset)) => Some(mesh.string(offset)?),
+            _ => None,
+        };
+        Ok(material_mode(shader))
+    }
+}
+
 /// One mesh's drawn primitives, one per material its triangles use, and its
 /// solids, in the renderer's frame.
 struct Staged {
@@ -490,18 +505,7 @@ impl Staged {
             else {
                 continue;
             };
-            let (primitive, shares) = slot.get_or_insert_with(|| {
-                let primitive = ZonePrimitive {
-                    positions: Vec::new(),
-                    normals: Vec::new(),
-                    texture_coordinates: Vec::new(),
-                    indices: Vec::new(),
-                    texture: None,
-                    material_mode: MaterialMode::Opaque,
-                    light: Vec::new(),
-                };
-                (primitive, Vec::new())
-            });
+            let (primitive, shares) = slot.get_or_insert_with(|| (faceless(), Vec::new()));
             for vertex in corners {
                 let index = u32::try_from(primitive.positions.len()).unwrap_or(u32::MAX);
                 primitive.positions.push(render(vertex.position));
@@ -518,6 +522,7 @@ impl Staged {
             let Some((mut primitive, shares)) = primitive else {
                 continue;
             };
+            primitive.material_mode = usage.material_mode(mesh, material)?;
             let mut load = |property| -> Result<Option<usize>, Failure> {
                 let Some(name) = picture(mesh, material, property)? else {
                     return Ok(None);
@@ -573,6 +578,19 @@ impl ZoneAsset {
     }
 }
 
+/// A solid surface with no faces yet.
+fn faceless() -> ZonePrimitive {
+    ZonePrimitive {
+        positions: Vec::new(),
+        normals: Vec::new(),
+        texture_coordinates: Vec::new(),
+        indices: Vec::new(),
+        texture: None,
+        material_mode: MaterialMode::Opaque,
+        light: Vec::new(),
+    }
+}
+
 /// What a zone's surface shows where its picture is missing: a plain grey,
 /// which no one takes for the material's own look.
 const PLAIN: [u8; 4] = [96, 96, 96, 255];
@@ -611,6 +629,28 @@ fn named(mesh: &Mesh<'_>, material: &mesh::Material) -> Result<String, mesh::Par
         shader.as_deref().unwrap_or("no shader"),
         pictures.join(", ")
     ))
+}
+
+/// How a material's shader combines it with the scene behind it. The original
+/// looks for these words anywhere in the shader's name, in this order
+/// (`EQGraphicsDX9.dll` 0x10016ab0): water, terrain and lava materials have
+/// classes of their own whatever else the name says; `Chroma` tests the
+/// texture's alpha, `Alpha` blends by it and `AddAlpha` adds (0x1006e240,
+/// 0x10074a80). `Opaque` is no word it knows, only what is left.
+fn material_mode(shader: Option<&[u8]>) -> MaterialMode {
+    let says =
+        |word: &[u8]| shader.is_some_and(|name| name.windows(word.len()).any(|part| part == word));
+    if [&b"Water"[..], b"Terrain", b"Lava"].into_iter().any(says) {
+        MaterialMode::Opaque
+    } else if says(b"AddAlpha") {
+        MaterialMode::Additive
+    } else if says(b"Alpha") {
+        MaterialMode::Blended(BlendOpacity::Texture)
+    } else if says(b"Chroma") {
+        MaterialMode::Masked
+    } else {
+        MaterialMode::Opaque
+    }
 }
 
 /// The value of a material's property of this name and kind, if it has one.
@@ -1292,6 +1332,24 @@ mod tests {
         assert_eq!(zone.objects_unplaced, 1);
         // No lights.
         assert_eq!(zone.point_lights.len(), 0);
+    }
+
+    #[test]
+    fn a_shader_s_name_says_how_its_material_combines_with_the_scene() {
+        for (shader, expected) in [
+            ("Opaque_MaxCB1.fx", MaterialMode::Opaque),
+            ("Chroma_MPLBumpAT.fx", MaterialMode::Masked),
+            (
+                "Alpha_MPLBasicA.fx",
+                MaterialMode::Blended(BlendOpacity::Texture),
+            ),
+            ("AddAlpha_MaxC1.fx", MaterialMode::Additive),
+            ("Alpha_MaxWater.fx", MaterialMode::Opaque),
+            ("Chroma_MaxTerrain.fx", MaterialMode::Opaque),
+        ] {
+            assert_eq!(material_mode(Some(shader.as_bytes())), expected, "{shader}");
+        }
+        assert_eq!(material_mode(None), MaterialMode::Opaque);
     }
 
     #[test]

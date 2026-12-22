@@ -942,6 +942,7 @@ pub fn create_material(
                 BlendOpacity::Quarter => 0.25,
                 BlendOpacity::Half => 0.5,
                 BlendOpacity::ThreeQuarters => 0.75,
+                BlendOpacity::Texture => 1.0,
             };
             (Color::srgba(1.0, 1.0, 1.0, alpha), AlphaMode::Blend)
         }

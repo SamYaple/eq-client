@@ -95,9 +95,12 @@ A surface whose picture is not in the archive is drawn a plain grey and named
 once in the log. The original looks only in the archive too, and draws the
 surface with no picture at all (`EQGraphicsDX9.dll` 0x1004f7a0, 0x100022d0).
 
-Every other material is drawn opaque with its diffuse picture alone, and the
-descriptor's static point lights are read. The view omits EQGP
-packed baked light and does not reproduce chroma-key, secondary-texture,
+Every other material is drawn with its diffuse picture alone. Its shader's name
+says how it meets the scene behind it, by the original's order of words
+(`EQGraphicsDX9.dll` 0x10016ab0): `Chroma` materials, such as leaves, are cut out
+by the picture's alpha, `Alpha` ones blend by it, `AddAlpha` ones add, and the
+rest are solid. The descriptor's static point lights are read. The view omits EQGP
+packed baked light and does not reproduce secondary-texture,
 normal-map or glow shader behavior. This is not complete original graphics
 support. None of these visual limitations changes the mandatory static
 collision or region admission checks. Collision-only and region reads do not
