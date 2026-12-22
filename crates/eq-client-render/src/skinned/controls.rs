@@ -1465,7 +1465,7 @@ pub(super) fn listbox(
 
 /// Whether a window's lists follow the size of what they lie in: the window,
 /// or a page under tabs that wrap.
-fn lists_follow(owner: WindowId) -> bool {
+pub(super) fn lists_follow(owner: WindowId) -> bool {
     let skin = owner.skin();
     owner.is_chat() || skin.resizes_lists() || skin.tabs().is_some_and(|tabs| tabs.wraps)
 }

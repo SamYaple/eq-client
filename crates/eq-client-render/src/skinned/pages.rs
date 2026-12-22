@@ -5,7 +5,7 @@
 //!
 //! The original never has a second row: it draws equal tabs in one and cuts
 //! their names short (0x5a3c80). Keeping whole names is this client's choice.
-use super::{SkinPage, WindowId, extensions, frame::Insets, reflow};
+use super::{SkinPage, WindowId, controls, extensions, frame::Insets, reflow};
 use bevy::prelude::*;
 use eq_client_assets::{
     sidl::{Anchor, Anchors, Element},
@@ -94,7 +94,7 @@ fn area(element: &Element, height: f32) -> Option<Area> {
 /// as the window's pieces are drawn.
 fn follows(element: &Element, owner: WindowId) -> bool {
     let kept = match element {
-        Element::Listbox(_) => true,
+        Element::Listbox(_) => controls::lists_follow(owner),
         Element::Button(_) | Element::View(_) | Element::TextBox(_) => {
             reflow::retains_geometry(owner)
         }

@@ -91,16 +91,9 @@ pub(super) fn page(
     art: &mut crate::sheets::Art,
     look: &ScrollbarLook,
     inside: &Area,
-    scrolled: Entity,
+    (scrolled, window): (Entity, WindowId),
 ) {
-    let bar = draw(
-        parent,
-        art,
-        look,
-        inside,
-        (scrolled, Some(WindowId::Options)),
-        None,
-    );
+    let bar = draw(parent, art, look, inside, (scrolled, Some(window)), None);
     parent.commands().entity(bar).insert(PageBar);
 }
 

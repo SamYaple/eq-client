@@ -936,7 +936,7 @@ fn tabbed_pages(
                 .as_ref()
                 .and_then(|template| template.scrollbar.as_ref())
                 .unwrap_or(&fallback);
-            scrollbar::page(window, art, look, &area, scrolled);
+            scrollbar::page(window, art, look, &area, (scrolled, context.id));
         }
     }
 }

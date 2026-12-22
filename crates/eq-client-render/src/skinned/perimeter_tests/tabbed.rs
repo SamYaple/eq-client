@@ -397,6 +397,25 @@ fn a_wrapped_tab_row_shortens_the_list_and_never_scrolls_the_page() {
     }
 }
 
+/// A script that scrolls a window presses that window's arrows, so a page's
+/// scrollbar must name the window it is drawn in.
+#[test]
+fn a_page_scrollbar_belongs_to_its_own_window() {
+    use crate::skinned::scrollbar::ScrollArrow;
+    for owner in [WindowId::AlternateAdvancement, WindowId::Options] {
+        let mut app = app(1.0, fixture().1);
+        spawn_tabs(&mut app, owner, 2);
+        let mut windows: Vec<_> = app
+            .world_mut()
+            .query::<&ScrollArrow>()
+            .iter(app.world())
+            .map(|arrow| arrow.window)
+            .collect();
+        windows.dedup();
+        assert_eq!(windows, [Some(owner)]);
+    }
+}
+
 /// A list with a control of fixed size below it cannot give height up, so
 /// there the page scrolls, as far as the control and no further.
 #[test]
