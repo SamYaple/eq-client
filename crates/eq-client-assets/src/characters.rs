@@ -8,17 +8,14 @@ pub use model::{
     luclin_source,
 };
 
+use crate::Archive;
 use std::{
     collections::HashMap,
-    fs::File,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
 
-use libeq::{
-    pfs::PfsReader,
-    wld::parser::{DmSprite, FragmentRef, FragmentType, HierarchicalSpriteDef, WldDoc},
-};
+use libeq::wld::parser::{DmSprite, FragmentRef, FragmentType, HierarchicalSpriteDef, WldDoc};
 
 use crate::LoadError;
 
@@ -197,11 +194,7 @@ pub struct CharacterDefinition {
 /// Returns an error for unreadable archives, absent WLD data, or broken skeleton
 /// references. Game asset bytes are never written to the project directory.
 pub fn inspect_archive(path: &Path) -> Result<Vec<CharacterDefinition>, LoadError> {
-    let file = File::open(path).map_err(|source| LoadError::OpenArchive {
-        path: path.to_owned(),
-        source,
-    })?;
-    let mut archive = PfsReader::open(file)?;
+    let mut archive = Archive::open(path)?;
     let stem = path
         .file_stem()
         .and_then(|name| name.to_str())

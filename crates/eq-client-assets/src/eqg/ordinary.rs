@@ -1,12 +1,11 @@
 //! Bounded ordinary EQG zone geometry and regions; no skeletal or external actors.
 mod validate;
 
+use crate::Archive;
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::path::Path;
 
 use glam::Vec3;
-use libeq::pfs::PfsReader;
 use libeq_eqg::{mesh::MeshKind, zone};
 
 use super::{Failure, Staged, lights, mesh, placement_rotation, regions, render, unreadable};
@@ -23,7 +22,7 @@ enum Definition {
 
 struct Read<'a> {
     name: &'a str,
-    archive: PfsReader<File>,
+    archive: Archive,
     mode: Textures,
     asset: ZoneAsset,
     definitions: BTreeMap<String, Definition>,
@@ -40,8 +39,7 @@ pub(super) fn read(
     packs: &crate::GraphicsPacks,
 ) -> Result<ZoneAsset, LoadError> {
     let path = crate::archives::eqg_path(directory, name);
-    let file = File::open(&path).map_err(|source| LoadError::OpenArchive { path, source })?;
-    let mut archive = PfsReader::open(file)?;
+    let mut archive = Archive::open(&path)?;
     let files = validate::files(&mut archive, name)?;
     let bytes = super::descriptor(&mut archive, name)?;
     let descriptor = zone::parse(&bytes).map_err(|error| unreadable(name, &error))?;
@@ -118,7 +116,7 @@ pub(super) fn read(
 impl<'a> Read<'a> {
     fn new(
         name: &'a str,
-        archive: PfsReader<File>,
+        archive: Archive,
         descriptor: &zone::Zone<'_>,
         mode: Textures,
         directory: &Path,

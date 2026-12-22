@@ -1,13 +1,11 @@
 //! Installed EQG character models and their packaged animation tracks.
 
+use crate::Archive;
 use std::{
     collections::HashMap,
-    fs::File,
-    io,
     path::{Path, PathBuf},
 };
 
-use libeq::pfs::PfsReader;
 use libeq_eqg::mesh;
 
 use super::{
@@ -38,7 +36,7 @@ impl Model {
         mesh: &mesh::Mesh<'_>,
         weights: &[Influences],
         piece: Piece,
-        archive: &mut PfsReader<File>,
+        archive: &mut Archive,
     ) -> Result<(), LoadError> {
         for (mut primitive, indices) in
             crate::eqg::rig_geometry(mesh, archive, &mut self.textures, &mut self.texture_indices)?
@@ -138,12 +136,9 @@ pub(in crate::characters) fn load(
 }
 
 fn read(directory: &Path, path: PathBuf, stem: &str) -> Result<Option<CharacterAsset>, LoadError> {
-    let file = match File::open(&path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(LoadError::OpenArchive { path, source }),
+    let Some(mut archive) = Archive::open_installed(&path)? else {
+        return Ok(None);
     };
-    let mut archive = PfsReader::open(file)?;
     let mut model = read_model(&mut archive, stem)?;
     if let Some(model) = &mut model {
         model.rig.emitters =
@@ -153,7 +148,7 @@ fn read(directory: &Path, path: PathBuf, stem: &str) -> Result<Option<CharacterA
     Ok(model.and_then(|model| model.finish(stem.to_ascii_uppercase(), path)))
 }
 
-fn read_model(archive: &mut PfsReader<File>, stem: &str) -> Result<Option<Model>, LoadError> {
+fn read_model(archive: &mut Archive, stem: &str) -> Result<Option<Model>, LoadError> {
     let mut model = if let Some(bytes) = archive.get(&format!("{stem}.mds"))? {
         read_mds(&bytes, stem, archive)?
     } else if let Some(bytes) = archive.get(&format!("{stem}.mod"))? {
@@ -166,17 +161,17 @@ fn read_model(archive: &mut PfsReader<File>, stem: &str) -> Result<Option<Model>
 }
 
 pub(crate) fn read_item(
-    archive: &mut PfsReader<File>,
-    source: PathBuf,
+    archive: &mut Archive,
     stem: &str,
 ) -> Result<Option<CharacterAsset>, LoadError> {
+    let source = archive.path().to_owned();
     Ok(
         read_model(archive, stem)?
             .and_then(|model| model.finish(stem.to_ascii_uppercase(), source)),
     )
 }
 
-fn read_mod(bytes: &[u8], archive: &mut PfsReader<File>) -> Result<Model, LoadError> {
+fn read_mod(bytes: &[u8], archive: &mut Archive) -> Result<Model, LoadError> {
     let mesh = mesh::parse(bytes).map_err(|_| eqg_rig::invalid("model geometry"))?;
     let bones = mesh.bone_count.unwrap_or_default() as usize;
     let rows = mesh
@@ -301,7 +296,7 @@ impl<'a> Sections<'a> {
     }
 }
 
-fn read_mds(bytes: &[u8], stem: &str, archive: &mut PfsReader<File>) -> Result<Model, LoadError> {
+fn read_mds(bytes: &[u8], stem: &str, archive: &mut Archive) -> Result<Model, LoadError> {
     let mut sections = read_sections(bytes).ok_or_else(|| eqg_rig::invalid("multipart header"))?;
     let rig = Rig::read(sections.bone_bytes, sections.strings, sections.bones)
         .ok_or_else(|| eqg_rig::invalid("multipart bone hierarchy"))?;
@@ -325,7 +320,7 @@ fn read_mds(bytes: &[u8], stem: &str, archive: &mut PfsReader<File>) -> Result<M
     Ok(model)
 }
 
-fn read_clips(archive: &mut PfsReader<File>, stem: &str, rig: &mut Rig) -> Result<(), LoadError> {
+fn read_clips(archive: &mut Archive, stem: &str, rig: &mut Rig) -> Result<(), LoadError> {
     let suffix = format!("_{stem}.ani");
     let mut files = archive.filenames()?;
     files.sort_unstable();

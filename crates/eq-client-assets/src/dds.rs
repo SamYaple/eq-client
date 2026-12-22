@@ -70,7 +70,7 @@ pub(crate) fn decode_image(bytes: &[u8]) -> Result<RgbaImage, ImageError> {
 }
 
 /// Decodes a file of a format `image` reads.
-fn decode_as(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, ImageError> {
+pub(crate) fn decode_as(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, ImageError> {
     let reader = || ImageReader::with_format(io::Cursor::new(bytes), format);
     let (width, height) = reader().into_dimensions()?;
     check_size(width, height)?;

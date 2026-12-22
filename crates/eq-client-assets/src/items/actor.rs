@@ -1,12 +1,8 @@
 //! Authored effects for EQG model attachments.
-use std::{
-    fs::File,
-    io,
-    path::{Path, PathBuf},
-};
+use crate::Archive;
+use std::{io, path::Path};
 
 use glam::Vec3;
-use libeq::pfs::PfsReader;
 
 use crate::{
     LoadError,
@@ -57,7 +53,7 @@ pub enum ActorTiming {
 /// The installed global EQG equipment archives with optional actor effects.
 /// The classic item loader retains precedence when both formats name a model.
 pub struct ActorItems {
-    archives: Vec<(PathBuf, PfsReader<File>)>,
+    archives: Vec<Archive>,
     effects: Option<ActorEffects>,
 }
 
@@ -89,11 +85,7 @@ impl ActorItems {
         let mut archives = Vec::new();
         for name in ARCHIVES {
             let path = directory.join(name);
-            match File::open(&path) {
-                Ok(file) => archives.push((path, PfsReader::open(file)?)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(source) => return Err(LoadError::OpenArchive { path, source }),
-            }
+            archives.extend(Archive::open_installed(&path)?);
         }
         Ok((!archives.is_empty()).then_some(Self { archives, effects }))
     }
@@ -112,13 +104,11 @@ impl ActorItems {
             return Ok(None);
         }
         let stem = key.to_ascii_lowercase();
-        for (path, archive) in &mut self.archives {
+        for archive in &mut self.archives {
             let (primitives, textures, rig) =
                 if let Some((primitives, textures)) = crate::eqg::rigid_item(archive, &stem)? {
                     (primitives, textures, None)
-                } else if let Some(asset) =
-                    crate::characters::load_eqg_item(archive, path.clone(), &stem)?
-                {
+                } else if let Some(asset) = crate::characters::load_eqg_item(archive, &stem)? {
                     (
                         asset.primitives.clone(),
                         asset.textures.clone(),
@@ -294,7 +284,7 @@ fn milliseconds(value: u32) -> Option<f32> {
 
 pub(crate) fn model_emitters(
     directory: &Path,
-    archive: &mut PfsReader<File>,
+    archive: &mut Archive,
     stem: &str,
     bones: &[String],
 ) -> Result<Vec<ItemEmitter>, LoadError> {

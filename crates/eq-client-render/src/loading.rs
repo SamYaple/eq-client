@@ -546,9 +546,9 @@ fn refresh_cover(
             .iter()
             .chain(&screen.alternatives[..index])
             .find_map(|file| {
-                image::open(file)
+                eq_client_assets::ui::read_picture_file(file.clone())
                     .ok()
-                    .and_then(|pixels| picture(pixels.to_rgba8(), &mut images))
+                    .and_then(|pixels| picture(pixels, &mut images))
             });
         screen.revision = screen.revision.wrapping_add(1);
     }

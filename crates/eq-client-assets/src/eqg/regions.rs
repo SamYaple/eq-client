@@ -155,7 +155,6 @@ fn native_sin_cos(angle: f32) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libeq::pfs::PfsReader;
     #[test]
     fn native_region_table_spacing_keeps_the_stored_cosine_entry() {
         let (sine, _) = native_sin_cos(4.0).unwrap();
@@ -163,14 +162,14 @@ mod tests {
         assert_eq!(native_sin_cos(-508.9).unwrap().0.to_bits(), sine.to_bits());
         assert!(native_sin_cos(f32::MAX).is_none());
     }
-    use std::{fs::File, path::PathBuf};
+    use crate::Archive;
+    use std::path::PathBuf;
 
     #[test]
     #[ignore = "requires EQ_PROBE_INSTALL, a user-owned Titanium Bazaar EQG"]
     fn installed_bazaar_descriptor_keeps_four_ordered_atp_routes() {
         let directory = PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
-        let mut archive =
-            PfsReader::open(File::open(directory.join("bazaar.eqg")).unwrap()).unwrap();
+        let mut archive = Archive::open(&directory.join("bazaar.eqg")).unwrap();
         let bytes = archive.get("bazaar.zon").unwrap().unwrap();
         let descriptor = zone::parse(&bytes).unwrap();
         assert_eq!(descriptor.version, 1);

@@ -24,12 +24,11 @@ mod lights;
 mod ordinary;
 mod regions;
 
+use crate::Archive;
 use crate::TextureIndex;
-use std::fs::File;
 use std::path::Path;
 
 use glam::{EulerRot, Quat, Vec3};
-use libeq::pfs::PfsReader;
 use libeq_eqg::mesh::{self, Mesh, MeshKind};
 use libeq_eqg::zone;
 
@@ -95,11 +94,7 @@ fn guarded<T>(
 
 fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
     let archive_path = crate::archives::eqg_path(eq_directory, short_name);
-    let file = File::open(&archive_path).map_err(|source| LoadError::OpenArchive {
-        path: archive_path,
-        source,
-    })?;
-    let mut archive = PfsReader::open(file)?;
+    let mut archive = Archive::open(&archive_path)?;
     let descriptor = descriptor(&mut archive, short_name)?;
     let descriptor = zone::parse(&descriptor).map_err(|error| unreadable(short_name, &error))?;
     let mut textures = Vec::new();
@@ -199,7 +194,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
 /// holds `.ZON` and never compares it with the zone (`EQGraphicsDX9.dll`
 /// 0x10054f40): Lavastorm's is `lava.zon`. An archive with several is
 /// refused, since only their order in the archive would tell them apart.
-fn descriptor(archive: &mut PfsReader<File>, zone: &str) -> Result<Vec<u8>, LoadError> {
+fn descriptor(archive: &mut Archive, zone: &str) -> Result<Vec<u8>, LoadError> {
     let missing = || LoadError::MissingWorld(format!("{zone}.zon"));
     let mut found = archive.filenames()?.into_iter().filter(|name| {
         name.rsplit_once('.')
@@ -214,10 +209,7 @@ fn descriptor(archive: &mut PfsReader<File>, zone: &str) -> Result<Vec<u8>, Load
 
 /// A model name's file in the archive: the name as it is, else with the
 /// model or terrain extension (inferred, 6.498).
-fn model_file(
-    archive: &mut PfsReader<File>,
-    name: &[u8],
-) -> Result<Option<(String, Vec<u8>)>, LoadError> {
+fn model_file(archive: &mut Archive, name: &[u8]) -> Result<Option<(String, Vec<u8>)>, LoadError> {
     let name = String::from_utf8_lossy(name).to_ascii_lowercase();
     for candidate in [name.clone(), format!("{name}.mod"), format!("{name}.ter")] {
         if let Some(bytes) = archive.get(&candidate)? {
@@ -232,7 +224,7 @@ type ItemGeometry = (Vec<ZonePrimitive>, Vec<ZoneTexture>);
 /// Reuses EQG material/geometry decoding for rigid item attachments. An EQG
 /// skeleton needs a separate skin-and-pose reader.
 pub(crate) fn rigid_item(
-    archive: &mut PfsReader<File>,
+    archive: &mut Archive,
     stem: &str,
 ) -> Result<Option<ItemGeometry>, LoadError> {
     let Some(bytes) = archive.get(&format!("{stem}.mod"))? else {
@@ -263,7 +255,7 @@ pub(crate) type RigGeometry = Vec<(ZonePrimitive, Vec<usize>)>;
 
 pub(crate) fn rig_geometry(
     mesh: &Mesh<'_>,
-    archive: &mut PfsReader<File>,
+    archive: &mut Archive,
     textures: &mut Vec<ZoneTexture>,
     texture_indices: &mut TextureIndex,
 ) -> Result<RigGeometry, LoadError> {
@@ -334,7 +326,7 @@ struct Staged {
 impl Staged {
     fn zone(
         mesh: &Mesh<'_>,
-        archive: &mut PfsReader<File>,
+        archive: &mut Archive,
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
@@ -344,7 +336,7 @@ impl Staged {
     fn from(
         mesh: &Mesh<'_>,
         usage: MeshUse,
-        archive: &mut PfsReader<File>,
+        archive: &mut Archive,
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
@@ -361,7 +353,7 @@ impl Staged {
     fn zone_read(
         mesh: &Mesh<'_>,
         mode: crate::Textures,
-        archive: &mut PfsReader<File>,
+        archive: &mut Archive,
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
@@ -379,7 +371,7 @@ impl Staged {
         mesh: &Mesh<'_>,
         usage: MeshUse,
         mode: crate::Textures,
-        archive: &mut PfsReader<File>,
+        archive: &mut Archive,
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
@@ -801,8 +793,7 @@ mod tests {
         let zone_plane = [[11.0, 3.0, 9.0], [17.0, 3.0, 9.0], [11.0, 3.0, -1.0]];
         assert_eq!(zone.models[0].collision[0], zone_plane);
         let expected = [[11.0, 3.0, 9.0], [11.0, 3.0, -1.0], [17.0, 3.0, 9.0]];
-        let mut archive =
-            PfsReader::open(File::open(dir.path().join("example.eqg")).unwrap()).unwrap();
+        let mut archive = Archive::open(&dir.path().join("example.eqg")).unwrap();
         let (primitives, _) = rigid_item(&mut archive, "surface").unwrap().unwrap();
         assert_eq!(primitives[0].positions[..3], expected);
         let bytes = surfaces(*b"EQGM");

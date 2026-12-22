@@ -333,6 +333,15 @@ pub(crate) fn archive(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     writer.finish().unwrap().into_inner()
 }
 
+/// Damages the first file written to an S3D archive: its first block says it
+/// holds a byte less than it does. The rest still reads.
+pub(crate) fn damage_first_block(archive: &mut [u8]) {
+    // The archive's 12-byte header, then the block's packed size.
+    let declared = &mut archive[16..20];
+    let size = u32::from_le_bytes(declared.try_into().unwrap());
+    declared.copy_from_slice(&(size - 1).to_le_bytes());
+}
+
 /// Writes an S3D archive holding `files` into `directory`.
 pub(crate) fn write_archive(directory: &Path, name: &str, files: &[(&str, Vec<u8>)]) {
     std::fs::write(directory.join(name), archive(files)).unwrap();

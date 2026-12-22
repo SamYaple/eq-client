@@ -2,6 +2,9 @@
 
 /// Model actors in character archives.
 pub mod actors;
+mod archive;
+use archive::Archive;
+pub use archive::ArchiveError;
 mod archives;
 pub mod body;
 pub mod camera;
@@ -45,13 +48,11 @@ pub use zone_source::{ZoneSource, zone_source};
 
 use graphics_packs::{GraphicsPacks, TextureIndex};
 use std::collections::HashMap;
-use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
 use image::ImageError;
-use libeq::pfs::PfsReader;
 use libeq::wld::parser::{DrawStyle, MaterialType, RenderMethod, TextureStyle};
 use thiserror::Error;
 
@@ -296,9 +297,9 @@ pub enum LoadError {
         /// Operating-system error.
         source: io::Error,
     },
-    /// The S3D archive could not be parsed.
-    #[error("could not read S3D archive: {0}")]
-    Archive(#[from] libeq::pfs::Error),
+    /// An S3D or EQG archive, or a file inside it, could not be read.
+    #[error("could not read archive {0}")]
+    Archive(#[from] ArchiveError),
     /// The expected WLD file is absent from the archive.
     #[error("archive does not contain {0}")]
     MissingWorld(String),
@@ -418,7 +419,7 @@ pub fn load_zone_regions(
 
 /// The regions of the zone an open archive holds.
 fn read_zone_regions(
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
     short_name: &str,
 ) -> Result<regions::ZoneRegions, LoadError> {
     let (name, bytes) = zone_world(archive, short_name)?;
@@ -434,34 +435,21 @@ enum Textures {
 }
 
 /// Opens a zone's own archive.
-fn open_zone(eq_directory: &Path, short_name: &str) -> Result<PfsReader<File>, LoadError> {
-    let archive_path = archives::path(eq_directory, archives::zone(short_name));
-    let file = File::open(&archive_path).map_err(|source| LoadError::OpenArchive {
-        path: archive_path,
-        source,
-    })?;
-    Ok(PfsReader::open(file)?)
+fn open_zone(eq_directory: &Path, short_name: &str) -> Result<Archive, LoadError> {
+    Archive::open(&archives::path(eq_directory, archives::zone(short_name)))
 }
 
 /// Opens the archive of a zone's objects, or None for a zone that has none.
-fn open_zone_objects(
-    eq_directory: &Path,
-    short_name: &str,
-) -> Result<Option<PfsReader<File>>, LoadError> {
-    let archive_path = archives::path(eq_directory, &archives::zone_objects(short_name));
-    match File::open(&archive_path) {
-        Ok(file) => Ok(Some(PfsReader::open(file)?)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(LoadError::OpenArchive {
-            path: archive_path,
-            source,
-        }),
-    }
+fn open_zone_objects(eq_directory: &Path, short_name: &str) -> Result<Option<Archive>, LoadError> {
+    Archive::open_installed(&archives::path(
+        eq_directory,
+        &archives::zone_objects(short_name),
+    ))
 }
 
 /// The name and bytes of the world file a zone's archive holds.
 fn zone_world(
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
     short_name: &str,
 ) -> Result<(String, Vec<u8>), LoadError> {
     let world_name = format!("{short_name}.wld");
@@ -493,8 +481,8 @@ fn read_zone(
 /// objects, once the zone's own files are read. The day's ambient light
 /// is not in either archive and is left unset.
 fn read_open_zone<O: io::Read + io::Seek>(
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
-    objects: impl FnOnce() -> Result<Option<PfsReader<O>>, LoadError>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
+    objects: impl FnOnce() -> Result<Option<Archive<O>>, LoadError>,
     short_name: &str,
     textures_read: Textures,
     packs: &GraphicsPacks,
@@ -588,7 +576,7 @@ fn authored_material(
     doc: &libeq::wld::parser::WldDoc,
     name: Option<&str>,
     reference: Option<i32>,
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
     textures: &mut Vec<ZoneTexture>,
     texture_indices: &mut TextureIndex,
 ) -> Result<TerrainMaterial, LoadError> {
@@ -775,7 +763,7 @@ fn wld_document(bytes: &[u8], name: &str) -> Result<libeq::wld::parser::WldDoc, 
 }
 
 fn load_object_placements(
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
 ) -> Result<Vec<ObjectPlacement>, LoadError> {
     let Some(bytes) = archive.get("objects.wld")? else {
         return Ok(Vec::new());
@@ -819,7 +807,7 @@ struct ObjectReport {
 /// The zone's object models and the placements that use them, and what the
 /// archive couldn't place. A zone with no archive of objects places none.
 fn load_object_models(
-    archive: Option<PfsReader<impl io::Read + io::Seek>>,
+    archive: Option<Archive<impl io::Read + io::Seek>>,
     short_name: &str,
     placements: Vec<ObjectPlacement>,
     textures_read: Textures,
@@ -959,7 +947,7 @@ fn realize_object(
     doc: &libeq::wld::parser::WldDoc,
     staged: Vec<StagedPrimitive>,
     textures_read: Textures,
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
     textures: &mut Vec<ZoneTexture>,
     texture_indices: &mut TextureIndex,
 ) -> Result<Option<RealizedObject>, LoadError> {
@@ -1251,7 +1239,7 @@ impl StagedPrimitive {
     /// primitive in the renderer's frame.
     fn realize(
         self,
-        archive: &mut PfsReader<impl io::Read + io::Seek>,
+        archive: &mut Archive<impl io::Read + io::Seek>,
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut TextureIndex,
     ) -> Result<ZonePrimitive, LoadError> {
@@ -1535,7 +1523,7 @@ fn nonzero_scale(value: f32) -> f32 {
 /// up, and Luclin's own `.dds` textures likewise. So any DDS content is
 /// turned top to bottom here, whatever its name.
 fn load_texture(
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
     name: &str,
     textures: &mut Vec<ZoneTexture>,
     indices: &mut TextureIndex,
@@ -1546,7 +1534,7 @@ fn load_texture(
 /// Reads a texture with its rows as the file stores them, DDS included (EQG
 /// models, whose coordinates aren't WLD's).
 fn load_texture_as_stored(
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
     name: &str,
     textures: &mut Vec<ZoneTexture>,
     indices: &mut TextureIndex,
@@ -1555,7 +1543,7 @@ fn load_texture_as_stored(
 }
 
 fn load_texture_rows(
-    archive: &mut PfsReader<impl io::Read + io::Seek>,
+    archive: &mut Archive<impl io::Read + io::Seek>,
     name: &str,
     textures: &mut Vec<ZoneTexture>,
     indices: &mut TextureIndex,

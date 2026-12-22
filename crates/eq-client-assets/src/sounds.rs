@@ -9,7 +9,6 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use libeq::pfs::PfsReader;
 use thiserror::Error;
 
 /// Where a client generation keeps its sound files. A name some of them
@@ -55,8 +54,8 @@ pub enum SoundError {
         source: io::Error,
     },
     /// An archive could not be read.
-    #[error(transparent)]
-    Archive(#[from] libeq::pfs::Error),
+    #[error("could not read archive {0}")]
+    Archive(#[from] crate::ArchiveError),
     /// A file is not a WAV whose format can be named.
     #[error("{0} is not a readable WAV file")]
     NotWav(String),
@@ -271,7 +270,7 @@ impl Sound {
 
 /// The sound files of an installation, by name.
 pub struct SoundBank {
-    archives: Vec<PfsReader<File>>,
+    archives: Vec<crate::Archive>,
     /// Each lower-cased name, and where it is.
     files: HashMap<String, Place>,
 }
@@ -326,7 +325,7 @@ impl SoundBank {
         };
         for (_, path) in numbered {
             let file = File::open(&path).map_err(io_error(&path))?;
-            let mut archive = PfsReader::open(file)?;
+            let mut archive = crate::Archive::new(file, &path)?;
             let index = bank.archives.len();
             for name in archive.filenames()? {
                 bank.files

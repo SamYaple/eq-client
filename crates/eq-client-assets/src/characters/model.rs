@@ -1,17 +1,14 @@
 //! Pose and skinning for the classic rigid-per-vertex character format.
 
+use crate::Archive;
 use std::{
     collections::HashMap,
-    fs::File,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
 
 use glam::{Mat4, Quat, Vec3};
-use libeq::{
-    pfs::PfsReader,
-    wld::parser::{DmSprite, DmSpriteDef2, HierarchicalSpriteDef, Track, WldDoc},
-};
+use libeq::wld::parser::{DmSprite, DmSpriteDef2, HierarchicalSpriteDef, Track, WldDoc};
 
 use super::{invalid, resolve};
 use crate::skeleton::{LocalTransform, Rest, Skeleton, Skin, compose_hierarchy};
@@ -567,11 +564,7 @@ impl CharacterAsset {
         // previous pixels may belong to a pack that is no longer selected.
         next.graphics = None;
         if !next.textures.is_empty() {
-            let file = File::open(&next.source).map_err(|source| LoadError::OpenArchive {
-                path: next.source.clone(),
-                source,
-            })?;
-            let mut archive = PfsReader::open(file)?;
+            let mut archive = Archive::open(&next.source)?;
             for texture in &mut next.textures {
                 let bytes = archive.get(&texture.name)?.ok_or_else(|| {
                     invalid(&format!("missing character texture {}", texture.name))
@@ -642,11 +635,7 @@ impl CharacterAsset {
         let Some((Some(texture), mode)) = self.catalog.get(&material.to_ascii_uppercase()) else {
             return Ok(None);
         };
-        let file = File::open(&self.source).map_err(|source| LoadError::OpenArchive {
-            path: self.source.clone(),
-            source,
-        })?;
-        let mut archive = PfsReader::open(file)?;
+        let mut archive = Archive::open(&self.source)?;
         let mut textures = Vec::new();
         let loaded = load_texture(
             &mut archive,
@@ -1242,12 +1231,8 @@ fn has_root_bone<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
 }
 
 /// Opens an archive and reads its WLD, named after the archive.
-fn open_world(path: &Path) -> Result<(PfsReader<File>, Vec<u8>), LoadError> {
-    let file = File::open(path).map_err(|source| LoadError::OpenArchive {
-        path: path.to_owned(),
-        source,
-    })?;
-    let mut archive = PfsReader::open(file)?;
+fn open_world(path: &Path) -> Result<(Archive, Vec<u8>), LoadError> {
+    let mut archive = Archive::open(path)?;
     let stem = path
         .file_stem()
         .and_then(|name| name.to_str())

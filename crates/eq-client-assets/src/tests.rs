@@ -172,8 +172,8 @@ enum Changes {
 }
 
 /// An archive held in memory, opened for reading.
-fn open(archive: &[u8]) -> libeq::pfs::PfsReader<std::io::Cursor<&[u8]>> {
-    libeq::pfs::PfsReader::open(std::io::Cursor::new(archive)).unwrap()
+fn open(archive: &[u8]) -> crate::Archive<std::io::Cursor<&[u8]>> {
+    crate::Archive::new(std::io::Cursor::new(archive), Path::new("test.s3d")).unwrap()
 }
 
 /// Reads three small zones, and the actors of the one that has them, with

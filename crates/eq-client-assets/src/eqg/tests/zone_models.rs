@@ -1,5 +1,6 @@
 //! Zone-only EQGM planes and their placement, independent of attachment order.
 use super::*;
+use crate::Archive;
 
 fn attributed_model() -> Vec<u8> {
     let (table, offsets) = strings(&["Plane"]);
@@ -137,7 +138,7 @@ fn zone_eqgm_native_plane_survives_the_actual_three_angle_placement() {
 fn zone_eqgm_bone_metadata_keeps_the_unread_skeletal_order() {
     let bytes = attributed_model();
     let dir = install(&[("plane.mod", &bytes)]);
-    let mut archive = PfsReader::open(File::open(dir.path().join("example.eqg")).unwrap()).unwrap();
+    let mut archive = Archive::open(&dir.path().join("example.eqg")).unwrap();
     let mut mesh = mesh::parse(&bytes).unwrap();
     // Bone suffixes are opaque to the raw reader. Exercise staging's metadata
     // boundary without inventing a skeletal pose or a native bone record.
@@ -161,7 +162,7 @@ fn zone_eqgm_bone_metadata_keeps_the_unread_skeletal_order() {
 #[ignore = "requires EQ_PROBE_INSTALL with an installed EQGZ1 Bazaar"]
 fn installed_bazaar_placed_bench_keeps_native_plane_after_actual_pose() {
     let directory = std::path::PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
-    let mut archive = PfsReader::open(File::open(directory.join("bazaar.eqg")).unwrap()).unwrap();
+    let mut archive = Archive::open(&directory.join("bazaar.eqg")).unwrap();
     let descriptor_bytes = archive.get("bazaar.zon").unwrap().unwrap();
     let descriptor = zone::parse(&descriptor_bytes).unwrap();
     assert_eq!(descriptor.version, 1);

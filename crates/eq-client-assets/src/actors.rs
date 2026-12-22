@@ -3,9 +3,8 @@ use super::{
     LoadError, ObjectMeshes, Textures, ZoneModel, ZoneTexture, actor_mesh, mesh_collision,
     parse_wld, posed_hierarchy, realize_object, stage_mesh, zone_name,
 };
-use libeq::pfs::PfsReader;
+use crate::Archive;
 use std::{
-    fs::File,
     io::{Read, Seek},
     path::Path,
 };
@@ -51,16 +50,12 @@ pub fn load_installed_actor(
 }
 
 fn read_actor(path: &Path, stem: &str, tag: &str) -> Result<ActorAsset, LoadError> {
-    let file = File::open(path).map_err(|source| LoadError::OpenArchive {
-        path: path.to_owned(),
-        source,
-    })?;
-    read_open_actor(&mut PfsReader::open(file)?, stem, tag)
+    read_open_actor(&mut Archive::open(path)?, stem, tag)
 }
 
 /// Reads a named actor from an open archive of the given stem.
 pub(crate) fn read_open_actor(
-    archive: &mut PfsReader<impl Read + Seek>,
+    archive: &mut Archive<impl Read + Seek>,
     stem: &str,
     tag: &str,
 ) -> Result<ActorAsset, LoadError> {

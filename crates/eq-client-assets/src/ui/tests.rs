@@ -1305,6 +1305,40 @@ fn a_skin_without_its_own_cursor_uses_the_default_ones() {
 }
 
 #[test]
+fn an_oversized_cursor_or_loading_picture_is_refused() {
+    use image::error::{ImageError, LimitErrorKind};
+    let install = std::env::temp_dir().join(format!("eq-ui-wide-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&install);
+    let wide = image::RgbaImage::new(16_385, 1);
+    let mut png = std::io::Cursor::new(Vec::new());
+    wide.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    // One picture, kept as a PNG after the 22 bytes of the file's directory.
+    let mut file = vec![0, 0, 2, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0];
+    file.extend(u32::try_from(png.len()).unwrap().to_le_bytes());
+    file.extend(22_u32.to_le_bytes());
+    file.extend(&png);
+    install_file(&install, DEFAULT_SKIN, "wide.cur", &file);
+    let screen = install.join("loadscreen2.png");
+    std::fs::write(&screen, &png).unwrap();
+    let errors = [
+        cursor(&install, DEFAULT_SKIN, "wide.cur").err(),
+        read_picture_file(screen).err(),
+    ];
+    std::fs::remove_dir_all(&install).unwrap();
+    for error in errors {
+        let Some(UiLayoutError::Image { source, .. }) = error else {
+            panic!("{error:?}");
+        };
+        assert!(
+            matches!(&source, ImageError::Limits(limit)
+                if matches!(limit.kind(), LimitErrorKind::DimensionError)),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
 fn an_icon_is_not_read_as_a_cursor() {
     let install = std::env::temp_dir().join(format!("eq-ui-cursor-icon-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&install);

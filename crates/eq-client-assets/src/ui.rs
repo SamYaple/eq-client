@@ -200,14 +200,13 @@ pub struct SkinCursor {
 /// among them, and pictures that cannot be decoded.
 pub fn cursor(eq_directory: &Path, skin: &str, file: &str) -> Result<SkinCursor, UiLayoutError> {
     let path = skin_file(eq_directory, skin, file)?;
-    let bytes = std::fs::read(&path).map_err(|source| UiLayoutError::Read {
+    let bytes = crate::dds::read_file(&path).map_err(|source| UiLayoutError::Read {
         path: path.clone(),
         source,
     })?;
     let hotspot = cursor_hotspot(&bytes).ok_or_else(|| UiLayoutError::NotCursor(path.clone()))?;
-    let pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::Ico)
-        .map_err(|source| UiLayoutError::Image { path, source })?
-        .into_rgba8();
+    let pixels = crate::dds::decode_as(&bytes, image::ImageFormat::Ico)
+        .map_err(|source| UiLayoutError::Image { path, source })?;
     Ok(SkinCursor { pixels, hotspot })
 }
 
@@ -1051,8 +1050,17 @@ impl LoadingScreen {
             .picture
             .iter()
             .fold(eq_directory.to_path_buf(), |path, part| path.join(part));
-        crate::dds::open_image(&path).map_err(|source| UiLayoutError::Image { path, source })
+        read_picture_file(path)
     }
+}
+
+/// Reads one of the client's own picture files as RGBA pixels, held to the
+/// size of a texture like every other image.
+///
+/// # Errors
+/// Fails if the file cannot be read or decoded, or is too large.
+pub fn read_picture_file(path: PathBuf) -> Result<image::RgbaImage, UiLayoutError> {
+    crate::dds::open_image(&path).map_err(|source| UiLayoutError::Image { path, source })
 }
 
 /// What this client reads, read only, from the settings an installed official

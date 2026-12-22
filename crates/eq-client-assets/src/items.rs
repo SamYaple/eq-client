@@ -1,12 +1,10 @@
 //! Item models from the installed `gequip*.s3d` archives: what EQ draws for an
 //! item on the ground, such as `IT63`, the small bag servers show by default.
 
+use crate::Archive;
 use std::collections::HashMap;
-use std::fs::File;
 use std::io;
 use std::path::Path;
-
-use libeq::pfs::PfsReader;
 
 use crate::{LoadError, StagedPrimitive, ZonePrimitive, ZoneTexture, model_key};
 
@@ -59,7 +57,7 @@ struct Entry {
 }
 
 struct ItemArchive {
-    reader: PfsReader<File>,
+    reader: Archive,
     textures: crate::TextureIndex,
 }
 
@@ -124,12 +122,9 @@ impl ItemModels {
         let mut models = HashMap::new();
         for stem in crate::archives::ITEMS {
             let path = crate::archives::path(eq_directory, stem);
-            let file = match File::open(&path) {
-                Ok(file) => file,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(source) => return Err(LoadError::OpenArchive { path, source }),
+            let Some(mut archive) = Archive::open_installed(&path)? else {
+                continue;
             };
-            let mut archive = PfsReader::open(file)?;
             let world_name = format!("{stem}.wld");
             let bytes = archive
                 .get(&world_name)?
@@ -255,7 +250,7 @@ mod tests {
         };
         let mut models = ItemModels {
             archives: vec![ItemArchive {
-                reader: PfsReader::open(File::open(path).unwrap()).unwrap(),
+                reader: Archive::open(&path).unwrap(),
                 textures: packs.index("gequip.s3d").unwrap(),
             }],
             models: HashMap::from([

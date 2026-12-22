@@ -1,7 +1,8 @@
 use super::*;
-use crate::test_world::archive;
+use crate::test_world::{archive, damage_first_block};
 use image::{ImageFormat, Rgba, RgbaImage};
 use std::{
+    fs::File,
     io::Cursor,
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -278,7 +279,7 @@ fn stock_archive_members_outside_the_pack_namespace_still_load() {
     root.put("hd/lake.s3d/stone.png", &png(9));
     let selection = root.select(&["hd"]);
     let stock = archive(&[("con.bmp", png(3)), ("stone.png", png(4))]);
-    let mut original = PfsReader::open(Cursor::new(stock)).unwrap();
+    let mut original = Archive::new(Cursor::new(stock), Path::new("lake.s3d")).unwrap();
     let mut textures = Vec::new();
     let mut index = selection.index("lake.s3d").unwrap();
     // A reserved device name can be an original PFS member, never a pack path.
@@ -328,6 +329,37 @@ fn an_oversized_replacement_leaves_the_installed_texture_in_charge() {
         assert!(texture.unwrap().is_none());
     }
     assert_eq!(reports, 2);
+}
+
+#[test]
+fn a_damaged_pack_archive_leaves_the_installed_texture_in_charge() {
+    let root = Installation::new();
+    let installed = root.0.join("lake.s3d");
+    fs::write(&installed, archive(&[("wall.png", png(3))])).unwrap();
+    let mut damaged = archive(&[("wall.png", png(7))]);
+    damage_first_block(&mut damaged);
+    root.put("hd/lake.s3d", &damaged);
+    let mut reports = Vec::new();
+    let texture = read_textures(
+        &["hd".to_owned()],
+        |ids| {
+            let packs = GraphicsPacks::open(&root.0, ids).unwrap();
+            let mut textures = Vec::new();
+            let texture = crate::load_texture(
+                &mut Archive::open(&installed)?,
+                "wall.png",
+                &mut textures,
+                &mut packs.index("lake.s3d")?,
+            )?;
+            Ok(textures.swap_remove(texture.unwrap()))
+        },
+        |error| reports.push(error.to_string()),
+    );
+    assert_eq!(texture.unwrap().rgba8[0], 3);
+    assert_eq!(reports.len(), 1);
+    let pack = Path::new("hd").join("lake.s3d");
+    let named = format!("{}, wall.png: ", pack.display());
+    assert!(reports[0].contains(&named), "{}", reports[0]);
 }
 
 #[test]

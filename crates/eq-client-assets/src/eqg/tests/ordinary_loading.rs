@@ -1,5 +1,6 @@
 //! Ordinary Bazaar source, mandatory geometry, and image-free solids.
 use super::*;
+use crate::Archive;
 
 fn ordinary_descriptor() -> Vec<u8> {
     let (table, at) = strings(&[
@@ -473,7 +474,7 @@ fn installed_bazaar_ordinary_consumers_share_complete_static_geometry_and_routes
             .unwrap();
         assert!(whole.objects.iter().all(|object| object.model != index));
     }
-    let mut archive = PfsReader::open(File::open(directory.join("bazaar.eqg")).unwrap()).unwrap();
+    let mut archive = Archive::open(&directory.join("bazaar.eqg")).unwrap();
     let bytes = archive.get("bazaar.zon").unwrap().unwrap();
     let descriptor = zone::parse(&bytes).unwrap();
     for region in &descriptor.regions {

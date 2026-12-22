@@ -1,5 +1,6 @@
 //! Static descriptor lights through the public explicit zone reader.
 use super::*;
+use crate::Archive;
 use libeq::pfs::PfsWriter;
 use std::{
     io::Cursor,
@@ -169,7 +170,7 @@ fn installed_bazaar_static_lights_keep_count_and_agree_with_an_asymmetric_lanter
                 && light.radius > 0.0
                 && light.rgb.iter().all(|c| c.is_finite()))
     );
-    let mut archive = PfsReader::open(File::open(directory.join("bazaar.eqg")).unwrap()).unwrap();
+    let mut archive = Archive::open(&directory.join("bazaar.eqg")).unwrap();
     let bytes = archive.get("bazaar.zon").unwrap().unwrap();
     let descriptor = zone::parse(&bytes).unwrap();
     let placement = descriptor

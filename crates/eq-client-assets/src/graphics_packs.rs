@@ -1,15 +1,14 @@
 //! Read-only replacements for textures requested by the original materials.
 //! Opening an overlay never hands an archive or a path to a world reader.
 
+use crate::Archive;
 use crate::{
     ZoneTexture, decode_texture,
     pack_paths::{directories, directory, invalid, metadata, reserved},
 };
-use libeq::pfs::PfsReader;
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -85,7 +84,7 @@ impl GraphicsPacks {
             let content = if info.is_dir() {
                 Content::Directory
             } else if flip_dds && info.is_file() {
-                Content::open(&path).map_err(|e| at(&path, &e))?
+                Content::open(&path)?
             } else {
                 return Err(at(&path, &invalid("expected a texture directory or S3D")));
             };
@@ -178,7 +177,7 @@ impl ArchiveTextures {
 
     fn lookup(&mut self, name: &str) -> io::Result<Option<ZoneTexture>> {
         for (path, source) in &mut self.sources {
-            if let Some(bytes) = source.read(path, name).map_err(|e| at(path, &e))? {
+            if let Some(bytes) = source.read(path, name)? {
                 return decode(path, name, &bytes, self.flip_dds).map(Some);
             }
         }
@@ -189,41 +188,41 @@ impl ArchiveTextures {
 enum Content {
     Directory,
     Packed {
-        reader: PfsReader<File>,
+        archive: Archive,
         names: BTreeMap<String, String>,
     },
 }
 
 impl Content {
     fn open(path: &Path) -> io::Result<Self> {
-        let mut reader = PfsReader::open(File::open(path)?).map_err(io::Error::other)?;
+        let mut archive = Archive::open(path).map_err(io::Error::other)?;
         let mut names = BTreeMap::new();
         // The archive lookup uses a filename checksum. Require the complete
         // directory key as well, so a missing member cannot match by checksum.
-        for name in reader.filenames().map_err(io::Error::other)? {
+        for name in archive.filenames().map_err(io::Error::other)? {
             if !image_name(&name) {
                 continue;
             }
-            texture_name(&name)?;
+            texture_name(&name).map_err(|e| at(path, &e))?;
             if names.insert(name.to_ascii_lowercase(), name).is_some() {
-                return Err(invalid("ambiguous texture member"));
+                return Err(at(path, &invalid("ambiguous texture member")));
             }
         }
-        Ok(Self::Packed { reader, names })
+        Ok(Self::Packed { archive, names })
     }
 
     fn read(&mut self, path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
         match self {
-            Self::Directory => loose(path, name),
-            Self::Packed { reader, names } => {
+            Self::Directory => loose(path, name).map_err(|e| at(path, &e)),
+            Self::Packed { archive, names } => {
                 let Some(original) = names.get(&name.to_ascii_lowercase()) else {
                     return Ok(None);
                 };
-                reader
+                archive
                     .get(original)
                     .map_err(io::Error::other)?
                     .map(Some)
-                    .ok_or_else(|| invalid("listed texture missing from archive"))
+                    .ok_or_else(|| at(path, &invalid("listed texture missing from archive")))
             }
         }
     }
