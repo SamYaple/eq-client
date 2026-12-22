@@ -7,6 +7,7 @@ mod generations;
 mod logins;
 mod presets;
 mod session;
+mod start_failure;
 
 const BUILD_IDENTITY: &str = env!("EQ_CLIENT_BUILD_IDENTITY");
 
@@ -618,13 +619,32 @@ fn script_session(
 /// naming its preset names for it; `EQ_CLIENT_DIR`, which launchers set on
 /// every run, names none (see [`start_point`]).
 fn parse_arguments() -> (Arguments, Option<PathBuf>) {
-    let matches = Arguments::command().get_matches();
-    let arguments = Arguments::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+    let refuse = |error: clap::Error| -> ! {
+        // Help and the version go through here too, and are no failure.
+        if error.use_stderr() {
+            start_failure::show(&error.to_string());
+        }
+        error.exit()
+    };
+    let matches = Arguments::command()
+        .try_get_matches()
+        .unwrap_or_else(|error| refuse(error));
+    let arguments = Arguments::from_arg_matches(&matches).unwrap_or_else(|error| refuse(error));
     let typed = (matches.value_source("eq_dir") == Some(ValueSource::CommandLine))
         .then(|| arguments.eq_dir.clone())
         .flatten();
     (arguments, typed)
 }
+
+/// Why a run with no installation to read ends.
+const NO_INSTALLATION: &str = if cfg!(windows) {
+    "found no EverQuest installation in Program Files (x86)\\Sony\\EverQuest. If yours is in \
+     another folder, start the client with --eq-dir \"FOLDER\", or set the environment variable \
+     EQ_CLIENT_DIR to that folder."
+} else {
+    "found no EverQuest installation. Start the client with --eq-dir \"FOLDER\", or set the \
+     environment variable EQ_CLIENT_DIR to that folder."
+};
 
 /// The installation a run uses: `--eq-dir` or `EQ_CLIENT_DIR`, else the
 /// launch preset's, else the standard one.
@@ -640,14 +660,10 @@ fn eq_directory(
         .take()
         .or(launch_installation)
         .or_else(default_eq_directory)
-        .unwrap_or_else(|| {
-            eprintln!("error: pass --eq-dir or set EQ_CLIENT_DIR");
-            std::process::exit(2);
-        });
+        .unwrap_or_else(|| start_failure::end(2, NO_INSTALLATION));
     if let Err(error) = eq_client_assets::maps::validate_map_packs(&directory, &arguments.map_pack)
     {
-        eprintln!("error: cannot select map packs: {error}");
-        std::process::exit(2);
+        start_failure::end(2, format_args!("cannot select map packs: {error}"))
     }
     restore_packs(arguments, &directory, settings);
     directory
@@ -661,10 +677,7 @@ fn eq_directory(
 /// warns.
 fn check_installation(eq_directory: &Path, client: InstalledClient, mode: Mode) {
     match logins::installation_check(eq_directory, client) {
-        Err(reason) if mode == Mode::Online => {
-            eprintln!("error: {reason}");
-            std::process::exit(2);
-        }
+        Err(reason) if mode == Mode::Online => start_failure::end(2, reason),
         Err(warning) | Ok(Some(warning)) => eprintln!("warning: {warning}"),
         Ok(None) => (),
     }
@@ -678,10 +691,7 @@ fn gap_report(paths: &[PathBuf], arguments: &Arguments) {
         .or_else(default_settings_directory);
     match gaps::report(paths, settings.as_deref(), arguments.samples) {
         Ok(report) => print!("{report}"),
-        Err(error) => {
-            eprintln!("error: {error}");
-            std::process::exit(2);
-        }
+        Err(error) => start_failure::end(2, error),
     }
 }
 
@@ -728,10 +738,7 @@ fn first_zone(
     );
     match read {
         Ok(zone) => (zone, layout),
-        Err(error) => {
-            eprintln!("error: {error}");
-            std::process::exit(1);
-        }
+        Err(error) => start_failure::end(1, error),
     }
 }
 
@@ -791,10 +798,8 @@ fn main() {
     println!("eq-client {BUILD_IDENTITY}");
     // Validate every local input before the session logs in.
     let (script, script_follow) = script_input(&arguments);
-    let mode = mode(&arguments, script.as_ref()).unwrap_or_else(|error| {
-        eprintln!("error: {error}");
-        std::process::exit(2);
-    });
+    let mode =
+        mode(&arguments, script.as_ref()).unwrap_or_else(|error| start_failure::end(2, error));
     let settings = arguments
         .settings_dir
         .clone()
@@ -807,19 +812,13 @@ fn main() {
             settings.as_deref(),
             typed_installation.as_deref(),
         )
-        .unwrap_or_else(|error| {
-            eprintln!("error: {error}");
-            std::process::exit(2);
-        })
+        .unwrap_or_else(|error| start_failure::end(2, error))
     });
     let protocol = start
         .as_ref()
         .map(|(presets, launch)| presets.list[launch.preset].protocol);
-    let local =
-        script_session(script.as_ref(), arguments.local_test, protocol).unwrap_or_else(|error| {
-            eprintln!("error: {error}");
-            std::process::exit(2);
-        });
+    let local = script_session(script.as_ref(), arguments.local_test, protocol)
+        .unwrap_or_else(|error| start_failure::end(2, error));
     let eq_directory = eq_directory(&mut arguments, settings.as_deref(), start.as_ref());
     let client = start
         .as_ref()
@@ -829,8 +828,7 @@ fn main() {
         &arguments.graphics_pack,
     )
     .unwrap_or_else(|error| {
-        eprintln!("error: cannot select graphics packs: {error}");
-        std::process::exit(2);
+        start_failure::end(2, format_args!("cannot select graphics packs: {error}"))
     });
     let (zone, zone_layout) = first_zone(&eq_directory, &arguments);
     print_summary(&zone);
@@ -1057,8 +1055,7 @@ fn start_point(
 fn launch_session(launcher: &logins::Launcher, preset: usize) -> eq_client_render::Session {
     let variable = |name| {
         std::env::var(name).unwrap_or_else(|_| {
-            eprintln!("error: --online needs {name} in the environment");
-            std::process::exit(2);
+            start_failure::end(2, format_args!("--online needs {name} in the environment"))
         })
     };
     let (account, password) = (
@@ -1067,10 +1064,7 @@ fn launch_session(launcher: &logins::Launcher, preset: usize) -> eq_client_rende
     );
     let login = launcher
         .login(preset, &account, &password)
-        .unwrap_or_else(|reason| {
-            eprintln!("error: {reason}");
-            std::process::exit(2);
-        });
+        .unwrap_or_else(|reason| start_failure::end(2, reason));
     launcher.start(login).unwrap_or_else(|error| {
         eprintln!("Cannot start session: {error:#}");
         std::process::exit(1);
