@@ -1,0 +1,353 @@
+//! The lifts a route may ride, and where a walker gets on and off each.
+//!
+//! A lift's model can reach far from the place the zone gives it: a deck out
+//! on an arm, a hub inside a tree. So nothing is taken from that place. The
+//! ways across a lift are the ones the walker's own collision finds at each
+//! end of its travel, with the lift standing there.
+use super::{CollisionMesh, CollisionWorld, MAX_GROUNDED_STEP, navmesh::NavMesh, path::walk};
+use crate::doors::Solidity;
+use glam::{Vec2, Vec3};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+/// How far apart the places tried on a lift's floor are.
+const SPACING: f32 = 2.0;
+/// How far around a place on a lift its floor has to go on, so that nobody
+/// rides on an arm or a rail that only holds the deck.
+const ROOM: f32 = 1.25;
+/// How far off the lift a walker waits for it, so that it lands beside them
+/// even where they stopped short of the place by a route's reach.
+const BESIDE: f32 = 3.5;
+/// How far from a place on the lift the zone's own floor is looked for: from
+/// just clear of the lift to past what the mesh keeps clear of a ledge.
+const OUT: [f32; 4] = [BESIDE, 5.0, 7.0, 9.0];
+/// How near a switch a walker can use it from: the reach of an ordinary
+/// use, with room for where in it they stop and for their own height.
+const SWITCH_REACH: f32 = 15.0;
+/// Places tried on one lift, and pairs of them tried for one way: bounds on
+/// the work for a model with a large floor.
+const PLACES: usize = 512;
+const PAIRS: usize = 256;
+/// The least upright a face may lean and still be floor to ride on.
+const FLOOR: f32 = 0.7;
+/// Past any zone's edge, and near enough that a step of [`SPACING`] still
+/// counts in every coordinate. A lift the server places farther is none.
+const FARTHEST: f32 = 65_536.0;
+/// How near its end a lift counts as standing there.
+const AT_END: f32 = 0.25;
+
+/// A lift as the zone places it: its solid triangles at its base, in render
+/// axes, and how far it goes from there, up or down.
+#[derive(Clone, Debug)]
+pub struct Lift {
+    id: u8,
+    origin: Vec3,
+    triangles: Vec<[[f32; 3]; 3]>,
+    travel: f32,
+}
+
+/// A lift at one end of its travel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiftEnd {
+    /// The lift's door ID.
+    pub id: u8,
+    /// Whether it is the end its travel opens to, rather than its base.
+    pub open: bool,
+}
+
+/// A ride on a lift from one end of its travel to the other: the feet of a
+/// walker at each point of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiftLink {
+    /// The end it is boarded at.
+    pub(super) from: LiftEnd,
+    /// Beside the lift, where the walker waits for it.
+    pub(super) wait: Vec3,
+    /// On the lift, where they ride.
+    pub(super) board: Vec3,
+    /// The same place once the lift is at its other end.
+    pub(super) arrive: Vec3,
+    /// On the lift, where they step off.
+    pub(super) edge: Vec3,
+    /// Beside the lift, off it.
+    pub(super) leave: Vec3,
+}
+
+/// Two stops a ride may join, after how far out of use reach it leaves the
+/// walker and how far apart the two are on the lift: the least is best.
+type Pair = ((f32, f32), Stop, Stop);
+
+/// A place on the lift beside a floor of the zone, at one end of its travel.
+#[derive(Clone, Copy)]
+struct Stop {
+    /// On the lift, as it stands at its base.
+    on: Vec3,
+    /// Off it, on the zone's floor.
+    off: Vec3,
+    /// The mesh island that floor lies on.
+    island: u32,
+}
+
+impl Lift {
+    /// A lift whose own place is `origin`, where it answers a use. None for
+    /// one that moves too little to take a walker anywhere, which is how a
+    /// lift's own lever looks, that has no floor, or that lies past any zone.
+    #[must_use]
+    pub fn new(id: u8, origin: Vec3, triangles: Vec<[[f32; 3]; 3]>, travel: f32) -> Option<Self> {
+        // Neither holds for a NaN.
+        let within = |at: f32| at.abs() <= FARTHEST;
+        (within(travel)
+            && travel.abs() > MAX_GROUNDED_STEP
+            && !triangles.is_empty()
+            && triangles
+                .as_flattened()
+                .as_flattened()
+                .iter()
+                .all(|at| within(*at)))
+        .then_some(Self {
+            id,
+            origin,
+            triangles,
+            travel,
+        })
+    }
+
+    /// Every way across this lift that `height` of walker can take: up and
+    /// down, one for each two islands of `mesh` it joins. `switches` are the
+    /// other places that may move it; a way that waits and boards within use
+    /// of one, or of the lift itself, comes before one that doesn't.
+    #[must_use]
+    pub fn links(
+        &self,
+        mesh: &NavMesh,
+        world: &CollisionWorld,
+        switches: &[Vec3],
+        height: f32,
+        cancelled: &AtomicBool,
+    ) -> Vec<LiftLink> {
+        let ends = [0.0, self.travel];
+        let Some(worlds) = self.worlds(world, ends) else {
+            return Vec::new();
+        };
+        let places = self.places(&worlds, ends, height, cancelled);
+        let stops = [0, 1].map(|end| {
+            let rise = Vec3::Y * ends[end];
+            places
+                .iter()
+                .take_while(|_| !cancelled.load(Ordering::Relaxed))
+                .filter_map(|&on| {
+                    let (off, island) = self.beside(mesh, &worlds[end], on, rise, height)?;
+                    Some(Stop { on, off, island })
+                })
+                .collect::<Vec<_>>()
+        });
+        let mut links = Vec::new();
+        for (from, to) in [(0, 1), (1, 0)] {
+            let mut ways: BTreeMap<(u32, u32), Vec<Pair>> = BTreeMap::new();
+            let (start, end) = (Vec3::Y * ends[from], Vec3::Y * ends[to]);
+            // How far out of use of anything that moves the lift a walker is
+            // while it stands at `rise`.
+            let beyond = |feet: Vec3, rise: Vec3| {
+                let nearest = switches
+                    .iter()
+                    .map(|switch| switch.distance(feet))
+                    .fold((self.origin + rise).distance(feet), f32::min);
+                (nearest - SWITCH_REACH).max(0.0)
+            };
+            for boarding in &stops[from] {
+                let call = beyond(boarding.off, end) + beyond(boarding.on + start, start);
+                for leaving in &stops[to] {
+                    ways.entry((boarding.island, leaving.island))
+                        .or_default()
+                        .push((
+                            (call, boarding.on.distance(leaving.on)),
+                            *boarding,
+                            *leaving,
+                        ));
+                }
+            }
+            for mut pairs in ways.into_values() {
+                pairs.sort_by(|(a, ..), (b, ..)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+                let across = pairs
+                    .into_iter()
+                    .take(PAIRS)
+                    .find(|(_, boarding, leaving)| {
+                        !cancelled.load(Ordering::Relaxed)
+                            && walks(&worlds[to], boarding.on + end, leaving.on + end, height)
+                    });
+                links.extend(across.map(|(_, boarding, leaving)| LiftLink {
+                    from: LiftEnd {
+                        id: self.id,
+                        open: from == 1,
+                    },
+                    wait: boarding.off,
+                    board: boarding.on + start,
+                    arrive: boarding.on + end,
+                    edge: leaving.on + end,
+                    leave: leaving.off,
+                }));
+            }
+        }
+        links
+    }
+
+    /// `world` with this lift alone standing at each of `ends`.
+    fn worlds(&self, world: &CollisionWorld, ends: [f32; 2]) -> Option<[CollisionWorld; 2]> {
+        let at = |rise: f32| {
+            let raised = self
+                .triangles
+                .iter()
+                .map(|triangle| triangle.map(|[x, y, z]| [x, y + rise, z]));
+            let mesh = CollisionMesh::new(raised).ok()?;
+            let mut world = world.without_doors(&[self.id]);
+            let lift = (Some(self.id), Arc::new(mesh), Solidity::BOTH);
+            world.obstacles = world.obstacles.iter().cloned().chain([lift]).collect();
+            Some(world)
+        };
+        Some([at(ends[0])?, at(ends[1])?])
+    }
+
+    /// The places on the lift's floor a walker can stand at both ends of its
+    /// travel, as it stands at its base.
+    fn places(
+        &self,
+        worlds: &[CollisionWorld; 2],
+        ends: [f32; 2],
+        height: f32,
+        cancelled: &AtomicBool,
+    ) -> Vec<Vec3> {
+        let mut seen = HashSet::new();
+        let mut places = Vec::new();
+        for triangle in self.floors() {
+            let [a, b, c] = triangle;
+            let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+            for x in spaced(low.x, high.x) {
+                for z in spaced(low.z, high.z) {
+                    if places.len() == PLACES || cancelled.load(Ordering::Relaxed) {
+                        return places;
+                    }
+                    let at = Vec2::new(x, z);
+                    let Some(y) = height_on(triangle, at) else {
+                        continue;
+                    };
+                    let level = (y / MAX_GROUNDED_STEP).round() + 0.0;
+                    let place = [x, z, level].map(f32::to_bits);
+                    if !seen.insert(place) {
+                        continue;
+                    }
+                    let on = Vec3::new(x, y, z);
+                    let room = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                        .into_iter()
+                        .all(|way| self.floor_near(at + way * ROOM, y));
+                    let stands = room
+                        && worlds.iter().zip(ends).all(|(world, end)| {
+                            let feet = on + Vec3::Y * end;
+                            world
+                                .support(feet)
+                                .is_some_and(|floor| (floor - feet.y).abs() <= AT_END)
+                                && world
+                                    .clearance(feet, height, 0.0)
+                                    .is_none_or(|distance| distance >= 0.0)
+                        });
+                    if stands {
+                        places.push(on);
+                    }
+                }
+            }
+        }
+        places
+    }
+
+    /// The nearest floor of the zone beside `on`, which the walker can step
+    /// to and back from while the lift stands `rise` over its base, with the
+    /// island it lies on.
+    fn beside(
+        &self,
+        mesh: &NavMesh,
+        world: &CollisionWorld,
+        on: Vec3,
+        rise: Vec3,
+        height: f32,
+    ) -> Option<(Vec3, u32)> {
+        let feet = on + rise;
+        OUT.iter().find_map(|&out| {
+            super::path::NEIGHBORS.iter().find_map(|&(x, z)| {
+                let way = Vec2::new(f32::from(x), f32::from(z)).normalize();
+                let way = Vec3::new(way.x, 0.0, way.y);
+                let at = feet + way * out;
+                if self.covers(at) || self.covers(at - way * BESIDE) {
+                    return None;
+                }
+                let (polygon, floor) = mesh.locate(at)?;
+                let off = at.with_y(world.nearest_ground(
+                    at.with_y(floor),
+                    MAX_GROUNDED_STEP,
+                    MAX_GROUNDED_STEP,
+                )?);
+                (walks(world, off, feet, height) && walks(world, feet, off, height))
+                    .then(|| (off, mesh.island_of(polygon)))
+            })
+        })
+    }
+
+    /// Whether the lift has floor at this point, level with `y`.
+    fn floor_near(&self, at: Vec2, y: f32) -> bool {
+        self.floors()
+            .filter_map(|triangle| height_on(triangle, at))
+            .any(|floor| (floor - y).abs() <= ROOM)
+    }
+
+    /// Whether the lift's floor lies over or under this point, at any height.
+    fn covers(&self, at: Vec3) -> bool {
+        self.floors()
+            .any(|triangle| height_on(triangle, Vec2::new(at.x, at.z)).is_some())
+    }
+
+    /// The faces a walker can stand on.
+    fn floors(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        self.triangles
+            .iter()
+            .map(|triangle| triangle.map(Vec3::from_array))
+            .filter(|[a, b, c]| (*b - *a).cross(*c - *a).normalize_or_zero().y >= FLOOR)
+    }
+}
+
+impl LiftLink {
+    /// The end it is left at.
+    pub(super) const fn to(&self) -> LiftEnd {
+        LiftEnd {
+            open: !self.from.open,
+            ..self.from
+        }
+    }
+}
+
+/// The multiples of [`SPACING`] from `low` to `high`, with one zero.
+fn spaced(low: f32, high: f32) -> impl Iterator<Item = f32> {
+    let first = (low / SPACING).ceil() * SPACING + 0.0;
+    std::iter::successors(Some(first), |at| Some(at + SPACING)).take_while(move |at| *at <= high)
+}
+
+/// Whether a straight walk from `from` ends on the floor at `to`.
+fn walks(world: &CollisionWorld, from: Vec3, to: Vec3, height: f32) -> bool {
+    walk(world, from, Vec2::new(to.x, to.z), height)
+        .is_some_and(|end| (end.y - to.y).abs() <= AT_END)
+}
+
+/// The height of an upright-facing triangle over a point, if it covers it.
+fn height_on(triangle: [Vec3; 3], at: Vec2) -> Option<f32> {
+    let [corner, one, other] = triangle;
+    let (one, other) = (one - corner, other - corner);
+    let area = one.x * other.z - one.z * other.x;
+    if area == 0.0 {
+        return None;
+    }
+    let point = at - Vec2::new(corner.x, corner.z);
+    let along_one = (point.x * other.z - point.y * other.x) / area;
+    let along_other = (one.x * point.y - one.z * point.x) / area;
+    (along_one >= 0.0 && along_other >= 0.0 && along_one + along_other <= 1.0)
+        .then_some(corner.y + one.y * along_one + other.y * along_other)
+}

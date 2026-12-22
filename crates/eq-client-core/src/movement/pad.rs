@@ -1,5 +1,6 @@
-//! The floor cached by a local pad, separate from ordinary floor/climb queries.
-use super::{AirborneController, CollisionWorld, Surface};
+//! The floor cached by a local pad, separate from ordinary floor/climb queries,
+//! and the pads a route may take.
+use super::{AirborneController, CollisionWorld, HARMLESS_DROP, Liquid, Surface};
 use glam::Vec3;
 use parry3d::{
     bounding_volume::Aabb,
@@ -49,7 +50,29 @@ impl PadArrival {
     }
 }
 
+/// A teleporter pad a route may take: the feet of a walker standing on it,
+/// and their feet once it has moved them and they stand on the floor there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PadLink {
+    pub(super) entrance: Vec3,
+    pub(super) landing: Vec3,
+}
+
 impl CollisionWorld {
+    /// The pad under feet at `entrance` that moves their origin to `origin`.
+    /// None where no floor lies under the arrival, or a route may not go
+    /// there: a fall that could hurt, lava, or water to swim in.
+    #[must_use]
+    pub fn pad_link(&self, entrance: Vec3, origin: Vec3, stand_height: f32) -> Option<PadLink> {
+        let landing = origin.with_y(self.pad_arrival(origin, stand_height)?.floor()?);
+        let fall = origin.y - stand_height - landing.y;
+        let wet = self.liquid_at(landing + Vec3::Y * stand_height) == Some(Liquid::Lava)
+            || self.liquid_at(landing + Vec3::Y * 0.1) == Some(Liquid::Lava)
+            || self.in_swimmable_water(landing, 2.0 * stand_height);
+        (entrance.is_finite() && fall <= HARMLESS_DROP && !wet)
+            .then_some(PadLink { entrance, landing })
+    }
+
     /// Observes the local pad's arrival floor without placing or snapping the
     /// body: one downward sphere from origin+1, radius0.1*S; the cached
     /// height is its contact centre minus radius plus0.001 (Titanium

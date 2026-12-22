@@ -3,7 +3,10 @@
 //! share.
 
 use super::NavMesh;
-use crate::movement::path::CLEARANCE;
+use crate::movement::{
+    Passage,
+    path::{CLEARANCE, DOOR_TOLL, LIFT_TOLL},
+};
 use glam::{Vec2, Vec3};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -17,11 +20,23 @@ pub(super) struct Portal {
 }
 #[derive(Clone, Copy, Debug)]
 pub(super) struct GroundLink {
-    pub door: Option<u8>,
+    pub passage: Option<Passage>,
     pub from: u32,
     pub to: u32,
     pub start: Vec3,
     pub end: Vec3,
+}
+
+/// What the way from `start` to `end` through `passage` costs: a walk its
+/// length, a door a toll more, a pad the toll alone and a lift a longer one
+/// for the wait, so a route takes none of them to save a few steps.
+pub(super) fn passage_cost(passage: Option<Passage>, start: Vec3, end: Vec3) -> f32 {
+    match passage {
+        None | Some(Passage::Board(_) | Passage::Alight(_)) => start.distance(end),
+        Some(Passage::Door(_)) => start.distance(end) + DOOR_TOLL,
+        Some(Passage::Pad) => DOOR_TOLL,
+        Some(Passage::Ride(_)) => start.distance(end) + LIFT_TOLL,
+    }
 }
 
 /// A polygon's best cost, where it was entered, and the polygon and way it
@@ -35,7 +50,7 @@ enum Via {
     Link(usize),
     /// Off a ledge by the mesh's drop.
     Drop(u32),
-    /// A collision-checked walk between separate mesh polygons.
+    /// A collision-checked walk between separate mesh polygons, or a pad.
     Ground(usize),
 }
 
@@ -46,9 +61,10 @@ pub(super) enum Crossing {
     Edge(Portal),
     /// Off a ledge: walk to `top`, then step off and land at `landing`.
     Drop { top: Vec3, landing: Vec3 },
-    /// A grounded walk between islands, possibly through a listed doorway.
+    /// A grounded walk between islands, possibly through a listed doorway,
+    /// or a step onto a pad and its arrival.
     Ground {
-        door: Option<u8>,
+        passage: Option<Passage>,
         start: Vec3,
         end: Vec3,
     },
@@ -280,12 +296,7 @@ impl PolygonSearch {
                     (
                         link.to,
                         link.end,
-                        link.start.distance(link.end)
-                            + if link.door.is_some() {
-                                crate::movement::path::DOOR_TOLL
-                            } else {
-                                0.0
-                            },
+                        passage_cost(link.passage, link.start, link.end),
                         Via::Ground(index),
                         false,
                     )
@@ -354,7 +365,7 @@ impl PolygonSearch {
                 Via::Ground(index) => {
                     let link = &self.ground_links[index];
                     edges.push(Crossing::Ground {
-                        door: link.door,
+                        passage: link.passage,
                         start: link.start,
                         end: link.end,
                     });

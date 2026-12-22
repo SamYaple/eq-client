@@ -198,6 +198,10 @@ pub struct Script {
     route: Option<eq_client_core::movement::Route>,
     walk_scope: Option<walking::Scope>,
     walk_generation: Option<walking::Generation>,
+    /// The last times the player was moved, not walked, that the walk knows of.
+    walk_moves: Option<walking::Moves>,
+    /// The zone's teleporter pads and lifts, kept from one walk to the next.
+    carried: Option<walking::Carried>,
     walk_waiting: Option<&'static str>,
     /// Detached camera time does not spend a destination's steering timeout.
     walk_camera_pause: Option<Duration>,
@@ -205,6 +209,8 @@ pub struct Script {
     place_lookup: Option<walking::FindingExit>,
     /// The closed door the walk is opening, if any.
     door_wait: Option<DoorWait>,
+    /// The lift the walk is waiting for, or riding, if any.
+    lift_wait: Option<LiftWait>,
     /// Where the walk last headed, for the stall line and the follower trace.
     following: Option<Following>,
     /// Since when a following walk has seen no movement sample sent, and
@@ -361,11 +367,14 @@ impl Script {
             route: None,
             walk_scope: None,
             walk_generation: None,
+            walk_moves: None,
+            carried: None,
             walk_waiting: None,
             walk_camera_pause: None,
             place: None,
             place_lookup: None,
             door_wait: None,
+            lift_wait: None,
             following: None,
             quiet: None,
             search_frames: None,
@@ -965,6 +974,7 @@ impl Script {
         self.menu_opening = None;
         self.following = None;
         self.door_wait = None;
+        self.lift_wait = None;
         self.quiet = None;
         self.search_frames = None;
         self.chase_seen = None;
@@ -973,6 +983,8 @@ impl Script {
         self.route = None;
         self.walk_scope = None;
         self.walk_generation = None;
+        self.walk_moves = None;
+        self.carried = None;
         self.walk_waiting = None;
         self.walk_camera_pause = None;
         self.place = None;
@@ -1343,6 +1355,7 @@ type Observed<'w, 's> = (
         Option<Res<'w, crate::select_preview::Preview>>,
         crate::skills::ListInputs<'w>,
         Query<'w, 's, (&'static crate::skinned::pack_options::Line, &'static Text)>,
+        Option<Res<'w, super::doors::Models>>,
     ),
 );
 

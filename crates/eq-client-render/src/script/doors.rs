@@ -1,5 +1,6 @@
 //! Doors on a walk: waiting on one that swings and planning around the ones that open.
 use super::*;
+use eq_client_core::movement::LiftEnd;
 
 /// How long a clicked door may take to start opening before the walk treats
 /// it as locked: longer than any server's answer to a click.
@@ -98,6 +99,142 @@ impl DoorWait {
             },
         }
     }
+}
+
+/// Uses one lift may take for one end: enough to try each lever about it, and
+/// the likeliest again.
+pub(super) const LIFT_USES: u8 = 4;
+
+/// A walk waiting for a lift to stand at one end of its travel, beside it or
+/// riding on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LiftWait {
+    pub(super) end: LiftEnd,
+    /// Since when it has been on its way there, or standing there.
+    coming: Option<Duration>,
+    used: Option<Duration>,
+    uses: u8,
+}
+
+/// What the walk does about a lift this frame.
+#[derive(Debug, PartialEq)]
+pub(super) enum LiftAction {
+    /// Use this door, the lift itself or a lever.
+    Use(u8),
+    Wait,
+    /// The lift is no way for this route, for this reason.
+    Refuse(&'static str),
+}
+
+/// A lift as the walk sees it this frame.
+pub(super) struct LiftSeen {
+    /// Whether it stands at, or heads for, its open end; None when unknown.
+    pub(super) open: Option<bool>,
+    /// Whether it will go back to its other end by itself.
+    pub(super) returns: bool,
+    /// How long it takes from end to end.
+    pub(super) travel: Duration,
+    /// What may move it and is within use reach, nearest first.
+    pub(super) movers: Vec<u8>,
+}
+
+impl LiftSeen {
+    fn of(online: &crate::online::OnlineState, id: u8, real: std::time::Instant) -> Option<Self> {
+        let (world, doors) = (online.world(), online.world().doors());
+        let motion = doors.lifts().motion(id)?;
+        let at = world.player()?.position;
+        let mut movers: Vec<_> = doors
+            .lift_movers(id)
+            .filter_map(|door| Some((doors.use_distance(door.id, at, real)?, door.id)))
+            .collect();
+        movers.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Some(Self {
+            open: crate::doors::endpoint(doors.entries().get(&id)?, world.generation()),
+            returns: doors.lifts().returns_at(id).is_some_and(|at| at > real),
+            travel: Duration::try_from_secs_f32(
+                motion.travel.abs() / motion.open_speed.min(motion.close_speed),
+            )
+            .ok()?,
+            movers: movers.into_iter().map(|(_, id)| id).collect(),
+        })
+    }
+}
+
+impl LiftWait {
+    pub(super) const fn new(end: LiftEnd) -> Self {
+        Self {
+            end,
+            coming: None,
+            used: None,
+            uses: 0,
+        }
+    }
+
+    /// A lift on its way is waited for. One at its other end is sent for by
+    /// whatever is in reach, a different one each time it doesn't answer, and
+    /// only then: a use turns round a lift already on its way.
+    pub(super) fn act(&mut self, seen: &LiftSeen, now: Duration) -> LiftAction {
+        let since = |at: Duration| now.saturating_sub(at);
+        match seen.open {
+            None => LiftAction::Refuse("where it stands is unknown"),
+            Some(open) if open == self.end.open => {
+                if since(*self.coming.get_or_insert(now)) < seen.travel + DOOR_WAIT {
+                    LiftAction::Wait
+                } else {
+                    LiftAction::Refuse("it came but can't be walked on")
+                }
+            }
+            Some(_) => {
+                self.coming = None;
+                if self.used.is_some_and(|used| since(used) < DOOR_WAIT) {
+                    return LiftAction::Wait;
+                }
+                let next = usize::from(self.uses).checked_rem(seen.movers.len());
+                match next.filter(|_| self.uses < LIFT_USES) {
+                    Some(next) => {
+                        self.uses += 1;
+                        self.used = Some(now);
+                        LiftAction::Use(seen.movers[next])
+                    }
+                    None if seen.returns => LiftAction::Wait,
+                    None if self.uses > 0 => LiftAction::Refuse("it did not come"),
+                    None => LiftAction::Refuse("nothing that moves it is in reach"),
+                }
+            }
+        }
+    }
+}
+
+/// Waits for a lift to stand at `end`, using what moves it as needed; the
+/// reason, once the route has to do without it.
+pub(super) fn await_lift(
+    script: &mut Script,
+    online: &crate::online::OnlineState,
+    outbox: &crate::outbox::Outbox,
+    end: LiftEnd,
+    (now, real): (Duration, std::time::Instant),
+) -> Result<(), &'static str> {
+    let mut wait = script
+        .lift_wait
+        .take()
+        .filter(|wait| wait.end == end)
+        .unwrap_or(LiftWait::new(end));
+    let seen = LiftSeen::of(online, end.id, real).ok_or("it is gone")?;
+    match wait.act(&seen, now) {
+        LiftAction::Use(door) => {
+            info!(
+                id = end.id,
+                open = end.open,
+                door,
+                "Script walk calling lift"
+            );
+            crate::doors::open(door, online, outbox);
+        }
+        LiftAction::Wait => (),
+        LiftAction::Refuse(reason) => return Err(reason),
+    }
+    script.lift_wait = Some(wait);
+    Ok(())
 }
 
 /// What planned a route, as the route trace line names it.

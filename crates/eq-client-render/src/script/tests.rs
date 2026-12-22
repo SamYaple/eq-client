@@ -538,6 +538,58 @@ fn a_chase_aims_where_its_target_is_drawn_and_ends_only_on_death_leaving_or_time
 }
 
 #[test]
+fn a_walk_sends_for_a_lift_only_when_it_stands_at_its_other_end() {
+    use super::doors::{LiftAction, LiftSeen, LiftWait};
+    use eq_client_core::movement::LiftEnd;
+    let at = Duration::from_secs;
+    let seen = |open, returns, movers: &[u8]| LiftSeen {
+        open,
+        returns,
+        travel: at(8),
+        movers: movers.to_vec(),
+    };
+    let wait = || LiftWait::new(LiftEnd { id: 9, open: true });
+
+    // Each way to move it is tried in turn, with time to answer.
+    let mut tried = wait();
+    let away = seen(Some(false), false, &[9, 4]);
+    assert_eq!(tried.act(&away, at(0)), LiftAction::Use(9));
+    assert_eq!(tried.act(&away, at(1)), LiftAction::Wait);
+    assert_eq!(tried.act(&away, at(20)), LiftAction::Use(4));
+    // On its way it is left alone, until it should long have been there.
+    let coming = seen(Some(true), false, &[9, 4]);
+    assert_eq!(tried.act(&coming, at(21)), LiftAction::Wait);
+    assert_eq!(tried.act(&coming, at(28)), LiftAction::Wait);
+    assert!(matches!(
+        tried.act(&coming, at(60)),
+        LiftAction::Refuse("it came but can't be walked on")
+    ));
+
+    let mut dead = wait();
+    for (n, door) in [9, 4, 9, 4].into_iter().enumerate() {
+        assert_eq!(dead.act(&away, at(n as u64 * 20)), LiftAction::Use(door));
+    }
+    assert_eq!(
+        dead.act(&away, at(100)),
+        LiftAction::Refuse("it did not come")
+    );
+
+    // With nothing in reach, only a lift that comes back by itself will do.
+    assert_eq!(
+        wait().act(&seen(Some(false), true, &[]), at(0)),
+        LiftAction::Wait
+    );
+    assert_eq!(
+        wait().act(&seen(Some(false), false, &[]), at(0)),
+        LiftAction::Refuse("nothing that moves it is in reach")
+    );
+    assert_eq!(
+        wait().act(&seen(None, false, &[9]), at(0)),
+        LiftAction::Refuse("where it stands is unknown")
+    );
+}
+
+#[test]
 fn a_walk_clicks_a_shut_door_once_then_waits_for_it_to_swing_open() {
     let at = Duration::from_secs;
     let mut wait = DoorWait::new(4);

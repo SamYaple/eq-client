@@ -2,7 +2,7 @@
 //! only the existing walk test may bridge its missing doorway floor.
 use super::{NavMesh, cell_of, route::GroundLink};
 use crate::movement::{
-    CollisionWorld, MAX_GROUNDED_STEP,
+    CollisionWorld, MAX_GROUNDED_STEP, Passage,
     path::{CELL, walk},
 };
 use glam::{Vec2, Vec3};
@@ -56,7 +56,7 @@ pub(super) fn links(
                         .is_some_and(|end| (end.y - to.at.y).abs() <= MAX_GROUNDED_STEP)
                     {
                         links.push(GroundLink {
-                            door: Some(id),
+                            passage: Some(Passage::Door(id)),
                             from: from.polygon,
                             to: to.polygon,
                             start: from.at,

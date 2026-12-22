@@ -1,5 +1,6 @@
 //! Doors as the client shows them: the server's definitions and actions, plus
 //! the motion and returns that clients do on their own.
+use crate::movement::MAX_GROUNDED_STEP;
 use crate::{GameDialect, WorldPosition};
 pub use eq_network_game::doors::titanium::{Slide, Solidity, Vertical};
 pub use eq_network_game::doors::{
@@ -197,6 +198,22 @@ impl DoorTable {
     #[must_use]
     pub fn is_rideable_lift(&self, id: u8) -> bool {
         self.solidity(id).floor && self.lifts.motion(id).is_some()
+    }
+
+    /// The doors whose use may move lift `id`, itself first: with it, the
+    /// levers of its own kind, which rise and sink too little to carry anyone.
+    /// Which lift a lever moves is the server's to know: nothing sent says.
+    pub fn lift_movers(&self, id: u8) -> impl Iterator<Item = &Door> {
+        let kind = self.entries().get(&id);
+        let levers = self.entries().values().filter(move |door| {
+            door.id != id
+                && kind.is_some_and(|lift| lift.open_type == door.open_type)
+                && self
+                    .lifts
+                    .motion(door.id)
+                    .is_some_and(|motion| motion.travel.abs() <= MAX_GROUNDED_STEP)
+        });
+        kind.into_iter().chain(levers)
     }
 
     /// Whether door `id` holds the player up and stops them walking: the

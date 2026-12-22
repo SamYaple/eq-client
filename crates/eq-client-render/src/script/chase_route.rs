@@ -101,6 +101,8 @@ pub(super) fn aim(
         body,
         collision,
         mesh,
+        // A chase takes no lift.
+        None,
         airborne.is_some() && (script.allow_drops || script.chase_edges == Edges::WithDrops),
         range,
     )? {
@@ -168,6 +170,8 @@ pub(super) fn aim(
         }
         RouteStep::Unreachable | RouteStep::Stalled => Err(no_route(script)),
         RouteStep::OpenDoor(_) => Err("safe chase route is blocked by a door".into()),
+        // A chase is planned without lifts.
+        RouteStep::Lift(_) => Err("safe chase route is blocked by a lift".into()),
     }
 }
 

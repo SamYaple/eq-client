@@ -23,6 +23,7 @@ mod jesus_mode;
 pub mod keys;
 pub use instances::CollisionInstance;
 use instances::Surface;
+mod lift;
 mod liquids;
 mod navigator;
 mod swim_scene;
@@ -53,13 +54,15 @@ pub use eq_network_game::movement::{
     SwimBasis, SwimControl, SwimControls, SwimInput, SwimSceneHandle, SwimSceneMotion,
 };
 pub use falls::{HARMLESS_DROP, fall_damage};
+pub use lift::{Lift, LiftEnd, LiftLink};
 use liquids::LiquidGuard;
 pub use liquids::{GuardView, Liquid, Liquids, SurfaceRegion};
 pub use navigator::{
-    Fallback, GridNavigator, Navigator, Planned, Refusals, RouteSearch, Scope, SearchRequest,
+    Fallback, GridNavigator, Navigator, Passage, Planned, Refusals, RouteSearch, Scope,
+    SearchRequest,
 };
 pub use pace::{ANIMATION_UNITS_PER_SECOND, record_speed, runs};
-pub use pad::PadArrival;
+pub use pad::{PadArrival, PadLink};
 pub use path::{PathProgress, PathSearch};
 pub use route::{Background, Route, RouteStep, SearchTiming};
 pub use surface::{SurfaceClock, SurfaceDecline, SurfacePlan, SurfaceStroke};

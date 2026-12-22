@@ -57,7 +57,7 @@ pub(super) fn crossing(
                             &doors,
                         ) {
                             return Some(GroundLink {
-                                door: None,
+                                passage: None,
                                 from: edge.polygon,
                                 to: other.polygon,
                                 start,

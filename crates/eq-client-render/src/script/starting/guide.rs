@@ -107,6 +107,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                     body,
                     world,
                     observed.6.as_deref(),
+                    observed.14.7.as_deref(),
                     observed.3.vertical.airborne.is_some(),
                     *range,
                 ) {

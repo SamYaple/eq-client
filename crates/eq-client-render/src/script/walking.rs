@@ -21,6 +21,13 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+mod carried;
+use carried::Ways;
+pub(super) use carried::{Carried, Moves};
+#[cfg(test)]
+mod lifts_tests;
+#[cfg(test)]
+mod pads_tests;
 #[cfg(test)]
 mod tests;
 
@@ -33,7 +40,8 @@ pub(super) struct Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Generation {
     mesh: Option<u64>,
-    exit_zones: Option<u64>,
+    /// What the server said of the zone's lines: where they lead and land.
+    lines: Option<u64>,
 }
 
 impl Scope {
@@ -106,6 +114,7 @@ pub(super) fn prepare(
     body: PlayerBody,
     world: &CollisionWorld,
     meshes: Option<&ZoneNavMesh>,
+    models: Option<&crate::doors::Models>,
     falls: bool,
     range: f32,
 ) -> Result<bool, String> {
@@ -114,21 +123,25 @@ pub(super) fn prepare(
         return Err("walk cancelled by a zone or admission change".into());
     }
     script.walk_scope = Some(scope.clone());
+    // The server's word on the zone's lines matters to a walk to one of them,
+    // and to any that may take a pad: one the mesh plans, but no chase, which
+    // follows its target on foot, by pads and lifts alike.
+    let to_zone = matches!(
+        step,
+        Step::WalkPlace {
+            destination: PlaceDestination::ExitZone(_),
+            ..
+        }
+    );
+    let takes_ways = !matches!(step, Step::Chase(..));
     let generation = Generation {
         mesh: meshes.map(ZoneNavMesh::generation),
-        exit_zones: matches!(
-            step,
-            Step::WalkPlace {
-                destination: PlaceDestination::ExitZone(_),
-                ..
-            }
-        )
-        .then(|| online.world().zone_line_zones_revision()),
+        lines: (to_zone || takes_ways && meshes.is_some())
+            .then(|| online.world().zone_line_zones_revision()),
     };
-    // With neither a mesh nor an exit map there is nothing to invalidate a
-    // route against, as before the exit map joined this key.
+    // With neither there is nothing to invalidate a route against.
     let generation =
-        (generation.mesh.is_some() || generation.exit_zones.is_some()).then_some(generation);
+        (generation.mesh.is_some() || generation.lines.is_some()).then_some(generation);
     if script.walk_generation != generation {
         script.route = None;
         script.place_lookup = None;
@@ -144,6 +157,17 @@ pub(super) fn prepare(
             script.place = None;
         }
         script.walk_generation = generation;
+    }
+    // A pad or the server moved the player: the way on starts where they
+    // are now, for the same destination.
+    let moves = Moves::of(online);
+    if script
+        .walk_moves
+        .replace(moves)
+        .is_some_and(|old| old != moves)
+    {
+        script.route = None;
+        script.place_lookup = None;
     }
     if script.route.is_some() {
         return Ok(true);
@@ -166,6 +190,18 @@ pub(super) fn prepare(
         }
         Some(Err(reason)) => (None, Some(reason)),
         None => (None, Some(GridReason::Missing)),
+    };
+    // Only the mesh plans across pads and lifts.
+    let ways = match meshes.zip(mesh.as_ref()) {
+        Some(mesh) if takes_ways => {
+            let found = carried::ready(script, &scope, online, body, world, mesh, models);
+            let Some(ways) = found else {
+                wait(script, "finding the zone's teleporter pads and lifts");
+                return Ok(false);
+            };
+            ways
+        }
+        _ => Ways::default(),
     };
     if let Step::WalkPlace { destination, .. } = step
         && script.place.is_none()
@@ -192,7 +228,7 @@ pub(super) fn prepare(
                     z: from.y,
                     heading: 0.0,
                 }));
-                same_floor(mesh, from, goal)?
+                same_floor(mesh, from, goal, &ways)?
             }
             exit => {
                 if script.place_lookup.is_none() {
@@ -207,6 +243,7 @@ pub(super) fn prepare(
                     let snapshot = world.clone();
                     let mesh = mesh.clone();
                     let doors = openable_doors(online);
+                    let ways = ways.clone();
                     let cancelled = Arc::new(AtomicBool::new(false));
                     let cancellation = Arc::clone(&cancelled);
                     let task = AsyncComputeTaskPool::get_or_init(TaskPool::new).spawn(async move {
@@ -224,6 +261,7 @@ pub(super) fn prepare(
                             body.height,
                             range,
                             &doors,
+                            &ways,
                             falls,
                             &cancellation,
                         )
@@ -281,6 +319,8 @@ pub(super) fn prepare(
     let mut route = Route::new(feet, goal, range, body.height)
         .with_drops(falls)
         .with_doors(openable_doors(online))
+        .with_pads(ways.pads)
+        .with_lifts(ways.lifts)
         .with_background(Arc::new(crate::background::ComputePool));
     if script.place.is_some() || matches!(step, Step::Chase(..)) {
         route = route.with_exact_height();
@@ -316,17 +356,20 @@ pub(super) fn prepare(
     }
     script.route = Some(route);
     script.door_wait = None;
+    script.lift_wait = None;
     script.following = None;
     script.quiet = None;
     Ok(true)
 }
 
 /// At the requested XY, prefer the floor closest in elevation to the player
-/// among the polygons connected to their standing surface.
+/// among the polygons connected to their standing surface, or else among
+/// those the zone's pads and lifts lead to from there.
 fn same_floor(
     mesh: &eq_client_core::movement::navmesh::NavMesh,
     from: Vec3,
     goal: Vec3,
+    ways: &Ways,
 ) -> Result<Vec3, &'static str> {
     let (source, height) = mesh
         .locate(from)
@@ -334,6 +377,12 @@ fn same_floor(
     let endpoint = Vec3::new(goal.x, height, goal.z);
     let y = mesh
         .floor_among(endpoint, |polygon| mesh.connected(source, polygon))
+        .or_else(|| {
+            let islands = mesh.islands_carried(source, &ways.pads, &ways.lifts);
+            mesh.floor_among(endpoint, |polygon| {
+                islands.contains(&mesh.island_of(polygon))
+            })
+        })
         .ok_or("no connected navmesh floor at that x/y")?;
     Ok(Vec3::new(goal.x, y, goal.z))
 }
@@ -391,6 +440,7 @@ fn choose_exit(
     height: f32,
     range: f32,
     doors: &[u8],
+    ways: &Ways,
     falls: bool,
     cancelled: &AtomicBool,
 ) -> Result<Vec3, String> {
@@ -424,6 +474,8 @@ fn choose_exit(
             reach: range,
             height,
             doors: doors.to_vec(),
+            pads: Arc::clone(&ways.pads),
+            lifts: Arc::clone(&ways.lifts),
             drops: falls,
             scope: SearchScope::Whole,
             goal_height: Some(range.min(eq_client_core::movement::MAX_GROUNDED_STEP)),

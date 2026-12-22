@@ -90,8 +90,31 @@ static walls, missing ground and other closed doors still block it. Following
 approaches the door, uses the existing interaction, then waits until its actual
 collider allows passage. A rejected or nonopening door is excluded from the
 replanned route. Ordinary hinges and Titanium type-15 slides are supported;
-lifts and unsupported mechanisms remain obstacles. A door request is not
+unsupported mechanisms remain obstacles. A door request is not
 confirmation that the server unlocked or opened it.
+
+Scripted walks also take the zone's own teleporter pads. A pad is a line of
+the installed zone that the session says lands within the same zone, so no
+zone or pad is named in the client. The route walks onto the floor under the
+line and holds there until the player is moved, then plans again from where
+they really arrive. A pad that never fires stalls the walk as a wall does. A
+pad counts as a short detour, so a walk takes one where it saves more than
+that or where nothing else leads on. One that lands over no floor, in lava, in
+water to swim in, or above a drop that could hurt is left out. A walk planned
+by the grid search takes none, and neither does a chase.
+
+Scripted walks ride lifts the same way. The lifts are the doors the server
+places that carry a rider up or down, and where to get on and off comes from
+the lift's own model set at each end of its travel, tried with the ordinary
+collision walk; no lift or zone is named in the client. The route waits beside
+the lift until its floor stands there, walks on, rides standing still, and
+steps off at the other end. A lift at its other end is called with whatever is
+in use reach, the lift itself or one of its levers, and one already on its way
+is left alone, because a use would turn it round. One that can't be called and
+won't come back by itself is left out, and the walk plans again without it. A
+ride counts as a longer detour than a pad. Neither the grid search nor a chase
+takes one.
+
 Ducking lowers the movement collision top to the program's ducked room:
 S + 1.5 on Titanium, S + 0.5 on Mac, where S is the model's stand height
 including the zone's classic scale. The existing capsule radius and base

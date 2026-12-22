@@ -13,10 +13,11 @@ use crate::{
 };
 use std::{collections::BTreeMap, time::Instant};
 
-/// One admission's received exit mapping and its publication state.
+/// One admission's received exit mapping and pads, and their publication state.
 #[derive(Default)]
 pub(super) struct LineZones {
     pub(super) destinations: BTreeMap<u32, u16>,
+    pub(super) pads: crate::PadLines,
     pub(super) revision: u64,
 }
 

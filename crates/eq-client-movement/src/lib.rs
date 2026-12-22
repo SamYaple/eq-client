@@ -626,17 +626,23 @@ impl BoundaryTracker {
         if !entered {
             return None;
         }
-        Some(match next? {
-            ZoneLine::Reference(number) => eq_client_core::ZoneLineDestination::Reference(number),
-            ZoneLine::Absolute {
-                zone_id,
-                position: [x, y, z],
-                heading,
-            } => eq_client_core::ZoneLineDestination::Absolute {
-                zone_id,
-                position: eq_client_core::WorldPosition { x, y, z, heading },
-            },
-        })
+        next.map(line_destination)
+    }
+}
+
+/// An installed zone's line as the session is asked to cross it.
+#[must_use]
+pub const fn line_destination(line: ZoneLine) -> eq_client_core::ZoneLineDestination {
+    match line {
+        ZoneLine::Reference(number) => eq_client_core::ZoneLineDestination::Reference(number),
+        ZoneLine::Absolute {
+            zone_id,
+            position: [x, y, z],
+            heading,
+        } => eq_client_core::ZoneLineDestination::Absolute {
+            zone_id,
+            position: eq_client_core::WorldPosition { x, y, z, heading },
+        },
     }
 }
 impl Controls {

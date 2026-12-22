@@ -2,8 +2,11 @@
 use bevy::prelude::*;
 use eq_client_core::doors::DoorCommand;
 use eq_client_core::doors::{DoorRadius, titanium::rider_reach};
-use eq_client_core::movement::CollisionMesh;
-use eq_client_core::{ClientCommand, GameDialect, doors::Door};
+use eq_client_core::movement::{CollisionMesh, Lift};
+use eq_client_core::{
+    ClientCommand, GameDialect,
+    doors::{Door, DoorTable},
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -205,18 +208,36 @@ pub fn hit_point(
         .map(|distance| (distance, ray.origin + *ray.direction * distance))
 }
 
-/// Rebuilds only this small obstacle when its rendered pose changes.
-fn collider(model: &Model, transform: &Transform) -> Option<Arc<CollisionMesh>> {
-    if model.collision.is_empty() {
-        return None;
-    }
-    match CollisionMesh::new(model.collision.iter().map(|triangle| {
+/// The model's solid triangles where `transform` stands it.
+fn placed(model: &Model, transform: &Transform) -> impl Iterator<Item = [[f32; 3]; 3]> {
+    model.collision.iter().map(|triangle| {
         triangle.map(|point| {
             transform
                 .transform_point(Vec3::from_array(point))
                 .to_array()
         })
-    })) {
+    })
+}
+
+/// Lift `id` as a route may ride it, wherever it stands now and however far
+/// away; None for any other door, or one with no solid model.
+pub fn lift(models: &Models, doors: &DoorTable, id: u8) -> Option<Lift> {
+    let motion = doors.lifts().motion(id)?;
+    let door = doors.entries().get(&id)?;
+    let model = models.0.get(&model_key(&door.model))?;
+    let base = posed(door, 0.0, Vec3::ZERO);
+    let triangles = placed(model, &base).collect();
+    doors
+        .is_rideable_lift(id)
+        .then(|| Lift::new(id, base.translation, triangles, motion.travel))?
+}
+
+/// Rebuilds only this small obstacle when its rendered pose changes.
+fn collider(model: &Model, transform: &Transform) -> Option<Arc<CollisionMesh>> {
+    if model.collision.is_empty() {
+        return None;
+    }
+    match CollisionMesh::new(placed(model, transform)) {
         Ok(mesh) => Some(Arc::new(mesh)),
         Err(error) => {
             warn!("Door collision unavailable: {error}");
@@ -426,7 +447,7 @@ pub const QUARTER_TURN: f32 = eq_client_core::FULL_TURN / 4.0;
 /// Titanium's mover ([`eq_client_core::doors::titanium::endpoint`]: a door
 /// spawned in state 1 or 2 opens from its base, read R49-28b), inferred for
 /// `RoF2` (6.489); `EQMac`'s server state as received.
-fn endpoint(door: &Door, generation: GameDialect) -> Option<bool> {
+pub fn endpoint(door: &Door, generation: GameDialect) -> Option<bool> {
     if eq_client_state::generations::dialect(generation).endpoint_from_mover {
         eq_client_core::doors::titanium::endpoint(door)
     } else {

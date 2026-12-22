@@ -1,0 +1,277 @@
+//! A script's walk by a lift, offline: the doors move as in play, and the
+//! test stands in for the server's answer to a use and for the walker's legs.
+use super::tests::{pending_walk, walker_mesh};
+use super::*;
+use crate::doors::{Model, Models, model_key};
+use crate::online::testing;
+use crate::script::{FORWARD, InputMode, Phase, tests::frame_at};
+use bevy::prelude::*;
+use eq_client_core::ClientCommand;
+use eq_client_core::doors::{Door, DoorCommand, DoorUpdate};
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+const LIFT: u8 = 9;
+/// Its lever, beside where it stands at the top.
+const LEVER: u8 = 10;
+const TRAVEL: f32 = 40.0;
+/// How far the test player's origin is over their feet.
+const STAND: f32 = 3.75;
+/// The deck's sides, its top, and where the platform over the ground starts.
+const DECK: [f32; 2] = [10.0, 26.0];
+const LIP: f32 = 0.5;
+const PLATFORM: f32 = 27.0;
+/// Real time from one frame to the next, and how far a walker goes in it.
+const FRAME: u64 = 50;
+const STEP: f32 = 1.5;
+
+fn flat(y: f32, x: [f32; 2], z: [f32; 2]) -> [[[f32; 3]; 3]; 2] {
+    [
+        [[x[0], y, z[0]], [x[0], y, z[1]], [x[1], y, z[1]]],
+        [[x[0], y, z[0]], [x[1], y, z[1]], [x[1], y, z[0]]],
+    ]
+}
+
+/// The ground, and a platform over it beside where the deck comes to rest.
+fn zone_floors() -> Vec<[[f32; 3]; 3]> {
+    [
+        flat(0.0, [-40.0, 60.0], [-40.0, 40.0]),
+        flat(TRAVEL, [PLATFORM, 80.0], [-20.0, 20.0]),
+    ]
+    .concat()
+}
+
+struct Trip {
+    app: App,
+    sent: Receiver<ClientCommand>,
+    tick: u64,
+    feet: Vec3,
+    /// The way they face, in world headings.
+    heading: f32,
+    /// Which end the server last sent the lift to.
+    open: bool,
+    /// The doors the walk used, in order.
+    uses: Vec<u8>,
+}
+
+impl Trip {
+    /// A walk from `feet` to `goal` with the lift at rest on the ground.
+    fn new(feet: Vec3, goal: Vec3) -> Self {
+        let mut app = pending_walk();
+        let (sender, sent) = std::sync::mpsc::sync_channel(8);
+        app.insert_resource(crate::outbox::Outbox::new(Some(sender)));
+        let goal = eq_client_core::world_position(goal.to_array(), 0.0);
+        app.insert_resource(
+            Script::new(vec![Step::WalkPlace {
+                destination: PlaceDestination::Coordinates([goal.x, goal.y, goal.z]),
+                range: 2.0,
+                duration: Duration::from_secs(600),
+            }])
+            .offline_preview(true)
+            .input_mode(InputMode::Background),
+        );
+        app.insert_resource(crate::Collision(Some(
+            CollisionWorld::new(zone_floors()).unwrap(),
+        )));
+        let middle = f32::midpoint(DECK[0], DECK[1]);
+        let mut models = Models::default();
+        models.0.insert(
+            model_key("TEST_LIFT"),
+            Model {
+                primitives: Vec::new(),
+                collision: flat(LIP, DECK.map(|x| x - middle), [-8.0, 8.0]).to_vec(),
+                pick: Vec::new(),
+                radius: Some(12.0),
+            },
+        );
+        app.insert_resource(models)
+            .init_resource::<crate::doors::Hinges>()
+            .init_resource::<crate::doors::LiftReach>()
+            .add_systems(PreUpdate, crate::doors::reconcile);
+        let door = Door {
+            id: LIFT,
+            model: "TEST_LIFT".into(),
+            position: eq_client_core::world_position([middle, 0.0, 0.0], 0.0),
+            incline: 0,
+            size: 100,
+            open_type: 59,
+            state_at_spawn: 0,
+            invert_state: 0,
+            parameter: 40,
+            action: None,
+        };
+        let mut trip = Self {
+            app,
+            sent,
+            tick: 0,
+            feet,
+            heading: 0.0,
+            open: false,
+            uses: Vec::new(),
+        };
+        let lever = Door {
+            id: LEVER,
+            model: "TEST_LEVER".into(),
+            position: eq_client_core::world_position([32.0, TRAVEL + 3.0, -12.0], 0.0),
+            parameter: 1,
+            ..door.clone()
+        };
+        trip.tell(&DoorUpdate::Spawn(vec![door, lever]));
+        trip.stand();
+        let zone = trip.online().world().zone().to_owned();
+        let mut meshes = trip.app.world_mut().resource_mut::<ZoneNavMesh>();
+        meshes.hold_for_test(&zone, zone_floors());
+        meshes.complete_for_test(Some(walker_mesh(&zone_floors())));
+        trip
+    }
+
+    fn online(&self) -> &OnlineState {
+        self.app.world().resource::<OnlineState>()
+    }
+
+    fn now(&self) -> Instant {
+        self.app.world().resource::<Time<Real>>().startup()
+            + Duration::from_millis(self.tick * FRAME)
+    }
+
+    fn tell(&mut self, update: &DoorUpdate) {
+        let now = self.now();
+        let mut online = self.app.world_mut().resource_mut::<OnlineState>();
+        testing::doors(&mut online, update, now);
+    }
+
+    /// Sends the lift to its other end, as the server answers a use.
+    fn turn(&mut self) {
+        self.open = !self.open;
+        let action = if self.open { 2 } else { 3 };
+        self.tell(&DoorUpdate::Move { id: LIFT, action });
+    }
+
+    /// How far the lift stands over its base.
+    fn rise(&self) -> f32 {
+        let doors = self.online().world().doors();
+        doors.lift_offset(LIFT, self.now()).unwrap()
+    }
+
+    fn aboard(&self) -> bool {
+        (DECK[0]..=DECK[1]).contains(&self.feet.x)
+            && self.feet.z.abs() <= 8.0
+            && (self.feet.y - self.rise() - LIP).abs() < 2.0
+    }
+
+    fn stand(&mut self) {
+        let origin = self.feet + Vec3::Y * STAND;
+        let world = self.app.world_mut();
+        testing::place(
+            &mut world.resource_mut::<OnlineState>(),
+            eq_client_core::world_position(origin.to_array(), self.heading),
+        );
+        world
+            .query_filtered::<&mut Transform, With<crate::Player>>()
+            .single_mut(world)
+            .unwrap()
+            .translation = origin;
+    }
+
+    /// One frame: the script decides, a use is answered, and the walker
+    /// goes where it heads or rides the lift.
+    fn frame(&mut self) {
+        let aboard = self.aboard();
+        self.tick += 1;
+        let now = self.now();
+        self.app
+            .insert_resource(eq_client_state::real_clock::TestNow(now));
+        frame_at(&mut self.app, self.tick * FRAME);
+        while let Ok(command) = self.sent.try_recv() {
+            let ClientCommand::Door(ask) = command else {
+                panic!("{command:?}")
+            };
+            let DoorCommand::Click { door_id, .. } = ask.command else {
+                panic!("{ask:?}")
+            };
+            self.uses.push(door_id);
+            self.turn();
+        }
+        // A script that ran to its end is taken away.
+        let Some(script) = self.app.world().get_resource::<Script>() else {
+            return;
+        };
+        assert_eq!(
+            script.status().phase(),
+            Phase::Running,
+            "{:?} at {}",
+            script.status().events(),
+            self.feet
+        );
+        if aboard {
+            self.feet.y = self.rise() + LIP;
+        }
+        if let Some(following) = script.following {
+            let to = (following.toward - self.feet) * Vec3::new(1.0, 0.0, 1.0);
+            self.heading = eq_client_core::world_heading(to.x.atan2(to.z));
+            if script.acts.contains(&FORWARD) {
+                self.feet += to.clamp_length_max(STEP);
+            }
+        }
+        // Whatever floor is within a step, as the walker's body would take.
+        let world = self.app.world().resource::<crate::Collision>();
+        let over = self.feet + Vec3::Y * 2.0;
+        match world.0.as_ref().unwrap().ray_distance(over, -Vec3::Y, 4.0) {
+            Some(down) => self.feet.y = over.y - down,
+            None => panic!("nothing under the walker at {}", self.feet),
+        }
+        self.stand();
+    }
+
+    /// Frames until the walk ends.
+    fn finish(&mut self) {
+        let began = Instant::now();
+        while self.app.world().contains_resource::<Script>() {
+            self.frame();
+            assert!(
+                began.elapsed() < Duration::from_secs(60),
+                "at {}",
+                self.feet
+            );
+            std::thread::yield_now();
+        }
+    }
+}
+
+const GROUND: Vec3 = Vec3::new(-20.0, 0.0, 10.0);
+const TOP: Vec3 = Vec3::new(60.0, TRAVEL, 5.0);
+
+#[test]
+fn a_walk_rides_a_lift_up_from_where_it_rests() {
+    let mut trip = Trip::new(GROUND, TOP);
+    trip.finish();
+    assert!(trip.feet.distance(TOP) < 4.0, "{}", trip.feet);
+    assert_eq!(trip.uses, [LIFT], "one use, from the deck");
+}
+
+#[test]
+fn a_walk_calls_a_lift_that_stands_at_the_other_end_and_rides_it() {
+    let mut trip = Trip::new(TOP, GROUND);
+    trip.finish();
+    assert!(trip.feet.distance(GROUND) < 4.0, "{}", trip.feet);
+    assert_eq!(trip.uses[0], LEVER, "called from beside it");
+    assert_eq!(trip.uses.len(), 2, "{:?}", trip.uses);
+}
+
+#[test]
+fn a_walk_lets_a_lift_already_on_its_way_come() {
+    let mut trip = Trip::new(GROUND, TOP);
+    trip.turn();
+    while trip.rise() < TRAVEL {
+        trip.frame();
+    }
+    // Someone else sends it back down as the walker gets there.
+    trip.turn();
+    let uses = trip.uses.len();
+    while trip.rise() > 0.0 {
+        trip.frame();
+        assert_eq!(trip.uses.len(), uses, "a use would turn it round");
+    }
+    trip.finish();
+    assert!(trip.feet.distance(TOP) < 4.0, "{}", trip.feet);
+}

@@ -898,8 +898,8 @@ mod routes {
     use crate::movement::navmesh::{MeshNavigator, NavMesh};
     use crate::movement::path::{CLEARANCE, DOOR_TOLL};
     use crate::movement::{
-        CollisionMesh, CollisionWorld, Fallback, Navigator, PathProgress, Planned, Refusals,
-        RouteSearch, Scope, SearchRequest,
+        CollisionMesh, CollisionWorld, Fallback, Navigator, Passage, PathProgress, Planned,
+        Refusals, RouteSearch, Scope, SearchRequest,
     };
     use glam::{Vec2, Vec3};
     use std::sync::Arc;
@@ -921,6 +921,8 @@ mod routes {
             reach: 1.0,
             height: 6.0,
             doors,
+            pads: Arc::default(),
+            lifts: Arc::default(),
             drops: false,
             scope: Scope::Whole,
             goal_height: None,
@@ -1232,7 +1234,7 @@ mod routes {
             length(start, &path) < start.distance(goal) * 1.05,
             "{path:?}"
         );
-        assert!(search.doors_along().iter().all(Option::is_none));
+        assert!(search.passages().iter().all(Option::is_none));
         // Through it: one step crosses the door, from a cell short of it.
         let (start, goal) = (
             Vec3::new(12.0, 0.0, -10.0) + by,
@@ -1240,10 +1242,10 @@ mod routes {
         );
         let mut search = mesh.search(request(start, goal, vec![7]));
         let path = found(run(&mut *search, &world, 256).0);
-        let doors = search.doors_along();
+        let doors = search.passages();
         let crossing = doors
             .iter()
-            .position(|door| *door == Some(7))
+            .position(|door| *door == Some(Passage::Door(7)))
             .expect("door 7");
         assert_eq!(doors.iter().flatten().count(), 1, "{doors:?}");
         let before = if crossing == 0 {
@@ -1266,7 +1268,7 @@ mod routes {
         let round = length(start, &path);
         // Through the gap at 16 < x < 22 is longer by less than the toll.
         assert!(round - start.distance(goal) < DOOR_TOLL, "{round}");
-        assert!(search.doors_along().iter().all(Option::is_none), "{path:?}");
+        assert!(search.passages().iter().all(Option::is_none), "{path:?}");
     }
 
     /// A known defect, pinned so it can't get worse: a doorway narrower
@@ -1286,13 +1288,16 @@ mod routes {
             );
             let mut search = mesh.search(request(start, goal, vec![7]));
             let path = found(run(&mut *search, &world, 256).0);
-            let doors = search.doors_along();
+            let doors = search.passages();
             assert_eq!(
                 doors.iter().flatten().collect::<Vec<_>>(),
-                [&7],
+                [&Passage::Door(7)],
                 "moved {by}: {doors:?}"
             );
-            let crossing = doors.iter().position(|door| *door == Some(7)).unwrap();
+            let crossing = doors
+                .iter()
+                .position(|door| *door == Some(Passage::Door(7)))
+                .unwrap();
             let before = if crossing == 0 {
                 start
             } else {
@@ -2097,6 +2102,8 @@ mod sizes {
             reach: 1.0,
             height,
             doors: Vec::new(),
+            pads: Arc::default(),
+            lifts: Arc::default(),
             drops: false,
             scope: Scope::Whole,
             goal_height: None,
@@ -2508,3 +2515,8 @@ fn a_small_solid_s_hole_in_a_wide_tile_keeps_its_tile() {
         assert_eq!(report.failed_hole_merges, 0, "seed {seed}");
     }
 }
+
+#[path = "../tests/navmesh_lifts.rs"]
+mod navmesh_lifts;
+#[path = "../tests/navmesh_pads.rs"]
+mod navmesh_pads;

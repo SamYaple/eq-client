@@ -65,6 +65,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 script.following = None;
                 script.search_frames = None;
                 script.door_wait = None;
+                script.lift_wait = None;
             }
             let elapsed = elapsed.saturating_sub(paused.unwrap_or(Duration::ZERO));
             if !ready {
@@ -100,6 +101,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 body,
                 world,
                 observed.6.as_deref(),
+                observed.14.7.as_deref(),
                 observed.3.vertical.airborne.is_some(),
                 range,
             ) {
@@ -439,12 +441,25 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     }
                     (false, elapsed >= *duration)
                 }
+                RouteStep::Lift(end) => {
+                    // Beside the lift until it comes, or on it until it arrives.
+                    script.release_step(&mut *keys, &mut *mouse);
+                    let clocks = (now, real.now());
+                    if let Err(reason) = await_lift(script, &*online, &observed.1, end, clocks) {
+                        info!(id = end.id, reason, "Script walk does without a lift");
+                        if let Some(route) = script.route.as_mut() {
+                            route.refused_lift(end.id, feet, goal);
+                        }
+                    }
+                    (false, elapsed >= *duration)
+                }
                 RouteStep::Searching => {
                     // Stand still while a stalled route searches again.
                     script.release_step(&mut *keys, &mut *mouse);
                     (false, elapsed >= *duration)
                 }
                 RouteStep::Toward(next) => {
+                    script.lift_wait = None;
                     if let Some(DoorWait {
                         id,
                         asked: Some(asked),

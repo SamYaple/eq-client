@@ -544,6 +544,11 @@ impl ZoneRegions {
         })
     }
 
+    /// The zone's boundaries, one for each region that has one.
+    pub fn zone_lines(&self) -> impl Iterator<Item = ZoneLine> + '_ {
+        self.routes.values().copied()
+    }
+
     /// Finds a boundary at a position in the renderer's frame.
     ///
     /// A point on a classic split plane, a broken tree, or a cycle yields no route. Explicit EQG volume faces are inclusive.

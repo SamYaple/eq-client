@@ -103,6 +103,7 @@ fn a_routed_turn_keeps_forward_on_the_searched_leg_even_on_level_ground() {
 
 #[test]
 fn a_grounded_route_reaches_the_corner_before_taking_the_next_leg() {
+    let world = CollisionWorld::new([[[-20., 0., -20.], [0., 0., 20.], [20., 0., -20.]]]).unwrap();
     let feet = Vec3::ZERO;
     let corner = Vec3::Z * 3.;
     let goal = corner + Vec3::X * 10.;
@@ -110,10 +111,10 @@ fn a_grounded_route_reaches_the_corner_before_taking_the_next_leg() {
     route.waypoints.extend([corner, goal]);
     // The next leg is walking distance across a flat floor, but starts at
     // the corner. A nearby foot sample has not reached that corner yet.
-    route.advance_waypoints(feet, false);
+    route.advance_waypoints(&world, feet, false);
     assert_eq!(route.waypoints.front(), Some(&corner));
     // A long movement sample can legitimately cross the corner between ticks.
-    route.advance_waypoints(Vec3::Z * 5., false);
+    route.advance_waypoints(&world, Vec3::Z * 5., false);
     assert_eq!(route.waypoints.front(), Some(&goal));
 }
 
@@ -175,7 +176,10 @@ fn follow(route: &mut Route, world: &CollisionWorld, mut feet: Vec3, goal: Vec3)
                 }
             }
             RouteStep::Arrived => return feet,
-            end @ (RouteStep::Unreachable | RouteStep::Stalled | RouteStep::OpenDoor(_)) => {
+            end @ (RouteStep::Unreachable
+            | RouteStep::Stalled
+            | RouteStep::OpenDoor(_)
+            | RouteStep::Lift(_)) => {
                 panic!("{end:?} at {feet:?}")
             }
         }
@@ -900,7 +904,7 @@ fn a_detour_keeps_a_later_door_on_the_kept_route_aligned_with_its_waypoint() {
         let crossing = route
             .crossings
             .iter()
-            .position(|door| *door == Some(8))
+            .position(|door| *door == Some(Passage::Door(8)))
             .unwrap();
         assert!(route.waypoints[crossing].z >= 10.0, "{:?}", route.waypoints);
         assert!(
@@ -936,7 +940,7 @@ fn the_detour_around_an_open_leaf_may_not_plan_to_open_it_again() {
     // The original plan had a passage here. Its open leaf now stands across
     // the approach, with space to walk around either end.
     route.waypoints.push_back(goal);
-    route.crossings.push_back(Some(7));
+    route.crossings.push_back(Some(Passage::Door(7)));
     route.reroute(&world, start, goal, 7);
     let (step, _) = follow_to_door(&mut route, &world, start, goal, 0);
     assert_eq!(route.detoured(), Some(true));
@@ -1447,7 +1451,7 @@ fn a_walker_inside_the_leaf_it_opened_can_leave_and_finish_the_detour() {
             let mut route = planner.route(start, goal, 1., 6.).with_doors(vec![7]);
             if has_waypoint {
                 route.waypoints.push_back(goal);
-                route.crossings.push_back(Some(7));
+                route.crossings.push_back(Some(Passage::Door(7)));
             }
             route.reroute(&world, start, goal, 7);
             let mut feet = start;

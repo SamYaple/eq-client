@@ -54,11 +54,14 @@ const WALL_TOLL: f32 = 2.0 * CELL;
 /// Extra cost of a step through a closed door the player can open: four
 /// cells' length, so a short way round beats stopping to open a door.
 pub(super) const DOOR_TOLL: f32 = 4.0 * CELL;
+/// Extra cost of a ride on a lift, over how far it goes: what a runner covers
+/// in the few seconds it usually takes to come (inferred).
+pub(super) const LIFT_TOLL: f32 = 150.0;
 /// Waypoints a straightened leg may skip at most, bounding its cost.
 const LOOKAHEAD: usize = 32;
 /// Airborne slice length, matching the controller's integration limit.
 const SLICE: f32 = 0.05;
-const NEIGHBORS: [(i16, i16); 8] = [
+pub(super) const NEIGHBORS: [(i16, i16); 8] = [
     (1, 0),
     (-1, 0),
     (0, 1),
