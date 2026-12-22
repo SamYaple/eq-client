@@ -57,9 +57,9 @@
       "camera_distance": 350,
       "masks": [
         [
-          250,
+          240,
           280,
-          90,
+          100,
           110
         ]
       ],
@@ -76,7 +76,7 @@
         ],
         "fog_range": [
           10,
-          450
+          1200
         ]
       }
     },
@@ -207,7 +207,7 @@
       "heading": 0,
       "camera_distance": 120,
       "tolerance": {
-        "tile_fraction": 0.25
+        "tile_fraction": 0.35
       },
       "demo": [
         "player"

@@ -107,4 +107,6 @@ compass, the character's name and the group window stay empty. `loot`,
 `sky` gives a zone scene the sky `kind`, `time_type`, `fog` colour and `fog_range`
 its server sends, and needs the `player` preview. Without it the zone is lit
 as noon outdoors, below ground too. The values in the scene file come from an
-EQEmu server's zone table, so another server's fog may differ.
+EQEmu server's zone table, so another server's fog may differ. East
+Freeport's fog is pushed back from 450 to 1200, because the server's hides the
+harbour the scene is there to show.

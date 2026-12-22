@@ -555,11 +555,13 @@ fn trade(
         }
     }
     if preview.opens(TradePreview::Trade) {
-        let trader = online
+        // The trader stands beside the player, so both can be told apart.
+        let mut trader = online
             .world()
             .player()
             .map(|player| player.position)
             .unwrap_or_default();
+        trader.x += 8.0;
         exchange(&news, trader, items);
     }
 }
