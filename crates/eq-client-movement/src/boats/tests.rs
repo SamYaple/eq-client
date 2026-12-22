@@ -1,5 +1,11 @@
 use super::*;
-use eq_client_core::{GameDialect, SpawnKind, SpawnState, WorldEvent};
+use eq_client_core::{
+    GameDialect, SpawnKind, SpawnState, WorldEvent, WorldPosition,
+    movement::{Carriers, CollisionWorld},
+};
+use glam::Vec3;
+use std::time::Instant;
+
 fn carrier(id: u16, position: WorldPosition) -> SpawnState {
     // Test fixture construction stays in the network's public record
     // shape, without any installed asset or route data.
@@ -27,6 +33,7 @@ fn carrier(id: u16, position: WorldPosition) -> SpawnState {
         name_parts: eq_client_core::names::NameParts::default(),
     }
 }
+
 #[test]
 fn a_received_turn_carries_position_and_heading_and_despawn_ends_the_link() {
     let start = Instant::now();
@@ -71,6 +78,7 @@ fn a_received_turn_carries_position_and_heading_and_despawn_ends_the_link() {
     carriers.observe(&WorldEvent::Despawn(8), GameDialect::Titanium, later);
     assert!(carried.carried(&carriers, later).is_none());
 }
+
 #[test]
 fn only_the_floor_under_the_feet_keeps_the_link() {
     use eq_client_core::movement::CollisionMesh;
@@ -114,6 +122,7 @@ fn only_the_floor_under_the_feet_keeps_the_link() {
     carriers.clear();
     assert!(carriers.latest(8).is_none());
 }
+
 #[test]
 fn a_ship_passing_alongside_keeps_the_rider_on_its_own_deck() {
     use eq_client_core::movement::CollisionMesh;
@@ -154,6 +163,7 @@ fn a_ship_passing_alongside_keeps_the_rider_on_its_own_deck() {
     assert_eq!(linked(feet, Some(8)), Some(8));
     assert_eq!(linked(Vec3::new(1.0, 5.0, 0.0), Some(8)), Some(9));
 }
+
 #[test]
 fn the_first_floor_below_links_the_rider_however_far_down() {
     use eq_client_core::movement::CollisionMesh;
@@ -282,14 +292,14 @@ fn accepted_walking_interpolates_in_the_boat_frame_before_world_carry() {
         },
         ..super::super::Controls::default()
     };
-    let from = crate::motion::Drawn::from_translation(Vec3::from_array(
-        eq_client_core::render_position(WorldPosition {
+    let from = crate::Drawn::from_translation(Vec3::from_array(eq_client_core::render_position(
+        WorldPosition {
             x: 20.0,
             ..WorldPosition::default()
-        }),
-    ));
+        },
+    )));
     controls.display_carrier_sample(from, riding.position, &carriers);
-    let mut shown = crate::motion::Drawn::default();
+    let mut shown = crate::Drawn::default();
     controls
         .display
         .visual

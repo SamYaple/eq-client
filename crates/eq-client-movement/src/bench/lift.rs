@@ -49,6 +49,7 @@ fn frame(
     span: Duration,
 ) -> (f32, Vec<Stamped<MovementRequest>>) {
     let risen = bench
+        .online
         .world
         .doors()
         .lifts()

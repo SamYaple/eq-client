@@ -42,8 +42,8 @@ fn attacking_across_a_line() -> Bench {
         Vec3::new(0.0, 3.0, 0.0),
         0.0,
     );
-    bench.regions = ZoneRegions::test_zone_line_slab(0.2, 0.3, ZoneLine::Reference(7));
-    let request_id = bench.world.next_target_request() - 1;
+    bench.online.regions = ZoneRegions::test_zone_line_slab(0.2, 0.3, ZoneLine::Reference(7));
+    let request_id = bench.online.world.next_target_request() - 1;
     bench.news([
         WorldEvent::Spawns(vec![SpawnState {
             body_type: None,
@@ -84,7 +84,7 @@ fn attacking_across_a_line() -> Bench {
             },
         }),
     ]);
-    assert!(bench.world.target_intent().is_some());
+    assert!(bench.online.world.target_intent().is_some());
     bench.qol.set(Fix::MeleePositioning, true);
     bench.attack = Some(Attack {
         requested: true,
@@ -119,6 +119,7 @@ fn a_held_key_still_walks_into_the_line_and_the_crossing_is_asked_for() {
         .expect("a held key still enters the line");
     assert!(
         bench
+            .online
             .regions
             .zone_line_at(render_position(moving.command.position))
             .is_some(),
@@ -138,7 +139,7 @@ fn a_held_key_still_walks_into_the_line_and_the_crossing_is_asked_for() {
 /// The same fight with no zone line between them.
 fn attacking_ahead() -> Bench {
     let mut bench = attacking_across_a_line();
-    bench.regions = ZoneRegions::default();
+    bench.online.regions = ZoneRegions::default();
     bench
 }
 

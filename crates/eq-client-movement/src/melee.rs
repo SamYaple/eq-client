@@ -510,3 +510,6 @@ pub(crate) fn transition_reason(
     }
     None
 }
+
+#[cfg(test)]
+mod tests;

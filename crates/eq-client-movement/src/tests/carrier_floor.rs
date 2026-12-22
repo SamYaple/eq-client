@@ -14,13 +14,13 @@ fn controller_floor_records_the_deep_sweep_at_carried_feet_and_clears_on_reset()
     let now = Instant::now();
     let player = WorldPosition {
         z: 5.0,
-        ..default()
+        ..Default::default()
     };
-    let mut online = online::OnlineState::new(true);
-    let mut admitted = online::testing::player(4);
+    let mut online = Session::new(true);
+    let mut admitted = session::player(4);
     admitted.position = player;
-    online::testing::admit(&mut online, 11, admitted);
-    let mut ship = online::testing::pet(8, 4);
+    online.admit(11, admitted);
+    let mut ship = session::pet(8, 4);
     ship.race = 72;
     ship.gender = 2;
     ship.position = WorldPosition::default();
@@ -44,20 +44,17 @@ fn controller_floor_records_the_deep_sweep_at_carried_feet_and_clears_on_reset()
         GameDialect::Titanium,
         now,
     );
-    online::testing::news(
-        &mut online,
-        [
-            spawned,
-            WorldEvent::Carriers(initial),
-            WorldEvent::Carriers(moved),
-        ],
-    );
+    online.news([
+        spawned,
+        WorldEvent::Carriers(initial),
+        WorldEvent::Carriers(moved),
+    ]);
     let mut controls = Controls {
         carrier: CarrierControls {
             boat: Some(accepted),
             ..Default::default()
         },
-        ..default()
+        ..Default::default()
     };
     let rider = controls
         .carrier

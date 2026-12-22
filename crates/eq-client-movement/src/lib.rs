@@ -36,6 +36,8 @@ pub mod shoreline;
 pub mod stance;
 pub mod steer;
 pub mod surface;
+#[cfg(test)]
+mod tests;
 pub mod translation;
 pub mod wet;
 

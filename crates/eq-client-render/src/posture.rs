@@ -1,7 +1,5 @@
 //! Ducked collision and the manual posture transition's clearance.
 #[cfg(test)]
-pub(super) use crate::motion::stance::headroom_dimensions;
-#[cfg(test)]
 pub(super) use crate::motion::stance::jump_posture;
 pub(super) use crate::motion::stance::{headroom_probe, movement_height, stand_height};
 use crate::{Player, PlayerBody, ViewerSettings, online::OnlineState, outbox::Outbox};

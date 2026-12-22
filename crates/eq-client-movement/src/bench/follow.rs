@@ -41,7 +41,7 @@ fn target(distance: f32) -> SpawnState {
 fn bench(distance: f32) -> Bench {
     let mut bench = Bench::new(CollisionWorld::new(floor(0.0)).unwrap(), Vec3::Y * 3.0, 0.0);
     bench.news([WorldEvent::Spawns(vec![target(distance)])]);
-    bench.world.select_target(Some(9));
+    bench.online.world.select_target(Some(9));
     bench.follow_asked = Some(crate::FollowAsked);
     bench
 }
@@ -68,7 +68,7 @@ fn a_turn_press_ends_follow_even_before_the_pending_move_is_answered() {
             let outstanding = player.frames_to_move(span, 30);
             assert!(player.controls.following.is_some());
             if seated {
-                let spawn_id = player.world.player().unwrap().spawn_id;
+                let spawn_id = player.online.world.player().unwrap().spawn_id;
                 player.news([
                     WorldEvent::Posture {
                         spawn_id,
@@ -86,7 +86,7 @@ fn a_turn_press_ends_follow_even_before_the_pending_move_is_answered() {
                 "{turn:?}, seated={seated}"
             );
             assert_eq!(stop_count(&player), 1);
-            assert_eq!(player.world.camp().is_some(), seated);
+            assert_eq!(player.online.world.camp().is_some(), seated);
             player.release();
             // A late answer to the old step cannot restart the follow or
             // generate a second cancellation message.
@@ -133,7 +133,7 @@ fn npc_follow_moves_at_both_live_distances_on_each_client() {
         for distance in [44.0, 87.0] {
             let mut bench = bench(distance);
             bench.client = client;
-            bench.world.carry_as(dialect);
+            bench.online.world.carry_as(dialect);
             let first = bench.frames_to_move(span, 30);
             bench.accept(&first);
             assert!(bench.controls.following.is_some());
@@ -147,7 +147,7 @@ fn npc_follow_moves_at_both_live_distances_on_each_client() {
                     assert!(stride.length() <= 6.0 * 1.4 * 0.15 + 0.01);
                 }
             }
-            let own = bench.world.player().unwrap().position;
+            let own = bench.online.world.player().unwrap().position;
             assert!(own.y > 1.0 && own.y < distance, "{client:?}: {own:?}");
             assert!((bench.origin().y - 3.0).abs() < 0.01);
         }
@@ -168,7 +168,7 @@ fn npc_follow_uses_ordinary_receipts_and_yields_to_manual_input() {
     bench.controls.granted.backward_speed = Some(3.0);
     let forward = bench.frames_to_move(span, 30);
     bench.accept(&forward);
-    let before_back = bench.world.player().unwrap().position.y;
+    let before_back = bench.online.world.player().unwrap().position.y;
     bench.hold(&[Act::Back]);
     let settling = bench.frames_to_move(span, 30);
     assert!(bench.controls.following.is_none());
@@ -183,7 +183,7 @@ fn npc_follow_uses_ordinary_receipts_and_yields_to_manual_input() {
         }
     }
     assert!(saw_backward);
-    assert!(bench.world.player().unwrap().position.y < before_back);
+    assert!(bench.online.world.player().unwrap().position.y < before_back);
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn a_follower_who_sits_while_travelling_sends_the_stop_before_any_turn() {
         );
     let mut player = Bench::new(collision, Vec3::Y * 3.0, 0.0);
     player.news([WorldEvent::Spawns(vec![target(87.0)])]);
-    player.world.select_target(Some(9));
+    player.online.world.select_target(Some(9));
     player.follow_asked = Some(crate::FollowAsked);
     // A body that falls keeps its controller while it runs and stands, and
     // the controller keeps the speed of the last step along the ground.
@@ -288,10 +288,10 @@ fn a_follower_who_sits_while_travelling_sends_the_stop_before_any_turn() {
             player.accept(&request);
         }
     }
-    let held = player.world.player().unwrap().position;
+    let held = player.online.world.player().unwrap().position;
     assert!(held.y > 1.0);
     assert!(player.controls.vertical.airborne.as_ref().unwrap().drift() != Vec3::ZERO);
-    let spawn_id = player.world.player().unwrap().spawn_id;
+    let spawn_id = player.online.world.player().unwrap().spawn_id;
     // The seat is asked for first, as a /sit or a /camp asks, and then
     // the session says the player sits.
     player.controls.take_seat();
@@ -327,7 +327,7 @@ fn a_follower_who_sits_while_travelling_sends_the_stop_before_any_turn() {
     );
     assert!(player.controls.following.is_some());
     assert_eq!(
-        player.world.posture(spawn_id),
+        player.online.world.posture(spawn_id),
         Some(eq_client_core::PostureState::Sitting)
     );
 }

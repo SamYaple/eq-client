@@ -56,7 +56,7 @@ fn received_flight_holds_the_corrected_height_until_the_server_clears_it() {
         spawn_id: PLAYER,
         change: AppearanceChange::FlyMode(mode),
     };
-    let mut position = bench.world.player().unwrap().position;
+    let mut position = bench.online.world.player().unwrap().position;
     position.z = 120.;
     bench.news([
         appearance(FlyMode::Flying),

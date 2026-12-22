@@ -10,10 +10,6 @@ mod belongings_tests;
 mod boat_pace_tests;
 pub(crate) mod body_model;
 #[cfg(test)]
-mod carrier_floor_tests;
-#[cfg(test)]
-mod carrier_walls;
-#[cfg(test)]
 mod chase_turn_tests;
 mod engine;
 #[cfg(test)]
@@ -31,30 +27,13 @@ mod rider_animation_tests;
 #[cfg(test)]
 mod surface_cost_tests;
 #[cfg(test)]
-mod surface_tail_tests;
-#[cfg(test)]
 mod surface_tests;
 #[cfg(test)]
 mod teleport_camera_tests;
 #[cfg(test)]
 mod turn_tests;
 
-/// The boat helper's names, and its tests that need the engine.
-pub(crate) mod boats {
-    pub(crate) use eq_client_movement::boats::*;
-
-    #[cfg(test)]
-    use bevy::prelude::*;
-    #[cfg(test)]
-    use eq_client_core::movement::Carriers;
-    #[cfg(test)]
-    use eq_client_core::{WorldPosition, movement::CollisionWorld};
-    #[cfg(test)]
-    use std::time::Instant;
-
-    #[cfg(test)]
-    mod tests;
-}
+pub(crate) use eq_client_movement::boats;
 
 /// The follow helper's names, and its tests that need the engine.
 #[cfg(test)]
@@ -71,10 +50,6 @@ mod follow {
 mod headroom {
     pub(super) use eq_client_movement::headroom::*;
 
-    #[allow(
-        clippy::float_cmp,
-        reason = "strict room and exact rollback boundaries"
-    )]
     mod tests;
 }
 
@@ -85,7 +60,7 @@ pub(crate) mod melee {
     #[cfg(test)]
     use bevy::prelude::*;
     #[cfg(test)]
-    use eq_client_core::{SpawnKind, WorldPosition, abilities};
+    use eq_client_core::{SpawnKind, WorldPosition};
     #[cfg(test)]
     use std::time::{Duration, Instant};
 
@@ -103,17 +78,14 @@ mod pose {
     mod tests;
 }
 
-/// The shoreline helper's names, and its tests that need the engine.
+/// The shoreline helper's test that needs the engine.
 #[cfg(test)]
 mod shoreline {
     use bevy::prelude::Vec3;
     use eq_client_core::{
         MovementMode,
-        movement::{
-            CollisionWorld, SHORELINE_COOLDOWN, SHORELINE_FRAMES, ShorelineFrame, SwimDepth,
-        },
+        movement::{CollisionWorld, SwimDepth},
     };
-    pub(super) use eq_client_movement::shoreline::*;
     use std::time::{Duration, Instant};
 
     mod tests;
@@ -135,30 +107,25 @@ pub(crate) use engine::{
     Liquid, drawn_of, input, interpolate, spend_endurance, stop_autorun_after_failed_script,
 };
 #[cfg(test)]
-use eq_client_assets::{falls::FallCost, regions::ZoneLine, ui::InstalledClient};
+use eq_client_assets::{falls::FallCost, ui::InstalledClient};
 #[cfg(test)]
 use eq_client_core::PostureCommand;
-#[cfg(test)]
-use eq_client_core::ZoningCommand;
 #[cfg(test)]
 use eq_client_core::hazards::HazardCommand;
 #[cfg(test)]
 use eq_client_core::movement::MotionCommand;
-#[cfg(test)]
-use eq_client_core::movement::keys::{ActSet, Keyboard};
 #[cfg(test)]
 use eq_client_core::{
     ClientCommand, DiagonalAlong, DiagonalRates, GroundedDiagonal, HeadingUpdate, JumpPosture,
     MovementMode, MovementRequest, Pace, Posture, StepCommand, StrafeSide, Support,
     hazards::Hazard,
     movement::{
-        AirborneController, CollisionWorld, Landing, PROVISIONAL_PHYSICS, VerticalPhysics, frame,
+        AirborneController, CollisionWorld, Landing, PROVISIONAL_PHYSICS, frame,
         frame::{SentYaw, arc},
         swim_speed,
     },
     qol::{Fix, Settings},
     stamp::Stamp,
-    world::ClientWorld,
     world_position,
 };
 pub(crate) use eq_client_movement::*;

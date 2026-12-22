@@ -58,7 +58,7 @@ fn a_walk_off_a_boat_starts_where_it_carried_the_rider_and_ends_the_ride_when_ta
         Vec3::new(0.0, 3.0, 0.0),
         384.0,
     );
-    let origin = bench.world.player().unwrap().position;
+    let origin = bench.online.world.player().unwrap().position;
     let start = bench.now.checked_sub(Duration::from_millis(100)).unwrap();
     // The rider's last sample stood on the boat at its first report; the
     // boat has moved 100 since.
@@ -163,7 +163,7 @@ fn k2_idle_carrier_host_proposes_the_carried_world_point_without_walking_input()
             .with_spawn_kind(SpawnKind::Npc),
     )]);
     let mut bench = Bench::new(collision, Vec3::new(0.0, 3.0, 0.0), 0.0);
-    let origin = bench.world.player().unwrap().position;
+    let origin = bench.online.world.player().unwrap().position;
     let start = bench.now.checked_sub(Duration::from_millis(100)).unwrap();
     let mut carriers = Carriers::default();
     let initial = carriers.observe(

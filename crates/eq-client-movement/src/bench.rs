@@ -8,10 +8,10 @@
 //! renderer's own outbox checks more (capabilities, the spell book); what
 //! it refuses is tested there.
 use crate::{
-    Attack, Controls, Drawn, FollowAsked, InputReads, KeyFacts, Look, Online, Placements,
-    PlayerBody, Pointer, StepOutput, StepState, Viewing, melee, step,
+    Attack, Controls, Drawn, FollowAsked, InputReads, KeyFacts, Look, PlayerBody, Pointer,
+    StepOutput, StepState, Viewing, melee, step,
 };
-use eq_client_assets::{regions::ZoneRegions, ui::InstalledClient};
+use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{
     ClientCommand, MovementRequest, PlayerState, Posture, StepCommand, WorldEvent, WorldPosition,
     WorldUpdate,
@@ -26,8 +26,10 @@ use eq_client_core::{
     world_position,
 };
 use glam::{Quat, Vec3};
+use session::Session;
 use std::{
     cell::{Cell, RefCell},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -37,6 +39,7 @@ mod follow;
 mod levitation;
 mod lift;
 mod melee_gate;
+pub(crate) mod session;
 mod underworld;
 
 /// The session the bench admits the player in.
@@ -44,10 +47,12 @@ pub(crate) const SESSION: u64 = 11;
 /// The player's spawn.
 pub(crate) const PLAYER: u16 = 7;
 
-/// A sender that stamps with the bench's clock and keeps what it is given.
+/// A sender that stamps with the bench's clock and keeps what it is given,
+/// or queues it where the test holds the other end.
 #[derive(Default)]
 pub(crate) struct Sent {
     now: Cell<Option<Instant>>,
+    queue: RefCell<Option<mpsc::SyncSender<ClientCommand>>>,
     commands: RefCell<Vec<ClientCommand>>,
     refusals: RefCell<Vec<Refusal>>,
 }
@@ -61,12 +66,18 @@ impl Sender for Sent {
     fn stamp_now(&self, world: &ClientWorld) -> Result<Stamp, Refusal> {
         Ok(Stamp {
             session_id: world.session_id().ok_or(Refusal::NotAdmitted)?,
-            created: self.now.get().expect("the bench sets the clock"),
+            created: self.now.get().unwrap_or_else(Instant::now),
         })
     }
 
     fn deliver(&self, world: &ClientWorld, command: ClientCommand) -> Result<(), Refusal> {
         self.check_command(world, &command)?;
+        if let Some(queue) = &*self.queue.borrow() {
+            return queue.try_send(command).map_err(|refused| match refused {
+                mpsc::TrySendError::Full(_) => Refusal::Busy,
+                mpsc::TrySendError::Disconnected(_) => Refusal::Ended,
+            });
+        }
         self.commands.borrow_mut().push(command);
         Ok(())
     }
@@ -130,7 +141,7 @@ pub(crate) fn floor(height: f32) -> [[[f32; 3]; 3]; 2] {
 }
 
 /// What a running script holds on the bench.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct BenchScript {
     /// A run is under way.
     pub active: bool,
@@ -140,22 +151,35 @@ pub(crate) struct BenchScript {
     pub acts: ActSet,
     /// Its keys are only those melee positioning orbits by.
     pub orbit_keys: ActSet,
+    /// Its routed walk may move while a text field owns the keys.
+    pub walks: bool,
+    /// The heading its `face` step turns the player to.
+    pub faces: Option<f32>,
+    /// Which run it is.
+    pub run: std::sync::Arc<()>,
+    /// Its choice on damaging drops, with its run's token.
+    pub drops: Option<(std::sync::Arc<()>, bool)>,
+}
+
+/// The postures a player chose to take by themselves.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AutoPosture {
+    /// Ducking under low ceilings.
+    pub duck: bool,
+    /// Standing up again.
+    pub stand: bool,
 }
 
 /// The movement of one admitted player, run a frame at a time.
 pub(crate) struct Bench {
-    /// The world as the session has it.
-    pub world: ClientWorld,
-    /// The zone's regions.
-    pub regions: ZoneRegions,
+    /// What the session has told the client.
+    pub online: Session,
     /// The zone's collision.
     pub collision: CollisionWorld,
     /// The fixes and conveniences chosen.
     pub qol: Settings,
     /// The movement state.
     pub controls: Controls,
-    /// The server's placements, as the news told them.
-    pub placements: Placements,
     /// The movement keys.
     pub keys: Keyboard,
     /// The player's body.
@@ -173,18 +197,27 @@ pub(crate) struct Bench {
     /// The lifts a rider may stand on: each door's centre and reach, as
     /// the renderer lists them from its drawn doors.
     pub lifts: Option<crate::LiftReach>,
-    /// Whether the player chose to duck under low ceilings by itself.
-    pub auto_duck: bool,
-    /// Whether the player chose to stand again by itself.
-    pub auto_stand: bool,
+    /// Which postures the player chose to take by themselves.
+    pub auto: AutoPosture,
     /// Every line the frames said.
     pub said: Vec<eq_client_core::chat::Notice>,
     /// Whether the window has the keyboard; a background window's keys are
     /// let go.
     pub focused: bool,
+    /// Whether a text field has the keyboard.
+    pub typing: bool,
+    /// The HUD's estimate of mana and endurance, where it has one.
+    pub resources: Option<(u32, u32)>,
     /// What a running script holds, where a test runs one.
     pub script: BenchScript,
-    follow_asked: Option<FollowAsked>,
+    /// The mouse's look. None where the engine keeps none.
+    pub look: Option<Look>,
+    /// The mouse's aim. None where the engine keeps none.
+    pub aim: Option<Pointer>,
+    /// The frame's length for [`Bench::update`]. None where no clock runs.
+    pub delta: Option<Duration>,
+    /// A `/follow` the chat took, until the frame answers it.
+    pub follow_asked: Option<FollowAsked>,
     told_wait: Option<u64>,
     input_trace: melee::InputTrace,
     sent: Sent,
@@ -204,12 +237,10 @@ impl Bench {
         let now = Instant::now();
         let position = world_position(origin.to_array(), heading);
         let mut bench = Self {
-            world: ClientWorld::default(),
-            regions: ZoneRegions::default(),
+            online: Session::new(true),
             collision,
             qol: Settings::default(),
             controls: Controls::default(),
-            placements: Placements::default(),
             keys: Keyboard::default(),
             body: PlayerBody {
                 feet_offset: 3.0,
@@ -231,11 +262,15 @@ impl Bench {
             client: InstalledClient::Titanium,
             now,
             lifts: None,
-            auto_duck: false,
-            auto_stand: false,
+            auto: AutoPosture::default(),
             said: Vec::new(),
             focused: true,
+            typing: false,
+            resources: None,
             script: BenchScript::default(),
+            look: Some(Look::default()),
+            aim: Some(Pointer::default()),
+            delta: None,
             follow_asked: None,
             told_wait: None,
             input_trace: melee::InputTrace::default(),
@@ -252,8 +287,8 @@ impl Bench {
             zone_id: 0,
         }]);
         bench
-            .world
-            .apply(&WorldUpdate::Connection(Link::Connected), now, &NoSpells);
+            .online
+            .apply_at(&WorldUpdate::Connection(Link::Connected), now, &NoSpells);
         bench.controls.test.now = Some(now);
         bench.controls.granted.speed = Some(6.0);
         bench.controls.sample.last_accepted = now.checked_sub(Duration::from_secs(2)).unwrap();
@@ -277,9 +312,8 @@ impl Bench {
     pub(crate) fn news(&mut self, events: impl IntoIterator<Item = WorldEvent>) {
         for event in events {
             let changes = self
-                .world
-                .apply(&WorldUpdate::Game(event), self.now, &NoSpells);
-            self.placements.observe(&self.world, &changes);
+                .online
+                .apply_at(&WorldUpdate::Game(event), self.now, &NoSpells);
             for reply in &changes.replies {
                 match reply {
                     eq_client_core::world::Reply::UnderworldRefused => {
@@ -292,16 +326,17 @@ impl Bench {
                 }
             }
             if changes.motion
-                && let Some(grant) = self.world.motion()
+                && let Some(grant) = self.online.world.motion()
             {
-                self.controls.grant(grant, self.world.generation().root());
+                self.controls
+                    .grant(grant, self.online.world.generation().root());
             }
             if let Some(moved) = &changes.moved {
                 self.controls.answered(
-                    self.world.session_id(),
+                    self.online.world.session_id(),
                     moved,
                     Some(self.drawn),
-                    self.world.carriers(),
+                    self.online.world.carriers(),
                 );
             }
             if let Some(landing) = changes.underworld_return {
@@ -332,43 +367,69 @@ impl Bench {
         self.now += span;
         self.controls.test.now = Some(self.now);
         self.sent.now.set(Some(self.now));
+        self.step(Some(span));
+        self.keys.clear();
+        std::mem::take(&mut *self.sent.commands.borrow_mut())
+    }
+
+    /// Runs one frame on the clock the test set, or on the real one, with
+    /// the keys left as they are: a key pressed once stays fresh until the
+    /// test clears it.
+    pub(crate) fn update(&mut self) {
+        self.step(self.delta);
+    }
+
+    /// Queues what is sent from now on, up to `capacity` commands, for the
+    /// test to take from the other end.
+    pub(crate) fn queue(&self, capacity: usize) -> mpsc::Receiver<ClientCommand> {
+        let (sender, receiver) = mpsc::sync_channel(capacity);
+        self.send_to(sender);
+        receiver
+    }
+
+    /// Sends into this queue from now on.
+    pub(crate) fn send_to(&self, queue: mpsc::SyncSender<ClientCommand>) {
+        *self.sent.queue.borrow_mut() = Some(queue);
+    }
+
+    /// The clock each send is stamped by; the real one until a test sets it.
+    pub(crate) fn stamp_at(&self, now: Instant) {
+        self.sent.now.set(Some(now));
+    }
+
+    fn step(&mut self, delta: Option<Duration>) {
         let mut pressed = ActSet::NONE;
-        for act in Act::ALL {
-            if self.keys.held(act) {
-                pressed.insert(act);
-            }
+        for acts in self.keys.fresh(ActSet::of(&Act::ALL)) {
+            pressed = pressed.with(acts);
         }
         let inputs = InputReads {
             keys: KeyFacts {
                 board: self.keys.clone(),
                 scripted: self.script.acts,
                 pressed,
-                focused: self.focused,
-                automatic: true,
-                script_walk: false,
+                focused: self.focused && !self.typing,
+                automatic: !self.typing,
+                script_walk: self.script.walks,
                 script_routing: false,
                 script_active: self.script.active,
                 script_steers: self.script.steers,
                 script_orbit_keys: self.script.orbit_keys,
-                scripted_facing: None,
-                scripted_guidance: None,
-                script_drop_policy: None,
+                scripted_facing: self.script.faces,
+                scripted_guidance: self
+                    .script
+                    .faces
+                    .map(|heading| (heading, self.script.run.clone())),
+                script_drop_policy: self.script.drops.clone(),
             },
-            delta: Some(span),
-            online: Online {
-                world: &self.world,
-                regions: &self.regions,
-                enabled: true,
-                server_placement: self.placements.last(&self.world),
-                placement_revision: self.placements.revision(),
-            },
+            delta,
+            online: self.online.view(),
             collision: Some(&self.collision),
             qol: &self.qol,
-            auto_duck: self.auto_duck,
-            auto_stand: self.auto_stand,
+            auto_duck: self.auto.duck,
+            auto_stand: self.auto.stand,
             movement: Some(eq_client_core::movement::offered_options(
                 &self.qol,
-                &self.world,
+                &self.online.world,
             )),
             lifts: self.lifts.as_ref(),
             attack: self.attack,
@@ -376,11 +437,11 @@ impl Bench {
             spawned: Some((self.body, self.drawn)),
             viewing: Some(self.viewing),
             client: self.client,
-            resources: None,
-            look: Some(Look::default()),
-            aim: Some(Pointer::default()),
+            resources: self.resources,
+            look: self.look,
+            aim: self.aim,
             mounted: false,
-            levitating: crate::levitation::active(self.client, &self.world, None),
+            levitating: crate::levitation::active(self.client, &self.online.world, None),
             rooted: false,
         };
         let StepOutput { said } = step(
@@ -394,8 +455,6 @@ impl Bench {
             &self.sent,
         );
         self.said.extend(said);
-        self.keys.clear();
-        std::mem::take(&mut *self.sent.commands.borrow_mut())
     }
 
     /// Runs frames of `span` until one sends a movement request, and hands
@@ -424,7 +483,12 @@ impl Bench {
     /// Answers a turn as a worker that takes it: the player faces the
     /// heading where the session has them.
     pub(crate) fn accept_turn(&mut self, stamp: Stamp, heading: f32) {
-        let held = self.world.player().expect("an admitted player").position;
+        let held = self
+            .online
+            .world
+            .player()
+            .expect("an admitted player")
+            .position;
         self.news([WorldEvent::MotionAnswer(Admitted {
             session_id: stamp.session_id,
             event: MotionAnswer::Sent {
@@ -437,7 +501,12 @@ impl Bench {
 
     /// Answers a request as a worker that refuses it: the player stays.
     pub(crate) fn refuse(&mut self, request: &Stamped<MovementRequest>, reason: &str) {
-        let stays = self.world.player().expect("an admitted player").position;
+        let stays = self
+            .online
+            .world
+            .player()
+            .expect("an admitted player")
+            .position;
         self.answer(request, stays, Some(reason.into()));
     }
 
@@ -460,7 +529,11 @@ impl Bench {
     /// Where the session has the player, in render space.
     pub(crate) fn origin(&self) -> Vec3 {
         Vec3::from_array(eq_client_core::render_position(
-            self.world.player().expect("an admitted player").position,
+            self.online
+                .world
+                .player()
+                .expect("an admitted player")
+                .position,
         ))
     }
 }

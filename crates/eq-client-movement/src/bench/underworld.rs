@@ -34,12 +34,12 @@ fn header(lowest: f32) -> WorldEvent {
 #[test]
 fn a_titanium_server_placement_under_the_street_falls_then_requests_one_underworld_check() {
     let mut bench = Bench::new(CollisionWorld::new(floor(0.)).unwrap(), Vec3::Y * -6., 128.);
-    bench.regions = ZoneRegions::test_region_above(0.);
+    bench.online.regions = ZoneRegions::test_region_above(0.);
     bench.controls.vertical.airborne = Some(AirborneController::default());
     let span = Duration::from_millis(50);
     // Receive the scale before sampling its stand height.
     bench.news([header(-1000.)]);
-    let stand = crate::stance::stand_height(bench.client, &bench.world, &bench.body);
+    let stand = crate::stance::stand_height(bench.client, &bench.online.world, &bench.body);
     let cutoff = bench.origin().y - stand;
     bench.news([header(cutoff)]);
     let mut fell = false;
@@ -76,7 +76,7 @@ fn a_local_underworld_return_clears_momentum_keeps_heading_and_accepts_a_later_s
         128.,
     );
     bench.news([header(-50.)]);
-    let from = bench.world.player().unwrap().position;
+    let from = bench.online.world.player().unwrap().position;
     let landing = WorldPosition {
         x: 1.,
         y: 2.,
@@ -94,7 +94,7 @@ fn a_local_underworld_return_clears_momentum_keeps_heading_and_accepts_a_later_s
         })
     };
     bench.news([answer(8, super::PLAYER), answer(super::SESSION, 9)]);
-    assert_eq!(bench.world.player().unwrap().position, from);
+    assert_eq!(bench.online.world.player().unwrap().position, from);
     // Exercise the actual reducer separately to inspect its localized line
     // before the bench applies this same answer to its movement controls.
     let mut witness = Bench::new(
@@ -103,7 +103,7 @@ fn a_local_underworld_return_clears_momentum_keeps_heading_and_accepts_a_later_s
         128.,
     );
     witness.news([header(-50.)]);
-    let changes = witness.world.apply(
+    let changes = witness.online.world.apply(
         &WorldUpdate::Game(answer(super::SESSION, super::PLAYER)),
         witness.now,
         &NoSpells,
@@ -132,16 +132,16 @@ fn a_local_underworld_return_clears_momentum_keeps_heading_and_accepts_a_later_s
     bench.controls.vertical.jump = Some(bench.now);
     bench.controls.turn.mouse_heading = Some(256.);
     bench.news([answer(super::SESSION, super::PLAYER)]);
-    assert_eq!(bench.world.player().unwrap().position, landing);
-    assert_eq!(bench.placements.last(&bench.world).unwrap().position, from);
+    assert_eq!(bench.online.world.player().unwrap().position, landing);
+    assert_eq!(bench.online.server_placement().unwrap().position, from);
     assert!(bench.controls.vertical.jump.is_none());
     assert!(bench.controls.turn.mouse_heading.is_none());
     assert!(bench.controls.sample.pending.is_none());
     assert_eq!(bench.controls.vertical.underworld_floor, Some(landing));
     let _ = bench.frame(Duration::from_millis(50));
     assert_eq!(bench.controls.vertical.underworld_floor, None);
-    assert_eq!(bench.world.player().unwrap().position, landing);
-    let replay = bench.world.apply(
+    assert_eq!(bench.online.world.player().unwrap().position, landing);
+    let replay = bench.online.world.apply(
         &WorldUpdate::Game(answer(super::SESSION, super::PLAYER)),
         bench.now,
         &NoSpells,
@@ -156,9 +156,9 @@ fn a_local_underworld_return_clears_momentum_keeps_heading_and_accepts_a_later_s
         forward: 0.,
         turn: 0.0,
     }]);
-    assert_eq!(bench.world.player().unwrap().position, correction);
+    assert_eq!(bench.online.world.player().unwrap().position, correction);
     assert_eq!(
-        bench.placements.last(&bench.world).unwrap().position,
+        bench.online.server_placement().unwrap().position,
         correction
     );
 }
@@ -170,7 +170,7 @@ fn an_underworld_return_drops_the_old_fall_speed_drift_and_carrier_link() {
         Vec3::Y * -80.,
         128.,
     );
-    let from = bench.world.player().unwrap().position;
+    let from = bench.online.world.player().unwrap().position;
     let mut fall = AirborneController::default();
     fall.carry_from_water(-36., Vec3::new(3., 0., 4.), 70.);
     bench.controls.vertical.airborne = Some(fall);
@@ -204,7 +204,7 @@ fn a_fall_cannot_leave_a_region_but_can_continue_after_an_outside_placement() {
         (ZoneRegions::default(), true),
     ] {
         let mut bench = Bench::new(CollisionWorld::new(floor(-500.)).unwrap(), start, 0.);
-        bench.regions = regions;
+        bench.online.regions = regions;
         bench.controls.vertical.airborne = Some(AirborneController::default());
         for _ in 0..12 {
             for request in bench
@@ -269,7 +269,7 @@ fn repeated_refusals_allow_ordinary_falls_and_rate_limit_retries() {
     }
     // The same crossing can recover when the worker's missing input arrives.
     assert!(bench.frame(span).iter().any(underworld_check));
-    let from = bench.world.player().unwrap().position;
+    let from = bench.online.world.player().unwrap().position;
     let landing = WorldPosition {
         x: 1.,
         y: 2.,
@@ -281,7 +281,7 @@ fn repeated_refusals_allow_ordinary_falls_and_rate_limit_retries() {
         from,
         landing,
     })]);
-    assert_eq!(bench.world.player().unwrap().position, landing);
+    assert_eq!(bench.online.world.player().unwrap().position, landing);
     assert!(bench.controls.sample.pending.is_none());
     assert!(!bench.frame(span).iter().any(underworld_check));
 }

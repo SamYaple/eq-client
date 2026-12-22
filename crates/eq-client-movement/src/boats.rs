@@ -106,3 +106,6 @@ pub fn under(
     let pose = report.pose(now);
     Some((report.sample(), pose))
 }
+
+#[cfg(test)]
+mod tests;

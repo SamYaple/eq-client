@@ -317,3 +317,6 @@ impl Control {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

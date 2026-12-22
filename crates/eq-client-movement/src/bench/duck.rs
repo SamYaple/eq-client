@@ -61,13 +61,13 @@ fn a_walk_the_ceiling_refuses_ducks_once_on_the_next_frame_where_allowed() {
             height: 6.677_319_5,
             size: 6.0,
         };
-        bench.auto_duck = auto_duck;
-        bench.auto_stand = auto_stand;
+        bench.auto.duck = auto_duck;
+        bench.auto.stand = auto_stand;
         bench.news([WorldEvent::Posture {
             spawn_id: PLAYER,
             posture: PostureState::Standing,
         }]);
-        let stays = bench.world.player().unwrap().position;
+        let stays = bench.online.world.player().unwrap().position;
         bench.hold(&[Act::Forward]);
 
         let first = bench.frame(frame);
@@ -98,7 +98,7 @@ fn a_walk_the_ceiling_refuses_ducks_once_on_the_next_frame_where_allowed() {
         let third = bench.frame(frame);
         assert!(postures(&third).is_empty(), "{third:?}");
         assert_eq!(
-            bench.world.posture(PLAYER),
+            bench.online.world.posture(PLAYER),
             Some(PostureState::Standing),
             "the posture changes when the session says so"
         );
@@ -139,12 +139,12 @@ fn a_seat_holds_the_facing_against_the_turn_keys_and_its_still_frames_name_no_po
         bench.controls.test.suppress_ground = suppress_ground;
         // A body that falls keeps its controller while it stands.
         bench.controls.vertical.airborne = Some(AirborneController::default());
-        let spawn_id = bench.world.player().unwrap().spawn_id;
+        let spawn_id = bench.online.world.player().unwrap().spawn_id;
         bench.news([WorldEvent::Posture {
             spawn_id,
             posture: eq_client_core::PostureState::Sitting,
         }]);
-        let seat = bench.world.player().unwrap().position;
+        let seat = bench.online.world.player().unwrap().position;
         bench.hold(&[Act::TurnLeft]);
         let frame = Duration::from_micros(16_667);
         for _ in 0..180 {
@@ -163,14 +163,14 @@ fn a_seat_holds_the_facing_against_the_turn_keys_and_its_still_frames_name_no_po
                 bench.accept_turn(step.stamp, heading);
             }
         }
-        let held = bench.world.player().unwrap().position;
+        let held = bench.online.world.player().unwrap().position;
         assert_eq!(
             [held.x, held.y, held.z, held.heading].map(f32::to_bits),
             [seat.x, seat.y, seat.z, seat.heading].map(f32::to_bits),
             "suppress_ground {suppress_ground} sphere {sphere}: the seat is kept"
         );
         assert_eq!(
-            bench.world.posture(PLAYER),
+            bench.online.world.posture(PLAYER),
             Some(PostureState::Sitting),
             "suppress_ground {suppress_ground} sphere {sphere}: a turn key stands nobody"
         );
@@ -186,7 +186,7 @@ fn a_turn_key_held_through_a_camp_s_countdown_ends_no_camp() {
         let mut bench = Bench::new(collision, Vec3::new(0.0, 3.001, 0.0), 384.0);
         bench.controls.test.suppress_ground = suppress_ground;
         bench.controls.vertical.airborne = Some(AirborneController::default());
-        let spawn_id = bench.world.player().unwrap().spawn_id;
+        let spawn_id = bench.online.world.player().unwrap().spawn_id;
         bench.news([
             WorldEvent::Posture {
                 spawn_id,
@@ -194,7 +194,7 @@ fn a_turn_key_held_through_a_camp_s_countdown_ends_no_camp() {
             },
             WorldEvent::Camp(eq_client_core::CampStatus::Preparing),
         ]);
-        let seat = bench.world.player().unwrap().position;
+        let seat = bench.online.world.player().unwrap().position;
         bench.hold(&[Act::TurnLeft]);
         let frame = Duration::from_micros(16_667);
         for _ in 0..90 {
@@ -211,11 +211,11 @@ fn a_turn_key_held_through_a_camp_s_countdown_ends_no_camp() {
                 }
             }
         }
-        assert!(bench.world.camp().is_some(), "the camp goes on");
-        let held = bench.world.player().unwrap().position;
+        assert!(bench.online.world.camp().is_some(), "the camp goes on");
+        let held = bench.online.world.player().unwrap().position;
         assert_eq!(held.heading.to_bits(), seat.heading.to_bits());
         assert_eq!(
-            bench.world.posture(PLAYER),
+            bench.online.world.posture(PLAYER),
             Some(PostureState::Sitting),
             "a held turn key stands nobody"
         );

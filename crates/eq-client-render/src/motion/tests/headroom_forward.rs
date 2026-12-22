@@ -59,7 +59,7 @@ fn holding_forward_through_a_bow_jump_never_strands_the_rider_without_support() 
             .translation = origin;
         if frame >= 2 && !supported {
             assert!(
-                at.y != previous.y || (at.z - previous.z).abs() > 0.001,
+                at.y.to_bits() != previous.y.to_bits() || (at.z - previous.z).abs() > 0.001,
                 "held input froze unsupported feet at {at:?}"
             );
             in_flight = true;

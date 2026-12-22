@@ -24,6 +24,7 @@ enum KnownMedium {
     Air,
     Water([u32; 4]),
 }
+
 fn known_medium(value: WetFrameMedium) -> Result<KnownMedium, Decline> {
     match value {
         WetFrameMedium::Air => Ok(KnownMedium::Air),
@@ -46,11 +47,13 @@ struct StoredMedium {
     owner_epoch: u64,
     water_kind: u8,
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PieceClass {
     Physical,
     ProvenNumericTail,
 }
+
 #[derive(Clone, Copy, Debug)]
 struct Origin {
     request_id: u64,
@@ -58,6 +61,7 @@ struct Origin {
     owner_epoch: u64,
     water_kind: u8,
 }
+
 fn origin(ordinal: usize) -> Origin {
     Origin {
         request_id: 1,
@@ -66,6 +70,7 @@ fn origin(ordinal: usize) -> Origin {
         water_kind: 5,
     }
 }
+
 #[derive(Clone, Debug)]
 struct Piece {
     request_id: u64,
@@ -81,6 +86,7 @@ struct Piece {
     transition: bool,
     joined: bool,
 }
+
 struct Predicted {
     after: WetVelocity,
     piece: Piece,
@@ -180,9 +186,11 @@ fn input() -> WetInput {
         jump: false,
     }
 }
+
 fn water() -> WetFrameMedium {
     WetFrameMedium::Water(LIQUID_5)
 }
+
 fn request(mut velocity: WetVelocity, ms: u64) -> (WetVelocity, Vec<Piece>) {
     let mut left = Duration::from_millis(ms).as_secs_f32();
     let mut pieces = Vec::new();
@@ -194,6 +202,7 @@ fn request(mut velocity: WetVelocity, ms: u64) -> (WetVelocity, Vec<Piece>) {
     }
     (velocity, pieces)
 }
+
 fn numeric_fixture() -> (Piece, Piece) {
     let (_, pieces) = request(WetVelocity::default(), 100);
     let index = pieces

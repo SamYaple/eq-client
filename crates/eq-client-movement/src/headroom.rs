@@ -540,3 +540,10 @@ pub fn refused_probe(
         candidate,
     })
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::float_cmp,
+    reason = "strict room and exact rollback boundaries"
+)]
+mod tests;

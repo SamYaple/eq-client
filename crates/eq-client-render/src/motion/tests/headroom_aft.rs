@@ -66,7 +66,10 @@ fn the_aft_refusal_ducks_then_holds_in_the_lower_rigging_and_can_stand_on_open_d
                 first_refusal.get_or_insert(frame);
             }
         }
-        if ducked.is_some_and(|y| after.y < y) && after.y == before.y && deep_refusal.is_none() {
+        if ducked.is_some_and(|y| after.y < y)
+            && after.y.to_bits() == before.y.to_bits()
+            && deep_refusal.is_none()
+        {
             check_lower_opening(&app, after);
             deep_refusal = Some(after.y);
         }

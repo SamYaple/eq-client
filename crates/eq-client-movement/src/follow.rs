@@ -363,3 +363,6 @@ pub fn their_speed(
     let (a, b) = (at(std::time::Duration::ZERO), at(OVER));
     Vec2::new(b.x - a.x, b.y - a.y).length() / OVER.as_secs_f32()
 }
+
+#[cfg(test)]
+mod tests;

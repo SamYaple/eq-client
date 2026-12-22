@@ -22,7 +22,7 @@ fn rest(at: Instant, height: f32) -> Frame {
 #[test]
 fn resting_floor_round_trips_keep_the_accepted_height_without_reporting() {
     let bench = bench();
-    let accepted = bench.world.player().unwrap().position;
+    let accepted = bench.online.world.player().unwrap().position;
     let mut control = Control::default();
     control.start_at(SESSION, &rest(bench.now, accepted.z.next_up()), accepted);
     for (index, z) in [accepted.z.next_down(), accepted.z.next_up()]
@@ -38,7 +38,9 @@ fn resting_floor_round_trips_keep_the_accepted_height_without_reporting() {
         assert_eq!(frame.drawn.translation, Vec3::Y * accepted.z);
         assert_eq!(frame.motion.feet(), Vec3::Y * z);
         assert_eq!(
-            control.report(&bench.world, bench.sender(), now).unwrap(),
+            control
+                .report(&bench.online.world, bench.sender(), now)
+                .unwrap(),
             None
         );
     }
@@ -47,7 +49,7 @@ fn resting_floor_round_trips_keep_the_accepted_height_without_reporting() {
 #[test]
 fn translation_turn_input_velocity_and_real_height_changes_still_report() {
     let bench = bench();
-    let accepted = bench.world.player().unwrap().position;
+    let accepted = bench.online.world.player().unwrap().position;
     let now = bench.now + Duration::from_millis(50);
     let frame = rest(now, accepted.z.next_up());
     let mut travel = frame;
@@ -71,7 +73,9 @@ fn translation_turn_input_velocity_and_real_height_changes_still_report() {
         control.observe(Some(&sample));
         assert_eq!(control.current.unwrap().position, sample.position);
         assert_eq!(
-            control.report(&bench.world, bench.sender(), now).unwrap(),
+            control
+                .report(&bench.online.world, bench.sender(), now)
+                .unwrap(),
             Some(now)
         );
     }
@@ -80,7 +84,7 @@ fn translation_turn_input_velocity_and_real_height_changes_still_report() {
 #[test]
 fn gaining_and_leaving_support_at_the_same_pose_each_report() {
     let bench = bench();
-    let accepted = bench.world.player().unwrap().position;
+    let accepted = bench.online.world.player().unwrap().position;
     let mut carriers = Carriers::default();
     let boat = boat();
     let id = boat.spawn_id;
@@ -96,7 +100,9 @@ fn gaining_and_leaving_support_at_the_same_pose_each_report() {
     aboard.support = Some(carriers.latest(id).unwrap().sample());
     control.observe(Some(&aboard));
     assert_eq!(
-        control.report(&bench.world, bench.sender(), now).unwrap(),
+        control
+            .report(&bench.online.world, bench.sender(), now)
+            .unwrap(),
         Some(now)
     );
     assert!(control.reconcile(Some(SESSION), now, accepted, false, now));
@@ -117,14 +123,18 @@ fn gaining_and_leaving_support_at_the_same_pose_each_report() {
     assert_ne!(unchanged.support, aboard.support);
     control.observe(Some(&unchanged));
     assert_eq!(
-        control.report(&bench.world, bench.sender(), now).unwrap(),
+        control
+            .report(&bench.online.world, bench.sender(), now)
+            .unwrap(),
         None
     );
     let now = now + Duration::from_millis(50);
     let ashore = rest(now, accepted.z);
     control.observe(Some(&ashore));
     assert_eq!(
-        control.report(&bench.world, bench.sender(), now).unwrap(),
+        control
+            .report(&bench.online.world, bench.sender(), now)
+            .unwrap(),
         Some(now)
     );
 }
@@ -132,7 +142,7 @@ fn gaining_and_leaving_support_at_the_same_pose_each_report() {
 #[test]
 fn unconfirmed_motion_cannot_supply_a_new_resting_height() {
     let bench = bench();
-    let accepted = bench.world.player().unwrap().position;
+    let accepted = bench.online.world.player().unwrap().position;
     let mut control = Control::default();
     control.start_at(SESSION, &rest(bench.now, accepted.z), accepted);
     let now = bench.now + Duration::from_millis(50);
@@ -140,7 +150,9 @@ fn unconfirmed_motion_cannot_supply_a_new_resting_height() {
     moving.position.x += 1.;
     control.observe(Some(&moving));
     assert_eq!(
-        control.report(&bench.world, bench.sender(), now).unwrap(),
+        control
+            .report(&bench.online.world, bench.sender(), now)
+            .unwrap(),
         Some(now)
     );
     let now = now + Duration::from_millis(50);
@@ -148,7 +160,9 @@ fn unconfirmed_motion_cannot_supply_a_new_resting_height() {
     control.observe(Some(&returned));
     assert_eq!(control.current.unwrap().position, returned.position);
     assert_eq!(
-        control.report(&bench.world, bench.sender(), now).unwrap(),
+        control
+            .report(&bench.online.world, bench.sender(), now)
+            .unwrap(),
         Some(now)
     );
 }
@@ -156,14 +170,16 @@ fn unconfirmed_motion_cannot_supply_a_new_resting_height() {
 #[test]
 fn a_real_floor_correction_reports_once_even_when_its_receipt_follows_the_next_frame() {
     let bench = bench();
-    let at = bench.world.player().unwrap().position;
+    let at = bench.online.world.player().unwrap().position;
     let mut control = Control::default();
     control.start_at(SESSION, &rest(bench.now, at.z), at);
     let sent = bench.now + Duration::from_millis(50);
     let floor = rest(sent, at.z - 0.125);
     control.observe(Some(&floor));
     assert_eq!(
-        control.report(&bench.world, bench.sender(), sent).unwrap(),
+        control
+            .report(&bench.online.world, bench.sender(), sent)
+            .unwrap(),
         Some(sent)
     );
     let next = sent + Duration::from_millis(16);
@@ -173,7 +189,9 @@ fn a_real_floor_correction_reports_once_even_when_its_receipt_follows_the_next_f
     assert!(control.reconcile(Some(SESSION), sent, floor.position, false, next));
     assert_eq!(control.current.unwrap().position, floor.position);
     assert_eq!(
-        control.report(&bench.world, bench.sender(), next).unwrap(),
+        control
+            .report(&bench.online.world, bench.sender(), next)
+            .unwrap(),
         None
     );
 }
@@ -226,11 +244,11 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
             Context {
                 client: bench.client,
                 online: crate::Online {
-                    world: &bench.world,
-                    regions: &bench.regions,
+                    world: &bench.online.world,
+                    regions: &bench.online.regions,
                     enabled: true,
-                    server_placement: bench.placements.last(&bench.world),
-                    placement_revision: bench.placements.revision()
+                    server_placement: bench.online.placements.last(&bench.online.world),
+                    placement_revision: bench.online.placements.revision()
                 },
                 world: &bench.collision,
                 body: &body,
@@ -241,7 +259,7 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
                 physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
                 eligible: true,
                 mouse_heading: None,
-                headroom: Headroom::new(bench.client, &bench.world, &body, false, true),
+                headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
             },
             MotionInput {
                 mode: MovementMode::Forward,
@@ -294,7 +312,7 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
         let mut bench = bench();
         bench.collision = bench.collision.with_liquids(Dry);
         if seated {
-            let spawn_id = bench.world.player().unwrap().spawn_id;
+            let spawn_id = bench.online.world.player().unwrap().spawn_id;
             bench.news([WorldEvent::Posture {
                 spawn_id,
                 posture: eq_client_core::PostureState::Sitting,
@@ -328,11 +346,11 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
             Context {
                 client: bench.client,
                 online: crate::Online {
-                    world: &bench.world,
-                    regions: &bench.regions,
+                    world: &bench.online.world,
+                    regions: &bench.online.regions,
                     enabled: true,
-                    server_placement: bench.placements.last(&bench.world),
-                    placement_revision: bench.placements.revision()
+                    server_placement: bench.online.placements.last(&bench.online.world),
+                    placement_revision: bench.online.placements.revision()
                 },
                 world: &bench.collision,
                 body: &body,
@@ -343,7 +361,7 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
                 physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
                 eligible: true,
                 mouse_heading: None,
-                headroom: Headroom::new(bench.client, &bench.world, &body, false, true),
+                headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
             },
             MotionInput {
                 mode: MovementMode::Forward,
@@ -358,7 +376,7 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
         // The frame this owner holds rests a hair off the session's point,
         // as one started over a body the sphere stood does: a seated turn
         // sends the session's point all the same, and a standing one rests.
-        let session = bench.world.player().unwrap().position;
+        let session = bench.online.world.player().unwrap().position;
         assert_ne!(previous.position.z.to_bits(), session.z.to_bits());
         if seated {
             assert_eq!(

@@ -213,3 +213,6 @@ impl Path {
         eq_client_core::movement::MovementPath::new(points).ok()
     }
 }
+
+#[cfg(test)]
+mod tests;

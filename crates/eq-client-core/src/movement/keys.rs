@@ -202,6 +202,14 @@ impl Keyboard {
         }
     }
 
+    /// Lets go the keys bound to exactly these commands. One pressed since
+    /// the last frame stays fresh.
+    pub fn release(&mut self, acts: ActSet) {
+        for key in self.0.iter_mut().filter(|key| key.acts == acts) {
+            key.pressed = false;
+        }
+    }
+
     /// The freshly pressed keys bound to any of these commands, each by all
     /// the commands it is bound to.
     pub fn fresh(&self, acts: ActSet) -> impl Iterator<Item = ActSet> + '_ {
