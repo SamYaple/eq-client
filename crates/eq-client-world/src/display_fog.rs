@@ -6,17 +6,10 @@
 //! (`EQGraphicsDX9.dll` 0x1007da20). Bevy measures the distance from the eye
 //! and blends linear light, which lets much more of a dark scene through and
 //! rounds the fog's edge. No material can say otherwise, so Bevy's own two
-//! shaders are edited once they are loaded.
-use bevy::{asset::AssetPath, prelude::*, shader::Source};
+//! shaders are edited ([`crate::shader_edits`]).
+use crate::shader_edits::Edit;
 
-/// A line of a Bevy shader and what stands in its place.
-struct Edit {
-    shader: &'static str,
-    theirs: &'static str,
-    ours: &'static str,
-}
-
-const EDITS: [Edit; 2] = [
+pub(crate) const EDITS: [Edit; 2] = [
     Edit {
         shader: "bevy_pbr/render/fog.wesl",
         theirs: "    fog_color.a *= 1.0 - clamp((end - distance) / (end - start), 0.0, 1.0);
@@ -39,49 +32,6 @@ const EDITS: [Edit; 2] = [
                -view_transformations::position_world_to_view(fragment_world_position).z;",
     },
 ];
-
-/// Bevy's shaders that still wait for their edit.
-#[derive(Resource)]
-struct Waiting(Vec<(Handle<Shader>, &'static Edit)>);
-
-/// Edits Bevy's fog for every material of the app.
-pub fn install(app: &mut App) {
-    app.add_systems(Startup, find)
-        .add_systems(PreUpdate, edit.run_if(resource_exists::<Waiting>));
-}
-
-fn find(mut commands: Commands, assets: Res<AssetServer>) {
-    let shader = |edit: &'static Edit| {
-        let path = AssetPath::parse(edit.shader).with_source("embedded");
-        (assets.load(path), edit)
-    };
-    commands.insert_resource(Waiting(EDITS.iter().map(shader).collect()));
-}
-
-fn edit(mut commands: Commands, mut waiting: ResMut<Waiting>, mut shaders: ResMut<Assets<Shader>>) {
-    waiting.0.retain(|(handle, edit)| {
-        let Some(mut shader) = shaders.get_mut(handle) else {
-            return true;
-        };
-        if let Some(source) = edited(&shader.source, edit) {
-            shader.source = source;
-        } else {
-            // The picture is still whole, with Bevy's own fog.
-            error!("{} isn't the shader this client knows", edit.shader);
-        }
-        false
-    });
-    if waiting.0.is_empty() {
-        commands.remove_resource::<Waiting>();
-    }
-}
-
-/// A shader with the edit made, where it holds the line once.
-fn edited(source: &Source, edit: &Edit) -> Option<Source> {
-    let text = source.as_str();
-    (text.matches(edit.theirs).count() == 1)
-        .then(|| Source::Wesl(text.replace(edit.theirs, edit.ours).into()))
-}
 
 #[cfg(test)]
 mod tests;

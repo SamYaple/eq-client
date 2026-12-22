@@ -109,6 +109,17 @@ impl Carried {
     }
 }
 
+/// What lights the characters.
+#[derive(Clone, Debug)]
+pub(crate) struct Actors {
+    pub(crate) inputs: BaseInputs,
+    /// The lights each takes the strongest of.
+    pub(crate) lights: Vec<PassLight>,
+    /// Whether Rich Lighting draws the zone, which gives a character the room's
+    /// glow too ([`SceneLights::glow_at`]).
+    pub(crate) rich: bool,
+}
+
 /// The zone's lights and the meshes they colour, and how they were last
 /// coloured.
 #[derive(Resource)]
@@ -137,6 +148,9 @@ pub struct SceneLights {
     applied: Option<Colouring>,
     /// The carried lights the meshes were last coloured with.
     carried: Carried,
+    /// What lights the characters now, with the carried lights: None in a zone
+    /// that isn't drawn so.
+    actors: Option<Actors>,
     /// How bright the ground by the player is, and when it was last measured.
     brightness: Option<(f32, Instant)>,
     /// Which meshes may be written this time as a light moves, by turns.
@@ -172,6 +186,7 @@ impl SceneLights {
             worked: Vec::new(),
             applied: None,
             carried: Carried::default(),
+            actors: None,
             brightness: None,
             turn: 0,
             waiting: false,
@@ -182,6 +197,33 @@ impl SceneLights {
         }
     }
 
+    /// The zone's own lights.
+    fn lamps(&self) -> impl Iterator<Item = PassLight> {
+        self.placed.iter().map(|light| PassLight {
+            position: light.position,
+            radius: light.radius,
+            // The light's level scales its colour (inferred).
+            rgb: light.rgb.map(|channel| channel * light.level),
+        })
+    }
+
+    /// What lights the characters: the inputs, and the lights they take the
+    /// strongest of, the carried ones first. None where the zone light colours
+    /// nothing.
+    pub(crate) fn actors(&self) -> Option<Actors> {
+        let actors = self.actors.as_ref()?;
+        let lights = actors.lights.iter().copied().chain(self.lamps());
+        Some(Actors {
+            lights: lights.collect(),
+            ..*actors
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_actors(&mut self, actors: Option<Actors>) {
+        self.actors = actors;
+    }
+
     /// Works out the box and the placed lights of each mesh. The zone's own
     /// lights reach an EQG's placed models but no terrain (0x100761a0) and, in
     /// a classic zone, no placed object: there they lack the mark that a light
@@ -189,16 +231,7 @@ impl SceneLights {
     /// characters.
     fn prepare(&mut self) {
         let eqg = self.surface_light == SurfaceLight::Eqg;
-        let placed: Vec<_> = self
-            .placed
-            .iter()
-            .map(|light| PassLight {
-                position: light.position,
-                radius: light.radius,
-                // The light's level scales its colour (inferred).
-                rgb: light.rgb.map(|channel| channel * light.level),
-            })
-            .collect();
+        let placed: Vec<_> = self.lamps().collect();
         let mut numbers = HashMap::new();
         let mut vertices = Vec::new();
         self.worked = self
@@ -565,6 +598,9 @@ pub fn interior_inputs(
     )
 }
 
+/// Farther than any zone reaches.
+const FAR: f32 = 100_000.0;
+
 impl SceneLights {
     /// The sun, moon and ambient at a minute after the sky hour's 12 AM: the
     /// zone's own sky's, else the installed program's. A classic zone sent
@@ -584,7 +620,6 @@ impl SceneLights {
     #[must_use]
     pub fn brightness_at(&self, at: Vec3) -> f32 {
         const ASIDE: f32 = 10.0;
-        const FAR: f32 = 100_000.0;
         [
             Vec3::Y * FAR,
             Vec3::NEG_Y * FAR,
@@ -594,22 +629,41 @@ impl SceneLights {
             Vec3::NEG_Z * ASIDE,
         ]
         .into_iter()
-        .find_map(|way| {
-            let (low, high) = (at.min(at + way), at.max(at + way));
-            self.meshes
-                .iter()
-                .enumerate()
-                // The rays run along the axes, so a box is all such a ray fills.
-                .filter(|(index, _)| {
-                    let bounds = self.worked.get(*index).and_then(|worked| worked.bounds);
-                    bounds.is_none_or(|(from, to)| {
-                        low.cmple(to.into()).all() && high.cmpge(from.into()).all()
-                    })
+        .find_map(|way| self.struck(at, way))
+        .map_or(1.0, |[_, _, _, alpha]| (alpha / 256.0).max(0.1))
+    }
+
+    /// The glow of the room a character stands in, for Rich Lighting: the light
+    /// baked into the ground below it, and the tint the lamps near it give the
+    /// walls. The original has none.
+    #[must_use]
+    pub fn glow_at(&self, at: Vec3, tuning: &crate::rich_light::Tuning) -> [f32; 3] {
+        let [red, green, blue, _] = self
+            .struck(at, Vec3::NEG_Y * FAR)
+            .unwrap_or_default()
+            .map(|channel| channel / 255.0);
+        let at = at.to_array();
+        let near = crate::rich_light::near(&self.placed, (at, at), tuning);
+        let wash = crate::rich_light::wash(at, &near, tuning);
+        [red + wash[0], green + wash[1], blue + wash[2]]
+    }
+
+    /// The mean baked light of the first polygon a ray along an axis reaches.
+    fn struck(&self, at: Vec3, way: Vec3) -> Option<[f32; 4]> {
+        let (low, high) = (at.min(at + way), at.max(at + way));
+        self.meshes
+            .iter()
+            .enumerate()
+            // A box is all such a ray fills.
+            .filter(|(index, _)| {
+                let bounds = self.worked.get(*index).and_then(|worked| worked.bounds);
+                bounds.is_none_or(|(from, to)| {
+                    low.cmple(to.into()).all() && high.cmpge(from.into()).all()
                 })
-                .filter_map(|(_, lit)| lit.struck(at, way))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-        })
-        .map_or(1.0, |(_, alpha)| (alpha / 256.0).max(0.1))
+            })
+            .filter_map(|(_, lit)| lit.struck(at, way))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, baked)| baked)
     }
 
     /// The brightness that dims the floor, measured once a second as the
@@ -639,8 +693,9 @@ impl SceneLights {
 
 impl LitMesh {
     /// The nearest of this mesh's triangles that a ray from `at` along `way`
-    /// passes through: how far along it lies, of 1, and its mean alpha.
-    fn struck(&self, at: Vec3, way: Vec3) -> Option<(f32, f32)> {
+    /// passes through: how far along it lies, of 1, and its mean baked
+    /// light, of 255.
+    fn struck(&self, at: Vec3, way: Vec3) -> Option<(f32, [f32; 4])> {
         let (positions, _) = self.placed_at.as_ref().filter(|_| !self.faces.is_empty())?;
         self.faces
             .as_chunks::<3>()
@@ -649,11 +704,10 @@ impl LitMesh {
             .filter_map(|face| {
                 let face = face.map(|index| index as usize);
                 let corners = face.map(|index| Vec3::from_array(positions[index]));
-                let alpha: f32 = face
-                    .map(|index| f32::from(self.light[index][3]))
-                    .iter()
-                    .sum();
-                Some((crosses(at, way, corners)?, alpha / 3.0))
+                let along = crosses(at, way, corners)?;
+                let baked = face.map(|index| self.light[index].map(f32::from));
+                let sum = |channel: usize| baked.iter().map(|corner| corner[channel]).sum::<f32>();
+                Some((along, std::array::from_fn(|channel| sum(channel) / 3.0)))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -747,11 +801,26 @@ impl Lamp {
 /// The lights an object takes: the strongest where it stands, by radius over
 /// squared distance, however far they are (0x1000bb70).
 fn strongest(at: [f32; 3], lights: impl Iterator<Item = PassLight>) -> Vec<PassLight> {
-    let score = |light: &PassLight| light.radius / light.distance_squared((at, at));
-    let mut lights: Vec<_> = lights.collect();
-    lights.sort_by(|a, b| score(b).total_cmp(&score(a)));
-    lights.truncate(zone_light::SLOTS);
-    lights
+    let lights: Vec<_> = lights.collect();
+    let ranked = ranked(at, &lights);
+    ranked.map(|index| lights[index]).collect()
+}
+
+/// Which of `lights` those are, the strongest first.
+pub(crate) fn ranked(at: [f32; 3], lights: &[PassLight]) -> impl Iterator<Item = usize> + use<> {
+    let mut slots = [None; zone_light::SLOTS];
+    for (index, light) in lights.iter().enumerate() {
+        let mut next = Some((light.radius / light.distance_squared((at, at)), index));
+        for slot in &mut slots {
+            if next.is_some_and(|(score, _)| slot.is_none_or(|(kept, _)| score > kept)) {
+                std::mem::swap(slot, &mut next);
+            }
+        }
+    }
+    slots
+        .into_iter()
+        .flatten()
+        .map(|(_, index): (f32, usize)| index)
 }
 
 /// The lights a mesh's draw takes: terrain those carried by the player and
@@ -1051,9 +1120,7 @@ pub fn update(
             (brightness, scene.own_ambient),
         )
     });
-    // With Rich Lighting the GPU lights each pixel; the colours hold the
-    // base alone and no carried light rewrites them.
-    let carried = match (inputs.filter(|_| !rich && dynamic), player.single()) {
+    let carried = match (inputs.filter(|_| dynamic), player.single()) {
         (Some(_), Ok((own, body))) => {
             let eye = eye
                 .single()
@@ -1070,6 +1137,14 @@ pub fn update(
         }
         _ => Carried::default(),
     };
+    scene.actors = inputs.filter(|_| dynamic).map(|inputs| Actors {
+        inputs,
+        lights: carried.all.clone(),
+        rich,
+    });
+    // With Rich Lighting the GPU lights each pixel; the colours hold the
+    // base alone and no carried light rewrites them.
+    let carried = if rich { Carried::default() } else { carried };
     let colouring = inputs.map_or(Colouring::White, |inputs| {
         Colouring::Lit(inputs, rich, dynamic)
     });
@@ -1083,4 +1158,4 @@ pub fn update(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -584,6 +584,7 @@ pub(super) fn schedule(app: &mut App) {
                 outbox::grey_out,
                 select_preview::veil,
                 outfit::dress,
+                eq_client_world::actor_light::update,
                 character::animate,
                 target::marker::update,
                 crate::marquee::present,
@@ -827,7 +828,8 @@ pub(super) fn install_overlays(app: &mut App) {
     crate::rich_light::register(app);
     crate::water::register(app);
     eq_client_world::blended_ground::register(app);
-    eq_client_world::display_fog::install(app);
+    eq_client_world::shader_edits::install(app);
+    eq_client_world::actor_light::register(app);
     app.add_systems(
         Update,
         (profile_files::follow, map::follow_landmarks)

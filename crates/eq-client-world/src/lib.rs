@@ -9,6 +9,7 @@
     clippy::needless_pass_by_value,
     reason = "Bevy systems take their parameters by value; one crate-wide allowance replaces one per system"
 )]
+pub mod actor_light;
 pub mod asset_loads;
 pub mod blended_ground;
 pub mod body_model;
@@ -33,6 +34,7 @@ pub mod projectiles;
 pub mod rich_light;
 pub mod scene;
 pub mod scene_collision;
+pub mod shader_edits;
 pub mod sky;
 pub mod staged;
 pub mod static_batch;
@@ -100,6 +102,26 @@ mod testing {
         app.cleanup();
         app.init_resource::<Captured>();
         app
+    }
+
+    /// The limits Direct3D 12 gives, under which Bevy's standard material can't
+    /// be bindless.
+    pub(crate) fn direct3d() -> bevy::render::settings::WgpuSettings {
+        use bevy::render::settings::{
+            WgpuFeatures, WgpuLimits, WgpuSettings, WgpuSettingsPriority,
+        };
+        WgpuSettings {
+            priority: WgpuSettingsPriority::WebGPU,
+            features: WgpuFeatures::TEXTURE_BINDING_ARRAY
+                | WgpuFeatures::PARTIALLY_BOUND_BINDING_ARRAY
+                | WgpuFeatures::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING,
+            limits: WgpuLimits {
+                max_binding_array_elements_per_shader_stage: 500_000,
+                max_binding_array_sampler_elements_per_shader_stage: 2048,
+                ..default()
+            },
+            ..default()
+        }
     }
 
     /// The pixel a screenshot brought back.

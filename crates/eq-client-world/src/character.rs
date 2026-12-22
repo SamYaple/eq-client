@@ -331,6 +331,7 @@ pub fn prepare(asset: CharacterAsset, staged: &mut Staged) -> Option<PreparedCha
         true,
         ON_A_SPAWN,
     );
+    crate::actor_light::take_light(&rendered, materials);
     for (index, (handle, _)) in drawn.iter().zip(&rendered) {
         let skinned = meshes
             .get_mut(handle.id())

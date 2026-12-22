@@ -191,7 +191,7 @@ world accepted the event, the renderer found its actor and installed definition,
 and the particle mesh became visible. A missing trace line alone cannot establish
 what the server sent.
 
-Display → Advanced uses the installed skin's layout. Actor Clip Plane hides distant actors and their names without unloading them. Shadows enables sun shadows on the scene, and Shadow Clip Plane controls how far the sun's shadow cascades extend. Sky Reflection Size and Sky Reflection Update Interval control the directional texture used by Better Water. The size applies on the next zone admission, as the Advanced dialog indicates. Use Advanced Lighting controls the original-style placed and carried light passes on native interior surfaces. Rich Lighting has its own controls.
+Display → Advanced uses the installed skin's layout. Actor Clip Plane hides distant actors and their names without unloading them. Shadows enables sun shadows on the scene, and Shadow Clip Plane controls how far the sun's shadow cascades extend. Sky Reflection Size and Sky Reflection Update Interval control the directional texture used by Better Water. The size applies on the next zone admission, as the Advanced dialog indicates. Use Advanced Lighting controls the original-style placed and carried light passes on native interior surfaces, and the zone's light on characters. Rich Lighting has its own controls.
 
 General → Font lists locally installed families. Select one and press Accept to apply it to client UI text. Choose Client default to restore the installation's usual face.
 The frame cap starts from the installed `eqclient.ini` `MaxFPS`, or 60 if absent;
@@ -394,7 +394,7 @@ windows keep their positions and receive only a temporary reachable fit.
 | Corpses Lie Along the Ground | `corpses_along_ground` | On | Tilts bodies to the floor slope |
 | Long Chase Camera | `long_chase_camera` | On | Extends chase zoom beyond the classic 200-unit limit, up to 20,000 |
 | Free Camera | `free_camera` | On | Lets a user-assigned Toggle Free Camera key detach the camera and fly it; off, the key does nothing |
-| See the World Clearly | `clear_view` | Off | Lights outdoor night as noon, brightens supported Titanium interiors and hides distance fog, rain and snow |
+| See the World Clearly | `clear_view` | Off | Lights outdoor night as noon, brightens supported Titanium interiors and the characters in them, and hides distance fog, rain and snow |
 | Rich Lighting | `rich_lighting` | On | Experimental: lights every zone per pixel, with flickering lamps and torches, highlights and a soft glow; outdoors the lamps show at night. Departs from the original look |
 | Torch Shadows | `torch_shadows` | Off | With Rich Lighting, your own light casts shadows all around you. Six shadow views a frame: the largest part of Rich Lighting's cost at night |
 | Better Water | `better_water` | On | Draws water and lava with flowing motion, sky reflections, sun glints, depth tint, shoreline foam and an underwater haze; the original client's flat water when off |

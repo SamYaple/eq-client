@@ -1,0 +1,2 @@
+fixes:
+  - "Characters, creatures and the items they hold no longer glow in dark zones. In zones without a sky, they now take the zone's own light, the sun and the lamps and lanterns near them, as in the original. Turn on **See the World Clearly** to keep them fully bright."

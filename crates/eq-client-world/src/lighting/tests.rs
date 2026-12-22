@@ -607,6 +607,11 @@ fn floor_at(height: f32, alpha: u8) -> LitMesh {
     }
 }
 
+/// Lays a floor with this alpha under everyone in a scene.
+pub(crate) fn lay_floor(scene: &mut SceneLights, alpha: u8) {
+    scene.meshes.push(floor_at(0.0, alpha));
+}
+
 #[test]
 fn the_ground_by_the_player_dims_the_floor() {
     let mut scene = SceneLights::new("hall".to_owned(), Vec::new(), None);

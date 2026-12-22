@@ -126,7 +126,11 @@ pub(super) fn poll_materials(
     if let Some((key, texture)) = wardrobe.loads.poll() {
         let material = texture.map(|(textures, mode)| {
             let images = textures.store(&mut *images);
-            super::create_material(mode, images.first(), &mut *materials, true)
+            let material = super::create_material(mode, images.first(), &mut *materials, true);
+            if let Some(mut material) = materials.get_mut(&material) {
+                eq_client_world::actor_light::takes_light(&mut material);
+            }
+            material
         });
         wardrobe.textures.insert(key, material);
     }

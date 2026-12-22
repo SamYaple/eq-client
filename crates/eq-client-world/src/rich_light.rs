@@ -501,28 +501,30 @@ pub fn base(
 ) -> [f32; 3] {
     let base = effect.base_light(baked, inputs, at.map(|(_, normal)| normal));
     let fill = tuning.fill * (1.0 - f32::from(baked[3]) / 255.0);
+    let wash = at.map_or([0.0; 3], |(at, _)| wash(at, near, tuning));
+    std::array::from_fn(|channel| base[channel] + fill * inputs.ambient[channel] + wash[channel])
+}
+
+/// The tint of the placed lights `near` a point.
+#[must_use]
+pub fn wash(at: [f32; 3], near: &[PassLight], tuning: &Tuning) -> [f32; 3] {
     // The lights' colours, each by its fade, averaged where they overlap
     // (a weight over 1) so a room of many lamps takes their mean hue
     // rather than white.
     let mut wash = [0.0_f32; 3];
     let mut weight = 0.0_f32;
-    if let Some((at, _)) = at {
-        for light in near {
-            let span = light.radius * tuning.wash_span;
-            let squared: f32 = (0..3)
-                .map(|axis| (light.position[axis] - at[axis]).powi(2))
-                .sum();
-            let fade = (1.0 - squared / (span * span)).max(0.0).powi(2);
-            weight += fade;
-            for (wash, rgb) in wash.iter_mut().zip(light.rgb) {
-                *wash += rgb * fade;
-            }
+    for light in near {
+        let span = light.radius * tuning.wash_span;
+        let squared: f32 = (0..3)
+            .map(|axis| (light.position[axis] - at[axis]).powi(2))
+            .sum();
+        let fade = (1.0 - squared / (span * span)).max(0.0).powi(2);
+        weight += fade;
+        for (wash, rgb) in wash.iter_mut().zip(light.rgb) {
+            *wash += rgb * fade;
         }
     }
-    let wash = wash.map(|channel| channel / weight.max(1.0));
-    std::array::from_fn(|channel| {
-        base[channel] + fill * inputs.ambient[channel] + tuning.wash * wash[channel]
-    })
+    wash.map(|channel| tuning.wash * channel / weight.max(1.0))
 }
 
 /// The placed lights whose wash can reach a box.

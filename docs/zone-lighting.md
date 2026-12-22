@@ -211,6 +211,8 @@ zone drawn by the engine's sums.
   object (light +0x64). Carried lights are marked (0x10058c80). A classic zone's own
   lights are not (0x1001c03a), so they light its characters alone. An EQG's are where
   their name says so (0x10053bcd); here all of an EQG's lights count.
+- **Characters** [R]: the three strongest of the zone's lights and the carried ones
+  where they stand, ranked the same way (object +0x2c, 0x10009e60).
 - **Terrain** [R]: none of the zone's lights. Its draw uploads no lights at all
   (0x100761a0).
 - **Terrain near a carried light** [I]: pictures of the original show it lit all the
@@ -229,6 +231,47 @@ light, which is up to four on ground with bright baked colours. The meshes near 
 torch take turns, half of them each frame: each writing sends the whole mesh to the
 graphics card.
 
+## Characters
+
+A character's mesh has no light of its own, so its light all comes from the zone.
+L here is how bright the ground around *it* is, measured as for the player's floor: at
+least 0.1, eased over a quarter second (vtable +0xb4, 0x100371f0).
+
+- [R] Ambient, for each character (0x100756e0): A = min(1, ambient × L + floor + zone
+  file's ambient). Only the zone's ambient is dimmed.
+- [R] The effect (`SkinMeshOld`), at each vertex:
+  max(0, (A - 0.1) × 1.111) + max(0, sun × L - 0.005) × N·L + three lights, each by
+  min(2, 0.05 R² / d²) × N·L. The lights aren't dimmed.
+- [R] Where A is bluer than it is red and its blue passes 0.3, the sum's blue becomes the
+  larger of itself and 8 × (blue - red). Ultravision's floor does that, so characters
+  stand out in blue to it.
+- [I] That classic characters are drawn with that effect, and that their lights fall off by
+  0.05 R² rather than by R.
+- [I] What a character holds is drawn as a placed model, so L doesn't dim it.
+- Not here: the effect's tint, whose use hasn't been traced.
+
+The effect files read are those of a P99 install and carry its own mark, so a stock
+Titanium's may differ. A picture of the original's North Kaladim by day fits: away from the
+lights a Human shows about a quarter of its texture, where the sum gives 0.28, and what it
+holds is bright. In Lavastorm at midnight a Human's back is 0, 0, 1 of 255.
+
+`actor_light.rs` works this out for each character, body and held items apart. Many
+characters share a mesh and a material, so each drawn part names a row of one small
+picture in its mesh tag, and the row holds its light. An unlit material has no use for its
+emissive texture, so that picture sits there, and an edit to Bevy's shader
+(`shader_edits.rs`) adds the light up. The sum is worked out at each pixel, where the
+original's is at each vertex. There is room for 512 characters; any past those show their
+textures whole.
+
+This holds for every zone the sum above draws. With Rich Lighting each character, and
+what it holds, takes the room's glow on top, so it doesn't stand black before lit walls:
+the light baked into the ground below it, and the wash its walls get from the lamps near
+it. The lift of the blue is left out there, as a coloured room would set it off.
+Elsewhere, with
+See the World Clearly, and with Use Advanced Lighting off, characters show their textures
+whole. So do the figures in the windows and at character select. Items on the ground still
+do as well: which lights reach them isn't read.
+
 ## The fog (eqgame.exe 0x4940e1, 0x44104c)
 
 [R] The fog ends at the far clip distance in every zone, so it moves with the Far Clip
@@ -242,7 +285,7 @@ takes the header's, where black means a light grey (192 of 255).
 [R] It runs linearly in view depth, not in distance from the eye, and blends the finished
 pixel toward its colour in display values (0x1007da20). Bevy does neither, and every
 surface goes through its one function, so `display_fog.rs` edits Bevy's shader as it is
-loaded. A test fails when a new Bevy no longer holds the lines it edits. This holds for
+loaded (`shader_edits.rs`). A test fails when a new Bevy no longer holds the lines it edits. This holds for
 every zone and every installed client.
 
 A zone drawn by this client's outdoor look keeps its own mix of the header's colour and the

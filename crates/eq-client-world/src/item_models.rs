@@ -320,6 +320,7 @@ fn build(
         true,
         crate::character::ON_A_SPAWN,
     );
+    crate::actor_light::take_light(&primitives, materials);
     let rig = model.rig.and_then(|asset| {
         let inverse = asset.inverse_bind()?.to_vec();
         if primitives.iter().enumerate().any(|(index, (mesh, _))| {

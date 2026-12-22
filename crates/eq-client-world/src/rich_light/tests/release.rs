@@ -7,7 +7,6 @@ use bevy::{
         error_handler::RenderErrorHandler,
         render_resource::{Extent3d, TextureDimension, TextureFormat},
         renderer::{RenderDevice, RenderInstance},
-        settings::{WgpuFeatures, WgpuLimits, WgpuSettings, WgpuSettingsPriority},
     },
 };
 
@@ -82,19 +81,7 @@ fn camera(app: &mut App) {
 #[test]
 #[ignore = "requires a graphics adapter; no window or game session"]
 fn rich_surfaces_draw_where_the_standard_material_cannot_be_bindless() {
-    let settings = WgpuSettings {
-        priority: WgpuSettingsPriority::WebGPU,
-        features: WgpuFeatures::TEXTURE_BINDING_ARRAY
-            | WgpuFeatures::PARTIALLY_BOUND_BINDING_ARRAY
-            | WgpuFeatures::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING,
-        limits: WgpuLimits {
-            max_binding_array_elements_per_shader_stage: 500_000,
-            max_binding_array_sampler_elements_per_shader_stage: 2048,
-            ..default()
-        },
-        ..default()
-    };
-    let mut app = crate::testing::gpu_app_with(settings, register);
+    let mut app = crate::testing::gpu_app_with(crate::testing::direct3d(), register);
     let device = app.sub_app(RenderApp).world().resource::<RenderDevice>();
     assert!(!StandardMaterial::bindless_supported(device));
     assert!(!RichMaterial::bindless_supported(device));

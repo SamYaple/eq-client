@@ -103,7 +103,7 @@ pub struct PassLight {
 
 impl PassLight {
     /// Its strength one unit away, before the cap.
-    fn strength(&self) -> f32 {
+    pub(crate) fn strength(&self) -> f32 {
         0.05 * self.radius * self.radius
     }
 

@@ -1,30 +1,5 @@
-use super::*;
 use crate::testing;
-use bevy::{core_pipeline::tonemapping::Tonemapping, render::settings::WgpuSettings};
-
-#[test]
-fn bevy_s_fog_still_holds_the_lines_this_client_edits() {
-    // Nothing is drawn, so no graphics adapter is needed.
-    let settings = WgpuSettings {
-        backends: None,
-        ..default()
-    };
-    let mut app = testing::gpu_app_with(settings, install);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    app.update();
-    while app.world().contains_resource::<Waiting>() {
-        assert!(std::time::Instant::now() < deadline, "no shaders");
-        std::thread::yield_now();
-        app.update();
-    }
-    let shaders = app.world().resource::<Assets<Shader>>();
-    for edit in &EDITS {
-        let found = shaders
-            .iter()
-            .filter(|(_, shader)| shader.source.as_str().contains(edit.ours));
-        assert_eq!(found.count(), 1, "{}", edit.shader);
-    }
-}
+use bevy::{core_pipeline::tonemapping::Tonemapping, prelude::*};
 
 #[test]
 #[ignore = "requires a GPU adapter, but no desktop window or game session"]
@@ -32,7 +7,7 @@ fn the_fog_mixes_the_display_s_values_by_the_depth() {
     const FOG: [u8; 3] = [200, 100, 0];
     const WALL: [u8; 3] = [0, 40, 250];
     let mut app = testing::gpu_app(|app| {
-        install(app);
+        crate::shader_edits::install(app);
         app.insert_resource(ClearColor(Color::BLACK));
     });
     let target = testing::target(&mut app);
