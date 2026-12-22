@@ -595,6 +595,10 @@ described in [Controls](controls.md#keyboard).
 - **Receive Guild Invites** controls new offers to join another guild. When off,
   the client answers those offers with a decline. Rank changes in your current
   guild use the normal rank rules.
+  Known server fault: EQEmu (seen on our local server) joins you to the guild
+  even when you answer No or let the question run out. The original client sends
+  the same answer, and this option when off sends it too. `/guildremove` with
+  your own name leaves again.
 - **Join General Channels** starts on unless the installation or character settings turn it off. It uses the installed Titanium `AutoChannels.txt`
   rules for automatic help, class and regional channels. The client evaluates
   the rules from your received level, class and zone, and asks the connected
