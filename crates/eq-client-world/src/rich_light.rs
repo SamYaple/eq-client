@@ -156,6 +156,8 @@ pub type RichMaterial = ExtendedMaterial<StandardMaterial, BaseLight>;
 /// material's textures by searching the tables in the wrong direction, which
 /// finds only what the last table covers. With a table of 50 alone, no
 /// texture of a rich material ever left the GPU, so each zone's stayed.
+/// Once `MaterialBindlessSlab::get_bindless_index_table` compares the right
+/// way round, the table can go back to 50 alone, with the shader's padding.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 #[data(50, BaseLightUniform, binding_array(101))]
 #[bindless(index_table(range(0..51), binding(100)))]

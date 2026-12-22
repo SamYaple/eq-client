@@ -121,7 +121,12 @@ fn upload(zone: &mut ZoneAsset, images: &mut Assets<Image>) -> Vec<TextureImages
         })
     });
     let masked = super::masked_texture_use(zone.textures.len(), terrain.chain(objects));
-    super::create_texture_images_masking(std::mem::take(&mut zone.textures), Some(&masked), images)
+    super::create_texture_images_masking(
+        std::mem::take(&mut zone.textures),
+        "zone texture",
+        Some(&masked),
+        images,
+    )
 }
 
 #[derive(Default)]

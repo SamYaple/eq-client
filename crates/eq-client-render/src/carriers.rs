@@ -121,7 +121,7 @@ fn prepare(
         .filter(|height| height.is_finite())
         .max_by(f32::total_cmp)
         .unwrap_or(0.0);
-    let textures = crate::create_texture_images(asset.textures, images);
+    let textures = crate::create_texture_images(asset.textures, "carrier texture", images);
     Model {
         primitives: crate::create_render_primitives(
             asset.model.primitives,

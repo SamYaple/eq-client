@@ -139,6 +139,7 @@ impl CharacterTextures {
             let fresh = self.fresh(&source.asset).expect("validated source");
             let images = create_texture_images(
                 fresh.textures.clone(),
+                "character texture",
                 &mut world.resource_mut::<Assets<Image>>(),
             );
             let mut materials = world.resource_mut::<Assets<StandardMaterial>>();

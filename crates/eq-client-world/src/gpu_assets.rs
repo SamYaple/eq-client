@@ -542,13 +542,15 @@ pub fn animate_objects(
     }
 }
 
-/// Uploads a zone's textures as images.
+/// Uploads a model's textures as images. `kind` names them in GPU memory
+/// reports, such as the counters'.
 #[must_use]
 pub fn create_texture_images(
     textures: Vec<eq_client_assets::ZoneTexture>,
+    kind: &'static str,
     images: &mut Assets<Image>,
 ) -> Vec<TextureImages> {
-    create_texture_images_masking(textures, None, images)
+    create_texture_images_masking(textures, kind, None, images)
 }
 
 /// Which textures a masked or additive draw shows, directly or as a frame
@@ -576,6 +578,7 @@ pub fn masked_texture_use<'a>(
 /// never drawn masked shares its drawn image as its masked one.
 pub fn create_texture_images_masking(
     textures: Vec<eq_client_assets::ZoneTexture>,
+    kind: &'static str,
     masked_use: Option<&[bool]>,
     images: &mut Assets<Image>,
 ) -> Vec<TextureImages> {
@@ -617,8 +620,12 @@ pub fn create_texture_images_masking(
     built
         .into_iter()
         .map(|(opaque, masked)| {
-            let opaque = images.add(opaque);
-            let masked = masked.map_or_else(|| opaque.clone(), |masked| images.add(masked));
+            let mut add = |mut image: Image| {
+                image.texture_descriptor.label = Some(kind);
+                images.add(image)
+            };
+            let opaque = add(opaque);
+            let masked = masked.map_or_else(|| opaque.clone(), add);
             TextureImages { opaque, masked }
         })
         .collect()

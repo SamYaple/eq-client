@@ -70,7 +70,55 @@ fn lines_come_at_the_pace_with_only_their_own_frames() {
 fn the_pace_is_a_minute_unless_given_in_whole_seconds() {
     assert_eq!(pace(None), Some(Duration::from_mins(1)));
     assert_eq!(pace(Some("5")), Some(Duration::from_secs(5)));
-    for bad in ["", "0", "-1", "1.5", "soon"] {
+    assert_eq!(pace(Some("3600")), Some(Duration::from_hours(1)));
+    for bad in ["", "0", "-1", "1.5", "soon", "3601"] {
         assert_eq!(pace(Some(bad)), None, "{bad:?}");
     }
+}
+
+#[test]
+fn a_full_file_takes_no_more_lines() {
+    let folder = Scratch::new();
+    let path = folder.0.join("counts.jsonl");
+    let mut counters = Counters::new(&path, Duration::from_secs(1)).expect("a new file");
+    let row = json!({ "index": 0 });
+    let line = format!("{row}\n");
+    counters.room = Some(line.len() as u64);
+    counters.write(&row);
+    block_on(counters.writing.take().expect("a write")).expect("written");
+    assert!(
+        counters
+            .frame(Duration::from_secs(1), Duration::from_secs(1))
+            .is_some()
+    );
+    counters.write(&row);
+    assert!(counters.writing.is_none(), "the line did not fit");
+    assert!(
+        counters
+            .frame(Duration::from_secs(9), Duration::from_secs(1))
+            .is_none()
+    );
+    assert_eq!(std::fs::read_to_string(&path).expect("the file"), line);
+}
+
+#[test]
+fn allocations_are_added_up_by_kind_with_the_smallest_together() {
+    let names: Vec<_> = (0..KINDS + 2)
+        .map(|index| format!("kind-{index}"))
+        .collect();
+    let small = names.iter().map(|name| (name.as_str(), 10));
+    let slabs = [
+        ("general mesh slab 1 (vertex buffer)", 100),
+        ("general mesh slab 27 (vertex buffer)", 200),
+        ("zone texture", 50),
+    ];
+    let report = by_kind(small.chain(slabs));
+    let largest = report["largest"].as_object().expect("kinds");
+    assert_eq!(largest.len(), KINDS);
+    assert_eq!(
+        largest["general mesh slab (vertex buffer)"],
+        json!({ "count": 2, "bytes": 300 })
+    );
+    assert_eq!(largest["zone texture"], json!({ "count": 1, "bytes": 50 }));
+    assert_eq!(report["other"], json!({ "count": 4, "bytes": 40 }));
 }

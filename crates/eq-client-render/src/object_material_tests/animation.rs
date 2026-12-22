@@ -257,7 +257,7 @@ fn still_actor_callers_keep_their_texture_and_do_not_install_object_timers() {
     let model = source.models.into_iter().next().unwrap();
     let mut app = App::new();
     let mut images = Assets::default();
-    let textures = create_texture_images(source.textures, &mut images);
+    let textures = create_texture_images(source.textures, "synthetic", &mut images);
     let mut materials = Assets::default();
     let draws = create_render_primitives(
         model.primitives,

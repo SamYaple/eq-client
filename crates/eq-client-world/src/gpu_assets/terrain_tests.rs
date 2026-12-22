@@ -33,6 +33,7 @@ fn texture_pair(images: &mut Assets<Image>, keyed: bool) -> Vec<TextureImages> {
                 compressed: None,
             })
             .collect(),
+        "synthetic",
         images,
     )
 }
@@ -59,6 +60,7 @@ fn shares_one_image_when_the_key_clears_nothing() {
             // Without a key (a DDS), black is just black.
             texture(vec![0, 0, 0, 255, 1, 2, 3, 255], None),
         ],
+        "synthetic",
         &mut images,
     );
     assert_eq!(made[0].opaque, made[0].masked);
@@ -135,8 +137,12 @@ fn masks_only_textures_a_masked_or_additive_draw_shows() {
         color_key: Some([0, 0, 0]),
         compressed: None,
     };
-    let made =
-        create_texture_images_masking(vec![keyed(), keyed()], Some(&[false, true]), &mut images);
+    let made = create_texture_images_masking(
+        vec![keyed(), keyed()],
+        "synthetic",
+        Some(&[false, true]),
+        &mut images,
+    );
     assert_eq!(made[0].opaque, made[0].masked);
     assert_ne!(made[1].opaque, made[1].masked);
 }

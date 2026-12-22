@@ -291,7 +291,7 @@ fn build(
     binds: &mut Assets<SkinnedMeshInverseBindposes>,
 ) -> Shape {
     let bounds = bounds(model.primitives.iter().flat_map(|part| &part.positions));
-    let textures = crate::gpu_assets::create_texture_images(model.textures, images);
+    let textures = crate::gpu_assets::create_texture_images(model.textures, "item texture", images);
     // Held items hang under a spawn. The same geometry remains available in
     // the render world for ground items and projectiles.
     let primitives = crate::gpu_assets::create_render_primitives(

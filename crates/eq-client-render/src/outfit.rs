@@ -116,7 +116,7 @@ pub(super) fn poll_materials(
 ) {
     if let Some((key, texture)) = wardrobe.loads.poll() {
         let material = texture.map(|(texture, mode)| {
-            let images = super::create_texture_images(vec![texture], &mut images);
+            let images = super::create_texture_images(vec![texture], "outfit texture", &mut images);
             super::create_material(mode, images.first(), &mut materials, true)
         });
         wardrobe.textures.insert(key, material);

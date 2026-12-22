@@ -314,7 +314,7 @@ pub fn prepare(
         );
         return None;
     }
-    let textures = create_texture_images(asset.textures.clone(), images);
+    let textures = create_texture_images(asset.textures.clone(), "character texture", images);
     // Empty primitives draw nothing; the rest keep their asset index.
     let drawn: Vec<usize> = (0..asset.primitives.len())
         .filter(|index| {

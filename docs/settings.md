@@ -402,16 +402,22 @@ time. These measurements exclude playback, queuing and the initial bank scan.
 
 To look for leaks in a long session, set `EQ_COUNTERS` to a new file in an
 existing directory before starting the viewer. The viewer appends one JSON
-line a minute, or every `EQ_COUNTERS_SECONDS` whole seconds. Each line holds
+line a minute, or every `EQ_COUNTERS_SECONDS` whole seconds from 1 to 3600, and
+stops when the file reaches 256 MiB. Each line holds
 the time, the zone and the frame times since the line before. It counts the
 entities of the main and render worlds by component, the assets in each
 collection and the GPU objects the viewer still holds, and gives the GPU
-memory allocated and reserved. A null value marks an unavailable count.
+memory allocated and reserved. `by_kind` splits the allocated memory by what
+it holds, such as zone, character and item textures, with the 16 largest kinds
+named and the rest added together. A null value marks an unavailable count.
+Metal and OpenGL report no GPU memory, and some graphics built into the
+processor report almost none under Direct3D 12, because their textures lie
+outside what is counted.
 Compare lines from equal situations, such as the same place in the same zone
 after equal loading, since a first visit fills caches. Process memory and
 handles are not included: sample them from outside and join the rows by
 `unix_ms`. Counting walks every entity type once per line and shows in that
-frame's time. The file contains no chat, names of characters or packet
+frame's time; `sample_ms` says how long it took. The file contains no chat, names of characters or packet
 contents.
 
 These choices take effect in the current session. Controls are unavailable where

@@ -22,10 +22,16 @@ use std::{
     io::{self, Write},
     path::Path,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const PACE: Duration = Duration::from_mins(1);
+/// The slowest pace taken; past this a session gives too few lines to compare.
+const SLOWEST: Duration = Duration::from_hours(1);
+/// The file stops growing here, about two days of lines at the usual pace.
+const FULL: u64 = 256 * 1024 * 1024;
+/// How many kinds of allocation a line names; the rest are added together.
+const KINDS: usize = 16;
 
 /// The run's file and the interval being gathered.
 #[derive(Resource)]
@@ -36,6 +42,8 @@ struct Counters {
     last: Duration,
     frames: Vec<Duration>,
     writing: Option<Task<io::Result<()>>>,
+    /// How many more bytes the file may take; none once it is full.
+    room: Option<u64>,
 }
 
 impl Counters {
@@ -46,11 +54,14 @@ impl Counters {
             last: Duration::ZERO,
             frames: Vec::new(),
             writing: None,
+            room: Some(FULL),
         })
     }
 
-    /// Adds a frame; the interval's frames when a line is due.
+    /// Adds a frame; the interval's frames when a line is due. A full file
+    /// takes no more, so nothing is gathered for it.
     fn frame(&mut self, now: Duration, delta: Duration) -> Option<Vec<Duration>> {
+        self.room?;
         self.frames.push(delta);
         if now.saturating_sub(self.last) < self.pace {
             return None;
@@ -73,6 +84,13 @@ impl Counters {
             }
         }
         let line = format!("{row}\n");
+        self.room = self
+            .room
+            .and_then(|room| room.checked_sub(u64::try_from(line.len()).ok()?));
+        if self.room.is_none() {
+            warn!("Counters: the file is full, no more lines are written");
+            return;
+        }
         let file = Arc::clone(&self.file);
         self.writing = Some(
             IoTaskPool::get_or_init(TaskPool::new)
@@ -116,6 +134,7 @@ fn assets(world: &World) -> Value {
     }
     json!({
         "audio": held::<AudioSource>(world),
+        "edge_material": held::<crate::entities::outline::EdgeMaterial>(world),
         "font": held::<Font>(world),
         "image": held::<Image>(world),
         "layout": held::<TextureAtlasLayout>(world),
@@ -127,6 +146,40 @@ fn assets(world: &World) -> Value {
         "spatial_sound": held::<crate::sounds::realism::SpatialSound>(world),
         "standard_material": held::<StandardMaterial>(world),
         "water_material": held::<eq_client_world::water::WaterMaterial>(world),
+    })
+}
+
+/// The kind of thing an allocation's name stands for: the name without the
+/// numbers that tell one slab from the next.
+fn kind(name: &str) -> String {
+    name.split_whitespace()
+        .filter(|word| !word.bytes().all(|letter| letter.is_ascii_digit()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// How many allocations there are of each kind and their bytes, for the kinds
+/// that take the most; `other` adds up the rest.
+fn by_kind<'a>(allocations: impl IntoIterator<Item = (&'a str, u64)>) -> Value {
+    let mut kinds = BTreeMap::<String, (u64, u64)>::new();
+    for (name, size) in allocations {
+        let (count, bytes) = kinds.entry(kind(name)).or_default();
+        *count += 1;
+        *bytes += size;
+    }
+    let mut kinds: Vec<_> = kinds.into_iter().collect();
+    kinds.sort_by_key(|(_, (_, bytes))| std::cmp::Reverse(*bytes));
+    let rest = kinds.split_off(kinds.len().min(KINDS));
+    let other = rest
+        .iter()
+        .fold((0, 0), |sum, (_, held)| (sum.0 + held.0, sum.1 + held.1));
+    let entry = |(count, bytes): (u64, u64)| json!({ "count": count, "bytes": bytes });
+    json!({
+        "largest": kinds
+            .into_iter()
+            .map(|(name, held)| (name, entry(held)))
+            .collect::<Map<_, _>>(),
+        "other": entry(other),
     })
 }
 
@@ -159,6 +212,9 @@ fn gpu(world: &World) -> Value {
     json!({
         "objects": objects,
         "allocations": memory.as_ref().map(|m| m.allocations.len()),
+        "by_kind": memory
+            .as_ref()
+            .map(|m| by_kind(m.allocations.iter().map(|a| (a.name.as_str(), a.size)))),
         "allocated_bytes": memory.as_ref().map(|m| m.total_allocated_bytes),
         "reserved_bytes": memory.as_ref().map(|m| m.total_reserved_bytes),
     })
@@ -183,6 +239,7 @@ fn record(world: &mut World) {
     let Some(frames) = world.resource_mut::<Counters>().frame(now, delta) else {
         return;
     };
+    let began = Instant::now();
     let main = world.resource::<MainWorld>();
     let zone = main
         .get_resource::<crate::SceneInfo>()
@@ -191,7 +248,7 @@ fn record(world: &mut World) {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    let row = json!({
+    let mut row = json!({
         "schema": 1,
         "unix_ms": u64::try_from(unix_ms).unwrap_or(u64::MAX),
         "elapsed_s": now.as_secs(),
@@ -202,14 +259,16 @@ fn record(world: &mut World) {
         "assets": assets(main),
         "gpu": gpu(world),
     });
+    // What this line cost its own frame, before the writing off it.
+    row["sample_ms"] = json!(began.elapsed().as_secs_f64() * 1_000.0);
     world.resource_mut::<Counters>().write(&row);
 }
 
-/// The pace asked for, in whole seconds from 1.
+/// The pace asked for, in whole seconds from 1 to an hour.
 fn pace(value: Option<&str>) -> Option<Duration> {
     value.map_or(Some(PACE), |text| {
-        let seconds = text.parse().ok().filter(|seconds| *seconds > 0)?;
-        Some(Duration::from_secs(seconds))
+        let pace = Duration::from_secs(text.parse().ok()?);
+        (!pace.is_zero() && pace <= SLOWEST).then_some(pace)
     })
 }
 
@@ -219,7 +278,7 @@ pub(super) fn install(app: &mut App) {
     };
     let seconds = std::env::var_os("EQ_COUNTERS_SECONDS");
     let Some(pace) = pace(seconds.as_ref().map(|s| s.to_str().unwrap_or_default())) else {
-        warn!("EQ_COUNTERS_SECONDS needs a whole number of seconds from 1");
+        warn!("EQ_COUNTERS_SECONDS needs a whole number of seconds from 1 to 3600");
         return;
     };
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else {

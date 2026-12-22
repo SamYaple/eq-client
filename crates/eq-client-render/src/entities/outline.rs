@@ -36,7 +36,7 @@ pub(crate) use distant::Distant;
 mod preview;
 
 #[derive(Asset, AsBindGroup, TypePath, Clone)]
-struct EdgeMaterial {
+pub(crate) struct EdgeMaterial {
     #[texture(0)]
     #[sampler(1)]
     mask: Handle<Image>,
