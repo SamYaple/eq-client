@@ -128,8 +128,7 @@ The line a root prints when it lands on an NPC, such as `A decaying skeleton's f
 
 ## Optional offline and startup use
 
-For a bounded attached-camera check, launch with `--script-background` and
-enable Wheel Zoom. The generation's verified default Look Up key is Page Up
+For a bounded attached-camera check, enable Wheel Zoom. The generation's verified default Look Up key is Page Up
 (also Numpad 9), and Center View is Home (also Numpad 5); check Keys if these
 were remapped. Reports show `attached_camera_mode` and `camera_pitch`.
 

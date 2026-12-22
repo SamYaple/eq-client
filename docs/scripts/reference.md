@@ -130,9 +130,9 @@ Run a script from the workbench while logged in to act on your current character
   release after the final input frame. Each axis is limited to +/-4096 physical
   pixels. `look("world", 0, 0, 500)` holds the view still for half a second.
 
-World gestures require `--script-background` and an attached camera with a
-player present. The drawn script pointer chooses an uncovered world point;
-the step refuses when no sampled point is clear. Wheel Zoom, Mouse Sensitivity,
+World gestures require an attached camera with a player present. The drawn
+script pointer chooses an uncovered world point; the step refuses when no
+sampled point is clear. Wheel Zoom, Mouse Sensitivity,
 Invert Y, attached camera limits and Look Spring retain their ordinary effects.
 The wheel uses the normal chase/first-person transition; `camera` sets a chase
 frame directly and therefore cannot test that transition. The look gesture

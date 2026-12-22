@@ -42,7 +42,7 @@ Actions use the state that exists when they execute. Select a target yourself be
 
 Pause finishes the current action, then pauses with held inputs released. Step executes one statement from a pause. Resume continues; Stop immediately releases synthetic input and stops the scenario. Closing the window does not stop a run. Scripts has no minimized state.
 
-Scripts on P99 and Quarm require focus by default. Explicit `--script-background` also runs while unfocused and permits passive observation of the focused window. Genuine keyboard, button or wheel input yields ownership and cancels held script input. The existing runtime bounds and local-only command restrictions still apply. See Run controls for input ownership and time limits.
+Scripts run without the client window's focus on every server, so you can use another application meanwhile. A run ends when your own movement keys or mouse steering take the character, or when you press a key or button in the client while the script is holding one of its own. Other input in the client makes the run wait until it stops. `--script-background` only asks for a window that does not take focus as it opens. The runtime bounds and local-only command restrictions apply everywhere. See Run controls for input ownership and time limits.
 
 ## Other entry points
 

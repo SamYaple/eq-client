@@ -11,6 +11,7 @@
 | `eq-network` (external) | Wire codecs, connection lifecycle, server policy, command validation | Bevy UI or assets |
 | `eq-client-core` | Reduced world state, calculations and renderer-independent rules | Socket I/O or widgets |
 | `eq-client-assets` | Owned decoded installation data | Bevy entities or session commands |
+| `eq-client-movement` | The player's own movement: a frame's decision from its inputs, phase by phase, and the state it keeps between frames | An engine (Bevy only for three derives, behind its `bevy` feature), widgets, or a queue of its own: it posts through the outbox it is handed |
 | `eq-client-script` | The eqscript language, programs, run status, the workbench's document model and the local control protocol | Windows, the skin, the HUD or the scene; carrying out a step |
 | `eq-client-state` | Session-wide Bevy state: the frame's system sets, the launch settings, the real clock, the rules by generation, the settings profile files, the installed string tables and spell names, the outbox, the event log, the options and the online state (world model, character list and deletion) | Windows, the skin, the HUD or the scene |
 | `eq-client-world` | The 3D world: zone entries prepared off the frame, the zone's collision, terrain, weather cover and navigation mesh, doors and lifts, the camera orbit, character models and their animation, which spawns nearby are drawn, item models, ground items and projectiles in flight, static object batches, per-vertex zone lighting, day and night, the sky, Rich Lighting and Better Water, the Find Person path, GPU uploads of zone meshes and textures, model sizes | Windows, the skin or the HUD |
@@ -18,6 +19,8 @@
 | `eq-client-render` | Scene, UI, input, presentation and command intent | Raw packet encoding |
 | `apps/eq-client` | Configuration, network-worker lifetime and event bridge | Duplicated server policy |
 | `apps/eq-visual-check` | Offline screenshot capture and comparison with approved pictures | Any client crate; it only launches the built client |
+
+Which crate may depend on which is in [Development](docs/development.md#crates).
 
 Keep packet decoding and server policy in `eq-network`. Put engine-independent
 world reduction, validation and gameplay calculations in `eq-client-core`, with
@@ -82,8 +85,9 @@ entering. Creation claims `keys::Typing` before chat, Escape and gameplay input.
 ## Ordered work and asynchronous outcomes
 
 The renderer keeps its resource registration and frame graph in `systems`,
-camera input and occlusion in `camera`, GPU conversion in `gpu_assets`, and
-zone geometry/region adapters in `scene_collision`. Skin action bindings live
+camera input and occlusion in `camera`. GPU conversion (`gpu_assets`) and the
+zone geometry and region adapters (`scene_collision`) belong to
+`eq-client-world`; the renderer re-exports them. Skin action bindings live
 in `skinned::bindings`, recursive container construction in `skinned::tree`,
 and world-to-label and gauge updates in
 `skinned::presentation`. The crate root composes startup and the shared scene.
@@ -100,13 +104,7 @@ feature whose state the windows' tests need also lists its `state` function in
 `systems::FEATURE_STATE`. A system that must run before or after a named
 system keeps its place in the listing, or names that system from its plugin
 when it is the feature's only edge (`/fastdrop` runs before the ground drop it
-rules). Twenty-eight features register this way: the chat's commands whose
-answers are their whole frame (`/who`, `/loc` and its kin, `/motd`, the report
-lines, `/fastdrop`, `/yell` and its kin, `/shield`, `/hidecorpses`, the chat
-channels, the spoken language, the contact lists, sharing, `/surname` and the
-line a refused `/ttell` says) and the combat ability, give, group, guild,
-map, pet, purchase, raid, reading, report, skills, tracking, tradeskill and
-training windows. A feature may register only part of itself: the map's
+rules). A feature may register only part of itself: the map's
 search box and frame, the report windows' typing and the presses that share
 the ability picker follow named systems, so they keep their places in the
 listing while the rest of each feature stands in its plugin. The rest of the
@@ -115,6 +113,10 @@ that chain has a slot of its own. One test builds the frame's schedule with
 every plugin, so an edge that contradicts the listing fails there, and
 another runs every plugin together in the slots.
 
+A new window also needs a `WindowId` and its answers in `windows/registry.rs`
+(title, place, layer, how it opens and closes, its skin module), and its key in
+the script crate's `WINDOW_KEYS`, which a test holds equal to the registry.
+
 The decisions a movement frame makes before it reads a direction live in
 `eq-client-core::movement::frame` as functions of plain facts: whether the
 frame runs at all (`entry`), whose the movement keys are (`keys`), what the
@@ -122,9 +124,11 @@ player's posture allows (`posture`), who steers (`steering`), the heading the
 mouse holds and the turn it owes the wire (`mouse_heading`, `mouse_turn`), the
 autorun latch after the frame's presses (`autorun`), whether the player may
 swim (`water`), whether the frame's moves are the player's own where lava is
-concerned (`own_moves`), and what the jump key does (`jump`). `motion::input`
-gathers the facts and applies the verdict. The rest of that system moves the
-same way, a phase at a time.
+concerned (`own_moves`), and what the jump key does (`jump`). The phases that
+gather those facts and apply the verdicts are in `eq-client-movement`. The
+renderer's `motion/engine.rs` reads the engine once a frame into plain values
+(`InputReads`) and draws the frame that was decided; nothing in it decides a
+move.
 
 `camera` owns attached/free view state. Detaching consumes movement input for the
 camera and clears character input, but does not suspend authoritative position

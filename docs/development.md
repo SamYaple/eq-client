@@ -52,20 +52,23 @@ only the application receives the stamp, with no new library dependency.
 
 ## Crates
 
-| Crate | Holds | May depend on |
-| --- | --- | --- |
-| `eq-client-axes` | Coordinate conversions | Nothing of ours |
-| `eq-client-core` | World state and rules, no engine | `eq-client-axes`, `eq-network-game` |
-| `eq-client-assets` | Decoded installation data, no engine | `eq-client-axes`, `libeq` |
-| `eq-client-movement` | The player's own movement decision and its state between frames, no engine | `eq-client-core`, `eq-client-assets`, and of Bevy only `bevy_ecs` for two derives, behind the `bevy` feature that only the renderer turns on |
-| `eq-client-script` | The script language, programs, run status, the workbench's documents and syntax colors, the local control protocol and its files | `eq-client-core`, and of Bevy only `bevy_ecs`, `bevy_input` and `bevy_math` |
-| `eq-client-state` | Session-wide state every Bevy crate reads: the frame's system sets, the launch settings, the real clock, the rules that differ by generation, the settings profile files, the installed client's string tables and spell names, the outbox that sends every command, the event log, the player's options, and the online state (the world model, the character list and deletion, the zone scene's background load; generic over the scene type, which `eq-client-world` names) | All of the above, and Bevy |
-| `eq-client-world` | The 3D world: a zone's entry prepared off the frame (its assets, the player's model, body and head basis), the zone's collision, terrain and weather cover, its navigation mesh, its doors and lifts, the chase camera's orbit, the skinned character models and how they are posed and animated, which spawns nearby are drawn and the models read for them, the installed item models, items on the ground and projectiles in flight, placed objects merged into batches, the zone's per-vertex lighting, day and night and the sky, Rich Lighting and Better Water (their materials and shaders), the Find Person path drawn on the ground, the GPU upload of zone meshes and textures, the asset loads drawing waits on, the under-surface view, and how large a model is drawn | All of the above, and Bevy |
-| `eq-client-render` | Everything drawn or clicked, and the executor that carries out a script's steps | All of the above, and Bevy |
-| `apps/eq-client` | Configuration, the network worker and the event bridge | All of the above, and `eq-network` |
-| `apps/eq-visual-check` | Screenshot checks for looks ([guide](visual-checks.md)) | None of ours: it launches the built client |
+[ARCHITECTURE.md](../ARCHITECTURE.md#ownership) says what each crate owns.
 
-A crate never depends on one below it in this table, and the four engine-free crates stay that way. `eq-client-state` names no window, skin or scene part, and `eq-client-world` no window, skin or HUD; the renderer re-exports their modules under their old names (`crate::generations`, `crate::zone_navmesh`), so code moved there keeps its paths. `eq-client-script` must
+| Crate | May depend on |
+| --- | --- |
+| `eq-client-axes` | None of ours |
+| `eq-client-crash` | None of ours |
+| `eq-client-core` | `eq-client-axes`, `eq-network-game` |
+| `eq-client-assets` | `eq-client-axes`, `libeq` |
+| `eq-client-movement` | `eq-client-core`, `eq-client-assets`, and of Bevy only `bevy_ecs` for three derives, behind the `bevy` feature that `eq-client-world` and `eq-client-render` turn on |
+| `eq-client-script` | `eq-client-core`, and of Bevy only `bevy_ecs`, `bevy_input` and `bevy_math` |
+| `eq-client-state` | The crates above except `eq-client-crash`, and Bevy. Generic over the scene type, which `eq-client-world` names |
+| `eq-client-world` | The crates above except `eq-client-crash` and `eq-client-script`, and Bevy |
+| `eq-client-render` | All of the above, and Bevy |
+| `apps/eq-client` | All of the above, and `eq-network` |
+| `apps/eq-visual-check` | None of ours: it launches the built client |
+
+A crate never depends on one below it in this table, and the five crates without an engine (`eq-client-axes`, `eq-client-crash`, `eq-client-core`, `eq-client-assets`, `eq-client-movement`) stay that way. `eq-client-state` names no window, skin or scene part, and `eq-client-world` no window, skin or HUD; the renderer re-exports their modules under their old names (`crate::generations`, `crate::zone_navmesh`), so code moved there keeps its paths. `eq-client-script` must
 not gain a window, render or UI dependency: a script names windows by key
 (`WINDOW_KEYS`, held equal to the window registry by a renderer test) and
 reads the client through the `language::Observe` trait, which the renderer
@@ -116,7 +119,7 @@ left to move out, so shorten them and do not add to them.
 A generation is a server's dialect (`GameDialect`: Titanium, the Mac era,
 `RoF2`) or the official client an installation holds (`InstalledClient`, the
 same three). Feature code names neither. Each of `eq-client-core`,
-`eq-client-movement`, `eq-client-render` and the app has one file,
+`eq-client-movement`, `eq-client-state` and the app has one file,
 `src/generations.rs`, holding a table of named yes-or-no rules with one column
 for each generation, and a decision asks a rule by name:
 `crate::generations::dialect(world.generation()).loot_reply_clears_target` or
@@ -143,8 +146,9 @@ $env:RUSTDOCFLAGS = '-D warnings'
 cargo +1.99.0 doc --workspace --no-deps --locked
 ```
 
-`contrib/check.ps1` runs the first three of these (rustfmt, strict Clippy on
-every target, tests included, and rustdoc) and stops at the first failure; add
+`contrib/check.ps1` runs rustfmt, strict Clippy on every target, Clippy on
+`eq-client-movement` alone (the workspace build turns on features it does not
+have by itself) and rustdoc, and stops at the first failure; add
 `-Test` for the tests. Its last line names the HEAD and index tree it checked.
 Run it before handing off a change, and install its pre-push hook once per
 clone so that a push runs it first (`git push --no-verify` skips it once):
@@ -199,8 +203,8 @@ their parameters by value, so `clippy::needless_pass_by_value` is allowed once
 for the renderer crate in its `lib.rs`; do not repeat it per system.
 
 `crates/eq-client-assets/tests/lint_allowances.rs` counts every allowance by
-lint name and fails when a count passes its ceiling. A change that needs a new
-allowance raises the ceiling in the same change, where a reviewer sees it; a
+lint name, those inside `#[cfg_attr(..)]` too, and fails when a count passes its
+ceiling. A change that needs a new allowance raises the ceiling in the same change, where a reviewer sees it; a
 change that removes one lowers it.
 
 ## Changelog

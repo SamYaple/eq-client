@@ -510,9 +510,7 @@ uncertain move. No application-level retry silently repeats inventory actions.
 
 On Quarm, submitting an item move does not confirm it: prediction labels and
 origins persist until covering authoritative updates or a full snapshot. A
-contradiction requires a complete snapshot. Quarm item/coin moves and personal
-banking are offered independently of merchants, meals and exchanges, which
-remain disabled. Coin moves use a local ledger because ordinary transfers have
+contradiction requires a complete snapshot. Coin moves use a local ledger because ordinary transfers have
 no acceptance reply; compare authoritative balances after re-admission when
 uncertain, rather than resending a transfer.
 
@@ -535,9 +533,9 @@ The program's wait is effect 234's total in ms, from your buffs (a type-4 record
 
 The spellbook supports scribing from a cursor scroll, memorizing into eight gems,
 and forgetting. Moving book entries and deleting spells are separate capabilities:
-P99 offers moving entries but not deleting them; EQEmu offers both. TAKP and
-Quarm offer casting and basic spellbook operations but not those edits. Quarm's
-spell actions are source-checked and tested offline; public validation is pending.
+P99 offers moving entries but not deleting them; EQEmu, TAKP and Quarm offer
+both. On TAKP and Quarm these edits come from each server's source and are not
+yet checked live.
 When Titanium uses the installed spell table, a cursor scroll with a known
 class or level restriction is checked before sending a scribe request.
 Whether the official client makes that check locally is unread (inferred,

@@ -1,12 +1,13 @@
 //! Keeps the number of lint allowances from growing unnoticed.
 //!
-//! Every `#[allow(..)]` and `#[expect(..)]` in the workspace's sources is
-//! counted by lint name and compared with the ceilings below. Adding an
-//! allowance past a ceiling fails this test: fix the code, or raise the
-//! ceiling in the same change so a reviewer sees it. When an allowance is
-//! removed, lower its ceiling to the count the failure message prints for
-//! `under`, so the room is not quietly used up again. A lint with no line
-//! here has a ceiling of zero. See docs/development.md, "Lint allowances".
+//! Every `#[allow(..)]` and `#[expect(..)]` in the workspace's sources, those
+//! a `#[cfg_attr(..)]` applies included, is counted by lint name and compared
+//! with the ceilings below. Adding an allowance past a ceiling fails this
+//! test: fix the code, or raise the ceiling in the same change so a reviewer
+//! sees it. When an allowance is removed, lower its ceiling to the count the
+//! failure message prints for `under`, so the room is not quietly used up
+//! again. A lint with no line here has a ceiling of zero. See
+//! docs/development.md, "Lint allowances".
 
 use std::{
     collections::BTreeMap,
@@ -26,27 +27,43 @@ const CEILINGS: &[(&str, usize)] = &[
     ("clippy::needless_pass_by_value", 3),
     ("clippy::struct_excessive_bools", 56),
     ("clippy::struct_field_names", 1),
-    ("clippy::too_many_arguments", 86),
-    ("clippy::too_many_lines", 123),
-    ("clippy::type_complexity", 28),
+    ("clippy::too_many_arguments", 87),
+    ("clippy::too_many_lines", 124),
+    ("clippy::type_complexity", 29),
     ("clippy::unnecessary_wraps", 4),
+    ("clippy::unused_self", 3),
     ("clippy::wildcard_imports", 1),
-    ("dead_code", 2),
+    ("dead_code", 3),
 ];
 
 /// The lint names inside each allowance attribute of `text`.
 fn allowed(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut rest = text;
-    while let Some(at) = ["[allow(", "[expect("]
-        .iter()
-        .filter_map(|opening| rest.find(opening).map(|at| at + opening.len()))
-        .min()
+    while let Some((at, conditional)) = [
+        ("[allow(", false),
+        ("[expect(", false),
+        ("[cfg_attr(", true),
+    ]
+    .iter()
+    .filter_map(|(opening, conditional)| {
+        rest.find(opening)
+            .map(|at| (at + opening.len(), *conditional))
+    })
+    .min()
     {
         rest = &rest[at..];
         let body = body(rest);
-        names.extend(lints(body));
-        rest = &rest[body.len().min(rest.len())..];
+        if conditional {
+            // The attributes it applies, after its condition, are read as if
+            // each stood in brackets of its own.
+            for attribute in list(body).into_iter().skip(1) {
+                names.extend(allowed(&format!("[{attribute}]")));
+            }
+        } else {
+            names.extend(lints(body));
+        }
+        rest = &rest[body.len()..];
     }
     names
 }
@@ -84,11 +101,22 @@ fn body(text: &str) -> &str {
 
 /// The lint names in an attribute's list, leaving out its reason.
 fn lints(body: &str) -> Vec<String> {
-    let mut names = Vec::new();
+    list(body)
+        .into_iter()
+        .filter(|name| !name.starts_with("reason"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The entries of an attribute's list, split at the commas outside quotes and
+/// inner parentheses.
+fn list(body: &str) -> Vec<&str> {
+    let mut entries = Vec::new();
+    let mut depth = 0_usize;
     let mut quoted = false;
     let mut escaped = false;
-    let mut word = String::new();
-    for letter in body.chars().chain([',']) {
+    let mut start = 0;
+    for (at, letter) in body.char_indices() {
         if quoted {
             match letter {
                 _ if escaped => escaped = false,
@@ -100,17 +128,21 @@ fn lints(body: &str) -> Vec<String> {
         }
         match letter {
             '"' => quoted = true,
-            ',' => {
-                let name = word.trim();
-                if !name.is_empty() && !name.starts_with("reason") {
-                    names.push(name.to_owned());
-                }
-                word.clear();
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                entries.push(&body[start..at]);
+                start = at + 1;
             }
-            _ => word.push(letter),
+            _ => {}
         }
     }
-    names
+    entries.push(&body[start..]);
+    entries
+        .into_iter()
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .collect()
 }
 
 /// Every Rust source under `directory`, outside build output.
@@ -121,7 +153,11 @@ fn sources(directory: &Path, into: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|name| name != "target") {
+            // Cargo's output folder stands beside a manifest; a source module
+            // may be named target too.
+            let build_output = path.file_name().is_some_and(|name| name == "target")
+                && directory.join("Cargo.toml").is_file();
+            if !build_output {
                 sources(&path, into);
             }
         } else if path.extension().is_some_and(|extension| extension == "rs") {
@@ -179,13 +215,19 @@ fn the_count_reads_each_form_of_allowance() {
     let text = "#[allow(clippy::too_many_lines)]\nfn a() {}\n\
                 #![allow(\n    clippy::wildcard_imports,\n    reason = \"one, (two)\"\n)]\n\
                 #[expect(clippy::cast_sign_loss, clippy::float_cmp, reason = \"x\")]\n\
-                #[cfg_attr(test, allow(dead_code))]\n";
+                #[cfg_attr(test, allow(dead_code))]\n\
+                #[cfg_attr(\n    all(windows, not(test)),\n    derive(Clone),\n    \
+                expect(unused, clippy::float_cmp, reason = \"a), b\")\n)]\n\
+                #[cfg_attr(test, derive(Default))]\n";
     assert_eq!(
         allowed(text),
         [
             "clippy::too_many_lines",
             "clippy::wildcard_imports",
             "clippy::cast_sign_loss",
+            "clippy::float_cmp",
+            "dead_code",
+            "unused",
             "clippy::float_cmp",
         ]
     );

@@ -316,8 +316,7 @@ unknown entities
 are gray. Small gold squares show ground items within 240
 units of your reported position; hover to see
 their model and position. World fixtures such as forges are excluded, and map
-item markers do not pick up or target anything. The current TAKP and Quarm adapters
-do not expose ground items, so those servers have no ground-item markers.
+item markers do not pick up or target anything.
 Your larger arrow follows the displayed character and its facing and appears
 above other markers and map labels. A short black line with a colored tip shows
 the direction you or an NPC are moving. It disappears when movement stops or
@@ -391,7 +390,6 @@ select or `/camp desktop` to camp and then close the client.
 Item links stay purple and retain their structured payload. Clicking one requests
 item details where item inspection is offered; received definitions are cached
 for the session and shown read-only. Inspection does not equip/use an item.
-Quarm's current policy does not offer item inspection.
 
 Explicit `http://` and `https://` URLs appear underlined and open the default
 system browser on release over the pressed link. Bare domains and other schemes

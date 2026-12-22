@@ -29,9 +29,11 @@ each server.
 
 What a session offers depends on the server type, and the client greys out
 anything the session does not offer. The networking library decides which
-features each server type gets. A server type gains a feature only after it has
-been checked against that kind of server. The full per-feature table is in
-[SUPPORT.md](SUPPORT.md#server-policy-snapshot).
+features each server type gets, and its
+[feature table](https://github.com/eq-p99-tools/eq-network#what-each-server-type-offers)
+lists every one. An offered feature may still wait for its first check on that
+server. [SUPPORT.md](SUPPORT.md#what-each-server-offers) has what this client
+adds to that table.
 
 ## What it does
 
@@ -181,8 +183,9 @@ else:
   DIR` accepts runs through local files. A [Vim and Neovim plugin](contrib/vim)
   highlights and indents scripts.
 
-Scripts use your normal controls and limits. Scripts on P99 and Quarm run only
-while the window has focus, unless you choose otherwise. GM commands work only
+Scripts use your normal controls and limits. They run without the window's
+focus on every server, and end when your own movement keys or mouse steering
+take the character. GM commands work only
 on a local test server. See the [command reference](docs/scripts/reference.md)
 and [run controls](docs/scripts/running.md).
 
@@ -211,13 +214,9 @@ the [script guide](docs/scripts/README.md), and
 
 ## Development
 
-The workspace is split into coordinate conversion (`eq-client-axes`), game state
-and rules (`eq-client-core`), installed data (`eq-client-assets`), the script
-language (`eq-client-script`), state shared by the Bevy crates
-(`eq-client-state`), Bevy drawing (`eq-client-render`), crash and
-hang reports (`eq-client-crash`), and the application and session lifetime
-(`eq-client`).
-Wire formats and server policies live in
+The workspace keeps game rules and installed data in crates that need no engine,
+and drawing in crates built on Bevy. [ARCHITECTURE.md](ARCHITECTURE.md#ownership)
+lists every crate and what it owns. Wire formats and server policies live in
 [`eq-network`](https://github.com/eq-p99-tools/eq-network). Cargo pins that
 dependency by Git revision in the committed lockfile, so no sibling checkout is
 needed.

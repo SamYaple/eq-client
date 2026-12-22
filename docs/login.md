@@ -144,8 +144,8 @@ list; its displayed name is the value to use for `--server`.
 Account/password values are environment inputs, never command-line arguments.
 Use a private launcher or secret manager; do not save them in shared scripts or
 screenshots. For Quarm, select its preset (or `EQ_PROTOCOL=quarm` for an automatic
-launch) and a TAKP directory. [Support](../SUPPORT.md) describes the intentionally
-narrow Quarm gameplay policy.
+launch) and a TAKP directory. [Support](../SUPPORT.md) says where to see what
+Quarm offers.
 
 The window's close action cancels and joins the session worker. Camp provides the
 game's normal logout flow where offered. Before reconnecting a character from

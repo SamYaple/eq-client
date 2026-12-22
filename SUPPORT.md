@@ -13,16 +13,33 @@ have been tested live. Some provisions are source-derived and still need live
 checks. Shared Titanium/EQMac layouts do not imply identical P99/EQEmu or
 Quarm/TAKP behavior. Frontends use runtime capabilities, not server-name flags.
 
-## Server policy snapshot
+## What each server offers
 
-The following summarizes the networking dependency selected by
-[Cargo.toml](Cargo.toml) and resolved in [Cargo.lock](Cargo.lock). Its
-`crates/eq-network/src/client/session/servers.rs` policy and tests are the source
-for this table. The [networking source](https://github.com/eq-p99-tools/eq-network)
-and documentation links below may advance; select the lockfile's revision when
-checking this application's behavior. **Yes means provided by that policy**,
-not a live certification, and individual operations still validate their
-prerequisites.
+The networking library decides which features each server type offers. Its
+[feature table](https://github.com/eq-p99-tools/eq-network#what-each-server-type-offers)
+lists every one. Read it on that library's main branch. The revision this client pins
+([Cargo.toml](Cargo.toml), [Cargo.lock](Cargo.lock)) has an older copy of the table that
+misses many features and is wrong on some. The policies themselves (`servers.rs`) are the
+same at the pinned revision as when the table was completed and tested
+([eq-network 615](https://github.com/eq-p99-tools/eq-network/pull/615)), so the table on
+main describes this build until those policies change there. **Yes** in that table means
+provided, not checked live, and each operation still checks its own prerequisites.
+
+This table has only what the client adds:
+
+| Area | P99 | EQEmu | Quarm | TAKP |
+| --- | --- | --- | --- | --- |
+| Protocol / installation | Titanium | Titanium | EQMac / TAKP | EQMac / TAKP |
+| Character appearance preview at selection | Yes | Yes | Yes | Yes |
+| Character creation UI and script | Yes | Yes | Yes | Yes |
+| Luclin player models in the world (checklist 6.554) | The viewer's eqclient.ini keys; a missing key follows the server's expansion mask (classic on P99); base look | Same | Same, the Mac mask's bits inferred | Same, the Mac mask's bits inferred |
+| Map of the zone and the entities the client knows about | Yes | Yes | Yes | Yes |
+| Read the spellbook standing | Local preference | Local preference | Local preference | Local preference |
+| Run speed, flight, movement while stunned, memorizing without sitting | Opt-in | Opt-in | Opt-in | Opt-in |
+| Merchant quantity picker | Yes | Yes | No | No |
+| Destroying the item on the cursor | Yes | Yes | No | No |
+| Loot all | Yes | Yes | No | No |
+| Doors | The Titanium program's own rules, lifts included | Same | Ordinary hinged doors | Ordinary hinged doors |
 
 The networking library handles EqMac level-rise updates. Character
 level continues to govern AA and other eligibility checks; an own-spawn level
@@ -32,80 +49,31 @@ reports name both values. See [EqMac levels](docs/eqmac-levels.md) for the consu
 mapping and profile-reset behavior. The level path has offline synthetic
 regressions. Live level-up coverage is tracked separately.
 
-| Area | P99 | EQEmu | Quarm | TAKP |
-| --- | --- | --- | --- | --- |
-| Protocol / installation | Titanium | Titanium | EQMac / TAKP | EQMac / TAKP |
-| Login, character selection, world state and chat | Yes | Yes | Yes | Yes |
-| Character appearance preview at selection | Yes | Yes | Yes | Yes |
-| Luclin player models in the world (checklist 6.554) | The viewer's eqclient.ini keys; a missing key follows the server's expansion mask (classic on P99); base look | Same | Same, the Mac mask's bits inferred | Same, the Mac mask's bits inferred |
-| Movement and falling | Yes | Yes | Yes | Yes |
-| Drowning, lava heat and Velious cold reports | Yes, with resolved inputs | Yes, with resolved inputs | No | No |
-| Jumping | Yes | Yes | Yes | Yes |
-| Sitting, standing and ducking | Yes | Yes | Yes | Yes |
-| Casting and basic spellbook | Yes | Yes | Yes | Yes |
-| Beneficial-buff cancellation | Source-backed, public verification pending | Yes | No | No |
-| Move / delete book entries | Yes / No | Yes / Yes | No / No | No / No |
-| Read the spellbook standing | Local preference, every server | Local preference, every server | Local preference, every server | Local preference, every server |
-| Memorize without sitting | Yes (opt-in) | Yes (opt-in) | Yes (opt-in) | Yes (opt-in) |
-| Run speed multiplier, flight and movement while stunned | Yes (opt-in) | Yes (opt-in) | Yes (opt-in) | Yes (opt-in) |
-| Item/coin moves and personal banking | Yes | Yes | Yes | Yes |
-| Cursor-item destruction (Titanium inventory policy) | Yes | Yes | No | No |
-| Cursor ground drop (Titanium inventory policy) | Offered (attended validation pending) | Local-only pending live validation | No | No |
-| Merchants | Yes | Yes | Yes | Yes |
-| Merchant quantity picker | Yes | Yes | No | No |
-| Exchanges/giving | Yes | Yes | No | Yes |
-| Supported abilities | Yes | Yes | Yes | Yes |
-| Targeting | Yes | Yes | Yes | Yes |
-| Combat and considering | Yes | Yes | Yes | Yes |
-| Corpse looting | Yes | Yes | Yes (manual) | No |
-| Door interaction | Yes | Yes | Yes (ordinary) | Yes (ordinary) |
-| Ground-item state and pickup | Yes | Yes | Yes | Yes |
-| Camping and zone transfers | Yes | Yes | Yes | Yes |
-| Groups | Yes | Yes | No | Yes |
-| Coin splitting and banker change | Yes | Yes | No | No |
-| Friends-online lookup and guild requests | Yes | Yes | No | No |
-| Ordinary assist, dice and emotes | Source-backed, public verification pending | Yes | No | No |
-| AFK, anonymity and roleplay | Source-backed, public verification pending | Yes | No | Anonymity and roleplay |
-| Raids | Offered, attended validation pending | Yes | No | No |
-| Skill training | Source-backed, public verification pending | Yes | No | No |
-| Read inventory books and notes | Yes | Yes | Yes | Yes |
-| Tradeskills | Carried combines and ordinary forge candidates. Live forge validation pending. | Yes | No | No |
-| Answer list presence polls | Yes (opt-in) | No | No | No |
-| Pets and corpse commands | Yes | Yes | No | No |
-| Server dialogs and player inspection | Source-backed, public verification pending | Yes | No | No |
-| Resurrection / translocate answers | Source-backed, public verification pending | Yes / Yes | No / No | No / Yes |
-| Character creation UI and script | Yes | Yes | Yes | Yes |
-
-The P99 policy offers the existing Titanium paths in the networking
-[checklist of 21 features](https://github.com/eq-p99-tools/eq-network/blob/main/docs/p99-feature-offers.md).
-Attended checks remain pending. Offering a feature does not
+P99 offers the existing Titanium paths, and the networking library
+[lists the ones](https://github.com/eq-p99-tools/eq-network/blob/main/docs/p99-feature-offers.md)
+whose check on P99 is still pending. Offering a feature does not
 send a request or establish a server outcome. Chat channels still need an
 actual world offer and connected link. Auto-consent changes require an explicit
 choice and a known received preference in this client.
 
 Bazaar/trader browsing, bandolier/belt actions, task journal, titles, AA purchases
-and Sacrifice remain excluded on P99. Spellbook deletion retains its observed
-refusal. Moving entries remains available. Bind Wound can target
+and Sacrifice remain excluded on P99. Spellbook deletion is not offered there
+either, since P99 refused one. Moving entries remains available. Bind Wound can target
 yourself or a nearby player. The bandages still come from your inventory.
-Support for Hold, Feign, NoCast and Focus pet orders remains outside this
-update. These limits do not establish server refusals.
+`/pet` knows the Hold, Feign, NoCast and Focus orders, but P99 offers none of
+them. EQEmu offers all four; Quarm and TAKP offer Hold and Feign. These limits do not establish server refusals.
 
-Quarm additionally offers ground movement, jumps, falls, posture, camping and
-zone transfers through the shared EQMac path, plus target selection/clearing.
-It also offers casting, basic spellbook actions, the supported EQMac abilities,
-and guarded item/coin moves. Normal attack toggles and considering are now offered;
-local submission/refusal is not an authoritative combat outcome. The Quarm
-policy offers merchants and meals. Exchanges remain unavailable. Valid item moves
+Quarm and TAKP share the EQMac path. Much of what they offer comes from reading each
+server's own source and is tested with synthetic fixtures; the feature table marks
+what has not been checked live. Local submission or refusal of an attack is not an
+authoritative combat outcome. Valid item moves
 send immediately in order, without a pending-move hold or pacing timer;
 predictions retain their uncertainty until server evidence resolves it.
 Contradictory updates require a complete
 snapshot. Coin transfers remain a local ledger until server updates replace it.
 These confirmation limits also govern movement readiness.
-Posture controls use `Capability::Posture`, independently of `Moving`. The newly
-enabled combat, loot and ground-item paths are source-derived and tested with
-synthetic fixtures; their live validation is tracked separately. Swimming, boats
-and client-reported bleed-out remain Quarm gaps. P99 still does not offer deletion
-of spellbook entries.
+Posture controls use `Capability::Posture`, independently of `Moving`. Swimming and
+boats are not built for EQMac, and Quarm does not offer client-reported bleed-out.
 
 The merchant quantity picker is available with the Titanium installation. The
 Mac-era merchant controls buy one unit or sell the selected stack directly.
@@ -114,11 +82,11 @@ policies for testing and start off. Reading the spellbook standing is a
 separate preference. The P99 list reply is off by default and applies to
 supported presence polls without joining a list.
 
-Quarm offers individual corpse-item requests; TAKP looting remains unavailable.
+Both EQMac policies offer individual corpse-item requests.
 An EQMac receipt retires only the corpse-view row and matching manual pending
 request. Ordinary inventory/coin updates alone establish holdings, including
 delivery after the loot window closes. Automatic EQMac loot-all is unsupported;
-Titanium retains its existing automatic path. See
+Titanium keeps its automatic path. See
 [EQMac loot receipts](docs/eqmac-loot-receipts.md).
 
 Both EQMac policies offer ground-item state and guarded pickup. An object removal
@@ -207,8 +175,8 @@ faster, one it cannot evaluate is left out, and a term comes from its last
 report only where the client no longer knows it (buff membership or belongings
 not known). The session takes that as reported, and starts a grant from it
 where none is in force. This can be
-faster than the original client would allow until the inputs are proven, by
-Adam's decision of 11-10 (checklist 6.451). Bounded passive falls remain
+faster than the original client would allow until the inputs are proven, which
+is deliberate (checklist 6.451). Bounded passive falls remain
 available. Supported spell values scale by caster level. Equipment, food,
 bag reduction, coins and EQMac fatigue contribute where established; unsupported
 effects and affecting or unknown equipment histories remain unavailable.
@@ -281,7 +249,8 @@ Maps, free camera, key editing, chat-link presentation and the script editor are
 local client features. The map shows received entity positions on every server
 without requiring `Capability::Map`. Its explicit Target action still requires
 normal targeting support. A script can manipulate local UI anywhere but does
-not bypass gameplay capabilities or attended-run restrictions.
+not bypass gameplay capabilities. The `gm` steps work only on a local test
+server.
 
 ## Evidence and remaining boundaries
 
