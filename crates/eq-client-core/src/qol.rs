@@ -127,6 +127,11 @@ pub enum Fix {
     MeleePositioning,
     /// Walk through static object placements and ordinary door leaves.
     WalkThroughObjects,
+    /// Lets the player pick a place on the map and have the character walk
+    /// there by itself, over the route a script's walk takes. The player's own
+    /// movement ends it. The original client has nothing like it (Adam's
+    /// request of 12-22).
+    WalkFromMap,
     /// Draws received positive damage above known targets without changing chat.
     FloatingCombatText,
     /// Reads the spellbook without automatically sitting.
@@ -224,7 +229,7 @@ pub enum Fix {
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 48] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -245,6 +250,7 @@ impl Fix {
         Self::AutoLoot,
         Self::MeleePositioning,
         Self::WalkThroughObjects,
+        Self::WalkFromMap,
         Self::FloatingCombatText,
         Self::ReadWhileStanding,
         Self::MemorizeWhileStanding,
@@ -303,6 +309,7 @@ impl Fix {
             Self::KeepCampingWhenHit => "keep_camping_when_hit",
             Self::AutoLoot => "auto_loot",
             Self::WalkThroughObjects => "walk_through_objects",
+            Self::WalkFromMap => "walk_from_map",
             Self::MeleePositioning => "melee_positioning",
             Self::FloatingCombatText => "floating_combat_text",
             Self::ReadWhileStanding => "read_while_standing",
@@ -363,6 +370,7 @@ impl Fix {
             Self::KeepCampingWhenHit => "Keep Camping When Hit",
             Self::AutoLoot => "Loot Corpses Automatically",
             Self::WalkThroughObjects => "Walk Through Objects and Doors",
+            Self::WalkFromMap => "Walk From the Map",
             Self::MeleePositioning => "Stay in Melee Range",
             Self::FloatingCombatText => "Floating Combat Text",
             Self::ReadWhileStanding => "Read the Spellbook Standing",
@@ -467,6 +475,9 @@ impl Fix {
             Self::WalkThroughObjects => {
                 "Pass through placed trees, rocks, structures and closed doors. Placed objects also stop supporting your feet. Zone terrain, lifts and ships stay solid."
             }
+            Self::WalkFromMap => {
+                "Right-click the map, or a character on it, to walk there by yourself: around walls, through doors, and by lifts and teleporter pads. Your own movement keys or Stop Walking end it. Nothing fights, casts or avoids enemies for you."
+            }
             Self::MeleePositioning => {
                 "While auto-attack is on, approach and face the current target on clear ground, then use strafe/turn keys to circle it. RMB turns only the camera while locked. Forward/back or autorun releases follow; attack on, a new target choice or toggling this setting rearms it. Jump suspends until landing. Typing, casting, questions and other steering keep priority. Stops at obstacles and zone/carrier boundaries; never selects a target or enables attack."
             }
@@ -555,6 +566,7 @@ impl Fix {
             | Self::KeepCampingWhenHit
             | Self::AutoLoot
             | Self::WalkThroughObjects
+            | Self::WalkFromMap
             | Self::MeleePositioning
             | Self::Fly
             | Self::JesusMode
@@ -622,6 +634,7 @@ impl Fix {
             | Self::MemorizeWhileStanding
             | Self::ZoneAnywhere
             | Self::WalkThroughObjects
+            | Self::WalkFromMap
             | Self::MeleePositioning => Some(Capability::GameplayDepartures),
             // A server with no looting has no corpse to open by itself.
             Self::AutoLoot => Some(Capability::Looting),
@@ -697,6 +710,7 @@ impl Fix {
             | Self::KeepCampingWhenHit
             | Self::AutoLoot
             | Self::WalkThroughObjects
+            | Self::WalkFromMap
             | Self::MeleePositioning
             | Self::ReadWhileStanding
             | Self::MemorizeWhileStanding
@@ -740,6 +754,7 @@ impl Fix {
             self,
             Self::WalkWhileWinded
                 | Self::WalkThroughObjects
+                | Self::WalkFromMap
                 | Self::MeleePositioning
                 | Self::MoveWhileFeigned
                 | Self::ActWhileCasting
@@ -895,6 +910,7 @@ mod tests {
                 Fix::AutoLoot,
                 Fix::MeleePositioning,
                 Fix::WalkThroughObjects,
+                Fix::WalkFromMap,
                 Fix::FloatingCombatText,
                 Fix::ReadWhileStanding,
                 Fix::MemorizeWhileStanding,
@@ -935,6 +951,7 @@ mod tests {
             Fix::AutoLoot,
             Fix::MeleePositioning,
             Fix::WalkThroughObjects,
+            Fix::WalkFromMap,
             Fix::ReadWhileStanding,
             Fix::MemorizeWhileStanding,
             Fix::ShowInvisible,
@@ -995,6 +1012,7 @@ mod tests {
                 Fix::KeepCampingWhenHit,
                 Fix::MeleePositioning,
                 Fix::WalkThroughObjects,
+                Fix::WalkFromMap,
                 Fix::MemorizeWhileStanding,
                 Fix::IgnoreEnvironmentalDamage,
                 Fix::GillsForDays,
@@ -1112,11 +1130,12 @@ mod tests {
                 writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
             }
             let options = Options::read(&text, Options::default());
-            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 4);
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 5);
             assert!(options.qol.on(Fix::TrackedCompass));
             assert!(!options.qol.on(Fix::ActWhileCasting));
             assert!(!options.qol.on(Fix::RevampedZones));
             assert!(!options.qol.on(Fix::UseItemsWhileSinging));
+            assert!(!options.qol.on(Fix::WalkFromMap));
             for (index, key) in LEGACY_KEYS.iter().enumerate() {
                 let fix = Fix::from_key(key).expect("existing named option");
                 assert_eq!(fix.key(), *key);

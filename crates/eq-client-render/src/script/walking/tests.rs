@@ -11,7 +11,7 @@ use eq_client_core::ZoningAnswer;
 use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 use std::time::{Duration, Instant};
 
-fn floor() -> Vec<[[f32; 3]; 3]> {
+pub(in crate::script) fn floor() -> Vec<[[f32; 3]; 3]> {
     vec![
         [[-30.0, 0.0, -30.0], [-30.0, 0.0, 30.0], [30.0, 0.0, 30.0]],
         [[-30.0, 0.0, -30.0], [30.0, 0.0, 30.0], [30.0, 0.0, -30.0]],
@@ -221,7 +221,7 @@ pub(super) fn walker_mesh(triangles: &[[[f32; 3]; 3]]) -> NavMesh {
     .0
 }
 
-pub(super) fn pending_walk() -> App {
+pub(in crate::script) fn pending_walk() -> App {
     place_walk(true)
 }
 

@@ -6,6 +6,7 @@ use crate::{
     map::{
         MapCanvas, MapMotion, MapView, Projection,
         controls::{self, SearchBox},
+        walk,
     },
     online::OnlineState,
     theme, windows,
@@ -68,6 +69,7 @@ pub(in crate::map) fn chrome(parent: &mut ChildSpawnerCommands) {
                 .with_children(|row| {
                     row.spawn((Action::Save, button("Save landmark")));
                     row.spawn((Action::Remove, button("Remove selected")));
+                    row.spawn(walk::button(walk::Action::Landmark, "Walk to selected"));
                 });
             panel.spawn((
                 Label::Status,
@@ -147,14 +149,10 @@ pub(crate) fn present(
                     .is_some_and(|scope| state.store.pending(&scope.file))
                 {
                     "Saving landmarks…".into()
-                } else if let Some((name, point)) = state
-                    .selected
-                    .as_ref()
-                    .and_then(|name| Some((name, state.places.get(name)?)))
-                {
+                } else if let Some((name, point)) = state.selected() {
                     let guide = motion
                         .player(online.world())
-                        .map_or_else(String::new, |p| guidance(p, *point));
+                        .map_or_else(String::new, |p| guidance(p, point));
                     if state.status.is_empty() {
                         format!("{name}{guide}")
                     } else {

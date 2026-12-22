@@ -34,7 +34,7 @@ mod lifts_tests;
 #[cfg(test)]
 mod pads_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Scope {
@@ -484,7 +484,7 @@ fn same_floor(
 ) -> Result<Vec3, &'static str> {
     let (source, height) = mesh
         .locate(from)
-        .ok_or("the player's feet are not on the navigation mesh")?;
+        .ok_or("no mapped floor under your feet to start from")?;
     let endpoint = Vec3::new(goal.x, height, goal.z);
     let y = mesh
         .floor_among(endpoint, |polygon| mesh.connected(source, polygon))
@@ -494,7 +494,7 @@ fn same_floor(
                 islands.contains(&mesh.island_of(polygon))
             })
         })
-        .ok_or("no connected navmesh floor at that x/y")?;
+        .ok_or("no floor there can be reached from where you stand")?;
     Ok(Vec3::new(goal.x, y, goal.z))
 }
 

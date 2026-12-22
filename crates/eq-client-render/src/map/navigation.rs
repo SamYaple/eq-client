@@ -58,7 +58,8 @@ struct Drag {
     scripted: bool,
 }
 
-type Surfaces<'w, 's> = Query<
+/// What a press on the map may land on: the canvas, or a marker on it.
+pub(super) type Surfaces<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static Interaction),
@@ -70,7 +71,11 @@ type Surfaces<'w, 's> = Query<
 >;
 
 /// Converts physical screen coordinates into this canvas's logical coordinates.
-fn local(cursor: Vec2, transform: &UiGlobalTransform, node: &ComputedNode) -> Option<Vec2> {
+pub(super) fn local(
+    cursor: Vec2,
+    transform: &UiGlobalTransform,
+    node: &ComputedNode,
+) -> Option<Vec2> {
     Some(
         (transform.try_inverse()?.transform_point2(cursor) + node.size() / 2.0)
             * node.inverse_scale_factor(),

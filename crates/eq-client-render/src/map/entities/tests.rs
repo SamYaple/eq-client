@@ -74,6 +74,7 @@ fn app() -> App {
     let mut app = App::new();
     clicks::install(&mut app);
     app.init_resource::<crate::ViewerSettings>()
+        .init_resource::<crate::options::OptionsState>()
         .init_resource::<super::super::WatchState>();
     app.init_resource::<super::super::MapMotion>();
     app.init_resource::<Assets<Image>>();
@@ -369,10 +370,10 @@ fn search_dims_nonmatches_but_watch_and_selection_keep_their_emphasis() {
 fn missing_and_empty_zone_maps_have_a_notice_but_lines_and_labels_are_data() {
     let mut view = MapView::default();
     let notice = "No zone map data · check the maps folder";
-    assert!(legend_text(&view, [1, 2, 3]).contains(notice));
+    assert!(legend_text(&view, [1, 2, 3], false).contains(notice));
     for map in [None, Some(eq_client_assets::maps::ZoneMap::default())] {
         view.zone = Some(("synthetic".into(), map));
-        let legend = legend_text(&view, [1, 2, 3]);
+        let legend = legend_text(&view, [1, 2, 3], false);
         assert!(legend.contains(notice));
         assert!(legend.contains("1 players · 2 NPCs · 3 corpses / other"));
     }
@@ -383,9 +384,11 @@ fn missing_and_empty_zone_maps_have_a_notice_but_lines_and_labels_are_data() {
         let mut map = eq_client_assets::maps::ZoneMap::default();
         map.read(source, 0);
         view.zone = Some(("synthetic".into(), Some(map)));
-        let legend = legend_text(&view, [1, 2, 3]);
+        let legend = legend_text(&view, [1, 2, 3], false);
         assert!(!legend.contains(notice));
-        assert!(legend.contains("Hover for details · click to pin"));
+        assert!(legend.ends_with("Hover for details · click to pin"));
+        let walks = legend_text(&view, [1, 2, 3], true);
+        assert!(walks.ends_with("click to pin · right-click to walk"));
         assert!(legend.contains("1 players · 2 NPCs · 3 corpses / other"));
     }
 }

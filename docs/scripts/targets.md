@@ -282,6 +282,9 @@ The script pointer glides to the thing's middle on screen, and the click acts on
 - `map_marker admission id revision`: a spawn's marker, which pins it in the inspector. The report's surroundings line lists the tuple for the 64 nearest spawns as `map_markers` (with how many there are), and the map shows every known spawn. A stale admission or revision is refused, as for a click in the world. A marker that isn't drawn can't be clicked.
 - `map_inspector clear`: the inspector's Clear.
 - `map_target`: the inspector's Target button. It uses the ordinary target capability and range checks, and its refusal is the chat line a person gets.
+- `right_click("map_spot", x, y)` walks to the place on the map that shows these EQ coordinates, in whole units, as your own right-click there does. The map must show the place, with no marker or window over it. `right_click("map_marker", admission, id, revision)` walks to that spawn, `click("map_walk", "selected")` to the pinned one and `click("map_walk", "landmark")` to the selected landmark. **Walk From the Map** must be on: with it off, a right-click does nothing and the Walk buttons don't show, as for you.
+
+  The walk becomes the script's own next step. The next statement runs once the script arrives, and a walk that fails stops the script, as `walk_to` does. If the walk can't begin, such as while you sit, chat says why and the script goes on. **Stop Walking** ends the script. Known limit: a script can't click **Stop Walking** itself, because it does nothing else while it walks.
 - `map_landmarks toggle`, `map_landmarks save` or `map_landmarks remove`, and `map_landmarks locate NAME`: the landmark controls and a landmark's row.
 - `map_style less`, `map_style more`, `map_style style`, `map_style lock` or `map_style outlines`: the presentation controls.
 

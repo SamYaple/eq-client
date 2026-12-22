@@ -14,6 +14,7 @@ mod presentation;
 #[cfg(test)]
 mod preview;
 mod target;
+pub(crate) mod walk;
 mod watch;
 mod window;
 
@@ -229,12 +230,39 @@ impl MapView {
         self.drawn = None;
     }
 
+    /// A map of the 150 units around the zone's middle, `size` pixels wide,
+    /// with this character pinned.
+    #[cfg(test)]
+    pub(crate) fn centred_for_test(
+        world: &eq_client_core::world::ClientWorld,
+        size: f32,
+        pinned: u16,
+    ) -> Self {
+        let edge = Vec2::splat(75.0);
+        Self {
+            admission: world.session_id(),
+            projection: Projection::new((-edge, edge), Vec2::splat(size), 0, Vec2::ZERO),
+            selected: entities::entity(world, pinned).map(entities::Known::identity),
+            ..default()
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn with_test_map(map: ZoneMap) -> Self {
         Self {
             zone: Some(("qeynos2".into(), Some(map))),
             ..default()
         }
+    }
+
+    /// Where the canvas shows these world coordinates, in its own pixels, if
+    /// it does.
+    pub(crate) fn spot_point(&self, [x, y]: [f32; 2]) -> Option<Vec2> {
+        let projection = self.projection?;
+        let at = projection.place(-Vec2::new(x, y));
+        Rect::from_corners(Vec2::ZERO, projection.size)
+            .contains(at)
+            .then_some(at)
     }
 
     /// Whether a map button shows as on: a check box's state, or the
@@ -334,7 +362,8 @@ struct Drawn {
     bounds: (Vec2, Vec2),
     inspecting: bool,
     plain: bool,
-    guide: u64,
+    /// The drawn find route's and walk's revisions.
+    routes: [u64; 2],
     label: Option<usize>,
 }
 
@@ -393,6 +422,11 @@ impl Projection {
     /// Where a map point falls on the canvas, in its pixels.
     fn place(self, point: Vec2) -> Vec2 {
         (point - self.centre) * self.scale + self.offset
+    }
+
+    /// The map point at a place on the canvas: [`Self::place`] undone.
+    fn point(self, at: Vec2) -> Vec2 {
+        (at - self.offset) / self.scale + self.centre
     }
 }
 
@@ -588,15 +622,29 @@ pub(crate) fn buttons(
     }
 }
 
+/// What draws a way over the map: `/find`, and a walk.
+type Ways<'w> = (Option<Res<'w, find::Guide>>, Option<Res<'w, walk::MapWalk>>);
+
+/// The ways to draw, each with the count of its changes.
+fn routes<'a>((guide, walk): &'a Ways) -> ([u64; 2], [&'a [Vec2]; 2]) {
+    let (found, find) = guide
+        .as_deref()
+        .map_or((0, &[][..]), |guide| (guide.revision(), guide.points()));
+    let (walked, walk) = walk
+        .as_deref()
+        .map_or((0, &[][..]), |walk| (walk.revision(), walk.points()));
+    ([found, walked], [find, walk])
+}
+
 /// Draws the map in its canvas when what it shows changes, its labels with
 /// it, and keeps the player's arrow where the player is, facing their way.
 pub(crate) fn draw(
     mut commands: Commands,
-    (online, motion, presentation, guide): (
+    (online, motion, presentation, ways): (
         Res<OnlineState>,
         Res<MapMotion>,
         Res<Presentation>,
-        Option<Res<find::Guide>>,
+        Ways,
     ),
     mut view: ResMut<MapView>,
     mut images: ResMut<Assets<Image>>,
@@ -628,6 +676,7 @@ pub(crate) fn draw(
     let (zone, map) = view.zone.as_ref().map_or(("", &empty), |(zone, map)| {
         (zone.as_str(), map.as_ref().unwrap_or(&empty))
     });
+    let (revisions, routes) = routes(&ways);
     let wanted = Drawn {
         canvas,
         zone: zone.to_owned(),
@@ -639,7 +688,7 @@ pub(crate) fn draw(
         bounds,
         inspecting: view.selected.is_some(),
         plain: presentation.plain(),
-        guide: guide.as_deref().map_or(0, find::Guide::revision),
+        routes: revisions,
         label: view.label,
     };
     if view.drawn.as_ref() != Some(&wanted) {
@@ -649,7 +698,7 @@ pub(crate) fn draw(
             |layer| view.shows(map, layer),
             wanted.size,
             wanted.plain,
-            guide.as_deref().map_or(&[], find::Guide::points),
+            routes,
         ));
         for label in &labels {
             commands.entity(label).despawn();
@@ -822,7 +871,7 @@ fn picture(
     shows: impl Fn(MapLayer) -> bool,
     size: UVec2,
     plain: bool,
-    guide: &[Vec2],
+    routes: [&[Vec2]; 2],
 ) -> Image {
     let (width, height) = (size.x.max(1), size.y.max(1));
     let mut pixels = vec![0u8; (width * height * 4) as usize];
@@ -835,7 +884,7 @@ fn picture(
         let [r, g, b] = presentation::ink(line.color, plain);
         stroke(&mut pixels, (width, height), from, to, [r, g, b, 255]);
     }
-    for pair in guide.windows(2) {
+    for pair in routes.into_iter().flat_map(|route| route.windows(2)) {
         let from = projection.place(pair[0]);
         let to = projection.place(pair[1]);
         stroke(&mut pixels, (width, height), from, to, [199, 126, 24, 255]);
@@ -894,6 +943,7 @@ pub(crate) fn state(app: &mut App) {
         .init_resource::<WatchState>()
         .init_resource::<MapMotion>()
         .init_resource::<find::Guide>()
+        .init_resource::<walk::MapWalk>()
         .init_resource::<Landmarks>()
         .init_resource::<labels::Dialog>();
 }
@@ -918,6 +968,8 @@ impl Plugin for MapPlugin {
                     control_actions,
                     landmark_actions,
                     target_input,
+                    walk::actions,
+                    walk::pick,
                 )
                     .chain()
                     .in_set(crate::Slot::Buttons),
@@ -926,6 +978,7 @@ impl Plugin for MapPlugin {
                     (persist_watches, watch_alert).chain(),
                     persist_presentation,
                     find::update,
+                    walk::update,
                 )
                     .in_set(crate::Slot::Opening),
                 (
@@ -939,6 +992,7 @@ impl Plugin for MapPlugin {
                     show_target,
                     present,
                     present_landmarks,
+                    walk::present,
                 )
                     .chain()
                     .in_set(crate::Slot::Fill),
@@ -1616,7 +1670,7 @@ mod tests {
             |layer| map.layer_visible(layer, [false; 3]),
             size,
             false,
-            &[],
+            [&[]; 2],
         );
         assert!(
             image
@@ -1647,7 +1701,7 @@ mod tests {
                 |layer| map.layer_visible(layer, layers),
                 size,
                 false,
-                &[],
+                [&[]; 2],
             )
             .data
             .unwrap()

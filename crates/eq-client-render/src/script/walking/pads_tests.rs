@@ -169,7 +169,7 @@ fn a_place_only_another_zone_s_line_leads_to_is_refused_before_moving() {
         if script.status().phase() == Phase::Failed {
             assert_eq!(
                 script.status().events().back().unwrap().message,
-                "no connected navmesh floor at that x/y"
+                "no floor there can be reached from where you stand"
             );
             return;
         }

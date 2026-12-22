@@ -39,6 +39,7 @@ mod doors;
 mod finding;
 mod frame;
 mod guiding;
+pub(crate) mod map_walk;
 mod menus;
 mod scene_click;
 pub(super) use crate::motion::drops;
@@ -196,6 +197,9 @@ pub struct Script {
     drop_refusal_seen: Option<std::time::Instant>,
     /// The route a `walk` step is searching for or following.
     route: Option<eq_client_core::movement::Route>,
+    /// Whether the walk under way, or the next step, is one this script picked
+    /// on the map.
+    map_walk: bool,
     walk_scope: Option<walking::Scope>,
     walk_generation: Option<walking::Generation>,
     /// The last times the player was moved, not walked, that the walk knows of.
@@ -367,6 +371,7 @@ impl Script {
             chase_route_reason: None,
             drop_refusal_seen: None,
             route: None,
+            map_walk: false,
             walk_scope: None,
             walk_generation: None,
             walk_moves: None,

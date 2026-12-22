@@ -559,6 +559,12 @@ pub enum ClickTarget {
     MapVisibility(u8, bool),
     /// A named point on the map canvas, selected with the toolbar open.
     MapLabel(&'static str),
+    /// The place on the map canvas that shows these world coordinates, x and
+    /// y in whole units.
+    MapSpot(i16, i16),
+    /// The map's button that walks to the pinned character, or to the
+    /// selected landmark when true.
+    MapWalk(bool),
     /// One of the map's search, watch, inspector, landmark or presentation
     /// controls (checklist 6.589).
     MapControl(MapControl),
@@ -1188,6 +1194,7 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
             Step::Click(ClickTarget::MapLabel(shown_name(words)?))
         }
         ("click", target) => Step::Click(parse_click(target)?),
+        ("right_click", ["map_spot", x, y]) => Step::RightClick(map_spot(x, y)?),
         ("right_click", target) => Step::RightClick(right_clicked(parse_click(target)?)?),
         ("click_with", [keys, target @ ..]) => Step::ClickWith {
             keys: modifiers(keys)?,
@@ -1457,6 +1464,7 @@ fn parse_click(words: &[&str]) -> Result<ClickTarget, String> {
         ["combine", slot] => ClickTarget::Combine(number(slot, "a pack slot number")?),
         ["map", "end_find"] => ClickTarget::MapEndFind,
         ["map", action] => ClickTarget::Map(map_button(action)?),
+        ["map_walk", to @ ("selected" | "landmark")] => ClickTarget::MapWalk(*to == "landmark"),
         [kind, ..] if kind.starts_with("map_") => ClickTarget::MapControl(map_control(words)?),
         ["slider", name, percent] => ClickTarget::Slider(
             slider(name)?,
@@ -1712,6 +1720,12 @@ fn coin_place(word: &str) -> Result<eq_client_core::money::CoinPlace, String> {
     })
 }
 
+/// The place on the map that shows these world coordinates.
+fn map_spot(x: &str, y: &str) -> Result<ClickTarget, String> {
+    let at = |word| number(word, "map_spot X Y in whole units");
+    Ok(ClickTarget::MapSpot(at(x)?, at(y)?))
+}
+
 /// A place counted from one, as a script names it, from zero.
 /// The map toolbar's button a script names.
 fn map_layer(layer: &str, state: &str) -> Result<ClickTarget, String> {
@@ -1936,6 +1950,7 @@ fn map_control(words: &[&str]) -> Result<MapControl, String> {
         _ => return Err(concat!(
             "expected map_search names|landmark, map_watch clear|track|track_selected|list|remove NAME, ",
             "map_pack ID, map_marker ADMISSION ID REVISION, map_inspector clear, map_target, ",
+            "map_walk selected|landmark, ",
             "map_landmarks toggle|save|remove|locate NAME, or map_style less|more|style|lock|outlines"
         ).into()),
     })

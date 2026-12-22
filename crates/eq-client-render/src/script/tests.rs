@@ -2748,7 +2748,7 @@ fn collect_keys(
     seen.0.extend(events.read().cloned());
 }
 
-fn native_key(app: &mut App, window: Entity, key_code: KeyCode, pressed: bool) {
+pub(super) fn native_key(app: &mut App, window: Entity, key_code: KeyCode, pressed: bool) {
     use bevy::input::{ButtonState, keyboard::KeyboardInput};
     let state = if pressed {
         ButtonState::Pressed
@@ -3787,7 +3787,7 @@ fn scripted_give_queues_one_offer_and_advances_before_the_server_answers() {
 
 /// A node laid out square around `middle`, `side` across and `stack`
 /// high in the stack.
-fn laid_out(middle: Vec2, side: f32, stack: u32) -> impl Bundle {
+pub(super) fn laid_out(middle: Vec2, side: f32, stack: u32) -> impl Bundle {
     (
         InheritedVisibility::VISIBLE,
         ComputedNode {

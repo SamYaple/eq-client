@@ -24,6 +24,7 @@ fn capture() {
         .init_resource::<Presentation>()
         .insert_resource(Landmarks::preview())
         .init_resource::<Shown>();
+    install_walk(&mut app);
     app.world_mut().resource_mut::<Shown>().open(WindowId::Map);
     install_scene(&mut app);
     let geometry = std::env::var("EQ_MAP_PREVIEW_MODE").unwrap_or_default() != "no-lines";
@@ -68,6 +69,7 @@ fn capture() {
             show_target,
             present,
             present_landmarks,
+            walk::present,
         )
             .chain(),
     );
@@ -102,6 +104,25 @@ fn capture() {
     );
     assert_eq!(app.run(), AppExit::Success);
     assert!(path.is_file(), "the screenshot must actually be saved");
+}
+
+/// The walk option, on with a walk under way in that mode.
+fn install_walk(app: &mut App) {
+    app.init_resource::<crate::options::OptionsState>()
+        .init_resource::<walk::MapWalk>();
+    if std::env::var("EQ_MAP_PREVIEW_MODE").unwrap_or_default() == "walk" {
+        app.world_mut()
+            .resource_mut::<crate::options::OptionsState>()
+            .options
+            .qol
+            .set(eq_client_core::qol::Fix::WalkFromMap, true);
+        app.insert_resource(walk::MapWalk::preview(&[
+            Vec2::new(0.0, 100.0),
+            Vec2::new(-120.0, 60.0),
+            Vec2::new(-160.0, -90.0),
+            Vec2::new(40.0, -140.0),
+        ]));
+    }
 }
 
 fn install_scene(app: &mut App) {

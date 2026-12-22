@@ -58,6 +58,12 @@ impl Landmarks {
         self.places.values().copied().map(map_at)
     }
 
+    /// The landmark selected in the list, and the position saved for it.
+    pub(super) fn selected(&self) -> Option<(&str, [f32; 3])> {
+        let (name, point) = self.places.get_key_value(self.selected.as_ref()?)?;
+        Some((name, *point))
+    }
+
     /// Whether this scope's file can be saved.
     fn writable(&self) -> bool {
         self.store.directory.is_some()

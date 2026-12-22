@@ -46,15 +46,22 @@ pub(super) struct Known<'a> {
     level: u8,
     class: Option<u32>,
     invisible: bool,
-    own: bool,
+    pub(super) own: bool,
     revision: Option<u64>,
 }
 
 /// A reused spawn ID must not silently replace the entity being inspected.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Identity {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Identity {
     pub(super) id: u16,
     revision: Option<u64>,
+}
+
+impl Identity {
+    /// Whether this is still the character `spawn` is.
+    pub(super) fn is(self, spawn: &eq_client_core::world::Spawn) -> bool {
+        known_spawn(spawn).is_some_and(|known| known.identity() == self)
+    }
 }
 
 impl Known<'_> {
@@ -308,7 +315,10 @@ pub(crate) fn update(
     online: Res<OnlineState>,
     motion: Res<super::MapMotion>,
     mut view: ResMut<MapView>,
-    settings: Res<crate::ViewerSettings>,
+    (settings, options): (
+        Res<crate::ViewerSettings>,
+        Res<crate::options::OptionsState>,
+    ),
     watches: Res<super::watch::WatchState>,
     canvases: Query<Entity, With<MapCanvas>>,
     mut markers: Markers,
@@ -406,7 +416,7 @@ pub(crate) fn update(
     if legends.is_empty() {
         chrome(&mut commands, canvas);
     }
-    let legend = legend_text(&view, counts);
+    let legend = legend_text(&view, counts, super::walk::allowed(&online, &options));
     for mut text in &mut legends {
         if text.0 != legend {
             text.0.clone_from(&legend);
@@ -526,13 +536,13 @@ fn shape(
     }
 }
 
-fn legend_text(view: &MapView, counts: [usize; 3]) -> String {
+fn legend_text(view: &MapView, counts: [usize; 3], walks: bool) -> String {
     let data = view.zone.as_ref().is_some_and(|(_, map)| {
         map.as_ref()
             .is_some_and(|map| !map.lines.is_empty() || !map.labels.is_empty())
     });
     format!(
-        "{} players · {} NPCs · {} corpses / other\n{}",
+        "{} players · {} NPCs · {} corpses / other\n{}{}",
         counts[0],
         counts[1],
         counts[2],
@@ -540,7 +550,8 @@ fn legend_text(view: &MapView, counts: [usize; 3]) -> String {
             "Hover for details · click to pin"
         } else {
             "No zone map data · check the maps folder"
-        }
+        },
+        if walks { " · right-click to walk" } else { "" }
     )
 }
 
@@ -672,6 +683,7 @@ fn chrome(commands: &mut Commands, canvas: Entity) {
                             super::controls::button("Target"),
                             Tooltip::default(),
                         ));
+                        actions.spawn(super::walk::button(super::walk::Action::Pinned, "Walk"));
                     });
                 panel.spawn((
                     Details,

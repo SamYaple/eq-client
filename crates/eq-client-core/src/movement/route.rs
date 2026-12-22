@@ -820,6 +820,12 @@ impl Route {
         self.waypoints.len()
     }
 
+    /// The waypoints still ahead, the next one first: empty while the first
+    /// search runs.
+    pub fn points_ahead(&self) -> impl DoubleEndedIterator<Item = Vec3> + '_ {
+        self.waypoints.iter().copied()
+    }
+
     /// Waypoints reached since the last search finished, so the one a
     /// follower heads for is this index in that search's waypoints.
     #[must_use]

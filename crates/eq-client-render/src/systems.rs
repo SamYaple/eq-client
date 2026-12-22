@@ -57,6 +57,7 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<hud::hotbar::Files>()
         .init_resource::<hud::hotbar::scripts::Runs>()
         .init_resource::<crate::script::RunControl>()
+        .init_resource::<crate::script::RunStatus>()
         .init_resource::<abilities::Choices>()
         .init_resource::<abilities::choices::Files>()
         .init_resource::<abilities::picker::Picker>()

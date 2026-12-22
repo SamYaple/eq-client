@@ -349,7 +349,7 @@ pub(crate) fn interrupt_walk(
     let steering = look.as_ref().is_some_and(|look| look.players());
     if crate::keys::movement::requested(&map, &native, &[], steering) {
         let reason = if script.walking() {
-            "walk interrupted by character movement input"
+            super::map_walk::TAKEN_OVER
         } else {
             "script interrupted by character movement input"
         };

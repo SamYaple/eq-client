@@ -648,6 +648,36 @@ fn map_controls_name_the_maps_own_buttons_and_rows() {
 }
 
 #[test]
+fn a_walk_from_the_map_starts_from_a_spot_or_its_own_buttons() {
+    let base = std::path::Path::new(".");
+    assert_eq!(
+        parse(
+            concat!(
+                "right_click(\"map_spot\", -120, 45)\n",
+                "click(\"map_walk\", \"selected\")\n",
+                "click(\"map_walk\", \"landmark\")\n",
+            ),
+            base
+        )
+        .unwrap(),
+        [
+            Step::RightClick(ClickTarget::MapSpot(-120, 45)),
+            Step::Click(ClickTarget::MapWalk(false)),
+            Step::Click(ClickTarget::MapWalk(true)),
+        ]
+    );
+    for line in [
+        "click(\"map_spot\", -120, 45)",
+        "right_click(\"map_spot\", -120)",
+        "right_click(\"map_spot\", 1.5, 45)",
+        "right_click(\"map_spot\", 40000, 45)",
+        "click(\"map_walk\", \"stop\")",
+    ] {
+        assert!(parse(&format!("{line}\n"), base).is_err(), "{line}");
+    }
+}
+
+#[test]
 fn book_edit_names_each_spellbook_ordering_button() {
     let base = std::path::Path::new(".");
     for (word, edit) in [

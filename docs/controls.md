@@ -373,6 +373,27 @@ alongside the existing saved window placement. Search supports **Ctrl+V** paste;
 The map cannot reveal entities the server has not sent. An old false
 `map_where_off` setting no longer disables this local feature.
 
+### Walking from the map
+
+Turn on **Options > QoL > Dangerous > Walk From the Map** first. It starts off
+for every character, and it works on every server type that lists gameplay
+departures. Then **right-click** a spot on the map, or a character's marker, and
+your character walks there. **Walk** beside **Target** goes to the pinned
+character, and **Walk to selected** in **Landmarks** goes to the selected one.
+
+The walk takes the same way a script's `walk_to` does: around walls, through
+doors, and by lifts and teleporter pads. The map draws it as a yellow line. A
+right-click on a place with several floors picks one you can walk to, nearest
+your own height. A character is walked up to where they stood as the walk
+began; it does not follow them.
+
+Any movement key ends the walk, and so do **Stop Walking** on the map and
+leaving the zone. Chat, windows, the camera and switching to another
+application don't. Chat says when you arrive, or why you stopped. You must be
+standing to begin, and a running script must end first. A script can walk from
+the map too; see [Map controls](scripts/targets.md#map-controls). Nothing fights, casts
+or avoids enemies for you.
+
 ## Chat and links
 
 Chat has All/channel tabs, unread counts and independent scrolling, retaining up

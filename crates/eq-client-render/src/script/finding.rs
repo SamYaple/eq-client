@@ -310,7 +310,7 @@ pub(super) fn find(target: ClickTarget, buttons: &Buttons, layout: &Layout) -> O
             ClickTarget::Page(forward) => page.is_some_and(|page| page.0 == forward),
             ClickTarget::Combine(slot) => combine.is_some_and(|combine| combine.0.0 == slot),
             ClickTarget::MapEndFind => map.2,
-            ClickTarget::MapLabel(_) => map.3,
+            ClickTarget::MapLabel(_) | ClickTarget::MapSpot(..) => map.3,
             ClickTarget::MapVisibility(layer, _) => map.0 == Some(&MapButton::Layer(layer)),
             ClickTarget::Map(action) => map.0.is_some_and(|button| *button == action),
             ClickTarget::MapControl(control) => {
@@ -349,7 +349,9 @@ pub(super) fn find(target: ClickTarget, buttons: &Buttons, layout: &Layout) -> O
             | ClickTarget::Spawn { .. }
             | ClickTarget::Object { .. }
             | ClickTarget::Door { .. } => false,
-            ClickTarget::Dialog { .. } => named.is_some_and(|named| named.0 == target),
+            ClickTarget::Dialog { .. } | ClickTarget::MapWalk(_) => {
+                named.is_some_and(|named| named.0 == target)
+            }
             ClickTarget::BookRow(_)
             | ClickTarget::BookPlace(_)
             | ClickTarget::BookPage(_)

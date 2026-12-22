@@ -191,6 +191,13 @@ pub(super) fn aim_click(
                 .and_then(|local| aim.local_point(heading, local))
                 .ok_or("the map label is missing, hidden or ambiguous")?,
         ),
+        ClickTarget::MapSpot(x, y) => Some(
+            aim.map
+                .as_ref()
+                .and_then(|map| map.spot_point([x, y].map(f32::from)))
+                .and_then(|local| aim.local_point(heading, local))
+                .ok_or("the map does not show that spot")?,
+        ),
         ClickTarget::Slider(_, percent) => match buttons.get(heading) {
             Ok((.., (Some(slider), ..))) => {
                 aim.across(heading, slider.across(f32::from(percent) / 100.0))

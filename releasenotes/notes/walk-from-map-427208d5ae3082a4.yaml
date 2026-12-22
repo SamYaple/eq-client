@@ -1,0 +1,5 @@
+features:
+  - |-
+    Right-click a place or a character on the map and your character walks there, around walls, through doors, and by lifts and teleporter pads. Any movement key or **Stop Walking** ends it. Turn it on with **Options → QoL → Dangerous → Walk From the Map**. It starts off.
+  - |-
+    Scripts can start a walk from the map too. Use `right_click("map_spot", x, y)` for a place, right-click a character's marker, or click a Walk button with `click("map_walk", "selected")`. The script goes on once you arrive.

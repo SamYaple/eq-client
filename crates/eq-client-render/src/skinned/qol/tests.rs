@@ -290,6 +290,7 @@ fn dangerous_section_groups_the_existing_choices_and_run_speed() {
         Fix::KeepCampingWhenHit,
         Fix::MeleePositioning,
         Fix::WalkThroughObjects,
+        Fix::WalkFromMap,
         Fix::MemorizeWhileStanding,
         Fix::IgnoreEnvironmentalDamage,
         Fix::GillsForDays,
