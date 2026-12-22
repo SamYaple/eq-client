@@ -1,0 +1,11 @@
+{"build":null,"client":"Titanium","scale":1.0,"schema":1,"size":[1280,720],"ui_scale":1.0,"windows":[]}
+{"did":[{"admission":1}],"us":0}
+{"quiet_us":[16000]}
+{"did":[{"opened":"confirmation"},{"asks":["Translocate",1]}],"news":["Game/TranslocateOffer"],"us":16000}
+{"quiet_us":[16000,16000,16000,16000,16000,16000,16000]}
+{"at":[0.5,0.5],"input":[{"move":[560.0,392.0]},{"down":"left"}],"on":{"id":"Yes_Button","window":"confirmation"},"us":16000}
+{"quiet_us":[16000,16000,16000]}
+{"at":[0.5,0.5],"did":[{"clicked":{"id":"Yes_Button","window":"confirmation"}},{"closed":"confirmation"},{"asks":null}],"input":[{"up":"left"}],"on":{"id":"Yes_Button","window":"confirmation"},"us":16000}
+{"quiet_us":[16000,16000]}
+{"did":[{"opened":"confirmation"},{"asks":["Translocate",2]}],"news":["Game/TranslocateOffer"],"us":16000}
+{"quiet_us":[16000,16000]}

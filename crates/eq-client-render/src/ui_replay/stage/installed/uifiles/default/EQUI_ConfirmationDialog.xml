@@ -1,0 +1,8 @@
+<XML>
+<!-- Made for the replays: a plain confirmation dialog with the controls the client binds. -->
+<STMLbox item="Words"><ScreenID>CD_TextOutput</ScreenID><Location><X>10</X><Y>10</Y></Location><Size><CX>280</CX><CY>60</CY></Size></STMLbox>
+<Button item="Yes"><ScreenID>Yes_Button</ScreenID><Location><X>20</X><Y>80</Y></Location><Size><CX>80</CX><CY>24</CY></Size><Text>Yes</Text></Button>
+<Button item="No"><ScreenID>No_Button</ScreenID><Location><X>200</X><Y>80</Y></Location><Size><CX>80</CX><CY>24</CY></Size><Text>No</Text></Button>
+<Button item="Ok"><ScreenID>OK_Button</ScreenID><Location><X>110</X><Y>80</Y></Location><Size><CX>80</CX><CY>24</CY></Size><Text>OK</Text></Button>
+<Screen item="ConfirmationDialogBox"><Location><X>500</X><Y>300</Y></Location><Size><CX>300</CX><CY>120</CY></Size><Pieces>Words</Pieces><Pieces>Yes</Pieces><Pieces>No</Pieces><Pieces>Ok</Pieces></Screen>
+</XML>

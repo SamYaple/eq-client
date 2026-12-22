@@ -536,12 +536,14 @@ type Definitions<'w> = (
     Option<Res<'w, super::options::OptionsState>>,
 );
 
-/// Session input and the viewer-local ordinal used to trace its application.
+/// Session input, the viewer-local ordinal used to trace its application and
+/// the interface recording that notes when it came.
 type ReceiveContext<'w, 's> = (
     Res<'w, Updates>,
     Option<Res<'w, super::login::FrontEnd>>,
     Option<ResMut<'w, super::outbox::Outbox>>,
     Local<'s, u64>,
+    Option<ResMut<'w, super::ui_replay::Tape>>,
 );
 
 /// Applies the session's news to the world and shows what it changed. The
@@ -553,7 +555,7 @@ type ReceiveContext<'w, 's> = (
 )]
 pub(super) fn receive(
     mut commands: Commands,
-    (updates, front, outbox, mut damage_trace_ordinal): ReceiveContext<'_, '_>,
+    (updates, front, outbox, mut damage_trace_ordinal, mut tape): ReceiveContext<'_, '_>,
     definitions: Definitions<'_>,
     mut state: ResMut<OnlineState>,
     mut panels: Panels,
@@ -591,7 +593,12 @@ pub(super) fn receive(
             }
         })
         .take(BATCH)
-        .inspect(|_| taken += 1)
+        .inspect(|update| {
+            taken += 1;
+            if let Some(tape) = tape.as_deref_mut() {
+                tape.news(update);
+            }
+        })
         // Provider facts precede the admission/loading gate. The producer binding
         // is retained verbatim, including for old queued Connecting notifications.
         .filter(|update| {

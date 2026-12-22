@@ -962,6 +962,8 @@ pub(crate) struct Typing {
     pub composing: bool,
     /// The boxes, other than the chat line, that hold the keyboard.
     fields: Holders,
+    /// Those that held it at any time since [`Typing::take_held`].
+    held: Holders,
     /// The quantity window's number is selected, as it is when the window
     /// opens: the next digit replaces it.
     pub amount_selected: bool,
@@ -1167,6 +1169,17 @@ impl Typing {
     /// a box that takes the keyboard from another says so itself.
     pub(crate) const fn set(&mut self, field: Holder, held: bool) {
         self.fields.set(field, held);
+        if held {
+            self.held.set(field, true);
+        }
+    }
+
+    /// Whether a box other than the chat line held the keyboard at any time
+    /// since this was asked before, though it may have let go again.
+    pub(crate) const fn take_held(&mut self) -> bool {
+        let held = !self.held.is_empty();
+        self.held = Holders(0);
+        held
     }
 
     /// Whether another reader should skip keyboard input owned by the book.

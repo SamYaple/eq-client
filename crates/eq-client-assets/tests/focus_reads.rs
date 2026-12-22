@@ -66,6 +66,16 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "tells the code editor's own library whether the editor has the keyboard",
     ),
     (
+        "crates/eq-client-render/src/ui_replay/record.rs",
+        3,
+        "records it for a replay, off by default",
+    ),
+    (
+        "crates/eq-client-render/src/ui_replay/stage.rs",
+        6,
+        "gives a recorded change back to the client in a replay test",
+    ),
+    (
         "crates/eq-client-render/src/windows/latency.rs",
         1,
         "a diagnostic trace, off by default, times only the player's own input",

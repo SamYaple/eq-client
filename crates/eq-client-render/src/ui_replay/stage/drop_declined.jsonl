@@ -1,0 +1,15 @@
+{"build":null,"client":"Titanium","scale":1.0,"schema":1,"size":[1280,720],"ui_scale":1.0,"windows":["inventory"]}
+{"did":[{"admission":1}],"us":0}
+{"quiet_us":[16000]}
+{"news":["Game/Inventory/Snapshot","Game/Coins","Game/CoinsElsewhere"],"us":16000}
+{"quiet_us":[16000,16000,16000,16000,16000,16000,16000]}
+{"at":[0.5,0.5],"input":[{"move":[356.0,226.0]},{"down":"left"}],"on":{"id":"#5","window":"inventory"},"us":16000}
+{"quiet_us":[16000]}
+{"at":[0.5,0.5],"did":[{"clicked":{"id":"#5","window":"inventory"}},{"opened":"confirmation"},{"asks":["DropItem",1]}],"input":[{"up":"left"}],"on":{"id":"#5","window":"inventory"},"us":16000}
+{"quiet_us":[16000,16000,16000,16000,16000,16000,16000]}
+{"at":[0.5,0.5],"input":[{"move":[740.0,392.0]},{"down":"left"}],"on":{"id":"No_Button","window":"confirmation"},"us":16000}
+{"quiet_us":[16000,16000,16000]}
+{"at":[0.5,0.5],"did":[{"clicked":{"id":"No_Button","window":"confirmation"}},{"closed":"confirmation"},{"asks":null}],"input":[{"up":"left"}],"on":{"id":"No_Button","window":"confirmation"},"us":16000}
+{"quiet_us":[16000,16000,16000]}
+{"news":["Game/Inventory/Cursor","Game/Inventory/Remove"],"us":16000}
+{"quiet_us":[16000,16000,16000]}

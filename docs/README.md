@@ -31,6 +31,7 @@
 | [Script workbench](scripts/README.md) | In-game editing, examples, language, UI targets and execution controls |
 | [Support and validation](../SUPPORT.md) | What this client adds to the server feature table, its limits and evidence requirements |
 | [Architecture](../ARCHITECTURE.md) | Module ownership, command flow, async work and extension contracts |
+| [Interface timing replays](ui-replay.md) | Recording which frame input and updates fell in, and replaying it offline in a test |
 | [Crash and hang reports](crash-reports.md) | What the client writes on this PC when it panics, hangs or ends without a word, and how to file a report |
 | [Development](development.md) | Builds, checks, dependency updates and documentation maintenance |
 | [Releasing](releasing.md) | How a version is built, checked and published |
