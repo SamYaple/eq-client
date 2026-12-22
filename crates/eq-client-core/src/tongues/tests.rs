@@ -273,3 +273,54 @@ fn the_tag_names_a_tongue_known_past_24_on_channel_14_or_from_a_game_master() {
     assert!(named(&[100, 0, 0, 0], 14, false));
     assert!(named(&[100, 0, 0, 0], 8, true));
 }
+
+#[test]
+fn a_link_with_no_label_leaves_the_words_around_it_whole() {
+    // The decoder gives a link with an empty label an empty place, and the
+    // text after it may start with any character.
+    for (text, at) in [
+        ("\u{fffd}", 0),
+        ("\u{e9}lan", 0),
+        ("hail \u{e9}lan", 5),
+        ("hail friend", 0),
+        ("hail friend", 5),
+        ("hail", 4),
+    ] {
+        let mut message = said(text, 3, 0).message;
+        message.item_links.push(link("", at));
+        let tokens = tokens(&mut message);
+        join(&mut message, tokens);
+        assert_eq!(
+            message.text.split_whitespace().collect::<Vec<_>>(),
+            text.split_whitespace().collect::<Vec<_>>(),
+            "{text:?} at {at}"
+        );
+        assert_eq!(message.item_links.len(), 1, "{text:?} at {at}");
+
+        // The whole path a heard line takes, at every stage.
+        let mut line = said(text, 3, 0);
+        line.message.item_links.push(link("", at));
+        hear(
+            &mut line,
+            &Hearing {
+                listener_stage: true,
+                ..hearing(&[100, 0, 0, 0])
+            },
+        );
+        assert_eq!(line.message.item_links.len(), 1, "{text:?} at {at}");
+    }
+}
+
+#[test]
+fn a_heard_link_with_no_label_before_any_byte_is_kept() {
+    // As the server sends it: a Titanium link's delimiters and body with
+    // nothing between the body and the end, then a byte that isn't UTF-8.
+    let mut bytes = vec![0x12];
+    bytes.extend([b'0'; 45]);
+    bytes.extend([0x12, 0xe9]);
+    let mut line = said("", 3, 0);
+    line.message = eq_network_game::chat::message(&bytes, false);
+    hear(&mut line, &hearing(&[100]));
+    assert_eq!(line.message.text.trim(), "\u{fffd}");
+    assert_eq!(line.message.item_links.len(), 1);
+}

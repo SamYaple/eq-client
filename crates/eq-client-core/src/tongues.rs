@@ -244,7 +244,8 @@ fn tokens(message: &mut Message) -> Vec<Token> {
             if !word.is_empty() {
                 tokens.push(Token::Word(std::mem::take(&mut word)));
             }
-            index = link.text_end.max(index + 1);
+            // A link with no label takes up none of the text.
+            index = link.text_end.max(index);
             tokens.push(Token::Link(link));
             continue;
         }

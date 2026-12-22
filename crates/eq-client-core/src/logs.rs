@@ -2,7 +2,10 @@
 //! GINA, `GamParse` and `EQLogParser` read: one file per character and server
 //! in the installation's `Logs` folder, a line per message in the chat's
 //! words, stamped with the local time.
-use crate::chat::{ChannelName, ChatLine, Source};
+use crate::{
+    chat::{ChannelName, ChatLine, Source},
+    file_names::bare_name,
+};
 
 /// The official client's line as `/log` turns logging on (`eqstr_us.txt`),
 /// which a front end shows where the installation has it.
@@ -15,10 +18,11 @@ pub const LOGGING_ON_TEXT: &str = "Your chat log is on.";
 pub const LOGGING_OFF_TEXT: &str = "Your chat log is off.";
 
 /// The log file's name for a character on a server, by the server's short
-/// name: `eqlog_<character>_<server>.txt`.
+/// name: `eqlog_<character>_<server>.txt`, kept to one file in the `Logs`
+/// folder ([`bare_name`]).
 #[must_use]
 pub fn file_name(character: &str, server: &str) -> String {
-    format!("eqlog_{character}_{server}.txt")
+    bare_name(&format!("eqlog_{character}_{server}.txt"))
 }
 
 /// A log line: the local time in brackets, as `[Thu Oct 02 02:41:05 2026]`,
@@ -205,6 +209,31 @@ mod tests {
         assert_eq!(
             file_name("Examplar", "ExampleWorld"),
             "eqlog_Examplar_ExampleWorld.txt"
+        );
+    }
+
+    #[test]
+    fn a_log_name_stays_one_file_in_the_logs_folder() {
+        // Ordinary world names, with every mark a file name may hold, are
+        // kept as the server gives them.
+        for server in ["P1999Green", "my-world_2.test", "a+b(c)'!~"] {
+            assert_eq!(
+                file_name("Examplar", server),
+                format!("eqlog_Examplar_{server}.txt")
+            );
+        }
+        // A world name may be any printable ASCII.
+        assert_eq!(
+            file_name("Examplar", "x\\..\\..\\notes"),
+            "eqlog_Examplar_x_.._.._notes.txt"
+        );
+        assert_eq!(
+            file_name("Examplar", "x/../../notes"),
+            "eqlog_Examplar_x_.._.._notes.txt"
+        );
+        assert_eq!(
+            file_name("Examplar", "x:stream"),
+            "eqlog_Examplar_x_stream.txt"
         );
     }
 

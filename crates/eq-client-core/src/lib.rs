@@ -15,6 +15,7 @@ pub mod doors;
 pub mod emotes;
 pub mod entities;
 pub mod environment;
+pub mod file_names;
 pub mod gaps;
 mod generations;
 pub mod ground;

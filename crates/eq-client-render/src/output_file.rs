@@ -29,6 +29,7 @@
 use super::chat::{ChatState, Said};
 use bevy::prelude::*;
 use eq_client_core::{
+    file_names::bare_name,
     guild::GuildMember,
     inventory::{Inventory, InventorySlot},
     listing::GuildRank,
@@ -111,32 +112,6 @@ impl Asked {
 /// game's folder ([`bare_name`]).
 fn destination(folder: &Path, typed: Option<&str>, default: &str) -> PathBuf {
     folder.join(typed.map_or_else(|| bare_name(default), str::to_owned))
-}
-
-/// A default file name as one bare file name: each character Windows
-/// refuses in a name (path separators, a drive's colon, `*?"<>|` and
-/// control characters) becomes `_`, and a name that is only dots or blank
-/// becomes `_`. This client's own guard: a guild or character name from
-/// the server can't place a file outside the game's folder.
-pub(crate) fn bare_name(name: &str) -> String {
-    let bare: String = name
-        .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    if bare
-        .trim_matches(|c: char| c == '.' || c.is_whitespace())
-        .is_empty()
-    {
-        "_".to_owned()
-    } else {
-        bare
-    }
 }
 
 /// What an inventory row says of the item in a slot.
