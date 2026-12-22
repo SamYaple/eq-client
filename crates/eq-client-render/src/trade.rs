@@ -36,6 +36,9 @@ pub(crate) use merchant::{
     ChosenPicture, MerchantRows, MerchantSlot, chosen, fill as fill_wares, picture,
 };
 
+/// Why nothing is looted while the cursor holds an item.
+const CURSOR_FULL: &str = "Your cursor must be empty to loot.";
+
 /// The open loot and merchant windows: what they show besides the world's
 /// lists, which say what is on the corpse and for sale.
 #[derive(Resource, Default)]
@@ -47,6 +50,9 @@ pub(super) struct TradeState {
     right_clicked: Option<(u64, u16)>,
     /// Whether the player asked for everything on the open corpse.
     loot_all: bool,
+    /// The admission and corpse whose looting waits for an empty cursor, as
+    /// the chat has said.
+    waits_for_cursor: Option<(u64, u16)>,
     /// Whether the merchant window is on the player's screen, as last drawn.
     /// The world says whether a shop is open; this only says what a press on
     /// a carried item was made at, in the frame the shop opens or closes.
@@ -110,12 +116,18 @@ impl TradeState {
                 .loot()
                 .is_some_and(|loot| loot.items.contains_key(&place));
         if ready && !loot_clicks::cursor_empty(world) {
-            chat.history.push(super::chat::system_line(
-                "Your cursor must be empty to loot.",
-            ));
+            chat.history.push(super::chat::system_line(CURSOR_FULL));
             return false;
         }
         ready
+    }
+
+    /// Says that looting everything on a corpse waits for an empty cursor,
+    /// once until the cursor empties or the player asks again.
+    fn wait_for_cursor(&mut self, corpse: (u64, u16), chat: &mut super::chat::ChatState) {
+        if self.waits_for_cursor.replace(corpse) != Some(corpse) {
+            chat.history.push(super::chat::system_line(CURSOR_FULL));
+        }
     }
 
     /// The spawn a scene click or the Use key asked to use, until taken.
@@ -504,6 +516,9 @@ pub(super) fn input(
         eq_client_core::no_drop::LootNoDrop::Take
     };
     trade.follow(online.world());
+    if loot_clicks::cursor_empty(online.world()) {
+        trade.waits_for_cursor = None;
+    }
     inventory.refresh_merchant(&trade, online.world());
     if trade.chosen().is_some() && trade.merchant_choice.is_none() {
         trade.merchant_choice = trade.quantity_selection(online.world());
@@ -747,6 +762,7 @@ pub(super) fn input(
                     ));
                 } else if online.world().loot().is_some() {
                     trade.loot_all = true;
+                    trade.waits_for_cursor = None;
                 }
             }
             Action::EndLoot => {
@@ -887,7 +903,6 @@ pub(super) fn input(
         .filter(|()| !crate::spellbook::action_pending(online.world()))
         .filter(|()| !online.world().ability_reply_pending())
         .filter(|()| !trade.range.closing(online.world()))
-        .filter(|()| loot_clicks::cursor_empty(online.world()))
         .filter(|()| online.world().loot_continuation().automatic())
         .and(online.world().loot())
         .filter(|loot| loot.listed)
@@ -905,6 +920,11 @@ pub(super) fn input(
             (loot.corpse_id, place, held)
         });
     match next {
+        Some((corpse_id, place, _)) if !loot_clicks::cursor_empty(online.world()) => {
+            if place.is_some() {
+                trade.wait_for_cursor((session_id, corpse_id), &mut chat);
+            }
+        }
         Some((_, None, true)) => {
             trade.loot_all = false;
         }
@@ -934,7 +954,7 @@ pub(super) fn input(
         && buttons.iter().next().is_none()
         && matches!(*escape, super::escape::Escape::Unused)
     {
-        trade.open_automatic(&mut online, &outbox, stamp);
+        trade.open_automatic(&mut online, &outbox, stamp, &mut chat);
     }
 }
 

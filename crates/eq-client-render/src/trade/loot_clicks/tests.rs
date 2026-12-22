@@ -701,6 +701,48 @@ fn loot_casting_take_all_waits_with_work_intact_even_with_manual_opt_in() {
 }
 
 #[test]
+fn loot_all_says_once_that_an_item_on_the_cursor_holds_it() {
+    use crate::online::{OnlineState, testing};
+    let (mut app, rx, _) = fixture(false, false);
+    let hold = |app: &mut App, held: bool| {
+        let mut item = crate::preview::items().remove(0);
+        item.slot = InventorySlot::CURSOR;
+        testing::inventory(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            InventoryUpdate::Snapshot(if held { vec![item] } else { Vec::new() }),
+        );
+    };
+    let said = |app: &App| {
+        app.world()
+            .resource::<crate::chat::ChatState>()
+            .history
+            .lines(eq_client_core::chat::ChatTab::System)
+            .iter()
+            .filter(|(_, line)| line.message.text == super::super::CURSOR_FULL)
+            .count()
+    };
+    let all = app
+        .world_mut()
+        .spawn((Button, Action::TakeAll, Interaction::None))
+        .id();
+    hold(&mut app, true);
+    crate::clicks::testing::click(&mut app, all);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(rx.try_recv().is_err());
+    assert_eq!(said(&app), 1);
+    // The player asks again and is told again.
+    crate::clicks::testing::click(&mut app, all);
+    assert_eq!(said(&app), 2);
+    // It goes on by itself once the cursor is empty, and says nothing more.
+    hold(&mut app, false);
+    app.update();
+    request(&app, &rx, true);
+    assert_eq!(said(&app), 2);
+}
+
+#[test]
 fn loot_casting_refused_take_never_asks_no_drop_after_the_hold_clears() {
     use crate::online::{OnlineState, testing};
     for skin in [false, true] {
