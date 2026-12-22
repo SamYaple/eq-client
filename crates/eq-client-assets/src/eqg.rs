@@ -120,6 +120,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         point_lights: lights::from_descriptor(&descriptor, short_name)?,
         day_light: crate::lighting::day_light(eq_directory),
         sky_light: None,
+        own_ambient: [0.0; 3],
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),

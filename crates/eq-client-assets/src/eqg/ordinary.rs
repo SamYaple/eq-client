@@ -148,6 +148,7 @@ impl<'a> Read<'a> {
                 .then(|| crate::lighting::day_light(directory))
                 .flatten(),
             sky_light: None,
+            own_ambient: [0.0; 3],
             textures: Vec::new(),
             models: Vec::new(),
             objects: Vec::new(),

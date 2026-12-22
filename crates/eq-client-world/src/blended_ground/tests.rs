@@ -2,12 +2,8 @@ use super::*;
 use bevy::{
     asset::RenderAssetUsages,
     core_pipeline::tonemapping::Tonemapping,
-    render::{
-        render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages},
-        view::screenshot::{Screenshot, ScreenshotCaptured},
-    },
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use std::time::{Duration, Instant};
 
 const PICTURES: [[u8; 3]; 3] = [[100, 80, 60], [40, 60, 120], [140, 120, 100]];
 
@@ -89,46 +85,17 @@ fn a_ground_is_dressed_once_and_again_after_its_pictures_change() {
     assert_eq!(materials.get(after).unwrap().extension.second, next);
 }
 
-#[derive(Default, Resource)]
-struct Captured(Option<[u8; 4]>);
-
-fn pixel(app: &mut App, image: &Handle<Image>) -> [u8; 4] {
-    for _ in 0..12 {
-        app.update();
-    }
-    app.world_mut()
-        .spawn(Screenshot::image(image.clone()))
-        .observe(
-            |event: On<ScreenshotCaptured>, mut pixels: ResMut<Captured>| {
-                let bytes = event.image.data.as_ref().expect("pixel data");
-                let middle = bytes.len() / 2 + usize::try_from(event.image.width()).unwrap() * 2;
-                pixels.0 = Some(bytes[middle..middle + 4].try_into().unwrap());
-            },
-        );
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        app.update();
-        if let Some(pixel) = app.world_mut().resource_mut::<Captured>().0.take() {
-            return pixel;
-        }
-        assert!(Instant::now() < deadline, "no screenshot");
-    }
-}
-
 #[test]
 #[ignore = "requires a GPU adapter, but no desktop window or game session"]
 fn a_ground_is_drawn_from_both_pictures_by_its_shares_under_either_light() {
     let mut app = crate::testing::gpu_app(|app| {
         crate::rich_light::register(app);
         register(app);
-        app.init_resource::<Captured>()
-            .insert_resource(ClearColor(Color::BLACK))
+        app.insert_resource(ClearColor(Color::BLACK))
             .add_systems(Update, dress);
     });
-    let mut target = Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None);
-    target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    let target = crate::testing::target(&mut app);
     let mut images = app.world_mut().resource_mut::<Assets<Image>>();
-    let target = images.add(target);
     let [first, second, coverage] = PICTURES.map(|rgb| images.add(picture(rgb)));
     app.world_mut().spawn((
         Camera3d::default(),
@@ -172,7 +139,7 @@ fn a_ground_is_drawn_from_both_pictures_by_its_shares_under_either_light() {
                 BlendedGround::new(second.clone(), coverage.clone(), 0.05),
             ))
             .id();
-        let drawn = pixel(&mut app, &target);
+        let drawn = crate::testing::pixel(&mut app, &target);
         let expected = blended(shares, light);
         println!("active {active}, shares {shares:?}, light {light}: {drawn:?} for {expected:?}");
         for (drawn, expected) in drawn.into_iter().zip(expected) {

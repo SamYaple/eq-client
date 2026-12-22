@@ -1,0 +1,4 @@
+fixes:
+  - "Dungeons and other zones without a sky were too dark or tinted by nearby lamps. Walls, floors and placed objects now take the light the original gives them. In North Kaladim and the Erudin palace that includes the zone's own soft light."
+  - "Fog now ends at the **Far Clip Plane** in every zone, so moving the slider moves the fog as in the original. Distant scenery also fades to the fog's colour evenly, where dark scenery used to show through."
+  - "A torch or lantern with a flame goes out while its bearer is in water. Magic lights keep burning."

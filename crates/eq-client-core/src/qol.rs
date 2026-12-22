@@ -85,8 +85,8 @@ pub enum Fix {
     /// falloff and a flame's flicker, the player's light casts shadows
     /// when [`Fix::TorchShadows`] asks for them, surfaces take a soft highlight and the camera a
     /// soft glow. Without a sky or a day, each room keeps its lamps' colours as a
-    /// smooth wash and a tone curve takes the place of clipped colours;
-    /// with both, the day is unchanged and the lamps and torches show by
+    /// smooth wash, and where no day comes a tone curve takes the place of
+    /// clipped colours; with both, the day is unchanged and the lamps and torches show by
     /// night. Experimental (Adam's request of 11-24); off, every zone draws
     /// as before.
     RichLighting,

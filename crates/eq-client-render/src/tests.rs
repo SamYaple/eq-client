@@ -388,6 +388,7 @@ fn the_camera_starts_behind_the_player_and_turns_behind_them_on_each_zone_entry(
                 point_lights: Vec::new(),
                 day_light: None,
                 sky_light: None,
+                own_ambient: [0.0; 3],
                 textures: Vec::new(),
                 models: Vec::new(),
                 objects: Vec::new(),

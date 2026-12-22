@@ -9,21 +9,18 @@ use eq_client_core::{
 use eq_client_state::online::testing as session;
 
 #[test]
-fn the_base_lifts_every_vertex_by_a_little_of_the_zone_ambient() {
-    let inputs = lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None);
-    // A palace vertex: its own light, no ambient weight.
-    let engine = zone_light::base_light([200, 100, 0, 0], inputs, None);
+fn the_base_gives_back_a_little_of_the_ambient_a_vertex_goes_without() {
+    let inputs =
+        lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None, (0.1, [0.0; 3]));
     let tuning = Tuning::default();
-    let fill = tuning.fill;
-    let rich = base(
-        (Effect::Region, [200, 100, 0, 0]),
-        inputs,
-        None,
-        &[],
-        &tuning,
-    );
-    for channel in 0..3 {
-        assert!((rich[channel] - engine[channel] - fill * 0.5).abs() < 1e-5);
+    // A palace vertex with its own light and no ambient, and one in the open.
+    for (alpha, fill) in [(0, tuning.fill), (255, 0.0)] {
+        let baked = [200, 100, 0, alpha];
+        let engine = zone_light::base_light(baked, inputs, None);
+        let rich = base((Effect::Region, baked), inputs, None, &[], &tuning);
+        for channel in 0..3 {
+            assert!((rich[channel] - engine[channel] - fill * 0.5).abs() < 1e-5);
+        }
     }
 }
 
@@ -60,7 +57,8 @@ fn lamp() -> PlacedLight {
 #[test]
 fn the_wash_tints_by_the_lights_nearby_and_fades_smoothly_to_nothing() {
     let tuning = Tuning::default();
-    let inputs = lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None);
+    let inputs =
+        lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None, (0.1, [0.0; 3]));
     let near = near(&[lamp()], ([0.0; 3], [200.0, 0.0, 0.0]), &tuning);
     assert_eq!(near.len(), 1);
     let alone = base((Effect::Region, [0, 0, 0, 0]), inputs, None, &[], &tuning);
@@ -93,6 +91,11 @@ pub(crate) fn palace() -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
 }
 
 fn zone(sky: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
+    // A palace, or an open zone with a day.
+    zone_of(sky, if sky == 0 { 4 } else { 2 })
+}
+
+fn zone_of(sky: u8, time_type: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
     let mut online = OnlineState::new(true);
     let mut own = session::player(7);
     own.appearance.light = 2;
@@ -101,8 +104,7 @@ fn zone(sky: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
         &mut online,
         [WorldEvent::Sky(ZoneSky {
             sky,
-            // A palace, or an open zone with a day.
-            time_type: if sky == 0 { 4 } else { 2 },
+            time_type,
             fog: [Fog {
                 color: [0; 3],
                 near: 0.0,
@@ -120,6 +122,7 @@ fn zone(sky: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
     let positions = vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 0.0, 100.0]];
     scene.meshes.push(lighting::LitMesh {
         effect: Effect::Region,
+        faces: Vec::new(),
         offset: 0,
         mesh: mesh.clone(),
         light: vec![[100, 50, 0, 0]; 3],
@@ -299,7 +302,8 @@ fn rich_lighting_swaps_the_zone_in_and_out_whole() {
         Some(bevy::mesh::VertexAttributeValues::Float32x4(colours)) => colours.clone(),
         other => panic!("no vertex colours: {other:?}"),
     };
-    let inputs = lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None);
+    let inputs =
+        lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None, (0.1, [0.0; 3]));
     assert_eq!(
         colours[1],
         zone_light::vertex_colour(base(
@@ -352,6 +356,26 @@ fn outdoors_lights_wait_for_the_night_and_keep_their_strength_through_it() {
     // One stop down: drawn at twice, graded back to half the strength.
     assert!((outdoor_scale(-1.0) - 1.0).abs() < 1e-6);
     assert!((outdoor_scale(-2.0) - 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_day_without_a_sky_takes_no_tone_curve() {
+    // Everfrost: coloured by vertex like the palace, and lit by the day.
+    let (mut app, ..) = zone_of(0, 2);
+    set(&mut app, true);
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let state = world.resource::<RichState>();
+    assert!(state.interior());
+    // The lights keep to the room the base leaves instead.
+    assert_eq!(state.limits, Vec4::new(1.5, 0.0, 0.0, 1.0));
+    let (tone, glow) = world
+        .query::<(&Tonemapping, Has<Bloom>)>()
+        .single(world)
+        .unwrap();
+    assert_eq!(*tone, Tonemapping::Linear);
+    assert!(glow);
 }
 
 #[test]

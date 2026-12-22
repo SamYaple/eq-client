@@ -93,7 +93,7 @@ cargo run -p eq-client --release --locked -- --eq-dir "/path/to/EverQuest" --off
 | Option | Preview |
 | --- | --- |
 | `--demo-player` | Only a synthetic player, so the compass, name and player windows show |
-| `--demo-sky SKY,TIME_TYPE,RED,GREEN,BLUE,NEAR,FAR` | Light the `--demo-player` zone by the sky and fog its server would send |
+| `--demo-sky SKY,TIME_TYPE,RED,GREEN,BLUE,NEAR,FAR[,CLIP]` | Light the `--demo-player` zone by the sky and fog its server would send. `CLIP` is the zone's farthest clip distance, where the fog then ends |
 | `--demo-entities` | Synthetic moving player/creature examples |
 | `--demo-inventory` | Synthetic equipment, bags and cursor interactions |
 | `--demo-bank` | Personal storage; requires `--demo-inventory` |

@@ -3,7 +3,7 @@
 //! Titanium zone is coloured per vertex by `lighting`, by the sun too where
 //! the zone follows the day ([`follows_day`], `docs/zone-lighting.md`). The outdoor
 //! scene's unlit materials use camera exposure to darken at night. Fog
-//! follows the zone header's distances and color. The hour the sky follows, when dawn and dusk come and
+//! ends at the far clip and takes its depth from the zone's header. The hour the sky follows, when dawn and dusk come and
 //! which zones keep one hour are the installed client's
 //! ([`eq_client_assets::clock::ClientClock`]).
 use crate::camera::OrbitCamera;
@@ -160,7 +160,8 @@ pub fn lighting(sky: &ZoneSky, minute: Option<u16>, look: &DayNight) -> Lighting
 /// The fog, closed in so the scene fades out before the Far Clip Plane cuts
 /// it: the zone's own fog ends no farther than the clip, and a zone with no
 /// fog gets one in the sky's colour over the last fifth once the clip is
-/// nearer than the zone's far clip.
+/// nearer than the zone's far clip. This stands in where the installed
+/// program's own rule isn't read ([`program_fog_range`]).
 fn closed_in(
     fog: Option<([f32; 3], f32, f32)>,
     clip: Option<f32>,
@@ -177,14 +178,34 @@ fn closed_in(
     }
 }
 
-/// Where the fog starts and ends in a zone lit by its own sky: the far clip
-/// distance is its end, and the zone header's two distances give only how deep
-/// it is (eqgame.exe 0x4940e1 and 0x44104c, for the time types that follow
-/// the day). The other zones keep [`closed_in`].
-fn sky_fog_range((near, far): (f32, f32), clip: f32) -> (f32, f32) {
-    let (near, far) = (near.max(30.0), far.max(105.0));
-    let depth = if far < near { 50.0 } else { far - near };
+/// Where the Titanium program's fog starts and ends: the far clip distance is
+/// its end in every zone, and the zone header's two distances give only how
+/// deep it is (eqgame.exe 0x4940e1 and 0x44104c).
+fn program_fog_range(zone: &ZoneSky, clip: f32) -> (f32, f32) {
+    let (mut near, mut far) = (zone.fog[0].near, zone.fog[0].far);
+    if follows_day(zone) {
+        (near, far) = (near.max(30.0), far.max(105.0));
+    }
+    if near < 0.1 && far < 0.1 {
+        (near, far) = (clip - 50.0, clip - 1.0);
+    }
+    near = near.max(0.0);
+    if far < near {
+        far = near + 50.0;
+    }
+    // A header whose distances are the same makes the fog a wall at the clip,
+    // which the shader still needs a depth for.
+    let depth = (far - near).max(1.0);
     ((clip - depth).max(0.0), clip)
+}
+
+/// The colour of the program's fog where the header gives it: grey for black
+/// (0x44104c).
+fn header_fog_colour(zone: &ZoneSky) -> [f32; 3] {
+    match zone.fog[0].color {
+        [0, 0, 0] => [192.0 / 255.0; 3],
+        given => given.map(|channel| f32::from(channel) / 255.0),
+    }
 }
 
 /// Current same-zone distance range before Clear View removes shader fog.
@@ -205,15 +226,16 @@ pub fn find_path_fog_range(
     {
         return None;
     }
-    let fog = world.sky()?.fog[0];
+    let zone = world.sky()?;
+    let clip = crate::camera::clip_distance(client, options, world);
+    if let Some(clip) = clip.filter(|_| eq_client_state::generations::installed(client).fog_read) {
+        let (start, end) = program_fog_range(&zone, clip);
+        return (start.is_finite() && start < end).then_some((start, end));
+    }
+    let fog = zone.fog[0];
     let raw = (fog.near.is_finite() && fog.far.is_finite() && fog.far > fog.near && fog.far > 0.0)
         .then_some(([0.0; 3], fog.near, fog.far));
-    let (_, start, end) = closed_in(
-        raw,
-        crate::camera::clip_distance(client, options, world),
-        world.far_clip(),
-        [0.0; 3],
-    )?;
+    let (_, start, end) = closed_in(raw, clip, world.far_clip(), [0.0; 3])?;
     (start.is_finite() && end.is_finite() && start < end).then_some((start, end))
 }
 
@@ -316,24 +338,36 @@ pub fn update(
                     vision,
                     scene_lights
                         .as_deref()
-                        .and_then(|scene| scene.daytime(lit_minute)),
+                        .and_then(|scene| scene.daytime(&sky, lit_minute)),
                 )
             }),
             darkness,
         );
     }
     let clip = crate::camera::clip_distance(settings.0.installed_client, &options.options, world);
-    // The colour the zone's own sky gives its fog.
-    let own_fog = scene_lights
-        .as_deref()
-        .filter(|_| interior && sky.sky != 0)
-        .and_then(|scene| scene.daytime(lit_minute)?.fog);
-    lit.fog = match (own_fog, clip) {
-        (Some(tint), Some(clip)) => {
-            let (start, end) = sky_fog_range((sky.fog[0].near, sky.fog[0].far), clip);
+    let fog_read = eq_client_state::generations::installed(settings.0.installed_client).fog_read;
+    let sky_off = options
+        .options
+        .presentation
+        .selected(eq_client_core::options::DisplayChoice::Sky)
+        == 0;
+    lit.fog = match clip.filter(|_| fog_read) {
+        Some(clip) => {
+            let (start, end) = program_fog_range(&sky, clip);
+            // A sky that shows gives the fog its own colour. The outdoor look
+            // still mixes the header's with this client's sky.
+            let own = scene_lights
+                .as_deref()
+                .filter(|_| sky.sky != 0 && !sky_off)
+                .and_then(|scene| scene.daytime(&sky, lit_minute)?.fog);
+            let tint = if interior {
+                own.unwrap_or_else(|| header_fog_colour(&sky))
+            } else {
+                lit.fog.map_or(lit.sky, |(tint, _, _)| tint)
+            };
             Some((tint, start, end))
         }
-        _ => closed_in(lit.fog, clip, world.far_clip(), lit.sky),
+        None => closed_in(lit.fog, clip, world.far_clip(), lit.sky),
     };
     if clearly {
         lit.fog = None;
@@ -349,14 +383,7 @@ pub fn update(
         // (EQGraphicsDX9.dll 0x1007f0d6). Masked
         // leaves and other uncovered pixels must reveal that background,
         // while a zone with a sky keeps its own day/night colour.
-        let fog_background = eq_client_state::generations::installed(settings.0.installed_client)
-            .fog_clear_read
-            && (sky.sky == 0);
-        let sky_off = options
-            .options
-            .presentation
-            .selected(eq_client_core::options::DisplayChoice::Sky)
-            == 0;
+        let fog_background = fog_read && sky.sky == 0;
         let background = if fog_background || sky_off {
             lit.fog.map_or(lit.sky, |(tint, _, _)| tint)
         } else {

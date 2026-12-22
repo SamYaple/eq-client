@@ -56,6 +56,7 @@ impl StaticScene {
             SceneLights::new(zone.short_name, zone.point_lights, zone.day_light.as_ref());
         lights.surface_light = zone.surface_light;
         lights.sky = zone.sky_light;
+        lights.own_ambient = zone.own_ambient;
         let mut scene = Self {
             bindings,
             lights,
@@ -83,15 +84,6 @@ impl StaticScene {
     /// Whether the zone is drawn by its baked light, as newer files are.
     fn eqg(&self) -> bool {
         self.lights.surface_light == SurfaceLight::Eqg
-    }
-
-    /// A placed model's effect, by where it stands.
-    fn model_effect(&self, at: [f32; 3]) -> Effect {
-        if self.eqg() {
-            Effect::Model(at)
-        } else {
-            Effect::Region
-        }
     }
 
     fn add_terrain(
@@ -133,10 +125,11 @@ impl StaticScene {
                     light: baked_light(primitive),
                     placed_at: (normals.len() == positions.len())
                         .then(|| (positions.clone(), normals.clone())),
-                    effect: if eqg && ground.is_some() {
-                        Effect::Ground
-                    } else {
-                        Effect::Region
+                    faces: primitive.indices.clone(),
+                    effect: match primitive.material_mode {
+                        _ if eqg && ground.is_some() => Effect::Ground,
+                        MaterialMode::Blended(_) if !eqg => Effect::SeeThrough,
+                        _ => Effect::Region,
                     },
                     additive: eqg && material.is_some_and(|material| material.glows)
                         || primitive.material_mode == MaterialMode::Additive,
@@ -202,27 +195,18 @@ impl StaticScene {
                 RenderAssetUsages::default(),
             ));
             if normals.len() == positions.len() && light.len() == positions.len() {
-                // Each placement of a newer zone takes lights of its own.
-                let parts = if self.eqg() {
-                    let ends = batch.parts.iter().skip(1).map(|(_, start)| *start);
-                    batch
-                        .parts
-                        .iter()
-                        .zip(ends.chain([light.len()]))
-                        .map(|(&(object, start), end)| (Some(object), start..end))
-                        .collect()
-                } else {
-                    vec![(None, 0..light.len())]
-                };
-                for (object, part) in parts {
+                // Each placement takes lights of its own.
+                let ends = batch.parts.iter().skip(1).map(|(_, start)| *start);
+                let parts = batch.parts.iter().zip(ends.chain([light.len()]));
+                for (&(object, start), end) in parts {
+                    let part = start..end;
                     self.lights.meshes.push(LitMesh {
                         offset: part.start,
                         mesh: mesh.clone(),
                         light: light[part.clone()].to_vec(),
                         placed_at: Some((positions[part.clone()].to_vec(), normals[part].to_vec())),
-                        effect: object.map_or(Effect::Region, |object| {
-                            Effect::Model(objects[object].translation)
-                        }),
+                        faces: Vec::new(),
+                        effect: Effect::Model(objects[object].translation),
                         additive: false,
                     });
                 }
@@ -250,7 +234,8 @@ impl StaticScene {
                     mesh: mesh.clone(),
                     light: light.to_vec(),
                     placed_at: placed_at(&transform, source),
-                    effect: self.model_effect(object.translation),
+                    faces: Vec::new(),
+                    effect: Effect::Model(object.translation),
                     additive: source.material_mode == MaterialMode::Additive,
                 });
             }
@@ -297,7 +282,8 @@ impl StaticScene {
                 mesh: mesh.clone(),
                 light: baked_light(source),
                 placed_at: None,
-                effect: self.model_effect([0.0; 3]),
+                faces: Vec::new(),
+                effect: Effect::Model([0.0; 3]),
                 additive: source.material_mode == MaterialMode::Additive,
             });
         }

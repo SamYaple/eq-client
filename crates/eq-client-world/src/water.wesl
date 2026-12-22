@@ -159,7 +159,7 @@ fn caustic_net(p: vec2<f32>, t: f32) -> f32 {
 // sun, with their shadows) add here, as they light the ground beside the
 // water (rich_light.wesl): worked out on a white surface with no ambient,
 // softly capped by luminance. No specular: the water makes its own glints.
-fn rich_light(input: PbrInput) -> vec3<f32> {
+fn rich_light(input: PbrInput, base: vec3<f32>) -> vec3<f32> {
     var lit_input = input;
     lit_input.material.base_color = vec4(1.0);
     lit_input.material.emissive = vec4(0.0);
@@ -168,6 +168,11 @@ fn rich_light(input: PbrInput) -> vec3<f32> {
     lit_input.diffuse_occlusion = vec3(0.0);
     lit_input.specular_occlusion = 0.0;
     let lit = apply_pbr_lighting(lit_input).rgb;
+    // By day in a zone drawn by the engine's sum: the room the base leaves.
+    if water.rich.w > 0.5 {
+        let room = 1.0 - max(base.r, max(base.g, base.b));
+        return lit / (1.0 + max(lit.r, max(lit.g, lit.b)) / max(room, 0.0001));
+    }
     let brightness = dot(lit, vec3(0.2126, 0.7152, 0.0722));
     // Outdoors the night's grading darkens the frame afterwards, so the
     // ceiling rises to hold once graded.
@@ -214,7 +219,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     light = in.color.rgb;
 }
     if water.rich.x > 0.5 && !lava {
-        light += rich_light(pbr_input);
+        light += rich_light(pbr_input, light);
     }
 
     var out: FragmentOutput;

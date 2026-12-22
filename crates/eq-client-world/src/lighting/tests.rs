@@ -44,7 +44,7 @@ fn colours_of(app: &App, mesh: &Handle<Mesh>) -> Vec<[f32; 4]> {
 
 #[test]
 #[allow(clippy::too_many_lines)] // Drive the real scene through the ordered light transitions.
-fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
+fn the_scene_colours_vertices_by_baked_and_carried_light() {
     let mut online = OnlineState::new(true);
     let mut own = session::player(7);
     own.appearance.light = 1;
@@ -78,6 +78,7 @@ fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
     let baked = [100, 50, 0, 0];
     scene.meshes.push(LitMesh {
         effect: Effect::Region,
+        faces: vec![0, 1, 2],
         offset: 0,
         mesh: mesh.clone(),
         light: vec![baked; 3],
@@ -118,31 +119,40 @@ fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
         .options
         .qol
         .set(eq_client_core::qol::Fix::RichLighting, false);
-    let inputs = interior_inputs(4, None, Vision::Ordinary, None);
+    let inputs = interior_inputs(4, None, Vision::Ordinary, None, (0.1, [0.0; 3]));
     let base = zone_light::base_light(baked, inputs, None);
     let expect = |lights: &[PassLight], index: usize| {
         let mut light = base;
-        for (slot, pass) in lights.iter().enumerate() {
-            let add = zone_light::point_light(slot, pass, positions[index], [0.0, 1.0, 0.0]);
+        for pass in lights {
+            let add = zone_light::point_light(pass, positions[index], [0.0, 1.0, 0.0]);
             light = std::array::from_fn(|channel| light[channel] + add[channel]);
         }
         zone_light::vertex_colour(light)
     };
-    let placed_pass = PassLight {
-        position: placed.position,
-        radius: placed.radius,
-        rgb: placed.rgb,
-    };
     let torch = carried(1).unwrap().pass(Vec3::new(0.0, 6.0 * 0.65, 0.0));
 
     app.update();
-    // The torch is nearer the triangle than the lamp: it comes first.
+    // The torch lights the ground; the zone's own lamp doesn't.
     let lit = colours_of(&app, &mesh);
     for (index, colour) in lit.iter().enumerate() {
-        assert_eq!(*colour, expect(&[torch, placed_pass], index));
+        assert_eq!(*colour, expect(&[torch], index));
     }
 
-    // Putting the torch away rewrites the colours with the lamp alone.
+    // In water its flame is out, and burns again on the shore.
+    let water = eq_client_core::movement::CollisionWorld::new([[[0.0; 3]; 3]])
+        .unwrap()
+        .with_liquids(Deep);
+    app.insert_resource(Collision(Some(water)));
+    app.update();
+    assert_eq!(colours_of(&app, &mesh)[0], expect(&[], 0));
+    app.insert_resource(Collision(None));
+    // Its mesh has to wait for its turn.
+    for _ in 0..TURNS {
+        app.update();
+    }
+    assert_eq!(colours_of(&app, &mesh)[0], expect(&[torch], 0));
+
+    // Putting the torch away rewrites the colours with the base alone.
     session::news(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         [WorldEvent::Appearance {
@@ -150,8 +160,10 @@ fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
             change: AppearanceChange::Light(255),
         }],
     );
-    app.update();
-    assert_eq!(colours_of(&app, &mesh)[0], expect(&[placed_pass], 0));
+    for _ in 0..TURNS {
+        app.update();
+    }
+    assert_eq!(colours_of(&app, &mesh)[0], expect(&[], 0));
 
     // Seeing the world clearly draws the plain textures.
     app.world_mut()
@@ -168,7 +180,7 @@ fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
         .qol
         .set(eq_client_core::qol::Fix::ClearView, false);
     app.update();
-    assert_eq!(colours_of(&app, &mesh)[0], expect(&[placed_pass], 0));
+    assert_eq!(colours_of(&app, &mesh)[0], expect(&[], 0));
     // A zone with a sky is drawn as before.
     session::news(
         &mut app.world_mut().resource_mut::<OnlineState>(),
@@ -436,19 +448,30 @@ fn a_model_takes_the_strongest_lights_where_it_stands_however_far() {
     let model = Effect::Model([0.0; 3]);
     let picked = strongest([0.0; 3], lights.into_iter());
     assert_eq!(picked, [lights[1], lights[2], lights[3]]);
-    assert_eq!(taken(model, bounds, lights.into_iter()), picked);
+    let none = Carried::default();
+    assert_eq!(taken(model, bounds, &lights, &none), picked);
+    // One carried nearby takes its slot among the zone's.
+    let torch = Carried::new(vec![lamp(5.0, 100.0)], Vec3::ZERO);
+    assert_eq!(
+        taken(model, bounds, &lights, &torch),
+        [torch.all[0], lights[1], lights[2]]
+    );
     // One too far to be seen keeps its slot from the next.
     let far = [lamp(60.0, 100.0), lamp(50.0, 20.0), lamp(600.0, 100.0)];
     let faint = lamp(110.0, 3.0);
     assert_eq!(
-        taken(model, bounds, far.into_iter().chain([faint])),
+        taken(model, bounds, &[&far[..], &[faint]].concat(), &none),
         far[..2]
     );
-    // The ground takes the nearest it is within reach of.
-    assert_eq!(
-        taken(Effect::Ground, bounds, lights.into_iter()),
-        [lights[1]]
-    );
+    // Terrain takes the three strongest carried by the player, wherever it is,
+    // and none of the zone's.
+    let carried = Carried::new(lights.to_vec(), Vec3::X * 400.0);
+    for effect in [Effect::Region, Effect::SeeThrough, Effect::Ground] {
+        assert_eq!(
+            taken(effect, bounds, &[lights[1]], &carried),
+            [lights[3], lights[4], lights[1]]
+        );
+    }
 }
 
 /// Ground of nine squares, each in two meshes, and models near and far, two to
@@ -473,6 +496,7 @@ fn crater(meshes: &mut Assets<Mesh>) -> SceneLights {
                 offset: part * 100,
                 light: vec![[60, 60, 60, 113]; 100],
                 placed_at: Some(((0..100).map(place).collect(), vec![[0.0, 1.0, 0.0]; 100])),
+                faces: Vec::new(),
                 effect: *effect,
                 additive: false,
             });
@@ -498,17 +522,18 @@ fn a_carried_light_writes_only_what_shows_it_move() {
     let mut meshes = Assets::<Mesh>::default();
     let mut scene = crater(&mut meshes);
     let night = Colouring::Lit(
-        BaseInputs::new([0.08, 0.08, 0.3], [0.08; 3], None),
+        BaseInputs::new([0.08, 0.08, 0.3], [0.08; 3], [0.0; 3], None),
         false,
         true,
     );
     let tuning = crate::rich_light::Tuning::default();
     let lamp = |step: u8| {
-        vec![PassLight {
+        let light = PassLight {
             position: [f32::from(step) * 0.7 - 40.0, 4.0, 5.0],
             radius: 200.0,
             rgb: [0.4, 0.996, 0.996],
-        }]
+        };
+        Carried::new(vec![light], Vec3::ZERO)
     };
     scene.colour(&mut meshes, night, lamp(0), &tuning, 0.0);
     assert_eq!(scene.written.len(), scene.meshes.len());
@@ -560,6 +585,104 @@ fn a_carried_light_writes_only_what_shows_it_move() {
     }
 }
 
+/// A floor of one square at a height, with this alpha.
+fn floor_at(height: f32, alpha: u8) -> LitMesh {
+    let corner = |x: f32, z: f32| [x * 100.0, height, z * 100.0];
+    LitMesh {
+        mesh: Handle::default(),
+        offset: 0,
+        light: vec![[0, 0, 0, alpha]; 4],
+        faces: vec![0, 1, 2, 0, 2, 3],
+        placed_at: Some((
+            vec![
+                corner(-1.0, -1.0),
+                corner(1.0, -1.0),
+                corner(1.0, 1.0),
+                corner(-1.0, 1.0),
+            ],
+            vec![[0.0, 1.0, 0.0]; 4],
+        )),
+        effect: Effect::Region,
+        additive: false,
+    }
+}
+
+#[test]
+fn the_ground_by_the_player_dims_the_floor() {
+    let mut scene = SceneLights::new("hall".to_owned(), Vec::new(), None);
+    let at = Vec3::new(3.0, 5.0, -7.0);
+    // Nothing around: as in full light.
+    assert_eq!(scene.brightness_at(at), 1.0);
+    scene.meshes.push(floor_at(0.0, 128));
+    assert_eq!(scene.brightness_at(at), 0.5);
+    // Never less than a tenth.
+    scene.meshes[0] = floor_at(0.0, 0);
+    assert_eq!(scene.brightness_at(at), 0.1);
+    // What is overhead comes first, the nearest of it, and an object's
+    // meshes have no say.
+    scene.meshes.push(floor_at(90.0, 192));
+    scene.meshes.push(floor_at(40.0, 64));
+    scene.meshes.push(LitMesh {
+        faces: Vec::new(),
+        ..floor_at(20.0, 255)
+    });
+    assert_eq!(scene.brightness_at(at), 0.25);
+    // Measured by the meshes' boxes too, once they are known.
+    scene.prepare();
+    assert_eq!(scene.brightness_at(at), 0.25);
+    assert_eq!(scene.brightness_at(at + Vec3::X * 500.0), 1.0);
+    assert_eq!(scene.brightness_at(at + Vec3::X * 105.0), 1.0);
+
+    // A second passes before it is measured again, and a small change waits.
+    let now = Instant::now();
+    let later = |millis| now + std::time::Duration::from_millis(millis);
+    assert_eq!(scene.brightness(at, now), 0.25);
+    scene.meshes[2] = floor_at(40.0, 192);
+    assert_eq!(scene.brightness(at, later(900)), 0.25);
+    assert_eq!(scene.brightness(at, later(1100)), 0.75);
+    scene.meshes[2] = floor_at(40.0, 204);
+    assert_eq!(scene.brightness(at, later(2200)), 0.75);
+
+    let inputs = |brightness| {
+        interior_inputs(0, None, Vision::Ultra, None, (brightness, [0.2; 3])).special[2]
+    };
+    assert!((inputs(1.0) - 0.2).abs() < 1e-6);
+    assert!((inputs(0.1) - (120.0 / 255.0 * 0.9 + 0.2)).abs() < 1e-6);
+}
+
+#[test]
+fn a_sky_s_colours_light_a_classic_zone_only_while_it_shows() {
+    let mut scene = SceneLights::new("hills".to_owned(), Vec::new(), Some(&made_up_day()));
+    let zone = |sky| ZoneSky {
+        sky,
+        time_type: 2,
+        fog: [Fog {
+            color: [0; 3],
+            near: 0.0,
+            far: 0.0,
+        }; 4],
+    };
+    let table = scene.daytime(&zone(0), None);
+    assert!(table.is_some_and(|now| now.fog.is_none()));
+    scene.sky = Some(eq_client_assets::lighting::SkyLight::steady([[9; 3]; 4]));
+    assert_eq!(scene.daytime(&zone(0), None), table);
+    assert!(scene.daytime(&zone(1), None).unwrap().fog.is_some());
+}
+
+/// Water everywhere.
+struct Deep;
+impl eq_client_core::movement::Liquids for Deep {
+    fn liquid_at(&self, _: Vec3) -> Option<eq_client_core::movement::Liquid> {
+        Some(eq_client_core::movement::Liquid::Water)
+    }
+    fn passes_through(&self, _: Vec3, _: Vec3, _: eq_client_core::movement::Liquid) -> bool {
+        true
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn eq_client_core::movement::Liquids>> {
+        Some(Box::new(Self))
+    }
+}
+
 /// Every colour the scene's meshes show.
 fn shown(scene: &SceneLights, meshes: &Assets<Mesh>) -> Vec<[f32; 4]> {
     let drawn: HashMap<_, _> = scene
@@ -588,7 +711,11 @@ fn sunlit(degrees: f32) -> Colouring {
         rgb: [0.8; 3],
         toward: [away, up, 0.0],
     };
-    Colouring::Lit(BaseInputs::new([0.4; 3], [0.08; 3], Some(sun)), false, true)
+    Colouring::Lit(
+        BaseInputs::new([0.4; 3], [0.08; 3], [0.0; 3], Some(sun)),
+        false,
+        true,
+    )
 }
 
 #[test]
@@ -597,13 +724,13 @@ fn a_turning_sun_writes_a_few_meshes_a_frame() {
     let at_once = |light: Colouring| {
         let mut meshes = Assets::<Mesh>::default();
         let mut scene = crater(&mut meshes);
-        scene.colour(&mut meshes, light, Vec::new(), &tuning, 0.0);
+        scene.colour(&mut meshes, light, Carried::default(), &tuning, 0.0);
         shown(&scene, &meshes)
     };
     let mut meshes = Assets::<Mesh>::default();
     let mut scene = crater(&mut meshes);
     // The first light reaches every mesh at once.
-    scene.colour(&mut meshes, sunlit(40.0), Vec::new(), &tuning, 0.0);
+    scene.colour(&mut meshes, sunlit(40.0), Carried::default(), &tuning, 0.0);
     assert_eq!(scene.written.len(), scene.meshes.len());
     assert!(std::mem::take(&mut scene.fresh));
     scene.written.clear();
@@ -612,7 +739,7 @@ fn a_turning_sun_writes_a_few_meshes_a_frame() {
     let mut frames = |scene: &mut SceneLights, light, count| {
         let mut writes = Vec::new();
         for _ in 0..count {
-            scene.colour(&mut meshes, light, Vec::new(), &tuning, 0.05);
+            scene.colour(&mut meshes, light, Carried::default(), &tuning, 0.05);
             // One mesh, with both its parts where it has two.
             let written: std::collections::HashSet<_> =
                 scene.written.iter().map(|part| part.0).collect();
@@ -644,10 +771,10 @@ fn a_turning_sun_writes_a_few_meshes_a_frame() {
     assert!(!scene.spread_out);
 
     // One long frame does all that has come due.
-    scene.colour(&mut meshes, sunlit(40.75), Vec::new(), &tuning, 5.0);
+    scene.colour(&mut meshes, sunlit(40.75), Carried::default(), &tuning, 5.0);
     assert_eq!(shown(&scene, &meshes), at_once(sunlit(40.75)));
     // A change that would show from one mesh to the next is never spread.
-    scene.colour(&mut meshes, sunlit(60.0), Vec::new(), &tuning, 0.0);
+    scene.colour(&mut meshes, sunlit(60.0), Carried::default(), &tuning, 0.0);
     assert_eq!(shown(&scene, &meshes), at_once(sunlit(60.0)));
     assert!(scene.fresh);
 }

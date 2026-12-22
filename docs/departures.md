@@ -14,7 +14,6 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | Name | Kind | What differs |
 | --- | --- | --- |
 | `camera-through-no-hit` | Permissive | The camera passes through placed models the player walks through; the original's camera stops at them |
-| `carried-light-floor` | Permissive | Indoors, with infravision or ultravision, carrying a light does not dim the vision's own light |
 | `skill-reply-limit` | Permissive | A beg or pick pocket the server never answers holds spells and items for 10 seconds at most; the original holds them until the answer |
 | `unread-resist-left-out` | Stricter | Lava and cold damage is worked out without a resist change the client cannot read: more damage than the original's where that is a bonus, less where it is a penalty; each time is counted in the gap log |
 | `rune-absorbs-unmodelled` | Stricter | Cold damage is reported without taking rune absorbs off; the server applies its own |
@@ -26,6 +25,7 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | `chat-link-down-said` | Cosmetic | A chat channel command says so when there is no chat server link; the original drops it silently |
 | `destroyed-coins-shown` | Cosmetic | After one kind of coin on the cursor is destroyed, the other kinds stay shown, as the server still holds them |
 | `environment-hp-once` | Cosmetic | An environmental damage record does not take the amount off the shown HP a second time |
+| `floor-in-steps` | Cosmetic | Where a zone is lit by its own baked light, stepping from dark ground to bright changes the least light around the player in steps; the original eases it over a second or two |
 | `lost-report-kept` | Cosmetic | A bug report lost with its connection keeps its words, and no line says it was sent |
 | `model-keys-each-zone` | Cosmetic | The choice of newer player models is read again at each zone, not only at start-up |
 | `model-keys-past-mask` | Cosmetic | A set choice of newer player models holds on every server, whatever expansions it offers |

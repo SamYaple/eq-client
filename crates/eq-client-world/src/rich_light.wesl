@@ -18,7 +18,9 @@ struct BaseLight {
     // The base light's tint, white unless the client asks otherwise.
     tint: vec4<f32>,
     // x: the soft ceiling on the lights' own brightness; y: 1 outdoors,
-    // where it rises as the night's grading darkens the frame.
+    // where it rises as the night's grading darkens the frame; w: 1 in a zone
+    // drawn by the engine's sum with a day, where the ceiling is what the base
+    // leaves instead.
     limits: vec4<f32>,
     // x: how far the coverage picture's coordinates run against the others'.
     @if(GROUND) scale: vec4<f32>,
@@ -79,6 +81,13 @@ fn own_light(in: VertexOutput) -> BaseLight {
 } @else {
     return base_light;
 }
+}
+
+// The lights where no tone curve follows: they fill the room the base leaves
+// below white and never pass it, so snow keeps its texture beside a torch.
+fn in_room(lit: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
+    let room = 1.0 - max(base.r, max(base.g, base.b));
+    return lit / (1.0 + max(lit.r, max(lit.g, lit.b)) / max(room, 0.0001));
 }
 
 @fragment
@@ -142,7 +151,10 @@ fn fragment(
     // darkens the frame afterwards, so the ceiling rises to hold once graded.
     let night = min(view.color_grading.exposure, 0.0);
     let cap = limits.x * select(1.0, exp2(-night), limits.y > 0.5);
-    let light = lit.rgb / (1.0 + luminance / max(cap, 0.0001));
+    var light = lit.rgb / (1.0 + luminance / max(cap, 0.0001));
+    if limits.w > 0.5 {
+        light = in_room(lit.rgb, base);
+    }
 
     var out: FragmentOutput;
     pbr_input.material.base_color = surface;

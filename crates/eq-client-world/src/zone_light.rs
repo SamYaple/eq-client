@@ -6,21 +6,22 @@
 //! 0x1007fb50) the engine draws region and placed-object geometry with
 //! single-pass effects: each vertex sums the ambient by its weight, its own
 //! baked light, the directional light and up to three point lights; the
-//! sum saturates to 0-1 and multiplies the texture (stage 0 MODULATE).
+//! sum saturates to 0-1 and multiplies the texture (stage 0 MODULATE). The
+//! halved copies of the ambient, floor and sun that the frame routine makes
+//! (0x10076f20) are for the multi-pass draw alone (0x10080da0).
 
 use bevy::math::Vec3;
 
-/// What the frame routine 0x10076f20 hands the effects, each already
-/// halved there: the zone ambient and the special ambient (the floor plus
-/// the scene's third colour, clamped to 1).
+/// What a frame hands the effects (0x10074c30).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BaseInputs {
-    /// The zone ambient, halved.
+    /// The zone ambient, which a vertex takes by its weight.
     pub ambient: [f32; 3],
-    /// The special ambient, halved.
+    /// The special ambient, which every vertex takes whole: the floor plus the
+    /// zone file's own ambient, clamped to 1.
     pub special: [f32; 3],
-    /// The scene's directional light, its colour halved; None where the
-    /// program sets it to black.
+    /// The scene's directional light; None where the program sets it to
+    /// black.
     pub sun: Option<Sunlight>,
 }
 
@@ -34,24 +35,22 @@ pub struct Sunlight {
 }
 
 impl BaseInputs {
-    /// The inputs for eqgame.exe's ambient, floor (0x441295) and sun, as the
-    /// engine's setters at scene vtable +0xa4 and +0xa8 store them. The
-    /// third colour (scene +0xd0) has no setter read yet and counts as none
-    /// (inferred).
-    pub fn new(ambient: [f32; 3], floor: [f32; 3], sun: Option<Sunlight>) -> Self {
+    /// The inputs for eqgame.exe's ambient, the floor as it is dimmed
+    /// (0x441295) and the sun, with the ambient the zone's own file holds
+    /// (WLD 0x35, 0x10058460).
+    pub fn new(ambient: [f32; 3], floor: [f32; 3], zone: [f32; 3], sun: Option<Sunlight>) -> Self {
         Self {
-            ambient: ambient.map(|channel| channel.clamp(0.0, 1.0) * 0.5),
-            special: floor.map(|channel| channel.clamp(0.0, 1.0) * 0.5),
-            sun: sun.map(|sun| Sunlight {
-                rgb: sun.rgb.map(|channel| channel * 0.5),
-                ..sun
+            ambient: ambient.map(|channel| channel.clamp(0.0, 1.0)),
+            special: std::array::from_fn(|channel| {
+                (floor[channel] + zone[channel]).clamp(0.0, 1.0)
             }),
+            sun,
         }
     }
 
     /// The most a vertex's light differs between these inputs and `other`, by
-    /// whichever effect: the ground counts the whole ambient twice, and the
-    /// floor and the sun whole.
+    /// whichever effect: the ground counts the whole ambient twice, and
+    /// `RegionC1` scales the special ambient and the sun up.
     #[must_use]
     pub fn most_change(&self, other: &Self) -> f32 {
         let sun = |inputs: &Self, channel: usize| {
@@ -61,24 +60,11 @@ impl BaseInputs {
         };
         (0..3)
             .map(|channel| {
-                4.0 * (self.ambient[channel] - other.ambient[channel]).abs()
-                    + 2.0 * (self.special[channel] - other.special[channel]).abs()
-                    + 2.0 * sun(self, channel).distance(sun(other, channel))
+                2.0 * (self.ambient[channel] - other.ambient[channel]).abs()
+                    + 1.111 * (self.special[channel] - other.special[channel]).abs()
+                    + 1.087 * sun(self, channel).distance(sun(other, channel))
             })
             .fold(0.0, f32::max)
-    }
-
-    /// The same without the halving, as an EQG's own effects take them.
-    fn whole(self) -> Self {
-        let whole = |rgb: [f32; 3]| rgb.map(|channel| channel * 2.0);
-        Self {
-            ambient: whole(self.ambient),
-            special: whole(self.special),
-            sun: self.sun.map(|sun| Sunlight {
-                rgb: whole(sun.rgb),
-                ..sun
-            }),
-        }
     }
 }
 
@@ -116,6 +102,41 @@ pub struct PassLight {
 }
 
 impl PassLight {
+    /// Its strength one unit away, before the cap.
+    fn strength(&self) -> f32 {
+        0.05 * self.radius * self.radius
+    }
+
+    /// The most it can add to a channel of a vertex in a box.
+    #[must_use]
+    pub fn most(&self, bounds: ([f32; 3], [f32; 3])) -> f32 {
+        let peak = self.rgb.into_iter().fold(0.0, f32::max);
+        peak * (self.strength() / self.distance_squared(bounds)).min(2.0)
+    }
+
+    /// The most a channel of a vertex in a box can change as the light moves
+    /// straight to where `to` stands. With the distance `d` its strength goes
+    /// by `1 / d²`, whose slope is `2 / d³`, and the way toward it turns by at
+    /// most the move over `d`.
+    #[must_use]
+    pub fn most_moved(&self, to: &Self, bounds: ([f32; 3], [f32; 3])) -> f32 {
+        let moved = self.distance_squared((to.position, to.position)).sqrt();
+        if moved == 0.0 {
+            return 0.0;
+        }
+        let far = self
+            .distance_squared(bounds)
+            .max(to.distance_squared(bounds))
+            .sqrt();
+        // The nearest it comes on the way.
+        let near = far - moved;
+        if near <= 0.0 {
+            return f32::INFINITY;
+        }
+        let peak = to.rgb.into_iter().fold(0.0, f32::max);
+        peak * to.strength() * 3.0 * moved / near.powi(3)
+    }
+
     /// The squared distance from the light to a box's nearest point.
     pub fn distance_squared(&self, (low, high): ([f32; 3], [f32; 3])) -> f32 {
         (0..3)
@@ -128,27 +149,25 @@ impl PassLight {
 }
 
 /// Which of the engine's effects draws a mesh, and so how its vertices are
-/// lit. A classic zone draws by the first alone; an EQG with light baked into
-/// its ground has the others too (`docs/zone-lighting.md`).
+/// lit (`docs/zone-lighting.md`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Effect {
-    /// `RegionC1`: the sums of [`base_light`] and [`point_light`].
+    /// `RegionC1`, terrain that isn't see-through: the sum of [`base_light`].
     #[default]
     Region,
+    /// `RegionOldA`, a classic zone's see-through terrain.
+    SeeThrough,
     /// `RegionTerrain`, the ground blended from two pictures: its baked
     /// colour multiplies the light besides adding a little to it.
     Ground,
-    /// `SModelC1`, an EQG's placed models, and where the placement stands:
-    /// that point decides which lights it takes (0x1000bb70).
+    /// `SModelC1`, placed models, and where the placement stands: that point
+    /// decides which lights it takes (0x1000bb70).
     Model([f32; 3]),
 }
 
 impl Effect {
-    /// The light a vertex sums before point lights.
-    ///
-    /// The ground and the models take the program's ambient, floor and sun
-    /// whole: pictures of the original's Lavastorm fit that, by day and by
-    /// night, and not the halves [`BaseInputs`] holds for `RegionC1`.
+    /// The light a vertex sums before point lights. Only `RegionC1` offsets and
+    /// scales the ambient and the sun.
     #[must_use]
     pub fn base_light(
         self,
@@ -161,9 +180,8 @@ impl Effect {
         let (own, ambient) = match self {
             Self::Region => return base_light(baked, inputs, normal),
             Self::Ground => (0.2, 2.0),
-            Self::Model(_) => (1.0, 1.0),
+            Self::SeeThrough | Self::Model(_) => (1.0, 1.0),
         };
-        let inputs = inputs.whole();
         let weight = f32::from(baked[3]) / 255.0;
         let sun = inputs.sun.zip(normal).map_or([0.0; 3], |(sun, normal)| {
             let facing: f32 = sun.toward.iter().zip(normal).map(|(a, b)| a * b).sum();
@@ -176,67 +194,11 @@ impl Effect {
         })
     }
 
-    /// What the light in `slot` adds at a vertex: outside `RegionC1` every
-    /// slot falls off with distance.
+    /// Whether it draws a zone's terrain, which takes no light but the carried
+    /// ones.
     #[must_use]
-    pub fn point_light(
-        self,
-        slot: usize,
-        light: &PassLight,
-        at: [f32; 3],
-        normal: [f32; 3],
-    ) -> [f32; 3] {
-        let slot = if self == Self::Region { slot } else { 0 };
-        point_light(slot, light, at, normal)
-    }
-
-    /// Whether the light in `slot` takes no part of its strength from its
-    /// distance, as `RegionC1`'s third.
-    fn everywhere(self, slot: usize) -> bool {
-        self == Self::Region && slot >= 2
-    }
-
-    /// The most the light in `slot` can add to a channel of a vertex in a box.
-    #[must_use]
-    pub fn most_light(self, slot: usize, light: &PassLight, bounds: ([f32; 3], [f32; 3])) -> f32 {
-        let peak = light.rgb.into_iter().fold(0.0, f32::max);
-        if self.everywhere(slot) {
-            return peak;
-        }
-        let strength = 0.05 * light.radius * light.radius;
-        peak * (strength / light.distance_squared(bounds)).min(2.0)
-    }
-
-    /// The most a channel of a vertex in a box can change as the light in
-    /// `slot` moves straight from one place to another. With the distance `d`
-    /// its strength goes by `1 / d²`, whose slope is `2 / d³`, and the way
-    /// toward it turns by at most the move over `d`.
-    #[must_use]
-    pub fn most_moved(
-        self,
-        slot: usize,
-        from: &PassLight,
-        to: &PassLight,
-        bounds: ([f32; 3], [f32; 3]),
-    ) -> f32 {
-        let moved = from.distance_squared((to.position, to.position)).sqrt();
-        if moved == 0.0 {
-            return 0.0;
-        }
-        let far = from
-            .distance_squared(bounds)
-            .max(to.distance_squared(bounds))
-            .sqrt();
-        // The nearest it comes on the way.
-        let near = far - moved;
-        if near <= 0.0 {
-            return f32::INFINITY;
-        }
-        let peak = to.rgb.into_iter().fold(0.0, f32::max);
-        if self.everywhere(slot) {
-            return peak * 2.0 * moved / near;
-        }
-        peak * 0.05 * to.radius * to.radius * 3.0 * moved / near.powi(3)
+    pub const fn terrain(self) -> bool {
+        !matches!(self, Self::Model(_))
     }
 
     /// The colour the texture is multiplied by, as [`vertex_colour`]; the
@@ -262,30 +224,20 @@ const GROUND_GREY: f32 = 128.0;
 /// (0x100756e0).
 pub const SLOTS: usize = 3;
 
-/// What the light in `slot` adds at a vertex with a unit normal (the
-/// `RegionC1` vertex shader, as 0x100756e0 feeds it): slots 0 and 1 the
-/// colour times min(0.05 R² / d², 2) times N·L, with no cutoff; slot 2
-/// the colour times (N·L)², with no distance term. The 0.05 R² strength
-/// is the one for ordinary meshes; which mesh types take R itself isn't
-/// matched to zone geometry, so every mesh takes 0.05 R² (inferred).
-pub fn point_light(slot: usize, light: &PassLight, at: [f32; 3], normal: [f32; 3]) -> [f32; 3] {
+/// What a light adds at a vertex with a unit normal, as 0x100756e0 feeds it:
+/// its colour times min(0.05 R² / d², 2) times N·L, with no cutoff.
+///
+/// `RegionC1`'s own third slot has no distance term, but the engine never
+/// fills it: terrain draws upload no lights (0x100761a0). Carried lights do
+/// reach terrain in pictures of the original, falling off as here.
+pub fn point_light(light: &PassLight, at: [f32; 3], normal: [f32; 3]) -> [f32; 3] {
     let toward: [f32; 3] = std::array::from_fn(|axis| light.position[axis] - at[axis]);
     let squared: f32 = toward.iter().map(|axis| axis * axis).sum();
-    let facing = if squared > 0.0 {
-        (toward.iter().zip(normal).map(|(a, b)| a * b).sum::<f32>() / squared.sqrt()).max(0.0)
+    let factor = if squared > 0.0 {
+        let facing = toward.iter().zip(normal).map(|(a, b)| a * b).sum::<f32>() / squared.sqrt();
+        (light.strength() / squared).min(2.0) * facing.max(0.0)
     } else {
-        1.0
-    };
-    let factor = if slot >= 2 {
-        facing * facing
-    } else {
-        let strength = 0.05 * light.radius * light.radius;
-        let falloff = if squared > 0.0 {
-            (strength / squared).min(2.0)
-        } else {
-            2.0
-        };
-        falloff * facing
+        2.0
     };
     light.rgb.map(|channel| channel * factor)
 }
@@ -329,9 +281,9 @@ mod tests {
 
     #[test]
     fn a_palace_vertex_is_lit_by_its_own_light_alone() {
-        // A 0.5 ambient at no weight and the 0.08 floor: 0.04 stays under
-        // the 0.12 offset, so the vertex draws its texture times its colour.
-        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], None);
+        // A 0.5 ambient at no weight and the 0.08 floor stay under the 0.12
+        // offset, so the vertex draws its texture times its colour.
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], [0.0; 3], None);
         assert!(close(
             base_light([200, 100, 0, 0], inputs, None),
             [200.0 / 255.0, 100.0 / 255.0, 0.0]
@@ -340,21 +292,30 @@ mod tests {
 
     #[test]
     fn the_ambient_reaches_a_vertex_by_its_alpha_past_the_offset() {
-        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], None);
-        // Full weight: (0.25 + 0.04 - 0.12) × 1.111.
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], [0.0; 3], None);
+        // Full weight: (0.5 + 0.08 - 0.12) × 1.111.
         assert!(close(
             base_light([0, 0, 0, 255], inputs, None),
-            [0.17 * 1.111; 3]
+            [0.46 * 1.111; 3]
         ));
-        // A 0.1 zone's ambient and floor stay under the offset: black.
-        let dim = BaseInputs::new([0.1; 3], [0.08; 3], None);
-        assert!(close(base_light([0, 0, 0, 255], dim, None), [0.0; 3]));
-        // Ultravision's floor, 80/80/120 halved, clears it at no weight,
-        // blue most.
-        let ultra = BaseInputs::new([0.1; 3], [80.0 / 255.0, 80.0 / 255.0, 120.0 / 255.0], None);
-        let light = base_light([0, 0, 0, 0], ultra, None);
-        let past = |floor: f32| (floor / 255.0 * 0.5 - 0.12) * 1.111;
-        assert!(close(light, [past(80.0), past(80.0), past(120.0)]));
+        // A 0.1 zone's ambient and floor all but stay under the offset.
+        let dim = BaseInputs::new([0.1; 3], [0.08; 3], [0.0; 3], None);
+        assert!(close(
+            base_light([0, 0, 0, 255], dim, None),
+            [0.06 * 1.111; 3]
+        ));
+        assert!(close(base_light([0, 0, 0, 0], dim, None), [0.0; 3]));
+        // Ultravision's floor clears it at no weight, blue most, and the
+        // zone's own ambient adds to that.
+        let ultra = [80.0 / 255.0, 80.0 / 255.0, 120.0 / 255.0];
+        let past = |floor: f32| (floor - 0.12) * 1.111;
+        for own in [0.0, 0.2] {
+            let inputs = BaseInputs::new([0.1; 3], ultra, [own; 3], None);
+            assert!(close(
+                base_light([0, 0, 0, 0], inputs, None),
+                ultra.map(|floor| past(floor + own))
+            ));
+        }
     }
 
     #[test]
@@ -364,8 +325,8 @@ mod tests {
             rgb: [1.0; 3],
             toward: up,
         };
-        let inputs = BaseInputs::new([0.0; 3], [0.0; 3], Some(sun));
-        let full = 0.49 * 1.087;
+        let inputs = BaseInputs::new([0.0; 3], [0.0; 3], [0.0; 3], Some(sun));
+        let full = 0.99 * 1.087;
         // An open field takes it whole, a dungeon's hall (no weight), a
         // ceiling and a vertex of unknown facing none.
         assert!(close(
@@ -397,29 +358,20 @@ mod tests {
         let up = [0.0, 1.0, 0.0];
         // 10 below: 20 / 100.
         assert!(close(
-            point_light(0, &light, [0.0, 0.0, 0.0], up),
+            point_light(&light, [0.0, 0.0, 0.0], up),
             [0.2, 0.1, 0.0]
         ));
         // Close up the factor stops at 2.
         assert!(close(
-            point_light(1, &light, [0.0, 9.0, 0.0], up),
+            point_light(&light, [0.0, 9.0, 0.0], up),
             [2.0, 1.0, 0.0]
         ));
         // Past the radius it still adds a little: 20 / 900.
-        let far = point_light(0, &light, [0.0, -20.0, 0.0], up);
+        let far = point_light(&light, [0.0, -20.0, 0.0], up);
         assert!((far[0] - 20.0 / 900.0).abs() < 1e-6);
-        // Slot 2 has no distance term, only (N·L)².
-        assert!(close(
-            point_light(2, &light, [0.0, -500.0, 0.0], up),
-            [1.0, 0.5, 0.0]
-        ));
         // A face turned away gets nothing.
         assert_eq!(
-            point_light(0, &light, [0.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
-            [0.0; 3]
-        );
-        assert_eq!(
-            point_light(2, &light, [0.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+            point_light(&light, [0.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
             [0.0; 3]
         );
         // A box's nearest point.
@@ -428,7 +380,7 @@ mod tests {
 
     #[test]
     fn the_sum_saturates_before_it_multiplies_the_texture() {
-        let inputs = BaseInputs::new([1.0; 3], [1.0; 3], None);
+        let inputs = BaseInputs::new([1.0; 3], [1.0; 3], [0.0; 3], None);
         let light = base_light([255, 255, 255, 255], inputs, None);
         assert!(light[0] > 1.0);
         assert_eq!(vertex_colour(light), [1.0; 4]);
@@ -477,7 +429,7 @@ mod tests {
         let rock = [104.0, 91.0, 86.0];
         let baked = [60, 60, 60, 113];
         let lit = |ambient| {
-            let inputs = BaseInputs::new(ambient, [0.08; 3], None);
+            let inputs = BaseInputs::new(ambient, [0.08; 3], [0.0; 3], None);
             let light = Effect::Ground.base_light(baked, inputs, None);
             shown(rock, Effect::Ground.vertex_colour(light, baked))
         };
@@ -497,7 +449,7 @@ mod tests {
 
     #[test]
     fn the_ground_s_baked_colour_tints_all_its_light() {
-        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], None);
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], [0.0; 3], None);
         let baked = [255, 51, 0, 51];
         // Full weight on 0.2 of its own, the floor, and twice the ambient by
         // the alpha of 0.2.
@@ -521,32 +473,17 @@ mod tests {
     }
 
     #[test]
-    fn a_placed_model_adds_every_light_by_distance_to_its_own() {
+    fn models_and_see_through_terrain_take_the_light_as_it_is() {
         let up = [0.0, 1.0, 0.0];
         let sun = Sunlight {
             rgb: [1.0; 3],
             toward: up,
         };
-        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], Some(sun));
-        let model = Effect::Model([0.0; 3]);
-        let light = model.base_light([51, 0, 0, 51], inputs, Some(up));
-        assert!(close(light, [0.58, 0.38, 0.38]), "{light:?}");
-        // Its third light fades as the others do; a region's never does.
-        let lamp = PassLight {
-            position: [0.0, 10.0, 0.0],
-            radius: 20.0,
-            rgb: [1.0, 0.5, 0.0],
-        };
-        for slot in 0..SLOTS {
-            for effect in [model, Effect::Ground] {
-                let add = effect.point_light(slot, &lamp, [0.0; 3], up);
-                assert!(close(add, [0.2, 0.1, 0.0]));
-            }
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], [0.0; 3], Some(sun));
+        for effect in [Effect::Model([0.0; 3]), Effect::SeeThrough] {
+            let light = effect.base_light([51, 0, 0, 51], inputs, Some(up));
+            assert!(close(light, [0.58, 0.38, 0.38]), "{light:?}");
         }
-        assert!(close(
-            Effect::Region.point_light(2, &lamp, [0.0; 3], up),
-            [1.0, 0.5, 0.0]
-        ));
     }
 
     #[test]
@@ -557,28 +494,22 @@ mod tests {
             radius: 100.0,
             rgb: [1.0, 0.5, 0.0],
         };
-        for effect in [Effect::Region, Effect::Ground, Effect::Model([0.0; 3])] {
-            for slot in 0..SLOTS {
-                for away in [25.0, 40.0, 90.0, 400.0] {
-                    for step in [[0.5, 0.0, 0.0], [0.0, 3.0, 0.0], [-4.0, 1.0, 6.0]] {
-                        let from = light([away, 5.0, 3.0]);
-                        let to =
-                            light(std::array::from_fn(|axis| from.position[axis] + step[axis]));
-                        let most = effect.most_moved(slot, &from, &to, bounds);
-                        for at in [[20.0, 5.0, 3.0], [20.0, 0.0, 20.0], [-20.0, 10.0, -20.0]] {
-                            for normal in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]] {
-                                let lit = |light| effect.point_light(slot, light, at, normal)[0];
-                                assert!((lit(&from) - lit(&to)).abs() <= most + 1e-6);
-                                assert!(lit(&from) <= effect.most_light(slot, &from, bounds));
-                            }
-                        }
+        for away in [25.0, 40.0, 90.0, 400.0] {
+            for step in [[0.5, 0.0, 0.0], [0.0, 3.0, 0.0], [-4.0, 1.0, 6.0]] {
+                let from = light([away, 5.0, 3.0]);
+                let to = light(std::array::from_fn(|axis| from.position[axis] + step[axis]));
+                let most = from.most_moved(&to, bounds);
+                for at in [[20.0, 5.0, 3.0], [20.0, 0.0, 20.0], [-20.0, 10.0, -20.0]] {
+                    for normal in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]] {
+                        let lit = |light| point_light(light, at, normal)[0];
+                        assert!((lit(&from) - lit(&to)).abs() <= most + 1e-6);
+                        assert!(lit(&from) <= from.most(bounds));
                     }
                 }
             }
         }
         // One that passes through the box can change it by anything.
         let through = [light([-30.0, 5.0, 0.0]), light([30.0, 5.0, 0.0])];
-        let most = Effect::Ground.most_moved(0, &through[0], &through[1], bounds);
-        assert!(most.is_infinite());
+        assert!(through[0].most_moved(&through[1], bounds).is_infinite());
     }
 }

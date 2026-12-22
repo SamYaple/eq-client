@@ -29,6 +29,7 @@ fn zone() -> ZoneAsset {
         point_lights: Vec::new(),
         day_light: None,
         sky_light: None,
+        own_ambient: [0.0; 3],
         textures: COLORS
             .into_iter()
             .enumerate()

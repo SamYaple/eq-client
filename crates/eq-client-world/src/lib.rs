@@ -16,6 +16,7 @@ pub mod breath;
 pub mod camera;
 pub mod character;
 pub mod daylight;
+pub mod display_fog;
 pub mod display_options;
 pub mod doors;
 pub mod drawn;
@@ -97,6 +98,47 @@ mod testing {
         }
         app.finish();
         app.cleanup();
+        app.init_resource::<Captured>();
         app
+    }
+
+    /// The pixel a screenshot brought back.
+    #[derive(Default, Resource)]
+    struct Captured(Option<[u8; 4]>);
+
+    /// A picture for a camera to draw on, which [`pixel`] can read.
+    pub(crate) fn target(app: &mut App) -> Handle<Image> {
+        use bevy::render::render_resource::{TextureFormat, TextureUsages};
+        let mut target = Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None);
+        target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+        app.world_mut().resource_mut::<Assets<Image>>().add(target)
+    }
+
+    /// The middle pixel of [`target`]'s picture, once what was last changed is
+    /// drawn.
+    pub(crate) fn pixel(app: &mut App, image: &Handle<Image>) -> [u8; 4] {
+        use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+        use std::time::{Duration, Instant};
+        for _ in 0..12 {
+            app.update();
+        }
+        app.world_mut()
+            .spawn(Screenshot::image(image.clone()))
+            .observe(
+                |event: On<ScreenshotCaptured>, mut pixels: ResMut<Captured>| {
+                    let bytes = event.image.data.as_ref().expect("pixel data");
+                    let middle =
+                        bytes.len() / 2 + usize::try_from(event.image.width()).unwrap() * 2;
+                    pixels.0 = Some(bytes[middle..middle + 4].try_into().unwrap());
+                },
+            );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            app.update();
+            if let Some(pixel) = app.world_mut().resource_mut::<Captured>().0.take() {
+                return pixel;
+            }
+            assert!(Instant::now() < deadline, "no screenshot");
+        }
     }
 }

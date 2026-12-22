@@ -570,6 +570,7 @@ pub(crate) fn empty_zone() -> eq_client_assets::ZoneAsset {
         point_lights: Vec::new(),
         day_light: None,
         sky_light: None,
+        own_ambient: [0.0; 3],
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),

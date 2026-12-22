@@ -122,19 +122,23 @@ fn the_player_demo_takes_the_zones_sky_and_fog() {
         near: 10.0,
         far: 800.0,
     };
+    let palace = ZoneSky {
+        sky: 0,
+        time_type: 4,
+        fog: [fog; 4],
+    };
+    assert_eq!(sky("0,4,0,0,30,10,800").unwrap(), Some((palace, None)));
     assert_eq!(
-        sky("0,4,0,0,30,10,800").unwrap(),
-        Some(ZoneSky {
-            sky: 0,
-            time_type: 4,
-            fog: [fog; 4],
-        })
+        sky("0,4,0,0,30,10,800,1000").unwrap(),
+        Some((palace, Some(1000.0)))
     );
     for wrong in [
         "1,2",
         "1,2,256,0,0,10,800",
         "1,2,0,0,0,-1,800",
         "1,2,0,0,0,10,inf",
+        "1,2,0,0,0,10,800,far",
+        "1,2,0,0,0,10,800,1000,1200",
     ] {
         assert!(sky(wrong).is_err(), "{wrong}");
     }

@@ -1210,6 +1210,7 @@ pub(crate) mod tests {
             point_lights: vec![],
             day_light: None,
             sky_light: None,
+            own_ambient: [0.0; 3],
             models: vec![],
             objects: vec![],
             objects_unplaced: 0,

@@ -32,6 +32,9 @@ pub struct Preview {
     /// The zone's sky and fog, as its server's header gives them. Without
     /// them a zone is lit as noon outdoors, below ground too.
     pub sky: Option<ZoneSky>,
+    /// How far the zone's header lets the view reach. The original's fog ends
+    /// there.
+    pub far_clip: Option<f32>,
     /// Synthetic moving entities, with synthetic chat.
     pub entities: bool,
     /// A synthetic inventory.
@@ -334,7 +337,7 @@ fn admit(
         session_id: 1,
         zone: scene.zone_name.clone(),
         player: Box::new(player(origin, [None; 8])),
-        far_clip: None,
+        far_clip: switches.0.far_clip,
         server: eq_client_core::stand_in_server(crate::generations::speaks(
             settings.0.installed_client,
         )),

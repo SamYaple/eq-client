@@ -77,6 +77,20 @@ fn map(weather: &Ini, folder: &Path, set: &str, index: usize) -> Option<Map> {
 }
 
 impl SkyLight {
+    /// A sky of one map, its sun, moon, fog and ambient, the whole day.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn steady(colours: [[u8; 3]; 4]) -> Self {
+        let (begins, transition) = (0.0, 0.0);
+        Self {
+            maps: vec![Map {
+                begins,
+                transition,
+                colours,
+            }],
+        }
+    }
+
     /// The colours at a minute after 12 AM: those of the last map begun, or
     /// before the first those of the last, blended with the map before while
     /// it takes over (0x1002b610).

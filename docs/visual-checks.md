@@ -105,8 +105,9 @@ compass, the character's name and the group window stay empty. `loot`,
 `merchant` and `trade` each open one window, so a scene names only one.
 
 `sky` gives a zone scene the sky `kind`, `time_type`, `fog` colour and `fog_range`
-its server sends, and needs the `player` preview. Without it the zone is lit
+its server sends, with the zone's farthest `clip` distance, where the original's fog
+ends, and needs the `player` preview. Without it the zone is lit
 as noon outdoors, below ground too. The values in the scene file come from an
 EQEmu server's zone table, so another server's fog may differ. East
-Freeport's fog is pushed back from 450 to 1200, because the server's hides the
-harbour the scene is there to show.
+Freeport's fog and clip are pushed back from 450 to 1200, because the server's
+hide the harbour the scene is there to show.

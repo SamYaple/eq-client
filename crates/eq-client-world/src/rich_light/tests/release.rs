@@ -117,3 +117,54 @@ fn a_departed_zones_textures_leave_the_gpu() {
     }
     assert_eq!(textures(&app), settled, "three visits kept textures");
 }
+
+/// In a zone with a day no tone curve follows, so a strong light fills the room
+/// the base leaves and stops there: the texture's shades stay apart.
+#[test]
+#[ignore = "requires a graphics adapter; no window or game session"]
+fn a_strong_light_leaves_a_texture_its_shades_by_day() {
+    let mut app = crate::testing::gpu_app(register);
+    let target = crate::testing::target(&mut app);
+    app.world_mut().spawn((
+        Camera3d::default(),
+        bevy::camera::RenderTarget::from(target.clone()),
+        Tonemapping::Linear,
+        Msaa::Off,
+        Transform::from_xyz(0.0, 0.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    app.world_mut().spawn((
+        PointLight {
+            intensity: 1e9,
+            range: 100.0,
+            ..default()
+        },
+        Transform::from_xyz(0.0, 0.0, 3.0),
+    ));
+    let mesh = Mesh::from(Rectangle::new(8.0, 8.0));
+    let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+    let mut drawn = |shade: u8, by_room: f32| {
+        let material = RichMaterial {
+            base: Color::srgb_u8(shade, shade, shade).into(),
+            extension: BaseLight {
+                tint: LinearRgba::gray(0.3),
+                limits: Vec4::new(1.5, 0.0, 0.0, by_room),
+            },
+        };
+        let material = app
+            .world_mut()
+            .resource_mut::<Assets<RichMaterial>>()
+            .add(material);
+        let surface = app
+            .world_mut()
+            .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material)))
+            .id();
+        let pixel = crate::testing::pixel(&mut app, &target);
+        app.world_mut().despawn(surface);
+        pixel[1]
+    };
+    for shade in [120, 220] {
+        let lit = drawn(shade, 1.0);
+        assert!(lit.abs_diff(shade) <= 2, "{shade} drawn {lit}");
+    }
+    assert_eq!(drawn(220, 0.0), 255);
+}

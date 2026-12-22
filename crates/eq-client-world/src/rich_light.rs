@@ -8,18 +8,17 @@
 //! - Zone surfaces draw with a lit material: the vertex colour's light (the
 //!   base) plus Bevy's point lights per pixel, with a soft specular
 //!   highlight.
-//! - Every placed light is a point light, not the first three of a mesh's
-//!   list, with a smooth falloff, so a lamp's pool follows the floor rather
-//!   than the edges of its triangles. The nearest are drawn, two of them
-//!   casting shadows.
+//! - Every placed light is a point light, with a smooth falloff, so a lamp's
+//!   pool follows the floor rather than the edges of its triangles. The
+//!   nearest are drawn, two of them casting shadows.
 //! - The carried lights follow their bearers, the first casting shadows when
 //!   the player asks for them (`Fix::TorchShadows`).
 //! - Warm lights flicker a little, as a flame does.
 //! - The camera draws in high dynamic range with a soft glow.
 //!
 //! In a zone that isn't outdoors, the base is the engine's base with a fill and the wash
-//! ([`base`]), and a tone curve rolls a bright pool off rather than clipping
-//! it to flat yellow. With a sky, the base is the plain texture as before,
+//! ([`base`]). Where no day reaches it either, a tone curve rolls a bright pool off
+//! rather than clipping it to flat yellow. With a sky, the base is the plain texture as before,
 //! and the lights show only as the night darkens (`outdoor_scale`).
 //!
 //! None of this is the original's; it exists because Adam asked for better
@@ -60,15 +59,15 @@ use std::{
 /// the capture probe overrides them to compare.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct Tuning {
-    /// How much of the zone's ambient every vertex takes on top of the
-    /// engine's base, whatever its alpha: a fill, so corners the lamps miss
-    /// keep a little of the room's colour.
+    /// How much of the zone ambient that its alpha holds back a vertex takes
+    /// all the same: a fill, so corners the lamps miss keep a little of the
+    /// room's colour. One that takes the whole ambient has no need of it.
     pub fill: f32,
     /// How strongly the placed lights near a vertex tint it ([`base`]).
     pub wash: f32,
     /// How many radii a light's wash reaches.
     pub wash_span: f32,
-    /// A placed light's strength against the engine's slot 0 and 1 term
+    /// A placed light's strength against the engine's own term
     /// (0.05 R² / d²).
     pub lamp: f32,
     /// Outdoors, the lights' strength against that, under the night.
@@ -165,7 +164,9 @@ pub struct BaseLight {
     /// where the shader raises x as the night's grading darkens the frame
     /// (the view's exposure), so the ceiling holds once graded. The
     /// materials never change with the sky: a change to all of them at once
-    /// stalls the frame while the renderer prepares them again.
+    /// stalls the frame while the renderer prepares them again. w: 1 in a zone
+    /// drawn by the engine's sum with a day, which has no tone curve; there the
+    /// ceiling is the room the base leaves below white, so no light clips.
     pub limits: Vec4,
 }
 
@@ -322,6 +323,9 @@ pub struct RichState {
     active: bool,
     /// The zone isn't outdoors: the base holds all its light.
     interior: bool,
+    /// The camera's tone curve, where no daylight reaches the zone at any
+    /// hour, so that its brightest places are its lamps' pools.
+    curve: Option<Tonemapping>,
     /// The zone the materials below belong to.
     zone: String,
     lit: HashSet<AssetId<Mesh>>,
@@ -379,11 +383,11 @@ impl RichState {
 
     /// How Better Water's surfaces take the lights (`rich` in
     /// `water.wesl`): 1 while Rich Lighting draws the zone (x), the lights'
-    /// soft ceiling (y) and 1 outdoors (z), as its own surfaces have them;
-    /// all 0 while it is off.
+    /// soft ceiling (y), 1 outdoors (z) and 1 where that ceiling is the room
+    /// the base leaves (w), as its own surfaces have them; all 0 while it is off.
     pub fn water_light(&self) -> Vec4 {
         if self.active {
-            Vec4::new(1.0, self.limits.x, self.limits.y, 0.0)
+            Vec4::new(1.0, self.limits.x, self.limits.y, self.limits.w)
         } else {
             Vec4::ZERO
         }
@@ -486,9 +490,8 @@ fn cluster_on_cpu(settings: Option<ResMut<bevy::light::cluster::GlobalClusterSet
 ///
 /// A vertex at a known place and facing also takes the sun and the wash: each placed light near
 /// it tints it by the light's own colour, fading smoothly to nothing at
-/// [`Tuning::wash_span`] radii, and overlapping lights give their mean. It keeps the rooms' colours (the palace's
-/// blues and greens), which the engine gets from each mesh's third light
-/// at full strength, without that light's hard edge where meshes meet.
+/// [`Tuning::wash_span`] radii, and overlapping lights give their mean. The
+/// original's walls take no such light.
 pub fn base(
     (effect, baked): (Effect, [u8; 4]),
     inputs: BaseInputs,
@@ -497,6 +500,7 @@ pub fn base(
     tuning: &Tuning,
 ) -> [f32; 3] {
     let base = effect.base_light(baked, inputs, at.map(|(_, normal)| normal));
+    let fill = tuning.fill * (1.0 - f32::from(baked[3]) / 255.0);
     // The lights' colours, each by its fade, averaged where they overlap
     // (a weight over 1) so a room of many lamps takes their mean hue
     // rather than white.
@@ -516,9 +520,8 @@ pub fn base(
         }
     }
     let wash = wash.map(|channel| channel / weight.max(1.0));
-    // The inputs hold the ambient halved.
     std::array::from_fn(|channel| {
-        base[channel] + tuning.fill * inputs.ambient[channel] * 2.0 + tuning.wash * wash[channel]
+        base[channel] + fill * inputs.ambient[channel] + tuning.wash * wash[channel]
     })
 }
 
@@ -584,7 +587,10 @@ type Positions<'w, 's> = (
 pub fn gather(
     online: Res<OnlineState>,
     options: Res<OptionsState>,
-    scene: Option<Res<SceneLights>>,
+    (scene, collision): (
+        Option<Res<SceneLights>>,
+        Option<Res<crate::scene_collision::Collision>>,
+    ),
     nearby: Res<NearbyEntities>,
     (eye, player, transforms): Positions,
     tuning: Res<Tuning>,
@@ -598,6 +604,10 @@ pub fn gather(
         && qol.on(eq_client_core::qol::Fix::RichLighting)
         && lighting::in_scene(scene.as_deref(), world);
     state.interior = state.active && lighting::by_vertex(scene.as_deref(), world);
+    let daylit = world
+        .sky()
+        .is_some_and(|sky| crate::daylight::follows_day(&sky));
+    state.curve = (state.interior && !daylit).then_some(tuning.tone);
     let presentation = options.options.presentation;
     let shadows_only = !state.active
         && presentation.shadows
@@ -611,7 +621,7 @@ pub fn gather(
         tuning.light_cap,
         outdoors,
         f32::from(u8::from(shadows_only)),
-        0.0,
+        f32::from(u8::from(state.interior && daylit)),
     );
     let zone = scene.as_ref().map_or("", |scene| scene.zone.as_str());
     if state.zone != zone {
@@ -638,6 +648,7 @@ pub fn gather(
                 .map_or(own.translation, |camera| camera.translation);
             lighting::carried_lights(
                 world,
+                collision.as_deref(),
                 &nearby,
                 eye,
                 (own.translation, body.height),
@@ -1044,13 +1055,9 @@ pub fn grade(
             .build();
         }
     }
-    // The tone curve only where the base holds all the light: outdoors it
-    // would darken the plain day.
-    let curve = if state.active && state.interior {
-        tuning.tone
-    } else {
-        Tonemapping::Linear
-    };
+    // The tone curve only where no day comes: it would grey one, and noon on
+    // Everfrost's snow lost its shape to it.
+    let curve = state.curve.unwrap_or(Tonemapping::Linear);
     // The glow, and with it the camera's high dynamic range target, follows
     // the options alone, not whether a zone is in: taken away at each zone
     // change and given back after, the camera's target format changed

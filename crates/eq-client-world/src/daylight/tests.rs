@@ -380,11 +380,31 @@ fn only_a_sky_with_a_day_takes_the_outdoor_look() {
 }
 
 #[test]
-fn a_sky_s_fog_ends_at_the_clip_and_keeps_the_header_s_depth() {
-    // Nearer than 30 counts as 30: 1,970 deep.
-    assert_eq!(sky_fog_range((10.0, 2000.0), 2500.0), (530.0, 2500.0));
-    assert_eq!(sky_fog_range((10.0, 2000.0), 900.0), (0.0, 900.0));
-    // A header without fog still has one, 75 deep at the clip.
-    assert_eq!(sky_fog_range((0.0, 0.0), 600.0), (525.0, 600.0));
-    assert_eq!(sky_fog_range((400.0, 200.0), 600.0), (550.0, 600.0));
+fn the_program_s_fog_ends_at_the_clip_and_keeps_the_header_s_depth() {
+    let range = |time_type, (near, far), clip| {
+        let mut zone = ZoneSky {
+            time_type,
+            ..zone(1, [0; 3])
+        };
+        (zone.fog[0].near, zone.fog[0].far) = (near, far);
+        program_fog_range(&zone, clip)
+    };
+    // Where the day lights the zone, nearer than 30 counts as 30: 1,970 deep.
+    assert_eq!(range(2, (10.0, 2000.0), 2500.0), (530.0, 2500.0));
+    assert_eq!(range(2, (10.0, 2000.0), 900.0), (0.0, 900.0));
+    // A header without fog still has one there, 75 deep at the clip.
+    assert_eq!(range(2, (0.0, 0.0), 600.0), (525.0, 600.0));
+    assert_eq!(range(2, (400.0, 200.0), 600.0), (550.0, 600.0));
+    // A dungeon keeps the header's depth, or takes 49 without one.
+    assert_eq!(range(0, (10.0, 2000.0), 2500.0), (510.0, 2500.0));
+    assert_eq!(range(0, (0.0, 0.0), 600.0), (551.0, 600.0));
+    assert_eq!(range(0, (-50.0, 100.0), 600.0), (500.0, 600.0));
+    // Fog of no depth is a wall at the clip.
+    assert_eq!(range(0, (450.0, 450.0), 450.0), (449.0, 450.0));
+}
+
+#[test]
+fn a_header_s_black_fog_is_grey() {
+    assert_eq!(header_fog_colour(&zone(0, [0; 3])), [192.0 / 255.0; 3]);
+    assert_eq!(header_fog_colour(&zone(0, [51, 0, 255])), [0.2, 0.0, 1.0]);
 }

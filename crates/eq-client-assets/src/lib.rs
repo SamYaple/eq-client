@@ -226,9 +226,11 @@ pub struct ZoneAsset {
     pub point_lights: Vec<lighting::PlacedLight>,
     /// The installed program's day light tables, when it holds them.
     pub day_light: Option<lighting::DayLight>,
-    /// The colours of the zone's own sky, read where [`SurfaceLight::Eqg`]
-    /// lights it.
+    /// The colours of the zone's own sky.
     pub sky_light: Option<lighting::SkyLight>,
+    /// The ambient the zone's file holds of its own, which every surface takes
+    /// whole (WLD 0x35).
+    pub own_ambient: [f32; 3],
     /// Deduplicated diffuse textures used by `primitives`.
     pub textures: Vec<ZoneTexture>,
     /// Reusable static models referenced by placed objects.
@@ -531,13 +533,14 @@ fn read_zone(
     let mut zone = read_open_zone(&mut archive, objects, short_name, textures_read, packs)?;
     if textures_read == Textures::Realize {
         zone.day_light = lighting::day_light(eq_directory);
+        zone.sky_light = lighting::sky_light(eq_directory, short_name);
     }
     Ok(zone)
 }
 
 /// Reads a zone from its open archive. `objects` opens the archive of its
-/// objects, once the zone's own files are read. The day's ambient light
-/// is not in either archive and is left unset.
+/// objects, once the zone's own files are read. The light of the day and of
+/// the sky is not in either archive and is left unset.
 fn read_open_zone<O: io::Read + io::Seek>(
     archive: &mut Archive<impl io::Read + io::Seek>,
     objects: impl FnOnce() -> Result<Option<Archive<O>>, LoadError>,
@@ -618,6 +621,7 @@ fn read_open_zone<O: io::Read + io::Seek>(
         point_lights,
         day_light: None,
         sky_light: None,
+        own_ambient: own_ambient(doc),
         textures,
         models,
         objects,
@@ -773,8 +777,21 @@ fn vertex_light(color: u32) -> [u8; 4] {
     [red, green, blue, alpha]
 }
 
-/// A mesh's baked vertex light, or none when it doesn't hold one colour per
-/// vertex.
+/// The ambient a zone's file holds of its own, a colour as [`vertex_light`]'s
+/// (`EQGraphicsDX9.dll` 0x1001bde0): the one word of its 0x35, where the
+/// format has every other fragment name itself.
+fn own_ambient(doc: &libeq::wld::parser::WldDoc) -> [f32; 3] {
+    doc.fragment_iter::<libeq::wld::parser::GlobalAmbientLightDef>()
+        .next()
+        .map_or([0.0; 3], |ambient| {
+            let [red, green, blue, _] = vertex_light(ambient.name_reference.0.cast_unsigned());
+            [red, green, blue].map(|channel| f32::from(channel) / 255.0)
+        })
+}
+
+/// A terrain mesh's baked vertex light: white at the full weight for a mesh
+/// without any (`EQGraphicsDX9.dll` 0x1004d6f0), and none when it doesn't hold
+/// one colour per vertex.
 fn mesh_light(raw: &libeq::wld::parser::DmSpriteDef2) -> Vec<[u8; 4]> {
     if raw.vertex_colors.len() == raw.positions.len() {
         raw.vertex_colors
@@ -782,6 +799,8 @@ fn mesh_light(raw: &libeq::wld::parser::DmSpriteDef2) -> Vec<[u8; 4]> {
             .copied()
             .map(vertex_light)
             .collect()
+    } else if raw.vertex_colors.is_empty() {
+        vec![[255; 4]; raw.positions.len()]
     } else {
         Vec::new()
     }

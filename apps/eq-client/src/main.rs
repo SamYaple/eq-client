@@ -130,14 +130,15 @@ struct Arguments {
     #[arg(long, conflicts_with = "online")]
     demo_player: bool,
     /// Light the `--demo-player` zone by the sky, time type and fog its server
-    /// would send, so a zone below ground isn't lit like noon outdoors.
+    /// would send, so a zone below ground isn't lit like noon outdoors. With a
+    /// CLIP, the zone's farthest clip distance, the fog ends there.
     #[arg(
         long,
-        value_name = "SKY,TIME_TYPE,RED,GREEN,BLUE,NEAR,FAR",
+        value_name = "SKY,TIME_TYPE,RED,GREEN,BLUE,NEAR,FAR[,CLIP]",
         requires = "demo_player",
         value_parser = zone_sky
     )]
-    demo_sky: Option<ZoneSky>,
+    demo_sky: Option<(ZoneSky, Option<f32>)>,
     /// Show synthetic moving entities offline, without connecting to a server.
     #[arg(long, conflicts_with = "online")]
     demo_entities: bool,
@@ -916,11 +917,17 @@ fn creation_draft(face: &str) -> Result<Draft, &'static str> {
     Ok(draft)
 }
 
-/// Reads a zone's sky, time type, fog colour and fog distances.
-fn zone_sky(text: &str) -> Result<ZoneSky, String> {
+/// Reads a zone's sky, time type, fog colour and fog distances, and how far its
+/// view reaches where that is given.
+fn zone_sky(text: &str) -> Result<(ZoneSky, Option<f32>), String> {
     let parts: Vec<_> = text.split(',').map(str::trim).collect();
-    let [sky, time_type, red, green, blue, near, far] = parts[..] else {
-        return Err("expected SKY,TIME_TYPE,RED,GREEN,BLUE,NEAR,FAR".to_owned());
+    let [sky, time_type, red, green, blue, near, far, clip @ ..] = &parts[..] else {
+        return Err("expected SKY,TIME_TYPE,RED,GREEN,BLUE,NEAR,FAR[,CLIP]".to_owned());
+    };
+    let clip = match clip {
+        [] => None,
+        [clip] => Some(clip),
+        _ => return Err("expected at most one distance after FAR".to_owned()),
     };
     let byte = |text: &str| {
         text.parse::<u8>()
@@ -937,18 +944,20 @@ fn zone_sky(text: &str) -> Result<ZoneSky, String> {
         near: distance(near)?,
         far: distance(far)?,
     };
-    Ok(ZoneSky {
+    let sky = ZoneSky {
         sky: byte(sky)?,
         time_type: byte(time_type)?,
         fog: [fog; 4],
-    })
+    };
+    Ok((sky, clip.map(|clip| distance(clip)).transpose()?))
 }
 
 /// Configures the synthetic content of an offline run.
 fn offline_source(arguments: &Arguments) -> Source {
     Source::Offline(Preview {
         player: arguments.demo_player,
-        sky: arguments.demo_sky,
+        sky: arguments.demo_sky.map(|(sky, _)| sky),
+        far_clip: arguments.demo_sky.and_then(|(_, clip)| clip),
         entities: arguments.demo_entities,
         inventory: arguments.demo_inventory,
         bank: arguments.demo_bank,

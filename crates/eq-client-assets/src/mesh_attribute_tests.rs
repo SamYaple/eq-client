@@ -85,8 +85,14 @@ fn malformed_uv_counts_do_not_shift_the_next_primitive() {
 }
 
 #[test]
-fn malformed_vertex_colors_are_omitted_and_valid_attributes_are_preserved() {
-    for count in [0, 2, 4] {
+fn missing_vertex_colors_are_white_and_malformed_ones_are_omitted() {
+    let mut first = staged(3, 3, 0, [127, 0, 0]);
+    assert_eq!(first.light, [[255; 4]; 3]);
+    let second = staged(3, 3, 3, [0, 0, 127]);
+    let light = second.light.clone();
+    first.append(second);
+    assert_eq!(first.light[3..], light);
+    for count in [2, 4] {
         let mut first = staged(3, 3, count, [127, 0, 0]);
         assert_eq!(first.light, Vec::<[u8; 4]>::new());
         first.append(staged(3, 3, 3, [0, 0, 127]));
