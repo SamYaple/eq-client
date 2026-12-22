@@ -1,5 +1,6 @@
 //! Clickable chat item links and a read-only server-backed details panel.
 use super::{online::OnlineState, outbox::Outbox};
+use crate::changes::Show;
 use crate::controls_base::{Button, Interaction};
 use crate::theme::{self, Size};
 use bevy::prelude::*;
@@ -374,11 +375,7 @@ pub(super) fn update(
     mut titles: Query<&mut Text, (With<ItemTitle>, Without<ItemText>)>,
 ) {
     for mut panel in &mut panels {
-        panel.display = if state.selected.is_some() || state.spell.is_some() {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        panel.show(state.selected.is_some() || state.spell.is_some());
     }
     if let Some(spell) = &state.spell {
         for mut title in &mut titles {

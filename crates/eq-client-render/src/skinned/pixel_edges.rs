@@ -3,6 +3,7 @@
 //! local positions can move a strip while retaining its cumulative width.
 //! Keep the frame's actual placement and use differences of cumulative
 //! rounded endpoints for its leaf pictures, before Bevy computes clipping.
+use crate::changes::SetField;
 use bevy::{prelude::*, ui::ui_surface::UiSurface};
 use std::collections::BTreeMap;
 
@@ -128,8 +129,8 @@ pub(super) fn snap(
         }
         if let Some(grid) = grids.get(&parent.parent()) {
             let rect = Rect::from_corners(grid.point(piece.0.min), grid.point(piece.0.max));
-            node.size = rect.size();
-            *transform = UiGlobalTransform::from_translation(rect.center());
+            node.set_field(|node| &mut node.size, rect.size());
+            transform.set_if_neq(UiGlobalTransform::from_translation(rect.center()));
         }
     }
 }

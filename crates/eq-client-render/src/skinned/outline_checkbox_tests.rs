@@ -145,6 +145,7 @@ fn map_and_qol_clicks_update_both_controls_and_the_existing_character_file() {
     .unwrap();
     let (mut app, map_button, checkbox) = controls(&dir);
     displays(&app, map_button, checkbox, true);
+    assert_eq!(crate::testing::touched::<ImageNode>(&mut app), 0);
     for (button, on) in [
         (checkbox, false),
         (map_button, true),

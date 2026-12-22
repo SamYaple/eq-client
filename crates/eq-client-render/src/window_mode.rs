@@ -1,4 +1,5 @@
 //! A desktop fullscreen gesture remembers the latest windowed bounds.
+use crate::changes::Show;
 use crate::keys::{Act, Keys};
 use bevy::{
     input::keyboard::KeyboardInput,
@@ -61,11 +62,7 @@ pub(crate) fn buttons(
         }
     }
     for (choice, mut node) in &mut buttons {
-        node.display = if choice.0 == (window.mode == WindowMode::Windowed) {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        node.show(choice.0 == (window.mode == WindowMode::Windowed));
     }
 }
 

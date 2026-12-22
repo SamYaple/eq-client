@@ -1,6 +1,7 @@
 //! Map markers and inspection use the world snapshot, never the nearby 3D
 //! model set. Pinning is local; the separate Target button sends a command.
 use super::{MapCanvas, MapView, map_point};
+use crate::changes::SetField;
 use crate::controls_base::{Button, Interaction};
 use crate::{online::OnlineState, theme, tooltip::Tooltip};
 use bevy::prelude::*;
@@ -371,19 +372,16 @@ pub(crate) fn update(
             mac,
             *interaction != Interaction::None,
         );
-        place(&mut node, at, projection.size, look.diameter);
-        background.set_if_neq(BackgroundColor(look.fill));
-        border.set_if_neq(BorderColor::all(look.border));
-        shape(
-            &mut node,
-            &mut background,
-            &mut border,
-            &mut image,
-            &mut transform,
-            entity,
-            look,
-            arrow,
-        );
+        // Shaped aside, so a marker that looks as before is not laid out again.
+        let mut next = Shape::new(node.clone(), image.clone(), look);
+        place(&mut next.node, at, projection.size, look.diameter);
+        next.follow(entity, look, arrow);
+        node.set_if_neq(next.node);
+        background.set_if_neq(next.background);
+        border.set_if_neq(next.border);
+        image.set_field(|image| &mut image.image, next.image.image);
+        image.set_field(|image| &mut image.color, next.image.color);
+        transform.set_field(|transform| &mut transform.rotation, next.rotation);
         depth.set_if_neq(ZIndex(look.depth));
         if *interaction != Interaction::None {
             let text = describe(entity, world, &motion);
@@ -459,39 +457,27 @@ fn add_marker(
     arrow: &Handle<Image>,
 ) {
     let at = projection.place(map_point(entity.position));
-    let mut node = Node {
+    let node = Node {
         position_type: PositionType::Absolute,
         width: px(MARKER_SIZE),
         height: px(MARKER_SIZE),
         border: UiRect::all(px(1)),
         ..default()
     };
-    place(&mut node, at, projection.size, look.diameter);
-    let mut background = BackgroundColor(look.fill);
-    let mut border = BorderColor::all(look.border);
-    let mut image = ImageNode::default();
-    let mut transform = UiTransform::default();
-    shape(
-        &mut node,
-        &mut background,
-        &mut border,
-        &mut image,
-        &mut transform,
-        entity,
-        look,
-        arrow,
-    );
+    let mut shape = Shape::new(node, ImageNode::default(), look);
+    place(&mut shape.node, at, projection.size, look.diameter);
+    shape.follow(entity, look, arrow);
     commands.entity(canvas).with_children(|parent| {
         parent
             .spawn((
                 Button,
                 Marker(entity.id),
                 Action::Select(entity.id),
-                node,
-                background,
-                border,
-                image,
-                transform,
+                shape.node,
+                shape.background,
+                shape.border,
+                shape.image,
+                UiTransform::from_rotation(shape.rotation),
                 Tooltip::default(),
                 ZIndex(look.depth),
             ))
@@ -499,39 +485,51 @@ fn add_marker(
     });
 }
 
-/// Players face their reported heading even while stationary; NPCs are circles.
-/// The local player's existing arrow remains responsible for its predicted pose.
-#[allow(clippy::too_many_arguments)]
-fn shape(
-    node: &mut Node,
-    background: &mut BackgroundColor,
-    border: &mut BorderColor,
-    image: &mut ImageNode,
-    transform: &mut UiTransform,
-    entity: Known<'_>,
-    look: Look,
-    arrow: &Handle<Image>,
-) {
-    let unknown_facing = entity.kind == SpawnKind::Player && !entity.position.heading.is_finite();
-    node.border_radius = if entity.kind == SpawnKind::Npc || unknown_facing {
-        BorderRadius::all(percent(50))
-    } else {
-        BorderRadius::ZERO
-    };
-    if entity.kind == SpawnKind::Player && !entity.own && !unknown_facing {
-        background.0 = Color::NONE;
-        image.image = arrow.clone();
-        image.color = look.fill;
-        transform.rotation = super::facing(entity.position.heading);
-        // Only an emphasized player needs an extra selection outline.
-        if look.diameter == MARKER_SIZE {
-            *border = BorderColor::all(Color::NONE);
+/// What a marker is drawn with.
+struct Shape {
+    node: Node,
+    background: BackgroundColor,
+    border: BorderColor,
+    image: ImageNode,
+    rotation: Rot2,
+}
+
+impl Shape {
+    fn new(node: Node, image: ImageNode, look: Look) -> Self {
+        Self {
+            node,
+            background: BackgroundColor(look.fill),
+            border: BorderColor::all(look.border),
+            image,
+            rotation: Rot2::IDENTITY,
         }
-    } else {
-        image.color = Color::NONE;
-        transform.rotation = Rot2::IDENTITY;
-        if entity.own && unknown_facing {
-            background.0 = PLAYER;
+    }
+
+    /// Players face their reported heading even while stationary; NPCs are
+    /// circles. The local player's existing arrow remains responsible for its
+    /// predicted pose.
+    fn follow(&mut self, entity: Known<'_>, look: Look, arrow: &Handle<Image>) {
+        let unknown_facing =
+            entity.kind == SpawnKind::Player && !entity.position.heading.is_finite();
+        self.node.border_radius = if entity.kind == SpawnKind::Npc || unknown_facing {
+            BorderRadius::all(percent(50))
+        } else {
+            BorderRadius::ZERO
+        };
+        if entity.kind == SpawnKind::Player && !entity.own && !unknown_facing {
+            self.background.0 = Color::NONE;
+            self.image.image = arrow.clone();
+            self.image.color = look.fill;
+            self.rotation = super::facing(entity.position.heading);
+            // Only an emphasized player needs an extra selection outline.
+            if look.diameter == MARKER_SIZE {
+                self.border = BorderColor::all(Color::NONE);
+            }
+        } else {
+            self.image.color = Color::NONE;
+            if entity.own && unknown_facing {
+                self.background.0 = PLAYER;
+            }
         }
     }
 }

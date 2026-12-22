@@ -8,6 +8,7 @@ pub(super) mod picking;
 pub(crate) mod raid_row;
 mod world_drop;
 use super::{entities::NearbyEntities, online::OnlineState};
+use crate::changes::SetField;
 use crate::theme::{self, Size};
 use crate::{keys::Act, outbox::Outbox};
 use bevy::{prelude::*, window::PrimaryWindow};
@@ -1292,7 +1293,7 @@ pub(super) fn update(
     let health = format!("HP {}", hp.map_or_else(|| "--".into(), |v| format!("{v}%")));
     for (mut text, name, details) in &mut texts {
         if name.is_some() {
-            text.0 = spawn.map_or_else(
+            let wanted = spawn.map_or_else(
                 || {
                     if own.is_some() {
                         "You".into()
@@ -1304,9 +1305,10 @@ pub(super) fn update(
                 },
                 |s| eq_client_core::entities::display_name(&s.name),
             );
+            text.set_if_neq(Text(wanted));
         }
         if details.is_some() {
-            text.0 = spawn.map_or_else(
+            let wanted = spawn.map_or_else(
                 || own.map_or_else(String::new, |_| joined(&["You", &health])),
                 |s| {
                     let kind = match s.kind {
@@ -1324,6 +1326,7 @@ pub(super) fn update(
                     joined(&[kind, &health, doing, pending])
                 },
             );
+            text.set_if_neq(Text(wanted));
         }
     }
     let own_fraction = own_hp_gauge(online.world())
@@ -1331,9 +1334,9 @@ pub(super) fn update(
     let width = own_fraction.map_or(f32::from(hp.unwrap_or(0)), |fraction| fraction * 100.0);
     let tint = own_hp_tint(online.world()).unwrap_or(theme::HP);
     for (mut bar, color) in &mut bars {
-        bar.width = percent(width);
+        bar.set_field(|bar| &mut bar.width, percent(width));
         if let Some(mut color) = color {
-            color.0 = tint;
+            color.set_if_neq(BackgroundColor(tint));
         }
     }
 }

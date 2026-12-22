@@ -409,11 +409,11 @@ pub(crate) fn presentation(
             && view != View::Idle
             && let Some(mut color) = color
         {
-            color.0 = if view == View::Paused {
+            color.set_if_neq(BackgroundColor(if view == View::Paused {
                 Color::srgb(0.28, 0.20, 0.06)
             } else {
                 crate::theme::BUTTON_ON
-            };
+            }));
         }
     }
     for (word, mut text) in &mut words {

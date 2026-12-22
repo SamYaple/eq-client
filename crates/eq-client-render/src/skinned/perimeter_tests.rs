@@ -973,3 +973,19 @@ fn installed_map_skins_reflow_through_the_real_window_tree() {
 }
 
 mod stamina_hover;
+
+#[test]
+fn a_border_at_rest_is_not_drawn_again() {
+    // Between whole scales Bevy's rounding and the shared grid differ for a
+    // few pieces, which are then written in turn each frame.
+    for scale in [1.0, 2.0] {
+        let (look, pixels) = fixture();
+        let mut app = app(scale, pixels);
+        spawn(&mut app, look, Vec2::new(41.0, 33.0));
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(crate::testing::touched::<ComputedNode>(&mut app), 0);
+        assert_eq!(crate::testing::touched::<UiGlobalTransform>(&mut app), 0);
+    }
+}

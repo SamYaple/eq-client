@@ -1,5 +1,6 @@
 //! Offline character panel and empty action slots, ready for session data.
 
+use crate::changes::SetField;
 use crate::controls_base::{Button, Interaction};
 pub(super) mod action_bar;
 pub(crate) mod hotbar;
@@ -225,18 +226,18 @@ pub(super) fn update(
         }
     }
     for (mut node, HudFill(stat), mut color) in &mut fills {
-        color.0 = if matches!(stat, Stat::Hp) {
+        color.set_if_neq(BackgroundColor(if matches!(stat, Stat::Hp) {
             crate::unconscious::hp_tint(world).unwrap_or_else(|| stat.tint().with_alpha(0.3))
         } else {
             stat.tint().with_alpha(0.3)
-        };
+        }));
         let ratio = stat
             .ratio(world, state.resource_estimate)
             .unwrap_or(0.0)
             .clamp(0.0, 1.0);
         #[allow(clippy::cast_possible_truncation)] // Ratio is bounded to 0..1.
         let width = (ratio * 100.0) as f32;
-        node.width = percent(width);
+        node.set_field(|node| &mut node.width, percent(width));
     }
 }
 
@@ -430,11 +431,11 @@ pub(super) fn spell_details(
         if pointed {
             hovered = Some((*gem, spell));
         }
-        background.0 = if titanium && fallback.is_some() {
+        background.set_if_neq(BackgroundColor(if titanium && fallback.is_some() {
             refresh.background(theme::readiness(pointed, spell.is_none(), false))
         } else {
             theme::readiness(pointed, spell.is_none(), waiting)
-        };
+        }));
     }
     let text = match hovered {
         None => String::new(),

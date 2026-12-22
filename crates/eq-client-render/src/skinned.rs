@@ -1918,7 +1918,7 @@ fn map_checked(
         })
 }
 
-fn paint_button(image: &mut ImageNode, wanted: Option<ImageNode>, swap_sheet: bool) {
+fn paint_button(image: &mut Mut<ImageNode>, wanted: Option<ImageNode>, swap_sheet: bool) {
     if let Some(wanted) = wanted {
         if swap_sheet && image.image != wanted.image {
             image.image = wanted.image;

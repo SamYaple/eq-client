@@ -1,5 +1,6 @@
 //! Explicit ground drop from the ordinary inventory panel.
 use super::InventoryState;
+use crate::changes::Show;
 use crate::{
     confirm::{Answer, Asked, Question},
     online::OnlineState,
@@ -232,11 +233,7 @@ pub(crate) fn input(
         && !state.destruction.waiting()
         && !on_carrier;
     for mut node in &mut buttons {
-        node.display = if visible {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        node.show(visible);
     }
     let open = shown.is_open(crate::windows::WindowId::Inventory)
         && *escape != crate::escape::Escape::Inventory;

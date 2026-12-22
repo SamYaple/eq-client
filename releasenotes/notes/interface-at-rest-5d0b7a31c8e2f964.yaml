@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Shorten each frame a little: windows, buttons and slots that have not
+    changed are no longer laid out and drawn again.

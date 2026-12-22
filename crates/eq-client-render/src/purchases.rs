@@ -874,16 +874,19 @@ pub(crate) fn fill(
         list.drawn = Some(offers);
     }
     for (row, interaction, mut color) in &mut lights.p0() {
-        color.0 = if state.selection(row.window) == Some(row.id) {
-            theme::BUTTON_ON
-        } else if *interaction == Interaction::None {
-            Color::NONE
-        } else {
-            theme::BUTTON_HOVER
-        };
+        color.set_if_neq(BackgroundColor(
+            if state.selection(row.window) == Some(row.id) {
+                theme::BUTTON_ON
+            } else if *interaction == Interaction::None {
+                Color::NONE
+            } else {
+                theme::BUTTON_HOVER
+            },
+        ));
     }
     for (button, interaction, mut color) in &mut lights.p1() {
-        color.0 = theme::button(state.buyable(world, button.0), false, *interaction);
+        let buyable = state.buyable(world, button.0);
+        color.set_if_neq(BackgroundColor(theme::button(buyable, false, *interaction)));
     }
 }
 

@@ -1,5 +1,6 @@
 //! A local map on every server: installed map lines, the player and all
 //! known entities. Entity inspection never sends a game command.
+use crate::changes::SetField;
 use crate::controls_base::Button;
 mod controls;
 mod entities;
@@ -741,8 +742,9 @@ pub(crate) fn draw(
             Some((at, heading))
                 if heading.is_finite() && at.cmpge(Vec2::ZERO).all() && at.cmple(size).all() =>
             {
-                arrow.left = px(at.x - OWN_ARROW_SIZE / 2.0);
-                arrow.top = px(at.y - OWN_ARROW_SIZE / 2.0);
+                let corner = at - Vec2::splat(OWN_ARROW_SIZE / 2.0);
+                arrow.set_field(|arrow| &mut arrow.left, px(corner.x));
+                arrow.set_field(|arrow| &mut arrow.top, px(corner.y));
                 let rotation = facing(heading);
                 if transform.rotation != rotation {
                     transform.rotation = rotation;

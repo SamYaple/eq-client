@@ -761,3 +761,15 @@ fn advanced_display_script_window_key_reaches_the_normal_menu_entry() {
             .displayed(WindowId::Inventory)
     );
 }
+
+#[test]
+fn the_menu_at_rest_is_not_laid_out_again() {
+    let (mut app, _receiver, _) = aa_window_fixture(None, None, false);
+    for open in [false, true] {
+        app.world_mut().resource_mut::<Menu>().open = open;
+        app.update();
+        assert_eq!(crate::testing::touched::<Node>(&mut app), 0);
+        assert_eq!(crate::testing::touched::<BackgroundColor>(&mut app), 0);
+        assert_eq!(crate::testing::touched::<GlobalZIndex>(&mut app), 0);
+    }
+}

@@ -417,11 +417,11 @@ pub(crate) fn present(
         if text.0 != words {
             text.0 = words;
         }
-        color.0 = if state.enabled(*field, online.world()) {
+        color.set_if_neq(TextColor(if state.enabled(*field, online.world()) {
             theme::INK_BRIGHT
         } else {
             theme::INK_DIM
-        };
+        }));
     }
     for (action, interaction, mut color, mut text) in &mut actions {
         let enabled = match action {
@@ -439,6 +439,6 @@ pub(crate) fn present(
                 true
             }
         };
-        color.0 = theme::button(enabled, false, *interaction);
+        color.set_if_neq(BackgroundColor(theme::button(enabled, false, *interaction)));
     }
 }

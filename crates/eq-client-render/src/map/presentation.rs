@@ -1,4 +1,5 @@
 //! Per-character map appearance, independent of installed skin and game protocol.
+use crate::changes::SetField;
 use crate::{
     profile_files::{FileKind, Profile, Store},
     theme,
@@ -195,7 +196,8 @@ pub(crate) fn update(
             Backdrop::Fill(color) => color.with_alpha(color.alpha() * alpha),
             Backdrop::Artwork => {
                 if let Some(mut image) = image {
-                    image.color.set_alpha(alpha);
+                    let color = image.color.with_alpha(alpha);
+                    image.set_field(|image| &mut image.color, color);
                 }
                 Color::NONE
             }

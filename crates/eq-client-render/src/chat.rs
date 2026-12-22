@@ -2041,12 +2041,12 @@ pub(super) fn refresh(
     }
     for (TabButton(tab, id), interaction, mut background, mut border) in &mut buttons {
         let active = Some(*tab) == state.groups.active(*id);
-        background.0 = theme::button(true, active, *interaction);
-        *border = BorderColor::all(if active {
+        background.set_if_neq(BackgroundColor(theme::button(true, active, *interaction)));
+        border.set_if_neq(BorderColor::all(if active {
             theme::EDGE_HOVER
         } else {
             theme::EDGE
-        });
+        }));
     }
     for (mut text, bare, marker) in &mut input_labels {
         let id = group(marker);
@@ -2065,13 +2065,13 @@ pub(super) fn refresh(
         }
     }
     for (mut border, marker) in &mut input_boxes {
-        *border = BorderColor::all(
+        border.set_if_neq(BorderColor::all(
             if typing.composing && state.groups.owner() == group(marker) {
                 theme::FOCUS
             } else {
                 theme::EDGE
             },
-        );
+        ));
     }
     // Each group only lays out its active tab's lines.
     // Color overrides and the skinned font may arrive after the first lines.

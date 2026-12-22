@@ -1,5 +1,6 @@
 //! A spell gem's skin pieces, drawn as the installed client's program draws
 //! them where that is read ([`eq_client_assets::ui::InstalledClient::gem_draw`]).
+use crate::changes::SetField;
 use crate::controls_base::Interaction;
 use crate::{hud::SpellGem, online::OnlineState, spellbook::SpellNames};
 use bevy::prelude::*;
@@ -204,7 +205,7 @@ pub(crate) fn pieces(
             // Artwork alone knows whether an icon's source actually resolved.
             // Never reveal a missing or stale icon while applying its alpha.
             if *piece == GemPiece::Icon {
-                image.color = colour.unwrap_or(Color::WHITE);
+                image.set_field(|image| &mut image.color, colour.unwrap_or(Color::WHITE));
                 continue;
             }
             let display = if colour.is_some() {

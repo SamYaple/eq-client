@@ -1,5 +1,6 @@
 //! The same run-length dropdown above the Editor and Execution views.
 
+use crate::changes::Show;
 use crate::controls_base::{Button, Interaction};
 use bevy::{input_focus::InputFocus, prelude::*, ui::FocusPolicy};
 
@@ -153,11 +154,7 @@ fn input(
         focus.clear();
     }
     for (entity, mut node) in &mut menus {
-        node.display = if open.0 == Some(entity) {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        node.show(open.0 == Some(entity));
     }
 }
 

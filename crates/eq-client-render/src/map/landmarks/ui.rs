@@ -1,5 +1,6 @@
 //! Landmark controls, navigation guidance and map markers.
 use super::{Action, Landmarks, map_at};
+use crate::changes::Show;
 use crate::keys::Holder;
 use crate::{
     keys::Typing,
@@ -121,11 +122,7 @@ pub(crate) fn present(
     mut drawn: Local<Option<(Entity, u64)>>,
 ) {
     for mut panel in &mut panels {
-        panel.display = if state.open {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        panel.show(state.open);
     }
     if !state.open {
         return;

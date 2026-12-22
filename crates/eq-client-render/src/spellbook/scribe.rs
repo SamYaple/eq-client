@@ -35,17 +35,17 @@ pub(crate) fn presentation(
         Err(error) => error.to_string(),
     };
     for (interaction, mut color) in &mut buttons {
-        color.0 = theme::button(enabled, false, *interaction);
+        color.set_if_neq(BackgroundColor(theme::button(enabled, false, *interaction)));
     }
     for (mut text, mut color) in &mut labels {
         if text.0 != label {
             text.0.clone_from(&label);
         }
-        color.0 = if enabled {
+        color.set_if_neq(TextColor(if enabled {
             theme::INK_BRIGHT
         } else {
             theme::INK_DIM
-        };
+        }));
     }
 }
 

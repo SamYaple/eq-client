@@ -1,4 +1,5 @@
 //! Compact inventory drawer with validated slot moves and local item inspection.
+use crate::changes::Show;
 use crate::controls_base::{Button, Interaction};
 pub(crate) mod auto;
 pub(crate) mod colors;
@@ -711,11 +712,7 @@ pub(super) fn update(
     mut tabs: Query<(&TabButton, &mut BackgroundColor, &mut Node), Without<Panel>>,
 ) {
     for mut panel in &mut panels {
-        panel.display = if shown.is_open(super::windows::WindowId::Inventory) {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        panel.show(shown.is_open(super::windows::WindowId::Inventory));
     }
     let Ok(root) = rows.single() else {
         return;
@@ -817,7 +814,7 @@ pub(super) fn feedback(
         } else {
             theme::EDGE
         };
-        *border = BorderColor::all(tint);
+        border.set_if_neq(BorderColor::all(tint));
         if hovered {
             let value = item.map_or_else(
                 || {

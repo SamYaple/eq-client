@@ -114,7 +114,12 @@ pub(crate) fn constrain(
             continue;
         }
         let fit = state.position_fit.get_or_insert_with(|| Fit::new(&node));
-        changed |= fit.project(&mut node, computed, viewport);
+        // The projection tells whether it moved the frame, so a frame at rest
+        // is not laid out again.
+        if fit.project(node.bypass_change_detection(), computed, viewport) {
+            node.set_changed();
+            changed = true;
+        }
     }
     // The transforms still describe the previous projection. Measure it before
     // any overlap policy uses the new positions as physical obstacles.

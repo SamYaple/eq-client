@@ -854,7 +854,11 @@ pub(super) fn refresh(
                 std::mem::discriminant(field) == std::mem::discriminant(other)
             })
         });
-        *border = BorderColor::all(if focused { theme::FOCUS } else { theme::EDGE });
+        border.set_if_neq(BorderColor::all(if focused {
+            theme::FOCUS
+        } else {
+            theme::EDGE
+        }));
     }
     previous.document_revision = Some(state.revision);
     for (action, interaction, mut color) in &mut buttons {
@@ -863,7 +867,7 @@ pub(super) fn refresh(
             || matches!(action, Action::Help(page) if *page == state.help_page)
             || matches!(action, Action::ToggleLibrary) && !state.library_collapsed
             || matches!(action, Action::SetLength(length) if *length == state.run_length);
-        *color = BackgroundColor(theme::button(usable, on, *interaction));
+        color.set_if_neq(BackgroundColor(theme::button(usable, on, *interaction)));
     }
     for (icon, mut image) in &mut icons {
         let tint = icon.tint(icon.0.usable(status.phase(), state.busy()));

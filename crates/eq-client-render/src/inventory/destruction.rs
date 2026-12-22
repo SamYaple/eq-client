@@ -13,6 +13,7 @@
 //!   cursor, kinds it never told the server about included. This client
 //!   keeps those shown, as the server still holds them.
 use super::InventoryState;
+use crate::changes::Show;
 use crate::{
     confirm::{Answer, Asked, Question},
     online::OnlineState,
@@ -420,11 +421,7 @@ pub(crate) fn input(
     }
     let selecting = state.destruction.selecting();
     for (action, mut node) in &mut buttons {
-        node.display = if matches!(action, Action::Select) == selecting {
-            Display::None
-        } else {
-            Display::Flex
-        };
+        node.show(matches!(action, Action::Select) != selecting);
     }
 }
 

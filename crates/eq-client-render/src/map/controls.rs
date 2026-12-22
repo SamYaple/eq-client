@@ -1,5 +1,6 @@
 //! Map search and watch controls share normal keyboard, click and scrolling rules.
 use super::{MapView, entities, landmarks, watch::WatchState};
+use crate::changes::Show;
 use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
@@ -206,11 +207,7 @@ pub(crate) fn update(
     let Ok((list, mut node)) = lists.single_mut() else {
         return;
     };
-    node.display = if watches.list_open {
-        Display::Flex
-    } else {
-        Display::None
-    };
+    node.show(watches.list_open);
     if drawn.as_ref().is_some_and(|old| {
         old.entity == list
             && old.names == watches.names

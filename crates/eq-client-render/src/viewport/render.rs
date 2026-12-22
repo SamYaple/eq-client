@@ -1,5 +1,6 @@
 //! Keep window UI independent of the world rectangle.
 use super::{State, model::ViewRect};
+use crate::changes::SetField;
 use bevy::{
     camera::{
         CameraOutputMode, CameraUpdateSystems, Viewport,
@@ -188,19 +189,19 @@ fn layout(
         let rect = sides[side.0];
         let origin = rect.min.as_vec2() / factor;
         let size = rect.size().as_vec2() / factor;
-        node.left = px(origin.x);
-        node.top = px(origin.y);
-        node.width = px(size.x);
-        node.height = px(size.y);
-        *visibility = if size.x > 0.0 && size.y > 0.0 {
+        node.set_field(|node| &mut node.left, px(origin.x));
+        node.set_field(|node| &mut node.top, px(origin.y));
+        node.set_field(|node| &mut node.width, px(size.x));
+        node.set_field(|node| &mut node.height, px(size.y));
+        visibility.set_if_neq(if size.x > 0.0 && size.y > 0.0 {
             Visibility::Inherited
         } else {
             Visibility::Hidden
-        };
+        });
     }
     let Ok((main, camera)) = main.single() else {
         for (_, _, mut visibility) in &mut roots {
-            *visibility = Visibility::Hidden;
+            visibility.set_if_neq(Visibility::Hidden);
         }
         return;
     };
@@ -210,8 +211,8 @@ fn layout(
         Visibility::Hidden
     };
     let root = if let Ok((root, mut target, mut visibility)) = roots.single_mut() {
-        target.0 = main;
-        *visibility = visible;
+        target.set_if_neq(UiTargetCamera(main));
+        visibility.set_if_neq(visible);
         root
     } else {
         commands

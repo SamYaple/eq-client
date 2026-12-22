@@ -1,5 +1,6 @@
 //! Paged view of the server's indexed spellbook: the skin's book where the
 //! installation has one (`skinned`), or else the client's own list.
+use crate::changes::Show;
 use crate::controls_base::{Button, Interaction};
 use crate::hud::action_bar::BookChange;
 use crate::theme::{self, Size};
@@ -263,7 +264,7 @@ pub(super) fn update(
     let accepts_input = keys.has_keyboard();
     let open = shown.is_open(super::windows::WindowId::Spellbook);
     for mut node in &mut frames {
-        node.display = if open { Display::Flex } else { Display::None };
+        node.show(open);
     }
     if !open {
         selection.deletion.cancel();
@@ -458,11 +459,7 @@ fn refresh_actions(
     visible: bool,
 ) {
     for (action, mut node) in buttons.iter_mut() {
-        node.display = if visible && confirmation.visible(*action) {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        node.show(visible && confirmation.visible(*action));
     }
 }
 
@@ -553,7 +550,11 @@ fn refresh_gems(
     let mut requested = None;
     for (interaction, GemChoice(gem), mut background) in gems.iter_mut() {
         let available = !pending && selected.is_some() && world.gem(usize::from(*gem)) != selected;
-        background.0 = theme::button(available, false, *interaction);
+        background.set_if_neq(BackgroundColor(theme::button(
+            available,
+            false,
+            *interaction,
+        )));
         if *interaction != Interaction::None {
             gem_hint = Some(gem_description(
                 *gem,
@@ -588,9 +589,9 @@ fn refresh_rows(
     }
     for (interaction, row, mut value, mut node, mut background) in rows.iter_mut() {
         if let Some((slot, id)) = entries.get(page * ROWS_PER_PAGE + row.0) {
-            node.display = Display::Flex;
-            value.0 = format!("{} | {}", slot + 1, names.label(*id));
-            background.0 = if selection.selected == Some(*id)
+            node.show(true);
+            value.set_if_neq(Text(format!("{} | {}", slot + 1, names.label(*id))));
+            let fill = if selection.selected == Some(*id)
                 && selection.search_slot.is_none_or(|picked| picked == *slot)
             {
                 theme::BUTTON_ON
@@ -599,9 +600,10 @@ fn refresh_rows(
             } else {
                 theme::INSET
             };
+            background.set_if_neq(BackgroundColor(fill));
         } else {
-            value.0.clear();
-            node.display = Display::None;
+            value.set_if_neq(Text::default());
+            node.show(false);
         }
     }
 }

@@ -168,7 +168,7 @@ fn export(
     };
     let usable =
         runbook_id.is_some() && button.displayed_run == runbook_id && !bridge.ui_export.busy();
-    color.0 = theme::button(usable, false, *interaction);
+    color.set_if_neq(BackgroundColor(theme::button(usable, false, *interaction)));
     let open = shown.displayed(WindowId::Runbook) && front.screen(&online) == Screen::World;
     if mouse.just_pressed(MouseButton::Left) {
         *pressed_run =

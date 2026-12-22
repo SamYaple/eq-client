@@ -53,12 +53,14 @@ pub(crate) fn update(
             continue;
         };
         drawn.insert(marker.0);
+        let mut next = node.clone();
         entities::place(
-            &mut node,
+            &mut next,
             projection.place(map_point(object.position)),
             projection.size,
             SIZE,
         );
+        node.set_if_neq(next);
         if *interaction != Interaction::None {
             let p = object.position;
             let text = format!(

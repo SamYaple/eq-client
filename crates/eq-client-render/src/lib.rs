@@ -61,6 +61,7 @@ pub mod bench;
 mod book_delete;
 mod breath;
 mod buffs;
+mod changes;
 mod character;
 mod character_create;
 mod character_delete;
@@ -583,6 +584,21 @@ pub(crate) mod testing {
             }
         });
         app
+    }
+
+    /// How many entities have their `T` marked as changed by one more frame.
+    /// For an interface at rest that is none: Bevy lays out and draws each of
+    /// them again.
+    pub(crate) fn touched<T: Component>(app: &mut App) -> usize {
+        let before = app.world_mut().change_tick();
+        app.update();
+        let world = app.world_mut();
+        let now = world.change_tick();
+        world
+            .query::<Ref<T>>()
+            .iter(world)
+            .filter(|part| part.last_changed().is_newer_than(before, now))
+            .count()
     }
 
     /// An app with every presentation resource the viewer starts with, empty

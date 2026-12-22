@@ -190,18 +190,20 @@ pub(crate) fn update(
             commands.entity(entity).insert(icon);
         }
     }
-    node.display = if carried && pointer.is_some() {
+    let mut placed = node.clone();
+    placed.display = if carried && pointer.is_some() {
         Display::Flex
     } else {
         Display::None
     };
     if let Some((pointer, viewport)) = pointer {
         if look.0.is_some() {
-            hang(&mut node, pointer);
+            hang(&mut placed, pointer);
         } else {
-            place(&mut node, pointer, viewport);
+            place(&mut placed, pointer, viewport);
         }
     }
+    node.set_if_neq(placed);
     let current = (
         entity,
         state.revision,

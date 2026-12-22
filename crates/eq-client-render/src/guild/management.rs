@@ -448,25 +448,31 @@ pub(crate) fn present(
         |selected| format!("Selected: {} — {:?}", selected.member, selected.rank),
     );
     for (mut text, is_selected) in &mut labels {
-        text.0
-            .clone_from(if is_selected { &selected } else { &state.note });
+        let wanted: &str = if is_selected { &selected } else { &state.note };
+        if text.0 != wanted {
+            wanted.clone_into(&mut text.0);
+        }
     }
     for (action, interaction, mut color, mut tip) in &mut actions {
         let reason = state.reason(online.world(), *action);
-        color.0 = theme::button(reason.is_ok(), false, *interaction);
+        color.set_if_neq(BackgroundColor(theme::button(
+            reason.is_ok(),
+            false,
+            *interaction,
+        )));
         tip.0 = reason
             .err()
             .unwrap_or("Confirm this action for the selected member; the server must accept it.")
             .into();
     }
     for (member, interaction, mut color) in &mut members {
-        color.0 = theme::button(
+        color.set_if_neq(BackgroundColor(theme::button(
             true,
             state
                 .selected
                 .as_ref()
                 .is_some_and(|selected| selected.member == member.name),
             *interaction,
-        );
+        )));
     }
 }
