@@ -5,10 +5,12 @@
 //! ways across a lift are the ones the walker's own collision finds at each
 //! end of its travel, with the lift standing there.
 use super::{
-    BODY_REACH, CollisionMesh, CollisionWorld, MAX_GROUNDED_STEP, navmesh::NavMesh, path::walk,
+    BODY_REACH, CollisionMesh, CollisionWorld, MAX_GROUNDED_STEP,
+    navmesh::NavMesh,
+    path::{NEIGHBORS, drop, walk},
 };
 use crate::doors::Solidity;
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{
     Arc,
@@ -26,6 +28,14 @@ const BESIDE: f32 = 3.5;
 /// How far from a place on the lift the zone's own floor is looked for: from
 /// just clear of the lift to past what the mesh keeps clear of a ledge.
 const OUT: [f32; 4] = [BESIDE, 5.0, 7.0, 9.0];
+/// Half the longest stride of an ordinary run, which the samples of play give
+/// as about 4.6: a walker making for a place always stands this near it once.
+const HALF_STRIDE: f32 = 2.3;
+/// How far across a lift's floor a place to step down from it is looked for.
+const DOWN: f32 = 40.0;
+/// How far out from there they land: a stride that ends on the edge still has
+/// the way down ahead of it.
+const CLEAR: f32 = 5.0;
 /// How near a switch a walker can use it from: the reach of an ordinary
 /// use, with room for where in it they stop and for their own height.
 const SWITCH_REACH: f32 = 15.0;
@@ -88,11 +98,15 @@ pub struct Lifts {
     shafts: HashSet<u32>,
     /// The lifts no route rides any more.
     refused: Vec<u8>,
+    /// The lifts that leave where they stand by themselves, each with the end
+    /// it goes to.
+    leaving: Vec<LiftEnd>,
 }
 
 /// Two stops a ride may join, after how far out of use reach it leaves the
-/// walker and how far apart the two are on the lift: the least is best.
-type Pair = ((f32, f32), Stop, Stop);
+/// walker, whether a stride can miss the way off, and how far apart the two are
+/// on the lift: the least is best.
+type Pair = ((f32, bool, f32), Stop, Stop);
 
 /// A place on the lift beside a floor of the zone, at one end of its travel.
 #[derive(Clone, Copy)]
@@ -103,6 +117,29 @@ struct Stop {
     off: Vec3,
     /// The mesh island that floor lies on.
     island: u32,
+    /// Whether the way off holds from all around, so that no stride toward it
+    /// can miss it.
+    sure: bool,
+}
+
+/// How a walker who starts on a lift leaves it.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum WayOff {
+    /// By the last steps of this ride, once the lift stands at its end.
+    Ride(LiftLink),
+    /// Down from a part of the lift that no way leads to its deck from: where
+    /// they step off it, and where they land.
+    Down(Vec3, Vec3),
+}
+
+impl WayOff {
+    /// Beside the lift, off it.
+    pub(super) const fn end(self) -> Vec3 {
+        match self {
+            Self::Ride(ride) => ride.leave,
+            Self::Down(_, landing) => landing,
+        }
+    }
 }
 
 impl Lifts {
@@ -129,6 +166,7 @@ impl Lifts {
                 .map(|(drop, _)| drop)
                 .collect(),
             refused: Vec::new(),
+            leaving: Vec::new(),
         }
     }
 
@@ -155,12 +193,34 @@ impl Lifts {
         self.refused.push(id);
     }
 
-    /// The way off the lift that holds a walker's `feet`, if one does: the
-    /// ride whose last steps they are to take. A lift's floor is no part of
-    /// the mesh, so a route from there starts where those steps end.
-    pub(super) fn off(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Option<&LiftLink> {
+    /// The lifts that leave where they stand by themselves.
+    pub(super) fn leaving(&self) -> &[LiftEnd] {
+        &self.leaving
+    }
+
+    pub(super) fn set_leaving(&mut self, leaving: Vec<LiftEnd>) {
+        self.leaving = leaving;
+    }
+
+    /// `world` once the lifts that leave by themselves have, all but `kept`;
+    /// None if there are none.
+    pub(super) fn gone(&self, world: &CollisionWorld, kept: Option<u8>) -> Option<CollisionWorld> {
+        let ids: Vec<u8> = self
+            .leaving
+            .iter()
+            .map(|end| end.id)
+            .filter(|id| Some(*id) != kept)
+            .collect();
+        (!ids.is_empty()).then(|| world.without_doors(&ids))
+    }
+
+    /// The way off the lift that holds a walker's `feet`, if one does. A
+    /// lift's floor is no part of the mesh, so a route from there starts where
+    /// that way ends.
+    pub(super) fn off(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Option<WayOff> {
         let id = world.ground_door(feet, ABOARD, ABOARD)?;
-        self.rides
+        let ride = self
+            .rides
             .iter()
             .filter(|ride| ride.from.id == id)
             .map(|ride| {
@@ -168,15 +228,25 @@ impl Lifts {
                 (blocked, ride.edge.distance(feet), ride)
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
-            .map(|(.., ride)| ride)
+            .map(|(.., ride)| *ride)?;
+        // On its deck, however high that stands now, or on some other part.
+        let deck = |ride: &LiftLink| {
+            walk(world, feet, ride.edge.xz(), height)
+                .is_some_and(|end| world.ground_door(end, ABOARD, ABOARD) == Some(id))
+        };
+        let down = if self.rides.iter().any(deck) {
+            None
+        } else {
+            step_down(world, id, feet, height)
+        };
+        Some(down.unwrap_or(WayOff::Ride(ride)))
     }
 
     /// Where a walker with their feet at `feet` stands for the mesh: there,
     /// or beside the lift that holds them.
     #[must_use]
     pub fn standing(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Vec3 {
-        self.off(world, feet, height)
-            .map_or(feet, |ride| ride.leave)
+        self.off(world, feet, height).map_or(feet, WayOff::end)
     }
 }
 
@@ -229,7 +299,17 @@ impl Lift {
                 .take_while(|_| !cancelled.load(Ordering::Relaxed))
                 .filter_map(|&on| {
                     let (off, island) = self.beside(mesh, &worlds[end], on, rise, height)?;
-                    Some(Stop { on, off, island })
+                    let sure = NEIGHBORS.iter().all(|&(x, z)| {
+                        let way = Vec2::new(f32::from(x), f32::from(z)).normalize() * HALF_STRIDE;
+                        let from = on + Vec3::new(way.x, 0.0, way.y);
+                        !self.covers(from) || walks(&worlds[end], from + rise, off, height)
+                    });
+                    Some(Stop {
+                        on,
+                        off,
+                        island,
+                        sure,
+                    })
                 })
                 .collect::<Vec<_>>()
         });
@@ -252,14 +332,18 @@ impl Lift {
                     ways.entry((boarding.island, leaving.island))
                         .or_default()
                         .push((
-                            (call, boarding.on.distance(leaving.on)),
+                            (call, !leaving.sure, boarding.on.distance(leaving.on)),
                             *boarding,
                             *leaving,
                         ));
                 }
             }
             for mut pairs in ways.into_values() {
-                pairs.sort_by(|(a, ..), (b, ..)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+                pairs.sort_by(|(a, ..), (b, ..)| {
+                    a.0.total_cmp(&b.0)
+                        .then(a.1.cmp(&b.1))
+                        .then(a.2.total_cmp(&b.2))
+                });
                 let across = pairs
                     .into_iter()
                     .take(PAIRS)
@@ -363,7 +447,7 @@ impl Lift {
     ) -> Option<(Vec3, u32)> {
         let feet = on + rise;
         OUT.iter().find_map(|&out| {
-            super::path::NEIGHBORS.iter().find_map(|&(x, z)| {
+            NEIGHBORS.iter().find_map(|&(x, z)| {
                 let way = Vec2::new(f32::from(x), f32::from(z)).normalize();
                 let way = Vec3::new(way.x, 0.0, way.y);
                 let at = feet + way * out;
@@ -426,6 +510,23 @@ impl LiftLink {
 fn spaced(low: f32, high: f32) -> impl Iterator<Item = f32> {
     let first = (low / SPACING).ceil() * SPACING + 0.0;
     std::iter::successors(Some(first), |at| Some(at + SPACING)).take_while(move |at| *at <= high)
+}
+
+/// The nearest harmless step down off the lift `id` that holds `feet`, some way
+/// across it.
+fn step_down(world: &CollisionWorld, id: u8, feet: Vec3, height: f32) -> Option<WayOff> {
+    spaced(0.0, DOWN).find_map(|out| {
+        NEIGHBORS.iter().find_map(|&(x, z)| {
+            let way = Vec2::new(f32::from(x), f32::from(z)).normalize();
+            let rim = walk(world, feet, feet.xz() + way * out, height)?;
+            // Its edge is near, and the floor goes on a stride past it.
+            let [near, landing] = [SPACING + BODY_REACH, CLEAR].map(|out| {
+                drop(world, rim, rim.xz() + way * out, height)
+                    .filter(|at| world.ground_door(*at, ABOARD, ABOARD) != Some(id))
+            });
+            near.and(landing).map(|landing| WayOff::Down(rim, landing))
+        })
+    })
 }
 
 /// Whether a straight walk from `from` ends on the floor at `to`.

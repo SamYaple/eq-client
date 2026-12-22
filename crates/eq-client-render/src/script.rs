@@ -211,6 +211,10 @@ pub struct Script {
     door_wait: Option<DoorWait>,
     /// The lift the walk is waiting for, or riding, if any.
     lift_wait: Option<LiftWait>,
+    /// Since when a walk has waited for the zone's floors and mesh.
+    walk_held: Option<Duration>,
+    /// Since when a walk to a zone line has stood in it.
+    exit_since: Option<Duration>,
     /// Where the walk last headed, for the stall line and the follower trace.
     following: Option<Following>,
     /// Since when a following walk has seen no movement sample sent, and
@@ -373,6 +377,8 @@ impl Script {
             place_lookup: None,
             door_wait: None,
             lift_wait: None,
+            walk_held: None,
+            exit_since: None,
             following: None,
             quiet: None,
             search_frames: None,
@@ -966,6 +972,8 @@ impl Script {
         self.following = None;
         self.door_wait = None;
         self.lift_wait = None;
+        self.walk_held = None;
+        self.exit_since = None;
         self.quiet = None;
         self.search_frames = None;
         self.chase_seen = None;

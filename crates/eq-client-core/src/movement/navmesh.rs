@@ -584,7 +584,7 @@ impl NavMesh {
     }
 
     /// A point on polygon `i`'s floor, as [`far_pair`](Self::far_pair)
-    /// takes it. For probes.
+    /// takes it.
     #[must_use]
     pub fn polygon_point(&self, i: u32) -> Option<Vec3> {
         self.polygons[i as usize].point()

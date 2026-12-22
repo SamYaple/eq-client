@@ -257,35 +257,45 @@ fn a_click_point_lies_on_the_door_as_drawn_mid_swing() {
 }
 
 #[test]
-fn ordinary_slide_routes_use_the_drawn_passage_fraction() {
-    let door = sliding_door();
-    assert!(route_usable(&door, GameDialect::Titanium));
-    assert!(!route_usable(&door, GameDialect::EqMac));
-    assert!(!route_usable(&door, GameDialect::Rof2));
-    assert_eq!(
-        passage_fraction(&door, GameDialect::Titanium, 0.0, 0.0),
-        Some(0.0)
-    );
-    assert_eq!(
-        passage_fraction(&door, GameDialect::Titanium, 0.0, 5.0),
-        Some(0.5)
-    );
-    assert_eq!(
-        passage_fraction(&door, GameDialect::Titanium, 0.0, 10.0),
-        Some(1.0)
-    );
-    for open_type in [9, 54, 58, 78, 79, 80, 81, 120, 255] {
-        let other = Door {
-            open_type,
-            ..door.clone()
+fn a_route_opens_every_door_that_moves_out_of_the_way() {
+    let of = |open_type| Door {
+        open_type,
+        ..sliding_door()
+    };
+    let usable =
+        |door: &Door, generation| route_usable(door, Solidity::of(door.open_type, 0), generation);
+    // A slide, a portcullis that rises, one that sinks, and both at once.
+    for (open_type, slide, rise) in [
+        (15, 10.0, None),
+        (65, 0.0, Some(10.0)),
+        (120, 0.0, Some(-10.0)),
+        (78, 22.0, Some(22.0)),
+    ] {
+        let door = of(open_type);
+        assert!(usable(&door, GameDialect::Titanium), "{open_type}");
+        assert!(!usable(&door, GameDialect::EqMac));
+        assert!(!usable(&door, GameDialect::Rof2));
+        let part = |of: f32| {
+            let moved = (slide * of, rise.map(|rise: f32| rise * of));
+            passage_fraction(&door, GameDialect::Titanium, 0.0, moved)
         };
-        assert!(!route_usable(&other, GameDialect::Titanium), "{open_type}");
-        assert_eq!(
-            passage_fraction(&other, GameDialect::Titanium, 0.0, 10.0),
-            None
-        );
+        for at in [0.0, 0.5, 1.0] {
+            assert_eq!(part(at), Some(at), "{open_type}");
+        }
+    }
+    // It is open once every motion of its own is done.
+    let both = passage_fraction(&of(78), GameDialect::Titanium, 0.0, (22.0, Some(5.5)));
+    assert_eq!(both, Some(0.25));
+    // A lift carries the player, and these don't move in any way known.
+    assert!(!usable(&of(59), GameDialect::Titanium));
+    for open_type in [9, 54, 58, 255] {
+        let door = of(open_type);
+        assert!(!usable(&door, GameDialect::Titanium), "{open_type}");
+        let fraction = passage_fraction(&door, GameDialect::Titanium, 0.0, (10.0, None));
+        assert_eq!(fraction, None);
     }
 }
+
 fn sliding_door() -> Door {
     Door {
         id: 23,

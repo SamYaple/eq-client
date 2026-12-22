@@ -477,7 +477,7 @@ fn parses_bounded_steps_and_rejects_unsafe_input() {
         "click(\"memorize\", 0)",
         "create(\"lowercase\", 1, 2, 0, 212, 1, 4)",
         "create(\"Testbad\", 1, 17, 0, 212, 1, 4)",
-        "walk(8, 90000)",
+        "walk(8, 1800001)",
         "walk(0, 1000)",
         "gm(\"\")",
     ] {
@@ -973,7 +973,7 @@ fn an_object_walk_names_a_tradeskill_container_kind() {
         "walk(\"object\", 256, 12, 8000)",
         "walk(\"object\", \"wheel\", 12, 8000)",
         "walk(\"object\", 21, 0, 8000)",
-        "walk(\"object\", 21, 12, 60001)",
+        "walk(\"object\", 21, 12, 1800001)",
     ] {
         assert!(parse(bad, base).is_err(), "{bad}");
     }
@@ -1448,7 +1448,7 @@ fn parses_place_walks_without_a_target() {
         "walk_to(0, 0, 0, 0, 10)",
         "walk_exit(-1, 1, 10)",
         "walk_exit(\"zone\", 65536, 1, 10)",
-        "walk_exit(7, 1, 60001)",
+        "walk_exit(7, 1, 1800001)",
     ] {
         assert!(parse(bad, base).is_err(), "{bad}");
     }

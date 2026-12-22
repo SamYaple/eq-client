@@ -145,8 +145,6 @@ pub struct Dialect {
     pub own_corpse_pull: bool,
     /// An item in the inventory can be linked in chat.
     pub owned_item_links: bool,
-    /// A sliding door's opening counts as a passage.
-    pub passage_slides: bool,
     /// `/consider` with no words takes the current target or says the program's line
     /// (0x466a73).
     pub plain_consider: bool,
@@ -160,8 +158,9 @@ pub struct Dialect {
     pub report_commands_read: bool,
     /// Ordinary players and corpses are drawn at the program's rise.
     pub rise_read: bool,
-    /// A route may open an ordinary sliding door.
-    pub routes_through_slides: bool,
+    /// A route may open any door the program slides, raises or sinks out of
+    /// the way.
+    pub routes_through_moved_doors: bool,
     /// An expired Sacrifice consent is said.
     pub says_sacrifice_expired: bool,
     /// This client's own unconfirmed song stop line is shown; the Titanium program says each
@@ -226,14 +225,13 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     memorize_gauge_counts_down: true,
     own_corpse_pull: true,
     owned_item_links: true,
-    passage_slides: true,
     plain_consider: true,
     raid_find_player: true,
     remote_motion_read: true,
     repeats_gem_wait: true,
     report_commands_read: true,
     rise_read: true,
-    routes_through_slides: true,
+    routes_through_moved_doors: true,
     says_sacrifice_expired: true,
     says_unconfirmed_song_stop: false,
     says_unknown_command: true,
@@ -281,14 +279,13 @@ const DIALECT_EQMAC: Dialect = Dialect {
     memorize_gauge_counts_down: false,
     own_corpse_pull: false,
     owned_item_links: false,
-    passage_slides: false,
     plain_consider: false,
     raid_find_player: false,
     remote_motion_read: false,
     repeats_gem_wait: false,
     report_commands_read: false,
     rise_read: false,
-    routes_through_slides: false,
+    routes_through_moved_doors: false,
     says_sacrifice_expired: false,
     says_unconfirmed_song_stop: true,
     says_unknown_command: false,
@@ -336,14 +333,13 @@ const DIALECT_ROF2: Dialect = Dialect {
     memorize_gauge_counts_down: false,
     own_corpse_pull: false,
     owned_item_links: false,
-    passage_slides: false,
     plain_consider: false,
     raid_find_player: false,
     remote_motion_read: false,
     repeats_gem_wait: false,
     report_commands_read: false,
     rise_read: false,
-    routes_through_slides: false,
+    routes_through_moved_doors: false,
     says_sacrifice_expired: false,
     says_unconfirmed_song_stop: true,
     says_unknown_command: false,

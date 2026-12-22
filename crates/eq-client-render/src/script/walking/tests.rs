@@ -522,6 +522,29 @@ fn exit_selection_skips_an_unreachable_nearby_floor() {
 }
 
 #[test]
+fn a_line_over_one_long_floor_is_entered_near_its_edge() {
+    // As beyond the edge of an outdoor zone: the floor's middle is far off.
+    let [near, far] = [-20.0, 400.0];
+    let floor = [
+        [[near, 0.0, -20.0], [near, 0.0, 20.0], [far, 0.0, 20.0]],
+        [[near, 0.0, -20.0], [far, 0.0, 20.0], [far, 0.0, -20.0]],
+    ];
+    let line = ZoneLine::Reference(3);
+    let regions = ZoneRegions::test_zone_line_slab(30.0, 1000.0, line);
+    let mesh = walker_mesh(&floor);
+    let body = PlayerBody {
+        size: 6.0,
+        height: 6.677_319_5,
+        feet_offset: 3.75,
+    };
+    let points = mesh_points(Some(&mesh), &regions, body, |at| at == line);
+    assert!(points.iter().all(|at| at[0] > 30.0));
+    let nearest = points.iter().map(|at| at[0]).fold(f32::MAX, f32::min);
+    assert!(nearest < 80.0, "{nearest}");
+    assert_eq!(mesh_points(None, &regions, body, |_| true).len(), 0);
+}
+
+#[test]
 fn zone_selection_resolves_received_references_and_preserves_absolute_and_explicit_exits() {
     use PlaceDestination::{ExitReference, ExitZone};
     let zones = [(3, 54), (54, 61)].into_iter().collect();
@@ -549,12 +572,17 @@ fn zone_selection_resolves_received_references_and_preserves_absolute_and_explic
 }
 
 fn exit_app(destination: PlaceDestination, mapped: bool) -> App {
+    exit_app_with(destination, mapped, [8.0, 12.0])
+}
+
+/// The same with a zone line between those two places on the X axis.
+fn exit_app_with(destination: PlaceDestination, mapped: bool, line: [f32; 2]) -> App {
     let mut app = pending_walk();
     {
         let mut online = app.world_mut().resource_mut::<OnlineState>();
         online.regions = eq_client_assets::regions::ZoneRegions::test_zone_line_slab(
-            8.0,
-            12.0,
+            line[0],
+            line[1],
             ZoneLine::Reference(3),
         );
         if mapped {
@@ -647,6 +675,201 @@ fn a_zone_exit_uses_local_authored_floor_then_replans_on_map_invalidation() {
         })],
     );
     finish_lookup(&mut app, true);
+}
+
+/// Puts the player of an exit walk's app at `x` and `z` on the floor.
+fn stand_at(app: &mut App, x: f32, z: f32) {
+    let at = Vec3::new(x, 3.75, z);
+    let world = app.world_mut();
+    testing::place(
+        &mut world.resource_mut::<OnlineState>(),
+        eq_client_core::world_position(at.to_array(), 256.0),
+    );
+    world
+        .query_filtered::<&mut Transform, With<crate::Player>>()
+        .single_mut(world)
+        .unwrap()
+        .translation = at;
+}
+
+/// An exit walk with a range of 5 whose player walked on from 7 to 8.5, just in
+/// the zone line, and the time in milliseconds.
+fn walk_into_the_line() -> (App, u64) {
+    let mut app = exit_app(PlaceDestination::ExitReference(3), true);
+    if let Step::WalkPlace {
+        range, duration, ..
+    } = &mut app.world_mut().resource_mut::<Script>().steps[0].step
+    {
+        *range = 5.0;
+        *duration = Duration::from_secs(600);
+    }
+    finish_lookup(&mut app, false);
+    let mut ms = u64::try_from(app.world().resource::<Time<Real>>().elapsed().as_millis()).unwrap();
+    // Within its range of the place it heads for, but not in the line.
+    stand_at(&mut app, 7.0, 0.0);
+    let began = Instant::now();
+    while app.world().resource::<Script>().following.is_none() {
+        ms += 1;
+        frame_at(&mut app, ms);
+        std::thread::yield_now();
+        let script = app.world().resource::<Script>();
+        assert_eq!(script.status().phase(), Phase::Running);
+        assert!(began.elapsed() < Duration::from_secs(30));
+    }
+    stand_at(&mut app, 8.5, 0.0);
+    for _ in 0..10 {
+        ms += 100;
+        frame_at(&mut app, ms);
+        let script = app.world().resource::<Script>();
+        assert_eq!(script.status().phase(), Phase::Running);
+        assert!(!script.acts.contains(&FORWARD));
+        assert!(matches!(script.current, Some((Step::WalkPlace { .. }, _))));
+    }
+    (app, ms)
+}
+
+#[test]
+fn an_exit_walk_goes_on_into_the_zone_line_and_waits_there_for_the_server() {
+    let (mut app, ms) = walk_into_the_line();
+    for i in 1..=200 {
+        frame_at(&mut app, ms + i * 100);
+        if app.world().resource::<Script>().status().phase() != Phase::Running {
+            break;
+        }
+    }
+    let script = app.world().resource::<Script>();
+    assert_eq!(script.status().phase(), Phase::Failed);
+    let end = script.status().events().back().unwrap();
+    assert!(
+        end.message.contains("did not take the player on"),
+        "{end:?}"
+    );
+}
+
+#[test]
+fn an_exit_walk_goes_on_from_just_outside_a_thin_zone_line() {
+    let mut app = exit_app_with(PlaceDestination::ExitReference(3), true, [8.0, 8.6]);
+    let time = u64::try_from(Duration::from_secs(60).as_millis()).unwrap();
+    let ms = |app: &App| {
+        u64::try_from(app.world().resource::<Time<Real>>().elapsed().as_millis()).unwrap()
+    };
+    let began = Instant::now();
+    while app.world().resource::<Script>().place.is_none() {
+        let next = ms(&app) + 1;
+        frame_at(&mut app, next);
+        std::thread::yield_now();
+        assert!(next < time && began.elapsed() < Duration::from_secs(30));
+    }
+    let place = app
+        .world()
+        .resource::<Script>()
+        .place
+        .as_ref()
+        .unwrap()
+        .feet;
+    assert!((place.x - 8.3).abs() < 0.05, "{place}");
+    // Nearer than any route has to come, and still outside.
+    stand_at(&mut app, 7.7, place.z);
+    let mut led = 0;
+    while led < 5 {
+        let next = ms(&app) + 1;
+        frame_at(&mut app, next);
+        std::thread::yield_now();
+        let script = app.world().resource::<Script>();
+        assert_eq!(
+            script.status().phase(),
+            Phase::Running,
+            "{:?}",
+            script.status().events()
+        );
+        assert!(matches!(script.current, Some((Step::WalkPlace { .. }, _))));
+        led += usize::from(script.following.is_some_and(|lead| lead.toward.x > 8.0));
+        assert!(began.elapsed() < Duration::from_secs(30));
+    }
+}
+
+#[test]
+fn a_transfer_from_outside_the_zone_line_is_no_exit_walked() {
+    let mut app = exit_app(PlaceDestination::ExitReference(3), true);
+    finish_lookup(&mut app, false);
+    let ms = u64::try_from(app.world().resource::<Time<Real>>().elapsed().as_millis()).unwrap();
+    // Summoned on the way.
+    let offer = eq_client_core::ZoneOffer {
+        zone_id: 12,
+        instance_id: 0,
+        position: WorldPosition::default(),
+        reason: 0,
+        to_bind: false,
+        solicited: false,
+    };
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [eq_client_core::WorldEvent::ZoneTransfer(offer)],
+    );
+    frame_at(&mut app, ms + 1);
+    let phase = |app: &App| {
+        let script = app.world().get_resource::<Script>()?;
+        Some((
+            script.status().phase(),
+            script.status().events().back()?.message.clone(),
+        ))
+    };
+    let offered = phase(&app);
+    let mut online = app.world_mut().resource_mut::<OnlineState>();
+    testing::news(
+        &mut online,
+        [eq_client_core::WorldEvent::Entered {
+            capabilities: Vec::new(),
+            choices: Vec::new(),
+            session_id: 2,
+            zone: "otherzone".into(),
+            player: Box::new(testing::player(7)),
+            far_clip: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
+            zone_id: 12,
+        }],
+    );
+    testing::connect(&mut online, true);
+    frame_at(&mut app, ms + 2);
+    let ends = [offered, phase(&app)];
+    let failed = |end: &(Phase, String)| end.0 == Phase::Failed;
+    assert!(ends.iter().flatten().any(failed), "{ends:?}");
+}
+
+#[test]
+fn an_exit_walk_into_a_pad_is_done_when_the_player_is_moved() {
+    let (mut app, ms) = walk_into_the_line();
+    let landing = eq_client_core::world_position([-10.0, 3.75, 0.0], 256.0);
+    testing::news(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        [eq_client_core::WorldEvent::SameZoneRelocated(
+            eq_client_core::SameZoneRelocation {
+                session_id: 1,
+                spawn_id: 7,
+                position: landing,
+            },
+        )],
+    );
+    stand_at(&mut app, -10.0, 0.0);
+    frame_at(&mut app, ms + 100);
+    frame_at(&mut app, ms + 200);
+    let walks = app
+        .world()
+        .get_resource::<Script>()
+        .is_some_and(|script| script.current.is_some());
+    assert!(!walks, "it would walk back to the pad");
+}
+
+#[test]
+fn a_walk_that_begins_in_the_air_starts_from_the_floor_below() {
+    let world = CollisionWorld::new(floor()).unwrap();
+    let ways = Ways::default();
+    let hung = Vec3::new(2.0, 31.0, 3.0);
+    let feet = landing(&world, &ways, hung, 6.0);
+    assert!(feet.abs_diff_eq(Vec3::new(2.0, 0.0, 3.0), 0.01), "{feet}");
+    assert_eq!(landing(&world, &ways, feet, 6.0), feet);
+    let nowhere = Vec3::new(500.0, 31.0, 0.0);
+    assert_eq!(landing(&world, &ways, nowhere, 6.0), nowhere);
 }
 
 #[test]

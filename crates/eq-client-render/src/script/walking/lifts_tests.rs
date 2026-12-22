@@ -8,6 +8,7 @@ use crate::script::{FORWARD, Phase, tests::frame_at};
 use bevy::prelude::*;
 use eq_client_core::ClientCommand;
 use eq_client_core::doors::{Door, DoorCommand, DoorUpdate};
+use eq_client_core::movement::AirborneController;
 use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -31,9 +32,13 @@ const LIP: f32 = 0.5;
 const PLATFORM: f32 = 26.5;
 /// Where the wheel the lift hangs on stands while the deck is on the ground.
 const WHEEL: Vec3 = Vec3::new(-30.0, 0.0, -24.0);
-/// Real time from one frame to the next, and how far a walker goes in it.
-const FRAME: u64 = 50;
-const STEP: f32 = 1.5;
+const WHEEL_TOP: f32 = 12.0;
+/// Real time from one frame to the next, and how far a walker goes in it:
+/// a whole online movement sample, which can end past the place they head for.
+const FRAME: u64 = 125;
+const STEP: f32 = 3.6;
+/// How far they turn in it, in world headings.
+const TURN: f32 = 32.0;
 
 fn flat(y: f32, x: [f32; 2], z: [f32; 2]) -> [[[f32; 3]; 3]; 2] {
     [
@@ -88,11 +93,16 @@ impl Trip {
         let mut app = pending_walk();
         let (sender, sent) = std::sync::mpsc::sync_channel(8);
         app.insert_resource(crate::outbox::Outbox::new(Some(sender)));
+        // They fall as in play, so a walk may step down off a ledge.
+        app.world_mut()
+            .resource_mut::<crate::motion::Controls>()
+            .vertical
+            .airborne = Some(AirborneController::default());
         let goal = eq_client_core::world_position(goal.to_array(), 0.0);
         app.insert_resource(
             Script::new(vec![Step::WalkPlace {
                 destination: PlaceDestination::Coordinates([goal.x, goal.y, goal.z]),
-                range: 2.0,
+                range: 4.0,
                 duration: Duration::from_secs(600),
             }])
             .offline_preview(true),
@@ -101,6 +111,9 @@ impl Trip {
             CollisionWorld::new(zone_floors()).unwrap(),
         )));
         let middle = f32::midpoint(DECK[0], DECK[1]);
+        let wheel = WHEEL + Vec3::X * (ARM - middle);
+        let across = |at: f32| [at - 6.0, at + 6.0];
+        let lid = flat(WHEEL_TOP, across(wheel.x), across(wheel.z)).to_vec();
         let mut models = Models::default();
         models.0.insert(
             model_key("TEST_LIFT"),
@@ -108,7 +121,8 @@ impl Trip {
                 primitives: Vec::new(),
                 collision: [
                     flat(LIP, DECK.map(|x| x - middle + ARM), [-8.0, 8.0]).to_vec(),
-                    walls(WHEEL + Vec3::X * (ARM - middle), 6.0, 12.0),
+                    walls(wheel, 6.0, WHEEL_TOP),
+                    lid,
                 ]
                 .concat(),
                 pick: Vec::new(),
@@ -168,6 +182,13 @@ impl Trip {
         let zone = trip.online().world().zone().to_owned();
         let mut meshes = trip.app.world_mut().resource_mut::<ZoneNavMesh>();
         meshes.hold_for_test(&zone, zone_floors());
+        // What play asks of the mesh, or the walk would build it anew.
+        meshes.set_test_settings(crate::zone_navmesh::settings(
+            eq_client_assets::ui::InstalledClient::Titanium,
+            eq_client_assets::scale::ZoneScale {
+                classic_reduced: false,
+            },
+        ));
         meshes.complete_for_test(Some(walker_mesh(&zone_floors())));
         trip
     }
@@ -233,7 +254,7 @@ impl Trip {
     /// One frame: the script decides, a use is answered, and the walker
     /// goes where it heads or rides the lift.
     fn frame(&mut self) {
-        let aboard = self.aboard();
+        let stood = self.aboard().then(|| self.rise());
         self.tick += 1;
         let now = self.now();
         self.app
@@ -260,22 +281,42 @@ impl Trip {
             script.status().events(),
             self.feet
         );
-        if aboard {
-            self.feet.y = self.rise() + LIP;
+        // The lift raises them with it, but they only fall after it.
+        if let Some(stood) = stood {
+            self.feet.y = stood.max(self.rise()) + LIP;
         }
         let walls = self.app.world().resource::<crate::Collision>();
         let walls = walls.0.as_ref().unwrap();
         if let Some(following) = script.following {
             let to = (following.toward - self.feet) * Vec3::new(1.0, 0.0, 1.0);
-            self.heading = eq_client_core::world_heading(to.x.atan2(to.z));
+            // They turn no faster than play lets them, and go where they face.
+            let turn = eq_client_core::world_heading(to.x.atan2(to.z)) - self.heading;
+            let turn = (turn + 256.0).rem_euclid(512.0) - 256.0;
+            self.heading = (self.heading + turn.clamp(-TURN, TURN)).rem_euclid(512.0);
             if script.acts.contains(&FORWARD) {
-                self.feet = walls.step(self.feet, to.clamp_length_max(STEP), 6.0);
+                let yaw = eq_client_core::render_heading(self.heading);
+                let uneven = f32::from(u8::try_from(self.tick * 7 % 10).unwrap()) * 0.1;
+                let part = Vec3::new(yaw.sin(), 0.0, yaw.cos()) * (STEP + uneven) / 4.0;
+                let from = self.feet;
+                for _ in 0..4 {
+                    self.feet = walls.step(self.feet, part, 6.0);
+                }
+                // A grounded step stops at a ledge that a stride in play goes
+                // over.
+                let short = self.feet.distance(from) < part.length() * 3.9;
+                if short && following.toward.y < from.y - 2.0 {
+                    let over = from + part * 4.0 + Vec3::Y * 0.5;
+                    if let Some(down) = walls.ray_distance(over, -Vec3::Y, 20.0) {
+                        self.feet = over - Vec3::Y * down;
+                    }
+                }
             }
         }
         // Whatever floor is within a step, as the walker's body would take, or
         // the edge of one their footprint still stands on.
         let over = self.feet + Vec3::Y * 2.0;
         match walls.ray_distance(over, -Vec3::Y, 4.0) {
+            Some(_) if stood.is_some_and(|stood| stood > self.rise()) => (),
             Some(down) => self.feet.y = over.y - down,
             None => assert!(
                 walls.support(self.feet).is_some(),
@@ -308,7 +349,7 @@ const TOP: Vec3 = Vec3::new(60.0, TRAVEL, 5.0);
 fn a_walk_rides_a_lift_up_from_where_it_rests() {
     let mut trip = Trip::new(false, GROUND, TOP);
     trip.finish();
-    assert!(trip.feet.distance(TOP) < 4.0, "{}", trip.feet);
+    assert!(trip.feet.distance(TOP) < 6.0, "{}", trip.feet);
     assert_eq!(trip.uses, [LOW], "one use, from the deck");
 }
 
@@ -319,7 +360,7 @@ fn a_walk_calls_a_lift_that_stands_at_the_other_end_and_rides_it() {
     for (raised, from, to, lever) in [(false, TOP, GROUND, HIGH), (true, GROUND, TOP, LOW)] {
         let mut trip = Trip::new(raised, from, to);
         trip.finish();
-        assert!(trip.feet.distance(to) < 4.0, "{}", trip.feet);
+        assert!(trip.feet.distance(to) < 6.0, "{}", trip.feet);
         assert_eq!(trip.uses, [lever], "called from beside it, once");
     }
 }
@@ -328,9 +369,26 @@ fn a_walk_calls_a_lift_that_stands_at_the_other_end_and_rides_it() {
 fn a_walk_waits_for_the_lift_it_rode_to_leave_its_goal() {
     let mut trip = Trip::new(true, TOP, WHEEL);
     trip.finish();
-    assert!(trip.feet.distance(WHEEL) < 4.0, "{}", trip.feet);
+    assert!(trip.feet.distance(WHEEL) < 6.0, "{}", trip.feet);
     assert_eq!(trip.uses, [HIGH], "it goes back by itself");
     assert!(trip.rise() > 0.0);
+}
+
+#[test]
+fn a_walk_that_starts_on_the_wheel_of_a_lift_steps_down_from_it() {
+    // It came down with the deck, and nothing leads from one to the other.
+    let mut trip = Trip::new(true, WHEEL + Vec3::Y * WHEEL_TOP, TOP);
+    trip.tick -= 80;
+    trip.turn(LIFT);
+    trip.tick += 80;
+    // It would leave again while the way is found, which takes no game time.
+    while trip.app.world().resource::<Script>().following.is_none() {
+        trip.tick -= 1;
+        trip.frame();
+        std::thread::yield_now();
+    }
+    trip.finish();
+    assert!(trip.feet.distance(TOP) < 6.0, "{}", trip.feet);
 }
 
 #[test]
@@ -345,7 +403,7 @@ fn a_walk_that_starts_on_a_lift_takes_it_or_gets_off() {
     ] {
         let mut trip = Trip::new(raised, from, to);
         trip.finish();
-        assert!(trip.feet.distance(to) < 4.0, "{}", trip.feet);
+        assert!(trip.feet.distance(to) < 6.0, "{}", trip.feet);
         assert_eq!(trip.uses, uses);
     }
 }
@@ -365,5 +423,5 @@ fn a_walk_lets_a_lift_already_on_its_way_come() {
         assert_eq!(trip.uses.len(), uses, "a use would turn it round");
     }
     trip.finish();
-    assert!(trip.feet.distance(TOP) < 4.0, "{}", trip.feet);
+    assert!(trip.feet.distance(TOP) < 6.0, "{}", trip.feet);
 }

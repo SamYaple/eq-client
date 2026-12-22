@@ -89,9 +89,16 @@ connection must pass the ordinary collision walk with only that door removed;
 static walls, missing ground and other closed doors still block it. Following
 approaches the door, uses the existing interaction, then waits until its actual
 collider allows passage. A rejected or nonopening door is excluded from the
-replanned route. Ordinary hinges and Titanium type-15 slides are supported;
-unsupported mechanisms remain obstacles. A door request is not
+replanned route. Every door that swings, slides, rises or sinks out of the way
+is supported, a portcullis included; a lift, and a mechanism whose motion the
+client does not know, remain obstacles. A door request is not
 confirmation that the server unlocked or opened it.
+
+A walk to a zone line goes on into it and ends when the server takes the player
+on to the next zone. If it stands in the line and the server does not answer in
+15 seconds, or no way leads there, it stops with that reason. A walk that begins
+in the air, as on entering a zone over its floor, is planned from the floor
+below.
 
 Scripted walks also take the zone's own teleporter pads. A pad is a line of
 the installed zone that the session says lands within the same zone, so no
@@ -108,9 +115,11 @@ places that carry a rider up or down, and where to get on and off comes from
 the lift's own model set at each end of its travel, tried with the ordinary
 collision walk; no lift or zone is named in the client. The route waits beside
 the lift until its floor stands there, walks on, rides standing still, and
-steps off at the other end. A lift at its other end is called with whatever is
-in use reach, the lift itself or one of its levers, and one already on its way
-is left alone, because a use would turn it round. One that can't be called and
+steps off at the other end, from wherever on it the player stands. A player on
+a part of the lift that leads to no way off, such as the wheel it hangs from,
+steps down from it where that is safe. A lift at its other end is called with
+whatever is in use reach, the lift itself or one of its levers, and one already
+on its way is left alone, because a use would turn it round. One that can't be called and
 won't come back by itself is left out, and the walk plans again without it. One
 away from its rest that goes back by itself is planned round as if it had gone,
 and a walk it stands in the way of waits for it to leave. A ride counts as a

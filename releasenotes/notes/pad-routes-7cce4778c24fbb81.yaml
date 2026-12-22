@@ -5,3 +5,8 @@ fixes:
   - "Scripted walks wait for lifts that return on their own. If you start on a lift, the walk can ride on or step off without stepping into an empty shaft."
   - "Walks, chases and **Find** can cross low door sills such as the one at Felwithe Palace, even when the sill has no top surface. Failed crossings used to add about four seconds of searching."
   - "If a lift blocks your route and will move away on its own, the script waits for it to clear. This includes the Kelethin lift after you ride down."
+  - "Walks get off a lift from wherever you stand on it. They used to wait there until it left again, or stop on a part that leads nowhere, such as the wheel it hangs from."
+  - "Walks open every kind of door that moves out of the way. Rising gates, such as those of the guild halls in Neriak Commons, used to count as walls."
+  - "`walk_exit` goes on into the zone exit and finishes when you’re taken to the next zone. It used to stop just short of the exit. It also finds its way sooner, and says why when there is no way."
+  - "Walks can start while you’re still above the ground, as when you’ve just entered some zones."
+  - "A walk can be given up to 30 minutes instead of one, for the largest zones. Loading the zone’s ground no longer uses up that time, and a walk that gets no closer still ends within seconds."

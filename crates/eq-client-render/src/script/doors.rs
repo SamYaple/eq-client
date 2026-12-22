@@ -5,10 +5,9 @@ use eq_client_core::movement::LiftEnd;
 /// How long a clicked door may take to start opening before the walk treats
 /// it as locked: longer than any server's answer to a click.
 pub(super) const DOOR_WAIT: Duration = Duration::from_secs(3);
-/// How long an opened passage may take to finish its drawn motion, and may still
-/// block the way after the walk has searched around it once: the swing, a
-/// quarter turn in 0.8 s at the program's rate (read R49-28b), and a second
-/// to spare.
+/// How long an opening passage may stand still short of its open pose, and may
+/// block the way once it stands there, with the walk's one search around it in
+/// that time.
 pub(super) const DOOR_SWING: Duration = Duration::from_millis(1800);
 /// Clicks one door may take in one walk: the first, and one more if it shut
 /// again before the walker got through.
@@ -20,9 +19,10 @@ pub(super) struct DoorWait {
     pub(super) id: u8,
     /// When the walk first clicked it.
     pub(super) asked: Option<Duration>,
-    /// When the walk last clicked it, and when it was then seen opening.
+    /// When the walk last clicked it, and when it was then last seen moving,
+    /// with how far open it was drawn.
     pub(super) clicked: Option<Duration>,
-    pub(super) opened: Option<Duration>,
+    pub(super) opened: Option<(Duration, Option<f32>)>,
     pub(super) clicks: u8,
     /// Whether the walk has searched again around the door as it stands open.
     pub(super) rerouted: bool,
@@ -54,9 +54,9 @@ impl DoorWait {
 
     /// `open` is the door's state as drawn (None when unknown); a click is sent
     /// only to a door shown shut, since a click toggles it. `hinge` is how far
-    /// its leaf is drawn swung open, 0 to 1 (None when it is not drawn): the
-    /// walk searches round an open door only once the leaf it walks against
-    /// stands fully open, however slowly the frames swing it.
+    /// open it is drawn, 0 to 1 (None when it is not drawn): the walk searches
+    /// round an open door only once what it walks against stands fully open,
+    /// however slowly the frames move it.
     pub(super) fn act(
         &mut self,
         open: Option<bool>,
@@ -67,7 +67,13 @@ impl DoorWait {
         match open {
             None => DoorAction::Refuse("its state is unknown"),
             Some(true) => {
-                let since = now.saturating_sub(*self.opened.get_or_insert(now));
+                // However far its own kind goes, it is waited for as it moves.
+                let (moved, _) = *self.opened.insert(
+                    self.opened
+                        .filter(|(_, at)| *at == hinge)
+                        .unwrap_or((now, hinge)),
+                );
+                let since = now.saturating_sub(moved);
                 let swung = hinge.is_none_or(|hinge| hinge >= 1.0);
                 if swung && !self.rerouted {
                     self.rerouted = true;
@@ -77,7 +83,7 @@ impl DoorWait {
                 } else if self.rerouted {
                     DoorAction::Refuse("it opened but still blocks the way")
                 } else {
-                    DoorAction::Refuse("it never finished swinging")
+                    DoorAction::Refuse("it never finished opening")
                 }
             }
             Some(false) => match (self.clicked, self.opened) {
@@ -326,8 +332,7 @@ pub(super) fn openable_doors(online: &crate::online::OnlineState) -> Vec<u8> {
 pub(super) fn route_door(online: &crate::online::OnlineState, id: u8) -> bool {
     let doors = online.world().doors();
     doors.supports_use(id)
-        && doors
-            .entries()
-            .get(&id)
-            .is_some_and(|door| crate::doors::route_usable(door, online.world().generation()))
+        && doors.entries().get(&id).is_some_and(|door| {
+            crate::doors::route_usable(door, doors.solidity(id), online.world().generation())
+        })
 }

@@ -26,8 +26,8 @@ use std::sync::{
 /// the zone, by their counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::script) struct Moves {
-    pad: Option<u64>,
-    placed: Option<u64>,
+    pub(super) pad: Option<u64>,
+    pub(super) placed: Option<u64>,
 }
 
 impl Moves {

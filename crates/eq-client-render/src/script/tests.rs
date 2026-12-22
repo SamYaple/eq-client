@@ -642,19 +642,20 @@ fn a_door_that_does_not_open_or_still_blocks_is_given_up() {
     );
     // Still across the way after that: the door is a wall.
     assert_eq!(
-        stuck.act(Some(true), Some(1.0), true, at(1_900)),
+        stuck.act(Some(true), Some(1.0), true, at(2_400)),
         DoorAction::Refuse("it opened but still blocks the way")
     );
     let mut slow = DoorWait::new(4);
     slow.act(Some(false), Some(0.0), true, at(0));
     slow.act(Some(true), Some(0.0), true, at(100));
     assert_eq!(
-        slow.act(Some(true), Some(0.9), true, at(1_899)),
-        DoorAction::Wait
+        slow.act(Some(true), Some(0.9), true, at(5_000)),
+        DoorAction::Wait,
+        "a tall gate still on its way up"
     );
     assert_eq!(
-        slow.act(Some(true), Some(0.9), true, at(1_900)),
-        DoorAction::Refuse("it never finished swinging")
+        slow.act(Some(true), Some(0.9), true, at(6_800)),
+        DoorAction::Refuse("it never finished opening")
     );
     assert_eq!(
         DoorWait::new(4).act(Some(false), Some(0.0), false, at(0)),

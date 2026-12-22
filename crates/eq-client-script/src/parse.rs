@@ -12,7 +12,11 @@ const MAX_HOLD: Duration = Duration::from_secs(10);
 /// Longest wait, also the longest a scripted click waits for the pointer to leave.
 pub const MAX_WAIT: Duration = Duration::from_mins(2);
 const MAX_TRACE: Duration = Duration::from_secs(10);
-const MAX_WALK: Duration = Duration::from_mins(1);
+/// Longest move with a held key, which looks out for nothing.
+const MAX_MOVE: Duration = Duration::from_mins(1);
+/// Longest walk: across the largest zones on foot. One that gets no nearer
+/// ends long before.
+const MAX_WALK: Duration = Duration::from_mins(30);
 
 /// A continuing observation of values available to the player.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1051,7 +1055,7 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
         ("face", [heading]) => Step::FaceHeading(number(heading, 0.0, 512.0)?),
         ("move", [command, duration]) => Step::Move(
             MoveCommand::named(command).ok_or("expected a movement command")?,
-            millis(duration, MAX_WALK)?,
+            millis(duration, MAX_MOVE)?,
         ),
         ("approach", ["object", kind, range, duration]) => Step::ApproachObject {
             kind: station(kind)?,
@@ -2323,10 +2327,11 @@ fn parse_crossing(zone: &str, args: &[&str]) -> Result<Step, String> {
                     .into(),
             ),
         };
+    let longest = if exit.is_some() { MAX_WALK } else { MAX_WAIT };
     Ok(Step::CrossZone {
         zone: zone.to_ascii_lowercase(),
         exit,
-        timeout: millis(time, MAX_WAIT)?,
+        timeout: millis(time, longest)?,
     })
 }
 
