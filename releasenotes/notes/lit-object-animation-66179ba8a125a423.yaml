@@ -1,3 +1,2 @@
-other:
-  - |-
-    Keep animated object textures moving under Rich Lighting and outdoor shadows.
+fixes:
+  - "Animated textures keep moving on objects when **Rich Lighting** or outdoor shadows are on."

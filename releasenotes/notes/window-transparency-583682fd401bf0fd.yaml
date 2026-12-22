@@ -1,3 +1,2 @@
-other:
-  - |-
-    Apply Options → Display → Window Transparency to every open window at once, including the ones the pointer isn't on. A window fades to a share of its own opacity, as in Titanium.
+fixes:
+  - "**Options → Display → Window Transparency** now applies to all open windows at once, including those away from your pointer. Each window fades relative to its own opacity."

@@ -1,6 +1,2 @@
 other:
-  - |-
-    `--demo-player` puts a synthetic player in an offline zone with nothing
-    else, so the compass and the player's windows show. Offline previews now
-    admit their player facing the starting heading. `--demo-trade` takes an
-    optional kind, `loot`, `merchant` or `trade`, and opens only that window.
+  - "For offline previews, use `--demo-player` to see your character windows and compass in an otherwise empty zone at the starting heading. With `--demo-trade`, choose `loot`, `merchant` or `trade` to open just that window."

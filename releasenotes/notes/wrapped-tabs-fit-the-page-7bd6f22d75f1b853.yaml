@@ -1,5 +1,2 @@
-other:
-  - |-
-    Alternate Advancement: the list headings no longer scroll away, and the
-    second scrollbar is gone. When a window's tabs take two rows, its lists now
-    shorten to fit.
+fixes:
+  - "In **Alternate Advancement**, column headings stay visible as you scroll and there’s only one scrollbar. Lists also resize to fit when tabs wrap onto a second row."

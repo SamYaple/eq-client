@@ -1,5 +1,2 @@
-other:
-  - |-
-    On Windows, a double-clicked client that can't start, for example because it
-    finds no EverQuest installation, says why in a message box. Runs from a
-    terminal, runs whose output is redirected and scripted runs show none.
+fixes:
+  - "If you double-click the Windows client and it can’t start, a message box explains why, for example if it can’t find EverQuest. Terminal, redirected and scripted launches skip the message box."

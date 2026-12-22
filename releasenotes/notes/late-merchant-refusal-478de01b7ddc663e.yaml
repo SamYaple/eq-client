@@ -1,4 +1,2 @@
-other:
-  - |-
-    A merchant's late refusal of one trade no longer ends the wait for the next
-    one, which could lose the line that says what you sold.
+fixes:
+  - "A late refusal from a merchant no longer cancels the next trade’s pending reply. You still see what you sold."

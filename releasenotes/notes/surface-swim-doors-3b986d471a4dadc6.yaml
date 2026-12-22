@@ -1,4 +1,2 @@
-other:
-  - |-
-    Keep a swimmer's surface stroke going when a door opens or closes elsewhere in
-    the zone. Each one broke the stroke and cost speed for about half a second.
+fixes:
+  - "A door opening or closing elsewhere in the zone no longer interrupts your swimming stroke for half a second."

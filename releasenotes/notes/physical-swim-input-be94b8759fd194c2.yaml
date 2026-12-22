@@ -1,3 +1,2 @@
-other:
-  - |-
-    Keep floor swimming in sync with movement replay when turning and strafing on Apple Silicon.
+fixes:
+  - "On Apple silicon, turning and strafing while swimming near the bottom now stay in sync with movement replay."

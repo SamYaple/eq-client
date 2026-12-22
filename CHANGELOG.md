@@ -1,7 +1,8 @@
 # Changelog
 
-Pull requests add their entry as a file in [`changelog.d/`](changelog.d/README.md)
-instead of editing this file; merged entries not yet folded in are listed there.
+For a user-facing change, add a [Reno note](releasenotes/README.md) to your
+pull request. See [pending notes](releasenotes/notes/) for changes awaiting
+the next changelog update.
 
 ## Unreleased
 

@@ -1,5 +1,2 @@
-other:
-  - |-
-    A boat's rider moves as any walker does, as in the original: the same body,
-    the same room check over the feet. Riders no longer stop at a ship's side
-    rail or under its rigging where only an extra check of ours refused them.
+fixes:
+  - "Riders can walk along a ship’s rail and under its rigging wherever they have room to stand. An extra clearance check used to stop you there."

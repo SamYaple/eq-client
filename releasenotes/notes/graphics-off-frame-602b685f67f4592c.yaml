@@ -1,4 +1,2 @@
-other:
-  - |-
-    Apply graphics packs, and show newly seen items, armor and boats, without a
-    pause while their pictures are made ready.
+fixes:
+  - "Applying a graphics pack or seeing an item, a piece of armor or a boat for the first time no longer pauses the game while its graphics load."

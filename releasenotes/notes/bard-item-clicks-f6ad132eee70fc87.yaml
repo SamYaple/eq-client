@@ -1,6 +1,2 @@
-other:
-  - |-
-    Refuse an item's click effect for as long as a Bard's song is up, between its
-    pulses too, and say the line about stopping the song, as the Titanium program
-    does. Food, drink, poison, books, bags and item moves still work while
-    singing.
+fixes:
+  - "By default, clicking an item with a spell effect while singing asks you to stop the song first, even between pulses. You can still eat, drink, apply poison, read books, open bags and move items."

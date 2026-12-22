@@ -1,3 +1,2 @@
 other:
-  - |-
-    Set `EQ_COUNTERS` to a new file to record entity, asset, GPU object and GPU memory counts once a minute, to find leaks in long sessions.
+  - "Set `EQ_COUNTERS` to a new file path to track memory use over a long session. Once a minute, the client records counts of entities, assets and GPU objects along with GPU memory use."

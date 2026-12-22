@@ -1,4 +1,2 @@
-other:
-  - |-
-    Draw leaves, fences and glass see-through in zones that use the newer file
-    format, such as the Bazaar.
+fixes:
+  - "In newer zones such as the Bazaar, you can see through glass and the gaps in leaves and fences."

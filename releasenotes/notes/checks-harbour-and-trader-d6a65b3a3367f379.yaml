@@ -1,4 +1,2 @@
-other:
-  - |-
-    The offline trade preview's trader stands beside the player instead of inside
-    them, and the screenshot checks' East Freeport scene shows its harbour again.
+fixes:
+  - "In the offline trade preview, the trader stands beside you instead of sharing your spot. The East Freeport screenshot scene shows the harbor again."

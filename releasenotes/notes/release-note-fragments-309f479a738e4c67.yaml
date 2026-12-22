@@ -1,4 +1,2 @@
 other:
-  - |-
-    Release drafts now collect changes since the previous stable release,
-    including entries already folded into the changelog.
+  - "Stable release notes include changes since the previous stable release, even after the entries move into the changelog."

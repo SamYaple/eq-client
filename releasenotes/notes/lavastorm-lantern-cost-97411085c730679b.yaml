@@ -1,3 +1,2 @@
-other:
-  - |-
-    Carrying a light through the newer Lavastorm costs much less processor time.
+fixes:
+  - "Carrying a light in the newer Lavastorm now uses much less CPU time."

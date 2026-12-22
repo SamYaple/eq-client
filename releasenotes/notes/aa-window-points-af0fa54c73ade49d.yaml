@@ -1,3 +1,2 @@
-other:
-  - |-
-    The Alternate Advancement window no longer draws Load and Save under the "Exp to AA" buttons, and "Points Spent" follows a purchase at once.
+fixes:
+  - "**Alternate Advancement** shows your new **Points Spent** as soon as you buy a rank. **Load** and **Save** no longer overlap the **Exp to AA** buttons."

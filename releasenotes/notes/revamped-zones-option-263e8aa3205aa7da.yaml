@@ -1,6 +1,2 @@
-other:
-  - |-
-    When your game folder has both versions of a zone, such as Lavastorm, the
-    client now loads the one the server uses, judging by the zone exits it lists.
-    A new Revamped Zones option, off by default, picks the newer version where
-    that list does not settle it.
+features:
+  - "If you have both versions of Lavastorm or another zone, the client checks the server’s exits to pick the right map. Turn on **Revamped Zones** to prefer the newer version when the exits are inconclusive. It’s off by default."

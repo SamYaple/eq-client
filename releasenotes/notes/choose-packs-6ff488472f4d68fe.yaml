@@ -1,4 +1,2 @@
-other:
-  - |-
-    Choose and reorder installed map and graphics packs in Options. Each game
-    installation keeps its own choices for the next start.
+features:
+  - "In **Options → General → Map and graphics packs**, use **Higher** and **Lower** to choose which pack wins when files overlap. Each installation remembers its own order. Restart to apply map changes."

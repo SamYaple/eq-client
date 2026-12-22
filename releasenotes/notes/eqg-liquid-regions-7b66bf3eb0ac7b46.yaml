@@ -1,4 +1,2 @@
-other:
-  - |-
-    Newer-format zones now have their water and lava, and load whatever name
-    their zone file carries inside the archive.
+fixes:
+  - "Water and lava now work in zones that use the newer file format. These zones also load when the zone file has a different name inside the archive."

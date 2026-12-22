@@ -1,11 +1,4 @@
 other:
-  - |-
-    Pace movement samples, frames and jumps by eq-network's own limits instead of
-    copies of them. The eq-network pin moves to d61d5d54, whose session refuses a
-    jump inside the program's 1500 ms and a carried weight below its own count.
-    It also offers ground dropping, alternate advancement and Bazaar searching on
-    public EQEmu servers.
-  - |-
-    A worn item whose stats can't be read no longer leaves run speed unknown while
-    its weight is known. What the other items add counts, and the speed is a
-    bound. An augmented item's weight is not known yet, so it still does.
+  - "**Public EQEmu servers** — You can now drop items, use **Alternate Advancement** and search the **Bazaar**. Movement and frame timing follow the network library’s limits, including 1.5 seconds between jumps. The session also checks for underreported weight."
+fixes:
+  - "If a worn item’s weight is known but its stats can’t be read, the client uses your other gear to calculate a speed limit. Speed can still be unknown for augmented items whose weight is missing."

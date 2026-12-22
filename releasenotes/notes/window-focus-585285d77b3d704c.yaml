@@ -1,6 +1,2 @@
-other:
-  - |-
-    Switch to another application without losing anything in the client. Questions
-    about destroying, dropping or deleting stay open, text boxes keep their text
-    and caret, putting an item away goes on, and a hotbar button you carry stays
-    on the pointer. Only the keys and mouse buttons you hold are let go.
+fixes:
+  - "Switching applications releases held keys and mouse buttons but keeps your confirmation prompts, text and caret position. Items continue moving into inventory, and a hotbar button you’re dragging stays on your pointer."

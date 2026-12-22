@@ -1,5 +1,2 @@
 other:
-  - |-
-    Count world news the client drops, such as a late answer from an earlier zone
-    entry, in the session's gap file with the reason it was dropped. Only news
-    the client does not show yet was counted before.
+  - "The session gap file now explains why the client discarded an update, for example when a reply arrived after you left the zone. It still lists updates the client can’t display."

@@ -1,4 +1,2 @@
-other:
-  - |-
-    Count a spell that weakens you as soon as it lands, whoever cast it, so that
-    the speed you ask for is never above what your strength allows.
+fixes:
+  - "Strength penalties now affect your speed limit as soon as the spell lands, regardless of who cast it."

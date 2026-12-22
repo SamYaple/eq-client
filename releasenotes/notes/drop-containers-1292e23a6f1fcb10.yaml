@@ -1,6 +1,4 @@
-other:
-  - |-
-    Drop a bag on the ground, empty or full, like any other item. A no-drop item
-    or a bag that holds one stays on the cursor, and the chat says which.
-  - |-
-    Click a door with a no-drop key or lockpick on the cursor, as with any other.
+features:
+  - "You can drop a bag on the ground even when it’s full. If the bag or anything inside it is **NO DROP**, the bag stays on your cursor and chat tells you which item prevented the drop."
+fixes:
+  - "You can click a door with a **NO DROP** key or lockpick on your cursor."

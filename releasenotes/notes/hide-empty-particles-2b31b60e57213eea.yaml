@@ -1,4 +1,2 @@
-other:
-  - |-
-    Weather with no drops in view, as at the end of a shower, no longer fills the
-    log with rendering errors.
+fixes:
+  - "Rain ending or moving out of view no longer fills the log with rendering errors."

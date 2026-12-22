@@ -1,6 +1,2 @@
-other:
-  - |-
-    A body at rest a little above its floor comes down onto it, as the original's
-    does, instead of hovering until it moves: a rider who boards a slightly lower
-    deck stands on the deck. A body its own next step would not move is at rest and
-    sends nothing, on any slope and with no room to stand.
+fixes:
+  - "When you step onto a slightly lower deck, your feet settle on it even if you stop moving. Standing still no longer sends movement updates on slopes or under low ceilings."

@@ -1,4 +1,2 @@
-other:
-  - |-
-    Cut a long text in a list at its column's edge, as the Titanium program does,
-    instead of drawing it over the next column.
+fixes:
+  - "Long entries in lists now stop at the edge of their column. You can read the next column without text overlapping it."

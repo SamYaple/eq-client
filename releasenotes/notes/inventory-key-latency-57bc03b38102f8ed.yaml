@@ -1,7 +1,4 @@
 other:
   - |-
-    Set `EQ_INPUT_LATENCY=1` before starting the client to log Inventory
-    response from a key press or selector button release through dispatch,
-    state change and same-frame CPU layout. Each source has separate rolling
-    percentiles for up to 100 toggles. Mouse hold time is reported separately.
-    Missing layout samples are excluded. Display and server timing are unknown.
+    Set `EQ_INPUT_LATENCY=1` to time **Inventory** from key press or button release through dispatch, state change and same-frame CPU layout.
+    - Each input has rolling percentiles for up to 100 toggles. The log separates mouse hold time and skips missing layout samples. It doesn’t measure display or server delay.

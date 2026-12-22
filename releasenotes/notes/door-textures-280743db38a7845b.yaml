@@ -1,3 +1,2 @@
-other:
-  - |-
-    Applying or clearing a graphics pack now updates doors in the current zone when Rich Lighting or outdoor shadows are on.
+fixes:
+  - "Doors now update when you apply or clear a graphics pack with **Rich Lighting** or outdoor shadows on."

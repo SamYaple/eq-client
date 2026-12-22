@@ -1,5 +1,2 @@
-other:
-  - |-
-    Show the tasks an NPC offers in the skin's own task window. Choose a task to
-    read about it, then accept it or decline them all. Closing the window also
-    declines. EQEmu servers take the answers.
+features:
+  - "On EQEmu servers, select a task in the NPC’s offer window to read it, then accept it or decline all offers. Closing the window also declines them."

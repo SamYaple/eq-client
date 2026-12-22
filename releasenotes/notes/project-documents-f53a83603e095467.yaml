@@ -1,9 +1,3 @@
 other:
-  - |-
-    Documents match the code again: scripts run without the window's focus on every
-    server, SUPPORT links to the networking library's tested feature table instead of
-    repeating it, and ARCHITECTURE has the movement crate.
-  - |-
-    The lint allowance test also counts allowances inside `#[cfg_attr(..)]` and in source
-    folders named `target`. The generation-name test also reads the code below a test
-    module.
+  - "The scripting guide now covers running without window focus on every server. `SUPPORT` links to the network library’s tested features, and `ARCHITECTURE` includes the movement crate."
+  - "The lint checks now count allowances in `#[cfg_attr(..)]` and source folders named `target`. The generation-name check also reads code after test modules."

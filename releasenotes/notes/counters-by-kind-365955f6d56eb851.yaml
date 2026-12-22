@@ -1,3 +1,2 @@
 other:
-  - |-
-    `EQ_COUNTERS` lines split GPU memory by what it holds, such as zone, character and item textures, and say how long each line took to gather. The file stops at 256 MiB.
+  - "`EQ_COUNTERS` breaks down GPU memory by use, including zone, character and item textures. Each sample shows how long it took to collect, and the file stops growing at 256 MiB."

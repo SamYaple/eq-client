@@ -1,22 +1,7 @@
-other:
-  - |-
-    Scripted walks (`walk`, `walk_to`, `walk_exit`) take the zone's own teleporter
-    pads: they step on the pad and go on from where the player arrives. Pads come
-    from the installed zone's lines and the server's zone points, with no list of
-    zones, so `walk_to` reaches places such as guild halls that no walk joins.
-  - |-
-    They ride lifts too: a walk waits beside a lift, calls it with the lift or its
-    lever when it stands at the other end, rides it and steps off. Where to get on
-    and off comes from the lift's own model, with no list of lifts.
-  - |-
-    A walk waits for a lift that comes back by itself rather than using it again,
-    gets off or rides on when it starts on a lift, and never steps down to where a
-    lift comes to stand.
-  - |-
-    Walks, chases and Find cross a doorway whose sill has no top, such as the
-    Felwithe palace's, because a route now passes over whatever is lower than the
-    program raises the player's body. They used to refuse it, and spent about four
-    seconds on a slower search each time.
-  - |-
-    A walk also waits for a lift that stands in its way and will leave by itself,
-    such as the Kelethin lift it just rode down.
+features:
+  - "Scripted routes can take teleporter pads to places you can’t reach on foot, such as guild halls. `walk`, `walk_to` and `walk_exit` use the installed zone exits and the server’s zone points to find pads, then continue from your destination."
+  - "Scripted walks can call a lift using the lift or its lever, wait beside it, ride it and step off. Boarding and exit points come from the lift model."
+fixes:
+  - "Scripted walks wait for lifts that return on their own. If you start on a lift, the walk can ride on or step off without stepping into an empty shaft."
+  - "Walks, chases and **Find** can cross low door sills such as the one at Felwithe Palace, even when the sill has no top surface. Failed crossings used to add about four seconds of searching."
+  - "If a lift blocks your route and will move away on its own, the script waits for it to clear. This includes the Kelethin lift after you ride down."

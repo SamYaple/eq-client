@@ -1,5 +1,2 @@
-other:
-  - |-
-    The mouse wheel scrolls every list: Alternate Advancement, Tracking, the
-    ability picker, installed skins, Friends and Ignore, Story and the file
-    window took the wheel and stayed put. Their own scrollbars work too.
+fixes:
+  - "The mouse wheel and scrollbars now work in **Alternate Advancement**, **Tracking**, the ability picker, the installed skins list, **Friends**, **Ignore**, **Story** and the file window."

@@ -1,8 +1,4 @@
 other:
-  - |-
-    Take the rule for what a buff's effect adds from eq-network, which the stun
-    checks share, instead of a copy of it.
-  - |-
-    Count the strength of a buff cast on you as soon as it lands, so that it
-    raises what you can carry before your speed drops. It used to count only
-    after zoning.
+  - "Buff calculations and stun checks now use the same effect rules from `eq-network`."
+fixes:
+  - "A strength buff increases your carrying capacity as soon as it lands. You no longer have to change zones to get the benefit."

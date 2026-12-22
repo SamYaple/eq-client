@@ -1,8 +1,3 @@
-other:
-  - |-
-    Jesus Mode holds you on water and lava everywhere. In the first zone after
-    signing in you could fall through the surface, because the body the client
-    moves you by there looked for solid floors only.
-  - |-
-    Your collision body follows the original's in every zone. After a zone change
-    the client could keep moving you by its older, simpler shape until you left.
+fixes:
+  - "**Jesus Mode** now keeps you on the surface of water and lava in the first zone after login, just as it does after zoning."
+  - "Your character now uses the same collision shape as the original client in every zone. Changing zones could leave you using a simpler shape until you left."

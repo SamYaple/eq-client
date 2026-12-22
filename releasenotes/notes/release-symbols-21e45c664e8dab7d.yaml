@@ -1,5 +1,2 @@
 other:
-  - |-
-    The release workflow keeps the Windows build's symbols (`windows-symbols`,
-    with file and line numbers) for 90 days, so crash dumps from a released
-    build can be read. They are not part of the draft release.
+  - "Windows debugging symbols are available to maintainers for 90 days as `windows-symbols`. They include file and line numbers for reading crash dumps and are separate from the release download."

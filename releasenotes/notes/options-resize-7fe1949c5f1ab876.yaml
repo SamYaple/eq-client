@@ -1,3 +1,2 @@
-other:
-  - |-
-    Resize the Options window in skins that allow it. The tabs wrap to fit the new width.
+features:
+  - "Drag the edge of **Options** to resize it in skins that support resizing. The tabs wrap to fit."
