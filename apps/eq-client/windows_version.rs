@@ -1,5 +1,21 @@
-//! File properties for native Windows MSVC builds of the client.
+//! File properties and the application manifest for native Windows MSVC
+//! builds of the client.
 use std::{env, fs, path::PathBuf, process::Command};
+
+/// Tells Windows 11 24H2 and later to open no console window for the client.
+/// It stays a console program, so a shell still waits for it, shows its output
+/// and gets its exit status. Earlier versions ignore the setting, and there
+/// `src/console.rs` closes the window instead. See
+/// <https://learn.microsoft.com/windows/console/console-allocation-policy>.
+const MANIFEST: &str = "\
+<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
+<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'>
+<application>
+<windowsSettings>
+<consoleAllocationPolicy xmlns='http://schemas.microsoft.com/SMI/2024/WindowsSettings'>detached</consoleAllocationPolicy>
+</windowsSettings>
+</application>
+</assembly>";
 
 pub(super) fn stamp(version: &str) {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
@@ -28,8 +44,19 @@ pub(super) fn stamp(version: &str) {
             .expect("Windows version component exceeds 65535")
     });
     let numbers = format!("{major},{minor},{patch},0");
+    // Resource 1 of type 24 (RT_MANIFEST) is a program's own manifest.
+    let manifest = MANIFEST
+        .lines()
+        .map(|line| format!("    \"{line}\\n\""))
+        .collect::<Vec<_>>()
+        .join("\n");
     let text = format!(
-        r#"1 VERSIONINFO
+        r#"1 24
+BEGIN
+{manifest}
+END
+
+1 VERSIONINFO
 FILEVERSION {numbers}
 PRODUCTVERSION {numbers}
 FILEFLAGSMASK 0x3fL

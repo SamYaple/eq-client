@@ -22,6 +22,12 @@ sysinfo.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Safe calls to close the console window Windows opens for a double-clicked
+# client, and to point the streams it held elsewhere.
+stdio-override.workspace = true
+winsafe.workspace = true
+
 [target.'cfg(windows)'.build-dependencies]
 find-msvc-tools.workspace = true
 

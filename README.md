@@ -91,6 +91,10 @@ or click an empty slot to create one. The [login guide](docs/login.md) covers
 installations, adding your own login servers, and optional automatic login.
 Keep credentials and private settings out of Git.
 
+On Windows the client opens no console window of its own when you double-click
+it. (Before Windows 11 24H2 one can show for a moment.) Start it from a terminal
+to see its startup output, such as why it could not start.
+
 `cargo run -p eq-client --locked -- --help` lists every option. Some useful
 ones:
 

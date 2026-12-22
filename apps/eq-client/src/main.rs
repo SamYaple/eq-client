@@ -1,5 +1,7 @@
 #![doc = "Native EQ client entry point: login, online play and offline asset previews."]
 
+#[cfg(windows)]
+mod console;
 mod gaps;
 mod generations;
 mod logins;
@@ -772,6 +774,9 @@ fn restore_packs(arguments: &mut Arguments, directory: &Path, settings: Option<&
 }
 
 fn main() {
+    // Before anything prints or opens a file.
+    #[cfg(windows)]
+    console::close_own();
     report_panics();
     let (mut arguments, typed_installation) = parse_arguments();
     if let Some(paths) = &arguments.gap_report {

@@ -1,4 +1,5 @@
-# Inspect the linked executable without running it. Pass the validated release
+# Inspect the linked executable without running it: its versions, and the
+# manifest setting that keeps Windows from opening a console for it. Pass the validated release
 # version without its leading v, for example 0.1.0.
 [CmdletBinding()]
 param(
@@ -18,4 +19,8 @@ foreach ($field in 'FileVersion', 'ProductVersion') {
         throw "$raw is '$($info.$raw)', expected '$Version.0'"
     }
 }
-Write-Output "Verified Windows file and product versions $Version ($Version.0)"
+$text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($file.FullName))
+if (-not $text.Contains('>detached</consoleAllocationPolicy>')) {
+    throw 'The manifest does not turn off the console window'
+}
+Write-Output "Verified Windows file and product versions $Version ($Version.0) and the console setting"
