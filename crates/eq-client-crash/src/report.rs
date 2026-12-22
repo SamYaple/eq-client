@@ -74,6 +74,11 @@ pub(crate) enum Log {
 }
 
 /// One report, before it is written.
+///
+/// `report.md` is filed as it stands, so everything but [`Self::local`] holds
+/// only what the client itself worded: its own fixed text, times, counts and
+/// [`source_place`]s. Text that can quote anything else (a file, a server's
+/// words, a path on this PC) goes in [`Self::local`].
 pub(crate) struct Report {
     pub(crate) kind: Kind,
     /// One line; it becomes the bead's title.
@@ -82,10 +87,15 @@ pub(crate) struct Report {
     pub(crate) facts: Vec<(&'static str, String)>,
     /// Longer text, each under its own heading in a code block.
     pub(crate) sections: Vec<(&'static str, String)>,
+    /// What stays on this PC, in a file beside `report.md`.
+    pub(crate) local: Vec<(&'static str, String)>,
     pub(crate) log: Log,
     /// Whether to write a minidump of this process.
     pub(crate) dump: bool,
 }
+
+/// The file that holds [`Report::local`].
+const LOCAL_DETAILS: &str = "details-local.txt";
 
 /// Writes `report` into a new folder in the reports folder and returns
 /// the folder; none once the run has written as many of its kind as it
@@ -126,6 +136,10 @@ pub(crate) fn write(mut report: Report) -> Option<PathBuf> {
         dump.as_ref(),
     );
     let written = fs::write(folder.join("report.md"), body)
+        .and_then(|()| match local_details(&report.local) {
+            Some(details) => fs::write(folder.join(LOCAL_DETAILS), details),
+            None => Ok(()),
+        })
         .and_then(|()| fs::write(folder.join("recent-log.txt"), log))
         .and_then(|()| {
             fs::write(
@@ -213,12 +227,22 @@ fn markdown(
         text,
         "- `recent-log.txt`: {log_is}. It can hold character, zone and server names."
     );
+    if !report.local.is_empty() {
+        let names: Vec<_> = report.local.iter().map(|(name, _)| *name).collect();
+        let _ = writeln!(
+            text,
+            "- `{LOCAL_DETAILS}`: {}. Kept out of this report because it can hold names and \
+             paths from this PC.",
+            names.join(", ")
+        );
+    }
     match dump {
         Some(Ok(())) => {
             let _ = writeln!(
                 text,
                 "- `minidump.dmp`: every thread's stack when this report was written. Open it \
-                 in WinDbg or Visual Studio with `eq-client.pdb` from the same build."
+                 in WinDbg or Visual Studio with `eq_client.pdb` from the same build. It can \
+                 hold names and passwords, so don't share it."
             );
         }
         Some(Err(error)) => {
@@ -229,14 +253,96 @@ fn markdown(
     text
 }
 
-/// The command that files the report as a bead. Run it through the
-/// project's `bd` wrapper where there is one.
+/// The text of [`LOCAL_DETAILS`]; none when there is nothing for it.
+fn local_details(local: &[(&'static str, String)]) -> Option<String> {
+    let mut text = String::new();
+    for (name, value) in local {
+        let _ = writeln!(text, "{name}:\n{}\n", value.trim_end());
+    }
+    (!text.is_empty()).then_some(text)
+}
+
+/// Where a source file is, from its package on: `crates/<name>/src/...` for
+/// the client and the Rust library, the package's own folder for a
+/// dependency, and the file's name alone anywhere else. What comes before
+/// names folders of the PC that built the client.
+pub(crate) fn source_place(path: &str) -> String {
+    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    let after = |folders: [&str; 2]| {
+        parts
+            .windows(2)
+            .rposition(|pair| pair == folders)
+            .map(|at| at + 2)
+    };
+    let from = after(["registry", "src"])
+        // The registry's own folder comes first.
+        .map(|at| at + 1)
+        .or_else(|| after(["git", "checkouts"]))
+        .or_else(|| {
+            parts.windows(3).rposition(|folders| {
+                matches!(folders[0], "crates" | "apps" | "library")
+                    && matches!(folders[2], "src" | "tests")
+            })
+        })
+        .filter(|from| *from < parts.len())
+        .unwrap_or(parts.len() - 1);
+    parts[from..].join("/")
+}
+
+/// A backtrace with each `at <file>:<line>:<column>` line's file as
+/// [`source_place`] gives it.
+pub(crate) fn backtrace_places(backtrace: &str) -> String {
+    let mut text = String::with_capacity(backtrace.len());
+    for line in backtrace.lines() {
+        match line.split_once("at ") {
+            Some((indent, path)) if indent.trim().is_empty() => {
+                let _ = writeln!(text, "{indent}at {}", source_place(path));
+            }
+            _ => {
+                let _ = writeln!(text, "{line}");
+            }
+        }
+    }
+    text
+}
+
+/// The command that files the report as a bead, for `PowerShell` on Windows
+/// and a POSIX shell elsewhere. Run it through the project's `bd` wrapper
+/// where there is one.
 fn bead_command(title: &str, folder: &Path) -> String {
+    let quoted = if cfg!(windows) {
+        powershell_quoted
+    } else {
+        posix_quoted
+    };
+    // Windows PowerShell passes a double quote inside an argument on
+    // unescaped, which ends the argument there.
     let title = one_line(title).replace('"', "'");
     format!(
-        "bd create --title \"{title}\" --type bug --priority 1 --labels area:crash --body-file \"{}\"\n",
-        folder.join("report.md").display()
+        "bd create --title {} --type bug --priority 1 --labels area:crash --body-file {}\n",
+        quoted(&title),
+        quoted(&folder.join("report.md").display().to_string())
     )
+}
+
+/// `text` as one argument that `PowerShell` takes as it stands. It ends a
+/// single-quoted string at a curly single quote too, and reads any of them
+/// doubled as itself.
+fn powershell_quoted(text: &str) -> String {
+    let mut quoted = String::from("'");
+    for letter in text.chars() {
+        quoted.push(letter);
+        if matches!(letter, '\'' | '\u{2018}'..='\u{201b}') {
+            quoted.push(letter);
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
+/// `text` as one argument that a POSIX shell takes as it stands.
+fn posix_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// A title on one line, cut to a length a list can show.
@@ -281,11 +387,92 @@ mod tests {
     }
 
     #[test]
-    fn the_bead_command_quotes_safely() {
-        let command = bead_command("Client panic: \"bad\" value", Path::new("reports/a"));
-        assert!(command.starts_with("bd create --title \"Client panic: 'bad' value\" --type bug"));
-        assert!(command.contains("--body-file \""));
-        assert!(command.trim_end().ends_with("report.md\""));
+    fn quoting_leaves_a_shell_nothing_to_run() {
+        let text = "it's $(calc) `calc` \u{2019}; calc; \u{2018}";
+        assert_eq!(
+            powershell_quoted(text),
+            "'it''s $(calc) `calc` \u{2019}\u{2019}; calc; \u{2018}\u{2018}'"
+        );
+        assert_eq!(
+            posix_quoted(text),
+            "'it'\\''s $(calc) `calc` \u{2019}; calc; \u{2018}'"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_reads_the_bead_command_back() {
+        let title = "Client panic: $(echo run) `echo run` it's \\ $HOME; echo run";
+        let folder = Path::new("reports $(echo run)/it's `echo run`");
+        let script = format!(
+            "bd() {{ printf '%s\\n' \"$@\"; }}\n{}",
+            bead_command(title, folder)
+        );
+        let output = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        let read = String::from_utf8(output.stdout).unwrap();
+        let body = folder.join("report.md");
+        assert_eq!(
+            read.lines().collect::<Vec<_>>(),
+            [
+                "create",
+                "--title",
+                title,
+                "--type",
+                "bug",
+                "--priority",
+                "1",
+                "--labels",
+                "area:crash",
+                "--body-file",
+                body.to_str().unwrap(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_source_place_names_no_folder_of_the_pc_that_built_it() {
+        for (path, place) in [
+            (
+                r"C:\Users\someone\wt\task\crates\eq-client-core\src\a.rs:1:2",
+                "crates/eq-client-core/src/a.rs:1:2",
+            ),
+            (
+                "/home/someone/apps/eq-client/apps/eq-client/src/main.rs:3:4",
+                "apps/eq-client/src/main.rs:3:4",
+            ),
+            (
+                r"C:\Users\someone\.cargo\registry\src\index.crates.io-1949\bevy_ecs-0.1.0\src\b.rs",
+                "bevy_ecs-0.1.0/src/b.rs",
+            ),
+            (
+                "/home/someone/.cargo/git/checkouts/libeq-12ab/34cd/crates/libeq_pfs/src/c.rs",
+                "libeq-12ab/34cd/crates/libeq_pfs/src/c.rs",
+            ),
+            (
+                "/rustc/b940084d/library/core/src/result.rs",
+                "library/core/src/result.rs",
+            ),
+            (
+                r"C:\Users\someone\target\debug\build\x\out\made.rs",
+                "made.rs",
+            ),
+            ("./someone/src/d.rs", "d.rs"),
+            ("e.rs", "e.rs"),
+        ] {
+            assert_eq!(source_place(path), place);
+        }
+    }
+
+    #[test]
+    fn a_backtrace_keeps_its_functions_and_shortens_its_files() {
+        let backtrace = "   0: look at me\n             at /home/someone/x/crates/a/src/b.rs:1:2\n   1: <unknown>\n";
+        assert_eq!(
+            backtrace_places(backtrace),
+            "   0: look at me\n             at crates/a/src/b.rs:1:2\n   1: <unknown>\n"
+        );
     }
 
     #[test]
@@ -307,6 +494,7 @@ mod tests {
             title: "Window stalled for 15 s".to_owned(),
             facts: vec![("Stalled for", "15.0 s".to_owned())],
             sections: vec![("Backtrace", "frame 0\nframe 1\n".to_owned())],
+            local: Vec::new(),
             log: Log::Recent,
             dump: false,
         };
@@ -324,5 +512,6 @@ mod tests {
         assert!(text.contains("- Stalled for: 15.0 s\n"));
         assert!(text.contains("## Backtrace\n\n```text\nframe 0\nframe 1\n```"));
         assert!(text.contains("- No minidump: minidumps are written on Windows only."));
+        assert!(!text.contains(LOCAL_DETAILS));
     }
 }

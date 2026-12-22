@@ -15,10 +15,11 @@ named for the time in UTC and the kind of trouble, such as
 
 | File | What it holds |
 | --- | --- |
-| `report.md` | A title line, what happened, when, the build, how long the client had run, the system, and for a panic its message, place, thread and backtrace. It is a bead's body as it stands. |
+| `report.md` | A title line, what happened, when, the build, how long the client had run, the system, and for a panic its place, thread, backtrace and, when it is fixed text of the client's own, its message. It is a bead's body as it stands: it holds no path on this PC and nothing a file or a server said. |
+| `details-local.txt` | Only when there is something for it: what was kept out of `report.md`, such as a panic's message that quotes a file or a server, or where an ended run's log is. Read it before you share any of it. |
 | `recent-log.txt` | The client's log for the last 30 seconds before the report, kept in memory while the client runs, with thread names. It can hold character, zone and server names. |
-| `minidump.dmp` | Windows only: every thread's stack at the moment of the report. Open it in WinDbg or Visual Studio with `eq-client.pdb` from the same build. |
-| `bead-command.txt` | The one `bd create ... --body-file report.md` line that files the report as a bead; run it through your `bd` wrapper. |
+| `minidump.dmp` | Windows only: every thread's stack at the moment of the report. Open it in WinDbg or Visual Studio with `eq_client.pdb` from the same build. It can hold names and passwords, so don't share it. |
+| `bead-command.txt` | The one `bd create ... --body-file report.md` line that files the report as a bead, for PowerShell on Windows and `sh` elsewhere; run it through your `bd` wrapper. |
 
 ## What writes a report
 

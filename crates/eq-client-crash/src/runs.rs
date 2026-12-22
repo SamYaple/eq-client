@@ -202,6 +202,7 @@ fn report_unclean_end(marker: &Marker) -> Option<PathBuf> {
         ("That run began", marker.began.clone()),
         ("Its process", marker.pid.to_string()),
     ];
+    let mut local = Vec::new();
     let log = match &marker.log {
         Some(path) => {
             if let Some(modified) = fs::metadata(path)
@@ -214,7 +215,7 @@ fn report_unclean_end(marker: &Marker) -> Option<PathBuf> {
                     modified.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
                 ));
             }
-            facts.push(("Its log", path.display().to_string()));
+            local.push(("Where that run's log is", path.display().to_string()));
             tail(path)
                 .unwrap_or_else(|error| format!("(Cannot read {}: {error}.)\n", path.display()))
         }
@@ -225,6 +226,7 @@ fn report_unclean_end(marker: &Marker) -> Option<PathBuf> {
         title: format!("Client ended without a word (run began {})", marker.began),
         facts,
         sections: Vec::new(),
+        local,
         log: Log::Given(log, "the end of that run's log file"),
         dump: false,
     })

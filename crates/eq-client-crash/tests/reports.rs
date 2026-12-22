@@ -40,7 +40,37 @@ fn panics_and_unended_runs_write_reports() {
     assert!(report.contains("## Backtrace"));
     assert!(panics[0].join("recent-log.txt").exists());
     let command = fs::read_to_string(panics[0].join("bead-command.txt")).unwrap();
-    assert!(command.starts_with("bd create --title \"Client panic: a test panic"));
+    assert!(command.starts_with("bd create --title 'Client panic: a test panic"));
+    assert!(!panics[0].join("details-local.txt").exists());
+
+    // A panic whose message was made as the client ran: what it said stays
+    // out of what is filed.
+    std::panic::set_hook(Box::new(eq_client_crash::report_panic));
+    let _ = std::thread::spawn(|| {
+        let said = "Somebody $(calc)".to_owned();
+        panic!("refused: {said}");
+    })
+    .join();
+    let _ = std::panic::take_hook();
+    let formatted = reports_ending(&reports, "-panic")
+        .into_iter()
+        .chain(reports_ending(&reports, "-panic-2"))
+        .find(|folder| *folder != panics[0])
+        .unwrap();
+    let report = fs::read_to_string(formatted.join("report.md")).unwrap();
+    let command = fs::read_to_string(formatted.join("bead-command.txt")).unwrap();
+    assert!(
+        report.starts_with("# Client panic at reports.rs:"),
+        "{report}"
+    );
+    assert!(report.contains("- `details-local.txt`: The panic's message."));
+    assert!(!report.contains("Somebody"), "{report}");
+    assert!(!command.contains("Somebody"), "{command}");
+    // No path in the report starts at a drive or a root.
+    assert!(!report.contains("at /"), "{report}");
+    assert!(!report.contains(":\\"), "{report}");
+    let details = fs::read_to_string(formatted.join("details-local.txt")).unwrap();
+    assert!(details.contains("Somebody $(calc)"));
 
     // A run that left its file and whose process is gone.
     let log = settings.join("eq-client.log");
@@ -65,6 +95,10 @@ fn panics_and_unended_runs_write_reports() {
     );
     assert!(report.contains("- Build of that run: 0.0.9 older\n"));
     assert!(!report.contains("- Build: 0.1.0"));
+    let log = log.display().to_string();
+    assert!(!report.contains(&log), "{report}");
+    let details = fs::read_to_string(written[0].join("details-local.txt")).unwrap();
+    assert!(details.contains(&log));
     let tail = fs::read_to_string(written[0].join("recent-log.txt")).unwrap();
     assert!(tail.ends_with("last words before the crash\n"));
     assert!(!runs.join("run-4000000000.txt").exists());

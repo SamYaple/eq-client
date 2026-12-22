@@ -161,6 +161,7 @@ fn stall_report(kind: Kind, quiet: Duration) -> Report {
             ("Stuck thread", thread.to_owned()),
         ],
         sections: Vec::new(),
+        local: Vec::new(),
         log: Log::Recent,
         dump: true,
     }

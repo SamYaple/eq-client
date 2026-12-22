@@ -1,6 +1,6 @@
-//! A report for each panic: the message, where, the thread and the
-//! backtrace. A panic at a place that already reported this run writes no
-//! second one, so a panic caught and repeated can't fill the disk.
+//! A report for each panic: where, the thread, the backtrace and, when it is
+//! fixed text, the message. A panic at a place that already reported this run
+//! writes no second one, so a panic caught and repeated can't fill the disk.
 use std::{
     backtrace::Backtrace,
     collections::HashSet,
@@ -23,7 +23,7 @@ pub fn report_panic(panic: &PanicHookInfo<'_>) {
         |location| {
             format!(
                 "{}:{}:{}",
-                location.file(),
+                report::source_place(location.file()),
                 location.line(),
                 location.column()
             )
@@ -41,16 +41,28 @@ pub fn report_panic(panic: &PanicHookInfo<'_>) {
     if !first {
         return;
     }
-    let message = message(panic);
     let thread = std::thread::current();
     let thread = thread.name().unwrap_or("unnamed").to_owned();
-    let backtrace = Backtrace::force_capture().to_string();
-    let first_line = message.lines().next().unwrap_or_default();
+    let backtrace = report::backtrace_places(&Backtrace::force_capture().to_string());
+    let mut sections = vec![("Backtrace", backtrace)];
+    let mut local = Vec::new();
+    let title = match message(panic) {
+        Message::Fixed(text) => {
+            sections.insert(0, ("Message", text.to_owned()));
+            let first_line = text.lines().next().unwrap_or_default();
+            format!("Client panic: {first_line} ({})", short_place(&place))
+        }
+        Message::Formatted(text) => {
+            local.push(("The panic's message", text));
+            format!("Client panic at {}", short_place(&place))
+        }
+    };
     let Some(folder) = report::write(Report {
         kind: Kind::Panic,
-        title: format!("Client panic: {first_line} ({})", short_place(&place)),
+        title,
         facts: vec![("Where", place), ("Thread", thread)],
-        sections: vec![("Message", message), ("Backtrace", backtrace)],
+        sections,
+        local,
         log: Log::Recent,
         dump: true,
     }) else {
@@ -61,13 +73,25 @@ pub fn report_panic(panic: &PanicHookInfo<'_>) {
     eprintln!("Wrote a crash report to {}", folder.display());
 }
 
-fn message(panic: &PanicHookInfo<'_>) -> String {
+/// What a panic said.
+enum Message {
+    /// Text built into the client.
+    Fixed(&'static str),
+    /// Text made as the client ran, which can quote anything.
+    Formatted(String),
+}
+
+/// A panic carries a `&'static str` when its message had nothing to fill in,
+/// and a `String` otherwise.
+fn message(panic: &PanicHookInfo<'_>) -> Message {
     let payload = panic.payload();
-    payload
-        .downcast_ref::<&str>()
-        .map(|text| (*text).to_owned())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "(a panic without a message)".to_owned())
+    if let Some(text) = payload.downcast_ref::<&'static str>() {
+        Message::Fixed(text)
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        Message::Formatted(text.clone())
+    } else {
+        Message::Fixed("(a panic without a message)")
+    }
 }
 
 /// The file's name and line, without its folders.
