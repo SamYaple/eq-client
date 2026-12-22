@@ -4,6 +4,7 @@ use eq_client_core::inventory::InventoryCommand;
 use eq_client_core::movement::MotionAnswer;
 use eq_client_core::{
     BaseAttributes, Buff, BuffUpdate, Coins, WorldEvent,
+    buffs::Applies,
     inventory::{InventoryItem, InventorySlot, InventoryUpdate},
 };
 use eq_client_core::{inventory::InventoryAnswer, stamp::Admitted};
@@ -621,7 +622,7 @@ fn effects(spell: u32) -> Option<Vec<Effect>> {
 
 fn buff(slot: u32, spell_id: u32) -> WorldEvent {
     WorldEvent::Buff(BuffUpdate {
-        applies: eq_client_core::buffs::Applies::Received,
+        applies: Applies::Received,
         record_type: 0,
         entity_id: 7,
         slot,
@@ -747,7 +748,7 @@ fn bard_speed_reports_follow_landing_refresh_and_fade_across_equipment_changes()
     };
     let slot = |buff, entity_id| {
         WorldEvent::Buff(BuffUpdate {
-            applies: eq_client_core::buffs::Applies::Received,
+            applies: Applies::Received,
             record_type: 0,
             entity_id,
             slot: 24,
@@ -1764,7 +1765,7 @@ fn scaled_snare_overrides_speed_and_root_fade_restores_without_inflation() {
     testing::news(
         &mut state,
         [WorldEvent::Buff(BuffUpdate {
-            applies: eq_client_core::buffs::Applies::Received,
+            applies: Applies::Received,
             record_type: 0,
             entity_id: 7,
             slot: 3,
@@ -1952,9 +1953,21 @@ fn missing_inputs_take_from_the_last_report_only_what_is_unknown() {
     assert_eq!(rate_with(&unknown, Some(buffed)), 30);
 }
 
+/// The update as Titanium applies it, with a buff record's own type.
+fn titanium(event: WorldEvent, applies: Applies) -> WorldEvent {
+    let WorldEvent::Buff(update) = event else {
+        unreachable!("only buff updates are applied");
+    };
+    WorldEvent::Buff(BuffUpdate {
+        applies,
+        record_type: 2,
+        ..update
+    })
+}
+
 fn fade(slot: u32, spell_id: u32) -> WorldEvent {
     WorldEvent::Buff(BuffUpdate {
-        applies: eq_client_core::buffs::Applies::Received,
+        applies: Applies::Received,
         record_type: 0,
         entity_id: 7,
         slot,
@@ -2594,60 +2607,104 @@ fn ignore_roots_leaves_the_root_out_and_keeps_the_snare() {
     assert_eq!(ready_report(&rx.try_recv().unwrap()).3.rate, -1000);
 }
 
+/// Two synthetic strength spells: 42 adds 25 and 43 takes 25 off.
+fn strength_spells() -> crate::spellbook::SpellNames {
+    let line = |id: &'static str, base| {
+        let mut fields = vec!["0"; 210];
+        fields[0] = id;
+        fields[1] = "Synthetic strength spell";
+        fields[16] = "11";
+        fields[17] = "100";
+        fields[20] = base;
+        fields[70] = "100";
+        fields[83] = "1";
+        for id in &mut fields[86..98] {
+            *id = "254";
+        }
+        fields[86] = "4";
+        fields[98] = "14";
+        fields.join("^")
+    };
+    crate::spellbook::SpellNames::parse(&[line("42", "25"), line("43", "-25")].join("\n"))
+}
+
+/// Lands one of [`strength_spells`] on the player.
+fn land_strength(
+    state: &mut OnlineState,
+    names: &crate::spellbook::SpellNames,
+    spell_id: u16,
+    caster_id: u16,
+) {
+    testing::news_with(
+        state,
+        [WorldEvent::SpellEffect(eq_client_core::SpellEffect {
+            target_id: 7,
+            caster_id,
+            caster_level: 20,
+            instrument_modifier: 10,
+            spell_id,
+            spell_level: 1,
+            effect_flag: 4,
+            push: None,
+        })],
+        names,
+    );
+}
+
+/// Whether the capacity is exact, and what it is.
+fn capacity(state: &OnlineState, names: &crate::spellbook::SpellNames) -> (bool, u32) {
+    let read = super::calculate(state.world(), super::mechanics(names, false)).unwrap();
+    (read.exact, read.inputs.capacity)
+}
+
 /// A strength buff that lands raises the capacity at once where the record the
 /// program would hold is proven, since `EQEmu` gives a landing no slot until
-/// the player zones. A recast and the slot when it comes change nothing, and a
-/// landing by a caster the client does not know stays left out.
+/// the player zones. A recast and the slot when it comes change nothing.
 #[test]
 fn a_landed_strength_buff_raises_the_capacity_before_it_has_a_slot() {
-    let mut fields = vec!["0"; 210];
-    fields[0] = "42";
-    fields[1] = "Synthetic strength spell";
-    fields[16] = "11";
-    fields[17] = "100";
-    fields[20] = "25";
-    fields[70] = "100";
-    fields[83] = "1";
-    for id in &mut fields[86..98] {
-        *id = "254";
-    }
-    fields[86] = "4";
-    fields[98] = "14";
-    let names = crate::spellbook::SpellNames::parse(&fields.join("^"));
-    let mechanics = |spell| super::mechanics(&names, false)(spell);
-    let land = |state: &mut OnlineState, caster_id| {
-        testing::news_with(
-            state,
-            [WorldEvent::SpellEffect(eq_client_core::SpellEffect {
-                target_id: 7,
-                caster_id,
-                caster_level: 20,
-                instrument_modifier: 10,
-                spell_id: 42,
-                spell_level: 1,
-                effect_flag: 4,
-                push: None,
-            })],
-            &names,
-        );
-    };
-    let read = |state: &OnlineState| {
-        let read = super::calculate(state.world(), mechanics).unwrap();
-        (read.exact, read.inputs.capacity)
-    };
+    let names = strength_spells();
     let mut state = online();
     ready(&mut state);
-    let (_, before) = read(&state);
-    land(&mut state, 7);
-    assert_eq!(read(&state), (true, before + 25));
-    land(&mut state, 7);
-    assert_eq!(read(&state), (true, before + 25));
-    testing::news(&mut state, [buff(0, 42)]);
-    assert_eq!(read(&state), (true, before + 25));
-    land(&mut state, 7);
-    assert_eq!(read(&state), (true, before + 25));
-    testing::news(&mut state, [fade(0, 42)]);
-    assert_eq!(read(&state), (true, before));
-    land(&mut state, 99);
-    assert_eq!(read(&state), (false, before));
+    let (_, before) = capacity(&state, &names);
+    let raised = (true, before + 25);
+    land_strength(&mut state, &names, 42, 7);
+    assert_eq!(capacity(&state, &names), raised);
+    land_strength(&mut state, &names, 42, 7);
+    assert_eq!(capacity(&state, &names), raised);
+    testing::news(&mut state, [titanium(buff(0, 42), Applies::BySlot)]);
+    assert_eq!(capacity(&state, &names), raised);
+    land_strength(&mut state, &names, 42, 7);
+    assert_eq!(capacity(&state, &names), raised);
+    // Titanium's fade goes by the spell and the record's type.
+    testing::news(&mut state, [titanium(fade(0, 42), Applies::FadeBySpell)]);
+    assert_eq!(capacity(&state, &names), (true, before));
+}
+
+/// A server write into another slot than the modelled one holds the spell
+/// twice, where the client cannot tell which counts: only the record does.
+#[test]
+fn a_landing_written_into_another_slot_counts_once() {
+    let names = strength_spells();
+    let mut state = online();
+    ready(&mut state);
+    let (_, before) = capacity(&state, &names);
+    land_strength(&mut state, &names, 42, 7);
+    testing::news(&mut state, [titanium(buff(3, 42), Applies::BySlot)]);
+    assert_eq!(capacity(&state, &names), (false, before + 25));
+    testing::news(&mut state, [titanium(fade(3, 42), Applies::FadeBySpell)]);
+    assert_eq!(capacity(&state, &names), (true, before));
+}
+
+/// From a caster the client does not know, a landing is not proven: a gain is
+/// left out, and a loss counts, since it can only slow. Both leave a bound.
+#[test]
+fn an_unproven_landing_can_lower_the_capacity_but_not_raise_it() {
+    let names = strength_spells();
+    for (spell, change) in [(42, 0), (43, 25)] {
+        let mut state = online();
+        ready(&mut state);
+        let (_, before) = capacity(&state, &names);
+        land_strength(&mut state, &names, spell, 99);
+        assert_eq!(capacity(&state, &names), (false, before - change));
+    }
 }

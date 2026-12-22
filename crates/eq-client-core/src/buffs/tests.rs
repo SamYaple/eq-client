@@ -1108,3 +1108,40 @@ fn a_weaker_landing_is_refused_and_the_held_buff_kept() {
     );
     assert_eq!(state.slots().unwrap()[&0].spell_id, 40);
 }
+
+/// What a landing adds to a sum is its modelled record while that is proven
+/// and no slot counts the spell; otherwise its own numbers, unsettled.
+#[test]
+fn a_landing_adds_to_a_sum_by_its_proven_record_alone() {
+    let proven = Landing {
+        blocker: Some(false),
+        record_type: Some(2),
+        caster_level: Some(9),
+        ..lands(NORMAL)
+    };
+    let summed = |state: &BuffTracker| {
+        let landed = state.landings().next().expect("the landing");
+        let summed = landed.summed();
+        (summed.settled(), summed.level())
+    };
+    let mut state = BuffTracker::default();
+    state.replace_snapshot(BTreeMap::new(), 25, now());
+    state.observe_effect(effect(50), &proven, now());
+    assert_eq!(summed(&state), (true, 9));
+    // Written into another slot than the modelled one, it is held twice.
+    let elsewhere = BuffUpdate {
+        applies: Applies::BySlot,
+        ..update(3, 50, true)
+    };
+    state.apply(elsewhere, now());
+    assert_eq!(summed(&state), (false, 1));
+
+    let mut state = BuffTracker::default();
+    state.replace_snapshot(BTreeMap::new(), 25, now());
+    let unknown = Landing {
+        caster_level: None,
+        ..proven
+    };
+    state.observe_effect(effect(50), &unknown, now());
+    assert_eq!(summed(&state), (false, 1));
+}

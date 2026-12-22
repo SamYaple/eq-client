@@ -81,9 +81,9 @@ impl Modifiers {
 /// it. A term it cannot evaluate adds nothing here and marks the projection
 /// inexact, as does an effect id it does not know; the caller decides what an
 /// inexact projection proves. Strength and stamina add up, so they count by
-/// `summed`, and one that may replace a buff already counted is left out the
-/// same way; speed takes the strongest gain and snare, which a landing cannot
-/// raise wrongly. A root holds
+/// `summed`, and a gain that may replace a buff already counted is left out the
+/// same way, while a loss counts, since it can only slow; speed takes the
+/// strongest gain and snare, which a landing cannot raise wrongly. A root holds
 /// whatever its record's type: the program adds roots up and holds the player
 /// while the sum is below -999, so one a type 4 record turned round would not
 /// hold (0x410551, 0x410fdb; inferred). No drain roots, and the stricter
@@ -117,9 +117,13 @@ fn project(
                         gain: value.max(0),
                         ..Modifiers::default()
                     });
-                } else if value != 0 && !source.settled() {
-                    exact = false;
                 } else {
+                    if value != 0 && !source.settled() {
+                        exact = false;
+                        if value > 0 {
+                            continue;
+                        }
+                    }
                     if effect.id != 7 {
                         modifiers.strength += value;
                     }

@@ -213,9 +213,9 @@ pub(super) fn total(
     for landing in buffs.landings().filter(|landing| !landing.slotted) {
         // A landing in a proven slot counts as its record does. Any other
         // may have replaced a buff already counted, so its resist is left out.
-        let carried = landing.modelled.unwrap_or(landing.received);
+        let carried = landing.summed();
         let mut landed = spell(spells, &carried.under_pvp_rule(pvp), dialect, resist);
-        if landing.modelled.is_none() && landed.amount != 0 {
+        if !carried.settled() && landed.amount != 0 {
             landed.amount = 0;
             landed.leave_out(Unavailable::UnslottedModifier);
         }

@@ -131,7 +131,8 @@ fn add_buffs(world: &ClientWorld, names: &SpellNames, bonuses: &mut Bonuses) {
     let modelled = buffs
         .landings()
         .filter(|landing| !landing.slotted)
-        .filter_map(|landing| landing.modelled);
+        .map(|landing| landing.summed())
+        .filter(Carried::settled);
     for carried in buffs.carried().into_iter().flatten().chain(modelled) {
         let _ = bonuses.spell(names, &carried, world.generation());
     }
