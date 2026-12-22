@@ -153,6 +153,33 @@ fn shape_of(asset: &CharacterAsset, race: u32, look: &Appearance, helm: bool) ->
     )
 }
 
+/// Tells each admission whether the player's model is one of the newer
+/// (Luclin) ones, and again when that changes: the original client tells
+/// other players of armor from the neck down only with those.
+pub(super) fn tell_model(
+    online: Res<super::online::OnlineState>,
+    outbox: ResMut<crate::outbox::Outbox>,
+    player: Query<&super::character::AnimatedCharacter, With<crate::Player>>,
+    mut told: Local<eq_client_state::told::Told<bool>>,
+) {
+    let world = online.world();
+    let (Some(stamp), Ok(player)) = (outbox.peek(world), player.single()) else {
+        return;
+    };
+    if !world.can(eq_client_core::Capability::TellingGear) {
+        return;
+    }
+    let on = player.asset.luclin();
+    told.tell(stamp.session_id, &on, || {
+        outbox.tell(
+            world,
+            eq_client_core::ClientCommand::Setting(
+                stamp.on(eq_client_core::settings::SettingCommand::TellArmor { on }),
+            ),
+        )
+    });
+}
+
 type Characters<'w, 's> = Query<
     'w,
     's,
@@ -325,13 +352,8 @@ fn worn(
         }
         (None, None) => (
             world.player().map(|player| {
-                let mut look = player.appearance;
-                for slot in [outfit::TextureSlot::Primary, outfit::TextureSlot::Secondary] {
-                    if let Some(estimate) = world.held_model_estimate(slot) {
-                        look.materials[slot.index()] = u32::from(estimate.material());
-                    }
-                }
-                (world.player_form().map_or(player.race, |form| form.0), look)
+                let race = world.player_form().map_or(player.race, |form| form.0);
+                (race, player.appearance)
             }),
             show_helm,
         ),

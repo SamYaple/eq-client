@@ -489,6 +489,7 @@ pub(super) fn schedule(app: &mut App) {
                     )
                         .chain(),
                     (options::tell_session, options::corpse_auto_consent).chain(),
+                    outfit::tell_model,
                 ),
                 (outbox::show, inventory::say_refusals),
                 (hud::action_bar::cast_window, hud::action_bar::update),

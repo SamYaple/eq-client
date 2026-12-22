@@ -298,13 +298,6 @@ impl ClientWorld {
             || sequence.is_none_or(|sequence| sequence.after.is_none());
         self.inventory_moves.refused |= error.is_some();
         if apply && let Some(update) = update {
-            if self
-                .rules()
-                .is_some_and(|rules| rules.held_item_look.value.at_once())
-                && self.in_world()
-            {
-                self.held_models.submitted(&self.inventory, update);
-            }
             self.inventory.apply(update.clone());
             if drop_submission && !self.connected {
                 // A result can drain after this admission loses its link.

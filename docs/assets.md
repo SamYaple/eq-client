@@ -16,7 +16,9 @@ Classic model rendering includes animation, face/armor textures, robes, helmets
 and held-item attachments where installed data and the model support them.
 Helmet dyes follow the surface drawn, so an exposed face keeps its color.
 Your own helm follows the Show My Helm option, at once. On a server that
-offers that option (stock EQEmu today), every other spawn's helm follows its
+offers that option (EQEmu and Project 1999), the server keeps it with your
+character, and the option takes the server's choice whenever you enter a zone.
+There every other spawn's helm follows its
 own flag, as the original client draws it (read R49-13): players, NPCs and
 corpses alike, from the spawn and each change of it. A change for another
 spawn shows at its next head wear change, as the original's does (inferred),
@@ -32,13 +34,15 @@ Named boat actors retain sequence metadata, while their separate renderer still
 draws the initial image. Skeleton motion and sprite attachments on static objects
 remain incomplete.
 
-For the player and their paperdoll, a submitted Titanium equipment move can
-show the item's base held model while the server's appearance is pending.
-The estimate uses the item definition and can differ from ornamented wear.
-Silence leaves it an estimate. Received wear, inventory corrections and a new
-zone admission take precedence.
-Other players see the server's appearance updates. EQEmu can relay a player's
-wear message to other clients. [EQEmu wear handler](https://github.com/EQEmu/EQEmu/blob/master/zone/client_packet.cpp#L15096-L15112)
+The player and their paperdoll show what is worn as soon as it changes: on
+Titanium servers the network session works it out from the items, and a wear
+change the server sends takes precedence. Other players see the server's
+appearance updates and what the wearer's client tells of, which EQEmu relays
+([EQEmu wear handler](https://github.com/EQEmu/EQEmu/blob/master/zone/client_packet.cpp#L15096-L15112)).
+Like the original client, this one tells of weapons and helms always, and of
+other armor only when your character draws with a Luclin model. With a classic
+model, others on EQEmu keep seeing armor you took off until they meet you
+again; Project 1999's server tells them itself.
 
 Missing models use visible fallbacks; an implemented loader is not a claim of
 complete coverage for every race, armor set, animation or custom UI atlas.

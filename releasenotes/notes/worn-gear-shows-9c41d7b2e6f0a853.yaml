@@ -1,0 +1,4 @@
+fixes:
+  - "Your own character now changes at once when you take armor off or put it on. On EQEmu, armor you took off used to stay drawn."
+  - "On EQEmu, other players now see your weapon change when you swap it or put it away, and your helm when you put it on or take it off."
+  - "**Show My Helm** now starts with the choice the server keeps for your character, as the original client does. If your helm is hidden after this update, turn the option on once."

@@ -5,29 +5,16 @@ use eq_client_core::{
     WorldEvent,
     outfit::{TextureSlot, WearChange},
 };
-use eq_client_core::{inventory::InventoryAnswer, stamp::Admitted};
 
 #[test]
-fn submitted_hand_changes_redress_the_avatar_and_paperdoll_in_the_same_zone() {
+fn a_told_hand_change_redresses_the_avatar_and_paperdoll_in_the_same_zone() {
     use crate::item_models::{ItemLibrary, Shape};
     use crate::online::{OnlineState, testing};
-    use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
-    use std::num::NonZeroU16;
 
     let mut online = OnlineState::new(true);
     let mut player = testing::player(7);
     player.appearance.materials[TextureSlot::Primary.index()] = 42;
     testing::admit(&mut online, 5, player);
-    let mut original = crate::preview::items().remove(0);
-    original.details.base_held_model = NonZeroU16::new(42);
-    let mut replacement = original.clone();
-    replacement.slot = InventorySlot::CURSOR;
-    replacement.details.id += 1;
-    replacement.details.base_held_model = NonZeroU16::new(43);
-    testing::inventory(
-        &mut online,
-        InventoryUpdate::Snapshot(vec![original.clone(), replacement.clone()]),
-    );
 
     let mut world = World::new();
     let figures = [character(&mut world), character(&mut world)];
@@ -60,28 +47,10 @@ fn submitted_hand_changes_redress_the_avatar_and_paperdoll_in_the_same_zone() {
     let before = figures.map(|figure| held(&world, figure));
     assert_eq!(before.map(|(_, model)| model), [42; 2]);
 
-    {
-        let mut online = world.resource_mut::<OnlineState>();
-        let revision = online.world().worker_inventory().revision();
-        std::mem::swap(&mut original.slot, &mut replacement.slot);
-        testing::news(
-            &mut online,
-            [
-                WorldEvent::InventoryAnswer(Admitted {
-                    session_id: 5,
-                    event: InventoryAnswer::Action {
-                        revision,
-                        sequence: None,
-                        update: Some(InventoryUpdate::Prediction(vec![original, replacement])),
-                        error: None,
-                    },
-                }),
-                WorldEvent::Inventory(InventoryUpdate::Settled),
-            ],
-        );
-        let player = online.world().player().unwrap();
-        assert_eq!(player.appearance.material(TextureSlot::Primary), 42);
-    }
+    received(
+        &mut world.resource_mut::<OnlineState>(),
+        &[(TextureSlot::Primary, 43)],
+    );
     world.run_system_once(dress).unwrap();
     assert_eq!(figures.map(|figure| held(&world, figure).1), [43; 2]);
     assert!(
@@ -89,6 +58,49 @@ fn submitted_hand_changes_redress_the_avatar_and_paperdoll_in_the_same_zone() {
             .into_iter()
             .all(|(entity, _)| world.get_entity(entity).is_err())
     );
+}
+
+#[test]
+fn each_admission_is_told_which_generation_of_model_the_player_has() {
+    use crate::online::{OnlineState, testing};
+    use eq_client_core::{ClientCommand, settings::SettingCommand, stamp::Stamped};
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    let mut world = World::new();
+    let player = character(&mut world);
+    let _paperdoll = character(&mut world);
+    world.entity_mut(player).insert(crate::Player);
+    world.insert_resource(crate::outbox::Outbox::new(Some(sender)));
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, testing::player(7));
+    testing::connect(&mut online, true);
+    world.insert_resource(online);
+    let tell = world.register_system(tell_model);
+    let told = |world: &mut World| {
+        world.run_system(tell).unwrap();
+        receiver
+            .try_iter()
+            .map(|command| match command {
+                ClientCommand::Setting(Stamped {
+                    stamp,
+                    command: SettingCommand::TellArmor { on },
+                }) => (stamp.session_id, on),
+                other => panic!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(told(&mut world), [(1, false)]);
+    assert_eq!(told(&mut world), []);
+    let mut character = world
+        .get_mut::<crate::character::AnimatedCharacter>(player)
+        .unwrap();
+    Arc::make_mut(&mut character.asset).set_luclin(true);
+    assert_eq!(told(&mut world), [(1, true)]);
+    {
+        let mut online = world.resource_mut::<OnlineState>();
+        testing::admit(&mut online, 2, testing::player(7));
+        testing::connect(&mut online, true);
+    }
+    assert_eq!(told(&mut world), [(2, true)]);
 }
 
 #[test]

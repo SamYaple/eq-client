@@ -305,19 +305,28 @@ pub fn tell_admission(
 
 /// Tells the session each change of Show My Helm while the player is in a
 /// zone, where it sends the option on (the Titanium program sends it on
-/// every change, sitting 8f). An admission starts from the option as it
-/// is, as the server keeps it in the profile; a session that doesn't send
-/// it changes only how the player sees themselves.
+/// every change, sitting 8f). There the server keeps the choice, and the
+/// option follows it at each admission, as the program's does: it takes the
+/// choice from the profile and its own spawn, and sends nothing at zone-in
+/// (program read of 0x53b846 and 0x4816d7). A session that doesn't send it
+/// changes only how the player sees themselves.
 fn tell_helm(
     world: &eq_client_core::world::ClientWorld,
     outbox: &crate::outbox::Outbox,
     state: &mut OptionsState,
     session_id: u64,
 ) {
-    let show = state.on(Toggle::ShowHelm);
     if !state.helm.told(session_id) {
+        if let Some(player) = world.player()
+            && world.can(eq_client_core::Capability::ShowingHelm)
+        {
+            let kept = player.appearance.show_helm;
+            state.options.set(Toggle::ShowHelm, kept);
+        }
+        let show = state.on(Toggle::ShowHelm);
         state.helm.starts_with(session_id, show);
     }
+    let show = state.on(Toggle::ShowHelm);
     state.helm.tell(session_id, &show, || {
         !crate::outbox::offered(world, eq_client_core::Capability::ShowingHelm)
             || outbox.tell(

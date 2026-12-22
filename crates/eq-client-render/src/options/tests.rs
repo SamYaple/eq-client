@@ -485,10 +485,13 @@ fn show_my_helm_is_told_on_each_change_where_the_session_sends_it() {
             })
             .collect::<Vec<_>>()
     };
-    // An admission starts from the option as it is.
+    // An admission takes the server's choice, and nothing is told.
+    let on = |app: &App| app.world().resource::<OptionsState>().on(Toggle::ShowHelm);
+    assert!(on(&app));
     app.update();
     assert_eq!(helm(&receiver), []);
-    let shown = app.world().resource::<OptionsState>().on(Toggle::ShowHelm);
+    let shown = on(&app);
+    assert!(!shown, "the player's record hides the helm");
     let checkbox = app
         .world_mut()
         .spawn((Interaction::None, OptionCheckbox(Toggle::ShowHelm)))
@@ -503,6 +506,18 @@ fn show_my_helm_is_told_on_each_change_where_the_session_sends_it() {
     // Told once.
     app.update();
     assert_eq!(helm(&receiver), []);
+    assert!(on(&app));
+    // The next zone has the choice the server kept.
+    let mut player = testing::player(7);
+    player.appearance.show_helm = true;
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        testing::admit(&mut online, 2, player);
+        testing::connect(&mut online, true);
+    }
+    app.update();
+    assert_eq!(helm(&receiver), []);
+    assert!(on(&app));
     assert!(crate::outbox::offered(
         app.world().resource::<OnlineState>().world(),
         Capability::ShowingHelm

@@ -50,12 +50,7 @@ impl Voice {
             if world.death().is_some() {
                 return None;
             }
-            let model = |slot| {
-                world.held_model_estimate(slot).map_or_else(
-                    || player.appearance.material(slot),
-                    |hand| u32::from(hand.material()),
-                )
-            };
+            let model = |slot| player.appearance.material(slot);
             return Some(Self {
                 race: player.race,
                 gender: player.gender,
