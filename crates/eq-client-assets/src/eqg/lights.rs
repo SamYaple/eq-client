@@ -1,4 +1,4 @@
-//! Static one-frame EQGZ1 point lights, separate from packed EQGP samples.
+//! Static one-frame EQG point lights, separate from packed EQGP samples.
 use crate::{LoadError, lighting::PlacedLight};
 use glam::Vec3;
 use libeq_eqg::zone;
@@ -10,25 +10,12 @@ pub(super) fn from_descriptor(
     if descriptor.lights.is_empty() {
         return Ok(Vec::new());
     }
-    if descriptor.version != 1 {
-        return Err(super::unreadable(
-            name,
-            &"EQGZ2 point lights are unsupported",
-        ));
-    }
+    // The original's third-letter-B flag (`LIB_`) only widens which objects a
+    // light reaches (EQGraphicsDX9.dll, light +0x64): every label is a light.
     descriptor
         .lights
         .iter()
         .map(|light| {
-            let label = descriptor
-                .string(light.name_offset)
-                .map_err(|error| super::unreadable(name, &error))?;
-            if label.len() < 3 || matches!(label[2], b'B' | b'b') {
-                return Err(super::unreadable(
-                    name,
-                    &"unsupported EQGZ1 point light name form",
-                ));
-            }
             let [x, y, z, red, green, blue, radius] = light.data.map(f32::from_bits);
             let values = [x, y, z, red, green, blue, radius];
             if !values.iter().all(|value| value.is_finite())
@@ -36,7 +23,7 @@ pub(super) fn from_descriptor(
                 || !(radius * radius).is_finite()
                 || [red, green, blue].iter().any(|channel| *channel < 0.0)
             {
-                return Err(super::unreadable(name, &"invalid EQGZ1 point light values"));
+                return Err(super::unreadable(name, &"invalid EQG point light values"));
             }
             // Descriptor lights use a different basis from the raw terrain.
             // Keep the native-created point in the existing placed-light frame.

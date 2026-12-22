@@ -277,7 +277,13 @@ fn zone_pack_keeps_terrain_and_object_animation_members_in_their_own_archives() 
     dir.put("two/test.s3d/a.png", &png([8, 0, 0, 255]));
     let solid = load_zone_collision(&dir.0, "test").unwrap();
     for (ids, a) in [(["one", "two"], 8), (["two", "one"], 6)] {
-        let zone = crate::load_zone_with_graphics(&dir.0, "test", &ids.map(str::to_owned)).unwrap();
+        let zone = crate::load_zone_with_graphics(
+            &dir.0,
+            "test",
+            crate::ZoneLayout::Classic,
+            &ids.map(str::to_owned),
+        )
+        .unwrap();
         assert_eq!(zone.collision, solid.collision);
         assert_eq!(zone.objects.len(), 1);
         let object = zone
@@ -312,7 +318,7 @@ fn zone_pack_keeps_terrain_and_object_animation_members_in_their_own_archives() 
     }
     dir.put("two/test_obj.s3d/b.png", b"broken");
     assert!(matches!(
-        crate::load_zone_with_graphics(&dir.0, "test", &["two".into()]),
+        crate::load_zone_with_graphics(&dir.0, "test", crate::ZoneLayout::Classic, &["two".into()]),
         Err(crate::LoadError::GraphicsPack(_))
     ));
     // Without packs the old single name table is unchanged.
@@ -357,7 +363,13 @@ fn replacing_and_clearing_packs_resolves_shared_frames_by_draw_role() {
     for value in [7, 9] {
         // Re-read the same pack ID after editing a single object member.
         dir.put("hd/test_obj.s3d/b.png", &png([value, 0, 0, 255]));
-        let fresh = crate::load_zone_with_graphics(&dir.0, "test", &["hd".into()]).unwrap();
+        let fresh = crate::load_zone_with_graphics(
+            &dir.0,
+            "test",
+            crate::ZoneLayout::Classic,
+            &["hd".into()],
+        )
+        .unwrap();
         let split = ZoneTextureLayout::capture(&fresh);
         let enable = layout.remap(&split).unwrap();
         let clear = split.remap(&layout).unwrap();

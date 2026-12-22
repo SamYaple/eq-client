@@ -49,7 +49,12 @@ fn read(version: u32, rows: &[(&str, [f32; 7])]) -> Result<ZoneAsset, LoadError>
     bytes.extend(strings);
     bytes.extend(records);
     let mut archive = PfsWriter::create(Cursor::new(Vec::new())).unwrap();
-    archive.insert("example.zon", bytes.as_slice()).unwrap();
+    // Version 1 lies in the archive and version 2 beside it.
+    if version == 1 {
+        archive.insert("example.zon", bytes.as_slice()).unwrap();
+    } else {
+        std::fs::write(directory.0.join("example.zon"), &bytes).unwrap();
+    }
     std::fs::write(
         directory.0.join("example.eqg"),
         archive.finish().unwrap().into_inner(),
@@ -123,37 +128,18 @@ fn eqgz1_point_lights_refuse_invalid_values_without_clamping_valid_color() {
 }
 
 #[test]
-fn eqgz1_point_lights_bound_versions_and_names_without_restricting_static_labels() {
-    for (version, name) in [
-        (2, "LIT_test"),
-        (1, "ABb_mobile"),
-        (1, "ABBounds"),
-        (1, "x"),
-        (1, ""),
-    ] {
-        assert!(
-            matches!(
-                read(version, &[(name, VALUES)]),
-                Err(LoadError::Unreadable { .. })
-            ),
-            "{version}:{name}"
+fn point_lights_read_the_same_from_either_descriptor_whatever_their_label() {
+    for version in [1, 2] {
+        for name in ["LIT_test", "LIB_lava", "Unclassified", "x", ""] {
+            let lights = read(version, &[(name, VALUES)]).unwrap().point_lights;
+            assert_eq!(lights.len(), 1, "{version}:{name}");
+            assert_eq!(lights[0].position, [3.0, 5.0, 2.0], "{version}:{name}");
+        }
+        assert_eq!(
+            read(version, &[]).unwrap().point_lights,
+            [] as [crate::lighting::PlacedLight; 0]
         );
     }
-    assert_eq!(
-        read(1, &[("Unclassified", VALUES)])
-            .unwrap()
-            .point_lights
-            .len(),
-        1
-    );
-    assert_eq!(
-        read(1, &[]).unwrap().point_lights,
-        [] as [crate::lighting::PlacedLight; 0]
-    );
-    assert_eq!(
-        read(2, &[]).unwrap().point_lights,
-        [] as [crate::lighting::PlacedLight; 0]
-    );
 }
 
 #[test]

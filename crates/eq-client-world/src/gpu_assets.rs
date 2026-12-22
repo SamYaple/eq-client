@@ -283,7 +283,9 @@ pub fn create_merged_terrain(
             let kind = kinds.get(index).copied().unwrap_or(0);
             let group = cell
                 .filter(|_| {
-                    (kind != 0 || matches!(mode, MaterialMode::Opaque | MaterialMode::Masked))
+                    source.is_none_or(|source| source.blend.is_none())
+                        && (kind != 0
+                            || matches!(mode, MaterialMode::Opaque | MaterialMode::Masked))
                         && primitive.normals.len() == primitive.positions.len()
                         && primitive.texture_coordinates.len() == primitive.positions.len()
                 })

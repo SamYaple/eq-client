@@ -10,6 +10,7 @@
     reason = "Bevy systems take their parameters by value; one crate-wide allowance replaces one per system"
 )]
 pub mod asset_loads;
+pub mod blended_ground;
 pub mod body_model;
 pub mod breath;
 pub mod camera;
@@ -53,6 +54,37 @@ mod testing {
             .init_resource::<Time<Real>>()
             .init_resource::<eq_client_state::spell_names::SpellNames>()
             .insert_resource(crate::online::OnlineState::new(false));
+        app
+    }
+
+    /// An app that draws on this machine's graphics adapter without a window,
+    /// once `register` has added what the test draws with. The render world
+    /// stays in the app, where a test can read it.
+    pub(crate) fn gpu_app(register: impl FnOnce(&mut App)) -> App {
+        use std::time::{Duration, Instant};
+        let mut app = App::new();
+        app.add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: None,
+                    ..default()
+                })
+                .set(bevy::render::RenderPlugin {
+                    synchronous_pipeline_compilation: true,
+                    ..default()
+                })
+                .disable::<bevy::winit::WinitPlugin>()
+                .disable::<bevy::audio::AudioPlugin>()
+                .disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>(),
+        );
+        register(&mut app);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while app.plugins_state() == bevy::app::PluginsState::Adding {
+            assert!(Instant::now() < deadline, "GPU plugin did not initialize");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        app.finish();
+        app.cleanup();
         app
     }
 }

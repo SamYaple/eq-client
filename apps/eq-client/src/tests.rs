@@ -515,7 +515,11 @@ fn graphics_startup_preserves_texture_order_separately_from_maps_and_ui() {
         super::viewer_config(
             arguments,
             None,
-            ("installation".into(), None),
+            (
+                "installation".into(),
+                eq_client_assets::LayoutInForce::default(),
+                None,
+            ),
             (None, None),
             (false, super::DisplaySnapshot::default()),
         )
@@ -604,7 +608,11 @@ fn startup_restores_pack_orders_before_reading_overlapping_layers_and_textures()
         super::viewer_config(
             args,
             None,
-            (path, Some(settings.clone())),
+            (
+                path,
+                eq_client_assets::LayoutInForce::default(),
+                Some(settings.clone()),
+            ),
             (None, None),
             (false, super::DisplaySnapshot::default()),
         )

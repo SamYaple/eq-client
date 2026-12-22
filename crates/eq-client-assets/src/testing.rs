@@ -7,6 +7,21 @@ use crate::test_world::{
 };
 use std::path::Path;
 
+/// Writes a zone's classic archive whose world has only these numbered zone
+/// lines, a region each.
+pub fn write_zone_lines(install: &Path, zone: &str, lines: &[u32]) {
+    let bytes = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut world = WorldFile::new(OLD_FORMAT);
+    world.fragment(0x21, bytes(&[0, 1, 0, 0, 0, 0, 1, 0, 0]));
+    for (region, line) in (0..).zip(lines) {
+        let name = world.name(&format!("DRNTP00255{line:06}_ZONE"));
+        world.fragment(0x22, bytes(&[0; 12]));
+        world.fragment(0x29, bytes(&[name.cast_unsigned(), 0, 1, region, 0]));
+    }
+    let files = [(&*format!("{zone}.wld"), world.bytes())];
+    write_archive(install, &format!("{zone}.s3d"), &files);
+}
+
 /// Writes two solid WLD faces: the clockwise face at x0 faces up, and
 /// the counter-clockwise face at x10 faces down. Coordinates are WLD's.
 pub fn write_floor_winding(install: &Path) {

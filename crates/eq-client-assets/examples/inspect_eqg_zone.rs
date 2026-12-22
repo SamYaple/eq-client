@@ -2,10 +2,11 @@
 //! reader takes it, without connecting to a game server.
 //!
 //! `inspect_eqg_zone <install directory> <zone> [x y z]` reads the EQG even
-//! where a classic archive is installed beside it: the archive is copied
-//! alone into a temporary directory for the ordinary read. With a point, in
-//! world coordinates, it also reports the region there and the floors under
-//! and over it.
+//! where a classic archive is installed beside it: the archive and any
+//! descriptor beside it are copied into a temporary directory for the read. With a point, in
+//! world coordinates, it also reports the region there, the floors under and
+//! over it, every terrain face in that column (walked through or not), and the
+//! nearest spots to stand in lava.
 use eq_client_assets::ZoneAsset;
 use glam::{Mat4, Quat, Vec3};
 use libeq::pfs::PfsReader;
@@ -37,18 +38,125 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("supply exactly three world coordinates: x, y, z".into()),
     };
     let path = directory.join(format!("{name}.eqg"));
+    let loose = beside(&directory, &name)?;
     let mut archive = PfsReader::open(File::open(&path)?)?;
     let files = archive.filenames()?;
     members(&files);
+    let mut descriptors = Vec::new();
     for file in files.iter().filter(|file| is(file, "zon")) {
         let bytes = archive.get(file)?.ok_or("missing descriptor")?;
-        match zone::parse(&bytes) {
-            Ok(parsed) => descriptor(file, &parsed)?,
+        descriptors.push((file.clone(), bytes));
+    }
+    if let Some(loose) = &loose {
+        let name = format!("{} beside the archive", loose.display());
+        descriptors.push((name, std::fs::read(loose)?));
+    }
+    for (file, bytes) in &descriptors {
+        match zone::parse(bytes) {
+            Ok(parsed) => {
+                descriptor(file, &parsed)?;
+                volumes_against_faces(&mut archive, &files, &parsed)?;
+            }
             Err(error) => println!("{file}: {error}"),
         }
     }
     meshes(&mut archive, &files)?;
-    ordinary(&path, &name, point)
+    materials(&mut archive, &files)?;
+    if let Some(point) = point {
+        column(&mut archive, &files, Vec3::from_array(point))?;
+    }
+    ordinary(&path, loose.as_deref(), &name, point)
+}
+
+/// The zone's descriptor beside its archive, in any case.
+fn beside(directory: &Path, name: &str) -> std::io::Result<Option<PathBuf>> {
+    let wanted = format!("{name}.zon");
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&wanted)
+        {
+            return Ok(Some(entry.path()));
+        }
+    }
+    Ok(None)
+}
+
+/// A stored angle as radians.
+type Turn = fn(f32) -> f32;
+
+/// How many of the terrain's lava and water faces lie in some liquid volume,
+/// under each reading of a volume's angles: the stored number as a step of
+/// 512 to a turn, or as radians.
+fn volumes_against_faces(
+    archive: &mut PfsReader<File>,
+    files: &[String],
+    zone: &zone::Zone<'_>,
+) -> Result<(), Box<dyn Error>> {
+    let readings: [(&str, Turn); 3] = [
+        ("steps", |angle| {
+            angle.trunc() * std::f32::consts::TAU / 512.0
+        }),
+        ("radians", |angle| angle),
+        ("radians, turned back", |angle| -angle),
+    ];
+    let mut faces = Vec::new();
+    for file in files.iter().filter(|file| is(file, "ter")) {
+        let bytes = archive.get(file)?.ok_or("missing mesh")?;
+        let mesh = mesh::parse(&bytes)?;
+        for triangle in &mesh.triangles {
+            let Some(material) = mesh.materials.get(triangle.material_index as usize) else {
+                continue;
+            };
+            let mut names =
+                String::from_utf8_lossy(mesh.string(material.name_offset)?).to_ascii_lowercase();
+            if let Some(shader) = material.shader_offset {
+                names += &String::from_utf8_lossy(mesh.string(shader)?).to_ascii_lowercase();
+            }
+            let corners = triangle
+                .vertex_indices
+                .map(|index| Vec3::from_array(mesh.vertices[index as usize].position));
+            let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+            if (names.contains("maxlava") || names.contains("water"))
+                && normal.normalize_or_zero().z.abs() > 0.9
+            {
+                faces.push((corners[0] + corners[1] + corners[2]) / 3.0 - Vec3::Z);
+            }
+        }
+    }
+    println!("Flat lava and water faces of the terrain: {}", faces.len());
+    for (reading, turn) in readings {
+        let mut inside = vec![false; faces.len()];
+        let mut empty = 0;
+        for region in &zone.regions {
+            let tag = zone.string(region.name_offset)?;
+            if !tag.starts_with(b"A") || tag.starts_with(b"ATP") {
+                continue;
+            }
+            let data = region.data.map(f32::from_bits);
+            let rotation = Quat::from_euler(
+                glam::EulerRot::ZYX,
+                turn(data[3]),
+                -turn(data[4]),
+                turn(data[5]),
+            );
+            let centre = Vec3::new(data[0], data[1], data[2]);
+            let reach = Vec3::new(data[6], data[7], data[8]).abs();
+            let mut any = false;
+            for (face, inside) in faces.iter().zip(&mut inside) {
+                let local = rotation.inverse() * (*face - centre);
+                if local.abs().cmple(reach).all() {
+                    (*inside, any) = (true, true);
+                }
+            }
+            empty += usize::from(!any);
+        }
+        let covered = inside.iter().filter(|inside| **inside).count();
+        println!("  angles as {reading}: {covered} inside a volume, {empty} volumes hold none");
+    }
+    Ok(())
 }
 
 fn is(file: &str, extension: &str) -> bool {
@@ -185,10 +293,146 @@ fn meshes(archive: &mut PfsReader<File>, files: &[String]) -> Result<(), Box<dyn
     Ok(())
 }
 
-fn ordinary(path: &Path, name: &str, point: Option<[f32; 3]>) -> Result<(), Box<dyn Error>> {
+/// Every terrain face the vertical line through a world point meets, with its
+/// flags and material, those the zone's solids leave out included.
+fn column(
+    archive: &mut PfsReader<File>,
+    files: &[String],
+    point: Vec3,
+) -> Result<(), Box<dyn Error>> {
+    let at = eq_client_axes::from_world(point);
+    let mut met = Vec::new();
+    for file in files.iter().filter(|file| is(file, "ter")) {
+        let bytes = archive.get(file)?.ok_or("missing mesh")?;
+        let mesh = mesh::parse(&bytes)?;
+        for triangle in &mesh.triangles {
+            let corners = triangle.vertex_indices.map(|index| {
+                eq_client_axes::from_wld(Vec3::from_array(mesh.vertices[index as usize].position))
+            });
+            let Some((height, up)) = height(corners, at) else {
+                continue;
+            };
+            let material = match mesh.materials.get(triangle.material_index as usize) {
+                Some(material) => {
+                    String::from_utf8_lossy(mesh.string(material.name_offset)?).into_owned()
+                }
+                None => "(none)".to_owned(),
+            };
+            met.push((height, up, triangle.flags, material));
+        }
+    }
+    met.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("Terrain faces in the column of {point}: height, upward share, flags, material:");
+    for (height, up, flags, material) in met {
+        println!("  {height:.3} {up:.2} {flags:#x} {material:?}");
+    }
+    Ok(())
+}
+
+/// The first material of each shader, with every property it carries.
+fn materials(archive: &mut PfsReader<File>, files: &[String]) -> Result<(), Box<dyn Error>> {
+    let mut seen = std::collections::BTreeSet::new();
+    for file in files
+        .iter()
+        .filter(|file| is(file, "ter") || is(file, "mod"))
+    {
+        let bytes = archive.get(file)?.ok_or("missing mesh")?;
+        let mesh = mesh::parse(&bytes)?;
+        let text = |offset| -> Result<String, mesh::ParseError> {
+            Ok(String::from_utf8_lossy(mesh.string(offset)?).into_owned())
+        };
+        for material in &mesh.materials {
+            let shader = match material.shader_offset {
+                Some(offset) => text(offset)?,
+                None => "(none)".to_owned(),
+            };
+            if !seen.insert((is(file, "ter"), shader.clone())) {
+                continue;
+            }
+            let mut properties = Vec::new();
+            for property in &material.properties {
+                let value = match property.kind {
+                    0 => f32::from_bits(property.value).to_string(),
+                    2 => text(property.value)?,
+                    kind => format!("kind {kind} {:#x}", property.value),
+                };
+                properties.push(format!("{}={value}", text(property.name_offset)?));
+            }
+            println!(
+                "Material {:?} of {file}, {shader}: {}",
+                text(material.name_offset)?,
+                properties.join(", ")
+            );
+        }
+    }
+    Ok(())
+}
+
+/// What the scene draws, by area: each texture's share, size, mean color and
+/// mean opacity, or none at all.
+fn drawn(zone: &ZoneAsset) {
+    let models = zone.models.iter().flat_map(|model| &model.primitives);
+    for (what, primitives) in [
+        ("Terrain", zone.primitives.iter().collect::<Vec<_>>()),
+        ("Models", models.collect()),
+    ] {
+        let mut areas: BTreeMap<Option<usize>, f64> = BTreeMap::new();
+        for primitive in &primitives {
+            let area: f64 = primitive
+                .positions
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|corner| {
+                    let [a, b, c] = [corner[0], corner[1], corner[2]].map(Vec3::from_array);
+                    f64::from((b - a).cross(c - a).length()) / 2.0
+                })
+                .sum();
+            *areas.entry(primitive.texture).or_default() += area;
+        }
+        let total: f64 = areas.values().sum();
+        let mut areas: Vec<_> = areas.into_iter().collect();
+        areas.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (texture, area) in areas {
+            let share = 100.0 * area / total;
+            let Some(texture) = texture.and_then(|index| zone.textures.get(index)) else {
+                println!("{what} drawn with no texture: {share:.1}%");
+                continue;
+            };
+            let mut sums = [0_u64; 4];
+            for pixel in texture.rgba8.as_chunks::<4>().0 {
+                for (sum, value) in sums.iter_mut().zip(pixel) {
+                    *sum += u64::from(*value);
+                }
+            }
+            let pixels = u64::from(texture.width) * u64::from(texture.height);
+            println!(
+                "{what} drawn with {}: {share:.1}%, {}x{}, mean {:?}",
+                texture.name,
+                texture.width,
+                texture.height,
+                sums.map(|sum| sum / pixels.max(1))
+            );
+        }
+    }
+    for light in zone.point_lights.iter().step_by(10) {
+        println!("Light: {light:?}");
+    }
+}
+
+fn ordinary(
+    path: &Path,
+    loose: Option<&Path>,
+    name: &str,
+    point: Option<[f32; 3]>,
+) -> Result<(), Box<dyn Error>> {
     let alone = std::env::temp_dir().join(format!("inspect-eqg-{}", std::process::id()));
     std::fs::create_dir(&alone)?;
-    let copied = std::fs::copy(path, alone.join(format!("{name}.eqg")));
+    let copied = std::fs::copy(path, alone.join(format!("{name}.eqg"))).and_then(|_| {
+        loose.map_or(Ok(0), |loose| {
+            std::fs::copy(loose, alone.join(format!("{name}.zon")))
+        })
+    });
     let read = copied.map(|_| {
         (
             eq_client_assets::load_zone_collision(&alone, name),
@@ -198,13 +442,16 @@ fn ordinary(path: &Path, name: &str, point: Option<[f32; 3]>) -> Result<(), Box<
     std::fs::remove_dir_all(&alone)?;
     let (solids, scene) = read?;
     match &scene {
-        Ok(zone) => println!(
-            "Ordinary scene: {} textures, {} models, {} objects, {} lights",
-            zone.textures.len(),
-            zone.models.len(),
-            zone.objects.len(),
-            zone.point_lights.len()
-        ),
+        Ok(zone) => {
+            println!(
+                "Ordinary scene: {} textures, {} models, {} objects, {} lights",
+                zone.textures.len(),
+                zone.models.len(),
+                zone.objects.len(),
+                zone.point_lights.len()
+            );
+            drawn(zone);
+        }
         Err(error) => println!("Ordinary scene refused: {error}"),
     }
     match solids {
@@ -216,7 +463,9 @@ fn ordinary(path: &Path, name: &str, point: Option<[f32; 3]>) -> Result<(), Box<
                 zone.regions.liquid_region_count()
             );
             if let Some(point) = point {
-                at(&zone, eq_client_axes::from_world(Vec3::from_array(point)));
+                let point = eq_client_axes::from_world(Vec3::from_array(point));
+                at(&zone, point);
+                lava(&zone, point);
             }
         }
         Err(error) => println!("Ordinary solids refused: {error}"),
@@ -257,6 +506,60 @@ fn at(zone: &ZoneAsset, point: Vec3) {
     );
     for (height, up) in heights {
         println!("  {height:.3} {up:.2}");
+    }
+}
+
+/// The nearest spots with lava at least four units deep over a floor and
+/// nothing solid just above, so a character can drop in.
+fn lava(zone: &ZoneAsset, near: Vec3) {
+    // The middles of a grid of columns over the largest zone's reach.
+    let middles: Vec<f32> = (0..1000_u16)
+        .map(|step| f32::from(step) * 20.0 - 9_990.0)
+        .collect();
+    let within = |a: f32, b: f32, c: f32| {
+        let start = middles.partition_point(|middle| *middle < a.min(b).min(c));
+        start..middles.partition_point(|middle| *middle <= a.max(b).max(c))
+    };
+    let mut columns: BTreeMap<(usize, usize), Vec<(f32, f32)>> = BTreeMap::new();
+    for face in &zone.collision {
+        let [a, b, c] = face.map(Vec3::from_array);
+        for x in within(a.x, b.x, c.x) {
+            for z in within(a.z, b.z, c.z) {
+                if let Some(met) = height([a, b, c], Vec3::new(middles[x], 0.0, middles[z])) {
+                    columns.entry((x, z)).or_default().push(met);
+                }
+            }
+        }
+    }
+    let filled = |x: f32, height: f32, z: f32| {
+        zone.regions.liquid_at([x, height, z]) == Some(eq_client_assets::regions::Liquid::Lava)
+    };
+    let mut spots = Vec::new();
+    for ((x, z), mut met) in columns {
+        let (x, z) = (middles[x], middles[z]);
+        met.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (index, &(floor, up)) in met.iter().enumerate() {
+            let mut surface = floor + 0.5;
+            while filled(x, surface, z) && surface < floor + 200.0 {
+                surface += 0.5;
+            }
+            let above = met.get(index + 1).map_or(f32::INFINITY, |next| next.0);
+            if up.abs() > 0.5 && surface > floor + 4.0 && above > surface + 15.0 {
+                spots.push((Vec3::new(x, floor, z), surface));
+            }
+        }
+    }
+    println!("Open floors under lava: {}; the nearest:", spots.len());
+    spots.sort_by(|a, b| {
+        a.0.distance_squared(near)
+            .total_cmp(&b.0.distance_squared(near))
+    });
+    for (floor, surface) in spots.iter().take(12) {
+        let world = eq_client_axes::to_world(*floor);
+        println!(
+            "  {:.1} {:.1}: floor {:.2}, lava to {surface:.2}",
+            world.x, world.y, world.z
+        );
     }
 }
 

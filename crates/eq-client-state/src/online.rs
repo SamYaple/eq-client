@@ -40,6 +40,9 @@ pub struct OnlineState<Scene: Send + Sync + 'static> {
     placements: Placements,
     /// The admitted zone's scene, prepared off the frame thread.
     pub loading: crate::background::Background<Result<Scene, String>>,
+    /// Hands the admitted zone's load the numbers of the zone lines the
+    /// server lists, once they are here.
+    pub zone_lines: Option<std::sync::mpsc::Sender<Vec<u32>>>,
     /// A new zone's admission and the news after it, held back while the
     /// loading screen waits for the player's casting gesture over the zone
     /// they are leaving.
@@ -337,6 +340,7 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
         self.world.restart();
         self.selection = None;
         self.loading.clear();
+        self.zone_lines = None;
         self.held.clear();
     }
 
@@ -510,6 +514,7 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
             connection_revision: 0,
             placements: Placements::default(),
             loading: default(),
+            zone_lines: None,
             held: Vec::new(),
             movement_reports: default(),
             ping: default(),

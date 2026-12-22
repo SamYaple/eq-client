@@ -1,24 +1,46 @@
 # Ordinary zone archives
 
-A zone's own archive is chosen from the installed files alone, the same way
-for every zone. No zone is named in the rule, and the choice does not depend
-on the server or its reported zone version: the same installation gives the
-same world everywhere.
+A zone's own archive is chosen from the installed files, one player choice and
+the server's list of zone lines, the same way for every zone. No zone and no
+server is named in the rule.
 
-1. If the zone's classic S3D archive is installed, the zone uses it.
-2. Otherwise, if the zone's EQG is installed, the zone uses it, read through
-   a bounded EQGZ1 route for a first local geometry and region view.
+1. The archive of the version chosen below, classic (S3D) or revamped (EQG),
+   when it is installed.
+   An EQG with no zone descriptor in it or beside it places nothing and does not
+   count beside a classic archive.
+2. Otherwise the other archive, when that one is installed. The EQG is read
+   through a bounded route for a first local geometry and region view.
 3. Otherwise the read reports the missing classic archive.
 
-The rule lives in one function, `archives::zone_file`. In practice a
-Titanium-family installation has Bazaar only as an EQG and uses it; an
-installation with a classic Bazaar uses that; the zones a Titanium-family
-installation carries in both formats keep their classic archive.
+The rule lives in one function, `archives::zone_file`. A Titanium-family
+installation has Bazaar only as an EQG and uses it under either choice. The
+choice matters for the zones it carries both ways: Lavastorm, Nektulos, the Arena
+and two tutorial zones.
 
-[inferred] The original program is understood to take the EQG when both
-files are installed. The classic archive wins here because the EQG route
-below covers a bounded static profile only. Changing that order, or taking in
-a zone layout told by a server, is a change to that one function.
+The original program (`eqgame.exe` 0x444116) always tries the EQG first and
+takes the S3D only when that load fails, which an archive with no descriptor
+does not make it do. This client asks the server instead, because a player in
+the version the server does not run arrives under its floor or in its lava.
+
+No server says which version of a zone it runs, but each lists the numbers of
+that version's zone lines right after it admits the player, and the two versions
+number theirs apart: Lavastorm's EQG has 10 to 60, and a server running the
+classic zone lists 1, 2, 25 and so on. `layout_on_server` loads the version with
+more of its own numbers on the list, whatever the option says. More, not all,
+since a server may list lines a file lacks. The option settles only what the
+list cannot: a tie, and an EQG without numbered zone lines. A server that lists
+none of the EQG's numbers gets the classic zone. Some classic zones have no
+numbered lines, as Nektulos, so one of the EQG's on the list is enough there.
+The load waits for the list for ten seconds at most and then takes the classic
+zone. The log names the three lists and the choice each time.
+
+The option belongs to the character and is read as a zone starts loading. The
+scene, its collision and regions, the walking map built over them and the
+session's own reads all follow that one choice, which the loaded zone carries
+(`ZoneAsset::layout`, `LayoutInForce`), until the next zone. Each version keeps
+a walking map of its own on disk. The login screen's walking-map batch runs
+before a character is chosen and covers the default layout. The offline viewer
+and the character select preview have no server to ask and follow the option.
 
 A chosen EQG that is malformed, inaccessible or unsupported reports an error
 instead of quietly loading another world. This is a conservative admission
@@ -26,7 +48,7 @@ policy, not a claim to reproduce every original partial-archive fallback. An
 EQG beside a classic archive is not read and cannot break the zone.
 
 Scene geometry, collision-only reads, region reads and navigation discovery
-share that choice. The supported EQGZ1 profile requires one raw terrain root,
+share that choice. The supported profile requires one raw terrain root,
 complete boneless model definitions, supported ordinary/passable face flags,
 finite geometry and representable positive-scale placements. Unread skeletons,
 actor lists, extra terrain roots, ambiguous model identities and region
@@ -34,22 +56,47 @@ transforms or zone-line numbers that cannot be represented are refused. Navigati
 identity rather than trusting a cache entry from a different source. Moving
 an ATP boundary alone does not alter the walkable mesh.
 
-The descriptor is the archive's one `.zon` member, whatever its name: the
-original looks for the extension and never compares the name with the zone.
+The descriptor is the file beside the archive with the archive's name and the
+extension `.zon`, in any case, or without one the archive's own `.zon` member,
+whatever its name: the original looks for the extension and never compares the
+name with the zone (`EQGraphicsDX9.dll` 0x10054d10). The one beside is version 2
+and the member version 1, and either in the other's place is refused. They hold
+the same records but for two things: version 2 gives every placement its own
+vertex colors, which are not drawn, and its first placement is the terrain's and
+places no model.
+
 Its region volumes take their meaning from their tags by the same rules as a
 classic zone's regions, since the original reads both through one callback:
 `AWT`, `ALV` and `AVW` volumes are water, lava and Velious water, and `ATP`
 volumes are zone lines, numbered by the digits after the prefix or zero without
-any. A volume with a tag that callback does not know is dry. Where volumes
-overlap, the one listed first decides.
+any. A zone line whose number no reference can hold, or whose tag is damaged
+right after the prefix, refuses the zone rather than losing an exit; a volume
+with any other unknown tag is dry. Where volumes overlap, the one listed first
+decides. More than 1,024 volumes, or 128 in one place, are refused.
 
 The actor catalog includes supported model definitions from the selected
 archive even when the descriptor does not place them. Catalog membership does
 not create static placements or floor collision. Additional actor archives
 listed by installation sidecars are not imported by this route.
 
-The initial EQG view uses the existing diffuse-only, opaque material
-presentation and supported static descriptor point lights. It omits EQGP
+Ground whose material names two detail pictures and a coverage picture instead
+of a diffuse one (`Opaque_MaxTerrain.fx`, four fifths of Lavastorm's terrain) is
+drawn as the original's `RegionTerrain` effect draws it: each picture by the
+vertex's share of it, which the mesh keeps as its second texture coordinates,
+summed, doubled and multiplied by the coverage picture, whose own coordinates run
+at `e_fCoverageScale` times the others', and by the vertex's colour. That colour
+is taken as the 0x808080 the loader gives every vertex (0x10052720), which undoes
+the doubling; whether the baked `.LIT` colours replace it is not read. That this
+effect serves the material is inferred from its parameters, which match no
+other's. The ground takes light by
+the rule every other zone surface does (`blended_ground.rs`, `rich_light.wgsl`).
+
+A surface whose picture is not in the archive is drawn a plain grey and named
+once in the log. The original looks only in the archive too, and draws the
+surface with no picture at all (`EQGraphicsDX9.dll` 0x1004f7a0, 0x100022d0).
+
+Every other material is drawn opaque with its diffuse picture alone, and the
+descriptor's static point lights are read. The view omits EQGP
 packed baked light and does not reproduce chroma-key, secondary-texture,
 normal-map or glow shader behavior. This is not complete original graphics
 support. None of these visual limitations changes the mandatory static

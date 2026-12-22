@@ -94,6 +94,7 @@ fn run(presets: Presets, installation: Installation, launch: Launch) -> Launcher
         installation,
         SessionOptions {
             install: installation_directory(),
+            zone_layout: eq_client_assets::LayoutInForce::default(),
             settings: None,
             display: eq_client_core::machine::DisplaySnapshot::default(),
             seconds: None,

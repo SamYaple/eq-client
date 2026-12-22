@@ -1,5 +1,7 @@
-//! Explicit EQGZ1 region volumes: liquids and zone lines, by the tags the
+//! Explicit EQG region volumes: liquids and zone lines, by the tags the
 //! original's one region callback takes for classic and newer zones alike.
+
+use std::collections::BTreeSet;
 
 use glam::{Mat4, Vec3};
 use libeq_eqg::zone;
@@ -16,12 +18,6 @@ pub(super) fn from_descriptor(
     if descriptor.regions.is_empty() {
         return Ok(ZoneRegions::default());
     }
-    if descriptor.version != 1 {
-        return Err(super::unreadable(
-            name,
-            &"EQGZ2 region interpretation is unsupported",
-        ));
-    }
     let volumes = descriptor
         .regions
         .iter()
@@ -30,33 +26,31 @@ pub(super) fn from_descriptor(
                 .string(region.name_offset)
                 .map_err(|error| super::unreadable(name, &error))?;
             let (kind, route) = tagged(tag)
-                .ok_or_else(|| super::unreadable(name, &"unsupported EQGZ1 zone line number"))?;
+                .ok_or_else(|| super::unreadable(name, &"unsupported EQG zone line number"))?;
             let data = region.data.map(f32::from_bits);
             if !data.iter().all(|value| value.is_finite()) {
-                return Err(super::unreadable(
-                    name,
-                    &"non-finite EQGZ1 region transform",
-                ));
+                return Err(super::unreadable(name, &"non-finite EQG region transform"));
             }
             let position = Vec3::new(data[0], data[1], data[2]);
             let scale = Vec3::new(data[6], data[7], data[8]);
             if scale.to_array().contains(&0.0) {
-                return Err(super::unreadable(name, &"singular EQGZ1 region transform"));
+                return Err(super::unreadable(name, &"singular EQG region transform"));
             }
             let rotation = native_rotation([data[3], data[4], data[5]])
-                .ok_or_else(|| super::unreadable(name, &"unrepresentable EQGZ1 region angles"))?;
+                .ok_or_else(|| super::unreadable(name, &"unrepresentable EQG region angles"))?;
             let columns = rotation.map(|axis| Vec3::from_array(super::render(axis.to_array())));
+            let centre = Vec3::from_array(super::render(position.to_array()));
             let matrix = Mat4::from_cols(
                 (columns[0] * scale.x).extend(0.0),
                 (columns[1] * scale.y).extend(0.0),
                 (columns[2] * scale.z).extend(0.0),
-                Vec3::from_array(super::render(position.to_array())).extend(1.0),
+                centre.extend(1.0),
             );
             let inverse = matrix.inverse();
             if !inverse.is_finite() {
                 return Err(super::unreadable(
                     name,
-                    &"unrepresentable EQGZ1 region inverse",
+                    &"unrepresentable EQG region inverse",
                 ));
             }
             let planes = std::array::from_fn(|index| {
@@ -64,14 +58,37 @@ pub(super) fn from_descriptor(
                 let side = if index % 2 == 0 { 1.0 } else { -1.0 };
                 [row.x * side, row.y * side, row.z * side, 1.0 + row.w * side]
             });
+            // The volume is the unit cube's image: each axis reaches as far as
+            // the columns' parts along it add up to.
+            let reach = columns[0].abs() * scale.x.abs()
+                + columns[1].abs() * scale.y.abs()
+                + columns[2].abs() * scale.z.abs();
             Ok(BoundaryVolume {
                 planes,
+                bounds: [(centre - reach).to_array(), (centre + reach).to_array()],
                 kind,
                 route,
             })
         })
         .collect::<Result<Vec<_>, LoadError>>()?;
-    ZoneRegions::from_boundary_volumes(volumes)
+    ZoneRegions::from_boundary_volumes(&volumes)
+}
+
+/// The numbers of the descriptor's zone lines, each as a server lists it.
+pub(super) fn zone_line_numbers(
+    descriptor: &zone::Zone<'_>,
+    name: &str,
+) -> Result<BTreeSet<u32>, LoadError> {
+    let mut numbers = BTreeSet::new();
+    for region in &descriptor.regions {
+        let tag = descriptor
+            .string(region.name_offset)
+            .map_err(|error| super::unreadable(name, &error))?;
+        if let Some((_, Some(ZoneLine::Reference(number)))) = tagged(tag) {
+            numbers.insert(number);
+        }
+    }
+    Ok(numbers)
 }
 
 /// What a volume's tag gives it. A tag the original's callback does not know

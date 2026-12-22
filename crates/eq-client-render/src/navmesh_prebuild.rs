@@ -19,6 +19,7 @@ use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, block_on, poll_once};
+use eq_client_assets::ZoneLayout;
 use eq_client_core::movement::navmesh::{self, Settings, cache};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -385,7 +386,9 @@ fn poll(mut prebuild: ResMut<NavmeshPrebuild>, (front, online): (Res<FrontEnd>, 
 }
 
 /// The zones of an installation: those of the zone table whose archive it
-/// holds, kept under the settings directory.
+/// holds, kept under the settings directory. The batch runs before a
+/// character, whose options choose the layout, so it takes the default one;
+/// a zone entered in the other builds its mesh then.
 struct Installed {
     installation: PathBuf,
     directory: PathBuf,
@@ -407,7 +410,9 @@ impl Zones for Installed {
 
     fn held(&self, zone: &str) -> Held {
         let kept = |kept: bool| if kept { Held::Kept } else { Held::Missing };
-        let Ok(source) = eq_client_assets::zone_source(&self.installation, zone) else {
+        let Ok(source) =
+            eq_client_assets::zone_source(&self.installation, zone, ZoneLayout::default())
+        else {
             return Held::Unread;
         };
         if !source.requires_geometry_key() {
@@ -438,8 +443,9 @@ impl Zones for Installed {
         let asset = match eq_client_assets::load_zone_collision(&self.installation, zone) {
             Ok(asset) => asset,
             Err(error) => {
-                let eqg = eq_client_assets::zone_source(&self.installation, zone)
-                    .is_ok_and(|source| source.is_eqg());
+                let eqg =
+                    eq_client_assets::zone_source(&self.installation, zone, ZoneLayout::default())
+                        .is_ok_and(|source| source.is_eqg());
                 return if refused(eqg, &error) {
                     Built::Unread(error.to_string())
                 } else {
@@ -488,7 +494,7 @@ pub(crate) fn installed_zones(installation: &Path) -> Vec<String> {
     (0..=HIGHEST_ZONE)
         .filter_map(eq_client_core::zones::short_name)
         .filter(|name| {
-            eq_client_assets::zone_source(installation, name)
+            eq_client_assets::zone_source(installation, name, ZoneLayout::default())
                 .is_ok_and(|source| source.path().is_file())
         })
         .map(str::to_owned)

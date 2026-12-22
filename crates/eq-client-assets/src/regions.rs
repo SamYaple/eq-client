@@ -1,11 +1,17 @@
 //! Classic WLD boundary regions, independent of server destinations, and
 //! the regions the zone fills with water or lava.
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 use glam::Vec3;
 use libeq::wld::parser::{FragmentRef, Region, WldDoc, WorldTree, Zone};
 
 use crate::LoadError;
+
+mod volumes;
+pub(crate) use volumes::BoundaryVolume;
 
 #[derive(Clone, Debug)]
 struct Node {
@@ -48,6 +54,18 @@ fn clip_boundary(polygon: &[Vec3], node: &Node, front: bool, inclusive: bool) ->
         before = after;
     }
     clipped
+}
+
+/// Whether a clipped piece kept no area: an edge shared with an inclusive
+/// face, which the space on the other side of that face already has.
+fn flat(polygon: &[Vec3]) -> bool {
+    let Some((&first, rest)) = polygon.split_first() else {
+        return true;
+    };
+    rest.windows(2)
+        .map(|edge| (edge[0] - first).cross(edge[1] - first))
+        .sum::<Vec3>()
+        == Vec3::ZERO
 }
 
 /// The side a polygon lies on without touching the plane: true in front.
@@ -182,79 +200,6 @@ pub struct ZoneRegions {
     liquids: BTreeMap<usize, Liquid>,
     media: BTreeMap<usize, Medium>,
     kinds: BTreeMap<usize, RegionKind>,
-}
-
-/// Six inward planes of an explicit volume, tested in descriptor order, and
-/// what its tag gives the space inside. A volume whose tag gives neither a
-/// liquid nor a route is dry, and still hides the volumes listed after it.
-pub(crate) struct BoundaryVolume {
-    pub(crate) planes: [[f32; 4]; 6],
-    pub(crate) kind: RegionKind,
-    pub(crate) route: Option<ZoneLine>,
-}
-
-impl ZoneRegions {
-    pub(crate) fn from_boundary_volumes(volumes: Vec<BoundaryVolume>) -> Result<Self, LoadError> {
-        if volumes.is_empty() {
-            return Ok(Self::default());
-        }
-        let capacity = volumes
-            .len()
-            .checked_mul(7)
-            .and_then(|count| count.checked_add(1))
-            .ok_or_else(|| invalid("explicit region count overflow"))?;
-        let mut result = Self {
-            nodes: Vec::with_capacity(capacity),
-            boundaries_inclusive: true,
-            ..Self::default()
-        };
-        let count = volumes.len();
-        let leaf = |region| Node {
-            normal: [0.; 3],
-            distance: 0.,
-            region: Some(region),
-            front: None,
-            back: None,
-        };
-        for (region, volume) in volumes.into_iter().enumerate() {
-            let base = result.nodes.len();
-            for (index, plane) in volume.planes.into_iter().enumerate() {
-                if !plane.iter().all(|value| value.is_finite())
-                    || plane[..3].iter().all(|value| *value == 0.0)
-                {
-                    return Err(invalid("unusable explicit region plane"));
-                }
-                result.nodes.push(Node {
-                    normal: [plane[0], plane[1], plane[2]],
-                    distance: plane[3],
-                    region: None,
-                    front: Some(base + index + 1),
-                    back: Some(base + 7),
-                });
-            }
-            result.nodes.push(leaf(region));
-            if let Some(route) = volume.route {
-                result.routes.insert(region, route);
-            }
-            if volume.kind != RegionKind::DRY {
-                result.kinds.insert(region, volume.kind);
-            }
-            // The server's own map of these volumes knows water and lava, as
-            // `liquid_tag` reads it for a classic zone.
-            match volume.kind {
-                RegionKind::WATER => result.liquids.insert(region, Liquid::Water),
-                RegionKind::LAVA => result.liquids.insert(region, Liquid::Lava),
-                _ => None,
-            };
-            let medium = volume.kind.medium();
-            if medium != Medium::Air {
-                result.media.insert(region, medium);
-            }
-        }
-        // An explicit-volume miss is dry; it does not assert a WLD BSP leaf.
-        result.nodes.push(leaf(count));
-        Ok(result)
-    }
 }
 
 impl ZoneRegions {
@@ -556,6 +501,15 @@ impl ZoneRegions {
         self.routes.get(&self.region_at(position)?).copied()
     }
 
+    /// The numbers its zone lines look up in the server's table.
+    pub(crate) fn zone_line_numbers(&self) -> BTreeSet<u32> {
+        let number = |line: &ZoneLine| match line {
+            ZoneLine::Reference(number) => Some(*number),
+            ZoneLine::Absolute { .. } => None,
+        };
+        self.routes.values().filter_map(number).collect()
+    }
+
     /// Floor points inside matching source boundary regions. Embedded arrival
     /// coordinates are never interpreted as positions in this zone. Triangles
     /// are clipped by the authored BSP planes at the actor's origin height;
@@ -598,7 +552,7 @@ impl ZoneRegions {
                     continue;
                 };
                 if let Some(region) = node.region {
-                    if self.routes.get(&region).copied().is_some_and(&keep) {
+                    if !flat(&polygon) && self.routes.get(&region).copied().is_some_and(&keep) {
                         #[allow(clippy::cast_precision_loss)]
                         // A clipped triangle has few vertices.
                         let centre = polygon.iter().copied().sum::<Vec3>() / polygon.len() as f32;

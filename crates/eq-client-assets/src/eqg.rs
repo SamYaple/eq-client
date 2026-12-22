@@ -4,16 +4,15 @@
 //! [`load_eqg_zone`] reads a zone's descriptor (`<zone>.zon`, `EQGZ`), its
 //! terrain and model meshes (`EQGT`, `EQGM`) and the placements of its models
 //! into the same [`ZoneAsset`] the classic S3D loader gives. The ordinary
-//! loaders admit only a bounded static EQGZ1 profile, for a zone whose only
-//! installed archive is its EQG; other EQGs use this explicit reader. All ordinary consumers share source selection.
+//! loaders admit only a bounded static profile, for a zone whose chosen
+//! archive is its EQG; other EQGs use this explicit reader. All ordinary consumers share source selection.
 //!
-//! EQGT root face orientation and EQGZ1 placed-model rotation follow the
+//! EQGT root face orientation and placed-model rotation follow the
 //! original terrain and actor paths. Zone EQGM corner order follows the
 //! original static-model plane construction; native GPU culling is not
 //! established by that read. Other choices remain inferred (6.498), including
-//! attachment winding, EQGZ2 rotations, filename fallbacks and materials.
-//! EQGZ1 ATP boundary volumes are decoded; other region tags are rejected.
-//! Static EQGZ1 point lights are decoded; other light forms remain unsupported.
+//! attachment winding, filename fallbacks and materials. A placement's own
+//! vertex colors, which a loose descriptor carries, are not drawn.
 //! An ordinary EQG zone requires complete static geometry and supported
 //! regions. Its initial local view retains diffuse-only, opaque materials and omits
 //! EQGP packed baked samples: no complete graphics or shader parity is claimed.
@@ -26,6 +25,7 @@ mod regions;
 
 use crate::Archive;
 use crate::TextureIndex;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use glam::{EulerRot, Quat, Vec3};
@@ -33,8 +33,8 @@ use libeq_eqg::mesh::{self, Mesh, MeshKind};
 use libeq_eqg::zone;
 
 use crate::{
-    LoadError, MaterialMode, ObjectMaterial, TerrainMaterial, ZoneAsset, ZoneModel, ZoneObject,
-    ZonePrimitive, ZoneTexture, load_texture_as_stored, zone_name,
+    GroundBlend, LoadError, MaterialMode, ObjectMaterial, TerrainMaterial, ZoneAsset, ZoneModel,
+    ZoneObject, ZonePrimitive, ZoneTexture, load_texture_as_stored, zone_name,
 };
 
 /// A triangle the zone's solids leave out: walked and seen through
@@ -45,8 +45,19 @@ const PASSABLE: u32 = 0x01;
 /// 6.498).
 const DIFFUSE: &[u8] = b"e_TextureDiffuse0";
 
+/// What ground blended from two pictures names in place of a diffuse one
+/// (`Opaque_MaxTerrain.fx`, [`GroundBlend`]): the two pictures, the one that
+/// shades them, and how far that one's coordinates run against theirs.
+const DETAIL: &[u8] = b"e_TextureDetail1";
+const SECOND_DETAIL: &[u8] = b"e_TextureDetail2";
+const COVERAGE: &[u8] = b"e_TextureCoverage";
+const COVERAGE_SCALE: &[u8] = b"e_fCoverageScale";
+
 /// A material property whose value is an offset into the string table.
 const STRING_PROPERTY: u32 = 2;
+
+/// A material property whose value is a float's bits.
+const FLOAT_PROPERTY: u32 = 0;
 
 /// Loads an EQG zone from an `EverQuest` installation: `<zone>.eqg`.
 ///
@@ -95,8 +106,8 @@ fn guarded<T>(
 fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
     let archive_path = crate::archives::eqg_path(eq_directory, short_name);
     let mut archive = Archive::open(&archive_path)?;
-    let descriptor = descriptor(&mut archive, short_name)?;
-    let descriptor = zone::parse(&descriptor).map_err(|error| unreadable(short_name, &error))?;
+    let descriptor = Descriptor::read(&archive_path, &mut archive, short_name)?;
+    let descriptor = descriptor.parse(short_name)?;
     let mut textures = Vec::new();
     let mut texture_indices = TextureIndex::default();
     let mut asset = ZoneAsset {
@@ -112,6 +123,8 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         objects_unplaced: 0,
         object_skins_skipped: 0,
         object_lights_skipped: 0,
+        pictureless: Vec::new(),
+        layout: crate::ZoneLayout::default(),
         collision: Vec::new(),
     };
     // Each of the descriptor's models, as a model of the asset's when it is
@@ -135,13 +148,15 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
                 Failure::Load(error) => error,
                 Failure::Mesh(error) => unreadable(short_name, &error),
             })?;
+        asset.report(&staged.pictureless);
         match mesh.kind {
             MeshKind::Terrain => {
                 asset
                     .terrain_materials
-                    .extend(staged.primitives.iter().map(|_| TerrainMaterial {
+                    .extend(staged.blends.into_iter().map(|blend| TerrainMaterial {
                         double_sided: false,
                         animation: None,
+                        blend,
                     }));
                 asset.primitives.extend(staged.primitives);
                 asset.collision.extend(staged.collision);
@@ -170,7 +185,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
             }
         }
     }
-    for placement in &descriptor.placements {
+    for placement in actors(&descriptor) {
         let model = placement
             .model_index
             .and_then(|index| models.get(usize::try_from(index).ok()?).copied().flatten());
@@ -181,7 +196,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         asset.objects.push(ZoneObject {
             model,
             translation: render(placement.position),
-            rotation: placement_rotation(descriptor.version, placement.rotation),
+            rotation: placement_rotation(placement.rotation),
             scale: [placement.scale; 3],
             light: None,
         });
@@ -190,22 +205,80 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
     Ok(asset)
 }
 
-/// The zone archive's descriptor. The original takes the member whose name
-/// holds `.ZON` and never compares it with the zone (`EQGraphicsDX9.dll`
-/// 0x10054f40): Lavastorm's is `lava.zon`. An archive with several is
-/// refused, since only their order in the archive would tell them apart.
-fn descriptor(archive: &mut Archive, zone: &str) -> Result<Vec<u8>, LoadError> {
-    let missing = || LoadError::MissingWorld(format!("{zone}.zon"));
-    let mut found = archive.filenames()?.into_iter().filter(|name| {
-        name.rsplit_once('.')
-            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("zon"))
-    });
-    let name = found.next().ok_or_else(missing)?;
-    if found.next().is_some() {
-        return Err(unreadable(zone, &"several EQG zone descriptors"));
-    }
-    archive.get(&name)?.ok_or_else(missing)
+/// A zone's descriptor, not yet parsed, and the one version its place takes.
+struct Descriptor {
+    bytes: Vec<u8>,
+    version: u32,
 }
+
+impl Descriptor {
+    /// Reads the descriptor beside the archive, or without one the archive's
+    /// own member, in the original's order (`EQGraphicsDX9.dll` 0x10054d10).
+    /// It takes the member whose name holds `.ZON` and never compares it with
+    /// the zone: Lavastorm's is `lava.zon`. An archive with several is
+    /// refused, since only their order in it would tell them apart.
+    fn read(eqg: &Path, archive: &mut Archive, zone: &str) -> Result<Self, LoadError> {
+        if let Some(path) = crate::archives::loose_descriptor(eqg) {
+            // 0x10052ba0 and 0x10053c30 take version 2 alone.
+            let unopened = |source| LoadError::OpenArchive {
+                path: path.clone(),
+                source,
+            };
+            if std::fs::metadata(&path).map_err(unopened)?.len() > MOST_DESCRIPTOR {
+                return Err(unreadable(zone, &"an EQG zone descriptor far too large"));
+            }
+            let bytes = std::fs::read(&path).map_err(unopened)?;
+            return Ok(Self { bytes, version: 2 });
+        }
+        let missing = || LoadError::MissingWorld(format!("{zone}.zon"));
+        let mut found = archive
+            .filenames()?
+            .into_iter()
+            .filter(|name| crate::archives::is_descriptor(name));
+        let name = found.next().ok_or_else(missing)?;
+        if found.next().is_some() {
+            return Err(unreadable(zone, &"several EQG zone descriptors"));
+        }
+        let bytes = archive.get(&name)?.ok_or_else(missing)?;
+        // 0x10053620 takes version 1 alone.
+        Ok(Self { bytes, version: 1 })
+    }
+
+    fn parse(&self, zone: &str) -> Result<zone::Zone<'_>, LoadError> {
+        let parsed = zone::parse(&self.bytes).map_err(|error| unreadable(zone, &error))?;
+        if parsed.version != self.version {
+            return Err(unreadable(
+                zone,
+                &format!(
+                    "a version {} EQG zone descriptor where version {} belongs",
+                    parsed.version, self.version
+                ),
+            ));
+        }
+        Ok(parsed)
+    }
+}
+
+/// The descriptor's placements of actors. A loose descriptor's first record is
+/// the terrain's: `EQGraphicsDX9.dll` 0x10053c30 starts its loop at the second
+/// and gives the first one's vertex colours to the terrain it loads. The loop
+/// for the archive's own descriptor (0x10053620) starts at the first.
+fn actors<'a, 'b>(descriptor: &'a zone::Zone<'b>) -> &'a [zone::Placement<'b>] {
+    let terrain = usize::from(descriptor.version == 2);
+    descriptor.placements.get(terrain..).unwrap_or_default()
+}
+
+/// The numbers of the zone lines an EQG's descriptor lists.
+pub(super) fn zone_line_numbers(eqg: &Path, name: &str) -> Result<BTreeSet<u32>, LoadError> {
+    guarded(name, || {
+        let descriptor = Descriptor::read(eqg, &mut Archive::open(eqg)?, name)?;
+        regions::zone_line_numbers(&descriptor.parse(name)?, name)
+    })
+}
+
+/// The most bytes a descriptor beside an archive may hold; the largest
+/// installed is two million.
+const MOST_DESCRIPTOR: u64 = 1 << 24;
 
 /// A model name's file in the archive: the name as it is, else with the
 /// model or terrain extension (inferred, 6.498).
@@ -320,7 +393,11 @@ enum MeshUse {
 /// solids, in the renderer's frame.
 struct Staged {
     primitives: Vec<ZonePrimitive>,
+    /// What each primitive's own picture is blended with, if anything.
+    blends: Vec<Option<GroundBlend>>,
     collision: Vec<[[f32; 3]; 3]>,
+    /// The drawn materials no picture was found for.
+    pictureless: Vec<String>,
 }
 
 impl Staged {
@@ -375,13 +452,14 @@ impl Staged {
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
-        let mut by_material: Vec<Option<ZonePrimitive>> = std::iter::repeat_with(|| None)
-            .take(if mode == crate::Textures::Realize {
-                mesh.materials.len()
-            } else {
-                0
-            })
-            .collect();
+        let mut by_material: Vec<Option<(ZonePrimitive, Vec<[f32; 2]>)>> =
+            std::iter::repeat_with(|| None)
+                .take(if mode == crate::Textures::Realize {
+                    mesh.materials.len()
+                } else {
+                    0
+                })
+                .collect();
         let mut collision = Vec::new();
         for triangle in &mesh.triangles {
             // The reader keeps every index within the mesh's vertices.
@@ -412,14 +490,17 @@ impl Staged {
             else {
                 continue;
             };
-            let primitive = slot.get_or_insert_with(|| ZonePrimitive {
-                positions: Vec::new(),
-                normals: Vec::new(),
-                texture_coordinates: Vec::new(),
-                indices: Vec::new(),
-                texture: None,
-                material_mode: MaterialMode::Opaque,
-                light: Vec::new(),
+            let (primitive, shares) = slot.get_or_insert_with(|| {
+                let primitive = ZonePrimitive {
+                    positions: Vec::new(),
+                    normals: Vec::new(),
+                    texture_coordinates: Vec::new(),
+                    indices: Vec::new(),
+                    texture: None,
+                    material_mode: MaterialMode::Opaque,
+                    light: Vec::new(),
+                };
+                (primitive, Vec::new())
             });
             for vertex in corners {
                 let index = u32::try_from(primitive.positions.len()).unwrap_or(u32::MAX);
@@ -427,35 +508,144 @@ impl Staged {
                 primitive.normals.push(render(vertex.normal));
                 primitive.texture_coordinates.push(vertex.uv0);
                 primitive.indices.push(index);
+                shares.extend(vertex.uv1);
             }
         }
         let mut primitives = Vec::new();
+        let mut blends = Vec::new();
+        let mut pictureless = Vec::new();
         for (material, primitive) in mesh.materials.iter().zip(by_material) {
-            let Some(mut primitive) = primitive else {
+            let Some((mut primitive, shares)) = primitive else {
                 continue;
             };
-            if let Some(name) = diffuse(mesh, material)? {
-                primitive.texture =
-                    load_texture_as_stored(archive, &name, textures, texture_indices)?;
+            let mut load = |property| -> Result<Option<usize>, Failure> {
+                let Some(name) = picture(mesh, material, property)? else {
+                    return Ok(None);
+                };
+                Ok(load_texture_as_stored(
+                    archive,
+                    &name,
+                    textures,
+                    texture_indices,
+                )?)
+            };
+            let mut blend = None;
+            if picture(mesh, material, DIFFUSE)?.is_some() {
+                primitive.texture = load(DIFFUSE)?;
+            } else {
+                primitive.texture = load(DETAIL)?;
+                if let (Some(second), Some(coverage)) = (load(SECOND_DETAIL)?, load(COVERAGE)?)
+                    && primitive.texture.is_some()
+                    && shares.len() == primitive.positions.len()
+                {
+                    blend = Some(GroundBlend {
+                        second,
+                        coverage,
+                        coverage_scale: number(mesh, material, COVERAGE_SCALE)?.unwrap_or(1.0),
+                        shares,
+                    });
+                }
+            }
+            if primitive.texture.is_none() && matches!(usage, MeshUse::Zone) {
+                primitive.texture = Some(plain(textures));
+                pictureless.push(named(mesh, material)?);
             }
             primitives.push(primitive);
+            blends.push(blend);
         }
         Ok(Self {
             primitives,
+            blends,
             collision,
+            pictureless,
         })
     }
 }
 
-/// The file a material's diffuse texture property names, if it has one.
-fn diffuse(mesh: &Mesh<'_>, material: &mesh::Material) -> Result<Option<String>, mesh::ParseError> {
+impl ZoneAsset {
+    /// Keeps each pictureless material once: many meshes share one.
+    fn report(&mut self, materials: &[String]) {
+        for material in materials {
+            if !self.pictureless.contains(material) {
+                self.pictureless.push(material.clone());
+            }
+        }
+    }
+}
+
+/// What a zone's surface shows where its picture is missing: a plain grey,
+/// which no one takes for the material's own look.
+const PLAIN: [u8; 4] = [96, 96, 96, 255];
+
+/// The plain texture, added once.
+fn plain(textures: &mut Vec<ZoneTexture>) -> usize {
+    let found = textures.iter().position(|texture| texture.name.is_empty());
+    found.unwrap_or_else(|| {
+        textures.push(ZoneTexture {
+            name: String::new(),
+            width: 1,
+            height: 1,
+            rgba8: PLAIN.to_vec(),
+            color_key: None,
+            compressed: None,
+        });
+        textures.len() - 1
+    })
+}
+
+/// A material for the log: its name, its shader and the pictures it names.
+fn named(mesh: &Mesh<'_>, material: &mesh::Material) -> Result<String, mesh::ParseError> {
+    let text = |offset| -> Result<String, mesh::ParseError> {
+        Ok(String::from_utf8_lossy(mesh.string(offset)?).into_owned())
+    };
+    let mut pictures = Vec::new();
     for property in &material.properties {
-        if property.kind == STRING_PROPERTY && mesh.string(property.name_offset)? == DIFFUSE {
-            let name = mesh.string(property.value)?;
-            return Ok(Some(String::from_utf8_lossy(name).to_ascii_lowercase()));
+        if property.kind == STRING_PROPERTY {
+            pictures.push(text(property.value)?);
+        }
+    }
+    let shader = material.shader_offset.map(text).transpose()?;
+    Ok(format!(
+        "{} ({}): {}",
+        text(material.name_offset)?,
+        shader.as_deref().unwrap_or("no shader"),
+        pictures.join(", ")
+    ))
+}
+
+/// The value of a material's property of this name and kind, if it has one.
+fn property(
+    mesh: &Mesh<'_>,
+    material: &mesh::Material,
+    (name, kind): (&[u8], u32),
+) -> Result<Option<u32>, mesh::ParseError> {
+    for property in &material.properties {
+        if property.kind == kind && mesh.string(property.name_offset)? == name {
+            return Ok(Some(property.value));
         }
     }
     Ok(None)
+}
+
+/// The file a material's picture property names.
+fn picture(
+    mesh: &Mesh<'_>,
+    material: &mesh::Material,
+    name: &[u8],
+) -> Result<Option<String>, mesh::ParseError> {
+    property(mesh, material, (name, STRING_PROPERTY))?
+        .map(|value| Ok(String::from_utf8_lossy(mesh.string(value)?).to_ascii_lowercase()))
+        .transpose()
+}
+
+/// A material's float property, when it is a number.
+fn number(
+    mesh: &Mesh<'_>,
+    material: &mesh::Material,
+    name: &[u8],
+) -> Result<Option<f32>, mesh::ParseError> {
+    let value = property(mesh, material, (name, FLOAT_PROPERTY))?.map(f32::from_bits);
+    Ok(value.filter(|value| value.is_finite()))
 }
 
 /// Converts an EQG position or normal to the renderer's frame, taking EQG
@@ -465,16 +655,11 @@ fn render(vector: [f32; 3]) -> [f32; 3] {
 }
 
 /// Converts a placement's rotation to a quaternion in the renderer's frame.
-fn placement_rotation(version: u32, [first, second, third]: [f32; 3]) -> [f32; 4] {
-    let rotation = if version == 1 {
-        // EQGraphicsDX9.dll 0x100537a3 and 0x1018fe36: the first angle is
-        // graphics Z, the second Y and the third X, applied X then Y then Z.
-        Quat::from_euler(EulerRot::ZYX, first, second, third)
-    } else {
-        // [I] Preserve the existing EQGZ2 interpretation until its actor path
-        // is read. The descriptor's extension words are not interpreted here.
-        Quat::from_euler(EulerRot::XYZ, first, second, third)
-    };
+fn placement_rotation([first, second, third]: [f32; 3]) -> [f32; 4] {
+    // EQGraphicsDX9.dll 0x100537a3 and 0x1018fe36: the first angle is
+    // graphics Z, the second Y and the third X, applied X then Y then Z. The
+    // loop at 0x10053c30 hands a loose descriptor's angles over the same way.
+    let rotation = Quat::from_euler(EulerRot::ZYX, first, second, third);
     eq_client_axes::wld_rotation(rotation).to_array()
 }
 
@@ -809,13 +994,13 @@ mod tests {
         assert_eq!(geometry[0].0.positions[..3], expected);
     }
 
-    fn placed_model(version: u32, angles: [f32; 3]) -> ZoneAsset {
+    fn placed_model(angles: [f32; 3]) -> ZoneAsset {
         let [heading, pitch, roll] = angles;
         let dir = install(&[
             (
                 "example.zon",
                 &descriptor_with_placements(
-                    version,
+                    1,
                     &["surface.mod"],
                     &[(0, [7.0, 11.0, 13.0, heading, pitch, roll, 2.0])],
                 ),
@@ -834,7 +1019,7 @@ mod tests {
 
     #[test]
     fn eqgz1_placed_heading_turns_about_graphics_up_before_translation() {
-        let zone = placed_model(1, [std::f32::consts::FRAC_PI_2, 0.0, 0.0]);
+        let zone = placed_model([std::f32::consts::FRAC_PI_2, 0.0, 0.0]);
         // Graphics (11,-9,3) -> (9,11,3), scaled2 and translated(7,11,13).
         assert!((placed_first_point(&zone) - Vec3::new(25.0, 19.0, -33.0)).length() < 1e-5);
     }
@@ -842,7 +1027,7 @@ mod tests {
     #[test]
     fn eqgz1_placed_three_angle_rotation_keeps_component_order_and_uniform_scale() {
         let angles = [0.3_f32, -0.5, 1.1];
-        let zone = placed_model(1, angles);
+        let zone = placed_model(angles);
         let [a, b, c] = angles;
         let (sa, ca) = a.sin_cos();
         let (sb, cb) = b.sin_cos();
@@ -865,11 +1050,173 @@ mod tests {
     }
 
     #[test]
-    fn eqgz2_unread_placement_rotation_keeps_the_existing_policy() {
-        let zone = placed_model(2, [0.3, -0.5, 1.1]);
-        let existing =
-            eq_client_axes::wld_rotation(Quat::from_euler(EulerRot::XYZ, 0.3, -0.5, 1.1));
-        assert!(Quat::from_array(zone.objects[0].rotation).abs_diff_eq(existing, 1e-6));
+    fn a_descriptor_beside_the_archive_places_all_but_its_first_record() {
+        let zon = |version| {
+            descriptor_with_placements(
+                version,
+                &["surface.mod"],
+                &[
+                    (0, [50.0, -70.0, 90.0, 0.0, 0.0, 0.0, 3.0]),
+                    (0, [7.0, 11.0, 13.0, 0.3, -0.5, 1.1, 2.0]),
+                ],
+            )
+        };
+        let model = surfaces(*b"EQGM");
+        // The archive's own descriptor is only read where none lies beside it.
+        let dir = install(&[("example.zon", &zon(1)), ("surface.mod", &model)]);
+        let inside = load_eqg_zone(dir.path(), "example").unwrap();
+        assert_eq!(inside.objects.len(), 2);
+        std::fs::write(dir.path().join("Example.ZON"), zon(2)).unwrap();
+        let beside = load_eqg_zone(dir.path(), "example").unwrap();
+        assert_eq!(beside.objects.len(), 1);
+        assert_eq!(beside.objects[0].translation, inside.objects[1].translation);
+        assert_eq!(beside.objects[0].rotation, inside.objects[1].rotation);
+        // Each place takes its own version alone.
+        std::fs::write(dir.path().join("Example.ZON"), zon(1)).unwrap();
+        assert!(load_eqg_zone(dir.path(), "example").is_err());
+        let swapped = install(&[("example.zon", &zon(2)), ("surface.mod", &model)]);
+        assert!(load_eqg_zone(swapped.path(), "example").is_err());
+    }
+
+    #[test]
+    fn a_descriptor_far_larger_than_any_installed_is_refused_unread() {
+        let dir = install(&[]);
+        let beside = std::fs::File::create(dir.path().join("example.zon")).unwrap();
+        beside.set_len(MOST_DESCRIPTOR + 1).unwrap();
+        let Err(LoadError::Unreadable { message, .. }) = load_eqg_zone(dir.path(), "example")
+        else {
+            panic!("the descriptor is refused");
+        };
+        assert!(message.contains("too large"), "{message}");
+    }
+
+    /// A version 1 descriptor with a zone line for each of `tags`.
+    fn descriptor_with_lines(tags: &[&str]) -> Vec<u8> {
+        let (table, at) = strings(tags);
+        let mut bytes = b"EQGZ".to_vec();
+        words(&mut bytes, &[1, u32::try_from(table.len()).unwrap()]);
+        words(&mut bytes, &[0, 0, u32::try_from(tags.len()).unwrap(), 0]);
+        bytes.extend(&table);
+        for name in at {
+            words(&mut bytes, &[name]);
+            floats(&mut bytes, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 5.0, 5.0]);
+        }
+        bytes
+    }
+
+    #[test]
+    fn the_version_with_more_of_its_zone_lines_on_the_servers_list_loads() {
+        use crate::ZoneLayout::{Classic, Revamped};
+        let choice = |dir: &tempfile_dir::Dir, asked, listed: Option<&[u32]>| {
+            let listed = || listed.map(<[u32]>::to_vec);
+            crate::layout_on_server(dir.path(), "example", asked, listed).layout
+        };
+        let lines = descriptor_with_lines(&["ATP_01_Exit", "ATP_02_Exit"]);
+        let dir = install(&[("example.zon", &lines)]);
+        crate::testing::write_zone_lines(dir.path(), "example", &[1, 2, 20]);
+        for asked in [Classic, Revamped] {
+            assert_eq!(choice(&dir, asked, Some(&[10, 20, 77])), Revamped);
+            assert_eq!(choice(&dir, asked, Some(&[1, 2, 20, 77])), Classic);
+            assert_eq!(choice(&dir, asked, Some(&[1, 77])), Classic);
+            assert_eq!(choice(&dir, asked, Some(&[])), Classic);
+            // The list never came.
+            assert_eq!(choice(&dir, asked, None), Classic);
+            // One line of each: the list fits both.
+            assert_eq!(choice(&dir, asked, Some(&[20])), asked);
+        }
+        // A classic zone without numbered lines, as Nektulos.
+        crate::testing::write_zone_lines(dir.path(), "example", &[]);
+        for asked in [Classic, Revamped] {
+            assert_eq!(choice(&dir, asked, Some(&[10, 77])), Revamped);
+            assert_eq!(choice(&dir, asked, Some(&[1, 77])), Classic);
+        }
+    }
+
+    #[test]
+    fn the_players_choice_stands_without_two_versions_to_tell_apart() {
+        use crate::ZoneLayout::{Classic, Revamped};
+        let chosen = |dir: &tempfile_dir::Dir, asked| {
+            let unasked = || panic!("the server's list is not needed");
+            let choice = crate::layout_on_server(dir.path(), "example", asked, unasked);
+            assert!(choice.compared.is_none());
+            choice.layout
+        };
+        let numbered = descriptor_with_lines(&["ATP_01_Exit"]);
+        // One version installed.
+        let alone = install(&[("example.zon", &numbered)]);
+        // An EQG without numbered zone lines.
+        let unnumbered = install(&[("example.zon", &descriptor_with_lines(&["AWT_01"]))]);
+        crate::testing::write_zone_lines(unnumbered.path(), "example", &[1]);
+        for asked in [Classic, Revamped] {
+            assert_eq!(chosen(&alone, asked), asked);
+            assert_eq!(chosen(&unnumbered, asked), asked);
+        }
+    }
+
+    /// A terrain whose one triangle's material names two detail pictures, with
+    /// each vertex's share of them as version 2 stores it, or without.
+    fn blended_ground(shares: bool) -> Vec<u8> {
+        let (table, at) = strings(&[
+            "Ground",
+            "Opaque_MaxTerrain.fx",
+            "e_TextureDetail1",
+            "wall.dds",
+            "e_TextureDetail2",
+            "rock.dds",
+            "e_TextureCoverage",
+            "Coverage.dds",
+            "e_fCoverageScale",
+        ]);
+        let mut bytes = b"EQGT".to_vec();
+        let version = if shares { 2 } else { 1 };
+        words(
+            &mut bytes,
+            &[version, u32::try_from(table.len()).unwrap(), 1, 3, 1],
+        );
+        bytes.extend(&table);
+        words(&mut bytes, &[0, at[0], at[1], 4]);
+        words(&mut bytes, &[at[8], FLOAT_PROPERTY, 0.05_f32.to_bits()]);
+        words(&mut bytes, &[at[4], STRING_PROPERTY, at[5]]);
+        words(&mut bytes, &[at[2], STRING_PROPERTY, at[3]]);
+        words(&mut bytes, &[at[6], STRING_PROPERTY, at[7]]);
+        for position in [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 20.0, 0.0]] {
+            floats(&mut bytes, &position);
+            floats(&mut bytes, &[0.0, 0.0, 1.0, 0.5, 0.25]);
+        }
+        words(&mut bytes, &[0, 1, 2, 0, 0]);
+        if shares {
+            words(&mut bytes, &[1]);
+            floats(&mut bytes, &[1.0, 0.0, 0.25, 0.75, 0.0, 1.0]);
+        }
+        bytes
+    }
+
+    #[test]
+    fn ground_blended_from_two_pictures_keeps_them_and_each_vertex_s_shares() {
+        let zon = descriptor_with_placements(1, &["ground.ter"], &[]);
+        let picture = texture();
+        let read = |ground: &[u8], pictures: &[&str]| {
+            let mut files = vec![("example.zon", zon.as_slice()), ("ground.ter", ground)];
+            files.extend(pictures.iter().map(|name| (*name, picture.as_slice())));
+            load_eqg_zone(install(&files).path(), "example").unwrap()
+        };
+        let all = ["wall.dds", "rock.dds", "coverage.dds"];
+        let zone = read(&blended_ground(true), &all);
+        let name = |index: usize| zone.textures[index].name.as_str();
+        assert_eq!(zone.primitives[0].texture.map(name), Some("wall.dds"));
+        let blend = zone.terrain_materials[0].blend.as_ref().unwrap();
+        assert_eq!(name(blend.second), "rock.dds");
+        assert_eq!(name(blend.coverage), "coverage.dds");
+        assert_eq!(blend.coverage_scale.to_bits(), 0.05_f32.to_bits());
+        assert_eq!(blend.shares, [[1.0, 0.0], [0.25, 0.75], [0.0, 1.0]]);
+        // Without the shares, or a picture, the first picture is drawn alone.
+        for alone in [
+            read(&blended_ground(false), &all),
+            read(&blended_ground(true), &all[..2]),
+        ] {
+            assert!(alone.terrain_materials[0].blend.is_none());
+            assert_eq!(alone.textures[0].name, "wall.dds");
+        }
     }
 
     #[test]
@@ -919,9 +1266,13 @@ mod tests {
         assert_eq!(zone.triangle_count(), 3);
         assert_eq!(zone.collision.len(), 2);
         assert_eq!(zone.primitives[0].texture, Some(0));
-        assert_eq!(zone.primitives[1].texture, None);
-        assert_eq!(zone.textures.len(), 1);
         assert_eq!(zone.textures[0].name, "wall.dds");
+        // A material with no picture to be found is drawn plain, not white,
+        // and named once however many meshes use it.
+        assert_eq!(zone.primitives[1].texture, Some(1));
+        assert_eq!(zone.textures[1].rgba8, PLAIN);
+        assert_eq!(zone.textures.len(), 2);
+        assert_eq!(zone.pictureless, ["Floor (no shader): "]);
         // Every position went through the one conversion.
         assert_eq!(zone.collision[0][0], render([0.0, 0.0, 0.0]),);
         assert!(
@@ -1024,7 +1375,14 @@ mod tests {
 
     fn region_zone(version: u32, regions: &[(&str, [f32; 9])]) -> Result<ZoneAsset, LoadError> {
         let bytes = region_descriptor(version, regions);
-        let directory = install(&[("example.zon", &bytes)]);
+        // Version 1 lies in the archive and version 2 beside it.
+        let directory = if version == 1 {
+            install(&[("example.zon", &bytes)])
+        } else {
+            let directory = install(&[]);
+            std::fs::write(directory.path().join("example.zon"), &bytes).unwrap();
+            directory
+        };
         load_eqg_zone(directory.path(), "example")
     }
 
@@ -1235,6 +1593,66 @@ mod tests {
     }
 
     #[test]
+    fn parting_many_volumes_changes_no_answer() {
+        use crate::regions::{Liquid, ZoneLine};
+        // Turned, overlapping volumes of four kinds, listed in one zone and
+        // each alone, there as lava so that it always shows its shape.
+        let volumes: Vec<_> = (0..120_u8)
+            .map(|at| {
+                let [x, y, z] = [at % 12, at / 12, at % 5].map(f32::from);
+                let tag = ["ALV_pool", "AWT_pool", "unknown", "ATP_07_exit"][usize::from(at % 4)];
+                let turn = f32::from(at) * 11.;
+                (tag, [x * 30., y * 25., z, turn, 0., 0., 19., -17., 6.])
+            })
+            .collect();
+        let regions = region_zone(1, &volumes).unwrap().regions;
+        let shapes: Vec<_> = volumes
+            .iter()
+            .map(|(tag, data)| {
+                (
+                    tag,
+                    region_zone(1, &[("ALV_shape", *data)]).unwrap().regions,
+                )
+            })
+            .collect();
+        let mut held = [0; 5];
+        for step in 0..4000_u32 {
+            let share =
+                |by: u32, over: u16| f32::from(u16::try_from(step * by % u32::from(over)).unwrap());
+            let point = render([
+                share(37, 380) - 20.,
+                share(53, 280) - 20.,
+                share(7, 24) - 10.,
+            ]);
+            let first = shapes
+                .iter()
+                .find(|(_, shape)| shape.liquid_at(point).is_some())
+                .map(|(tag, _)| **tag);
+            let (count, expected) = match first {
+                None => (0, (None, None)),
+                Some("ALV_pool") => (1, (Some(Liquid::Lava), None)),
+                Some("AWT_pool") => (2, (Some(Liquid::Water), None)),
+                Some("unknown") => (3, (None, None)),
+                Some(_) => (4, (None, Some(ZoneLine::Reference(70)))),
+            };
+            held[count] += 1;
+            let found = (regions.liquid_at(point), regions.zone_line_at(point));
+            assert_eq!(found, expected, "{point:?}");
+        }
+        assert!(held.iter().all(|&count| count > 100), "{held:?}");
+    }
+
+    #[test]
+    fn a_zone_of_too_many_volumes_is_refused() {
+        let at = |x: f32| ("ALV_pool", [x, 0., 0., 0., 0., 0., 2., 2., 2.]);
+        let apart: Vec<_> = (0..1025_u16).map(|x| at(f32::from(x) * 9.)).collect();
+        assert!(region_zone(1, &apart[..1024]).is_ok());
+        assert!(region_zone(1, &apart).is_err());
+        assert!(region_zone(1, &[at(0.); 128]).is_ok());
+        assert!(region_zone(1, &[at(0.); 129]).is_err());
+    }
+
+    #[test]
     fn floor_points_reach_the_last_of_many_volumes_under_one_floor() {
         use crate::regions::ZoneLine;
         // One large floor lies in every pool, cut by each before the exit.
@@ -1280,7 +1698,13 @@ mod tests {
             broken[index] = invalid;
             assert!(region_zone(1, &[("ATP_01_synthetic", broken)]).is_err());
         }
-        assert!(region_zone(2, &[("ATP_01_synthetic", data)]).is_err());
+        for version in [1, 2] {
+            let zone = region_zone(version, &[("ATP_01_synthetic", data)]).unwrap();
+            assert_eq!(
+                region_at_graphics(&zone, [1., 3., 7.]),
+                Some(crate::regions::ZoneLine::Reference(10))
+            );
+        }
     }
 
     #[test]

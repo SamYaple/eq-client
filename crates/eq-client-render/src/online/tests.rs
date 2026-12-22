@@ -618,10 +618,16 @@ fn a_zone_that_fails_to_load_leaves_nothing_of_the_last_one() {
     testing::admit(&mut state, 1, testing::player(7));
     let missing = std::env::temp_dir().join("no-everquest-installed-here");
     let mut app = App::new();
+    // The character entering asks for the revamped zones.
+    let mut own = eq_client_core::options::Options::default();
+    own.qol.set(eq_client_core::qol::Fix::RevampedZones, true);
+    let layout = eq_client_assets::LayoutInForce::default();
+    app.insert_resource(super::super::options::OptionsState::new(&own));
     app.insert_resource(state)
         .insert_resource(Updates(Mutex::new(Some(receiver))))
         .insert_resource(ViewerSettings(super::super::ViewerConfig {
             eq_directory: Some(missing),
+            zone_layout: layout.clone(),
             ..default()
         }))
         .init_resource::<hud::HudState>()
@@ -656,6 +662,8 @@ fn a_zone_that_fails_to_load_leaves_nothing_of_the_last_one() {
         }))
         .unwrap();
     app.update();
+    // Only a zone that is entered says which layout the session reads.
+    assert_eq!(layout.get(), eq_client_assets::ZoneLayout::Classic);
     assert!(app.world().get_entity(old).is_err());
     assert_eq!(
         app.world().resource::<super::super::TerrainSurface>().0,
@@ -942,6 +950,91 @@ fn held_entry(session_id: u64) -> WorldUpdate {
         spell_landing_flag: None,
         zone_id: 0,
     })
+}
+
+/// An installation of one zone in both versions, neither with any ground:
+/// the EQG has a single zone line, numbered 10.
+fn both_versions() -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("eq-both-zone-versions-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let name = b"ATP_01_Exit\0";
+    let mut descriptor = b"EQGZ".to_vec();
+    for word in [1, u32::try_from(name.len()).unwrap(), 0, 0, 1, 0] {
+        descriptor.extend(word.to_le_bytes());
+    }
+    descriptor.extend(name);
+    descriptor.extend(0_u32.to_le_bytes());
+    for value in [0.0_f32, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 5.0, 5.0] {
+        descriptor.extend(value.to_le_bytes());
+    }
+    let mut writer = libeq::pfs::PfsWriter::create(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.insert("synthetic.zon", &*descriptor).unwrap();
+    let archive = writer.finish().unwrap().into_inner();
+    std::fs::write(directory.join("synthetic.eqg"), archive).unwrap();
+    eq_client_assets::testing::write_zone_lines(&directory, "synthetic", &[1]);
+    directory
+}
+
+/// What the load ends in for a player who asks for the revamped zones or not,
+/// once the server has listed `lines` for the session just admitted, and other
+/// lines for the one before: the classic zone, or the revamped one's complaint.
+fn load_told(
+    installation: &std::path::Path,
+    asks: bool,
+    lines: u32,
+) -> Result<eq_client_assets::ZoneLayout, String> {
+    let (mut app, sender) = held_rules_receiver();
+    app.insert_resource(crate::loading::Loading::waiting_for_gesture(false));
+    let mut own = eq_client_core::options::Options::default();
+    own.qol.set(eq_client_core::qol::Fix::RevampedZones, asks);
+    app.insert_resource(super::super::options::OptionsState::new(&own));
+    let layout = eq_client_assets::LayoutInForce::default();
+    layout.set(eq_client_assets::ZoneLayout::Revamped);
+    app.insert_resource(ViewerSettings(super::super::ViewerConfig {
+        eq_directory: Some(installation.to_owned()),
+        zone_layout: layout.clone(),
+        ..default()
+    }));
+    let listed = |session_id, number| {
+        WorldUpdate::Game(WorldEvent::ZoningAnswer(Admitted {
+            session_id,
+            event: eq_client_core::ZoningAnswer::LineZones {
+                pads: eq_network_game::zoning::PadLines::default(),
+                zones: [(number, 54)].into_iter().collect(),
+            },
+        }))
+    };
+    sender.send(held_entry(2)).unwrap();
+    sender.send(listed(1, 11 - lines)).unwrap();
+    sender.send(listed(2, lines)).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(9);
+    loop {
+        app.update();
+        if layout.get() == eq_client_assets::ZoneLayout::Classic {
+            return Ok(layout.get());
+        }
+        let chat = app.world().resource::<super::super::chat::ChatState>();
+        let system = chat.history.lines(eq_client_core::chat::ChatTab::System);
+        // The arrival is said before the load ends.
+        let mut said = system.iter().map(|(_, line)| &line.message.text);
+        if let Some(text) = said.find(|text| !text.starts_with("Arrived")) {
+            return Err(text.clone());
+        }
+        assert!(std::time::Instant::now() < deadline, "the load never ended");
+    }
+}
+
+#[test]
+fn the_load_takes_the_version_whose_zone_lines_the_server_lists() {
+    let installation = both_versions();
+    // Against what the player asks, each time.
+    let revamped = load_told(&installation, false, 10);
+    let classic = load_told(&installation, true, 1);
+    std::fs::remove_dir_all(&installation).unwrap();
+    assert_eq!(classic, Ok(eq_client_assets::ZoneLayout::Classic));
+    let complaint = revamped.unwrap_err();
+    assert!(complaint.contains("could not be loaded"), "{complaint}");
 }
 
 #[test]

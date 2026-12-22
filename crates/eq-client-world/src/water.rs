@@ -1153,6 +1153,7 @@ pub(crate) mod tests {
                     frame_millis: std::num::NonZeroU32::new(250).unwrap(),
                     skip_frames: false,
                 }),
+                blend: None,
             }],
             textures: [red, red + 1]
                 .into_iter()
@@ -1173,6 +1174,8 @@ pub(crate) mod tests {
             objects_unplaced: 0,
             object_skins_skipped: 0,
             object_lights_skipped: 0,
+            pictureless: Vec::new(),
+            layout: eq_client_assets::ZoneLayout::default(),
             collision: vec![],
         }
     }

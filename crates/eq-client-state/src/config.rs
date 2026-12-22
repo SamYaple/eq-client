@@ -48,6 +48,9 @@ pub struct ViewerConfig {
     pub terrain_only: bool,
     /// User-owned installation used to load server-selected zones and models.
     pub eq_directory: Option<PathBuf>,
+    /// The layout of the zone on screen, which the session's own zone reads
+    /// follow.
+    pub zone_layout: eq_client_assets::LayoutInForce,
     /// Ordered read-only map pack IDs. An empty list keeps conventional maps.
     pub map_packs: Vec<String>,
     /// Read-only texture packs, lowest priority first. Empty uses installed textures.

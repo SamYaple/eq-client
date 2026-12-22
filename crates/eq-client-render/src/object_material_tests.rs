@@ -35,6 +35,8 @@ fn placed_object_sidedness_survives_filtering_batching_and_reflection() {
         objects_unplaced: 0,
         object_skins_skipped: 0,
         object_lights_skipped: 0,
+        pictureless: Vec::new(),
+        layout: eq_client_assets::ZoneLayout::default(),
         collision: Vec::new(),
     };
     for mode in [

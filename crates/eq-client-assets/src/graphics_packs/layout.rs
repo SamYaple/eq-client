@@ -17,6 +17,7 @@ struct Draw {
     texture: Option<usize>,
     sides: Option<bool>,
     animation: Option<TextureAnimation>,
+    blend: Option<[usize; 2]>,
 }
 
 impl Draw {
@@ -26,6 +27,7 @@ impl Draw {
             texture: primitive.texture,
             sides: authored.map(|(sides, _)| sides),
             animation: authored.and_then(|(_, animation)| animation).cloned(),
+            blend: None,
         }
     }
 }
@@ -61,7 +63,12 @@ impl ZoneTextureLayout {
             .enumerate()
             .map(|(i, part)| {
                 let source = zone.terrain_materials.get(i);
-                Draw::new(part, source.map(|m| (m.double_sided, m.animation.as_ref())))
+                Draw {
+                    blend: source
+                        .and_then(|m| m.blend.as_ref())
+                        .map(|blend| [blend.second, blend.coverage]),
+                    ..Draw::new(part, source.map(|m| (m.double_sided, m.animation.as_ref())))
+                }
             })
             .collect();
         let models = zone
@@ -141,6 +148,15 @@ impl ZoneTextureLayout {
             }
             match (before.texture, after.texture) {
                 (Some(old), Some(new)) => bind(old, new)?,
+                (None, None) => {}
+                _ => return None,
+            }
+            match (before.blend, after.blend) {
+                (Some(old), Some(new)) => {
+                    for (a, b) in old.into_iter().zip(new) {
+                        bind(a, b)?;
+                    }
+                }
                 (None, None) => {}
                 _ => return None,
             }

@@ -11,7 +11,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use eq_client_assets::regions::ZoneRegions;
 use eq_client_core::world::Reset;
 
-pub(super) use eq_client_world::zone::{Entry, PreparedEntry, placement};
+pub(super) use eq_client_world::zone::{Entry, PreparedEntry, layout, placement};
 
 /// What a zone's entry spawns: its scene, the player and the HUD.
 type Roots = Or<(With<SceneEntity>, With<HudText>, With<hud::HudRoot>)>;
@@ -47,6 +47,28 @@ fn install_native_bases(
     }
     if let Some(basis) = head {
         commands.entity(player).insert(basis);
+    }
+}
+
+/// Logs what a zone's files hold that its scene leaves out or draws plain.
+fn log_left_out(zone: &eq_client_assets::ZoneAsset) {
+    if zone.objects_unplaced > 0 || zone.object_skins_skipped > 0 {
+        info!(
+            "Zone {}: {} object placements name no model its object archive draws; {} object skins left out",
+            zone.short_name, zone.objects_unplaced, zone.object_skins_skipped
+        );
+    }
+    if zone.object_lights_skipped > 0 {
+        info!(
+            "Zone {}: {} object placement colour tracks left out: not one colour per vertex of a one-mesh model",
+            zone.short_name, zone.object_lights_skipped
+        );
+    }
+    for material in &zone.pictureless {
+        warn!(
+            "Zone {}: no picture for material {material}",
+            zone.short_name
+        );
     }
 }
 
@@ -142,18 +164,7 @@ impl Scene<'_, '_> {
             zone_name: zone.short_name.clone(),
         });
         regions.clone_from(&zone.regions);
-        if zone.objects_unplaced > 0 || zone.object_skins_skipped > 0 {
-            info!(
-                "Zone {}: {} object placements name no model its object archive draws; {} object skins left out",
-                zone.short_name, zone.objects_unplaced, zone.object_skins_skipped
-            );
-        }
-        if zone.object_lights_skipped > 0 {
-            info!(
-                "Zone {}: {} object placement colour tracks left out: not one colour per vertex of a one-mesh model",
-                zone.short_name, zone.object_lights_skipped
-            );
-        }
+        log_left_out(&zone);
         if let (Some(triangles), Some(mesh)) = (navmesh, self.navmesh.as_mut()) {
             let directory = self
                 .settings
@@ -164,7 +175,7 @@ impl Scene<'_, '_> {
                 .as_ref()
                 .map_or_else(Default::default, |settings| settings.0.installed_client);
             mesh.start(
-                &zone.short_name,
+                (&zone.short_name, zone.layout),
                 triangles,
                 world,
                 directory,

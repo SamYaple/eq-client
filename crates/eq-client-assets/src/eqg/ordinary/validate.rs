@@ -18,11 +18,15 @@ pub(super) fn files(archive: &mut Archive, zone: &str) -> Result<Vec<String>, Lo
         let Some((stem, extension)) = file.rsplit_once('.') else {
             return Err(unreadable(zone, &"unsupported EQG zone archive member"));
         };
-        if stem.is_empty()
-            || !stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            || !matches!(extension, "mod" | "ter" | "zon" | "dds" | "lit" | "bat")
-            || !names.insert(file)
-        {
+        // A mesh's name becomes an actor's. Any other member is only ever
+        // asked for by the name some record gives, and Lavastorm's pictures
+        // have spaces in theirs.
+        let allowed = match extension {
+            "mod" | "ter" => stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            "zon" | "dds" | "lit" | "bat" | "fx" => true,
+            _ => false,
+        };
+        if stem.is_empty() || !allowed || !names.insert(file) {
             return Err(unreadable(
                 zone,
                 &"unsupported or ambiguous EQG zone archive member",
@@ -49,7 +53,7 @@ pub(super) fn mesh_name(bytes: &[u8], zone: &str) -> Result<String, LoadError> {
 }
 
 pub(super) fn mesh(mesh: &Mesh<'_>, zone: &str) -> Result<(Vec3, Vec3), LoadError> {
-    if !matches!(mesh.version, 1 | 2)
+    if !matches!(mesh.version, 1..=3)
         || !mesh.trailing_data.is_empty()
         || (mesh.version == 2 && mesh.uv_marker != Some(1))
         || (mesh.kind == MeshKind::Model && mesh.bone_count != Some(0))
@@ -117,7 +121,6 @@ pub(super) fn placement(placement: &zone::Placement<'_>, name: &str) -> Result<(
         || placement.scale <= 0.0
         || !placement.scale.recip().is_finite()
         || !(placement.scale * placement.scale).is_finite()
-        || !placement.extension_data.is_empty()
     {
         return Err(unreadable(
             name,

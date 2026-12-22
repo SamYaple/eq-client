@@ -66,6 +66,8 @@ fn zone() -> ZoneAsset {
         objects_unplaced: 0,
         object_skins_skipped: 0,
         object_lights_skipped: 0,
+        pictureless: Vec::new(),
+        layout: eq_client_assets::ZoneLayout::default(),
         collision: Vec::new(),
     };
     for (index, x) in [0.0, 20.0, 600.0, 640.0].into_iter().enumerate() {
@@ -287,6 +289,7 @@ fn textured_zone(split: bool) -> ZoneAsset {
                 frame_millis: NonZeroU32::new(100).unwrap(),
                 skip_frames: false,
             }),
+            blend: None,
         });
     if split {
         let mut separate = zone.textures.clone();

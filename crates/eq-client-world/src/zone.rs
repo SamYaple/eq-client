@@ -111,6 +111,16 @@ pub(crate) fn read_textures<T>(
     })
 }
 
+/// The layout a player's choices ask of the zones they enter.
+#[must_use]
+pub fn layout(choices: &eq_client_core::qol::Settings) -> eq_client_assets::ZoneLayout {
+    if choices.on(eq_client_core::qol::Fix::RevampedZones) {
+        eq_client_assets::ZoneLayout::Revamped
+    } else {
+        eq_client_assets::ZoneLayout::Classic
+    }
+}
+
 /// The installation and ordered texture packs used by one background read.
 #[derive(Clone, Copy)]
 pub struct SceneSource<'a> {
@@ -118,12 +128,14 @@ pub struct SceneSource<'a> {
     pub directory: &'a std::path::Path,
     /// Read-only overrides in increasing priority.
     pub packs: &'a [String],
+    /// Which archive the zone itself is read from.
+    pub layout: eq_client_assets::ZoneLayout,
 }
 
 impl SceneSource<'_> {
     fn zone(self, name: &str) -> Result<ZoneAsset, String> {
         read_textures(self.packs, |ids| {
-            eq_client_assets::load_zone_with_graphics(self.directory, name, ids)
+            eq_client_assets::load_zone_with_graphics(self.directory, name, self.layout, ids)
         })
         .map_err(|error| format!("Zone {name} could not be loaded: {error}"))
     }

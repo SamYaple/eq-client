@@ -1,18 +1,15 @@
 //! A rich material must give its textures back when the zone goes.
 use super::*;
 use bevy::{
-    app::PluginsState,
     asset::RenderAssetUsages,
     render::{
-        RenderApp, RenderPlugin,
-        pipelined_rendering::PipelinedRenderingPlugin,
+        RenderApp,
         render_resource::{
             BindlessIndex, BindlessResourceType, Extent3d, TextureDimension, TextureFormat,
         },
         renderer::RenderInstance,
     },
 };
-use std::time::{Duration, Instant};
 
 #[test]
 fn the_last_index_table_covers_every_binding_so_bevy_frees_them_all() {
@@ -89,30 +86,7 @@ fn visit(app: &mut App, surfaces: u8) {
 #[test]
 #[ignore = "requires a graphics adapter; no window or game session"]
 fn a_departed_zones_textures_leave_the_gpu() {
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: None,
-                ..default()
-            })
-            .set(RenderPlugin {
-                synchronous_pipeline_compilation: true,
-                ..default()
-            })
-            .disable::<bevy::winit::WinitPlugin>()
-            .disable::<bevy::audio::AudioPlugin>()
-            // Keeps the render world in the app, where the test reads it.
-            .disable::<PipelinedRenderingPlugin>(),
-    );
-    register(&mut app);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while app.plugins_state() == PluginsState::Adding {
-        assert!(Instant::now() < deadline, "GPU plugin did not initialize");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    app.finish();
-    app.cleanup();
+    let mut app = crate::testing::gpu_app(register);
     let target = Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None);
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(target);
     app.world_mut().spawn((

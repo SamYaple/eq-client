@@ -219,7 +219,7 @@ pub(super) fn show(
         Option<Res<super::preview::Switches>>,
         Option<Res<super::CaptureRequest>>,
     ),
-    mut history: ResMut<History>,
+    (mut history, options): (ResMut<History>, Option<Res<crate::options::OptionsState>>),
     mut scene: super::zone::Scene,
 ) {
     let wanted = wanted(&front, &online, settings.0.eq_directory.as_deref());
@@ -228,6 +228,10 @@ pub(super) fn show(
     if preview.request(listed, profile.as_ref(), &settings.0.graphics_packs)
         && let Some((_, zone, look, directory)) = wanted
     {
+        // The zone they are about to enter, in the layout they will enter it.
+        let layout = options.map_or_else(Default::default, |options| {
+            super::zone::layout(&options.of(profile.as_ref()).qol)
+        });
         let position = front
             .location_scope()
             .zip(profile)
@@ -245,6 +249,7 @@ pub(super) fn show(
             let source = eq_client_world::zone::SceneSource {
                 directory: &directory,
                 packs: &packs,
+                layout,
             };
             super::zone::Entry::preview(&zone, (look.race, look.gender), source).map(|entry| {
                 let appearance = Look {

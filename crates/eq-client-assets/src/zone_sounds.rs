@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use crate::archives::find;
 use crate::sounds::SoundNumbers;
 
 /// The length of one `_sounds.eff` record (0x54, read R49-7 a).
@@ -427,26 +428,6 @@ fn optional(path: &Path) -> Result<Option<Vec<u8>>, ZoneSoundError> {
             source,
         }),
     }
-}
-
-/// Finds a file in a folder by name, ignoring case, as installations copied
-/// between systems name them either way.
-fn find(directory: &Path, name: &str) -> PathBuf {
-    let exact = directory.join(name);
-    if exact.exists() {
-        return exact;
-    }
-    fs::read_dir(directory)
-        .ok()
-        .and_then(|entries| {
-            entries.filter_map(Result::ok).find(|entry| {
-                entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|found| found.eq_ignore_ascii_case(name))
-            })
-        })
-        .map_or(exact, |entry| entry.path())
 }
 
 impl ZoneSounds {

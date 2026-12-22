@@ -24,7 +24,14 @@ impl Plugin for RichLightPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (gather, swap, follow_frames, lamps, grade)
+            (
+                gather,
+                swap,
+                eq_client_world::blended_ground::dress,
+                follow_frames,
+                lamps,
+                grade,
+            )
                 .chain()
                 .after(crate::lighting::update)
                 .before(crate::character::lie)

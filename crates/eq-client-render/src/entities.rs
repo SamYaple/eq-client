@@ -337,6 +337,8 @@ impl Resolve for NearbyEntities {
                     let source = eq_client_world::zone::SceneSource {
                         directory: &directory,
                         packs: &packs,
+                        // Only characters are read here.
+                        layout: eq_client_assets::ZoneLayout::default(),
                     };
                     load_model(
                         generation,

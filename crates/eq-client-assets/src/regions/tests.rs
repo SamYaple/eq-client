@@ -926,3 +926,41 @@ fn explicit_volume_faces_do_not_change_classic_plane_policy_or_cache_identity() 
     );
     assert_ne!(regions.liquid_fingerprint(), classic);
 }
+
+#[test]
+fn a_piece_clipped_to_no_area_is_flat() {
+    let [a, b, c] = [Vec3::ZERO, Vec3::X, Vec3::X * 3.0];
+    assert!(flat(&[]));
+    assert!(flat(&[a, b, c]));
+    assert!(flat(&[a, b, b, a]));
+    assert!(!flat(&[a, b, Vec3::Z]));
+    // A square, whose second half alone has area.
+    assert!(!flat(&[a, b, c, Vec3::Z]));
+}
+
+#[test]
+fn a_floor_that_only_touches_an_explicit_volume_makes_no_exit_point() {
+    let near = -10.0;
+    let volume = volumes::BoundaryVolume {
+        planes: [
+            [1.0, 0.0, 0.0, near],
+            [-1.0, 0.0, 0.0, 20.0],
+            [0.0, 1.0, 0.0, 5.0],
+            [0.0, -1.0, 0.0, 5.0],
+            [0.0, 0.0, 1.0, 5.0],
+            [0.0, 0.0, -1.0, 5.0],
+        ],
+        bounds: [[10.0, -5.0, -5.0], [20.0, 5.0, 5.0]],
+        kind: RegionKind::DRY,
+        route: Some(ZoneLine::Reference(10)),
+    };
+    let regions = ZoneRegions::from_boundary_volumes(&[volume]).unwrap();
+    // Faces hold their own points, so an edge on one is inside; the floor
+    // up to that edge still leads nowhere.
+    let up_to = |far: f32| [[[0.0, 0.0, 0.0], [far, 0.0, 4.0], [far, 0.0, 0.0]]];
+    let points =
+        |floor: &[[[f32; 3]; 3]]| regions.zone_line_floor_points(floor, 1.0, |_| true, &|| false);
+    assert!(regions.zone_line_at([10.0, 1.0, 0.0]).is_some());
+    assert_eq!(points(&up_to(10.0)), [] as [[f32; 3]; 0]);
+    assert_eq!(points(&up_to(11.0)).len(), 1);
+}

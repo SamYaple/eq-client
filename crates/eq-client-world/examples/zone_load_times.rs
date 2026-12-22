@@ -206,6 +206,7 @@ fn measure(
     let source = SceneSource {
         directory,
         packs: &[],
+        layout: eq_client_assets::ZoneLayout::default(),
     };
     // Whatever the installation, the zone itself is read first, so the first
     // pass is the one that finds the files outside the system's cache.

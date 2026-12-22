@@ -742,13 +742,8 @@ pub(super) fn receive(
                 // The session is this zone's even if its assets fail to load, so
                 // nothing of the previous zone stays on screen either.
                 scene.leave(&mut commands, &mut state.regions);
-                let luclin_models = own_luclin_models(state.world(), options.as_deref());
-                start_entry(
-                    &mut state,
-                    (&settings.0, luclin_models),
-                    directory,
-                    &mut chat,
-                );
+                let own = own_options(state.world(), options.as_deref());
+                start_entry(&mut state, (&settings.0, own), directory, &mut chat);
             }
             if let Some(position) = changes.placed {
                 let at = |p: eq_client_core::WorldPosition| [p.x, p.y, p.z];
@@ -800,6 +795,14 @@ pub(super) fn receive(
                     None,
                 );
             }
+            if let WorldUpdate::Game(WorldEvent::ZoningAnswer(answer)) = &update
+                && let eq_client_core::ZoningAnswer::LineZones { zones, .. } = &answer.event
+                && state.world.session_id() == Some(answer.session_id)
+                && let Some(lines) = state.zone_lines.take()
+            {
+                // A load that needed no numbers has dropped the other end.
+                let _ = lines.send(zones.keys().copied().collect());
+            }
             if let WorldUpdate::Chat(line) = update {
                 chat.receive(line, &state);
             }
@@ -818,6 +821,7 @@ pub(super) fn receive(
                 if let Some(player) = state.world.player() {
                     entry.place(player.position);
                 }
+                settings.0.zone_layout.set(entry.entry.zone.layout);
                 scene.enter(
                     &mut commands,
                     entry,
@@ -931,28 +935,34 @@ fn log_grant(grant: eq_client_core::world::MotionGrant) {
     }
 }
 
-/// The Luclin models the character just admitted chose: from their own
-/// options, which load only later in the frame ([`super::options::persist`]).
+/// The options of the character just admitted: their own, which load only
+/// later in the frame ([`super::options::persist`]).
+fn own_options(
+    world: &eq_client_core::world::ClientWorld,
+    options: Option<&super::options::OptionsState>,
+) -> eq_client_core::options::Options {
+    options.map_or_else(Default::default, |options| {
+        options.of(super::profile_files::playing(world).as_ref())
+    })
+}
+
+/// The Luclin models that character chose.
 pub(super) fn own_luclin_models(
     world: &eq_client_core::world::ClientWorld,
     options: Option<&super::options::OptionsState>,
 ) -> eq_client_core::player_models::LuclinModels {
-    options.map_or_else(Default::default, |options| {
-        options
-            .of(super::profile_files::playing(world).as_ref())
-            .luclin_models
-    })
+    own_options(world, options).luclin_models
 }
 
-/// Logs what diagnosing a session needs from its news.
+/// How long a zone's load waits for the server's zone lines, which the
+/// session gives right after the admission, before it takes the classic zone.
+const ZONE_LINES_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Starts loading the zone the world just admitted the player to, off the
 /// frame thread, or says why there is nothing to load.
 fn start_entry(
     state: &mut OnlineState,
-    (settings, luclin_models): (
-        &crate::ViewerConfig,
-        eq_client_core::player_models::LuclinModels,
-    ),
+    (settings, own): (&crate::ViewerConfig, eq_client_core::options::Options),
     directory: &std::path::Path,
     chat: &mut super::chat::ChatState,
 ) {
@@ -971,17 +981,37 @@ fn start_entry(
                 player.gender,
                 eq_client_core::SpawnKind::Player,
             ),
-            luclin_models,
+            own.luclin_models,
             eq_client_core::player_models::offered(state.world.expansions()),
         );
         let titanium_swimming = crate::generations::installed(drawn_by.0).water_read
             && state.world.can(eq_client_core::Capability::Swimming);
         let packs = settings.graphics_packs.clone();
+        let asked = super::zone::layout(&own.qol);
+        // The server's zone lines follow the admission in the session's news.
+        let (lines, told) = std::sync::mpsc::channel();
+        state.zone_lines = Some(lines);
         state.loading.start(id, move || {
             let loading = std::time::Instant::now();
+            let choice = eq_client_assets::layout_on_server(&directory, &zone, asked, || {
+                told.recv_timeout(ZONE_LINES_WAIT).ok()
+            });
+            let layout = choice.layout;
+            if let Some(lines) = choice.compared {
+                info!(
+                    zone,
+                    listed = ?lines.listed,
+                    classic = ?lines.classic,
+                    revamped = ?lines.revamped,
+                    ?asked,
+                    ?layout,
+                    "Chose the zone's version by the zone lines the server lists"
+                );
+            }
             let source = eq_client_world::zone::SceneSource {
                 directory: &directory,
                 packs: &packs,
+                layout,
             };
             let entry =
                 super::zone::Entry::admission(&zone, &player, drawn_by, source, generation, id)

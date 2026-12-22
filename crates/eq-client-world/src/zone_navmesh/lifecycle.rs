@@ -107,7 +107,13 @@ fn failed_task_and_disabled_feature_are_distinct() {
     let mut disabled = App::new();
     install(&mut disabled, false);
     let mut state = disabled.world_mut().resource_mut::<ZoneNavMesh>();
-    state.start("zone", floor(), None, None, Settings::sized(walker_sizes()));
+    state.start(
+        ("zone", ZoneLayout::default()),
+        floor(),
+        None,
+        None,
+        Settings::sized(walker_sizes()),
+    );
     assert!(state.making.is_none());
     assert_eq!(state.status("zone", Some(6.0))["phase"], "disabled");
 }

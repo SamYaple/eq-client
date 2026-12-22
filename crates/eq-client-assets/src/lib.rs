@@ -38,13 +38,16 @@ pub mod strings;
 mod terrain_material_tests;
 #[cfg(any(test, feature = "testing"))]
 mod test_world;
-#[cfg(feature = "testing")]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod ui;
 pub mod xmi;
 pub mod zone_sounds;
 mod zone_source;
-pub use zone_source::{ZoneSource, zone_source};
+pub use zone_source::{
+    ComparedLines, LayoutChoice, LayoutInForce, ZoneLayout, ZoneSource, layout_on_server,
+    zone_source,
+};
 
 use graphics_packs::{GraphicsPacks, TextureIndex};
 use std::collections::HashMap;
@@ -234,6 +237,12 @@ pub struct ZoneAsset {
     /// Placement colour tracks left out because they don't hold one colour
     /// per vertex of a one-mesh model.
     pub object_lights_skipped: usize,
+    /// The EQG materials drawn plain because no picture of theirs was found,
+    /// each once, with the shader and the pictures it names.
+    pub pictureless: Vec<String>,
+    /// Which of its two archives this is, for a zone installed both ways; the
+    /// default for any other.
+    pub layout: ZoneLayout,
     /// Solid terrain triangles independent of material visibility.
     pub collision: Vec<[[f32; 3]; 3]>,
 }
@@ -245,6 +254,25 @@ pub struct TerrainMaterial {
     pub double_sided: bool,
     /// Texture fragment 0x04's complete animation, when its timing is known.
     pub animation: Option<TextureAnimation>,
+    /// What an EQG's ground blends with the draw's own texture.
+    pub blend: Option<GroundBlend>,
+}
+
+/// Ground drawn from two pictures and shaded by a third, as the original
+/// draws an EQG's `MaxTerrain` material (`EQGraphicsDX9.dll` 0x10016ab0; its
+/// `RegionTerrain` effect): twice the coverage picture times the sum of the
+/// two pictures, each by the vertex's share of it. The draw's own texture is
+/// the first picture.
+#[derive(Clone, Debug)]
+pub struct GroundBlend {
+    /// The second picture, by the draw's own texture coordinates.
+    pub second: usize,
+    /// The picture that shades both.
+    pub coverage: usize,
+    /// What the draw's texture coordinates are multiplied by for `coverage`.
+    pub coverage_scale: f32,
+    /// Each vertex's share of the first and the second picture.
+    pub shares: Vec<[f32; 2]>,
 }
 
 /// An ordered WLD texture sequence, indexed in its containing asset's texture list.
@@ -348,8 +376,8 @@ pub(crate) fn zone_name(short_name: &str) -> Result<&str, LoadError> {
 
 /// Loads an ordinary zone from an `EverQuest` installation.
 ///
-/// Classic S3D zones are unchanged. A zone installed only as an EQG selects
-/// a bounded EQGZ1 geometry/region scene with reduced materials and no packed baked light;
+/// Reads the default [`ZoneLayout`]. Classic S3D zones are unchanged. A zone
+/// installed only as an EQG selects a bounded EQGZ1 geometry/region scene with reduced materials and no packed baked light;
 /// this is not complete original graphics support. See [`zone_source()`].
 ///
 /// # Errors
@@ -357,7 +385,7 @@ pub(crate) fn zone_name(short_name: &str) -> Result<&str, LoadError> {
 /// Returns [`LoadError`] when the name is unsafe, files are missing or
 /// unreadable, or an archive, world, or texture cannot be decoded.
 pub fn load_zone(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
-    load_zone_with_graphics(eq_directory, short_name, &[])
+    load_zone_with_graphics(eq_directory, short_name, ZoneLayout::default(), &[])
 }
 
 /// Loads an ordinary zone with texture packs ordered from lowest to highest priority.
@@ -369,17 +397,20 @@ pub fn load_zone(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, Loa
 pub fn load_zone_with_graphics(
     eq_directory: &Path,
     short_name: &str,
+    layout: ZoneLayout,
     ids: &[String],
 ) -> Result<ZoneAsset, LoadError> {
     let short_name = zone_name(short_name)?;
     let packs = GraphicsPacks::open(eq_directory, ids).map_err(LoadError::GraphicsPack)?;
-    read_zone(eq_directory, short_name, Textures::Realize, &packs)
+    let archive = (short_name, layout);
+    read_zone(eq_directory, archive, Textures::Realize, &packs)
 }
 
 /// Loads a zone's solids alone: its collision, its regions and its placed
 /// objects with their models' collision, the same as [`load_zone`] gives
 /// them, but with no drawn geometry and no texture decoded. For building the
-/// navigation mesh, where the textures would be most of the time.
+/// navigation mesh, where the textures would be most of the time. Reads the
+/// default [`ZoneLayout`].
 ///
 /// # Errors
 ///
@@ -388,7 +419,7 @@ pub fn load_zone_collision(eq_directory: &Path, short_name: &str) -> Result<Zone
     let short_name = zone_name(short_name)?;
     read_zone(
         eq_directory,
-        short_name,
+        (short_name, ZoneLayout::default()),
         Textures::Skip,
         &GraphicsPacks::default(),
     )
@@ -403,9 +434,10 @@ pub fn load_zone_collision(eq_directory: &Path, short_name: &str) -> Result<Zone
 pub fn load_zone_regions(
     eq_directory: &Path,
     short_name: &str,
+    layout: ZoneLayout,
 ) -> Result<regions::ZoneRegions, LoadError> {
     let short_name = zone_name(short_name)?;
-    if zone_source(eq_directory, short_name)?.is_eqg() {
+    if zone_source(eq_directory, short_name, layout)?.is_eqg() {
         return Ok(eqg::load_ordinary(
             eq_directory,
             short_name,
@@ -461,12 +493,15 @@ fn zone_world(
 
 fn read_zone(
     eq_directory: &Path,
-    short_name: &str,
+    (short_name, layout): (&str, ZoneLayout),
     textures_read: Textures,
     packs: &GraphicsPacks,
 ) -> Result<ZoneAsset, LoadError> {
-    if zone_source(eq_directory, short_name)?.is_eqg() {
-        return eqg::load_ordinary(eq_directory, short_name, textures_read, packs);
+    let source = zone_source(eq_directory, short_name, layout)?;
+    if source.is_eqg() {
+        let mut zone = eqg::load_ordinary(eq_directory, short_name, textures_read, packs)?;
+        zone.layout = source.layout();
+        return Ok(zone);
     }
     let mut archive = open_zone(eq_directory, short_name)?;
     let objects = || open_zone_objects(eq_directory, short_name);
@@ -565,6 +600,8 @@ fn read_open_zone<O: io::Read + io::Seek>(
         objects_unplaced: report.unplaced,
         object_skins_skipped: report.skins_skipped,
         object_lights_skipped: report.lights_skipped,
+        pictureless: Vec::new(),
+        layout: ZoneLayout::default(),
         collision,
     })
 }
@@ -584,6 +621,7 @@ fn authored_material(
         // Keep the previous rendering when the source material cannot be found.
         double_sided: true,
         animation: None,
+        blend: None,
     };
     let Some(material) = material_definition(doc, name, reference) else {
         return Ok(result);

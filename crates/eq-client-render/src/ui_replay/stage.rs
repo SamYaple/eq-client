@@ -567,6 +567,8 @@ fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<Client
 
 fn empty_zone() -> eq_client_assets::ZoneAsset {
     eq_client_assets::ZoneAsset {
+        layout: eq_client_assets::ZoneLayout::default(),
+        pictureless: Vec::new(),
         regions: default(),
         short_name: "qeytoqrg".into(),
         primitives: Vec::new(),

@@ -29,7 +29,7 @@ const CEILINGS: &[(&str, usize)] = &[
     ("clippy::struct_field_names", 1),
     ("clippy::too_many_arguments", 85),
     ("clippy::too_many_lines", 124),
-    ("clippy::type_complexity", 29),
+    ("clippy::type_complexity", 27),
     ("clippy::unnecessary_wraps", 4),
     ("clippy::unused_self", 3),
     ("clippy::wildcard_imports", 1),

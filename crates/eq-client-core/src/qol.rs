@@ -101,6 +101,11 @@ pub enum Fix {
     /// shoreline foam, and a haze when the camera is under the surface.
     /// Only the drawn scene changes. Adam's experiment (11-24).
     BetterWater,
+    /// Loads the revamped version of a zone the installation carries both
+    /// ways, such as Lavastorm, where the server's zone lines don't settle
+    /// which one it runs (Adam's choice, 12-22). The original program always
+    /// tries the revamped one first. It takes effect as the next zone loads.
+    RevampedZones,
     /// Allows horizontal movement while stunned; other stun restrictions remain.
     WalkWhileWinded,
     /// The Feign Death press sends the feign request alone, without the
@@ -214,7 +219,7 @@ pub enum Fix {
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -227,6 +232,7 @@ impl Fix {
         Self::RichLighting,
         Self::TorchShadows,
         Self::BetterWater,
+        Self::RevampedZones,
         Self::WalkWhileWinded,
         Self::MoveWhileFeigned,
         Self::StaySittingWhenHit,
@@ -283,6 +289,7 @@ impl Fix {
             Self::RichLighting => "rich_lighting",
             Self::TorchShadows => "torch_shadows",
             Self::BetterWater => "better_water",
+            Self::RevampedZones => "revamped_zones",
             Self::WalkWhileWinded => "walk_while_winded",
             Self::MoveWhileFeigned => "move_while_feigned",
             Self::ActWhileCasting => "act_while_casting",
@@ -341,6 +348,7 @@ impl Fix {
             Self::RichLighting => "Rich Lighting",
             Self::TorchShadows => "Torch Shadows",
             Self::BetterWater => "Better Water",
+            Self::RevampedZones => "Revamped Zones",
             Self::WalkWhileWinded => "Walk While Winded",
             Self::MoveWhileFeigned => "Move While Feigned",
             Self::ActWhileCasting => "Act While Casting",
@@ -426,6 +434,9 @@ impl Fix {
             }
             Self::BetterWater => {
                 "Draw water and lava with flowing motion, sky reflections, sun glints, depth tint and shoreline foam, and haze the view under the surface. Turn it off to keep the original client's flat water."
+            }
+            Self::RevampedZones => {
+                "When your game folder has two versions of a zone, such as Lavastorm, you get the one that matches the server's own list of zone exits. Turn this on to get the newer version where that list doesn't settle it. Takes effect the next time you enter a zone."
             }
             Self::WalkWhileWinded => {
                 "Allow horizontal movement while stunned. Attacks, spells, items and jumping still obey stun restrictions."
@@ -551,6 +562,7 @@ impl Fix {
             | Self::RichLighting
             | Self::TorchShadows
             | Self::BetterWater
+            | Self::RevampedZones
             | Self::ReadWhileStanding
             | Self::ShowInvisible
             | Self::FloatingCombatText
@@ -615,6 +627,7 @@ impl Fix {
             | Self::RichLighting
             | Self::TorchShadows
             | Self::BetterWater
+            | Self::RevampedZones
             | Self::ShowInvisible
             | Self::FloatingCombatText
             | Self::TrackedCompass
@@ -663,6 +676,7 @@ impl Fix {
             | Self::ShowTimesInChat
             | Self::ClearView
             | Self::TorchShadows
+            | Self::RevampedZones
             | Self::WalkWhileWinded
             | Self::MoveWhileFeigned
             | Self::ActWhileCasting
@@ -846,6 +860,7 @@ mod tests {
                 Fix::RichLighting,
                 Fix::TorchShadows,
                 Fix::BetterWater,
+                Fix::RevampedZones,
                 Fix::WalkWhileWinded,
                 Fix::MoveWhileFeigned,
                 Fix::StaySittingWhenHit,
@@ -885,6 +900,7 @@ mod tests {
         for fix in [
             Fix::ClearView,
             Fix::TorchShadows,
+            Fix::RevampedZones,
             Fix::WalkWhileWinded,
             Fix::MoveWhileFeigned,
             Fix::KeepCampingWhenHit,
@@ -1055,9 +1071,10 @@ mod tests {
                 writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
             }
             let options = Options::read(&text, Options::default());
-            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 2);
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 3);
             assert!(options.qol.on(Fix::TrackedCompass));
             assert!(!options.qol.on(Fix::ActWhileCasting));
+            assert!(!options.qol.on(Fix::RevampedZones));
             for (index, key) in LEGACY_KEYS.iter().enumerate() {
                 let fix = Fix::from_key(key).expect("existing named option");
                 assert_eq!(fix.key(), *key);

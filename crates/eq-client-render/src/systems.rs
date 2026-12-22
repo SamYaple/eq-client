@@ -738,6 +738,7 @@ pub(super) fn install_overlays(app: &mut App) {
     entities::outline::register(app);
     crate::rich_light::register(app);
     crate::water::register(app);
+    eq_client_world::blended_ground::register(app);
     app.add_systems(
         Update,
         (profile_files::follow, map::follow_landmarks)

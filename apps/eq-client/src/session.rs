@@ -119,6 +119,8 @@ fn location_scope(login: &Login) -> Option<String> {
 pub struct SessionOptions {
     /// The installation, whose files a Titanium session's login checks.
     pub install: PathBuf,
+    /// The layout of the zone on screen, which the session's zone lines follow.
+    pub zone_layout: eq_client_assets::LayoutInForce,
     /// This client's settings directory, where it keeps what it must
     /// remember between runs, such as its last machine report's date.
     pub settings: Option<PathBuf>,
@@ -562,7 +564,10 @@ fn client(login: Login, options: &SessionOptions) -> Result<Client> {
     }
     // Which servers resolve same-zone pads from installed boundaries is the
     // networking layer's decision; the client only offers the installed data.
-    config.installed_zone_boundaries = Some(Arc::new(InstalledRegions(options.install.clone())));
+    config.installed_zone_boundaries = Some(Arc::new(InstalledRegions {
+        install: options.install.clone(),
+        layout: options.zone_layout.clone(),
+    }));
     // The `EQMac` program keeps its language minimum levels in itself; the
     // session trains languages on the Mac-era servers only with them
     // (6.597), so they are read from the installed program, shape-checked.
@@ -623,7 +628,10 @@ impl eq_network::client::InitialPlayerTrade for SavedPlayerTrade {
 /// Uses the same installed terrain archive as the scene for the admitted
 /// zone. The session asks only when a boundary resolved within that zone.
 #[derive(Debug)]
-struct InstalledRegions(PathBuf);
+struct InstalledRegions {
+    install: PathBuf,
+    layout: eq_client_assets::LayoutInForce,
+}
 
 impl InstalledZoneBoundaries for InstalledRegions {
     fn underworld_stand(
@@ -649,7 +657,8 @@ impl InstalledZoneBoundaries for InstalledRegions {
         use eq_client_assets::regions::ZoneLine;
         use eq_client_core::{WorldPosition, ZoneLineDestination, render_position};
 
-        let regions = eq_client_assets::load_zone_regions(&self.0, zone).ok()?;
+        let regions =
+            eq_client_assets::load_zone_regions(&self.install, zone, self.layout.get()).ok()?;
         let entry = regions.zone_line_at(render_position(to))?;
         if regions.zone_line_at(render_position(from)) == Some(entry) {
             return None;
