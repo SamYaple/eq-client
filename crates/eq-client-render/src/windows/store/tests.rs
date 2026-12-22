@@ -135,7 +135,7 @@ fn placements_survive_a_round_trip_through_the_file() {
     let text = encode(&layouts);
     assert!(text.starts_with(HEADER));
     assert!(text.contains("\tspellbook\n"));
-    assert_eq!(decode(&text), layouts);
+    assert_eq!(decode(&text).0, layouts);
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn resize_sizes_round_trip_while_legacy_and_invalid_sizes_keep_placements() {
         (super::super::WindowId::Chat, chat),
         (super::super::WindowId::Map, chat),
     ]);
-    assert_eq!(decode(&encode(&layouts)), layouts);
+    assert_eq!(decode(&encode(&layouts)).0, layouts);
     for size in [
         "",
         " default",
@@ -164,7 +164,7 @@ fn resize_sizes_round_trip_while_legacy_and_invalid_sizes_keep_placements() {
         let line = format!(
             "# eq-client window layouts v1\n35px 93.5px auto auto 0px 0px 0px 0px absolute minimized{size}\tchat\n"
         );
-        let loaded = decode(&line);
+        let loaded = decode(&line).0;
         let loaded = &loaded[&super::super::WindowId::Chat];
         assert_eq!(loaded.edges[..2], [px(35), px(93.5)]);
         assert!(loaded.minimized);
@@ -178,7 +178,7 @@ fn placements_saved_under_old_titles_are_kept() {
         "{HEADER}\n1px 2px auto auto 0px 0px 0px 0px absolute open\tSPELLBOOK [B]\n\
              3px 4px auto auto 0px 0px 0px 0px absolute minimized\tBUFFS\n"
     );
-    let layouts = decode(&text);
+    let layouts = decode(&text).0;
     assert_eq!(layouts[&super::super::WindowId::Spellbook].edges[0], px(1));
     assert!(layouts[&super::super::WindowId::Effects].minimized);
 }
@@ -194,7 +194,7 @@ fn server_dialog_geometry_stays_in_memory_while_other_windows_save() {
         (super::super::WindowId::ServerDialog, placed),
         (super::super::WindowId::Map, placed),
     ]));
-    let restored = decode(&text);
+    let restored = decode(&text).0;
     assert_eq!(restored.len(), 1);
     assert!(!restored.contains_key(&super::super::WindowId::ServerDialog));
     assert_eq!(restored[&super::super::WindowId::Map].size, placed.size);
@@ -210,7 +210,7 @@ fn windows_the_player_never_moved_are_not_kept() {
         super::super::WindowId::Effects,
         untouched,
     )]));
-    assert!(decode(&text).is_empty());
+    assert!(decode(&text).0.is_empty());
 }
 
 #[test]
@@ -225,24 +225,25 @@ fn unreadable_lines_are_skipped_without_losing_the_rest() {
              1px 2px auto auto 0px 0px 0px 0px absolute open\tno such window\n"
     );
     assert_eq!(
-        decode(&text).keys().collect::<Vec<_>>(),
+        decode(&text).0.keys().collect::<Vec<_>>(),
         [&super::super::WindowId::Chat]
     );
 }
 
 #[test]
 fn each_character_on_each_world_has_its_own_file() {
-    assert_eq!(file_name(None), SHARED);
+    let file = |profile| FILES.file(profile).unwrap();
+    assert_eq!(file(None), "windows.txt");
     let profile = CharacterProfile {
         world: "P1999Green".into(),
         character: "Example".into(),
     };
-    assert_eq!(file_name(Some(&profile)), "windows-P1999Green-Example.txt");
+    assert_eq!(file(Some(&profile)), "windows-P1999Green-Example.txt");
     let odd = CharacterProfile {
         world: "a/b".into(),
         character: "..".into(),
     };
-    assert_eq!(file_name(Some(&odd)), "windows-a_b-__.txt");
+    assert_eq!(file(Some(&odd)), "windows-a_b-__.txt");
 }
 
 fn player(name: &str) -> eq_client_core::PlayerState {
@@ -346,10 +347,10 @@ fn each_character_gets_its_own_placements_back_and_saves_changes() {
     std::fs::remove_dir_all(&directory).unwrap();
     assert_eq!(loaded, chat);
     assert_eq!(
-        decode(&written)[&super::super::WindowId::Chat].edges[0],
+        decode(&written).0[&super::super::WindowId::Chat].edges[0],
         px(12)
     );
-    assert_eq!(decode(&written)[&detached].edges[0], px(255));
+    assert_eq!(decode(&written).0[&detached].edges[0], px(255));
     assert_eq!(crate::chat::Groups::read(&written), groups);
     assert!(other.is_empty());
     assert_eq!(
@@ -372,9 +373,9 @@ fn a_height_only_resize_preserves_the_narrow_authored_width_on_restore() {
         dimensions: Vec2::new(350.0, 200.0),
     });
     let mut layouts = BTreeMap::from([(WindowId::Chat, chat)]);
-    assert!(!decode(&encode(&layouts)).contains_key(&WindowId::Effects));
+    assert!(!decode(&encode(&layouts)).0.contains_key(&WindowId::Effects));
     layouts.insert(WindowId::Effects, value);
-    let saved = decode(&encode(&layouts));
+    let saved = decode(&encode(&layouts)).0;
     assert_eq!(saved[&WindowId::Chat].size, layouts[&WindowId::Chat].size);
     let mut frame = Frame::default();
     frame.sizing(Some(71), Vec2::new(145.0, 395.0), Vec2::ZERO);
@@ -384,6 +385,49 @@ fn a_height_only_resize_preserves_the_narrow_authored_width_on_restore() {
     assert_eq!(frame.preferred_size(), None);
     frame.sizing(Some(72), Vec2::new(145.0, 395.0), Vec2::ZERO);
     assert_eq!(frame.preferred_size(), None);
+}
+
+#[test]
+fn a_newer_layout_file_is_left_alone_and_unread_lines_stay_in_ours() {
+    use super::super::WindowId;
+
+    let directory = crate::profile_files::Scratch::new();
+    let file = directory.0.join("windows.txt");
+    let placed = |header: &str| {
+        let mut text = encode(&BTreeMap::from([(WindowId::Chat, saved(px(71), false))]));
+        text = text.replacen(HEADER, header, 1);
+        text + "1px 2px auto auto 0px 0px 0px 0px absolute open default\ta later window\n"
+    };
+    for (header, ours) in [(HEADER, true), ("# eq-client window layouts v3", false)] {
+        let before = placed(header);
+        std::fs::write(&file, &before).unwrap();
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .init_resource::<Layouts>()
+            .init_resource::<Store>()
+            .init_resource::<super::super::DragState>()
+            .init_resource::<crate::profile_files::Profile>()
+            .insert_resource(crate::ViewerSettings(crate::ViewerConfig {
+                settings_directory: Some(directory.0.clone()),
+                ..Default::default()
+            }))
+            .add_systems(Update, persist);
+        app.update();
+        app.world_mut()
+            .resource_mut::<Layouts>()
+            .0
+            .insert(WindowId::Chat, saved(px(12), false));
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+        let after = std::fs::read_to_string(&file).unwrap();
+        if ours {
+            let (layouts, unknown) = decode(&after);
+            assert_eq!(layouts[&WindowId::Chat].edges[0], px(12));
+            assert_eq!(unknown, [before.lines().last().unwrap()]);
+        } else {
+            assert_eq!(after, before);
+        }
+    }
 }
 
 #[test]

@@ -307,7 +307,7 @@ struct Arguments {
     /// A sound font (`.sf2`) for the zones' music, which the installation
     /// plays as MIDI sequences; without one music is silent. Any `.sf2` the
     /// installation ships is not used: the synthesizer refuses those as they
-    /// stand (a stated departure).
+    /// stand.
     #[arg(long, env = "EQ_CLIENT_SOUNDFONT")]
     soundfont: Option<PathBuf>,
 

@@ -101,7 +101,7 @@ pub fn save(settings: &Path, root: &Path, kind: PackKind, ids: &[String]) -> io:
             "Pack settings exceed the size limit",
         ));
     }
-    write(settings, &settings.join(FILE), &text, Some(LIMIT as u64))
+    write(&settings.join(FILE), &text, Some(LIMIT as u64))
 }
 
 #[cfg(test)]

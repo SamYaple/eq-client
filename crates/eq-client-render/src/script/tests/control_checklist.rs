@@ -1,4 +1,4 @@
-use super::{app, clean, frame, request, start, submit_request, temporary};
+use super::{SETTLES, app, clean, frame, request, start, submit_request, temporary};
 use crate::{
     online::{OnlineState, testing as session},
     windows::{SelectorButton, Shown, WindowId, menu},
@@ -443,7 +443,7 @@ fn control_health_reports_local_exchange_errors_without_changing_checklist_rows(
         assert_eq!(bridge.channel_health(), "stalled");
         bridge.job.start(0, || Err("Synthetic file error".into()));
     }
-    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + SETTLES;
     loop {
         frame(&mut app, 0);
         if status(&app)["control_health"] == "io_error" {
@@ -504,7 +504,7 @@ fn export_captures_only_the_named_checklist_and_preserves_it_on_failure() {
 }
 
 fn wait_for_export(app: &mut App, field: &str) -> Value {
-    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + SETTLES;
     loop {
         frame(app, 0);
         let value = status(app)[field].clone();

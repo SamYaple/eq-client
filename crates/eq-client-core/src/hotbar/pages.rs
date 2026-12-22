@@ -5,7 +5,8 @@ use std::fmt::Write as _;
 /// Pages in one hotbar.
 pub const PAGES: usize = 10;
 /// File header for a hotbar containing all ten pages.
-const HEADER: &str = "# eq-client hotbar v2";
+/// The first line of a file of every page.
+pub const HEADER: &str = "# eq-client hotbar v2";
 
 fn slot_key(key: &str) -> Option<(usize, usize)> {
     let index = |number: &str, limit| {

@@ -2,13 +2,13 @@
 mod model;
 mod render;
 
-use crate::profile_files::{CharacterProfile, Profile, Store};
+use crate::profile_files::{CharacterProfile, FileKind, Profile, Store};
 use bevy::prelude::*;
 use model::{Presets, Request, ViewRect};
 pub(crate) use render::{Ready, WorldOverlay, local, prepare};
 use std::time::Instant;
 
-const SHARED: &str = "viewport.txt";
+const FILES: FileKind = FileKind::new("viewport").shared("viewport.txt");
 
 /// The local display choices; no installed configuration writer is involved.
 #[derive(Resource, Default)]
@@ -52,40 +52,23 @@ impl State {
     fn follow(
         &mut self,
         directory: Option<&std::path::PathBuf>,
-        profile: Option<CharacterProfile>,
+        profile: Option<&CharacterProfile>,
         now: Instant,
     ) {
-        self.store.retry(now);
-        if self.store.loaded && self.store.profile == profile {
-            return;
-        }
-        if self.store.loaded {
-            self.save(now);
-        } else {
-            self.store.open(directory);
-        }
-        self.store.profile = profile;
-        let text = self
+        let found = self
             .store
-            .read(&file_name(self.store.profile.as_ref()))
-            .or_else(|| self.store.read(SHARED))
-            .unwrap_or_default();
-        self.presets = Presets::read(&text);
-        self.store.loaded_text(self.presets.text());
+            .follow(&FILES, (directory, profile), now, false, || {
+                Some(self.presets.text())
+            });
+        if let Some(found) = found {
+            self.presets = Presets::read(&found.text().unwrap_or_default());
+            self.store.loaded_text(self.presets.text());
+        }
     }
 
     fn save(&mut self, now: Instant) {
-        let text = self.presets.text();
-        self.store
-            .save(file_name(self.store.profile.as_ref()), text, now);
+        self.store.save_own(&FILES, Some(self.presets.text()), now);
     }
-}
-
-fn file_name(profile: Option<&CharacterProfile>) -> String {
-    profile.map_or_else(
-        || SHARED.to_owned(),
-        |profile| crate::profile_files::exact_name("viewport", profile),
-    )
 }
 
 /// Load before input, so the first command cannot be overwritten by a profile load.
@@ -97,7 +80,7 @@ fn persist(
 ) {
     state.follow(
         settings.0.settings_directory.as_ref(),
-        profile.key(),
+        profile.key_ref(),
         real.now(),
     );
 }

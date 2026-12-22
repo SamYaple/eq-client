@@ -1,5 +1,6 @@
 //! One-time profile seeding, separate from saved-file parsing and ordinary defaults.
-use super::{CharacterProfile, Pages};
+use super::Pages;
+use crate::profile_files::CharacterProfile;
 use eq_client_core::hotbar::{Hotbar, PAGES, SLOTS};
 
 pub(super) const EMPTY: Pages = Pages([Hotbar([None; SLOTS]); PAGES]);

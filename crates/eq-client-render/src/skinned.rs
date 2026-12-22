@@ -749,6 +749,9 @@ fn prepare_size(
         effective.area.height.max(query_minimum.unwrap_or(0.0)),
     );
     state.sizing(sizing, authored, reflow::floor(id, authored));
+    if sizing.is_some() {
+        state.formerly_scoped(reflow::former_scope(skin, screen));
+    }
     let free = matches!(id.skin().resizing(), Some(Resizing::Free(_)));
     if let Some(size) = state.preferred_size().filter(|_| !free) {
         effective.area.width = size.x;

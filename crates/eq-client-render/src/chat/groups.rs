@@ -233,6 +233,11 @@ impl Groups {
         }
     }
 
+    /// Whether a line of the layout file is a group record.
+    pub(crate) fn writes(line: &str) -> bool {
+        line.starts_with(PREFIX)
+    }
+
     /// Older files have no group records. Keep every known channel even if a
     /// file was edited by hand or had fields from another client version.
     pub(crate) fn read(text: &str) -> Self {

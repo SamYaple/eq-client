@@ -20,13 +20,12 @@ pub(crate) mod window;
 
 use crate::chat::{ChatState, Said, system_line};
 use crate::hud::messages::Messages;
-use crate::profile_files::Store;
+use crate::profile_files::{FileKind, Found, Store};
 use bevy::prelude::*;
 use eq_client_core::contacts::{
     Contacts, ENTRY_LIMIT, FRIEND_NAME_LIMIT, LIST_LIMIT, NameList, Toggled, strings,
 };
 use eq_client_core::world::ClientWorld;
-use std::time::Instant;
 
 /// A contacts command the chat runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -262,8 +261,7 @@ impl AsMut<crate::profile_files::Store> for Files {
     }
 }
 
-/// The file prefix the lists are saved under.
-const FILE: &str = "contacts";
+const FILES: FileKind = FileKind::new("contacts");
 
 /// Loads the lists of whoever is playing and saves each change to their
 /// own file; the reply list stays through a change of character, as the
@@ -276,34 +274,18 @@ pub(crate) fn persist(
     real: crate::real_clock::RealClock,
 ) {
     let store = &mut files.0;
-    store.retry(real.now());
-    if store.loaded && store.profile == profile.key() {
-        if std::mem::take(&mut chat.contacts.changed) {
-            save(store, &chat.contacts.lists, real.now());
-        }
+    let found = store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        std::mem::take(&mut chat.contacts.changed),
+        || Some(chat.contacts.lists.text()),
+    );
+    let Some(found) = found else {
         return;
-    }
-    if store.loaded {
-        save(store, &chat.contacts.lists, real.now());
-    } else {
-        store.open(settings.0.settings_directory.as_ref());
-    }
-    chat.contacts.changed = false;
-    store.profile = profile.key();
-    let mut missing = false;
-    let saved = store.profile.as_ref().and_then(|profile| {
-        match store.read_result(&crate::profile_files::exact_name(FILE, profile)) {
-            Ok(text) => {
-                missing = text.is_none();
-                text
-            }
-            Err(error) => {
-                warn!("Could not read the character's friends and ignore lists: {error}");
-                None
-            }
-        }
-    });
-    let lists = match saved {
+    };
+    let missing = found == Found::Missing;
+    let lists = match found.text() {
         Some(text) => Contacts::read(&text),
         None if let Some(profile) = &store.profile => {
             let (friends, ignored) = settings
@@ -327,22 +309,12 @@ pub(crate) fn persist(
     chat.contacts.lists.ignored = lists.ignored;
     if missing {
         // A missing file needs an initial write, even if the previous
-        // character's lists happened to serialize identically. An unreadable
-        // existing file is not a missing file and gets no import write.
+        // character's lists happened to serialize identically.
         store.loaded_text(String::new());
-        save(store, &chat.contacts.lists, real.now());
+        store.save_own(&FILES, Some(chat.contacts.lists.text()), real.now());
     } else {
         store.loaded_text(chat.contacts.lists.text());
     }
-}
-
-/// Writes the lists to the profile's file when they changed.
-fn save(store: &mut Store, contacts: &Contacts, now: Instant) {
-    let Some(profile) = &store.profile else {
-        return;
-    };
-    let name = crate::profile_files::exact_name(FILE, profile);
-    store.save(name, contacts.text(), now);
 }
 
 /// The contact lists' files, without their systems.
@@ -421,7 +393,7 @@ mod tests {
             .resource::<profile_files::Profile>()
             .key()
             .unwrap();
-        let file = settings.join(profile_files::exact_name(FILE, &profile));
+        let file = settings.join(profile_files::exact_name("contacts", &profile));
         let saved = std::fs::read_to_string(&file).unwrap();
         assert!(Contacts::read(&saved).friends.contains("Alpha"));
         assert!(Contacts::read(&saved).ignored.contains("Pest"));

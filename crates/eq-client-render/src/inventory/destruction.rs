@@ -9,7 +9,7 @@
 //!   ini `Destroy` key is set; this client keeps the coin question separate from Fast Item Destroy.
 //! - On Yes it destroys the first kind on the cursor, in the order platinum,
 //!   gold, silver, copper, whole: one command, as the program sends one move.
-//! - Departure, labelled (6.512c): the program then clears every kind on its
+//! - Labelled departure `destroyed-coins-shown` (6.512c): the program then clears every kind on its
 //!   cursor, kinds it never told the server about included. This client
 //!   keeps those shown, as the server still holds them.
 use super::InventoryState;

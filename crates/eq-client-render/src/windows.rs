@@ -221,6 +221,8 @@ pub(super) struct Frame {
     /// Only an eligible effective layout may use this preference.
     size: Option<resize::Size>,
     resize_scope: Option<u64>,
+    /// The scope an earlier version saved this layout's size under.
+    former_scope: Option<u64>,
     layout_revision: u64,
     authored_size: Option<Vec2>,
     /// The least a resize leaves of the window, and the least saved size
@@ -249,9 +251,27 @@ impl Frame {
     /// and the least it may be left at.
     pub(crate) fn sizing(&mut self, scope: Option<u64>, authored: Vec2, floor: Vec2) {
         self.resize_scope = scope;
+        self.former_scope = None;
         self.floor = floor.max(resize::MINIMUM);
         self.authored_size = scope.map(|_| authored);
         self.layout_revision = self.layout_revision.wrapping_add(1);
+    }
+
+    /// Takes over a size saved under this layout's `former` scope.
+    pub(crate) fn formerly_scoped(&mut self, former: u64) {
+        self.former_scope = Some(former);
+        self.restore_size(self.size);
+    }
+
+    /// Takes a saved size, under the present scope where it was saved under
+    /// the former one.
+    fn restore_size(&mut self, size: Option<resize::Size>) {
+        self.size = size.map(|mut size| {
+            if Some(size.scope) == self.former_scope {
+                size.scope = self.resize_scope.unwrap_or(size.scope);
+            }
+            size
+        });
     }
 
     fn clear_size(&mut self, node: &mut Node) {

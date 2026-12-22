@@ -82,14 +82,21 @@ fn migrate_legacy_qol(text: &str, settings: &mut qol::Settings) {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        let fix = match key.trim() {
-            "stand_when_hit" => Fix::StaySittingWhenHit,
-            "take_environmental_damage" => Fix::IgnoreEnvironmentalDamage,
-            _ => continue,
+        let Some(fix) = legacy_qol(key.trim()) else {
+            continue;
         };
         if let Ok(on) = value.trim().parse::<bool>() {
             settings.set(fix, !on);
         }
+    }
+}
+
+/// The setting a former positive key was the opposite of.
+fn legacy_qol(key: &str) -> Option<Fix> {
+    match key {
+        "stand_when_hit" => Some(Fix::StaySittingWhenHit),
+        "take_environmental_damage" => Some(Fix::IgnoreEnvironmentalDamage),
+        _ => None,
     }
 }
 
@@ -916,8 +923,8 @@ pub struct Options {
     /// See [`Level::SoundRealism`].
     pub sound_realism: u16,
     /// The chat's font size, 0 to 6, as `/chatfontsize` sets it; none
-    /// keeps the one the official UI file names. Labelled departure: the
-    /// official client sets only the active chat window's size and keeps it
+    /// keeps the one the official UI file names. Labelled departure
+    /// `one-chat-font-size`: the official client sets only the active chat window's size and keeps it
     /// with that window's layout (read R49-22c, 0x46b099); this client sets
     /// one size for the whole chat and keeps it per character.
     pub chat_font_size: Option<u8>,
@@ -1357,96 +1364,105 @@ impl Options {
     /// read, or an option it does not name, keeps the default.
     #[must_use]
     pub fn read(text: &str, defaults: Self) -> Self {
+        Self::read_keeping(text, defaults).0
+    }
+
+    /// [`Self::read`], and the lines naming no option of this client, such
+    /// as a newer one's, for the file to keep.
+    #[must_use]
+    pub fn read_keeping(text: &str, defaults: Self) -> (Self, Vec<String>) {
         let mut options = defaults;
         migrate_legacy_qol(text, &mut options.qol);
         // The file's Luclin model keys, laid over the seed once read.
         let mut file_models: Option<LuclinModels> = None;
+        let mut unknown = Vec::new();
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
-            if options.read_chat_setting(key.trim(), value.trim())
-                || options.presentation.read(key.trim(), value.trim())
-            {
-                continue;
-            }
-            if key.trim() == LUCLIN_MODELS || key.trim() == CLASSIC_MODELS {
+            let (key, value) = (key.trim(), value.trim());
+            if key == LUCLIN_MODELS || key == CLASSIC_MODELS {
                 let keys = file_models.get_or_insert(LuclinModels::NONE);
-                keys.read(value, key.trim() == LUCLIN_MODELS);
-                continue;
-            }
-            if key.trim() == ALL_LUCLIN_MODELS_OFF {
-                if let Ok(off) = value.trim().parse() {
-                    options.luclin_models.all_off = off;
-                }
-                continue;
-            }
-            if key.trim() == SHOW_NAMES {
-                if let Some(level) = ShowNames::parse(value) {
-                    options.show_names = level;
-                }
-                continue;
-            }
-            if key.trim() == LOOT_NO_DROP {
-                if let Ok(level) = value.trim().parse() {
-                    options.loot_no_drop = LootNoDrop::from_level(level);
-                }
-                continue;
-            }
-            if key.trim() == NO_SAFE_DROP {
-                options.no_safe_drop = value
-                    .trim()
-                    .parse::<i8>()
-                    .map_or(NoSafeDrop::Ask, NoSafeDrop::from_saved);
-                continue;
-            }
-            if key.trim() == PLAYER_TRADE {
-                options.player_trade = match value.trim() {
-                    "everyone" => PlayerTrade::Everyone,
-                    "party_only" => PlayerTrade::PartyOnly,
-                    "no_one" => PlayerTrade::NoOne,
-                    _ => options.player_trade,
-                };
-                continue;
-            }
-            if key.trim() == CHANNEL_AUTOJOIN {
-                options.channel_autojoin = AutoJoin::new(value);
-                continue;
-            }
-            if key.trim() == ATTACK_ON_ASSIST {
-                if let Ok(on) = value.trim().parse() {
-                    options.attack_on_assist = on;
-                }
-                continue;
-            }
-            if options.read_track_option(key.trim(), value.trim()) {
-                continue;
-            }
-            if options.chat_filters.read(key.trim(), value) {
-                continue;
-            }
-            if let Some(level) = Level::ALL
-                .into_iter()
-                .find(|level| level.key() == key.trim())
-            {
-                if let Some(number) = level.parse(value) {
-                    options.set_level(level, number);
-                }
-                continue;
-            }
-            let on = match value.trim() {
-                "true" => true,
-                "false" => false,
-                _ => continue,
-            };
-            if let Some(toggle) = Toggle::all().find(|toggle| toggle.key() == key.trim()) {
-                options.set(toggle, on);
+                keys.read(value, key == LUCLIN_MODELS);
+            } else if !options.read_line(key, value) && legacy_qol(key).is_none() {
+                unknown.push(line.to_owned());
             }
         }
         if let Some(keys) = file_models {
             options.luclin_models = keys.over(options.luclin_models);
         }
-        options
+        (options, unknown)
+    }
+
+    /// Reads one option's line; whether the key was one.
+    fn read_line(&mut self, key: &str, value: &str) -> bool {
+        match key {
+            ALL_LUCLIN_MODELS_OFF => {
+                if let Ok(off) = value.parse() {
+                    self.luclin_models.all_off = off;
+                }
+            }
+            SHOW_NAMES => {
+                if let Some(level) = ShowNames::parse(value) {
+                    self.show_names = level;
+                }
+            }
+            LOOT_NO_DROP => {
+                if let Ok(level) = value.parse() {
+                    self.loot_no_drop = LootNoDrop::from_level(level);
+                }
+            }
+            NO_SAFE_DROP => {
+                self.no_safe_drop = value
+                    .parse::<i8>()
+                    .map_or(NoSafeDrop::Ask, NoSafeDrop::from_saved);
+            }
+            PLAYER_TRADE => {
+                self.player_trade = match value {
+                    "everyone" => PlayerTrade::Everyone,
+                    "party_only" => PlayerTrade::PartyOnly,
+                    "no_one" => PlayerTrade::NoOne,
+                    _ => self.player_trade,
+                };
+            }
+            CHANNEL_AUTOJOIN => self.channel_autojoin = AutoJoin::new(value),
+            ATTACK_ON_ASSIST => {
+                if let Ok(on) = value.parse() {
+                    self.attack_on_assist = on;
+                }
+            }
+            _ => {
+                return self.read_chat_setting(key, value)
+                    || self.presentation.read(key, value)
+                    || self.read_track_option(key, value)
+                    || self.chat_filters.read(key, value)
+                    || self.read_level(key, value)
+                    || self.read_toggle(key, value);
+            }
+        }
+        true
+    }
+
+    /// Reads a slider's line; whether the key was one.
+    fn read_level(&mut self, key: &str, value: &str) -> bool {
+        let level = Level::ALL.into_iter().find(|level| level.key() == key);
+        if let Some(level) = level
+            && let Some(number) = level.parse(value)
+        {
+            self.set_level(level, number);
+        }
+        level.is_some()
+    }
+
+    /// Reads a checkbox's line; whether the key was one.
+    fn read_toggle(&mut self, key: &str, value: &str) -> bool {
+        let toggle = Toggle::all().find(|toggle| toggle.key() == key);
+        if let Some(toggle) = toggle
+            && let Ok(on) = value.parse()
+        {
+            self.set(toggle, on);
+        }
+        toggle.is_some()
     }
 
     /// Reads a track window option's line; whether the key was one of those.

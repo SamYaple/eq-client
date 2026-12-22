@@ -24,7 +24,7 @@
 //! so only a world entry checks for unread articles.
 use crate::{
     online::OnlineState,
-    profile_files::Store,
+    profile_files::{FileKind, Store},
     windows::{Shown, Stack, WindowId},
 };
 use bevy::prelude::*;
@@ -34,7 +34,7 @@ const WINDOW: WindowId = WindowId::Story;
 /// The longest title the program keeps from an article's first line.
 const LONGEST_TITLE: usize = 2047;
 /// The file this client keeps `LastRead` and `Automatic` in.
-const NEWS_FILE: &str = "news.txt";
+const FILES: FileKind = FileKind::new("news").shared("news.txt");
 /// "You have unread story-line article(s)..." (eqstr 3187), colour 0xf.
 const UNREAD: u32 = 3187;
 const UNREAD_COLOUR: u32 = 0xf;
@@ -265,9 +265,14 @@ fn load(
     real: crate::real_clock::RealClock,
 ) {
     let stories = &mut *stories;
-    stories.store.retry(real.now());
-    if !stories.store.loaded {
-        stories.store.open(settings.0.settings_directory.as_ref());
+    let found = stories.store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), None),
+        real.now(),
+        true,
+        || Some(stories.news.text()),
+    );
+    if let Some(found) = found {
         let official = settings.0.official_settings().map(|official| {
             let options = official.options();
             (options.news_last_read, options.news_automatic)
@@ -277,10 +282,7 @@ fn load(
             news.last_read = last_read.map_or(news.last_read, i64::from);
             news.automatic = automatic.unwrap_or(news.automatic);
         }
-        stories.news = stories
-            .store
-            .read(NEWS_FILE)
-            .map_or(news, |text| news.read(&text));
+        stories.news = found.text().map_or(news, |text| news.read(&text));
         stories.store.loaded_text(stories.news.text());
     }
     if stories.articles.is_none()
@@ -289,8 +291,6 @@ fn load(
         stories.articles = Some(scan(directory));
         stories.revision += 1;
     }
-    let text = stories.news.text();
-    stories.store.save(NEWS_FILE.to_owned(), text, real.now());
 }
 
 /// At each world entry, while an article is unread: says so in the chat,

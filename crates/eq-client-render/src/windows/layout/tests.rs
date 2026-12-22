@@ -1,6 +1,42 @@
 use super::*;
 
 #[test]
+fn a_size_saved_under_the_former_scope_moves_to_the_present_one() {
+    for known in [true, false] {
+        let mut app = App::new();
+        app.init_resource::<Layouts>().add_systems(Update, remember);
+        let (frame, _) = window(&mut app, 240.0);
+        let mut state = app.world_mut().get_mut::<Frame>(frame).unwrap();
+        state.sizing(Some(9), Vec2::new(400.0, 240.0), Vec2::ZERO);
+        if known {
+            state.formerly_scoped(7);
+        }
+        let saved = super::super::resize::Size {
+            scope: 7,
+            dimensions: Vec2::new(610.0, 320.0),
+        };
+        app.world_mut().resource_mut::<Layouts>().0.insert(
+            super::super::WindowId::Chat,
+            Saved {
+                entity: Entity::PLACEHOLDER,
+                edges: [px(41), px(63), Val::Auto, Val::Auto],
+                margin: UiRect::ZERO,
+                position_type: PositionType::Absolute,
+                minimized: false,
+                placed: true,
+                size: Some(saved),
+            },
+        );
+        app.update();
+        let kept = app.world().resource::<Layouts>().0[&super::super::WindowId::Chat].size;
+        let scope = if known { 9 } else { 7 };
+        assert_eq!(kept, Some(super::super::resize::Size { scope, ..saved }));
+        let width = app.world().get::<Node>(frame).unwrap().width;
+        assert_eq!(width == px(610), known);
+    }
+}
+
+#[test]
 fn resize_size_restores_only_for_the_eligible_layout_and_keeps_full_minimized_height() {
     for scope in [Some(7), Some(8), None] {
         let mut app = App::new();

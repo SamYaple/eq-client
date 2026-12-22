@@ -44,13 +44,15 @@ struct Editor {
     status: String,
 }
 
+/// The file prefix the personal notes are saved under.
+const FILE: &str = "guild-notes";
+
 #[derive(Resource)]
 pub(crate) struct State {
     editor: Editor,
     store: Store,
     personal: BTreeMap<String, String>,
     show_offline: bool,
-    readable: bool,
 }
 
 impl AsMut<crate::profile_files::Store> for State {
@@ -66,7 +68,6 @@ impl Default for State {
             store: Store::default(),
             personal: BTreeMap::new(),
             show_offline: true,
-            readable: true,
         }
     }
 }
@@ -84,7 +85,7 @@ impl State {
     }
 
     pub(super) fn status(&self) -> &str {
-        if !self.readable {
+        if !self.readable() {
             return "Could not read personal notes for this profile.";
         }
         &self.editor.status
@@ -103,12 +104,11 @@ impl State {
         self.editor = Editor::default();
         self.personal.clear();
         self.show_offline = true;
-        self.readable = true;
         let Some(profile) = self.store.profile.as_ref() else {
             return;
         };
-        let file = profile_files::exact_name("guild-notes", profile);
-        match self.store.read_result(&file) {
+        let file = profile_files::exact_name(FILE, profile);
+        match self.store.load(&file) {
             Ok(Some(text)) => match serde_json::from_str::<(bool, BTreeMap<String, String>)>(&text)
             {
                 Ok((show, personal)) => {
@@ -116,18 +116,25 @@ impl State {
                     self.personal = personal;
                     self.store.loaded_text(text);
                 }
-                Err(_) => self.readable = false,
+                Err(error) => self.store.protect(&file, &error.to_string()),
             },
             Ok(None) => self.store.loaded_text(String::new()),
-            Err(_) => self.readable = false,
+            Err(_) => {}
         }
     }
 
+    /// Whether the profile's personal notes loaded, so an edit can be saved.
+    fn readable(&self) -> bool {
+        self.store.profile.as_ref().is_none_or(|profile| {
+            !self
+                .store
+                .protected(&profile_files::exact_name(FILE, profile))
+        })
+    }
+
     fn persist(&mut self, now: Instant) {
-        if let Some(profile) = &self.store.profile
-            && self.readable
-        {
-            let file = profile_files::exact_name("guild-notes", profile);
+        if let Some(profile) = &self.store.profile {
+            let file = profile_files::exact_name(FILE, profile);
             if let Ok(text) = serde_json::to_string(&(self.show_offline, &self.personal)) {
                 self.store.save(file, text, now);
             }
@@ -165,7 +172,7 @@ impl State {
             s.current(world)
                 && match field {
                     Field::Public => s.can_edit_public_note(world),
-                    Field::Personal => self.readable && self.store.profile.is_some(),
+                    Field::Personal => self.readable() && self.store.profile.is_some(),
                 }
         })
     }

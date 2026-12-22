@@ -9,7 +9,7 @@ use crate::{abilities::Ability, inventory::InventorySlot, knights::KnightAbility
 use std::fmt::Write as _;
 mod initial;
 mod pages;
-pub use pages::{PAGES, Pages};
+pub use pages::{HEADER as PAGES_HEADER, PAGES, Pages};
 
 /// The first line of a hotbar file.
 pub const HEADER: &str = "# eq-client hotbar v1";

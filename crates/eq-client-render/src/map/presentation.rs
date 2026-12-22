@@ -1,11 +1,10 @@
 //! Per-character map appearance, independent of installed skin and game protocol.
 use crate::{
-    profile_files::{Profile, Store},
+    profile_files::{FileKind, Profile, Store},
     theme,
     windows::{self, WindowId},
 };
 use bevy::prelude::*;
-use std::time::Instant;
 
 /// Help shared by the Map and Options controls.
 pub(crate) const OUTLINES_TOOLTIP: &str = "Outline tracked names through walls in the game view.";
@@ -14,7 +13,7 @@ pub(crate) const OUTLINES_TOOLTIP: &str = "Outline tracked names through walls i
 #[derive(Component)]
 pub(crate) struct OutlineCheckbox;
 
-const SHARED: &str = "map-view.txt";
+const FILES: FileKind = FileKind::new("map-view").sanitized().shared("map-view.txt");
 /// Neutral dark backing for a map left over the world, faded by the BG control.
 pub(super) const OVERLAY: Color = Color::srgb_u8(16, 20, 26);
 
@@ -146,38 +145,17 @@ pub(crate) fn persist(
     real: crate::real_clock::RealClock,
 ) {
     let state = state.bypass_change_detection();
-    state.store.retry(real.now());
-    if state.store.loaded && state.store.profile == profile.key() {
-        if state.dirty {
-            save(state, real.now());
-        }
-        return;
+    let found = state.store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        std::mem::take(&mut state.dirty),
+        || Some(state.options.text()),
+    );
+    if let Some(found) = found {
+        state.options = Options::read(&found.text().unwrap_or_default());
+        state.store.loaded_text(state.options.text());
     }
-    if state.store.loaded {
-        save(state, real.now());
-    } else {
-        state.store.open(settings.0.settings_directory.as_ref());
-    }
-    state.store.profile = profile.key();
-    let text = state
-        .store
-        .read(&file_name(&state.store))
-        .or_else(|| state.store.read(SHARED))
-        .unwrap_or_default();
-    state.options = Options::read(&text);
-    state.store.loaded_text(state.options.text());
-    state.dirty = false;
-}
-
-fn file_name(store: &Store) -> String {
-    crate::profile_files::name("map-view", SHARED, store.profile.as_ref())
-}
-
-fn save(state: &mut Presentation, now: Instant) {
-    state
-        .store
-        .save(file_name(&state.store), state.options.text(), now);
-    state.dirty = false;
 }
 
 pub(crate) fn actions(

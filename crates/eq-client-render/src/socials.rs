@@ -27,7 +27,7 @@ use crate::{
     hud::hotbar::{self, Action, Bindings, Slot},
     online::OnlineState,
     outbox::Outbox,
-    profile_files::{self, Profile, Store},
+    profile_files::{self, FileKind, Found, Profile, Store},
 };
 use bevy::prelude::*;
 use std::{sync::Arc, time::Instant};
@@ -217,13 +217,7 @@ impl State {
     }
 
     fn save(&mut self, now: Instant) {
-        if let Some(profile) = self.file.profile.as_ref() {
-            self.file.save(
-                profile_files::exact_name("socials", profile),
-                self.catalog.text(),
-                now,
-            );
-        }
+        self.file.save_own(&FILES, Some(self.catalog.text()), now);
     }
 
     fn changed(&mut self, id: u32, now: Instant) {
@@ -357,6 +351,8 @@ impl State {
     }
 }
 
+const FILES: FileKind = FileKind::new("socials");
+
 /// Follow the same profile owner and retrying settings store as the hotbar.
 pub(super) fn prepare(
     settings: Res<crate::ViewerSettings>,
@@ -364,29 +360,28 @@ pub(super) fn prepare(
     mut state: ResMut<State>,
     real: crate::real_clock::RealClock,
 ) {
-    state.file.retry(real.now());
-    if !state.file.loaded {
-        state.file.open(settings.0.settings_directory.as_ref());
-    }
-    if state.file.profile.as_ref() == profile.key_ref() {
+    let state = &mut *state;
+    let found = state.file.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        false,
+        || None,
+    );
+    let Some(found) = found else {
         return;
-    }
+    };
     state.cancel("profile changed");
-    state.file.profile = profile.key();
     state.catalog = Catalog::default();
     state.page = 0;
     state.load_error = None;
-    let Some(profile) = state.file.profile.as_ref() else {
+    let Some(profile) = state.file.profile.clone() else {
         state.file.loaded_text(String::new());
         return;
     };
-    let name = profile_files::exact_name("socials", profile);
-    let saved = state
-        .file
-        .read_result(&name)
-        .map_err(|error| format!("Could not read social settings. {error}"));
-    let catalog = match saved {
-        Ok(None) => {
+    let name = profile_files::exact_name("socials", &profile);
+    let catalog = match found {
+        Found::Missing => {
             let records = settings
                 .0
                 .official_settings()
@@ -404,13 +399,13 @@ pub(super) fn prepare(
                 }
             }
         }
-        Ok(Some(text)) => Catalog::read(&text),
-        Err(error) => Err(error),
+        Found::Unreadable => Err("Could not read social settings.".into()),
+        found => Catalog::read(&found.text().unwrap_or_default()),
     };
     match catalog {
         Ok(catalog) => state.catalog = catalog,
         Err(error) => {
-            warn!("{error}");
+            state.file.protect(&name, &error);
             state.load_error = Some(error);
         }
     }

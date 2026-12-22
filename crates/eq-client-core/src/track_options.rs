@@ -5,8 +5,8 @@
 //! `TrackPlayers`), saved as each command changes them, and reads the
 //! filter mask from `TrackFilterType` at startup only; this client keeps
 //! them with each character's options, seeded once from an installed
-//! `eqclient.ini` (labelled departure: per character, not per
-//! installation).
+//! `eqclient.ini` (labelled departure `track-options-per-character`: not
+//! per installation).
 use crate::combat::ConColor;
 
 /// How a Ranger's track list is ordered: `/tracksort` (0x47137e).

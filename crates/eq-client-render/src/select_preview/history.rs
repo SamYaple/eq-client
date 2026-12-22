@@ -29,13 +29,11 @@ struct Known {
     location: Option<Location>,
     dirty: bool,
     saved: Option<Instant>,
-    writable: bool,
 }
 
 impl Known {
     fn flush(&mut self, now: Instant) {
         if self.dirty
-            && self.writable
             && let Some(location) = &self.location
         {
             self.store.save(self.file.clone(), encode(location), now);
@@ -87,8 +85,7 @@ impl History {
             let mut store = profile_files::Store::default();
             store.open(directory.as_ref());
             store.protect_existing_size(FILE_BYTES);
-            let read = store.read_bounded(&file, FILE_BYTES);
-            let writable = read.is_ok();
+            let read = store.load_bounded(&file, FILE_BYTES);
             let location = read.ok().flatten().and_then(|text| decode(&text));
             store.loaded_text(location.as_ref().map_or_else(String::new, encode));
             Known {
@@ -97,7 +94,6 @@ impl History {
                 location,
                 dirty: false,
                 saved: None,
-                writable,
             }
         })
     }

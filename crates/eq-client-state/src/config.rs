@@ -120,8 +120,8 @@ pub struct ViewerConfig {
     /// for the sessions' machine report.
     pub display: eq_client_core::machine::DisplaySnapshot,
     /// The sound font the zones' music plays on; None leaves music silent.
-    /// The program's own instruments are not used (a stated departure,
-    /// item 6.503).
+    /// The program's own instruments are not used (labelled departure
+    /// `music-sound-font`, item 6.503).
     pub music_soundfont: Option<PathBuf>,
     /// Whether the installation holds a `nosound.txt`, which turns the
     /// official client's sound off (read R49-7 c). Set at start; this client

@@ -139,7 +139,7 @@ pub(crate) fn present(
                 }
             }
             Label::Status => {
-                if !state.writable {
+                if !state.writable() {
                     "Landmarks need a character profile and readable settings".into()
                 } else if state
                     .scope

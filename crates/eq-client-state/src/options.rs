@@ -1,16 +1,18 @@
 //! The player's options: loaded for whoever is playing, saved as they
 //! change, and told to the session where it acts on them.
-use crate::profile_files::{CharacterProfile, Store};
+use crate::profile_files::{CharacterProfile, FileKind, Store};
 use bevy::prelude::*;
 use eq_client_core::food::FoodCommand;
 use eq_client_core::options::{Options, Toggle};
 use eq_client_core::settings::SettingCommand;
 use eq_client_core::{exchange::PlayerTrade, food::AutoEat};
 use eq_client_core::{exchange::TradeCommand, stamp::Stamp};
-use std::time::Instant;
 
-/// The file a character with none of their own starts from.
-pub const SHARED: &str = "options.txt";
+/// The options' files. A character with none starts from the shared one.
+pub const FILES: FileKind = FileKind::new("options")
+    .sanitized()
+    .shared("options.txt")
+    .versioned(eq_client_core::options::HEADER);
 
 /// The options in effect, and where they are kept.
 #[derive(Resource)]
@@ -84,8 +86,6 @@ impl OptionsState {
         self
     }
 
-    /// Options read from a character's saved `text` over the defaults, with
-    /// the run's forced settings on.
     /// The options `text` gives, over the defaults, with forced fixes on.
     pub fn read(&self, text: &str) -> Options {
         self.with_forced(Options::read(text, self.defaults))
@@ -100,11 +100,7 @@ impl OptionsState {
 
     /// Launch overrides affect presentation/session choices, never the file.
     fn persisted_options(&self) -> Options {
-        let mut options = self.options;
-        for fix in &self.forced_qol {
-            options.qol.set(*fix, self.forced_base.on(*fix));
-        }
-        options
+        persisted(self.options, &self.forced_qol, &self.forced_base)
     }
 
     /// For a test: the options in effect are `profile`'s, as after their
@@ -141,12 +137,7 @@ impl OptionsState {
         if self.store.loaded && self.store.profile.as_ref() == profile {
             return self.options;
         }
-        let text = self
-            .store
-            .read(&file_name(profile))
-            .or_else(|| self.store.read(SHARED))
-            .unwrap_or_default();
-        self.read(&text)
+        self.read(&self.store.peek(&FILES, profile).unwrap_or_default())
     }
 
     /// Notes the server filters given at the character list for the
@@ -173,10 +164,7 @@ impl OptionsState {
             unopened.directory = directory.cloned();
             &unopened
         };
-        let text = store
-            .read(&file_name(profile))
-            .or_else(|| store.read(SHARED))
-            .unwrap_or_default();
+        let text = store.peek(&FILES, profile).unwrap_or_default();
         Options::read(&text, self.defaults)
     }
 }
@@ -220,44 +208,44 @@ pub fn persist(
     real: crate::real_clock::RealClock,
 ) {
     let changed = state.is_changed();
-    state.bypass_change_detection().store.retry(real.now());
-    if state.store.loaded && !profile.is_changed() {
-        if changed {
-            save(state.bypass_change_detection(), real.now());
-        }
+    let OptionsState {
+        options,
+        store,
+        forced_qol,
+        forced_base,
+        ..
+    } = state.bypass_change_detection();
+    let found = store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        changed,
+        || Some(persisted(*options, forced_qol, forced_base).text()),
+    );
+    let Some(found) = found else {
         return;
-    }
-    if state.store.loaded {
-        save(&mut state, real.now());
-    } else {
-        state.store.open(settings.0.settings_directory.as_ref());
-    }
+    };
     let state = &mut *state;
-    state.store.profile = profile.key();
-    // A character with no options of their own starts from the shared file.
-    let text = state
-        .store
-        .read(&file_name(state.store.profile.as_ref()))
-        .or_else(|| state.store.read(SHARED))
-        .unwrap_or_default();
-    let saved = Options::read(&text, state.defaults);
+    let text = found.text().unwrap_or_default();
+    let (saved, unknown) = Options::read_keeping(&text, state.defaults);
     state.forced_base = saved.qol;
     state.options = state.with_forced(saved);
     state.track_filter = state.options.track_filter;
     let text = state.persisted_options().text();
     state.store.loaded_text(text);
+    state.store.keep_lines(unknown);
 }
 
-/// Writes the options to the profile's file when they changed since last time.
-fn save(state: &mut OptionsState, now: Instant) {
-    let name = file_name(state.store.profile.as_ref());
-    let text = state.persisted_options().text();
-    state.store.save(name, text, now);
-}
-
-/// The shared file, or the profile's own.
-pub fn file_name(profile: Option<&CharacterProfile>) -> String {
-    crate::profile_files::name("options", SHARED, profile)
+/// `options` as the player saved them, beneath this run's forced settings.
+fn persisted(
+    mut options: Options,
+    forced: &[eq_client_core::qol::Fix],
+    base: &eq_client_core::qol::Settings,
+) -> Options {
+    for fix in forced {
+        options.qol.set(*fix, base.on(*fix));
+    }
+    options
 }
 
 /// Tells each admission what the session may eat and drink on its own, and

@@ -372,6 +372,7 @@ pub fn run(
     mut config: ViewerConfig,
     source: Source,
 ) -> i32 {
+    profile_files::save_in_background();
     config.no_sound = holds_no_sound(config.eq_directory.as_deref());
     if config.no_sound {
         info!("Sound is off: the installation holds nosound.txt");

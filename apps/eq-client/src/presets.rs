@@ -4,6 +4,7 @@
 //! The file is the player's to edit; the client writes it back only to
 //! remember the last account and world used and the installation each
 //! needs, never a password.
+use eq_client_core::atomic_file;
 use eq_network::client::ServerProtocol;
 use std::{
     fmt::Write as _,
@@ -64,6 +65,9 @@ pub struct Presets {
     pub last: Option<String>,
     /// The presets, in the file's order.
     pub list: Vec<Preset>,
+    /// Whether the file is there and could not be read, so that these
+    /// presets, for this run only, are never saved over the player's own.
+    unread: bool,
 }
 
 impl Presets {
@@ -89,7 +93,11 @@ impl Presets {
             environment.apply(preset);
             last = Some(preset.name.clone());
         }
-        Self { last, list: seeds }
+        Self {
+            last,
+            list: seeds,
+            unread: false,
+        }
     }
 
     /// Reads the file's text. Lines it does not understand are skipped, and
@@ -99,6 +107,7 @@ impl Presets {
         let mut presets = Self {
             last: None,
             list: Vec::new(),
+            unread: false,
         };
         let mut current: Option<Section> = None;
         for line in text.lines().map(str::trim) {
@@ -181,38 +190,38 @@ impl Presets {
 
     /// The presets in the settings folder: the file there, or, without one,
     /// the seeded presets, which are written there for the player to edit.
-    /// Without a settings folder, the seeded presets, kept nowhere.
+    /// Without a settings folder, or where the file there cannot be read,
+    /// the seeded presets, kept nowhere.
     pub fn load(directory: Option<&Path>, environment: &Endpoint) -> Self {
         let Some(directory) = directory else {
             return Self::seeded(environment);
         };
-        match std::fs::read(directory.join(FILE)) {
-            Ok(bytes) => Self::read(&String::from_utf8_lossy(&bytes)),
+        let presets = match std::fs::read(directory.join(FILE)) {
+            Ok(bytes) => return Self::read(&String::from_utf8_lossy(&bytes)),
             Err(error) => {
+                let mut presets = Self::seeded(environment);
                 if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!("Cannot read the login servers' file: {error}");
+                    tracing::warn!(
+                        "Cannot read the login servers' file, so nothing is saved to it: {error}"
+                    );
+                    presets.unread = true;
                 }
-                let presets = Self::seeded(environment);
-                presets.save(Some(directory));
                 presets
             }
-        }
+        };
+        presets.save(Some(directory));
+        presets
     }
 
     /// Writes the presets to the settings folder, in one step, so a crash
     /// never leaves half a file. A failure is logged, and the presets live
     /// on for this run.
     pub fn save(&self, directory: Option<&Path>) {
-        let Some(directory) = directory else {
+        let Some(directory) = directory.filter(|_| !self.unread) else {
             return;
         };
-        let written = std::fs::create_dir_all(directory).and_then(|()| {
-            let path = directory.join(FILE);
-            let partial = path.with_extension("tmp");
-            std::fs::write(&partial, self.text())?;
-            std::fs::rename(&partial, &path)
-        });
-        if let Err(error) = written {
+        let text = self.text();
+        if let Err(error) = atomic_file::replace(&directory.join(FILE), text.as_bytes()) {
             tracing::warn!("Cannot save the login servers' file: {error}");
         }
     }
@@ -556,5 +565,29 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
         assert_eq!(seeded.list.len(), 4);
         assert_eq!(reread, changed);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_replaced() {
+        let directory =
+            std::env::temp_dir().join(format!("eq-client-presets-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        // A folder of the file's name refuses the read on every system, and
+        // an empty one would give way to a renamed file on some.
+        let kept = directory.join(FILE).join("kept");
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::fs::write(&kept, "mine").unwrap();
+        let mut presets = Presets::load(Some(&directory), &Endpoint::default());
+        assert_eq!(presets.list.len(), 4, "this run still offers the seeds");
+        assert!(presets.unread);
+        presets.name_installation(0, Path::new("C:/EverQuest"));
+        presets.save(Some(&directory));
+        let names: Vec<_> = std::fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [FILE], "and leaves no staging file");
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "mine");
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

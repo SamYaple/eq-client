@@ -2,13 +2,15 @@
 use crate::{
     chat::{ChatState, Said},
     online::OnlineState,
-    profile_files::{Profile, Store},
+    profile_files::{FileKind, Profile, Store},
 };
 use bevy::prelude::*;
 use eq_client_core::{SpawnKind, maps::Watches, world::ClientWorld};
-use std::{collections::BTreeSet, time::Instant};
+use std::collections::BTreeSet;
 
-const SHARED: &str = "map-watches.txt";
+const FILES: FileKind = FileKind::new("map-watches")
+    .sanitized()
+    .shared("map-watches.txt");
 
 #[derive(Resource, Default)]
 pub(crate) struct WatchState {
@@ -98,40 +100,19 @@ pub(crate) fn persist(
     real: crate::real_clock::RealClock,
 ) {
     let state = state.bypass_change_detection();
-    state.store.retry(real.now());
-    if state.store.loaded && state.store.profile == profile.key() {
-        if state.dirty {
-            save(state, real.now());
-        }
-        return;
+    let found = state.store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        std::mem::take(&mut state.dirty),
+        || Some(state.names.text()),
+    );
+    if let Some(found) = found {
+        state.names = Watches::read(&found.text().unwrap_or_default());
+        state.store.loaded_text(state.names.text());
+        state.tracker = Tracker::default();
+        state.last_alert.clear();
     }
-    if state.store.loaded {
-        save(state, real.now());
-    } else {
-        state.store.open(settings.0.settings_directory.as_ref());
-    }
-    state.store.profile = profile.key();
-    let text = state
-        .store
-        .read(&file_name(&state.store))
-        .or_else(|| state.store.read(SHARED))
-        .unwrap_or_default();
-    state.names = Watches::read(&text);
-    state.store.loaded_text(state.names.text());
-    state.dirty = false;
-    state.tracker = Tracker::default();
-    state.last_alert.clear();
-}
-
-fn file_name(store: &Store) -> String {
-    crate::profile_files::name("map-watches", SHARED, store.profile.as_ref())
-}
-
-fn save(state: &mut WatchState, now: Instant) {
-    state
-        .store
-        .save(file_name(&state.store), state.names.text(), now);
-    state.dirty = false;
 }
 
 /// Surface new appearances as local chat notices and in the map's banner.

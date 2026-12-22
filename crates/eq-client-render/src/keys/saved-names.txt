@@ -1,0 +1,289 @@
+Toggle(Target)
+Toggle(Player)
+Toggle(Spells)
+Toggle(Actions)
+Toggle(Effects)
+Toggle(ShortEffects)
+Toggle(Inventory)
+Toggle(Spellbook)
+Toggle(ActionsWindow)
+Toggle(PetInfo)
+Toggle(Group)
+Toggle(Raid)
+Toggle(Guild)
+Toggle(BazaarSearch)
+Toggle(Friends)
+Toggle(Options)
+Toggle(Skills)
+Toggle(CombatAbilities)
+Toggle(AlternateAdvancement)
+Toggle(Map)
+Toggle(Story)
+Toggle(MusicPlayer)
+Toggle(Compass)
+Toggle(Selector)
+Fullscreen
+TargetSelf
+TargetParty(0)
+TargetParty(1)
+TargetParty(2)
+TargetParty(3)
+TargetParty(4)
+NearestPlayer
+NearestNpc
+CyclePlayers
+CycleNpcs
+LastTarget
+ClearTarget
+CloseTopWindow
+TargetNext
+TargetPrevious
+ToggleTarget
+Consider
+Hail
+Attack
+Loot
+Trade
+Use
+Sit
+SitStand
+Duck
+Stand
+Gem(0)
+Gem(1)
+Gem(2)
+Gem(3)
+Gem(4)
+Gem(5)
+Gem(6)
+Gem(7)
+Slot(0)
+Slot(1)
+Slot(2)
+Slot(3)
+Slot(4)
+Slot(5)
+Slot(6)
+Slot(7)
+Slot(8)
+Slot(9)
+BindSlot(0)
+BindSlot(1)
+BindSlot(2)
+BindSlot(3)
+BindSlot(4)
+BindSlot(5)
+BindSlot(6)
+BindSlot(7)
+BindSlot(8)
+BindSlot(9)
+ClearSlot(0)
+ClearSlot(1)
+ClearSlot(2)
+ClearSlot(3)
+ClearSlot(4)
+ClearSlot(5)
+ClearSlot(6)
+ClearSlot(7)
+ClearSlot(8)
+ClearSlot(9)
+HotbarPage(0)
+HotbarPage(1)
+HotbarPage(2)
+HotbarPage(3)
+HotbarPage(4)
+HotbarPage(5)
+HotbarPage(6)
+HotbarPage(7)
+HotbarPage(8)
+HotbarPage(9)
+Forward
+Back
+StrafeLeft
+StrafeRight
+CameraForward
+CameraBack
+CameraLeft
+CameraRight
+FreeCamera
+CameraUp
+CameraDown
+LookUp
+LookDown
+CenterView
+ZoomIn
+ZoomOut
+CycleView
+FirstPersonView
+ChaseView
+TurnLeft
+TurnRight
+Jump
+Walk
+Autorun
+ToggleQol(SkipModifiedFood)
+ToggleQol(HiddenWindows)
+ToggleQol(AskBeforeDeletingSpells)
+ToggleQol(ShowTimesInChat)
+ToggleQol(FlashOnTells)
+ToggleQol(CorpsesAlongGround)
+ToggleQol(LongChaseCamera)
+ToggleQol(FreeCamera)
+ToggleQol(ClearView)
+ToggleQol(RichLighting)
+ToggleQol(TorchShadows)
+ToggleQol(BetterWater)
+ToggleQol(WalkWhileWinded)
+ToggleQol(MoveWhileFeigned)
+ToggleQol(StaySittingWhenHit)
+ToggleQol(KeepCampingWhenHit)
+ToggleQol(AutoLoot)
+ToggleQol(MeleePositioning)
+ToggleQol(WalkThroughObjects)
+ToggleQol(FloatingCombatText)
+ToggleQol(ReadWhileStanding)
+ToggleQol(MemorizeWhileStanding)
+ToggleQol(ShowInvisible)
+ToggleQol(AnswerListPolls)
+ToggleQol(IgnoreEnvironmentalDamage)
+ToggleQol(GillsForDays)
+ToggleQol(Fly)
+ToggleQol(JesusMode)
+ToggleQol(IgnoreRoots)
+ToggleQol(ExitAtOnce)
+ToggleQol(ZoneAnywhere)
+ToggleQol(DuelAnswerCard)
+ToggleQol(UsePicksNearest)
+ToggleQol(ShowFps)
+ToggleQol(TrackedCompass)
+ToggleQol(ActWhileCasting)
+Line(Who)
+Line(InviteFollow)
+Line(Disband)
+Line(Camp)
+Line(ReplyTarget)
+Line(StopCast)
+Chat(Tell)
+Chat(Reply)
+Chat(Say)
+Chat(Emote)
+Chat(Channel)
+ActionsPage(0)
+ActionsPage(1)
+ActionsPage(2)
+ActionsPage(3)
+CombatSlot(0)
+CombatSlot(1)
+CombatSlot(2)
+CombatSlot(3)
+CombatSlot(4)
+CombatSlot(5)
+CombatSlot(6)
+CombatSlot(7)
+Screenshot
+key Escape
+key 1
+key 2
+key 3
+key 4
+key 5
+key 6
+key 7
+key 8
+key 9
+key 0
+key Minus
+key Equal
+key Backspace
+key Tab
+key Q
+key W
+key E
+key R
+key T
+key Y
+key U
+key I
+key O
+key P
+key BracketLeft
+key BracketRight
+key Enter
+key A
+key S
+key D
+key F
+key G
+key H
+key J
+key K
+key L
+key Semicolon
+key Quote
+key Backquote
+key Backslash
+key Z
+key X
+key C
+key V
+key B
+key N
+key M
+key Comma
+key Period
+key Slash
+key NumpadMultiply
+key Space
+key F1
+key F2
+key F3
+key F4
+key F5
+key F6
+key F7
+key F8
+key F9
+key F10
+key NumLock
+key Numpad7
+key Numpad8
+key Numpad9
+key NumpadSubtract
+key Numpad4
+key Numpad5
+key Numpad6
+key NumpadAdd
+key Numpad1
+key Numpad2
+key Numpad3
+key Numpad0
+key NumpadDecimal
+key F11
+key F12
+key NumpadEnter
+key NumpadDivide
+key Home
+key Up
+key PageUp
+key Left
+key Right
+key End
+key Down
+key PageDown
+key Insert
+key Delete
+key F13
+key F14
+key F15
+key F16
+key F17
+key F18
+key F19
+key F20
+key F21
+key F22
+key F23
+key F24
+key Pause
+key PrintScreen
+key ScrollLock

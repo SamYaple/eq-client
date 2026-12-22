@@ -31,7 +31,7 @@
 //!   the form the server takes: it skips a command's first byte.
 //! - With no chat server link the program drops every command silently
 //!   (R49-12 d). This client says "You are not connected to the chat
-//!   server." instead: an always-on quality-of-life departure that only adds
+//!   server." instead (labelled departure `chat-link-down-said`): it only adds
 //!   what the player would otherwise have to guess (reviewer Q3).
 use super::chat::{ChatState, Said};
 use eq_client_core::chat::ChatCommand;
@@ -186,7 +186,7 @@ pub(super) fn answers(
         };
         if !outbox::offered(world, Capability::ChatChannels) || !world.chat_link_up() {
             // With no link up, the program drops it silently (R49-12 d);
-            // saying so is this client's always-on departure (reviewer Q3).
+            // saying so is labelled departure `chat-link-down-said`.
             chat.refuse(Said::own("You are not connected to the chat server."));
             continue;
         }

@@ -29,7 +29,11 @@ fn profile_resolution_reset_and_reentry_use_only_our_own_files() {
     std::fs::write(&original, "original sentinel").unwrap();
     let native_ui = directory.0.join("UI_Example_World.ini");
     std::fs::write(&native_ui, "UI sentinel").unwrap();
-    std::fs::write(directory.0.join(SHARED), "800x600 = 10 20 400 300\n").unwrap();
+    std::fs::write(
+        directory.0.join("viewport.txt"),
+        "800x600 = 10 20 400 300\n",
+    )
+    .unwrap();
     let now = Instant::now();
     let size = UVec2::new(800, 600);
     let me = CharacterProfile {
@@ -41,28 +45,28 @@ fn profile_resolution_reset_and_reentry_use_only_our_own_files() {
         world: "World".into(),
     };
     let mut state = State::default();
-    state.follow(Some(&directory.0), Some(me.clone()), now);
+    state.follow(Some(&directory.0), Some(&me), now);
     assert_eq!(
         state.command("", size, now).as_deref(),
         Some("x=10 y=20 w=400 h=300")
     );
-    assert!(!directory.0.join(file_name(Some(&me))).exists());
+    assert!(!directory.0.join(FILES.file(Some(&me)).unwrap()).exists());
     state.command("700 500 500 400", size, now);
     state.command("5 6 600 400", UVec2::new(1280, 720), now);
-    state.follow(Some(&directory.0), Some(other), now);
+    state.follow(Some(&directory.0), Some(&other), now);
     assert_eq!(
         state.command("", size, now).as_deref(),
         Some("x=10 y=20 w=400 h=300")
     );
     state.command("reset", size, now);
-    state.follow(Some(&directory.0), Some(me.clone()), now);
+    state.follow(Some(&directory.0), Some(&me), now);
     assert_eq!(
         state.command("", size, now).as_deref(),
         Some("x=300 y=200 w=500 h=400")
     );
     state.command("reset", size, now);
     let mut restored = State::default();
-    restored.follow(Some(&directory.0), Some(me), now);
+    restored.follow(Some(&directory.0), Some(&me), now);
     assert_eq!(
         restored.command("", size, now).as_deref(),
         Some("x=0 y=0 w=800 h=600")
@@ -81,7 +85,7 @@ fn profile_resolution_reset_and_reentry_use_only_our_own_files() {
 #[test]
 fn typed_commands_load_before_drain_and_query_invalid_and_minimize_do_not_save() {
     let directory = Directory::new();
-    let path = directory.0.join(SHARED);
+    let path = directory.0.join("viewport.txt");
     let initial = "1920x1080 = 100 200 800 600\n";
     std::fs::write(&path, initial).unwrap();
     let mut app = crate::testing::app();

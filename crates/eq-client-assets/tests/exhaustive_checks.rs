@@ -269,22 +269,20 @@ mod profile_exit {
     }
 
     fn visits(code: &str) -> Vec<String> {
-        let (_, start) = code.split_once("fn finish_profiles(").unwrap();
+        let (_, start) = code.split_once("fn each_store(").unwrap();
         let (body, _) = start.split_once("\n}").unwrap();
         let mut found = Vec::new();
         for line in body.lines() {
             if let Some(path) = line
                 .trim()
-                .strip_prefix("finish::<")
-                .and_then(|call| call.strip_suffix(">(world);"))
+                .strip_prefix("owner::<")
+                .and_then(|call| call.strip_suffix(">(world, visit);"))
             {
                 found.push(path.trim_start_matches("crate::").to_owned());
             }
         }
-        if body.contains("world.get_resource_mut::<select_preview::History>()")
-            && body.contains("for store in history.stores()")
-        {
-            for _ in body.matches("store.attempt_pending_on_exit();") {
+        if body.contains("world.get_resource_mut::<select_preview::History>()") {
+            for _ in body.matches(".stores().for_each(visit);") {
                 found.push("select_preview::History".into());
             }
         }
@@ -317,7 +315,7 @@ mod profile_exit {
         assert_ne!(expected, Vec::<String>::new());
         assert_eq!(
             actual, expected,
-            "check profile store owners against finish_profiles"
+            "check profile store owners against each_store"
         );
     }
 
@@ -351,12 +349,12 @@ mod profile_exit {
             ]
         );
         let systems = production(
-            "fn finish_profiles() {
-            finish::<crate::extra::New>(world);
-            // finish::<extra::State>(world);
+            "fn each_store() {
+            owner::<crate::extra::New>(world, visit);
+            // owner::<extra::State>(world, visit);
 }
 fn other() {
-            finish::<extra::Other>(world);
+            owner::<extra::Other>(world, visit);
 }",
         );
         assert_eq!(visits(&systems), ["extra::New"]);

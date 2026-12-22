@@ -32,8 +32,8 @@
 //! - Yes, or SendSystemInfo=1, has the program add a line naming the
 //!   machine's processor, video card and driver to the report. This client
 //!   never sends anything about the machine (the network library's choice),
-//!   so the report is the same either way, and a line of its own says so (a
-//!   departure, labelled).
+//!   so the report is the same either way, and a line of its own says so
+//!   (labelled departure `no-machine-details`).
 //! - **Cancel** says line 0x22af and closes the window; the box keeps its
 //!   words. A Cancel, or any close of the window, leaves the question up,
 //!   and its answer still sends what the window then holds (read R49-52c:
@@ -43,7 +43,7 @@
 //!   answer refreshes the place and clears the boxes, not the words.
 //! - A second Send while the question is up does nothing: the program would
 //!   ask a second question (inferred, R49-52b), and this client has one
-//!   dialog (a departure, labelled).
+//!   dialog (labelled departure `one-report-question`).
 //!
 //! **The feedback window** (`FeedbackWindow`, class built by 0x5013c9):
 //! - **Send** with an empty box only closes the window; otherwise it sends
@@ -301,7 +301,7 @@ enum Outcome {
 /// the program still clears the words and says its sent line 0x22ae.
 /// This client takes the question back unanswered when the session it was
 /// asked in ends, so nothing goes either; it keeps the words and says no
-/// sent line for a report that never went (a departure, labelled). The
+/// sent line for a report that never went (labelled departure `lost-report-kept`). The
 /// program's other sweeps (a UI reload, a change of screen size or display
 /// mode) have no counterpart here, so the question stays up.
 fn outcome(
@@ -554,7 +554,8 @@ pub(crate) fn open(
     if drawn {
         windows.open(report, online.world(), &mut shown);
     } else {
-        // A departure: the program always has its window.
+        // Labelled departure `report-without-window`: the program always has
+        // its window.
         let name = match report {
             Report::Bug => "bugreport",
             Report::Feedback => "feedback",
@@ -626,7 +627,7 @@ fn deliver(
                 Ok(()) => {
                     chat.report_echo.remember(kind, echo);
                     if note {
-                        // A departure: the program sends the machine's details.
+                        // Labelled departure `no-machine-details`.
                         chat.history
                             .push(crate::chat::system_line(NO_SYSTEM_INFO.to_owned()));
                     }

@@ -6,13 +6,13 @@
 //! tick reports at most one of them, on the one clock. The routine also
 //! takes the rune absorbs (effects 55, 78, 162 and 163) off a cold amount
 //! (R49-3 b). This client doesn't model them for any hazard: it reports
-//! the unabsorbed amount and the server applies its own, a departure owed
-//! (checklist 6.491d).
+//! the unabsorbed amount and the server applies its own (labelled departure
+//! `rune-absorbs-unmodelled`, owed: checklist 6.491d).
 //!
 //! When the resist total a hazard needs can't be worked out here (a buff's
 //! resist or an item's isn't known yet), no report goes out, for lava and
-//! cold alike, where the program reports by its own total: a departure,
-//! counted in the gap log each time it holds a report back (checklist
+//! cold alike, where the program reports by its own total: labelled
+//! departure `unknown-hazard-held`, counted in the gap log each time it holds a report back (checklist
 //! 6.632).
 use super::modifiers::{self, Need};
 use crate::{motion::LiquidBasis, online::OnlineState, spellbook::SpellNames};
@@ -106,8 +106,8 @@ impl Heat {
         let resistance = match resistance {
             Ok(resistance) => resistance,
             Err(why) => {
-                // The labelled departure above: held back, and counted by
-                // what it waits on.
+                // Labelled departure `unknown-hazard-held`: counted by what it
+                // waits on.
                 eq_client_core::gaps::unshown(&format!(
                     "hazard held back: {} total unknown ({why})",
                     match hazard {

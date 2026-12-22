@@ -18,7 +18,6 @@ const MAX_SETS: usize = 32;
 pub(crate) struct Sets {
     store: Store,
     saved: BTreeMap<String, Gems>,
-    load_error: bool,
     panel: ui::Panel,
     active: Option<apply::Apply>,
     status: String,
@@ -58,17 +57,15 @@ impl Sets {
         }
         self.panel = ui::Panel::default();
         self.store.profile = profile.cloned();
-        let result = self.file_name().map_or_else(
-            || Ok(BTreeMap::new()),
-            |name| {
-                self.store
-                    .read_result(&name)?
-                    .as_deref()
-                    .map_or_else(|| Ok(BTreeMap::new()), decode)
-            },
-        );
-        self.load_error = result.is_err();
-        self.saved = result.unwrap_or_default();
+        self.saved = self
+            .file_name()
+            .and_then(|name| {
+                let text = self.store.load(&name).ok()??;
+                decode(&text)
+                    .inspect_err(|error| self.store.protect(&name, &error.to_string()))
+                    .ok()
+            })
+            .unwrap_or_default();
         self.status.clear();
         self.store.loaded_text(encode(&self.saved));
     }
@@ -83,8 +80,14 @@ impl Sets {
         })
     }
 
+    /// Whether the profile's sets are there and did not load.
+    fn unread(&self) -> bool {
+        self.file_name()
+            .is_some_and(|name| self.store.protected(&name))
+    }
+
     fn writable(&self) -> bool {
-        self.store.directory.is_some() && self.store.profile.is_some() && !self.load_error
+        self.store.directory.is_some() && self.store.profile.is_some() && !self.unread()
     }
 
     fn save(&mut self, now: Instant) {

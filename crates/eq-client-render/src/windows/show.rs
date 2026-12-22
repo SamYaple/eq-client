@@ -14,13 +14,12 @@
 //! load. Here those windows stay through zoning, so every change is the
 //! player's and is saved.
 use super::{Shown, WindowId};
-use crate::profile_files::{CharacterProfile, Store as Files};
+use crate::profile_files::{FileKind, Store as Files};
 use bevy::prelude::*;
-use std::{collections::BTreeMap, fmt::Write as _, time::Instant};
+use std::{collections::BTreeMap, fmt::Write as _};
 
 const HEADER: &str = "# eq-client shown windows v1";
-/// The file prefix the choices are saved under.
-const FILE: &str = "shown";
+const FILES: FileKind = FileKind::new("shown").versioned(HEADER);
 
 /// The windows whose showing is kept, in the registry's order.
 fn kept() -> impl Iterator<Item = WindowId> {
@@ -49,38 +48,28 @@ pub(super) fn persist(
     real: crate::real_clock::RealClock,
 ) {
     let store = &mut files.0;
-    let now = real.now();
-    store.retry(now);
-    if store.loaded && store.profile.as_ref() == profile.key_ref() {
-        if shown.is_changed() {
-            save(store, &shown, now);
-        }
+    let found = store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        shown.is_changed(),
+        || Some(encode(&shown)),
+    );
+    let Some(found) = found else {
         return;
-    }
-    if store.loaded {
-        save(store, &shown, now);
-    } else {
-        store.open(settings.0.settings_directory.as_ref());
-    }
-    store.profile = profile.key();
+    };
     let Some(playing) = &store.profile else {
         store.loaded_text(String::new());
         return;
     };
-    let saved = match store.read_result(&name(playing)) {
-        Ok(text) => text,
-        Err(error) => {
-            warn!("Could not read the character's shown windows: {error}");
-            None
-        }
-    };
-    let saved = saved.as_deref().map_or_else(
+    let (saved, unknown) = found.text().as_deref().map_or_else(
         || {
             settings
                 .0
                 .official_settings()
                 .map(|official| {
-                    installed(&official.window_shows(&playing.character, &playing.world))
+                    let last = official.window_shows(&playing.character, &playing.world);
+                    (installed(&last), Vec::new())
                 })
                 .unwrap_or_default()
         },
@@ -99,18 +88,7 @@ pub(super) fn persist(
         }
     }
     store.loaded_text(encode(&shown));
-}
-
-/// Writes the choices to the profile's file when they changed.
-fn save(store: &mut Files, shown: &Shown, now: Instant) {
-    let Some(profile) = &store.profile else {
-        return;
-    };
-    store.save(name(profile), encode(shown), now);
-}
-
-fn name(profile: &CharacterProfile) -> String {
-    crate::profile_files::exact_name(FILE, profile)
+    store.keep_lines(unknown);
 }
 
 /// One line per kept window: `shown` or `hidden`, a tab and the window's key.
@@ -123,22 +101,32 @@ fn encode(shown: &Shown) -> String {
     text
 }
 
-/// Reads [`encode`]'s lines, skipping any it cannot understand and any
-/// window whose showing is not kept.
-fn decode(text: &str) -> BTreeMap<WindowId, bool> {
-    text.lines()
-        .filter(|line| !line.starts_with('#'))
+/// Reads [`encode`]'s lines, and gives back those it cannot understand or
+/// that name a window whose showing is not kept.
+fn decode(text: &str) -> (BTreeMap<WindowId, bool>, Vec<String>) {
+    let read = |line: &str| {
+        let (state, key) = line.split_once('\t')?;
+        let showing = match state {
+            "shown" => true,
+            "hidden" => false,
+            _ => return None,
+        };
+        let id = WindowId::saved_under(key).filter(|id| id.describe().keeps_show)?;
+        Some((id, showing))
+    };
+    let mut unknown = Vec::new();
+    let showing = text
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .filter_map(|line| {
-            let (state, key) = line.split_once('\t')?;
-            let showing = match state {
-                "shown" => true,
-                "hidden" => false,
-                _ => return None,
-            };
-            let id = WindowId::saved_under(key).filter(|id| id.describe().keeps_show)?;
-            Some((id, showing))
+            let read = read(line);
+            if read.is_none() {
+                unknown.push(line.to_owned());
+            }
+            read
         })
-        .collect()
+        .collect();
+    (showing, unknown)
 }
 
 /// The kept windows the official client saved a `Show` for, by the name of
@@ -345,7 +333,8 @@ mod tests {
             WindowId::Group.key(),
             WindowId::Inventory.key(),
             WindowId::Target.key(),
-        ));
+        ))
+        .0;
         assert_eq!(saved, BTreeMap::from([(WindowId::Group, false)]));
     }
 
@@ -354,7 +343,7 @@ mod tests {
         let mut shown = Shown::default();
         shown.choose(WindowId::Effects, false);
         shown.choose(WindowId::Spells, false);
-        let saved = decode(&encode(&shown));
+        let saved = decode(&encode(&shown)).0;
         assert_eq!(saved.len(), kept().count());
         for id in kept() {
             assert_eq!(saved[&id], shown.chosen(id), "{id:?}");

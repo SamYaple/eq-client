@@ -129,8 +129,8 @@ improvements, such as interface scaling, chat timestamps, flashing on tells,
 floating combat text, a longer chase camera, automatic looting and a clearer
 view at night.
 
-Anything that departs from the original client's behaviour sits in the
-**Dangerous** section, and each starts at the original client's behaviour:
+Choices that bend the game's own rules sit in the **Dangerous** section, and
+each starts at the original client's behaviour:
 running up to 1.4 times faster, walking while stunned, memorizing without
 sitting, flying, walking on water, going without air, and staying seated when
 hit, among others. These are offered only where
@@ -140,7 +140,9 @@ server is up to you.
 
 A few improvements are always on, such as maps on every server, a countdown
 while camping, buff time remaining and weapon ratios. See
-[Settings](docs/settings.md) for every choice and the file it is saved in.
+[Settings](docs/settings.md) for every choice and the file it is saved in, and
+[Departures](docs/departures.md) for the small ways this client differs from the
+original with no choice to make.
 
 ## Scripts
 

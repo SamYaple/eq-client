@@ -9,8 +9,8 @@ use eq_client_core::movement::CollisionWorld;
 /// treats as passable and skips those it treats as invisible, and has no
 /// facing test (`EQGraphicsDX9.dll` 0x1006dc8f..0x1006dc9f, 0x1018c510,
 /// 0x1006db40). So rain stops on awnings and tree tops, unlike a walker.
-/// Doors are left out (a labelled departure: they move, and few roof
-/// anything), and every placed object counts, skeletal or not.
+/// Doors are left out (labelled departure `rain-through-doors`: they
+/// move, and few roof anything), and every placed object counts, skeletal or not.
 #[derive(Default, Resource)]
 pub struct Cover(
     /// The faces, as one world to cast drops down through; None for no zone.

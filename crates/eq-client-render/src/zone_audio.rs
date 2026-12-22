@@ -18,7 +18,7 @@
 //! over 1500 ms and leaving every region over the record's own time, at
 //! most 20000 ms, and `EnvSounds` off silences music regions too. Every
 //! inferred rule is a named constant or function here, marked \[I\]. The instruments are the
-//! sound font the player names (a stated departure: how the program plays
+//! sound font the player names (labelled departure `music-sound-font`: how the program plays
 //! its music is unread, and the synthesizer here refuses the `.sf2` files
 //! an installation may ship as they stand).
 //!

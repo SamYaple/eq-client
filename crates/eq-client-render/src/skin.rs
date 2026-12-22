@@ -72,6 +72,8 @@ impl AsMut<crate::profile_files::Store> for Loaded {
 const FILE: &str = "skin";
 /// The first line of that file.
 const HEADER: &str = "# eq-client UI skin v1";
+const FILES: crate::profile_files::FileKind =
+    crate::profile_files::FileKind::new(FILE).versioned(HEADER);
 
 /// The skin a file keeps: its first line that is not a comment.
 fn read_saved(text: &str) -> Option<String> {
@@ -144,12 +146,11 @@ fn load(
                     loaded.session = Some(folder.clone());
                     loaded.saved = Some(folder.clone());
                     let loaded = &mut *loaded;
-                    if let Some(profile) = &loaded.files.profile {
-                        let file = crate::profile_files::exact_name(FILE, profile);
-                        loaded
-                            .files
-                            .save(file, format!("{HEADER}\n{folder}\n"), real.now());
-                    }
+                    loaded.files.save_own(
+                        &FILES,
+                        Some(format!("{HEADER}\n{folder}\n")),
+                        real.now(),
+                    );
                     said
                 }
             }
@@ -169,19 +170,16 @@ fn follow(
     real: crate::real_clock::RealClock,
 ) {
     let loaded = &mut *loaded;
-    loaded.files.retry(real.now());
-    if !loaded.files.loaded || loaded.files.profile.as_ref() != profile.key_ref() {
-        if !loaded.files.loaded {
-            loaded.files.open(settings.0.settings_directory.as_ref());
-        }
-        loaded.files.profile = profile.key();
+    let found = loaded.files.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        false,
+        || None,
+    );
+    if let Some(found) = found {
         loaded.session = None;
-        loaded.saved = loaded.files.profile.as_ref().and_then(|profile| {
-            loaded
-                .files
-                .read(&crate::profile_files::exact_name(FILE, profile))
-                .and_then(|text| read_saved(&text))
-        });
+        loaded.saved = found.text().and_then(|text| read_saved(&text));
         loaded.official = profile
             .names()
             .zip(settings.0.official_settings())

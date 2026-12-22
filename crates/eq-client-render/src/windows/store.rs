@@ -3,18 +3,17 @@
 //! settings directory; a shared file covers the screens before a character
 //! enters and seeds characters that have none yet.
 use super::layout::{Layouts, Saved};
-use crate::profile_files::{CharacterProfile, Store as Files};
+use crate::profile_files::{CharacterProfile, FileKind, Found, Store as Files};
 use bevy::prelude::*;
-use std::{
-    collections::BTreeMap,
-    fmt::Write as _,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, fmt::Write as _, time::Duration};
 
 /// Changed placements are written at most this often, and never mid-drag.
 const SAVE_INTERVAL: Duration = Duration::from_secs(1);
 const HEADER: &str = "# eq-client window layouts v2";
-const SHARED: &str = "windows.txt";
+const FILES: FileKind = FileKind::new("windows")
+    .sanitized()
+    .shared("windows.txt")
+    .versioned(HEADER);
 
 /// Placement-specific scheduling around the shared profile persistence state.
 #[derive(Resource, Default)]
@@ -51,29 +50,29 @@ pub(super) fn persist(
         drag.active = None;
         drag.cursor = None;
     }
-    if drag.active.is_none() {
-        store.files.retry(real.now());
+    store.since_check += time.delta();
+    let due = (store.since_check >= SAVE_INTERVAL || exiting) && drag.active.is_none();
+    if due {
+        store.since_check = Duration::ZERO;
     }
-    if !store.files.loaded || profile.is_changed() {
+    let store = &mut *store;
+    let groups = chat.as_ref().map(|chat| &chat.groups);
+    let found = store.files.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        due,
+        || Some(profile_text(&layouts, groups)),
+    );
+    if let Some(found) = found {
         for (mut frame, mut node) in &mut frames {
             frame.clear_size(&mut node);
         }
-        if store.files.loaded {
-            save(
-                &mut store,
-                &layouts,
-                chat.as_ref().map(|chat| &chat.groups),
-                real.now(),
-            );
-        } else {
-            store.files.open(settings.0.settings_directory.as_ref());
-        }
-        store.files.profile = profile.key();
-        let own = store.files.read(&file_name(store.files.profile.as_ref()));
-        let seeded = own.is_none();
+        let seeded = !matches!(found, Found::Own(_));
+        let mut unknown = Vec::new();
         if store.files.directory.is_some() {
-            let text = own.or_else(|| store.files.read(SHARED)).unwrap_or_default();
-            layouts.0 = decode(&text);
+            let text = found.text().unwrap_or_default();
+            (layouts.0, unknown) = decode(&text);
             if let Some(chat) = &mut chat {
                 chat.groups = crate::chat::Groups::read(&text);
             }
@@ -97,18 +96,8 @@ pub(super) fn persist(
         }
         let text = profile_text(&layouts, chat.as_ref().map(|chat| &chat.groups));
         store.files.loaded_text(text);
+        store.files.keep_lines(unknown);
         store.since_check = Duration::ZERO;
-        return;
-    }
-    store.since_check += time.delta();
-    if (store.since_check >= SAVE_INTERVAL || exiting) && drag.active.is_none() {
-        store.since_check = Duration::ZERO;
-        save(
-            &mut store,
-            &layouts,
-            chat.as_ref().map(|chat| &chat.groups),
-            real.now(),
-        );
     }
 }
 
@@ -170,23 +159,12 @@ fn seed(
     }
 }
 
-/// Writes the placements to the profile's file when they changed since last time.
-fn save(store: &mut Store, layouts: &Layouts, groups: Option<&crate::chat::Groups>, now: Instant) {
-    let name = file_name(store.files.profile.as_ref());
-    store.files.save(name, profile_text(layouts, groups), now);
-}
-
 fn profile_text(layouts: &Layouts, groups: Option<&crate::chat::Groups>) -> String {
     let mut text = encode_placements(&layouts.0, groups);
     if let Some(groups) = groups {
         groups.write(&mut text);
     }
     text
-}
-
-/// The shared file, or the profile's own.
-fn file_name(profile: Option<&CharacterProfile>) -> String {
-    crate::profile_files::name("windows", SHARED, profile)
 }
 
 /// One line per window: four edges, four margins, positioning, whether it is
@@ -248,47 +226,60 @@ fn encode_placements(
     text
 }
 
-/// Reads [`encode`]'s lines, skipping any it cannot understand. A window
-/// saved under its old title, before windows had ids, keeps its placement.
-fn decode(text: &str) -> BTreeMap<super::WindowId, Saved> {
-    text.lines()
-        .filter(|line| !line.starts_with('#'))
+/// Reads [`encode`]'s lines, and gives back those it cannot understand. A
+/// window saved under its old title, before windows had ids, keeps its
+/// placement.
+fn decode(text: &str) -> (BTreeMap<super::WindowId, Saved>, Vec<String>) {
+    let mut unknown = Vec::new();
+    let layouts = text
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter(|line| !crate::chat::Groups::writes(line))
         .filter_map(|line| {
-            let (fields, key) = line.split_once('\t')?;
-            let fields: Vec<&str> = fields.split_whitespace().collect();
-            let [l, t, r, b, ml, mr, mt, mb, position, state, rest @ ..] = fields.as_slice() else {
-                return None;
-            };
-            if rest.len() > 1 {
-                return None;
+            let read = placement(line);
+            if read.is_none() {
+                unknown.push(line.to_owned());
             }
-            let size = rest.first().and_then(|field| parse_size(field));
-            let value = |field: &str| parse_length(field);
-            let saved = Saved {
-                entity: Entity::PLACEHOLDER,
-                edges: [value(l)?, value(t)?, value(r)?, value(b)?],
-                margin: UiRect {
-                    left: value(ml)?,
-                    right: value(mr)?,
-                    top: value(mt)?,
-                    bottom: value(mb)?,
-                },
-                position_type: match *position {
-                    "absolute" => PositionType::Absolute,
-                    "relative" => PositionType::Relative,
-                    _ => return None,
-                },
-                minimized: match *state {
-                    "minimized" => true,
-                    "open" => false,
-                    _ => return None,
-                },
-                placed: true,
-                size,
-            };
-            Some((super::WindowId::saved_under(key)?, saved))
+            read
         })
-        .collect()
+        .collect();
+    (layouts, unknown)
+}
+
+fn placement(line: &str) -> Option<(super::WindowId, Saved)> {
+    let (fields, key) = line.split_once('\t')?;
+    let fields: Vec<&str> = fields.split_whitespace().collect();
+    let [l, t, r, b, ml, mr, mt, mb, position, state, rest @ ..] = fields.as_slice() else {
+        return None;
+    };
+    if rest.len() > 1 {
+        return None;
+    }
+    let size = rest.first().and_then(|field| parse_size(field));
+    let value = |field: &str| parse_length(field);
+    let saved = Saved {
+        entity: Entity::PLACEHOLDER,
+        edges: [value(l)?, value(t)?, value(r)?, value(b)?],
+        margin: UiRect {
+            left: value(ml)?,
+            right: value(mr)?,
+            top: value(mt)?,
+            bottom: value(mb)?,
+        },
+        position_type: match *position {
+            "absolute" => PositionType::Absolute,
+            "relative" => PositionType::Relative,
+            _ => return None,
+        },
+        minimized: match *state {
+            "minimized" => true,
+            "open" => false,
+            _ => return None,
+        },
+        placed: true,
+        size,
+    };
+    Some((super::WindowId::saved_under(key)?, saved))
 }
 
 fn parse_size(field: &str) -> Option<super::resize::Size> {

@@ -445,7 +445,7 @@ fn malformed_data_stays_intact_and_name_collisions_are_rejected() {
     std::fs::write(&path, broken).unwrap();
     sets.follow(Some(&profile("otherworld")));
     sets.follow(Some(&profile("fixture")));
-    assert!(sets.load_error && !sets.writable() && sets.saved.is_empty());
+    assert!(sets.unread() && !sets.writable() && sets.saved.is_empty());
     assert_eq!(std::fs::read_to_string(path).unwrap(), broken);
 }
 

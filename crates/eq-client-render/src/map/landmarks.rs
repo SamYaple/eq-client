@@ -33,7 +33,6 @@ pub(crate) struct Landmarks {
     scope: Option<Scope>,
     places: BTreeMap<String, [f32; 3]>,
     selected: Option<String>,
-    writable: bool,
     status: String,
     pub(super) draft: String,
     pub(super) open: bool,
@@ -57,6 +56,15 @@ impl Landmarks {
 
     pub(super) fn points(&self) -> impl Iterator<Item = Vec2> + '_ {
         self.places.values().copied().map(map_at)
+    }
+
+    /// Whether this scope's file can be saved.
+    fn writable(&self) -> bool {
+        self.store.directory.is_some()
+            && self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| !self.store.protected(&scope.file))
     }
 
     fn save(&mut self, now: Instant) {
@@ -163,16 +171,8 @@ pub(crate) fn follow(
     let loaded = state
         .scope
         .as_ref()
-        .map(|scope| state.store.read_bounded(&scope.file, FILE_BYTES));
-    state.writable = state.store.directory.is_some() && loaded.as_ref().is_some_and(Result::is_ok);
-    state.places = match loaded {
-        Some(Ok(Some(text))) => decode(&text),
-        Some(Err(error)) => {
-            warn!("Could not read map landmarks: {error}");
-            BTreeMap::new()
-        }
-        _ => BTreeMap::new(),
-    };
+        .and_then(|scope| state.store.load_bounded(&scope.file, FILE_BYTES).ok()?);
+    state.places = loaded.as_deref().map(decode).unwrap_or_default();
     state.store.loaded_text(encode(&state.places));
 }
 
@@ -221,7 +221,7 @@ pub(crate) fn actions(
             }
         } else if state.open && online.world().in_world() {
             match action {
-                Action::Save if state.writable => {
+                Action::Save if state.writable() => {
                     if let Some((name, point)) = draft(&state.draft, motion.player(online.world()))
                     {
                         let name = name.to_owned();
@@ -252,7 +252,7 @@ pub(crate) fn actions(
                         state.status.clear();
                     }
                 }
-                Action::Remove if state.writable => {
+                Action::Remove if state.writable() => {
                     if let Some(name) = state.selected.take() {
                         state.places.remove(&name);
                         state.status = "Landmark removed".into();
@@ -369,7 +369,7 @@ mod tests {
         {
             let mut state = app.world_mut().resource_mut::<Landmarks>();
             assert_eq!(state.places, places);
-            assert!(state.writable);
+            assert!(state.writable());
             state.draft = "Unfinished".into();
             state.open = true;
             state.selected = Some("Inn".into());
@@ -403,7 +403,7 @@ mod tests {
         }
         let state = app.world().resource::<Landmarks>();
         assert!(state.places.is_empty());
-        assert!(!state.writable);
+        assert!(!state.writable());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), oversized);
 
         std::fs::write(&path, encode(&places)).unwrap();
@@ -416,7 +416,7 @@ mod tests {
         }
         std::fs::write(&path, &oversized).unwrap();
         let mut state = app.world_mut().resource_mut::<Landmarks>();
-        assert!(state.writable);
+        assert!(state.writable());
         state.places.insert("New landmark".into(), [0.0; 3]);
         state.save(Instant::now());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), oversized);

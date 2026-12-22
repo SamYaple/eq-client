@@ -560,48 +560,69 @@ pub(super) fn schedule(app: &mut App) {
             .chain()
             .in_set(Stage::Present),
     );
-    app.add_systems(Last, finish_profiles.after(bevy::window::ExitSystems));
+    app.add_systems(
+        Last,
+        (
+            report_unread,
+            finish_profiles.after(bevy::window::ExitSystems),
+        ),
+    );
+}
+
+/// Tells the player which settings files could not be read.
+fn report_unread(world: &mut World) {
+    let mut notices = Vec::new();
+    each_store(world, &mut |store| notices.extend(store.take_notice()));
+    if let Some(mut chat) = world.get_resource_mut::<chat::ChatState>() {
+        for notice in notices {
+            chat.history
+                .push(chat::system_line(chat::Said::own(notice)));
+        }
+    }
 }
 
 /// Make one final attempt after ordinary saves and the window exit decision.
-/// Visit this app's installed owners only. Each queue includes inactive profiles
-/// and keeps its own destination policy and retry state if publication fails.
+/// Each queue includes inactive profiles and keeps its own destination policy
+/// and retry state if publication fails.
 fn finish_profiles(world: &mut World, mut attempted: Local<bool>) {
-    fn finish<T>(world: &mut World)
-    where
-        T: Resource<Mutability = bevy::ecs::component::Mutable> + AsMut<profile_files::Store>,
-    {
-        if let Some(owner) = world.get_resource_mut::<T>() {
-            owner.into_inner().as_mut().attempt_pending_on_exit();
-        }
-    }
-
     if *attempted || world.resource::<Messages<bevy::app::AppExit>>().is_empty() {
         return;
     }
     *attempted = true;
-    finish::<abilities::choices::Files>(world);
-    finish::<contacts::Files>(world);
-    finish::<crate::dialogs::note::Notes>(world);
-    finish::<guild::notes::State>(world);
-    finish::<hud::hotbar::Files>(world);
-    finish::<keys::bindings::Bindings>(world);
-    finish::<map::Landmarks>(world);
-    finish::<map::Presentation>(world);
-    finish::<map::WatchState>(world);
-    finish::<options::OptionsState>(world);
-    finish::<crate::player_notes::Notes>(world);
-    finish::<skin::Loaded>(world);
-    finish::<crate::socials::State>(world);
-    finish::<spellbook::sets::Sets>(world);
-    finish::<crate::story::Stories>(world);
-    finish::<crate::viewport::State>(world);
-    finish::<windows::ShownFiles>(world);
-    finish::<windows::LayoutFiles>(world);
-    if let Some(mut history) = world.get_resource_mut::<select_preview::History>() {
-        for store in history.stores() {
-            store.attempt_pending_on_exit();
+    each_store(world, &mut |store| store.attempt_pending_on_exit());
+}
+
+/// Visits every settings file owner this app installed.
+fn each_store(world: &mut World, visit: &mut dyn FnMut(&mut profile_files::Store)) {
+    fn owner<T>(world: &mut World, visit: &mut dyn FnMut(&mut profile_files::Store))
+    where
+        T: Resource<Mutability = bevy::ecs::component::Mutable> + AsMut<profile_files::Store>,
+    {
+        if let Some(mut owner) = world.get_resource_mut::<T>() {
+            visit(owner.bypass_change_detection().as_mut());
         }
+    }
+
+    owner::<abilities::choices::Files>(world, visit);
+    owner::<contacts::Files>(world, visit);
+    owner::<crate::dialogs::note::Notes>(world, visit);
+    owner::<guild::notes::State>(world, visit);
+    owner::<hud::hotbar::Files>(world, visit);
+    owner::<keys::bindings::Bindings>(world, visit);
+    owner::<map::Landmarks>(world, visit);
+    owner::<map::Presentation>(world, visit);
+    owner::<map::WatchState>(world, visit);
+    owner::<options::OptionsState>(world, visit);
+    owner::<crate::player_notes::Notes>(world, visit);
+    owner::<skin::Loaded>(world, visit);
+    owner::<crate::socials::State>(world, visit);
+    owner::<spellbook::sets::Sets>(world, visit);
+    owner::<crate::story::Stories>(world, visit);
+    owner::<crate::viewport::State>(world, visit);
+    owner::<windows::ShownFiles>(world, visit);
+    owner::<windows::LayoutFiles>(world, visit);
+    if let Some(mut history) = world.get_resource_mut::<select_preview::History>() {
+        history.bypass_change_detection().stores().for_each(visit);
     }
 }
 
@@ -946,7 +967,7 @@ mod tests {
         let state = app.world_mut().resource_mut::<options::OptionsState>();
         let store: &mut profile_files::Store = state.into_inner().as_mut();
         assert_eq!(store.pending_retry("prefs"), Some(due));
-        assert_eq!(store.read("prefs").as_deref(), Some("latest"));
+        assert_eq!(store.text("prefs").as_deref(), Some("latest"));
         assert!(!directory.exists());
     }
 

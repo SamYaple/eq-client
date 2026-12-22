@@ -1,7 +1,7 @@
 //! Editing the Keyboard page and keeping assignments per character.
 use super::{Act, Chord, KeyMap, Typing, key_name, scan_key};
 use crate::keys::Holder;
-use crate::profile_files::{CharacterProfile, Store};
+use crate::profile_files::{FileKind, Store};
 use bevy::{input::keyboard::KeyboardInput, prelude::*};
 use std::{collections::BTreeMap, fmt::Write as _};
 
@@ -18,7 +18,6 @@ pub(crate) struct Bindings {
     pub(crate) active: Option<Assignment>,
     installed: Option<KeyMap>,
     store: Store,
-    read_only: bool,
 }
 
 impl AsMut<crate::profile_files::Store> for Bindings {
@@ -51,6 +50,8 @@ impl Bindings {
         }
     }
 }
+
+const HEADER: &str = "# eq-client keys v2";
 
 // These, together with the scan table, cover the ordinary keyboard. Modifier
 // keys alone do not bind; they are read as part of the next key's chord.
@@ -114,7 +115,7 @@ impl KeyMap {
     }
 
     fn text(&self) -> String {
-        let mut text = String::from("# eq-client keys v2\n");
+        let mut text = format!("{HEADER}\n");
         for (act, chords) in self.assignments() {
             let [primary, alternate] =
                 chords.map(|chord| chord.map_or_else(String::new, Chord::label));
@@ -127,14 +128,18 @@ impl KeyMap {
         text
     }
 
-    fn read(text: &str, mut defaults: Self) -> Option<Self> {
-        let sparse = match text.lines().next() {
-            Some("# eq-client keys v2") => true,
-            Some("# eq-client keys v1") | None => false,
-            Some(header) if header.starts_with("# eq-client keys v") => return None,
-            Some(_) => false,
-        };
+    #[cfg(test)]
+    fn read(text: &str, defaults: Self) -> Self {
+        Self::read_keeping(text, defaults).0
+    }
+
+    /// The keys a file's text holds, over these defaults, and the lines it
+    /// could not read, for the file to keep.
+    fn read_keeping(text: &str, mut defaults: Self) -> (Self, Vec<String>) {
+        // Version 1, also written with no header, had no empty first slot.
+        let sparse = text.lines().next() == Some(HEADER);
         let mut overrides = BTreeMap::new();
+        let mut unknown = Vec::new();
         for line in text.lines() {
             let Some((name, value)) = line.split_once('=') else {
                 continue;
@@ -144,8 +149,8 @@ impl KeyMap {
                 .keys()
                 .find(|act| format!("{act:?}") == name.trim())
                 .copied();
-            let Some(act) = act else { continue };
-            let Some(chords) = read_slots(value, sparse) else {
+            let Some((act, chords)) = act.zip(read_slots(value, sparse)) else {
+                unknown.push(line.to_owned());
                 continue;
             };
             if sparse {
@@ -163,7 +168,7 @@ impl KeyMap {
             defaults.unbind(*chord);
         }
         defaults.0.extend(overrides);
-        Some(defaults)
+        (defaults, unknown)
     }
 }
 
@@ -187,9 +192,10 @@ fn read_slots(value: &str, sparse: bool) -> Option<[Option<Chord>; 2]> {
     }
 }
 
-fn file_name(profile: Option<&CharacterProfile>) -> String {
-    crate::profile_files::name("keys", "keys.txt", profile)
-}
+const FILES: FileKind = FileKind::new("keys")
+    .sanitized()
+    .shared("keys.txt")
+    .versioned(HEADER);
 
 /// Loads the current character's keys, and saves edits through the shared
 /// atomic settings store, including its retry behavior.
@@ -202,43 +208,25 @@ pub(crate) fn persist(
 ) {
     let changed = map.is_changed();
     let state = bindings.bypass_change_detection();
-    let now = real.now();
-    state.store.retry(now);
-    if state.store.loaded && state.store.profile == profile.key() {
-        if changed && !state.read_only {
-            state
-                .store
-                .save(file_name(state.store.profile.as_ref()), map.text(), now);
-        }
+    let found = state.store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        changed,
+        || Some(map.text()),
+    );
+    let Some(found) = found else {
         return;
-    }
-    if state.store.loaded {
-        let name = file_name(state.store.profile.as_ref());
-        if !state.read_only {
-            state.store.save(name, map.text(), now);
-        }
-    } else {
-        state.store.open(settings.0.settings_directory.as_ref());
-    }
-    state.store.profile = profile.key();
+    };
     state.active = None;
-    let text = state
-        .store
-        .read(&file_name(state.store.profile.as_ref()))
-        .or_else(|| state.store.read("keys.txt"))
-        .unwrap_or_default();
     let installed = state
         .installed
         .get_or_insert_with(|| KeyMap::for_settings(&settings.0));
-    let loaded = KeyMap::read(&text, installed.clone());
-    state.read_only = loaded.is_none();
-    *map = loaded.unwrap_or_else(|| {
-        warn!(
-            "Unsupported key file version; using installed bindings and leaving the file untouched"
-        );
-        installed.clone()
-    });
+    let text = found.text().unwrap_or_default();
+    let (loaded, unknown) = KeyMap::read_keeping(&text, installed.clone());
+    *map = loaded;
     state.store.loaded_text(map.text());
+    state.store.keep_lines(unknown);
 }
 
 /// Captures before chat and gameplay, so the assigned key cannot also act.
@@ -294,6 +282,30 @@ mod tests {
     use super::*;
     use eq_client_core::qol::Fix;
 
+    /// Players' key files name each action and key by its `Debug` text. A
+    /// renamed variant, here or in Bevy, would drop their keys: a line may be
+    /// added to the list, but one that changes needs the old name read too.
+    #[test]
+    fn the_names_key_files_hold_stay_as_they_are() {
+        use eq_client_assets::ui::InstalledClient;
+        let clients = [
+            InstalledClient::Titanium,
+            InstalledClient::EqMac,
+            InstalledClient::Rof2,
+        ];
+        let acts: std::collections::BTreeSet<_> = clients
+            .into_iter()
+            .flat_map(|client| KeyMap::for_client(client).0.into_keys())
+            .collect();
+        let names: Vec<_> = acts
+            .into_iter()
+            .map(|act| format!("{act:?}"))
+            .chain(bindable().map(|key| format!("key {}", key_name(key))))
+            .collect();
+        let saved: Vec<_> = include_str!("saved-names.txt").lines().collect();
+        assert_eq!(names, saved, "{}", names.join("\n"));
+    }
+
     #[test]
     fn configurable_qol_settings_have_two_empty_cells_in_every_key_table() {
         use eq_client_assets::ui::InstalledClient;
@@ -314,7 +326,7 @@ mod tests {
             for (slot, chord) in chords.into_iter().enumerate() {
                 map.assign(Assignment { act, slot }, Some(chord));
             }
-            let loaded = KeyMap::read(&map.text(), KeyMap::for_client(client)).unwrap();
+            let loaded = KeyMap::read(&map.text(), KeyMap::for_client(client));
             assert_eq!(loaded.chords(act), chords);
             assert_eq!(loaded.chords(Act::FreeCamera), []);
         }
@@ -418,7 +430,7 @@ mod tests {
                 },
                 Some(Chord::key(KeyCode::F11)),
             );
-            let read = KeyMap::read(&map.text(), KeyMap::for_client(client)).unwrap();
+            let read = KeyMap::read(&map.text(), KeyMap::for_client(client));
             assert_eq!(read.label(Act::Fullscreen), "F11");
         }
     }
@@ -431,11 +443,11 @@ mod tests {
         assert_eq!(map.chords(act), [Chord::key(KeyCode::KeyV)]);
         let cell = Assignment { act, slot: 0 };
         map.assign(cell, Some(Chord::key(KeyCode::F6)));
-        let mut read = KeyMap::read(&map.text(), KeyMap::for_client(client)).unwrap();
+        let mut read = KeyMap::read(&map.text(), KeyMap::for_client(client));
         assert_eq!(read.chords(act), [Chord::key(KeyCode::F6)]);
         assert!(!read.chords(act).contains(&Chord::key(KeyCode::KeyV)));
         read.assign(cell, None);
-        let cleared = KeyMap::read(&read.text(), KeyMap::for_client(client)).unwrap();
+        let cleared = KeyMap::read(&read.text(), KeyMap::for_client(client));
         assert_eq!(cleared.chords(act), [] as [Chord; 0]);
     }
 
@@ -456,27 +468,27 @@ mod tests {
             Some(Chord::ctrl_shift(KeyCode::F11)),
         );
         let text = map.text();
-        let loaded = KeyMap::read(&text, KeyMap::default()).unwrap();
+        let loaded = KeyMap::read(&text, KeyMap::default());
         assert_eq!(loaded.text(), text);
         assert_eq!(
             loaded.chords(Act::FreeCamera),
             [Chord::key(KeyCode::KeyC), Chord::ctrl_shift(KeyCode::F11)]
         );
         assert_eq!(loaded.chords(Act::Consider), []);
-        let loaded = KeyMap::read(
+        let (loaded, unknown) = KeyMap::read_keeping(
             "FreeCamera = UnknownKey\nCameraUp = Ctrl+PageUp\nFutureAction = F2",
             loaded,
-        )
-        .unwrap();
+        );
         assert_eq!(loaded.label(Act::FreeCamera), "C");
         assert_eq!(loaded.label(Act::CameraUp), "Ctrl+PageUp");
+        assert_eq!(unknown, ["FreeCamera = UnknownKey", "FutureAction = F2"]);
     }
 
     #[test]
     fn saved_mac_bindings_override_new_starting_keys_including_cleared_actions() {
         let saved = "Attack = G, Alt+Q\nConsider = K\nDuck = C\nTurnLeft = Q\nStand = \n";
         let defaults = || KeyMap::for_client(eq_client_assets::ui::InstalledClient::EqMac);
-        let loaded = KeyMap::read(saved, defaults()).unwrap();
+        let loaded = KeyMap::read(saved, defaults());
         assert_eq!(
             loaded.chords(Act::Attack),
             [Chord::key(KeyCode::KeyG), Chord::alt(KeyCode::KeyQ)]
@@ -486,7 +498,7 @@ mod tests {
         assert_eq!(loaded.chords(Act::TurnLeft), [Chord::key(KeyCode::KeyQ)]);
         assert_eq!(loaded.chords(Act::Stand), []);
         let text = loaded.text();
-        assert_eq!(KeyMap::read(&text, defaults()).unwrap().text(), text);
+        assert_eq!(KeyMap::read(&text, defaults()).text(), text);
     }
 
     #[test]
@@ -496,17 +508,14 @@ mod tests {
             let loaded = KeyMap::read(
                 "Attack = \nDuck = Z\nTrade = U\nUse = \nSitStand = \n",
                 KeyMap::for_client(client),
-            )
-            .unwrap();
+            );
             assert_eq!(loaded.chords(Act::Attack), []);
             assert_eq!(loaded.chords(Act::Use), []);
             assert_eq!(loaded.chords(Act::SitStand), []);
             assert_eq!(loaded.chords(Act::Duck), [Chord::key(KeyCode::KeyZ)]);
             assert_eq!(loaded.chords(Act::Trade), [Chord::key(KeyCode::KeyU)]);
             assert_eq!(
-                KeyMap::read(&loaded.text(), KeyMap::for_client(client))
-                    .unwrap()
-                    .text(),
+                KeyMap::read(&loaded.text(), KeyMap::for_client(client)).text(),
                 loaded.text()
             );
         }
@@ -520,11 +529,10 @@ mod tests {
         installed.0.insert(Act::TurnLeft, [chord, None]);
         let text = installed.text();
         assert!(text.contains("Forward = , W"));
-        let restored = KeyMap::read(&text, KeyMap::default()).unwrap();
+        let restored = KeyMap::read(&text, KeyMap::default());
         assert_eq!(restored.0, installed.0);
 
-        let profile =
-            KeyMap::read("# eq-client keys v1\nForward =\nTurnLeft = A\n", installed).unwrap();
+        let profile = KeyMap::read("# eq-client keys v1\nForward =\nTurnLeft = A\n", installed);
         assert_eq!(profile.chords(Act::Forward), [] as [Chord; 0]);
         assert_eq!(profile.chords(Act::TurnLeft), [Chord::key(KeyCode::KeyA)]);
         let mut changed = restored;

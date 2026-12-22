@@ -356,8 +356,9 @@ pub(super) fn input(
             // Titanium (read R49-33 b): an empty name says 0x33d3; any other
             // looks over every known spawn, drawn or not, and a name that
             // matches none sends the target naming no one, with no line.
-            // Spawns this client can't target are skipped, Adam's call, a
-            // labelled departure from the program's look over all of them.
+            // Spawns this client can't target are skipped, Adam's call
+            // (labelled departure `target-name-skips`), where the program
+            // looks over all of them.
             TargetByName::Nearest if name.is_empty() => {
                 let said = messages.as_ref().map_or_else(
                     || super::chat::Said::own(EMPTY_TARGET_NAME),

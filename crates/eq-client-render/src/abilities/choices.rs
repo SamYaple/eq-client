@@ -485,8 +485,7 @@ impl AsMut<crate::profile_files::Store> for Files {
     }
 }
 
-/// The file prefix the choices are saved under.
-const FILE: &str = "abilities";
+const FILES: crate::profile_files::FileKind = crate::profile_files::FileKind::new("abilities");
 
 /// Loads the choices of whoever is playing, and saves each change once
 /// they are the player's own. Before the first choice nothing is written,
@@ -499,30 +498,17 @@ pub(crate) fn persist(
     real: crate::real_clock::RealClock,
 ) {
     let store = &mut files.0;
-    let now = real.now();
-    store.retry(now);
-    if store.loaded && store.profile == profile.key() {
-        if choices.is_changed() {
-            save(store, &choices, now);
-        }
+    let found = store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        choices.is_changed(),
+        || choices.kept().then(|| choices.text()),
+    );
+    let Some(found) = found else {
         return;
-    }
-    if store.loaded {
-        save(store, &choices, now);
-    } else {
-        store.open(settings.0.settings_directory.as_ref());
-    }
-    store.profile = profile.key();
-    let saved = store.profile.as_ref().and_then(|profile| {
-        match store.read_result(&crate::profile_files::exact_name(FILE, profile)) {
-            Ok(text) => text,
-            Err(error) => {
-                warn!("Could not read the character's ability choices: {error}");
-                None
-            }
-        }
-    });
-    *choices = match saved {
+    };
+    *choices = match found.text() {
         Some(text) => Choices::read(&text),
         None => store
             .profile
@@ -541,18 +527,6 @@ pub(crate) fn persist(
     } else {
         String::new()
     });
-}
-
-/// Writes the player's own choices to the profile's file.
-fn save(store: &mut crate::profile_files::Store, choices: &Choices, now: std::time::Instant) {
-    if !choices.kept() {
-        return;
-    }
-    let Some(profile) = &store.profile else {
-        return;
-    };
-    let name = crate::profile_files::exact_name(FILE, profile);
-    store.save(name, choices.text(), now);
 }
 
 #[cfg(test)]

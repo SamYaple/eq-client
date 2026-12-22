@@ -285,7 +285,7 @@ pub fn interior_ambient(
 /// What 0x441295 hands the engine for a no-sky zone: the ambient, and the
 /// floor as the special ambient's base.
 ///
-/// Known permissive departure: 0x441295 scales the floor by (1 - fade),
+/// Labelled departure `carried-light-floor`: 0x441295 scales the floor by (1 - fade),
 /// where the fade follows the player's own carried light (\[0x698a08\]) by
 /// 0.01 a call. The light value's scale isn't read, so the floor applies
 /// unscaled. That is brighter than the original only while the player

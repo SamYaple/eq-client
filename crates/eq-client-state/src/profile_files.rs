@@ -2,11 +2,16 @@
 //! official client keeps its settings per character, each character on each
 //! world has its own file; a shared one covers the screens before a
 //! character enters and seeds characters that have none yet.
-use bevy::prelude::*;
+use bevy::{
+    prelude::*,
+    tasks::{IoTaskPool, Task, TaskPool, block_on, poll_once},
+};
+use eq_client_core::atomic_file;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{self, Read as _},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -119,9 +124,130 @@ pub fn exact_name(prefix: &str, profile: &CharacterProfile) -> String {
     name
 }
 
-/// Retains dirty writes across profile switches and retries transient failures.
-/// The observed text is only an input snapshot: pending entries remain dirty
-/// until their atomic write succeeds.
+/// How an owner names its files, and how it tells its format's versions
+/// apart.
+#[derive(Clone, Copy, Debug)]
+pub struct FileKind {
+    prefix: &'static str,
+    sanitized: bool,
+    older: bool,
+    shared: Option<&'static str>,
+    header: Option<&'static str>,
+}
+
+impl FileKind {
+    /// One file for each character, named by [`exact_name`].
+    #[must_use]
+    pub const fn new(prefix: &'static str) -> Self {
+        Self {
+            prefix,
+            sanitized: false,
+            older: false,
+            shared: None,
+            header: None,
+        }
+    }
+
+    /// Named by the older [`name`] instead, as players' files already are.
+    #[must_use]
+    pub const fn sanitized(mut self) -> Self {
+        self.sanitized = true;
+        self
+    }
+
+    /// Whose older files, named by [`name`], are read for a character with
+    /// none of the present name.
+    #[must_use]
+    pub const fn after_sanitized(mut self) -> Self {
+        self.older = true;
+        self
+    }
+
+    /// With a shared file, which serves the screens before a character
+    /// enters and seeds the characters that have none.
+    #[must_use]
+    pub const fn shared(mut self, file: &'static str) -> Self {
+        self.shared = Some(file);
+        self
+    }
+
+    /// Whose first line is `header`, `# <what> v<number>`. A file of a
+    /// higher number is a newer client's, which this one cannot read.
+    #[must_use]
+    pub const fn versioned(mut self, header: &'static str) -> Self {
+        self.header = Some(header);
+        self
+    }
+
+    /// The profile's file, or without a profile the shared one, if any.
+    #[must_use]
+    pub fn file(&self, profile: Option<&CharacterProfile>) -> Option<String> {
+        match profile {
+            None => self.shared.map(str::to_owned),
+            Some(_) if self.sanitized => Some(name(self.prefix, "", profile)),
+            Some(profile) => Some(exact_name(self.prefix, profile)),
+        }
+    }
+
+    /// Refuses a text a newer client wrote.
+    fn check(&self, text: Option<String>) -> io::Result<Option<String>> {
+        let newer = |text: &String| {
+            let (family, known) = self.header?.rsplit_once('v')?;
+            let read = text.lines().next()?.strip_prefix(family)?;
+            let read = read.strip_prefix('v')?.trim().parse::<u32>();
+            let known = known.parse().ok()?;
+            Some(read.map_or(true, |read| read > known))
+        };
+        if text.as_ref().and_then(newer).unwrap_or(false) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "a newer version of this client wrote it",
+            ));
+        }
+        Ok(text)
+    }
+}
+
+/// What [`Store::follow`] found for the profile it changed to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// The profile's own file, or before a character enters the shared one.
+    Own(String),
+    /// The character's file of the older name, where there is none of the
+    /// present one ([`FileKind::after_sanitized`]).
+    Older(String),
+    /// The shared file, for a character with none of their own.
+    Shared(String),
+    /// No file.
+    Missing,
+    /// A file is there and could not be read. The owner goes on with its
+    /// defaults, and the store saves nothing over the file.
+    Unreadable,
+}
+
+impl Found {
+    /// The text to start from, if there is one.
+    #[must_use]
+    pub fn text(self) -> Option<String> {
+        match self {
+            Self::Own(text) | Self::Older(text) | Self::Shared(text) => Some(text),
+            Self::Missing | Self::Unreadable => None,
+        }
+    }
+}
+
+/// Follows the profile's file for one owner: finds it at each change of
+/// profile, saves changes to it, retains dirty writes across those changes
+/// and retries transient failures. The observed text is only an input
+/// snapshot: pending entries remain dirty until their atomic write succeeds.
+///
+/// One rule covers every owner's files: a file that is there but cannot be
+/// read is never written over. It stays protected until a later read of it
+/// succeeds.
+///
+/// In the running client a change is written [`SAVE_DELAY`] after it is made,
+/// with whatever else changed by then, and never on the frame thread
+/// ([`save_in_background`]). A read gives the text on its way to disk.
 #[derive(Default)]
 pub struct Store {
     /// Whether the owner has read its file for the current profile.
@@ -131,7 +257,20 @@ pub struct Store {
     /// Whose file the store reads and writes.
     pub profile: Option<CharacterProfile>,
     observed: String,
+    /// Lines of the current file its owner did not understand.
+    kept: Vec<String>,
     pending: BTreeMap<String, Pending>,
+    /// Files being written off the frame thread, one write each at a time.
+    writing: BTreeMap<String, Writing>,
+    /// Whether changes wait [`SAVE_DELAY`] and are written off the frame
+    /// thread; else each is written as it is made.
+    background: bool,
+    /// Files that could not be read, which nothing is saved over.
+    protected: BTreeSet<String>,
+    /// When to try the current profile's unreadable file again.
+    reread: Option<Wait>,
+    /// What the player has yet to hear about an unreadable file.
+    notice: Option<String>,
     existing_file_limit: Option<u64>,
 }
 
@@ -143,13 +282,37 @@ struct Pending {
     delay: Option<Duration>,
 }
 
-/// The wait after a file's first failed write, doubling with each further
-/// failure up to [`MAX_RETRY`].
+struct Writing {
+    text: String,
+    /// The wait after the failed write before this one.
+    delay: Option<Duration>,
+    task: Task<io::Result<()>>,
+}
+
+/// A failed try's wait for the next one.
+struct Wait {
+    until: Instant,
+    delay: Duration,
+}
+
+/// How long a change waits for others to be written with it. A control being
+/// dragged changes its setting every frame.
+pub const SAVE_DELAY: Duration = Duration::from_millis(500);
+
+/// Whether stores opened from now on write off the frame thread.
+static BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+/// Makes every store opened from now on wait [`SAVE_DELAY`] with a change and
+/// write it off the frame thread. The running client asks for this once;
+/// tests, which read files right after a change, do not.
+pub fn save_in_background() {
+    BACKGROUND.store(true, Ordering::Relaxed);
+}
+
+/// The wait after a file's first failed read or write, doubling with each
+/// further failure up to [`MAX_RETRY`].
 const RETRY: Duration = Duration::from_secs(1);
 const MAX_RETRY: Duration = Duration::from_secs(60);
-/// How old a staging file must be before it counts as left by a crash rather
-/// than one another running client is still writing.
-const STALE_STAGING: Duration = Duration::from_secs(60);
 /// How long a refused read waits before its one second try. Another running
 /// client replaces a settings file in far less.
 const READ_RETRY: Duration = Duration::from_millis(10);
@@ -187,8 +350,9 @@ impl Store {
     pub fn open(&mut self, directory: Option<&PathBuf>) {
         self.directory = directory.cloned();
         self.loaded = true;
+        self.background = BACKGROUND.load(Ordering::Relaxed);
         if let Some(directory) = &self.directory {
-            remove_stale_staging(directory, std::time::SystemTime::now());
+            atomic_file::remove_stale(directory);
         }
     }
 
@@ -197,25 +361,186 @@ impl Store {
         self.existing_file_limit = Some(max_bytes as u64);
     }
 
-    /// Reads unsaved state before disk, including after returning to a profile.
-    pub fn read(&self, name: &str) -> Option<String> {
-        self.read_result(name).ok().flatten()
+    /// One frame of an owner's file. While the profile stays, saves `text`
+    /// if it `changed`. When the profile changes, saves the last one's text
+    /// and says what is there for the new one, for the owner to load and
+    /// then give back in its own form with [`Self::loaded_text`]. A file
+    /// that could not be read is tried again, less often each time, and
+    /// found once it can be.
+    pub fn follow(
+        &mut self,
+        kind: &FileKind,
+        (directory, profile): (Option<&PathBuf>, Option<&CharacterProfile>),
+        now: Instant,
+        changed: bool,
+        text: impl FnOnce() -> Option<String>,
+    ) -> Option<Found> {
+        self.retry(now);
+        if self.loaded && self.profile.as_ref() == profile {
+            let Some(wait) = &self.reread else {
+                if changed {
+                    self.save_own(kind, text(), now);
+                }
+                return None;
+            };
+            if now < wait.until {
+                return None;
+            }
+            let delay = (wait.delay * 2).min(MAX_RETRY);
+            let found = self.find(kind);
+            if found == Found::Unreadable {
+                let until = now + delay;
+                self.reread = Some(Wait { until, delay });
+                return None;
+            }
+            self.reread = None;
+            return Some(found);
+        }
+        if self.loaded {
+            self.save_own(kind, text(), now);
+        } else {
+            self.open(directory);
+        }
+        self.profile = profile.cloned();
+        let found = self.find(kind);
+        self.reread = (found == Found::Unreadable).then(|| Wait {
+            until: now + RETRY,
+            delay: RETRY,
+        });
+        Some(found)
     }
 
-    /// Distinguishes a missing profile file from one that could not be read.
+    /// Asks [`Self::follow`] to find the file again next frame: the owner
+    /// cannot tell yet what a character with none starts from.
+    pub fn defer(&mut self) {
+        self.loaded = false;
+    }
+
+    /// The current profile's file, or the shared one where it has none.
+    fn find(&mut self, kind: &FileKind) -> Found {
+        self.kept.clear();
+        let Some(own) = kind.file(self.profile.as_ref()) else {
+            return Found::Missing;
+        };
+        let read = self.read(&own).and_then(|text| kind.check(text));
+        match self.guard(&own, read) {
+            Ok(Some(text)) => return Found::Own(text),
+            Err(_) => return Found::Unreadable,
+            Ok(None) => {}
+        }
+        let older = (kind.older && self.profile.is_some())
+            .then(|| name(kind.prefix, "", self.profile.as_ref()));
+        let shared = kind.shared.filter(|shared| *shared != own);
+        for (seed, found) in [
+            (older.as_deref(), Found::Older as fn(String) -> Found),
+            (shared, Found::Shared),
+        ] {
+            let Some(seed) = seed else {
+                continue;
+            };
+            match self.read(seed).and_then(|text| kind.check(text)) {
+                Ok(Some(text)) => return found(text),
+                Ok(None) => {}
+                // Defaults saved now would stand in for the seed ever after.
+                Err(error) => {
+                    self.refuse(&own, seed, &error);
+                    return Found::Unreadable;
+                }
+            }
+        }
+        Found::Missing
+    }
+
+    /// What `profile` would start from, read without following it: their
+    /// own file, else the shared one, where it can be read.
+    pub fn peek(&self, kind: &FileKind, profile: Option<&CharacterProfile>) -> Option<String> {
+        let read = |name: &str| {
+            let text = self.read(name).and_then(|text| kind.check(text));
+            text.ok().flatten()
+        };
+        kind.file(profile)
+            .and_then(|own| read(&own))
+            .or_else(|| read(kind.shared?))
+    }
+
+    /// Reads a file for an owner that names its own, unsaved changes before
+    /// disk. None when there is no such file. One that cannot be read is
+    /// protected: nothing is saved over it.
     ///
     /// # Errors
     /// A read that fails for any reason but a missing file.
-    pub fn read_result(&self, name: &str) -> io::Result<Option<String>> {
-        self.read_with(name, |path| std::fs::read_to_string(path))
+    pub fn load(&mut self, name: &str) -> io::Result<Option<String>> {
+        let read = self.read(name);
+        self.guard(name, read)
     }
 
-    /// Treat an oversized disk file as unreadable so callers can protect it
-    /// from replacement. In-memory pending edits still take precedence.
+    /// [`Self::load`], where a link or a file over `max_bytes` is one that
+    /// cannot be read.
     ///
     /// # Errors
     /// A read that fails, a link, or a file over `max_bytes`.
-    pub fn read_bounded(&self, name: &str, max_bytes: usize) -> io::Result<Option<String>> {
+    pub fn load_bounded(&mut self, name: &str, max_bytes: usize) -> io::Result<Option<String>> {
+        let read = self.read_bounded(name, max_bytes);
+        self.guard(name, read)
+    }
+
+    /// Keeps [`Self::save`] from `name`, whose text the owner cannot make
+    /// sense of, until it is read again.
+    pub fn protect(&mut self, name: &str, why: &str) {
+        self.refuse(name, name, &io::Error::other(why.to_owned()));
+    }
+
+    /// Whether `name` could not be read, so that nothing is saved over it.
+    pub fn protected(&self, name: &str) -> bool {
+        self.protected.contains(name)
+    }
+
+    /// The line to tell the player about a file that could not be read,
+    /// once each time it starts to fail.
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.notice.take()
+    }
+
+    /// Protects `name` when this read of it failed, and no longer when not.
+    fn guard(
+        &mut self,
+        name: &str,
+        read: io::Result<Option<String>>,
+    ) -> io::Result<Option<String>> {
+        match &read {
+            Ok(_) => {
+                self.protected.remove(name);
+            }
+            Err(error) => self.refuse(name, name, error),
+        }
+        read
+    }
+
+    /// Protects `name` because `unread` could not be read, and says so the
+    /// first time.
+    fn refuse(&mut self, name: &str, unread: &str, error: &io::Error) {
+        if self.protected.insert(name.to_owned()) {
+            warn!("Could not read {unread}, so nothing is saved to {name}: {error}");
+            self.notice = Some(format!(
+                "Could not read {unread} in the settings folder ({error}). \
+                 It is left as it is, and changes to these settings are not saved."
+            ));
+        }
+    }
+
+    /// For a test: a file's text, unsaved changes before disk.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn text(&self, name: &str) -> Option<String> {
+        self.read(name).ok().flatten()
+    }
+
+    /// Unsaved state before disk, including after returning to a profile.
+    /// None is a missing file.
+    fn read(&self, name: &str) -> io::Result<Option<String>> {
+        self.read_with(name, |path| std::fs::read_to_string(path))
+    }
+
+    fn read_bounded(&self, name: &str, max_bytes: usize) -> io::Result<Option<String>> {
         self.read_with(name, |path| {
             // Match the replacement check: a link is never followed, so a file
             // the store would refuse to replace is not loaded as editable.
@@ -247,6 +572,9 @@ impl Store {
         if let Some(pending) = self.pending.get(name) {
             return Ok(Some(pending.text.clone()));
         }
+        if let Some(writing) = self.writing.get(name) {
+            return Ok(Some(writing.text.clone()));
+        }
         let Some(directory) = &self.directory else {
             return Ok(None);
         };
@@ -263,21 +591,24 @@ impl Store {
     ///
     /// # Errors
     /// A write or read of the file that fails.
-    pub fn seed(&self, name: &str, text: &str) -> io::Result<Option<String>> {
+    pub fn seed(&mut self, name: &str, text: &str) -> io::Result<Option<String>> {
         let Some(directory) = &self.directory else {
             return Ok(None);
         };
         let path = directory.join(name);
-        match write_with(directory, &path, text, None, publish_seed) {
+        match atomic_file::write_with(&path, text.as_bytes(), publish_seed) {
             Ok(()) => Ok(None),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => self.read_result(name),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => self.load(name),
             Err(error) => Err(error),
         }
     }
 
-    /// Whether the latest changes still need to reach disk.
+    /// Whether the last write failed, and the latest changes still need to
+    /// reach disk. A change on its first way there is not pending.
     pub fn pending(&self, name: &str) -> bool {
-        self.pending.contains_key(name)
+        let pending = self.pending.get(name).map(|pending| pending.delay);
+        let writing = self.writing.get(name).map(|writing| writing.delay);
+        pending.or(writing).flatten().is_some()
     }
 
     /// A fixture follows the owner's actual deadline instead of guessing it.
@@ -291,64 +622,154 @@ impl Store {
         self.observed = text;
     }
 
-    /// Queues a changed serialization and attempts its first write immediately.
+    /// Keeps the lines of the found file its owner did not understand, such
+    /// as a newer client's, in every later save of it. They go before the
+    /// owner's own, which win where a name stands twice.
+    pub fn keep_lines(&mut self, lines: Vec<String>) {
+        if !lines.is_empty() {
+            let file = self.profile.as_ref().map(|profile| &profile.character);
+            warn!(
+                count = lines.len(),
+                first = lines[0],
+                character = file,
+                "Settings lines not understood; they stay in the file"
+            );
+        }
+        self.kept = lines;
+    }
+
+    /// [`Self::save`] to the current profile's file, where it has one.
+    pub fn save_own(&mut self, kind: &FileKind, text: Option<String>, now: Instant) {
+        if let Some((name, text)) = kind.file(self.profile.as_ref()).zip(text) {
+            self.save(name, text, now);
+        }
+    }
+
+    /// Queues a changed serialization to be written once its wait is over.
+    /// A file that could not be read is left alone.
     pub fn save(&mut self, name: String, text: String, now: Instant) {
-        if self.directory.is_none() || self.observed == text {
+        if self.directory.is_none() || self.observed == text || self.protected(&name) {
             return;
         }
         self.observed.clone_from(&text);
-        // Editing a dirty file keeps its backoff instead of retrying every frame.
+        let text = with_kept(text, &self.kept);
+        // Editing a dirty file keeps its deadline: a long drag is saved as it
+        // goes, and a failing file is not retried every frame.
+        let first = if self.background {
+            now + SAVE_DELAY
+        } else {
+            now
+        };
         let (retry, delay) = self
             .pending
             .get(&name)
-            .map_or((now, None), |pending| (pending.retry, pending.delay));
+            .map_or((first, None), |pending| (pending.retry, pending.delay));
         self.pending.insert(name, Pending { text, retry, delay });
         self.retry(now);
     }
 
-    /// Retries each dirty file once its wait is over. The wait starts at a
-    /// second and doubles with each failure, up to a minute; a run of
-    /// failures warns once as it starts and says so once it ends.
+    /// Writes each dirty file once its wait is over. After a failed write the
+    /// wait starts at a second and doubles with each failure, up to a minute;
+    /// a run of failures warns once as it starts and says so once it ends.
     pub fn retry(&mut self, now: Instant) {
-        let Some(directory) = &self.directory else {
+        let mut done = Vec::new();
+        self.writing.retain(|name, writing| {
+            let Some(result) = block_on(poll_once(&mut writing.task)) else {
+                return true;
+            };
+            let text = std::mem::take(&mut writing.text);
+            done.push((name.clone(), text, writing.delay, result));
+            false
+        });
+        for (name, text, delay, result) in done {
+            self.written(name, text, delay, result, now);
+        }
+        let Some(directory) = self.directory.clone() else {
             return;
         };
-        self.pending.retain(|name, pending| {
-            if now < pending.retry {
-                return true;
+        let due: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|(name, pending)| now >= pending.retry && !self.writing.contains_key(*name))
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in due {
+            let Some(Pending { text, delay, .. }) = self.pending.remove(&name) else {
+                continue;
+            };
+            let path = directory.join(&name);
+            let limit = self.existing_file_limit;
+            if self.background {
+                let bytes = text.clone();
+                let task = IoTaskPool::get_or_init(TaskPool::new)
+                    .spawn(async move { write(&path, &bytes, limit) });
+                self.writing.insert(name, Writing { text, delay, task });
+            } else {
+                let result = write(&path, &text, limit);
+                self.written(name, text, delay, result, now);
             }
-            let path = directory.join(name);
-            match write_pending(directory, &path, pending, self.existing_file_limit) {
-                Ok(()) => false,
-                Err(error) => {
-                    let delay = match pending.delay {
-                        None => {
-                            warn!(
-                                "Could not save settings to {}, retrying: {error}",
-                                path.display()
-                            );
-                            RETRY
-                        }
-                        Some(delay) => (delay * 2).min(MAX_RETRY),
-                    };
-                    pending.delay = Some(delay);
-                    pending.retry = now + delay;
-                    true
-                }
-            }
-        });
+        }
     }
 
-    /// Makes one final attempt for every dirty file, including inactive profiles.
-    /// A failure retains its text and ordinary retry deadline without claiming
-    /// durability or asking the application to stay open.
+    /// Takes a write's result: a text that did not reach disk is dirty again,
+    /// unless a newer one already is.
+    fn written(
+        &mut self,
+        name: String,
+        text: String,
+        delay: Option<Duration>,
+        result: io::Result<()>,
+        now: Instant,
+    ) {
+        let newer = self.pending.get_mut(&name);
+        match (result, delay) {
+            (Ok(()), None) => {}
+            (Ok(()), Some(_)) => {
+                info!("Saved settings to {name} after failing");
+                if let Some(newer) = newer {
+                    newer.delay = None;
+                }
+            }
+            (Err(error), delay) => {
+                if delay.is_none() {
+                    warn!("Could not save settings to {name}, retrying: {error}");
+                }
+                let delay = delay.map_or(RETRY, |delay| (delay * 2).min(MAX_RETRY));
+                let text = newer.map_or(text, |newer| std::mem::take(&mut newer.text));
+                self.pending.insert(
+                    name,
+                    Pending {
+                        text,
+                        retry: now + delay,
+                        delay: Some(delay),
+                    },
+                );
+            }
+        }
+    }
+
+    /// Makes one final attempt for every dirty file, including inactive profiles,
+    /// once the writes under way are done. A failure retains its text and
+    /// ordinary retry deadline without claiming durability or asking the
+    /// application to stay open.
     pub fn attempt_pending_on_exit(&mut self) {
+        // A later change has no next frame to be written in.
+        self.background = false;
         let Some(directory) = &self.directory else {
             return;
         };
+        for (name, writing) in std::mem::take(&mut self.writing) {
+            if block_on(writing.task).is_err() {
+                self.pending.entry(name).or_insert(Pending {
+                    text: writing.text,
+                    retry: Instant::now(),
+                    delay: writing.delay,
+                });
+            }
+        }
         self.pending.retain(|name, pending| {
             let path = directory.join(name);
-            match write_pending(directory, &path, pending, self.existing_file_limit) {
+            match write(&path, &pending.text, self.existing_file_limit) {
                 Ok(()) => false,
                 Err(error) => {
                     warn!(
@@ -362,25 +783,19 @@ impl Store {
     }
 }
 
-/// The same atomic writer and file policies serve routine and final attempts.
-fn write_pending(
-    directory: &Path,
-    path: &Path,
-    pending: &Pending,
-    existing_file_limit: Option<u64>,
-) -> io::Result<()> {
-    write(directory, path, &pending.text, existing_file_limit)?;
-    if pending.delay.is_some() {
-        info!("Saved settings to {} after failing", path.display());
+/// `text` with `kept` after its first line, the header.
+fn with_kept(text: String, kept: &[String]) -> String {
+    if kept.is_empty() {
+        return text;
     }
-    Ok(())
+    let (header, rest) = text.split_once('\n').unwrap_or((&text, ""));
+    format!("{header}\n{}\n{rest}", kept.join("\n"))
 }
 
 /// Reads once more after `pause` when the first read is refused. Windows can
 /// refuse to open a file at the moment another running client replaces it;
-/// that refusal says nothing about the file, and a caller that took it for a
-/// missing or unreadable one would load defaults and later save them over
-/// the character's settings. Whatever the second read says stands.
+/// that refusal says nothing about the file. Whatever the second read says
+/// stands.
 fn again_if_refused<T>(read: impl Fn() -> io::Result<T>, pause: Duration) -> io::Result<T> {
     match read() {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
@@ -391,96 +806,11 @@ fn again_if_refused<T>(read: impl Fn() -> io::Result<T>, pause: Duration) -> io:
     }
 }
 
-/// Removes the staging files [`write`] names `<stem>.<digits>.<digits>.tmp`
-/// that are older than [`STALE_STAGING`]: a crash between creating one and
-/// renaming it leaves it behind. Younger ones may be another running
-/// client's, so they stay; other files are never touched.
-fn remove_stale_staging(directory: &Path, now: std::time::SystemTime) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if !is_staging(name) {
-            continue;
-        }
-        let old = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .ok()
-            .and_then(|modified| now.duration_since(modified).ok())
-            .is_some_and(|age| age > STALE_STAGING);
-        if old && let Err(error) = std::fs::remove_file(entry.path()) {
-            warn!("Could not remove {}: {error}", entry.path().display());
-        }
-    }
-}
-
-/// Whether `name` is a staging file's, `<stem>.<digits>.<digits>.tmp`.
-fn is_staging(name: &str) -> bool {
-    let mut parts = name.rsplitn(4, '.');
-    let digits = |part: Option<&str>| {
-        part.is_some_and(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-    };
-    parts.next() == Some("tmp")
-        && digits(parts.next())
-        && digits(parts.next())
-        && parts.next().is_some_and(|stem| !stem.is_empty())
-}
-
-/// Atomically replaces a file using an exclusively created staging file, so
-/// simultaneous client instances never share a temporary file.
-fn write(
-    directory: &Path,
-    path: &Path,
-    text: &str,
-    existing_file_limit: Option<u64>,
-) -> io::Result<()> {
-    write_with(
-        directory,
-        path,
-        text,
-        existing_file_limit,
-        |partial, dest| std::fs::rename(partial, dest),
-    )
-}
-
-fn write_with(
-    directory: &Path,
-    path: &Path,
-    text: &str,
-    existing_file_limit: Option<u64>,
-    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
-    use std::{
-        fs::OpenOptions,
-        io::Write,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    std::fs::create_dir_all(directory)?;
-    let (partial, mut file) = loop {
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let partial = path.with_extension(format!("{}.{}.tmp", std::process::id(), number));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&partial)
-        {
-            Ok(file) => break (partial, file),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(error) => return Err(error),
-        }
-    };
-    let result = (|| {
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
+/// Atomically replaces a file, unless it is over the owner's limit.
+fn write(path: &Path, text: &str, existing_file_limit: Option<u64>) -> io::Result<()> {
+    atomic_file::write_with(path, text.as_bytes(), |staged, dest| {
         if let Some(limit) = existing_file_limit {
-            match path.symlink_metadata() {
+            match dest.symlink_metadata() {
                 Ok(metadata) if !metadata.is_file() || metadata.len() > limit => {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -491,12 +821,8 @@ fn write_with(
                 _ => (),
             }
         }
-        publish(&partial, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(partial);
-    }
-    result
+        std::fs::rename(staged, dest)
+    })
 }
 
 pub mod packs;

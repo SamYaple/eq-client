@@ -1443,8 +1443,8 @@ fn object_solid_faces(mesh: &libeq::wld::Mesh<'_>) -> Vec<u32> {
 /// to 0x10192400. One step is still inferred: a placement with an LOD list
 /// forwards (0x1004e3e0) to its current model's slot +0x9c, taken to be the
 /// same wrapper. The engine's ray tests see every face of such a mesh; this
-/// client's camera shares the walking world and passes through them too, a
-/// labelled departure. Zone terrain, boats and EQG models are unchanged
+/// client's camera shares the walking world and passes through them too
+/// (labelled departure `camera-through-no-hit`). Zone terrain, boats and EQG models are unchanged
 /// (the EQG loader sets no switch).
 fn no_hit(raw: &libeq::wld::parser::DmSpriteDef2) -> bool {
     raw.flags & 0x1_0000 == 0

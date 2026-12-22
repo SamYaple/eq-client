@@ -199,14 +199,45 @@ pub(crate) fn update(
     }
 }
 
-/// Identity for a particular effective skin and complete authored layout.
+/// Identity for a skin's window as its frame is authored: a saved size holds
+/// until the skin gives the window another place, size or kind of frame.
 /// Stored only as a number in the user's own settings, never a global size.
+/// The layout file keeps it, so its text must not change.
 pub(super) fn scope(skin: &str, screen: &eq_client_assets::sidl::Screen) -> u64 {
-    format!("{skin}:{screen:?}")
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
-        })
+    use eq_client_assets::{sidl::Sizable, ui::Area};
+    let Area {
+        x,
+        y,
+        width,
+        height,
+    } = screen.area;
+    let sizable = match screen.sizable {
+        Sizable::Omitted => "omitted",
+        Sizable::Invalid => "invalid",
+        Sizable::Fixed => "fixed",
+        Sizable::Enabled => "enabled",
+    };
+    let [x, y, width, height] = [x, y, width, height].map(f32::to_bits);
+    fnv(&format!(
+        "{skin}\n{}\n{x:08x} {y:08x} {width:08x} {height:08x}\n{sizable} {} {}",
+        screen.name,
+        screen.border,
+        screen.title_bar.is_some(),
+    ))
+}
+
+/// The identity sizes were saved under before [`scope`] named its fields:
+/// the whole parsed layout as Rust prints it, which any change to that type
+/// changes.
+pub(super) fn former_scope(skin: &str, screen: &eq_client_assets::sidl::Screen) -> u64 {
+    fnv(&format!("{skin}:{screen:?}"))
+}
+
+/// The 64-bit FNV-1a hash.
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 pub(super) fn eligible_scope(
@@ -294,6 +325,22 @@ mod tests {
         assert_ne!(first, scope("other", &screen));
         screen.area.width += 1.0;
         assert_ne!(first, scope("synthetic", &screen));
+    }
+
+    #[test]
+    fn a_saved_sizes_scope_never_changes_for_the_same_frame() {
+        use eq_client_assets::sidl::Library;
+        // Players' layout files hold this number.
+        const SAVED: u64 = 0x0523_e181_8fbd_30ca;
+        let mut screen = Library::parse("<XML/>", "<XML/>")
+            .unwrap()
+            .screen("<XML><Screen item=\"Example\"><Style_Sizable>true</Style_Sizable><Size><CX>515</CX><CY>400</CY></Size></Screen></XML>", "Example")
+            .unwrap();
+        assert_eq!(scope("synthetic", &screen), SAVED);
+        // What the frame holds is no part of it.
+        screen.tooltip = Some("Another".into());
+        assert_eq!(scope("synthetic", &screen), SAVED);
+        assert_ne!(former_scope("synthetic", &screen), SAVED);
     }
 
     #[test]

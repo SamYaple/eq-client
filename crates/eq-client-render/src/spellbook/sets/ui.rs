@@ -612,7 +612,7 @@ fn status(sets: &Sets) -> String {
     if let Some(active) = &sets.active {
         return active.progress();
     }
-    if sets.load_error {
+    if sets.unread() {
         return "Could not read this character’s spell sets.".into();
     }
     if !sets.writable() {

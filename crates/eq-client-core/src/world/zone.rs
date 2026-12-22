@@ -529,8 +529,8 @@ impl super::ClientWorld {
     /// someone else, as the Titanium program's 0x4a56e3 prints it (read
     /// R49-3b): an environmental record has source 0, and `EQEmu` sends
     /// the player's own non-fall record back to them. A drowning record
-    /// also counts toward [`Self::drowning_records`]. Departure, labelled
-    /// (recording checklist 6.491f): the program also takes the amount off
+    /// also counts toward [`Self::drowning_records`]. Labelled departure
+    /// `environment-hp-once` (recording checklist 6.491f): the program also takes the amount off
     /// its local HP a second time; this client keeps HP the server's, so it
     /// does not. A record whose source is the player keeps the combat line,
     /// where the program prints the type line too: inferred unreached, as

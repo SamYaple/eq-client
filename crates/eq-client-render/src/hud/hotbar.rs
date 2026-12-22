@@ -1,6 +1,6 @@
 //! The hotbar's bindings, kept per character; activating a binding uses the
 //! normal command validators.
-use crate::profile_files::CharacterProfile;
+use crate::profile_files::{FileKind, Found};
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 use eq_client_core::{
@@ -8,7 +8,6 @@ use eq_client_core::{
     qol::Fix,
     world::ClientWorld,
 };
-use std::time::Instant;
 pub(crate) mod carry;
 mod initial;
 mod item_art;
@@ -74,69 +73,46 @@ pub(crate) fn persist(
     online: Res<crate::online::OnlineState>,
 ) {
     let store = &mut files.0;
-    store.retry(real.now());
-    if store.loaded && store.profile == profile.key() {
-        if bindings.is_changed() {
-            save(store, &bindings, real.now());
-        }
-        return;
-    }
-    if store.loaded {
-        save(store, &bindings, real.now());
-    } else {
-        store.open(settings.0.settings_directory.as_ref());
-    }
-    store.loaded = false;
-    store.profile = profile.key();
-    let Some(CharacterProfile { world, character }) = store.profile.clone() else {
-        bindings.load(&Pages::default());
-        store.loaded_text(String::new());
-        store.loaded = true;
+    let found = store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), profile.key_ref()),
+        real.now(),
+        bindings.is_changed(),
+        || Some(bindings.text()),
+    );
+    let Some(found) = found else {
         return;
     };
-    let profile = CharacterProfile { world, character };
-    let saved = match store.read_result(&crate::profile_files::exact_name("hotbar", &profile)) {
-        Ok(Some(text)) => Some(text),
-        Ok(None) => match store.read_result(&legacy_file_name(&profile)) {
-            Ok(text) => text.map(|text| legacy_pages(&text).text()),
-            Err(error) => {
-                warn!("Could not read the character's legacy hotbar: {error}");
-                bindings.load(&initial::EMPTY);
-                return;
-            }
-        },
-        Err(error) => {
-            warn!("Could not read the character's hotbar: {error}");
+    let Some(profile) = &store.profile else {
+        bindings.load(&Pages::default());
+        store.loaded_text(String::new());
+        return;
+    };
+    let saved = match found {
+        Found::Older(text) => Some(legacy_pages(&text).text()),
+        Found::Unreadable => {
             bindings.load(&initial::EMPTY);
             return;
         }
+        found => found.text(),
     };
     let hotbar = saved.as_ref().map_or_else(
-        || initial::load(&settings.0, online.world(), &profile, socials.as_deref()),
+        || initial::load(&settings.0, online.world(), profile, socials.as_deref()),
         |text| Some(Pages::read(text, Pages::default())),
     );
     let Some(hotbar) = hotbar else {
         bindings.load(&initial::EMPTY);
+        store.defer();
         return;
     };
     bindings.load(&hotbar);
     bindings.2 = scripts::Files::read(saved.as_deref().unwrap_or_default());
     store.loaded_text(bindings.text());
-    store.loaded = true;
 }
 
-/// Writes the hotbar to the profile's file when it changed since last time.
-fn save(store: &mut Store, bindings: &Bindings, now: Instant) {
-    let Some(profile) = &store.profile else {
-        return;
-    };
-    let name = crate::profile_files::exact_name("hotbar", profile);
-    store.save(name, bindings.text(), now);
-}
-
-fn legacy_file_name(profile: &CharacterProfile) -> String {
-    crate::profile_files::name("hotbar", "hotbar.txt", Some(profile))
-}
+const FILES: FileKind = FileKind::new("hotbar")
+    .after_sanitized()
+    .versioned(eq_client_core::hotbar::PAGES_HEADER);
 
 /// Preserve older bindings; legacy files cannot prove social/script ownership.
 fn legacy_pages(text: &str) -> Pages {
@@ -934,6 +910,7 @@ impl crate::skinned::SkinWindow for Skin {
 mod persist_tests {
     use super::*;
     use crate::online::{OnlineState, testing};
+    use crate::profile_files::CharacterProfile;
 
     fn enter(app: &mut App, name: &str) {
         let mut online = OnlineState::new(true);
@@ -947,6 +924,10 @@ mod persist_tests {
         player.name = name.into();
         testing::admit(&mut online, 1, player);
         app.insert_resource(online);
+    }
+
+    fn legacy_file_name(profile: &CharacterProfile) -> String {
+        crate::profile_files::name("hotbar", "", Some(profile))
     }
 
     #[test]

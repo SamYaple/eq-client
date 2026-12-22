@@ -162,7 +162,7 @@ pub(crate) fn remember(
                 frame.position_fit = None;
             }
             frame.placed |= saved.placed;
-            frame.size = saved.size.filter(|size| size.valid());
+            frame.restore_size(saved.size.filter(|size| size.valid()));
             if let Some(size) = frame.preferred_size() {
                 node.width = px(size.x);
                 node.height = px(size.y);

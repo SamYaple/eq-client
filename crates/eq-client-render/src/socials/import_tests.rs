@@ -414,7 +414,7 @@ fn an_exit_refusal_keeps_pending_socials_and_the_previous_complete_file() {
             .world()
             .resource::<State>()
             .file
-            .read(&edit.name)
+            .text(&edit.name)
             .as_deref(),
         Some(edit.latest.as_str())
     );

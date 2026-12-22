@@ -24,6 +24,20 @@ where both names are written as hexadecimal bytes so that two names the sanitize
 would merge keep separate files. `login-servers.txt` holds [login presets](login.md).
 These files can contain account/character identifiers and should not be committed.
 
+A settings file that cannot be read is never replaced. That covers a file the
+system refuses to open, one that is not UTF-8 text, and one whose first line
+names a newer format version than this client knows. The client plays on with
+the defaults, says so once in chat, and saves no changes to those settings. It
+looks at the file again after a second, then less often up to once a minute, and
+loads it once it can. `login-servers.txt` follows the same rule, but is read only
+at startup. Lines this client does not understand in the options, key,
+window-layout and shown-window files stay in the file when it saves.
+
+A changed setting is saved half a second after the change, together with whatever
+else changed in those files by then, and written off the frame thread. A control
+being dragged is saved as it goes, at most twice a second. An orderly exit writes
+what is still waiting; a crash can lose the last half second.
+
 **Tip of the Day** stays closed on world entry by default. Titanium opens it
 when no preference is saved. This client still honors a saved
 `show_tip_of_the_day` choice and uses the installation's `[Tips]` setting

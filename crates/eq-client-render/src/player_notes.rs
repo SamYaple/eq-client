@@ -21,6 +21,7 @@ use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},
     online::OnlineState,
+    profile_files::{FileKind, Found},
     windows::{Shown, Stack, WindowId},
 };
 use bevy::{
@@ -63,6 +64,7 @@ const WINDOW: WindowId = WindowId::PlayerNotes;
 /// The notes file, in the game's folder for the program and in this
 /// client's settings directory for this client.
 const FILE: &str = "notes.txt";
+const FILES: FileKind = FileKind::new("notes").shared(FILE);
 /// The most characters the notes hold.
 pub(crate) const LONGEST: usize = 10_000;
 /// The line for a note that would not fit.
@@ -141,6 +143,7 @@ impl Drop for Notes {
     fn drop(&mut self) {
         if self.store.loaded {
             self.save(std::time::Instant::now());
+            self.store.attempt_pending_on_exit();
         }
     }
 }
@@ -172,7 +175,7 @@ impl Notes {
     fn save(&mut self, now: std::time::Instant) {
         self.edited = None;
         let text = self.text.replace('\n', "\r\n");
-        self.store.save(FILE.to_owned(), text, now);
+        self.store.save_own(&FILES, Some(text), now);
     }
 }
 
@@ -183,14 +186,20 @@ fn load(
     mut notes: ResMut<Notes>,
     real: crate::real_clock::RealClock,
 ) {
-    notes.store.retry(real.now());
-    if notes.store.loaded {
+    let found = notes.store.follow(
+        &FILES,
+        (settings.0.settings_directory.as_ref(), None),
+        real.now(),
+        false,
+        || None,
+    );
+    let Some(found) = found else {
         return;
-    }
-    notes.store.open(settings.0.settings_directory.as_ref());
-    let own = notes.store.read(FILE);
+    };
+    let missing = found == Found::Missing;
+    let own = found.text();
     let text = own.clone().or_else(|| {
-        let directory = settings.0.eq_directory.as_deref()?;
+        let directory = settings.0.eq_directory.as_deref().filter(|_| missing)?;
         crate::help::read_latin1(directory, &[FILE])
     });
     notes.text = text.as_deref().map(Notes::read).unwrap_or_default();

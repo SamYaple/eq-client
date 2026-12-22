@@ -80,7 +80,8 @@ impl Notes {
             .store
             .profile
             .as_ref()
-            .and_then(|p| self.store.read(&exact_name("inspect", p)))
+            .map(|profile| exact_name("inspect", profile))
+            .and_then(|name| self.store.load(&name).ok().flatten())
             .or_else(fallback)
             .or_else(|| titanium.then(String::new))
             .map(|text| bounded(&text).to_owned());

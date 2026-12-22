@@ -12,7 +12,7 @@
 //!   mask came. So on P99, whose mask is Kunark and Velious (0x3), a
 //!   missing key is classic (Adam, 11-24). The program then writes `TRUE`
 //!   back to its ini where it counts a key on; this client never writes
-//!   the official ini, a stated departure.
+//!   the official ini (labelled departure `official-ini-unwritten`).
 //! - **Fallbacks** when a race's own key is off: Human also takes Erudite's;
 //!   Wood Elf takes Dark Elf's, then Half Elf's, then High Elf's. A missing
 //!   fallback key counts by the same rule as a missing own key: on where
@@ -20,7 +20,8 @@
 //! - **Vah Shir (130)** follows its own key alone, past the all-off key,
 //!   and is on when unset whatever the mask.
 //!
-//! **A set key decides past the mask, a stated departure.** The program
+//! **A set key decides past the mask** (labelled departure
+//! `model-keys-past-mask`). The program
 //! offers the models only where the mask has bit 0x4 or 0x8, and with it
 //! shut draws classic whatever the keys say. This client follows a set key
 //! on every server instead (Adam's call, 11-24), so a viewer's ini decides
@@ -34,7 +35,7 @@
 //! reads them with the character's options at each entry into the world and
 //! fixes the choice per zone, so a change to the options file shows from the
 //! next entry into the world (a local look, 11-23), and one made in the
-//! client from the next zone (a stated departure).
+//! client from the next zone (labelled departure `model-keys-each-zone`).
 //!
 //! Inferred, unread (R49-44 a's open half): which spawns the choice covers.
 //! Here it is players and their corpses only; non-players of player races

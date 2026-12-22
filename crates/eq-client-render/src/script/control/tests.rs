@@ -30,6 +30,11 @@ fn app() -> App {
     app
 }
 
+/// How long to wait for a job on the shared task pool. It only ends a wait
+/// that would never end: other tests' route searches can fill the pool for
+/// longer than a file takes to write.
+const SETTLES: Duration = Duration::from_secs(60);
+
 fn frame(app: &mut App, ms: u64) {
     let mut clock = app.world_mut().resource_mut::<Time<Real>>();
     let startup = clock.startup();
@@ -665,7 +670,7 @@ fn drop_and_wait_for_status(mut app: App) {
     app.world_mut().resource_mut::<Bridge>().shutdown_done = Some(done);
     drop(app);
     finished
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(SETTLES)
         .expect("final control status worker did not finish");
 }
 
@@ -685,7 +690,7 @@ fn file_control_publishes_receipts_and_shutdown_without_claiming_run_completion(
     )
     .unwrap();
     fs::rename(root.join("request.pending"), root.join("request.json")).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + SETTLES;
     let mut ms = 0;
     loop {
         frame(&mut app, ms);
