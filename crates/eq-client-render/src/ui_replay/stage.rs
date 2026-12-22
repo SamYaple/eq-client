@@ -558,7 +558,7 @@ fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<Client
     app
 }
 
-fn empty_zone() -> eq_client_assets::ZoneAsset {
+pub(crate) fn empty_zone() -> eq_client_assets::ZoneAsset {
     eq_client_assets::ZoneAsset {
         layout: eq_client_assets::ZoneLayout::default(),
         surface_light: eq_client_assets::SurfaceLight::default(),

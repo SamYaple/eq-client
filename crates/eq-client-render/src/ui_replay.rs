@@ -12,3 +12,5 @@ mod record;
 mod stage;
 
 pub(crate) use record::{Tape, install};
+#[cfg(test)]
+pub(crate) use stage::empty_zone;
