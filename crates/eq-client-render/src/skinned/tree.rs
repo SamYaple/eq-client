@@ -318,6 +318,22 @@ pub(super) fn text_box(
         area.width,
         area.height,
     ));
+    // Where the window resizes, the box and its words follow their edges.
+    let size = Vec2::new(area.width, area.height);
+    let follows = super::reflow::retains_geometry(owner);
+    if follows {
+        boxed.insert(text.anchors.map_or_else(
+            || {
+                Geometry::from_area(
+                    area,
+                    Vec2::new(inside.width, inside.height),
+                    super::reflow::Axis::Start,
+                    super::reflow::Axis::Start,
+                )
+            },
+            Geometry,
+        ));
+    }
     skin.text_box(id, owner, &mut boxed);
     // Wait for the skin's binding so only controls that already take clicks
     // gain a script target. Keep any identity supplied by the editor itself.
@@ -345,6 +361,14 @@ pub(super) fn text_box(
             ScrolledText,
             crate::windows::pointer::TakesWheel,
         ));
+        if follows {
+            scroller.insert(Geometry::inset(
+                client.x + 4.0,
+                client.y + if text.single_line { 0.0 } else { 4.0 },
+                size.x - client.x - client.width + 4.0 + bar_width,
+                size.y - client.y - client.height + if text.single_line { 0.0 } else { 4.0 },
+            ));
+        }
         let words_box = scroller.id();
         scroller.with_children(|scroller| {
             let mut words = scroller.spawn((
@@ -355,7 +379,12 @@ pub(super) fn text_box(
             skin.text_words(id, owner, &mut words);
         });
         if let Some(look) = bar {
-            scrollbar::spawn(frame, art, look, &client, (words_box, Some(owner)));
+            let target = (words_box, Some(owner));
+            if follows {
+                scrollbar::retained(frame, art, look, &client, target, size);
+            } else {
+                scrollbar::spawn(frame, art, look, &client, target);
+            }
         }
     });
 }

@@ -671,6 +671,14 @@ impl ClientWorld {
         self.reading.as_ref()
     }
 
+    /// The tasks an NPC offers in this admission, until the player answers.
+    #[must_use]
+    pub fn task_offer(&self) -> Option<&crate::tasks::TaskOffer> {
+        self.task_offer
+            .as_ref()
+            .filter(|offer| self.in_world() && self.accepts_reply(offer.session_id))
+    }
+
     /// The supported window for the current reading text.
     #[must_use]
     pub fn reading_window(&self) -> Option<crate::books::ReadingWindow> {

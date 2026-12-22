@@ -41,6 +41,7 @@ use eq_network_game::socials::SocialAnswer;
 use eq_network_game::spells::CastAnswer;
 use eq_network_game::stamp::Admitted;
 use eq_network_game::targets::TargetAnswer;
+use eq_network_game::tasks::TaskAnswer;
 use eq_network_game::tradeskills::CombineAnswer;
 use eq_network_game::training::TrainingAnswer;
 use eq_network_game::vision::SightAnswer;
@@ -291,6 +292,33 @@ impl ClientWorld {
             ReadAnswer::Refused { reason } => {
                 news.notices.push(Notice::ReadRefused(reason.clone()));
             }
+        }
+    }
+
+    /// The tasks an NPC offers, and a task request the session refused.
+    pub(super) fn task_answer(&mut self, answer: &Admitted<TaskAnswer>, news: &mut Changes) {
+        let Some(event) = self.admitted(answer, news) else {
+            return;
+        };
+        match event {
+            TaskAnswer::Offered { generation, offers } => {
+                self.task_offer = Some(crate::tasks::TaskOffer {
+                    session_id: answer.session_id,
+                    generation: *generation,
+                    offers: offers.clone(),
+                });
+            }
+            TaskAnswer::Refused { reason } => {
+                news.notices.push(Notice::TaskRefused(reason.clone()));
+            }
+            // The journal waits for its window (6.567). Each still counts in
+            // the session's gap file, by kind.
+            TaskAnswer::Described { .. }
+            | TaskAnswer::StepUpdated { .. }
+            | TaskAnswer::Concluded { .. }
+            | TaskAnswer::Removed { .. }
+            | TaskAnswer::Completed { .. }
+            | TaskAnswer::History { .. } => news.unshown = Some("TaskAnswer"),
         }
     }
 

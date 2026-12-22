@@ -331,6 +331,8 @@ pub struct ClientWorld {
     channels: channels::Channels,
     /// The book or note open to read.
     reading: Option<crate::books::BookText>,
+    /// The tasks an NPC offers, until the player answers.
+    task_offer: Option<crate::tasks::TaskOffer>,
     /// The tradeskill container whose combine waits for the server.
     combining: Option<crate::inventory::InventorySlot>,
     /// The player's group, its invitation and a join on the way.
@@ -617,6 +619,13 @@ impl ClientWorld {
     #[must_use]
     pub fn titles(&self) -> Option<&[eq_network_game::names::TitleChoice]> {
         self.zone.titles.as_deref()
+    }
+
+    /// The player answered or closed this task offer; a later offer stays.
+    pub fn close_task_offer(&mut self, generation: u64) {
+        let _ = self
+            .task_offer
+            .take_if(|offer| offer.generation == generation);
     }
 
     /// The player closed the book or note they were reading.
@@ -990,8 +999,6 @@ impl ClientWorld {
             | WorldEvent::PotionBelt(_)
             | WorldEvent::BandoliersUnknown
             | WorldEvent::BandolierAnswer(_)
-            // The task journal, offers and history: the tasks slice (6.560).
-            | WorldEvent::TaskAnswer(_)
             // The guild bank as EQEmu tells it: the gap log thread's guild
             // bank slices (6.563).
             | WorldEvent::GuildBank(_)
@@ -1038,6 +1045,7 @@ impl ClientWorld {
                 });
             }
             WorldEvent::LootAnswer(answer) => self.loot_answer(answer, news),
+            WorldEvent::TaskAnswer(answer) => self.task_answer(answer, news),
             WorldEvent::CombatAnswer(answer) => self.combat_answer(answer, news),
             WorldEvent::Damage(damage) => self.damage(damage, now, spells, news),
             WorldEvent::Animation(animation) => self.motion_news(*animation, news),
@@ -1784,6 +1792,7 @@ impl ClientWorld {
         // camping under way.
         self.target = Target::default();
         self.reading = None;
+        self.task_offer = None;
         self.consents.withdraw();
         self.popup.withdraw();
         self.player_inspection = None;

@@ -53,6 +53,16 @@ pub enum AaRequest {
     Split(u8),
 }
 
+/// A script's answer to the tasks an NPC offers (checklist 6.560): the same
+/// request the window's button makes, for the offer held as the step runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskRequest {
+    /// `accept_task(TASK_ID)`: take this task from the current offer.
+    Accept(u32),
+    /// `decline_tasks()`: decline the current offer.
+    Decline,
+}
+
 /// A spellbook ordering or deletion button: move the chosen spell one slot
 /// earlier or later, ask to delete it, or answer that question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +141,8 @@ pub enum Step {
     /// Asks the session for one AA request, in this client's own script words
     /// (checklist 6.569): no official slash form is read yet (R49-40b).
     AlternateAdvancement(AaRequest),
+    /// Answers the tasks an NPC offers, as the window does.
+    Task(TaskRequest),
     /// Edit or run a social via the ordinary chat controls in a local session.
     Social(String),
     /// Sends an allowed `#` command, such as `summon`, to a local `EQEmu` server;
@@ -836,6 +848,8 @@ pub const COMMANDS: &[&str] = &[
     "train_aa",
     "activate_aa",
     "aa_split",
+    "accept_task",
+    "decline_tasks",
     "social",
     "gm",
     "chat",
@@ -966,6 +980,13 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
         ("boat", [intent @ ("acquire" | "release")]) => Step::Slash(format!("/boat {intent}")),
         ("train_aa", [id]) => Step::AlternateAdvancement(AaRequest::Train(rank_id(id)?)),
         ("activate_aa", [id]) => Step::AlternateAdvancement(AaRequest::Activate(rank_id(id)?)),
+        ("accept_task", [id]) => Step::Task(TaskRequest::Accept(
+            id.parse::<u32>()
+                .ok()
+                .filter(|id| *id != 0)
+                .ok_or("expected a task id from 1")?,
+        )),
+        ("decline_tasks", []) => Step::Task(TaskRequest::Decline),
         ("aa_split", [percent]) => Step::AlternateAdvancement(AaRequest::Split(
             percent
                 .parse::<u8>()
@@ -1742,7 +1763,7 @@ pub fn gm_command(words: &[&str]) -> Result<String, String> {
 
 /// The windows a script may name, by the keys the client's window registry
 /// gives them and in its order. The client holds the two lists equal.
-pub const WINDOW_KEYS: [&str; 64] = [
+pub const WINDOW_KEYS: [&str; 65] = [
     "status",
     "target",
     "player",
@@ -1784,6 +1805,7 @@ pub const WINDOW_KEYS: [&str; 64] = [
     "confirmation",
     "server-dialog",
     "player-inspection",
+    "task-offer",
     "note",
     "bug-report",
     "feedback",

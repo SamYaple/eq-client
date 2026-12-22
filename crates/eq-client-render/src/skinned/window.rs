@@ -64,6 +64,11 @@ pub(crate) trait SkinWindow: Send + Sync {
         None
     }
 
+    /// Gives the rows of the skin's list with this id what fills them, with
+    /// each column's width, where [`list`](Self::list) answered
+    /// [`Listing::Window`](super::Listing::Window).
+    fn list_rows(&self, _id: &str, _columns: Vec<f32>, _rows: &mut EntityCommands<'_>) {}
+
     /// Whether the window leaves the skin's list with this id out.
     fn leaves_out_list(&self, _id: &str) -> bool {
         false

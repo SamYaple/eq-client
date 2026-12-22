@@ -57,6 +57,28 @@ fn aa_steps_are_our_own_words_with_bounded_arguments() {
 }
 
 #[test]
+fn task_steps_name_a_task_or_decline_the_offer() {
+    use super::TaskRequest;
+    let base = Path::new("private");
+    assert_eq!(
+        parse("accept_task(1000)\ndecline_tasks()\n", base).unwrap(),
+        [
+            Step::Task(TaskRequest::Accept(1000)),
+            Step::Task(TaskRequest::Decline),
+        ]
+    );
+    for bad in [
+        "accept_task()",
+        "accept_task(0)",
+        "accept_task(-1)",
+        "accept_task(1, 2)",
+        "decline_tasks(1)",
+    ] {
+        assert!(parse(bad, base).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn documented_boat_steps_use_the_slash_path_and_reject_other_actions() {
     let base = Path::new("private");
     assert_eq!(

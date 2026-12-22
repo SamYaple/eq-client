@@ -177,6 +177,8 @@ mod story;
 mod surname;
 mod target;
 mod targeted;
+mod task_offer;
+mod task_words;
 mod theme;
 mod tooltip;
 mod tracking;

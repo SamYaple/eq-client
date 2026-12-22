@@ -19,7 +19,7 @@ use eq_client_core::{
 use std::time::Instant;
 
 pub(crate) mod note;
-mod stml;
+pub(crate) mod stml;
 
 #[derive(Clone, Copy, Component)]
 pub(super) struct DialogButton {

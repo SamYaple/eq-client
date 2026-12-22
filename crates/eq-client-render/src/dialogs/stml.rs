@@ -39,13 +39,13 @@ struct Cell {
 }
 
 #[derive(Debug)]
-pub(super) struct Document {
+pub(crate) struct Document {
     blocks: Vec<Block>,
     gaps: Vec<String>,
 }
 
 impl Document {
-    pub(super) fn parse(markup: &str) -> Self {
+    pub(crate) fn parse(markup: &str) -> Self {
         let mut parser = Parser {
             rest: markup,
             colors: Vec::new(),
@@ -56,6 +56,36 @@ impl Document {
             blocks,
             gaps: parser.gaps,
         }
+    }
+
+    /// The document's text in reading order, each run with its color, for a
+    /// box that holds one text: a table's cells follow one another, each row
+    /// on its own line.
+    pub(crate) fn runs(&self) -> Vec<(String, Color)> {
+        fn read(blocks: &[Block], runs: &mut Vec<(String, Color)>) {
+            for block in blocks {
+                match block {
+                    Block::Text(text) => runs.extend(text.iter().map(|run| {
+                        let [r, g, b] = run.color;
+                        (run.text.clone(), Color::srgb_u8(r, g, b))
+                    })),
+                    Block::Table(table) => {
+                        let mut row = 0;
+                        for (index, cell) in table.cells.iter().enumerate() {
+                            if index > 0 {
+                                let gap = if cell.row == row { " " } else { "\n" };
+                                runs.push((gap.to_owned(), Color::WHITE));
+                            }
+                            row = cell.row;
+                            read(&cell.blocks, runs);
+                        }
+                    }
+                }
+            }
+        }
+        let mut runs = Vec::new();
+        read(&self.blocks, &mut runs);
+        runs
     }
 
     pub(super) fn spawn(&self, parent: &mut ChildSpawnerCommands) {

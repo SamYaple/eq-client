@@ -1396,6 +1396,20 @@ impl Library {
                 },
                 scrollbar: self.scrollbar(node),
             })),
+            "VerticalLayoutBox" if depth < 4 => Element::View(Box::new(View {
+                name: node.attribute("item").unwrap_or_default().to_owned(),
+                area: at(),
+                anchors: flag(node, "AutoStretch").then(|| anchors(node)),
+                template: text_of(node, "DrawTemplate")
+                    .and_then(|template| self.templates.get(template).cloned()),
+                border: flag(node, "Style_Border"),
+                tooltip: text_of(node, "TooltipReference").map(str::to_owned),
+                pieces: stacked(
+                    self.pieces(node, elements, depth + 1),
+                    number(node, "Spacing").unwrap_or(0.0),
+                ),
+                scrollbar: self.scrollbar(node),
+            })),
             "SpellGem" => Element::SpellGem(self.spell_gem(node, at())),
             "StaticAnimation" => {
                 let name = text_of(node, "Animation");
@@ -1425,6 +1439,43 @@ impl Library {
             other => Element::Other(other.to_owned()),
         }
     }
+}
+
+/// A `VerticalLayoutBox`'s pieces as the Titanium program places them
+/// (0x5d86e0): one under the next in the skin's order with this much between
+/// neighbors, each as wide as the box and as tall as the skin makes it, and
+/// the last as tall as what is left. A piece that says no height is left
+/// where the skin puts it. The program also lets the player drag the gaps
+/// between them, which this client doesn't yet.
+fn stacked(mut pieces: Vec<(String, Element)>, spacing: f32) -> Vec<(String, Element)> {
+    let last = pieces.len().saturating_sub(1);
+    let mut top = 0.0;
+    for (index, (_, piece)) in pieces.iter_mut().enumerate() {
+        let (height, anchors) = match piece {
+            Element::View(view) => (view.area.height, &mut view.anchors),
+            Element::TextBox(text) => (text.area.height, &mut text.anchors),
+            Element::Listbox(rows) => {
+                (rows.area.map_or(0.0, |area| area.height), &mut rows.anchors)
+            }
+            _ => continue,
+        };
+        if height <= 0.0 {
+            continue;
+        }
+        let bottom = top + height;
+        *anchors = Some(Anchors {
+            left: Anchor::Start(0.0),
+            top: Anchor::Start(top),
+            right: Anchor::End(0.0),
+            bottom: if index == last {
+                Anchor::End(0.0)
+            } else {
+                Anchor::Start(bottom)
+            },
+        });
+        top = bottom + spacing;
+    }
+    pieces
 }
 
 /// The index of the login front end's set of interface files, which names

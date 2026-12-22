@@ -21,7 +21,11 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
         ..
     } = frame;
     match step {
-        Step::Slash(_) | Step::Gm(_) | Step::Chat(_) | Step::AlternateAdvancement(_)
+        Step::Slash(_)
+        | Step::Gm(_)
+        | Step::Chat(_)
+        | Step::AlternateAdvancement(_)
+        | Step::Task(_)
             if !online.in_world() =>
         {
             // The worker discards commands while zoning, dead or disconnected.
@@ -29,7 +33,7 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
                 &mut *keys,
                 &mut *mouse,
                 concat!(
-                    "slash, gm, chat and AA steps need a character in the world; ",
+                    "slash, gm, chat, AA and task steps need a character in the world; ",
                     "wait_online or wait_zone first"
                 ),
             );
@@ -256,6 +260,17 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
             // said in chat; the step never waits on the server or retries.
             if let Err(error) = aa_request(*request, script.chat_admission(), &observed.1, &*online)
             {
+                script.stop(&mut *keys, &mut *mouse, &error);
+            }
+        }
+        Step::Task(request) => {
+            // One answer to the offer held now; a refusal stops the script.
+            if let Err(error) = crate::task_offer::script_answer(
+                *request,
+                script.chat_admission(),
+                &observed.1,
+                &mut *online,
+            ) {
                 script.stop(&mut *keys, &mut *mouse, &error);
             }
         }

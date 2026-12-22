@@ -119,7 +119,7 @@ pub(super) fn init_presentation(app: &mut App) {
 
 /// The state of every feature that registers itself as a plugin. The tests
 /// of the windows start from this state without the features' systems.
-const FEATURE_STATE: [fn(&mut App); 10] = [
+const FEATURE_STATE: [fn(&mut App); 11] = [
     contacts::state,
     crate::corpses::state,
     guild::state,
@@ -129,6 +129,7 @@ const FEATURE_STATE: [fn(&mut App); 10] = [
     reading::state,
     crate::report_windows::state,
     surname::state,
+    crate::task_offer::state,
     training::state,
 ];
 
@@ -172,6 +173,7 @@ pub(super) fn features(app: &mut App) {
         reading::ReadingPlugin,
         crate::report_windows::ReportWindowsPlugin,
         skills::SkillsPlugin,
+        crate::task_offer::TaskOfferPlugin,
         tracking::TrackingPlugin,
         tradeskills::TradeskillsPlugin,
         training::TrainingPlugin,

@@ -41,6 +41,7 @@ pub mod select_spots;
 pub mod skills;
 pub mod spell_tables;
 pub mod targeting;
+pub mod tasks;
 pub mod tongues;
 pub mod track_options;
 pub mod whereabouts;

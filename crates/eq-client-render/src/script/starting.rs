@@ -196,6 +196,7 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
         | Step::Gm(..)
         | Step::Chat(..)
         | Step::AlternateAdvancement(..)
+        | Step::Task(..)
         | Step::Social(..)
         | Step::Give
         | Step::Interact { .. }

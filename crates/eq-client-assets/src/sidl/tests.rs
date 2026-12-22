@@ -1223,3 +1223,39 @@ fn text_boxes_preserve_single_line_edits_without_discarding_explicit_scrollbars(
         }
     }
 }
+
+#[test]
+fn a_vertical_layout_box_stacks_its_pieces_and_the_last_takes_what_is_left() {
+    let library = Library::parse("<XML/>", "<XML/>").unwrap();
+    let xml = r#"<XML>
+        <Screen item="Top"><Location><X>7</X><Y>9</Y></Location><Size><CX>30</CX><CY>50</CY></Size></Screen>
+        <Screen item="Middle"><Size><CX>30</CX><CY>20</CY></Size></Screen>
+        <STMLbox item="Words"><ScreenID>Words</ScreenID><Location><X>0</X><Y>999</Y></Location><Size><CX>30</CX><CY>10</CY></Size></STMLbox>
+        <VerticalLayoutBox item="Stack"><AutoStretch>true</AutoStretch><LeftAnchorOffset>2</LeftAnchorOffset><TopAnchorOffset>2</TopAnchorOffset><RightAnchorOffset>2</RightAnchorOffset><BottomAnchorOffset>26</BottomAnchorOffset><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><Spacing>4</Spacing><Pieces>Top</Pieces><Pieces>Middle</Pieces><Pieces>Words</Pieces></VerticalLayoutBox>
+        <Screen item="Example"><Size><CX>300</CX><CY>250</CY></Size><Pieces>Stack</Pieces></Screen></XML>"#;
+    let screen = library.screen(xml, "Example").unwrap();
+    let Element::View(stack) = &screen.pieces[0].1 else {
+        panic!("the box is drawn as a view: {:?}", screen.pieces);
+    };
+    for (height, last) in [(150.0, 72.0), (400.0, 322.0)] {
+        let placed: Vec<_> = stack
+            .pieces
+            .iter()
+            .map(|(_, piece)| match piece {
+                Element::View(view) => view.anchors,
+                Element::TextBox(text) => text.anchors,
+                _ => None,
+            })
+            .map(|anchors| anchors.unwrap().within(200.0, height))
+            .map(|area| (area.x, area.y, area.width, area.height))
+            .collect();
+        assert_eq!(
+            placed,
+            [
+                (0.0, 0.0, 200.0, 50.0),
+                (0.0, 54.0, 200.0, 20.0),
+                (0.0, 78.0, 200.0, last),
+            ]
+        );
+    }
+}

@@ -794,6 +794,7 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
         | Notice::SacrificeRefused(reason)
         | Notice::PlayerInspectionRefused(reason)
         | Notice::ReadRefused(reason)
+        | Notice::TaskRefused(reason)
         | Notice::AlternateAdvancementRefused { reason, .. } => chat(reason.as_str().into()),
         Notice::TrainingRefused {
             reason,

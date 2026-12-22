@@ -415,6 +415,11 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
         self.world.dismiss_consent(id);
     }
 
+    /// The player answered or closed this task offer.
+    pub fn close_task_offer(&mut self, generation: u64) {
+        self.world.close_task_offer(generation);
+    }
+
     /// The player closed the book or note they were reading.
     pub fn close_reading(&mut self) {
         self.world.close_reading();

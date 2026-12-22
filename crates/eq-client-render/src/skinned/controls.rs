@@ -1332,6 +1332,9 @@ pub(crate) enum Listing {
     Story,
     /// The file window's folders and files.
     Files,
+    /// Rows the list's own window fills, as its
+    /// [`list_rows`](super::SkinWindow::list_rows) says.
+    Window,
 }
 
 /// A list's rows, which the client fills and the wheel scrolls.
@@ -1444,7 +1447,7 @@ pub(super) fn listbox(
         let scrolled = rows.id();
         if let Some(listing) = listing {
             let columns = list.columns.iter().map(|column| column.width).collect();
-            filled_by(&mut rows, listing, columns);
+            filled_by(&mut rows, listing, columns, (list.id.as_deref(), owner));
         }
         if let Some(look) = bar {
             list_scrollbar(
@@ -1476,7 +1479,12 @@ fn list_scrollbar(
 
 /// Marks a list's rows for what fills them, with each column's width, and
 /// lets the wheel scroll them.
-fn filled_by(rows: &mut EntityCommands, listing: Listing, columns: Vec<f32>) {
+fn filled_by(
+    rows: &mut EntityCommands,
+    listing: Listing,
+    columns: Vec<f32>,
+    (id, owner): (Option<&str>, WindowId),
+) {
     let wheel = crate::windows::pointer::TakesWheel;
     match listing {
         Listing::Bazaar => rows.insert((crate::bazaar::Rows::new(columns), wheel)),
@@ -1512,6 +1520,12 @@ fn filled_by(rows: &mut EntityCommands, listing: Listing, columns: Vec<f32>) {
         Listing::Guild => rows.insert((crate::guild::roster::GuildRows::new(columns), wheel)),
         Listing::Story => rows.insert((crate::story::StoryRows::new(columns), wheel)),
         Listing::Files => rows.insert((crate::file_window::FileRows::default(), wheel)),
+        Listing::Window => {
+            owner
+                .skin()
+                .list_rows(id.unwrap_or_default(), columns, rows);
+            rows.insert(wheel)
+        }
     };
 }
 
@@ -1598,6 +1612,7 @@ pub(crate) fn fill_lists(
             | Listing::Guild
             | Listing::Story
             | Listing::Files
+            | Listing::Window
             | Listing::Raid(_) => continue,
         };
         if rows.filled && rows.filter == wanted && !keys.is_changed() && !bindings.is_changed() {
