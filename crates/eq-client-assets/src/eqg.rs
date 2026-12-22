@@ -116,7 +116,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
         point_lights: lights::from_descriptor(&descriptor, short_name)?,
-        day_ambient: crate::lighting::day_ambient(eq_directory),
+        day_light: crate::lighting::day_light(eq_directory),
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),

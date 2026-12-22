@@ -400,7 +400,7 @@ pub struct Installed {
     pub hides_unmapped_common: bool,
     /// Movement keys are imported from the installation's key files.
     pub imports_movement_keys: bool,
-    /// Interior lighting applies in a zone with no sky.
+    /// Zones without both a sky and a day are lit by the engine's own sum.
     pub interior_light: bool,
     /// Language zero's name follows the server's selector.
     pub language_zero_selector: bool,

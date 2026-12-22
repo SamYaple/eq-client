@@ -2808,6 +2808,7 @@ version = "0.1.1"
 dependencies = [
  "bevy",
  "eq-client-assets",
+ "eq-client-axes",
  "eq-client-core",
  "eq-client-movement",
  "eq-client-state",

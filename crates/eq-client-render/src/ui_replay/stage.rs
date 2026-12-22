@@ -569,7 +569,7 @@ fn empty_zone() -> eq_client_assets::ZoneAsset {
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
         point_lights: Vec::new(),
-        day_ambient: None,
+        day_light: None,
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),

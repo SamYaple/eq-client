@@ -12,7 +12,7 @@ mod release;
 fn the_base_lifts_every_vertex_by_a_little_of_the_zone_ambient() {
     let inputs = lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None);
     // A palace vertex: its own light, no ambient weight.
-    let engine = zone_light::base_light([200, 100, 0, 0], inputs);
+    let engine = zone_light::base_light([200, 100, 0, 0], inputs, None);
     let tuning = Tuning::default();
     let fill = tuning.fill;
     let rich = base([200, 100, 0, 0], inputs, None, &[], &tuning);
@@ -59,7 +59,13 @@ fn the_wash_tints_by_the_lights_nearby_and_fades_smoothly_to_nothing() {
     assert_eq!(near.len(), 1);
     let alone = base([0, 0, 0, 0], inputs, None, &[], &tuning);
     let wash = |x: f32| {
-        let lit = base([0, 0, 0, 0], inputs, Some([x, 10.0, 0.0]), &near, &tuning);
+        let lit = base(
+            [0, 0, 0, 0],
+            inputs,
+            Some(([x, 10.0, 0.0], [0.0, 1.0, 0.0])),
+            &near,
+            &tuning,
+        );
         lit[0] - alone[0]
     };
     // Full under the lamp, the lamp's own hue, fading with distance, and
@@ -89,7 +95,8 @@ fn zone(sky: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
         &mut online,
         [WorldEvent::Sky(ZoneSky {
             sky,
-            time_type: 4,
+            // A palace, or an open zone with a day.
+            time_type: if sky == 0 { 4 } else { 2 },
             fog: [Fog {
                 color: [0; 3],
                 near: 0.0,
@@ -291,7 +298,7 @@ fn rich_lighting_swaps_the_zone_in_and_out_whole() {
         zone_light::vertex_colour(base(
             [100, 50, 0, 0],
             inputs,
-            Some([100.0, 0.0, 0.0]),
+            Some(([100.0, 0.0, 0.0], [0.0, 1.0, 0.0])),
             &near(
                 &[lamp()],
                 ([0.0; 3], [100.0, 0.0, 100.0]),

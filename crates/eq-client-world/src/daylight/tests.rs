@@ -292,7 +292,10 @@ fn noon_is_bright_midnight_dark_and_dungeons_keep_their_light() {
     );
     // No time yet counts as noon; below ground, every hour is the same.
     assert_eq!(lighting(&outside, None, &PROVISIONAL_DAY_NIGHT), noon);
-    let below = zone(0, [0, 0, 0]);
+    let below = ZoneSky {
+        time_type: 0,
+        ..zone(0, [0, 0, 0])
+    };
     assert_eq!(
         lighting(&below, shown(0), &PROVISIONAL_DAY_NIGHT),
         lighting(&below, shown(12), &PROVISIONAL_DAY_NIGHT)
@@ -307,5 +310,28 @@ fn noon_is_bright_midnight_dark_and_dungeons_keep_their_light() {
     assert_eq!(
         lighting(&clear, shown(12), &PROVISIONAL_DAY_NIGHT).fog,
         None
+    );
+}
+
+#[test]
+fn only_a_sky_with_a_day_takes_the_outdoor_look() {
+    // Everfrost as EQEmu sends it: open snow, a day cycle and no sky.
+    let snow = zone(0, [200, 230, 255]);
+    assert!(follows_day(&snow) && !outdoors(&snow));
+    // Its vertices darken with the sun, so the picture isn't graded too, and
+    // the fog keeps the header's colour.
+    assert_eq!(
+        lighting(&snow, shown(0), &PROVISIONAL_DAY_NIGHT),
+        lighting(&snow, shown(12), &PROVISIONAL_DAY_NIGHT)
+    );
+    // A sky over a zone the day doesn't light brings no sun and no night.
+    let palace = ZoneSky {
+        time_type: 4,
+        ..zone(1, [120, 140, 160])
+    };
+    assert!(!follows_day(&palace) && !outdoors(&palace));
+    assert_eq!(
+        lighting(&palace, shown(0), &PROVISIONAL_DAY_NIGHT),
+        lighting(&palace, shown(12), &PROVISIONAL_DAY_NIGHT)
     );
 }

@@ -100,7 +100,7 @@ fn capture() {
         [
             WorldEvent::Sky(ZoneSky {
                 sky,
-                time_type: 4,
+                time_type: if sky == 0 { 4 } else { 2 },
                 fog: [fog; 4],
             }),
             WorldEvent::Weather(weather),

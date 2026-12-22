@@ -195,7 +195,7 @@ fn a_zone_that_marks_no_liquid_still_moves_its_body_sphere() {
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
         point_lights: Vec::new(),
-        day_ambient: None,
+        day_light: None,
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),

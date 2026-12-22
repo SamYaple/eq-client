@@ -388,7 +388,7 @@ fn the_camera_starts_behind_the_player_and_turns_behind_them_on_each_zone_entry(
                 primitives: Vec::new(),
                 terrain_materials: Vec::new(),
                 point_lights: Vec::new(),
-                day_ambient: None,
+                day_light: None,
                 textures: Vec::new(),
                 models: Vec::new(),
                 objects: Vec::new(),

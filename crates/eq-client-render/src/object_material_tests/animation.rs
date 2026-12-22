@@ -27,7 +27,7 @@ fn zone() -> ZoneAsset {
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
         point_lights: Vec::new(),
-        day_ambient: None,
+        day_light: None,
         textures: COLORS
             .into_iter()
             .enumerate()

@@ -17,7 +17,7 @@
 //! - Warm lights flicker a little, as a flame does.
 //! - The camera draws in high dynamic range with a soft glow.
 //!
-//! Without a sky, the base is the engine's base with a fill and the wash
+//! In a zone that isn't outdoors, the base is the engine's base with a fill and the wash
 //! ([`base`]), and a tone curve rolls a bright pool off rather than clipping
 //! it to flat yellow. With a sky, the base is the plain texture as before,
 //! and the lights show only as the night darkens (`outdoor_scale`).
@@ -250,7 +250,7 @@ pub struct Carried(usize);
 #[derive(Resource, Default)]
 pub struct RichState {
     active: bool,
-    /// The zone has no sky: the base holds all its light.
+    /// The zone isn't outdoors: the base holds all its light.
     interior: bool,
     /// The zone the materials below belong to.
     zone: String,
@@ -285,7 +285,7 @@ impl RichState {
         self.active = active;
     }
 
-    /// Whether the zone has no sky, so the base holds all its light.
+    /// Whether the zone isn't outdoors, so the base holds all its light.
     #[must_use]
     pub const fn interior(&self) -> bool {
         self.interior
@@ -414,7 +414,7 @@ fn cluster_on_cpu(settings: Option<ResMut<bevy::light::cluster::GlobalClusterSet
 /// The vertex colour's light with Rich Lighting: the engine's base plus
 /// the fill. The point lights come per pixel.
 ///
-/// A vertex at a known place also takes the wash: each placed light near
+/// A vertex at a known place and facing also takes the sun and the wash: each placed light near
 /// it tints it by the light's own colour, fading smoothly to nothing at
 /// [`Tuning::wash_span`] radii, and overlapping lights give their mean. It keeps the rooms' colours (the palace's
 /// blues and greens), which the engine gets from each mesh's third light
@@ -422,17 +422,17 @@ fn cluster_on_cpu(settings: Option<ResMut<bevy::light::cluster::GlobalClusterSet
 pub fn base(
     baked: [u8; 4],
     inputs: BaseInputs,
-    at: Option<[f32; 3]>,
+    at: Option<([f32; 3], [f32; 3])>,
     near: &[PassLight],
     tuning: &Tuning,
 ) -> [f32; 3] {
-    let base = zone_light::base_light(baked, inputs);
+    let base = zone_light::base_light(baked, inputs, at.map(|(_, normal)| normal));
     // The lights' colours, each by its fade, averaged where they overlap
     // (a weight over 1) so a room of many lamps takes their mean hue
     // rather than white.
     let mut wash = [0.0_f32; 3];
     let mut weight = 0.0_f32;
-    if let Some(at) = at {
+    if let Some((at, _)) = at {
         for light in near {
             let span = light.radius * tuning.wash_span;
             let squared: f32 = (0..3)
@@ -527,13 +527,18 @@ pub fn gather(
     state.active = !clearly
         && qol.on(eq_client_core::qol::Fix::RichLighting)
         && lighting::in_scene(scene.as_deref(), world);
-    state.interior = state.active && world.sky().is_some_and(|sky| sky.sky == 0);
+    state.interior = state.active
+        && world
+            .sky()
+            .is_some_and(|sky| !crate::daylight::outdoors(&sky));
     let presentation = options.options.presentation;
     let shadows_only = !state.active
         && presentation.shadows
         && presentation.shadow_clip > 0
         && lighting::in_scene(scene.as_deref(), world)
-        && world.sky().is_some_and(|sky| sky.sky != 0);
+        && world
+            .sky()
+            .is_some_and(|sky| crate::daylight::outdoors(&sky));
     state.torch_shadows = qol.on(eq_client_core::qol::Fix::TorchShadows);
     let outdoors = if state.interior { 0.0 } else { 1.0 };
     state.limits = Vec4::new(

@@ -1,5 +1,5 @@
 //! The installed zone's placed point lights, and the installed
-//! program's day ambient table.
+//! program's day light tables.
 use glam::Vec3;
 use libeq::wld::parser::{PointLight, WldDoc};
 use std::{
@@ -56,19 +56,27 @@ pub(crate) fn placed(doc: &WldDoc) -> Vec<PlacedLight> {
         .collect()
 }
 
-/// eqgame.exe's day ambient, one RGB row an hour from 12 AM, which the
-/// zone ambient follows in zones of time type 1, 2 or 5 (0x441295).
-pub type DayAmbient = [[f32; 3]; 24];
+/// eqgame.exe's day light, a row an hour from 12 AM, in zones of time type
+/// 1, 2 or 5.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DayLight {
+    /// The zone ambient (0x441295).
+    pub ambient: [[f32; 3]; 24],
+    /// The sun's grey (0x4437e5).
+    pub sun: [f32; 24],
+}
 
-/// The Titanium program's three columns of the table, 24 floats each.
+/// The Titanium program's sun table, 24 floats.
+const DAY_SUN: u32 = 0x0078_f618;
+/// Its ambient table's three columns, 24 floats each.
 const DAY_AMBIENT_COLUMNS: [u32; 3] = [0x0078_f708, 0x0078_f768, 0x0078_f7c8];
 
-/// The installed Titanium program's day ambient table, read from its
+/// The installed Titanium program's day light tables, read from its
 /// eqgame.exe once per installation; None where the program doesn't hold
-/// a plausible one there (another client, or another build).
+/// plausible ones there (another client, or another build).
 #[must_use]
-pub fn day_ambient(eq_directory: &Path) -> Option<DayAmbient> {
-    static READ: OnceLock<Mutex<HashMap<PathBuf, Option<DayAmbient>>>> = OnceLock::new();
+pub fn day_light(eq_directory: &Path) -> Option<DayLight> {
+    static READ: OnceLock<Mutex<HashMap<PathBuf, Option<DayLight>>>> = OnceLock::new();
     let read = READ.get_or_init(Mutex::default);
     // A poisoned lock still holds what was read (the client's one policy for
     // them; this crate has no log to say so in).
@@ -82,26 +90,31 @@ pub fn day_ambient(eq_directory: &Path) -> Option<DayAmbient> {
     }
     let table = std::fs::read(eq_directory.join("eqgame.exe"))
         .ok()
-        .and_then(|bytes| day_ambient_from_pe(&bytes));
+        .and_then(|bytes| day_light_from_pe(&bytes));
     read.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(eq_directory.to_owned(), table);
     table
 }
 
-fn day_ambient_from_pe(bytes: &[u8]) -> Option<DayAmbient> {
-    let mut table = [[0.0_f32; 3]; 24];
-    for (channel, address) in DAY_AMBIENT_COLUMNS.into_iter().enumerate() {
-        let column = crate::pe::data(bytes, address, 96)?;
-        for (row, value) in column.as_chunks::<4>().0.iter().enumerate() {
-            let value = f32::from_le_bytes(*value);
-            if !(0.0..=1.0).contains(&value) {
-                return None;
-            }
-            table[row][channel] = value;
+fn day_light_from_pe(bytes: &[u8]) -> Option<DayLight> {
+    let column = |address| {
+        let mut hours = [0.0_f32; 24];
+        let read = crate::pe::data(bytes, address, 96)?.as_chunks::<4>().0;
+        for (hour, value) in hours.iter_mut().zip(read) {
+            *hour = f32::from_le_bytes(*value);
         }
-    }
-    Some(table)
+        hours
+            .iter()
+            .all(|value| (0.0..=1.0).contains(value))
+            .then_some(hours)
+    };
+    let [red, green, blue] = DAY_AMBIENT_COLUMNS.map(column);
+    let (red, green, blue) = (red?, green?, blue?);
+    Some(DayLight {
+        ambient: std::array::from_fn(|hour| [red[hour], green[hour], blue[hour]]),
+        sun: column(DAY_SUN)?,
+    })
 }
 
 #[cfg(test)]
@@ -109,22 +122,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_day_ambient_table_is_read_from_the_program_and_checked() {
-        let mut columns = Vec::new();
+    fn the_day_light_tables_are_read_from_the_program_and_checked() {
+        // The sun's hours, then the gap before the ambient's columns.
+        let mut columns: Vec<u8> = (0..60_u8)
+            .flat_map(|row| (f32::from(row) / 60.0).to_le_bytes())
+            .collect();
         for channel in 0..3_u8 {
             for row in 0..24_u8 {
                 columns.extend((f32::from(row) / 24.0 + f32::from(channel) / 100.0).to_le_bytes());
             }
         }
-        let bytes = crate::pe::tests::image(0x0018_f708, &columns);
-        let table = day_ambient_from_pe(&bytes).unwrap();
-        assert_eq!(table[0], [0.0, 0.01, 0.02]);
-        assert_eq!(table[12][0], 0.5);
-        // A value out of range means this isn't the table.
-        let mut wrong = columns.clone();
-        wrong[..4].copy_from_slice(&2.0_f32.to_le_bytes());
-        assert!(day_ambient_from_pe(&crate::pe::tests::image(0x0018_f708, &wrong)).is_none());
-        assert!(day_ambient_from_pe(&bytes[..bytes.len() - 1]).is_none());
+        let bytes = crate::pe::tests::image(0x0018_f618, &columns);
+        let table = day_light_from_pe(&bytes).unwrap();
+        assert_eq!(table.ambient[0], [0.0, 0.01, 0.02]);
+        assert_eq!(table.ambient[12][0], 0.5);
+        assert_eq!(table.sun[12], 0.2);
+        // A value out of range, in either table, means these aren't they.
+        for at in [0, 240] {
+            let mut wrong = columns.clone();
+            wrong[at..at + 4].copy_from_slice(&2.0_f32.to_le_bytes());
+            assert!(day_light_from_pe(&crate::pe::tests::image(0x0018_f618, &wrong)).is_none());
+        }
+        assert!(day_light_from_pe(&bytes[..bytes.len() - 1]).is_none());
     }
     use crate::test_world::{OLD_FORMAT, WorldFile};
 

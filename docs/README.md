@@ -25,7 +25,7 @@
 | [Settings](settings.md) | Per-character files, display options and quality-of-life choices |
 | [Departures](departures.md) | Known differences from the original client that have no setting |
 | [Titanium Options audit](titanium-options-audit.md) | Native tabs, working controls, missing bindings and placement differences |
-| [Zone lighting](zone-lighting.md) | How zones without a sky are lit, as the original's engine lights them |
+| [Zone lighting](zone-lighting.md) | How a zone's time type and sky light it, and the original engine's sum for zones without both |
 | [Zone file formats](zone-formats.md) | Which of a zone's installed archives the client reads |
 | [Assets and offline previews](assets.md) | Installed assets, rendering limits, synthetic demos and screenshots |
 | [Screenshot checks for looks](visual-checks.md) | Offline scenes compared with approved pictures to catch look regressions |

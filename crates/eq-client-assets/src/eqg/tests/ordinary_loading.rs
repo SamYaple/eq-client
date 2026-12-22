@@ -102,7 +102,7 @@ fn ordinary_bazaar_scene_solids_and_regions_select_one_complete_eqgz1() {
     assert_eq!(poses(&solids), poses(&whole));
     assert_eq!(whole.objects.len(), 1);
     assert!(solids.primitives.is_empty() && solids.textures.is_empty());
-    assert!(solids.point_lights.is_empty() && solids.day_ambient.is_none());
+    assert!(solids.point_lights.is_empty() && solids.day_light.is_none());
     assert!(
         solids
             .models
@@ -541,7 +541,7 @@ fn installed_bazaar_ordinary_consumers_share_complete_static_geometry_and_routes
     assert_eq!(model_solids(&solids), model_solids(&whole));
     assert_eq!(poses(&solids), poses(&whole));
     assert!(solids.primitives.is_empty() && solids.textures.is_empty());
-    assert!(solids.point_lights.is_empty() && solids.day_ambient.is_none());
+    assert!(solids.point_lights.is_empty() && solids.day_light.is_none());
     assert!(
         solids
             .models

@@ -78,7 +78,7 @@ fn offscreen_display_gamma_and_sky_change_real_gpu_pixels() {
         &mut online,
         [WorldEvent::Sky(ZoneSky {
             sky: 1,
-            time_type: 4,
+            time_type: 2,
             fog: [Fog {
                 color: [50, 63, 77],
                 near: 0.0,

@@ -33,5 +33,6 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | `one-chat-font-size` | Cosmetic | One font size for the whole chat, kept per character |
 | `options-resizes` | Cosmetic | The Options window can be resized where the skin allows it; the original's has one fixed size |
 | `rain-through-doors` | Cosmetic | Rain does not stop on doors |
+| `steady-sun-colour` | Cosmetic | In a zone without a sky, the sun and ambient colours follow the hour; the original keeps those of the last zone that had a sky, or black after login |
 | `report-without-window` | Cosmetic | Bug reports and feedback say so in chat where the skin has no window for them |
 | `track-options-per-character` | Cosmetic | The Track window's sort and filters are kept per character |

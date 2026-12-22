@@ -136,8 +136,8 @@ impl<'a> Read<'a> {
             } else {
                 Vec::new()
             },
-            day_ambient: (mode == Textures::Realize)
-                .then(|| crate::lighting::day_ambient(directory))
+            day_light: (mode == Textures::Realize)
+                .then(|| crate::lighting::day_light(directory))
                 .flatten(),
             textures: Vec::new(),
             models: Vec::new(),

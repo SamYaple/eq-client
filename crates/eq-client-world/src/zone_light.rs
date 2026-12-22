@@ -17,17 +17,33 @@ pub struct BaseInputs {
     pub ambient: [f32; 3],
     /// The special ambient, halved.
     pub special: [f32; 3],
+    /// The scene's directional light, its colour halved; None where the
+    /// program sets it to black.
+    pub sun: Option<Sunlight>,
+}
+
+/// The scene's directional light: the sun, or the moon by night.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sunlight {
+    /// Its colour.
+    pub rgb: [f32; 3],
+    /// The way toward it, a unit direction in the renderer's frame.
+    pub toward: [f32; 3],
 }
 
 impl BaseInputs {
-    /// The inputs for eqgame.exe's ambient and floor (0x441295), as the
+    /// The inputs for eqgame.exe's ambient, floor (0x441295) and sun, as the
     /// engine's setters at scene vtable +0xa4 and +0xa8 store them. The
     /// third colour (scene +0xd0) has no setter read yet and counts as none
     /// (inferred).
-    pub fn new(ambient: [f32; 3], floor: [f32; 3]) -> Self {
+    pub fn new(ambient: [f32; 3], floor: [f32; 3], sun: Option<Sunlight>) -> Self {
         Self {
             ambient: ambient.map(|channel| channel.clamp(0.0, 1.0) * 0.5),
             special: floor.map(|channel| channel.clamp(0.0, 1.0) * 0.5),
+            sun: sun.map(|sun| Sunlight {
+                rgb: sun.rgb.map(|channel| channel * 0.5),
+                ..sun
+            }),
         }
     }
 }
@@ -35,14 +51,20 @@ impl BaseInputs {
 /// The light a vertex with baked light `baked` (RGB, and the alpha that
 /// weights the ambient) sums before point lights: the ambient by its
 /// weight plus the special ambient, past the 0.12 offset and scaled by
-/// 1.111, plus the baked light at full weight (the `RegionC1` vertex
-/// shader). The scene's directional light is left out: in a zone without a
-/// sky its value isn't read and the scene has no sun (inferred).
-pub fn base_light(baked: [u8; 4], inputs: BaseInputs) -> [f32; 3] {
+/// 1.111, plus the baked light at full weight, plus the sun past its 0.01
+/// offset by how squarely it falls and by the same weight (the `RegionC1`
+/// vertex shader). The weight keeps the sun out of a dungeon's halls. A
+/// vertex whose facing isn't known takes no sun.
+pub fn base_light(baked: [u8; 4], inputs: BaseInputs, normal: Option<[f32; 3]>) -> [f32; 3] {
     let weight = f32::from(baked[3]) / 255.0;
+    let sun = inputs.sun.zip(normal).map_or([0.0; 3], |(sun, normal)| {
+        let facing: f32 = sun.toward.iter().zip(normal).map(|(a, b)| a * b).sum();
+        sun.rgb
+            .map(|channel| ((channel - 0.01) * 1.087).max(0.0) * facing.max(0.0) * weight)
+    });
     std::array::from_fn(|channel| {
         let sum = inputs.ambient[channel] * weight + inputs.special[channel];
-        ((sum - 0.12) * 1.111).max(0.0) + f32::from(baked[channel]) / 255.0
+        ((sum - 0.12) * 1.111).max(0.0) + f32::from(baked[channel]) / 255.0 + sun[channel]
     })
 }
 
@@ -144,27 +166,59 @@ mod tests {
     fn a_palace_vertex_is_lit_by_its_own_light_alone() {
         // A 0.5 ambient at no weight and the 0.08 floor: 0.04 stays under
         // the 0.12 offset, so the vertex draws its texture times its colour.
-        let inputs = BaseInputs::new([0.5; 3], [0.08; 3]);
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], None);
         assert!(close(
-            base_light([200, 100, 0, 0], inputs),
+            base_light([200, 100, 0, 0], inputs, None),
             [200.0 / 255.0, 100.0 / 255.0, 0.0]
         ));
     }
 
     #[test]
     fn the_ambient_reaches_a_vertex_by_its_alpha_past_the_offset() {
-        let inputs = BaseInputs::new([0.5; 3], [0.08; 3]);
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], None);
         // Full weight: (0.25 + 0.04 - 0.12) × 1.111.
-        assert!(close(base_light([0, 0, 0, 255], inputs), [0.17 * 1.111; 3]));
+        assert!(close(
+            base_light([0, 0, 0, 255], inputs, None),
+            [0.17 * 1.111; 3]
+        ));
         // A 0.1 zone's ambient and floor stay under the offset: black.
-        let dim = BaseInputs::new([0.1; 3], [0.08; 3]);
-        assert!(close(base_light([0, 0, 0, 255], dim), [0.0; 3]));
+        let dim = BaseInputs::new([0.1; 3], [0.08; 3], None);
+        assert!(close(base_light([0, 0, 0, 255], dim, None), [0.0; 3]));
         // Ultravision's floor, 80/80/120 halved, clears it at no weight,
         // blue most.
-        let ultra = BaseInputs::new([0.1; 3], [80.0 / 255.0, 80.0 / 255.0, 120.0 / 255.0]);
-        let light = base_light([0, 0, 0, 0], ultra);
+        let ultra = BaseInputs::new([0.1; 3], [80.0 / 255.0, 80.0 / 255.0, 120.0 / 255.0], None);
+        let light = base_light([0, 0, 0, 0], ultra, None);
         let past = |floor: f32| (floor / 255.0 * 0.5 - 0.12) * 1.111;
         assert!(close(light, [past(80.0), past(80.0), past(120.0)]));
+    }
+
+    #[test]
+    fn the_sun_falls_on_a_vertex_by_its_facing_and_its_weight() {
+        let up = [0.0, 1.0, 0.0];
+        let sun = Sunlight {
+            rgb: [1.0; 3],
+            toward: up,
+        };
+        let inputs = BaseInputs::new([0.0; 3], [0.0; 3], Some(sun));
+        let full = 0.49 * 1.087;
+        // An open field takes it whole, a dungeon's hall (no weight), a
+        // ceiling and a vertex of unknown facing none.
+        assert!(close(
+            base_light([0, 0, 0, 255], inputs, Some(up)),
+            [full; 3]
+        ));
+        for (baked, facing) in [
+            ([0, 0, 0, 0], Some(up)),
+            ([0, 0, 0, 255], Some([0.0, -1.0, 0.0])),
+            ([0, 0, 0, 255], None),
+        ] {
+            assert!(close(base_light(baked, inputs, facing), [0.0; 3]));
+        }
+        let slanted = Some([0.8, 0.6, 0.0]);
+        assert!(close(
+            base_light([0, 0, 0, 255], inputs, slanted),
+            [full * 0.6; 3]
+        ));
     }
 
     #[test]
@@ -209,8 +263,8 @@ mod tests {
 
     #[test]
     fn the_sum_saturates_before_it_multiplies_the_texture() {
-        let inputs = BaseInputs::new([1.0; 3], [1.0; 3]);
-        let light = base_light([255, 255, 255, 255], inputs);
+        let inputs = BaseInputs::new([1.0; 3], [1.0; 3], None);
+        let light = base_light([255, 255, 255, 255], inputs, None);
         assert!(light[0] > 1.0);
         assert_eq!(vertex_colour(light), [1.0; 4]);
         assert_eq!(vertex_colour([0.0; 3]), [0.0, 0.0, 0.0, 1.0]);

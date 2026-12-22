@@ -1,18 +1,18 @@
-//! Titanium light definitions, and zones without a sky drawn as the
+//! Titanium light definitions, and zones that aren't `outdoors` drawn as the
 //! graphics engine's base and light passes draw them: each vertex's baked
-//! light, the zone ambient by its weight, the floor, and point lights,
+//! light, the zone ambient and the sun by its weight, the floor, and point lights,
 //! worked out per vertex here (`zone_light`, `docs/zone-lighting.md`).
 use crate::{
     camera::OrbitCamera,
-    daylight::Lighting,
+    daylight::{Lighting, outdoors},
     entities::NearbyEntities,
     online::OnlineState,
     scene::Player,
-    zone_light::{self, BaseInputs, PassLight},
+    zone_light::{self, BaseInputs, PassLight, Sunlight},
 };
 use bevy::prelude::*;
 use eq_client_assets::{
-    lighting::{DayAmbient, PlacedLight},
+    lighting::{DayLight, PlacedLight},
     spells::{BaseDuration, Mechanics},
 };
 use eq_client_core::{render_position, world::ClientWorld};
@@ -48,8 +48,8 @@ pub struct LitMesh {
     /// ambient weight (inferred) where the file gives none.
     pub light: Vec<[u8; 4]>,
     /// World positions and normals, for a mesh drawn once in one place,
-    /// which point lights reach. None for a mesh several placements or a
-    /// door share: the base light alone (inferred).
+    /// which the sun and point lights reach. None for a mesh several
+    /// placements or a door share: the base light alone (inferred).
     pub placed_at: Option<Placed>,
     /// Additive geometry, drawn as before (the engine's alpha path is
     /// unread; inferred).
@@ -75,8 +75,8 @@ pub struct SceneLights {
     pub zone: String,
     /// The zone's placed lights.
     pub placed: Vec<PlacedLight>,
-    /// The installed program's day ambient table, when it holds one.
-    day: Option<DayAmbient>,
+    /// The installed program's day light tables, when it holds them.
+    day: Option<DayLight>,
     /// The meshes the zone light colours by vertex.
     pub meshes: Vec<LitMesh>,
     /// The zone's other drawn meshes, which take no vertex light: only Rich
@@ -99,7 +99,7 @@ pub struct SceneLights {
 impl SceneLights {
     /// A zone's lights, with no mesh to colour yet.
     #[must_use]
-    pub fn new(zone: String, placed: Vec<PlacedLight>, day: Option<&DayAmbient>) -> Self {
+    pub fn new(zone: String, placed: Vec<PlacedLight>, day: Option<&DayLight>) -> Self {
         Self {
             zone,
             placed,
@@ -121,9 +121,9 @@ impl SceneLights {
     }
 }
 
-/// Whether the zone draws as the Titanium engine's no-sky scene: the
+/// Whether the zone draws by the Titanium engine's own sum: the
 /// installed client is Titanium (or `RoF2`, inferred), the player is in the
-/// zone the scene was built for, and the zone has no sky. The Mac-era
+/// zone the scene was built for, and the zone isn't [`outdoors`]. The Mac-era
 /// engine is unread, and See the World Clearly draws the plain textures.
 pub fn interior(
     scene: Option<&SceneLights>,
@@ -134,7 +134,7 @@ pub fn interior(
     !clearly
         && eq_client_state::generations::installed(settings.0.installed_client).interior_light
         && in_scene(scene, world)
-        && world.sky().is_some_and(|sky| sky.sky == 0)
+        && world.sky().is_some_and(|sky| !outdoors(&sky))
 }
 
 /// Whether the player is in the world, in the zone the scene was built for.
@@ -240,22 +240,50 @@ pub fn observer(world: &ClientWorld, names: Option<&SpellNames>) -> Vision {
 /// the installed eqgame.exe), an hour's row toward the next by the minute
 /// (the hour the sky follows is taken as the table's; inferred); type 4 is
 /// 0.5 grey and every other type 0.1 grey. A time not yet given counts as
-/// noon. Without the table, types 1, 2 and 5 take 0.1 grey too. A sky
-/// object's colour, which replaces the table, belongs to zones with a sky.
-fn zone_ambient(time_type: u8, minute: Option<u16>, day: Option<&DayAmbient>) -> [f32; 3] {
+/// noon. Without the table, types 1, 2 and 5 take 0.1 grey too. The
+/// original takes the sky system's colour before the table, and keeps the
+/// last sky's while a zone shows none; the table stands in for it here
+/// (`steady-sun-colour`, see [`sunlight`]).
+fn zone_ambient(time_type: u8, minute: Option<u16>, day: Option<&DayLight>) -> [f32; 3] {
     match (time_type, day) {
         (1 | 2 | 5, Some(day)) => {
-            let minute = minute.unwrap_or(12 * 60) % (24 * 60);
-            let hour = usize::from(minute / 60);
-            let part = f32::from(minute % 60) / 60.0;
-            let (from, to) = (day[hour], day[(hour + 1) % 24]);
-            std::array::from_fn(|channel| {
-                (from[channel] + (to[channel] - from[channel]) * part).min(1.0)
-            })
+            std::array::from_fn(|channel| hourly(minute, |hour| day.ambient[hour][channel]))
         }
         (4, _) => [0.5; 3],
         _ => [0.1; 3],
     }
+}
+
+/// An hourly table's value at a minute after 12 AM, an hour's row moving
+/// toward the next by the minute. A time not yet given counts as noon.
+fn hourly(minute: Option<u16>, row: impl Fn(usize) -> f32) -> f32 {
+    let minute = minute.unwrap_or(12 * 60) % (24 * 60);
+    let hour = usize::from(minute / 60);
+    let part = f32::from(minute % 60) / 60.0;
+    let (from, to) = (row(hour), row((hour + 1) % 24));
+    (from + (to - from) * part).min(1.0)
+}
+
+/// The sun, or the moon by night, as eqgame.exe 0x4437e5 sets it: only for
+/// time types 1, 2 and 5, whatever the sky. Its colour is the program's
+/// grey hourly table (0x78f618). The sun turns a quarter of the way round
+/// every six hours, whatever the sky, with the moon opposite (0x4439c0,
+/// 0x443c03). Inferred: it is overhead at noon, and the program gives its
+/// direction in the frame the engine draws the zone file in, so it rises
+/// in the east and sets in the west.
+///
+/// Labelled departure `steady-sun-colour`: while a zone shows no sky, the
+/// original keeps the sun colour of the last zone that did, or black after
+/// login. Here the table gives the same light however the player arrived.
+fn sunlight(time_type: u8, minute: Option<u16>, day: Option<&DayLight>) -> Option<Sunlight> {
+    let day = day.filter(|_| matches!(time_type, 1 | 2 | 5))?;
+    let turn = (f32::from(minute.unwrap_or(12 * 60)) / (24.0 * 60.0) - 0.5) * std::f32::consts::TAU;
+    let sun = Vec3::new(0.0, turn.sin(), turn.cos());
+    let up = if sun.z < 0.0 { -sun } else { sun };
+    Some(Sunlight {
+        rgb: [hourly(minute, |hour| day.sun[hour]); 3],
+        toward: eq_client_axes::from_wld(up).to_array(),
+    })
 }
 
 /// The ambient floor eqgame.exe 0x441295 raises the zone ambient to, from
@@ -269,21 +297,21 @@ fn floor(vision: Vision) -> [f32; 3] {
     }
 }
 
-/// A no-sky zone's ambient: the zone ambient raised to the floor per
+/// The ambient of a zone drawn this way: the zone ambient raised to the floor per
 /// channel (0x441295).
 pub fn interior_ambient(
     time_type: u8,
     minute: Option<u16>,
     vision: Vision,
-    day: Option<&DayAmbient>,
+    day: Option<&DayLight>,
 ) -> [f32; 3] {
     let zone = zone_ambient(time_type, minute, day);
     let floor = floor(vision);
     std::array::from_fn(|channel| zone[channel].max(floor[channel]))
 }
 
-/// What 0x441295 hands the engine for a no-sky zone: the ambient, and the
-/// floor as the special ambient's base.
+/// What the program hands the engine for a zone drawn this way: the ambient, the
+/// floor as the special ambient's base (0x441295), and the sun (0x4437e5).
 ///
 /// Labelled departure `carried-light-floor`: 0x441295 scales the floor by (1 - fade),
 /// where the fade follows the player's own carried light (\[0x698a08\]) by
@@ -295,24 +323,28 @@ pub fn interior_inputs(
     time_type: u8,
     minute: Option<u16>,
     vision: Vision,
-    day: Option<&DayAmbient>,
+    day: Option<&DayLight>,
 ) -> BaseInputs {
     BaseInputs::new(
         interior_ambient(time_type, minute, vision, day),
         floor(vision),
+        sunlight(time_type, minute, day),
     )
 }
 
 impl SceneLights {
-    /// The installed program's day ambient table, when it holds one.
-    pub fn day(&self) -> Option<&DayAmbient> {
+    /// The installed program's day light tables, when it holds them.
+    pub fn day(&self) -> Option<&DayLight> {
         self.day.as_ref()
     }
 }
 
 /// Maps the native ambient onto this renderer's ambient/exposure controls,
-/// for what is still lit by Bevy's lights in a no-sky zone (boats; the
-/// zone's own geometry is coloured per vertex instead).
+/// for what is still lit by Bevy's lights in a zone that isn't outdoors
+/// (boats; the zone's own geometry is coloured per vertex instead). Bevy's sun
+/// goes out there, by day too: the vertex colours already hold the zone's
+/// sun by each vertex's weight, and with Rich Lighting the surfaces would
+/// take Bevy's on top of it, halls included.
 pub fn adjust(lit: &mut Lighting, vision: Vision, interior: Option<[f32; 3]>, darkness: f32) {
     if let Some(rgb) = interior {
         let peak = rgb.into_iter().fold(0.0_f32, f32::max).max(f32::EPSILON);
@@ -502,6 +534,11 @@ type Positions<'w, 's> = (
     Query<'w, 's, &'static Transform, (Without<OrbitCamera>, Without<Player>)>,
 );
 
+/// The way a mesh's vertex faces, where the mesh is drawn in one place.
+fn normal(lit: &LitMesh, index: usize) -> Option<[f32; 3]> {
+    lit.placed_at.as_ref().map(|(_, normals)| normals[index])
+}
+
 /// Colours the zone's meshes as the engine's single-pass effects light
 /// them, or white when the zone isn't drawn so. The base light is worked
 /// out once per zone and input; a mesh is rewritten when the lights its
@@ -525,8 +562,8 @@ pub fn update(
     let Some(mut scene) = scene else {
         return;
     };
-    // Rich Lighting is this client's own look, so it lights a zone without
-    // a sky on any installed client, the Mac-era one too.
+    // Rich Lighting is this client's own look, so it lights a zone that
+    // isn't outdoors on any installed client, the Mac-era one too.
     let rich_on = !clearly
         && options
             .options
@@ -535,7 +572,7 @@ pub fn update(
     let lit = interior(Some(&scene), world, &settings, clearly)
         || (rich_on
             && in_scene(Some(&scene), world)
-            && world.sky().is_some_and(|sky| sky.sky == 0));
+            && world.sky().is_some_and(|sky| !outdoors(&sky)));
     let rich = lit && rich_on;
     let dynamic = options.options.presentation.advanced_lighting;
     let inputs = world.sky().filter(|_| lit).map(|sky| {
@@ -623,7 +660,7 @@ pub fn update(
                             let at = lit
                                 .placed_at
                                 .as_ref()
-                                .map(|(positions, _)| positions[index]);
+                                .map(|(positions, normals)| (positions[index], normals[index]));
                             crate::rich_light::base(*baked, inputs, at, &near, &tuning)
                         })
                         .collect()
@@ -631,7 +668,10 @@ pub fn update(
                 Some(inputs) if !lit.additive => lit
                     .light
                     .iter()
-                    .map(|baked| zone_light::base_light(*baked, inputs))
+                    .enumerate()
+                    .map(|(index, baked)| {
+                        zone_light::base_light(*baked, inputs, normal(lit, index))
+                    })
                     .collect(),
                 _ => Vec::new(),
             };

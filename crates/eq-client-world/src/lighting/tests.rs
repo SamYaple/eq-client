@@ -117,7 +117,7 @@ fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
         .qol
         .set(eq_client_core::qol::Fix::RichLighting, false);
     let inputs = interior_inputs(4, None, Vision::Ordinary, None);
-    let base = zone_light::base_light(baked, inputs);
+    let base = zone_light::base_light(baked, inputs, None);
     let expect = |lights: &[PassLight], index: usize| {
         let mut light = base;
         for (slot, pass) in lights.iter().enumerate() {
@@ -218,11 +218,48 @@ fn the_interior_ambient_follows_the_time_type_raised_to_the_floor() {
     assert_eq!(interior_ambient(4, None, Vision::Ultra, None), [0.5; 3]);
 }
 
+/// Made-up tables: hour h is h/24 of red ambient, with a fixed green and
+/// blue, and a sun of 0.4 + h/40.
+fn made_up_day() -> DayLight {
+    let hour = |hour| f32::from(u8::try_from(hour).unwrap());
+    DayLight {
+        ambient: std::array::from_fn(|row| [hour(row) / 24.0, 0.2, 0.05]),
+        sun: std::array::from_fn(|row| 0.4 + hour(row) / 40.0),
+    }
+}
+
+#[test]
+fn the_sun_shines_by_the_time_type_and_turns_with_the_hour() {
+    let day = made_up_day();
+    // Palaces and dungeons have none, whatever the hour.
+    for time_type in [0, 3, 4, 6, 255] {
+        assert_eq!(sunlight(time_type, None, Some(&day)), None);
+    }
+    for time_type in [1, 2, 5] {
+        // Overhead at noon, and at noon while the time isn't given.
+        let noon = sunlight(time_type, Some(12 * 60), Some(&day)).unwrap();
+        assert_eq!(Some(noon), sunlight(time_type, None, Some(&day)));
+        assert!(noon.toward[1] > 0.999);
+        assert!(noon.rgb.iter().all(|channel| (channel - 0.7).abs() < 1e-6));
+        // Halfway down by mid-afternoon; the moon is overhead at midnight.
+        let late = sunlight(time_type, Some(15 * 60), Some(&day)).unwrap();
+        assert!((late.toward[1] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        // In the west by afternoon and the east by morning: X is west.
+        let across = |minute| {
+            let sun = sunlight(time_type, Some(minute), Some(&day)).unwrap();
+            eq_client_axes::to_world(Vec3::from_array(sun.toward))
+        };
+        assert!(across(15 * 60).x > 0.7 && across(9 * 60).x < -0.7);
+        assert!(across(15 * 60).y.abs() < 1e-5 && across(9 * 60).y.abs() < 1e-5);
+        let midnight = sunlight(time_type, Some(0), Some(&day)).unwrap();
+        assert!(midnight.toward[1] > 0.999 && midnight.rgb[0] < noon.rgb[0]);
+        assert_eq!(sunlight(time_type, None, None), None);
+    }
+}
+
 #[test]
 fn time_types_one_two_and_five_follow_the_installed_day_table() {
-    // A made-up table: row h is h/24 red, a fixed green and blue.
-    let day: DayAmbient =
-        std::array::from_fn(|hour| [f32::from(u8::try_from(hour).unwrap()) / 24.0, 0.2, 0.05]);
+    let day = made_up_day();
     for time_type in [1, 2, 5] {
         // Noon, and noon when the time isn't given.
         assert_eq!(
@@ -248,11 +285,11 @@ fn time_types_one_two_and_five_follow_the_installed_day_table() {
 
 #[test]
 fn an_interior_puts_out_the_sun_and_scales_the_ambient() {
-    let lit = |interior| {
+    let lit_as = |time_type, interior| {
         let mut lit = crate::daylight::lighting(
             &ZoneSky {
                 sky: 0,
-                time_type: 4,
+                time_type,
                 fog: [Fog {
                     color: [0; 3],
                     near: 0.0,
@@ -265,10 +302,15 @@ fn an_interior_puts_out_the_sun_and_scales_the_ambient() {
         adjust(&mut lit, Vision::Ordinary, interior, 0.0);
         lit
     };
+    let lit = |interior| lit_as(4, interior);
     let palace = lit(Some([0.5; 3]));
     assert_eq!(palace.sun.0, 0.0);
     assert_eq!(palace.ambient, (75.0, [1.0; 3]));
     assert_eq!(lit(Some([0.1; 3])).ambient, (15.0, [1.0; 3]));
+    // At noon in a zone the day lights too: its vertices hold that sun.
+    for time_type in [1, 2, 5] {
+        assert_eq!(lit_as(time_type, Some([0.9; 3])).sun.0, 0.0);
+    }
     assert!(lit(None).sun.0 > 0.0);
 }
 

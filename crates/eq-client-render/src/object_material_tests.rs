@@ -28,7 +28,7 @@ fn placed_object_sidedness_survives_filtering_batching_and_reflection() {
         primitives: Vec::new(),
         terrain_materials: Vec::new(),
         point_lights: Vec::new(),
-        day_ambient: None,
+        day_light: None,
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),

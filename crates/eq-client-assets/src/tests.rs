@@ -439,7 +439,7 @@ fn baked_vertex_light_loads_for_terrain_and_fitting_placements() {
     assert_eq!(zone.objects[2].light, None);
     assert_eq!(zone.object_lights_skipped, 1);
     // No program in this install: no day table.
-    assert_eq!(zone.day_ambient, None);
+    assert_eq!(zone.day_light, None);
 }
 
 /// A zone whose object archive holds a plain object, a tree built on a

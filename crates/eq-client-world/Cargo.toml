@@ -10,6 +10,7 @@ rust-version.workspace = true
 [dependencies]
 bevy.workspace = true
 eq-client-assets.workspace = true
+eq-client-axes.workspace = true
 eq-client-core.workspace = true
 eq-client-movement = { workspace = true, features = ["bevy"] }
 eq-client-state.workspace = true

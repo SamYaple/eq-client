@@ -909,11 +909,8 @@ fn spawn_static_zone(
             blended_ground::BlendedGround::of(blend, &texture_images)
         })
         .collect();
-    let mut lights = lighting::SceneLights::new(
-        zone.short_name,
-        zone.point_lights,
-        zone.day_ambient.as_ref(),
-    );
+    let mut lights =
+        lighting::SceneLights::new(zone.short_name, zone.point_lights, zone.day_light.as_ref());
     // Each drawn terrain primitive's vertices and baked light, in the order
     // the draws come back.
     let lit_terrain: Vec<_> = zone
