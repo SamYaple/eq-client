@@ -1425,7 +1425,7 @@ pub(super) fn listbox(
         let mut rows = frame.spawn((
             Node {
                 flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
+                overflow: crate::list_cells::ROWS,
                 ..at(
                     client.x + 2.0,
                     client.y + heading + 2.0,

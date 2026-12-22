@@ -798,6 +798,84 @@ fn a_lists_words_are_cut_at_their_column() {
     assert_eq!(cuts, [(10.0, 70.0), (70.0, 110.0)]);
 }
 
+/// A long name in the track list ran on behind its scrollbar, and its last
+/// letter showed past it: a column wider than the list's box ends where the
+/// bar begins, in a list that keeps its place and in one that follows its
+/// window.
+#[test]
+fn a_lists_rows_end_where_its_scrollbar_begins() {
+    use eq_client_assets::sidl::{Column, Listbox, ScrollbarLook};
+    for (owner, id, follows) in [
+        (WindowId::Tracking, "TRW_TrackingList", false),
+        (WindowId::TaskJournal, "TASK_TaskList", true),
+    ] {
+        let list = Listbox {
+            id: Some(id.into()),
+            area: None,
+            anchors: None,
+            template: None,
+            columns: vec![Column {
+                heading: "Name".into(),
+                width: 400.0,
+                header: None,
+            }],
+            font: None,
+            scrollbar: Some(ScrollbarLook::default()),
+            header: None,
+        };
+        let mut app = app(1.0, fixture().1);
+        let root = app
+            .world_mut()
+            .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
+                let mut root = commands.spawn(at(0.0, 0.0, 200.0, 100.0));
+                root.with_children(|root| {
+                    let inside = Area {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 200.0,
+                        height: 100.0,
+                    };
+                    controls::listbox(root, &mut art, &list, &inside, owner);
+                });
+                root.id()
+            })
+            .unwrap();
+        let world = app.world_mut();
+        let rows = world
+            .query_filtered::<Entity, With<crate::windows::pointer::TakesWheel>>()
+            .single(world)
+            .unwrap();
+        let bar = world
+            .query_filtered::<Entity, With<scrollbar::Scrollbar>>()
+            .single(world)
+            .unwrap();
+        let cell = world
+            .run_system_once(move |mut commands: Commands| {
+                let ink = Color::WHITE;
+                let cell = crate::list_cells::cell("A long name", ink, 400.0, ());
+                let row = commands.spawn((Node::default(), ChildOf(rows))).id();
+                commands.spawn((cell, ChildOf(row))).id()
+            })
+            .unwrap();
+        for width in if follows {
+            &[200.0, 300.0][..]
+        } else {
+            &[200.0]
+        } {
+            app.world_mut().get_mut::<Node>(root).unwrap().width = px(*width);
+            app.update();
+            app.update();
+            let world = app.world();
+            let words = world.get::<Children>(cell).unwrap()[0];
+            let shown = world.get::<CalculatedClip>(words).unwrap().clip_rect();
+            let bar = bounds(world, bar);
+            assert_eq!(bar.max.x, *width, "{owner:?}");
+            // Two pixels lie between a list's rows and its edges.
+            assert_eq!(shown.max.x, bar.min.x - 2.0, "{owner:?} {width} wide");
+        }
+    }
+}
+
 // MapPage and its canvas use fixed rectangles in Titanium default and Velious.
 // Exercise those retained widgets through normal layout after changing the frame.
 fn check_map_reflow(screen: Screen) {

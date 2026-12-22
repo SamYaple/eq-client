@@ -850,7 +850,7 @@ fn list(
                     ScrollPosition::default(),
                     Node {
                         flex_direction: FlexDirection::Column,
-                        overflow: Overflow::scroll_y(),
+                        overflow: crate::list_cells::ROWS,
                         ..at(
                             inner.x + 2.0,
                             inner.y + heading + 2.0,

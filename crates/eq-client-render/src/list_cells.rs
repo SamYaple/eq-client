@@ -2,6 +2,14 @@
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 
+/// How a list's box shows its rows: they scroll up and down, and one wider
+/// than the box ends at its edge, where the scrollbar begins. A box that only
+/// scrolls lets its rows run on under the scrollbar and past it.
+pub(crate) const ROWS: Overflow = Overflow {
+    x: OverflowAxis::Clip,
+    y: OverflowAxis::Scroll,
+};
+
 /// Appends non-wrapping cells using the skin's column widths, each cut at its
 /// column's edge. Row behavior and optional icon columns stay with the feature
 /// that owns the list.

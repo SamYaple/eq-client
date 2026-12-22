@@ -1,0 +1,2 @@
+fixes:
+  - "Long names in lists such as **Tracking** now stop at the scrollbar instead of running on behind it."
