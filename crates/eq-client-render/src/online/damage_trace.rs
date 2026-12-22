@@ -86,7 +86,7 @@ impl Receipt {
             source,
             damage = ?damage,
             string_id = ?string_id,
-            ignored = changes.ignored,
+            ignored = changes.ignored(),
             damage_notices,
             spell_impact_notices,
             server_strings = ?server_strings,

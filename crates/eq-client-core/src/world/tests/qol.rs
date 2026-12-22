@@ -38,8 +38,8 @@ fn casting_courtesy_needs_a_matching_applied_choice_and_keeps_the_hard_guard() {
         world.casting().holds_courtesy(),
         "queue admission is not application"
     );
-    assert!(game(&mut world, casting_reply(99, id, true)).ignored);
-    assert!(game(&mut world, casting_reply(1, id + 1, true)).ignored);
+    assert!(game(&mut world, casting_reply(99, id, true)).ignored());
+    assert!(game(&mut world, casting_reply(1, id + 1, true)).ignored());
     assert!(world.casting().holds_courtesy());
     game(&mut world, casting_reply(1, id, true));
     assert!(!world.casting().holds_courtesy());
@@ -56,7 +56,7 @@ fn casting_courtesy_needs_a_matching_applied_choice_and_keeps_the_hard_guard() {
         world.casting().holds_courtesy(),
         "disable is conservative before feedback"
     );
-    assert!(game(&mut world, casting_reply(1, id, true)).ignored);
+    assert!(game(&mut world, casting_reply(1, id, true)).ignored());
     game(&mut world, casting_reply(1, off, false));
     assert!(world.casting().holds_courtesy());
     assert_eq!(world.casting.cast, original);
@@ -94,11 +94,11 @@ fn refused_casting_choices_keep_prior_policy_and_late_or_replaced_replies_do_not
     let later = now + Duration::from_secs(3);
     let command = world.casting_options_request(false, later).unwrap();
     world.casting_options_submitted(&command, later);
-    assert!(game(&mut world, casting_reply(1, off, true)).ignored);
+    assert!(game(&mut world, casting_reply(1, off, true)).ignored());
     assert!(world.casting().holds_courtesy());
     game(&mut world, entered(2));
     assert!(world.casting_options_result().is_none());
-    assert!(game(&mut world, casting_reply(1, id, true)).ignored);
+    assert!(game(&mut world, casting_reply(1, id, true)).ignored());
     world.casting.cast = Some((42, later, Duration::from_secs(10)));
     assert!(world.casting().holds_courtesy());
     assert!(world.casting_options_request(false, later).is_none());
@@ -115,7 +115,7 @@ fn unexpected_casting_policy_is_not_an_enable_acknowledgement() {
     let later = now + Duration::from_secs(2);
     let next = casting_choice(&mut world, true, later);
     assert!(next > id);
-    assert!(game(&mut world, casting_reply(1, id, true)).ignored);
+    assert!(game(&mut world, casting_reply(1, id, true)).ignored());
     game(&mut world, casting_reply(1, next, true));
     assert!(!world.casting().holds_courtesy());
 }
@@ -174,7 +174,7 @@ fn casting_courtesy_cannot_change_the_matching_song_or_an_independent_pending_as
             ..
         }
     ));
-    assert!(game(&mut world, casting_reply(1, id, true)).ignored);
+    assert!(game(&mut world, casting_reply(1, id, true)).ignored());
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn movement_policy_feedback_is_local_scoped_and_cannot_grant_speed() {
                 }
             })
         )
-        .ignored
+        .ignored()
     );
     assert!(world.movement_options_result().is_none());
     game(

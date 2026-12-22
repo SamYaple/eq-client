@@ -150,8 +150,13 @@ impl Ignored {
 impl Changes {
     /// Marks the update as ignored, and why.
     pub(super) const fn ignore(&mut self, why: Ignored) {
-        self.ignored = true;
-        self.ignored_why = Some(why);
+        self.ignored = Some(why);
+    }
+
+    /// Whether the update changed nothing of what it is about.
+    #[must_use]
+    pub const fn ignored(&self) -> bool {
+        self.ignored.is_some()
     }
 }
 
@@ -230,12 +235,10 @@ pub struct Changes {
     pub spawn_effect: Option<crate::effects::Effect>,
     /// Answers to the front end's own requests.
     pub replies: Vec<Reply>,
-    /// The update changed nothing of what it is about. Set by
-    /// `Changes::ignore`, which says why.
-    pub ignored: bool,
-    /// Why it was ignored, for the session's gap file
+    /// Why the world ignored the update, where it did: set only by
+    /// `Changes::ignore`, and told to the session's gap file
     /// ([`ClientWorld::left`](super::ClientWorld::left)).
-    pub ignored_why: Option<Ignored>,
+    pub(super) ignored: Option<Ignored>,
     /// The kind of news the world heard but does not show yet, by its name
     /// alone, for the session's gap file ([`ClientWorld::left`](super::ClientWorld::left)).
     pub unshown: Option<&'static str>,

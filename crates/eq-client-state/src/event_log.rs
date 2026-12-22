@@ -91,7 +91,7 @@ pub fn applied(world: &ClientWorld, update: &WorldUpdate, changes: &Changes, bef
         return;
     };
     let admission = world.session_id();
-    let ignored = changes.ignored;
+    let ignored = changes.ignored();
     match event {
         WorldEvent::Spawns(spawns) => {
             for spawn in spawns {

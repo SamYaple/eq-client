@@ -28,19 +28,19 @@ fn sacrifice_only_registered_current_admission_questions_are_presented() {
             &mut world,
             WorldEvent::SacrificeOffer(question.offer.clone())
         )
-        .ignored
+        .ignored()
     );
     assert!(world.sacrifice().is_none());
-    assert!(game(&mut world, offer(2, 1)).ignored);
+    assert!(game(&mut world, offer(2, 1)).ignored());
     game(&mut world, offer(1, 1));
     assert_eq!(world.sacrifice().unwrap().id, question.id);
     let mut invalid = question.clone();
     invalid.id.kind = ConsentKind::Translocate;
-    assert!(game(&mut world, WorldEvent::SacrificeQuestion(invalid)).ignored);
+    assert!(game(&mut world, WorldEvent::SacrificeQuestion(invalid)).ignored());
     assert_eq!(world.sacrifice().unwrap().id, question.id);
     game(&mut world, entered(2));
     assert!(world.sacrifice().is_none());
-    assert!(game(&mut world, offer(1, 2)).ignored);
+    assert!(game(&mut world, offer(1, 2)).ignored());
 }
 
 #[test]

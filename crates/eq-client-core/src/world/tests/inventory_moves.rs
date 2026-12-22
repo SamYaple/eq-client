@@ -574,7 +574,7 @@ fn loss_before_or_after_drop_result_preserves_absence_and_requires_received_reco
         if late {
             connection(&mut world, false, false);
         }
-        assert!(!game(&mut world, submitted.clone()).ignored);
+        assert!(!game(&mut world, submitted.clone()).ignored());
         if !late {
             connection(&mut world, false, false);
         }
@@ -590,7 +590,7 @@ fn loss_before_or_after_drop_result_preserves_absence_and_requires_received_reco
         assert!(!world.inventory().projected_cursor_empty());
         connection(&mut world, false, true);
         assert!(world.ended() && !world.inventory().received());
-        assert!(game(&mut world, submitted).ignored);
+        assert!(game(&mut world, submitted).ignored());
         assert!(
             !world
                 .inventory()
@@ -617,9 +617,9 @@ fn successive_moves_project_before_replies_and_results_never_apply_twice() {
         let update = worker.plan_move(&request.command, actor()).unwrap();
         worker.apply(update.clone());
         let changes = result(&mut world, request, Some(update.clone()), None);
-        assert!(!changes.ignored);
+        assert!(!changes.ignored());
         assert_eq!(world.inventory(), &projected);
-        assert!(result(&mut world, request, Some(update), None).ignored);
+        assert!(result(&mut world, request, Some(update), None).ignored());
         assert_eq!(world.inventory(), &projected);
     }
     assert!(!world.inventory_moves_pending());
@@ -696,7 +696,7 @@ fn new_admission_discards_pending_projection_and_ignores_older_results() {
     let old = queue(&mut world, 22, 30);
     game(&mut world, entered(2));
     assert!(!world.inventory_moves_pending());
-    assert!(result(&mut world, &old, None, Some("Old admission")).ignored);
+    assert!(result(&mut world, &old, None, Some("Old admission")).ignored());
     assert!(!world.inventory().received());
 }
 
@@ -720,7 +720,7 @@ fn stale_selection_and_out_of_order_result_cannot_change_the_projection() {
     let second = queue(&mut world, 30, 23);
     let second_update = worker.plan_move(&second.command, actor()).unwrap();
     let projected = world.inventory().clone();
-    assert!(result(&mut world, &second, Some(second_update.clone()), None).ignored);
+    assert!(result(&mut world, &second, Some(second_update.clone()), None).ignored());
     assert_eq!(world.inventory(), &projected);
     result(&mut world, &first, Some(first_update), None);
     result(&mut world, &second, Some(second_update), None);
@@ -803,10 +803,10 @@ fn same_admission_transfer_reset_reconciles_a_late_success_once_before_recovery(
     assert!(!world.in_world());
     assert!(world.inventory_moves_pending());
     assert!(world.inventory().items().contains_key(&InventorySlot(22)));
-    assert!(!result(&mut world, &first, Some(update.clone()), None).ignored);
+    assert!(!result(&mut world, &first, Some(update.clone()), None).ignored());
     assert_eq!(world.worker_inventory(), &worker);
     assert!(!world.inventory_moves_pending());
-    assert!(result(&mut world, &first, Some(update), None).ignored);
+    assert!(result(&mut world, &first, Some(update), None).ignored());
     assert_eq!(world.accepted_speed_inputs(), None);
     game(
         &mut world,
@@ -853,7 +853,7 @@ fn retained_resets_drain_same_admission_results_but_new_admissions_discard_them(
             );
         }
         assert!(world.inventory_moves_pending());
-        assert!(!result(&mut world, &first, Some(update), None).ignored);
+        assert!(!result(&mut world, &first, Some(update), None).ignored());
         assert_eq!(world.worker_inventory(), &worker);
         assert_eq!(world.accepted_speed_inputs(), None);
     }
@@ -862,7 +862,7 @@ fn retained_resets_drain_same_admission_results_but_new_admissions_discard_them(
     let first = queue(&mut world, 22, 30);
     let update = worker.plan_move(&first.command, actor()).unwrap();
     game(&mut world, entered(2));
-    assert!(result(&mut world, &first, Some(update), None).ignored);
+    assert!(result(&mut world, &first, Some(update), None).ignored());
     assert!(!world.worker_inventory().received());
 }
 
@@ -882,7 +882,7 @@ fn newer_authoritative_state_cannot_be_overwritten_by_a_tracked_old_success() {
     result(&mut world, &first, Some(update.clone()), None);
     assert_eq!(world.worker_inventory(), &authoritative);
     assert!(!world.inventory_moves_pending());
-    assert!(result(&mut world, &first, Some(update), None).ignored);
+    assert!(result(&mut world, &first, Some(update), None).ignored());
     assert_eq!(world.accepted_speed_inputs(), None);
 }
 
@@ -923,7 +923,7 @@ fn ambiguous_or_empty_result_payloads_do_not_fabricate_a_submission() {
     let worker = world.worker_inventory().clone();
     let first = queue(&mut world, 22, 30);
     let update = worker.plan_move(&first.command, actor()).unwrap();
-    assert!(result(&mut world, &first, None, None).ignored);
+    assert!(result(&mut world, &first, None, None).ignored());
     assert!(
         result(
             &mut world,
@@ -931,11 +931,11 @@ fn ambiguous_or_empty_result_payloads_do_not_fabricate_a_submission() {
             Some(update.clone()),
             Some("Both present")
         )
-        .ignored
+        .ignored()
     );
     assert!(world.inventory_moves_pending());
     assert_eq!(world.worker_inventory(), &worker);
-    assert!(!result(&mut world, &first, Some(update), None).ignored);
+    assert!(!result(&mut world, &first, Some(update), None).ignored());
     assert!(!world.inventory_moves_pending());
 }
 
@@ -947,7 +947,7 @@ fn a_terminal_connection_end_discards_even_a_matching_late_success() {
     let update = worker.plan_move(&first.command, actor()).unwrap();
     connection(&mut world, false, true);
     assert!(!world.inventory_moves_pending());
-    assert!(result(&mut world, &first, Some(update), None).ignored);
+    assert!(result(&mut world, &first, Some(update), None).ignored());
     assert!(!world.worker_inventory().received());
     assert_eq!(world.accepted_speed_inputs(), None);
 }

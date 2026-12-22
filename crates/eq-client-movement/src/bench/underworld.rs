@@ -146,7 +146,7 @@ fn a_local_underworld_return_clears_momentum_keeps_heading_and_accepts_a_later_s
         bench.now,
         &NoSpells,
     );
-    assert!(replay.ignored);
+    assert!(replay.ignored());
     assert!(replay.underworld_return.is_none());
     let correction = WorldPosition { x: 88., ..landing };
     bench.news([WorldEvent::Position {

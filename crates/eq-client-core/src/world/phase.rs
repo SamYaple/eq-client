@@ -64,8 +64,7 @@ impl ClientWorld {
     /// What `update` leaves for the session's gap file once applied: news
     /// this client does not show yet, or news the world lost, by its kind's
     /// name and never by what it holds. Nothing for an update that was used
-    /// or that loses nothing. One marked ignored without a reason counts
-    /// too, so that a gate that forgets it leaves a visible gap.
+    /// or that loses nothing.
     #[must_use]
     pub fn left(&self, update: &WorldUpdate, changes: &Changes) -> Option<(&'static str, Kind)> {
         if let Some(name) = changes.unshown {
@@ -74,12 +73,7 @@ impl ClientWorld {
         let WorldUpdate::Game(event) = update else {
             return None;
         };
-        if !changes.ignored {
-            return None;
-        }
-        let reason = changes
-            .ignored_why
-            .map_or(Some("no reason was given"), Ignored::lost)?;
+        let reason = changes.ignored?.lost()?;
         let name = crate::gaps::variant_name(event).unwrap_or("unnamed news");
         Some((
             name,

@@ -171,7 +171,7 @@ fn corpse_auto_consent_keeps_profile_and_submitted_preferences_separate() {
             },
         })
     };
-    assert!(game(&mut world, sent(session_id + 1)).ignored);
+    assert!(game(&mut world, sent(session_id + 1)).ignored());
     assert_eq!(world.requested_auto_consent(Group), None);
     let change = game(&mut world, sent(session_id));
     assert!(matches!(
@@ -212,10 +212,10 @@ fn find_pc_geometry_belongs_only_to_the_active_admission() {
     );
     assert_eq!(world.player().map(|player| player.position), before);
     let stale = game(&mut world, reply(2));
-    assert!(stale.ignored && stale.find_geometry.is_none());
+    assert!(stale.ignored() && stale.find_geometry.is_none());
     connection(&mut world, false, true);
     let late = game(&mut world, reply(1));
-    assert!(late.ignored && late.find_geometry.is_none());
+    assert!(late.ignored() && late.find_geometry.is_none());
 }
 
 #[test]
@@ -235,8 +235,8 @@ fn a_same_zone_relocation_requires_the_current_character_and_admission() {
         })
     };
     assert!(world.last_same_zone_relocation().is_none());
-    assert!(game(&mut world, relocation(2, 9)).ignored);
-    assert!(game(&mut world, relocation(1, 7)).ignored);
+    assert!(game(&mut world, relocation(2, 9)).ignored());
+    assert!(game(&mut world, relocation(1, 7)).ignored());
 
     let moved = game(&mut world, relocation(1, 9));
     assert_eq!(moved.placed, Some(destination));
@@ -263,14 +263,14 @@ fn a_local_pad_does_not_settle_a_wait_for_received_relocation() {
         session_id: 2,
         ..crossing
     };
-    assert!(game(&mut world, WorldEvent::LocalPadCrossed(stale)).ignored);
+    assert!(game(&mut world, WorldEvent::LocalPadCrossed(stale)).ignored());
     let changes = game(&mut world, WorldEvent::LocalPadCrossed(crossing));
     assert_eq!(changes.local_pad, Some(crossing));
     assert!(changes.placed.is_none());
     assert_eq!(world.player().unwrap().position, landing);
     assert_eq!(world.last_local_pad(), Some(crossing));
     assert!(world.last_same_zone_relocation().is_none());
-    assert!(game(&mut world, WorldEvent::LocalPadCrossed(crossing)).ignored);
+    assert!(game(&mut world, WorldEvent::LocalPadCrossed(crossing)).ignored());
     game(&mut world, entered(2));
     assert!(world.last_local_pad().is_none());
 }
@@ -401,7 +401,7 @@ fn knight_reuse_belongs_to_the_current_admission() {
         )
     };
     assert_eq!(world.casting().knight_wait(now), None);
-    assert!(apply(&mut world, 2, Duration::from_secs(30), LocalEstimate).ignored);
+    assert!(apply(&mut world, 2, Duration::from_secs(30), LocalEstimate).ignored());
     assert_eq!(world.casting().knight_wait(now), None);
     apply(&mut world, 1, Duration::from_mins(72), LocalEstimate);
     assert_eq!(world.casting().knight_reuse_source(), Some(LocalEstimate));
@@ -471,7 +471,7 @@ fn combat_submission_and_refusal_do_not_fabricate_server_results() {
                 },
             }),
         );
-        assert!(stale.ignored);
+        assert!(stale.ignored());
         assert_eq!(stale.notices, []);
     }
     assert_eq!(world.player(), original_player.as_ref());
@@ -590,7 +590,7 @@ fn received_spawn_effects_follow_entry_and_connection_without_becoming_combat_ne
         }],
     };
     let event = WorldEvent::Effect(effect.clone());
-    assert!(game(&mut world, event.clone()).ignored);
+    assert!(game(&mut world, event.clone()).ignored());
     game(&mut world, entered(1));
     let expected = Changes {
         spawn_effect: Some(effect),
@@ -607,7 +607,7 @@ fn received_spawn_effects_follow_entry_and_connection_without_becoming_combat_ne
     }
     world.generation = crate::GameDialect::Titanium;
     connection(&mut world, false, false);
-    assert!(game(&mut world, event).ignored);
+    assert!(game(&mut world, event).ignored());
 }
 
 #[test]
@@ -638,7 +638,7 @@ fn projectile_news_requires_an_active_admission_and_changes_no_combat_state() {
         }
     );
     connection(&mut world, false, false);
-    assert!(game(&mut world, event).ignored);
+    assert!(game(&mut world, event).ignored());
 }
 
 fn zone_is_empty(world: &ClientWorld) -> bool {
@@ -882,7 +882,7 @@ fn death_bind_has_no_packet_or_corpse_details_and_clears_on_admission() {
                 event: ZoningAnswer::DeathBind,
             }),
         );
-        assert!(stale.ignored);
+        assert!(stale.ignored());
         assert!(!world.is_dead());
         if packet_first {
             game(&mut world, WorldEvent::Death(own.clone()));
@@ -1087,9 +1087,9 @@ fn a_transfer_holds_the_player_and_a_refusal_lets_them_go() {
             },
         })
     };
-    assert!(game(&mut world, refusal(7)).ignored);
+    assert!(game(&mut world, refusal(7)).ignored());
     assert!(world.pending_transfer().is_some());
-    assert!(!game(&mut world, refusal(1)).ignored);
+    assert!(!game(&mut world, refusal(1)).ignored());
     assert!(world.in_world());
     assert!(world.spawn(5).is_some());
     assert_eq!(world.speed_input_revision(), Some(7));
@@ -1127,7 +1127,7 @@ fn input_acceptance_is_current_and_never_supplies_movement_permission() {
             ..accepted
         },
     ] {
-        assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(stale)).ignored);
+        assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(stale)).ignored());
         assert_eq!(world.accepted_speed_inputs(), None);
     }
     let changes = game(&mut world, WorldEvent::SpeedInputsAccepted(accepted));
@@ -1166,7 +1166,7 @@ fn input_acceptance_is_current_and_never_supplies_movement_permission() {
         }),
     );
     assert_eq!(world.accepted_speed_inputs(), None);
-    assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(accepted)).ignored);
+    assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(accepted)).ignored());
     let current = crate::SpeedInputAcceptance {
         revision: 8,
         ..accepted
@@ -1174,10 +1174,10 @@ fn input_acceptance_is_current_and_never_supplies_movement_permission() {
     game(&mut world, WorldEvent::SpeedInputsAccepted(current));
     connection(&mut world, false, false);
     assert_eq!(world.accepted_speed_inputs(), None);
-    assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(current)).ignored);
+    assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(current)).ignored());
     game(&mut world, entered(2));
     connection(&mut world, true, false);
-    assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(current)).ignored);
+    assert!(game(&mut world, WorldEvent::SpeedInputsAccepted(current)).ignored());
     assert_eq!(world.accepted_speed_inputs(), None);
 }
 
@@ -1222,9 +1222,9 @@ fn replies_for_an_earlier_admission_change_nothing() {
             },
         })
     };
-    assert!(game(&mut world, sent(2)).ignored);
+    assert!(game(&mut world, sent(2)).ignored());
     assert_eq!(world.player().unwrap().position, WorldPosition::default());
-    assert!(!game(&mut world, sent(1)).ignored);
+    assert!(!game(&mut world, sent(1)).ignored());
     assert_eq!(world.player().unwrap().position, moved);
     assert!(world.accepts_reply(1));
     assert!(!world.accepts_reply(2));
@@ -1417,7 +1417,7 @@ fn only_the_players_lasting_effects_wait_for_a_slot_and_a_fade_clears_them() {
     let mut world = admitted();
     game(&mut world, WorldEvent::BuffSnapshot(Vec::new()));
     // Another spawn's effect, or one without the lasting flag, is not the player's buff.
-    assert!(game(&mut world, WorldEvent::SpellEffect(effect(5, 4))).ignored);
+    assert!(game(&mut world, WorldEvent::SpellEffect(effect(5, 4))).ignored());
     game(&mut world, WorldEvent::SpellEffect(effect(9, 0)));
     assert!(world.buffs().effects().is_empty());
     game(&mut world, WorldEvent::SpellEffect(effect(9, 4)));
@@ -1488,7 +1488,7 @@ fn a_silent_song_stop_releases_only_its_local_cast_hold() {
                 event: CastAnswer::SongStopUnconfirmed { spell_id: Some(43) },
             }),
         );
-        assert!(different.ignored);
+        assert!(different.ignored());
         assert_eq!(world.casting().cast.is_some(), began);
         assert_eq!(world.casting().pending.is_some(), !began);
 
@@ -1575,7 +1575,7 @@ fn the_song_a_bard_sings_holds_nothing_back_but_another_cast_does() {
             event: CastAnswer::Singing { spell_id: None },
         }),
     );
-    assert!(stale.ignored);
+    assert!(stale.ignored());
     assert_eq!(world.casting().singing, Some(42));
     game(
         &mut world,
@@ -1609,7 +1609,7 @@ fn a_song_stop_says_the_programs_line_in_its_colour_for_this_admission_only() {
     );
     assert_eq!(changes.notices[0].message_type(), Some(0x108));
     let stale = game(&mut world, stopped(7));
-    assert!(stale.ignored);
+    assert!(stale.ignored());
     assert_eq!(stale.notices, []);
 }
 
@@ -1771,7 +1771,7 @@ fn an_idle_song_stop_or_an_old_admission_cannot_release_a_new_cast() {
             event: CastAnswer::SongStopUnconfirmed { spell_id: Some(42) },
         }),
     );
-    assert!(stale.ignored);
+    assert!(stale.ignored());
     assert_eq!(stale.notices, []);
     let idle = game(
         &mut world,
@@ -1832,7 +1832,7 @@ fn a_superseded_song_cannot_end_the_different_cast_that_started() {
                 event: CastAnswer::Superseded { spell_id: 42 },
             }),
         );
-        assert!(!superseded.ignored);
+        assert!(!superseded.ignored());
         assert_eq!(superseded.notices, []);
         assert_eq!(superseded.cast, None);
         assert_eq!(world.casting().pending, None);
@@ -1873,22 +1873,22 @@ fn superseding_an_old_cast_releases_it_before_the_new_pending_spell_begins() {
     game(&mut world, pending(None));
     game(&mut world, begin(42));
     game(&mut world, pending(Some(43)));
-    assert!(game(&mut world, supersede(2)).ignored);
+    assert!(game(&mut world, supersede(2)).ignored());
     assert_eq!(world.casting().cast.map(|(spell, ..)| spell), Some(42));
 
     let released = game(&mut world, supersede(1));
-    assert!(!released.ignored);
+    assert!(!released.ignored());
     assert_eq!(released.cast, None);
     assert!(world.casting().cast.is_none());
     assert_eq!(world.casting().pending, Some(43));
     assert!(!world.zone.casts.contains_key(&9));
     assert!(world.completed_cast_of(9).is_none());
-    assert!(game(&mut world, supersede(1)).ignored);
+    assert!(game(&mut world, supersede(1)).ignored());
     assert_eq!(world.casting().pending, Some(43));
 
     game(&mut world, pending(None));
     assert_eq!(game(&mut world, begin(43)).cast, Some(CastNews::Began));
-    assert!(game(&mut world, supersede(1)).ignored);
+    assert!(game(&mut world, supersede(1)).ignored());
     assert_eq!(world.casting().cast.map(|(spell, ..)| spell), Some(43));
 }
 
@@ -2146,7 +2146,7 @@ fn swing(spawn_id: u16, action: u16) -> WorldEvent {
 #[test]
 fn each_spawns_latest_swing_is_kept_with_a_count_that_never_repeats() {
     let mut world = admitted();
-    assert!(!game(&mut world, swing(5, 5)).ignored);
+    assert!(!game(&mut world, swing(5, 5)).ignored());
     let first = world.motion_of(5).unwrap();
     assert_eq!((first.action, first.speed), (5, 1.0));
     // Two alike in a row still differ, and the player's own is kept too.
@@ -2157,7 +2157,7 @@ fn each_spawns_latest_swing_is_kept_with_a_count_that_never_repeats() {
     game(&mut world, swing(9, 8));
     assert_eq!(world.motion_of(9).map(|motion| motion.action), Some(8));
     // A spawn not in view is no one's.
-    assert!(game(&mut world, swing(77, 5)).ignored);
+    assert!(game(&mut world, swing(77, 5)).ignored());
     assert_eq!(world.motion_of(77), None);
     // The record goes with the spawn, and the zone.
     game(&mut world, WorldEvent::Despawn(5));
@@ -2531,7 +2531,7 @@ fn shown_hp_adds_back_what_equipped_items_give() {
     assert_eq!(world.hit_points(), Some((0, 150)));
     assert_eq!(world.health(9), Some(0));
     // Another spawn's report is not the player's.
-    assert!(game(&mut world, hit_points(5, 1, 2)).ignored);
+    assert!(game(&mut world, hit_points(5, 1, 2)).ignored());
     assert_eq!(world.hit_points(), Some((0, 150)));
 }
 
@@ -2785,7 +2785,7 @@ fn the_target_follows_the_choice_and_the_sessions_word_on_it() {
                 }
             })
         )
-        .ignored
+        .ignored()
     );
     assert!(
         !game(
@@ -2798,7 +2798,7 @@ fn the_target_follows_the_choice_and_the_sessions_word_on_it() {
                 }
             })
         )
-        .ignored
+        .ignored()
     );
     assert!(world.target().sent);
     world.select_target(Some(4));
@@ -2813,9 +2813,9 @@ fn the_target_follows_the_choice_and_the_sessions_word_on_it() {
             },
         })
     };
-    assert!(game(&mut world, refusal(2, 2, Some(4))).ignored);
-    assert!(game(&mut world, refusal(1, 1, Some(4))).ignored);
-    assert!(!game(&mut world, refusal(1, 2, Some(4))).ignored);
+    assert!(game(&mut world, refusal(2, 2, Some(4))).ignored());
+    assert!(game(&mut world, refusal(1, 1, Some(4))).ignored());
+    assert!(!game(&mut world, refusal(1, 2, Some(4))).ignored());
     assert_eq!(
         world.target().selected,
         Some(5),
@@ -2888,7 +2888,7 @@ fn server_targets_and_clears_project_without_becoming_local_requests() {
         let intent = world.target_intent().unwrap();
         assert_eq!((intent.revision, intent.spawn_id), (revision, selected));
     }
-    assert!(game(&mut world, target_changed(1, 0, 2, Some(6), true)).ignored);
+    assert!(game(&mut world, target_changed(1, 0, 2, Some(6), true)).ignored());
     assert_eq!(world.target().selected, None);
 }
 
@@ -2975,10 +2975,10 @@ fn late_target_projections_do_not_repopulate_a_lost_or_new_admission() {
     let mut world = admitted();
     game(&mut world, target_changed(1, 0, 1, Some(5), true));
     connection(&mut world, false, false);
-    assert!(game(&mut world, target_changed(1, 0, 2, Some(5), true)).ignored);
+    assert!(game(&mut world, target_changed(1, 0, 2, Some(5), true)).ignored());
     assert_eq!(world.target().selected, None);
     game(&mut world, entered(2));
-    assert!(game(&mut world, target_changed(1, 0, 3, Some(5), true)).ignored);
+    assert!(game(&mut world, target_changed(1, 0, 3, Some(5), true)).ignored());
     assert_eq!(world.target_intent(), None);
     game(&mut world, target_changed(2, 0, 0, None, true));
     connection(&mut world, true, false);
@@ -2990,14 +2990,14 @@ fn target_projection_stages_between_entered_and_connected_but_not_after_reset() 
     let mut world = ClientWorld::default();
     game(&mut world, entered(1));
     game(&mut world, WorldEvent::Spawns(vec![spawn(5)]));
-    assert!(!game(&mut world, target_changed(1, 0, 1, Some(5), true)).ignored);
+    assert!(!game(&mut world, target_changed(1, 0, 1, Some(5), true)).ignored());
     assert_eq!(world.target().selected, Some(5));
     assert_eq!(world.target_intent(), None, "not connected yet");
     connection(&mut world, true, false);
     assert_eq!(world.target_intent().unwrap().spawn_id, Some(5));
     connection(&mut world, false, false);
     connection(&mut world, true, false);
-    assert!(game(&mut world, target_changed(1, 0, 2, Some(5), true)).ignored);
+    assert!(game(&mut world, target_changed(1, 0, 2, Some(5), true)).ignored());
     assert_eq!(
         world.target_intent(),
         None,
@@ -3024,7 +3024,7 @@ fn a_shared_gate_refusal_does_not_invent_a_processed_selection_sequence() {
     );
     assert_eq!(world.target().selected, Some(5));
     assert_eq!(world.target_intent().unwrap().revision, 1);
-    assert!(!game(&mut world, target_changed(1, 0, 2, None, true)).ignored);
+    assert!(!game(&mut world, target_changed(1, 0, 2, None, true)).ignored());
     assert_eq!(world.target_intent().unwrap().spawn_id, None);
 }
 
@@ -3256,7 +3256,7 @@ fn a_corpse_fills_while_open_and_closes_when_the_server_says() {
     let mut world = admitted();
     let loot = |update| WorldEvent::Loot(update);
     // News about a corpse the player did not open is no one's.
-    assert!(game(&mut world, loot(LootUpdate::Closed)).ignored);
+    assert!(game(&mut world, loot(LootUpdate::Closed)).ignored());
     world.open_loot(9);
     let mut item = chest();
     item.slot = crate::inventory::InventorySlot(22);
@@ -3507,7 +3507,7 @@ fn a_merchant_opens_only_on_the_servers_answer() {
             &mut world,
             WorldEvent::Merchant(MerchantUpdate::Removed { slot: 3 })
         )
-        .ignored
+        .ignored()
     );
     // The answer opens the window at the server's rate.
     let changes = game(
@@ -3518,7 +3518,7 @@ fn a_merchant_opens_only_on_the_servers_answer() {
             rate: 1.25,
         }),
     );
-    assert!(changes.trade && !changes.ignored);
+    assert!(changes.trade && !changes.ignored());
     let merchant = world.merchant().unwrap();
     assert_eq!((merchant.merchant_id, merchant.rate), (8, 1.25));
     assert!(merchant.stock.is_empty());
@@ -3529,7 +3529,7 @@ fn a_merchant_lists_stock_until_closed_or_refusing() {
     use crate::merchant::{MerchantItem, MerchantUpdate};
     let mut world = admitted();
     let merchant = |update| WorldEvent::Merchant(update);
-    assert!(game(&mut world, merchant(MerchantUpdate::Closed)).ignored);
+    assert!(game(&mut world, merchant(MerchantUpdate::Closed)).ignored());
     game(&mut world, shop_opened(8));
     game(
         &mut world,
@@ -3751,7 +3751,7 @@ fn abilities_are_the_skills_the_player_has_and_wait_on_the_sessions_timers() {
             },
         })
     };
-    assert!(game(&mut world, used(2)).ignored, "another admission's");
+    assert!(game(&mut world, used(2)).ignored(), "another admission's");
     world.apply(&WorldUpdate::Game(used(1)), now, &NoSpells);
     // Strikes share the timer; other abilities keep their own.
     assert_eq!(
@@ -4077,7 +4077,10 @@ fn the_player_hears_what_they_could_not_eat_or_drink() {
             },
         })
     };
-    assert!(game(&mut world, refused(2)).ignored, "another admission's");
+    assert!(
+        game(&mut world, refused(2)).ignored(),
+        "another admission's"
+    );
     assert_eq!(
         game(&mut world, refused(1)).notices,
         [Notice::ConsumeRefused {
@@ -4093,11 +4096,11 @@ fn the_give_window_opens_on_the_npcs_answer_and_closes_on_the_servers_word() {
     let mut world = admitted();
     let exchange = |update| WorldEvent::Exchange(update);
     // News of a window nobody asked for is not the player's.
-    assert!(game(&mut world, exchange(ExchangeUpdate::Opened { with: 8 })).ignored);
+    assert!(game(&mut world, exchange(ExchangeUpdate::Opened { with: 8 })).ignored());
     world.offer_trade(8);
     assert_eq!(world.exchange().unwrap().trade_slots(), 0);
     // Another character's answer opens nothing.
-    assert!(game(&mut world, exchange(ExchangeUpdate::Opened { with: 9 })).ignored);
+    assert!(game(&mut world, exchange(ExchangeUpdate::Opened { with: 9 })).ignored());
     let changes = game(&mut world, exchange(ExchangeUpdate::Opened { with: 8 }));
     assert!(changes.trade);
     assert_eq!(world.exchange().unwrap().trade_slots(), 4);
@@ -4116,7 +4119,7 @@ fn the_give_window_opens_on_the_npcs_answer_and_closes_on_the_servers_word() {
             },
         })
     };
-    assert!(game(&mut world, refused(2)).ignored);
+    assert!(game(&mut world, refused(2)).ignored());
     let changes = game(&mut world, refused(1));
     assert_eq!(
         changes.notices,
@@ -4434,9 +4437,9 @@ fn an_unanswered_merchant_trade_is_information_without_a_belongings_change() {
         world.merchant().map(|merchant| merchant.merchant_id),
         Some(9)
     );
-    assert!(game(&mut world, unanswered(2)).ignored);
+    assert!(game(&mut world, unanswered(2)).ignored());
     game(&mut world, entered(2));
-    assert!(game(&mut world, unanswered(1)).ignored);
+    assert!(game(&mut world, unanswered(1)).ignored());
 }
 
 #[test]
@@ -4463,7 +4466,7 @@ fn purse_uncertainty_is_admission_scoped_and_only_authority_restores_it() {
                 event: CoinAnswer::PurseUncertain
             })
         )
-        .ignored
+        .ignored()
     );
     assert_eq!(world.coins(), Some(&coins));
     let changes = game(
@@ -4496,7 +4499,7 @@ fn purse_uncertainty_is_admission_scoped_and_only_authority_restores_it() {
                 event: CoinAnswer::PurseUncertain
             })
         )
-        .ignored
+        .ignored()
     );
     assert_eq!(world.coins(), Some(&coins));
 }
@@ -4530,7 +4533,7 @@ fn news_for_the_player_comes_with_notices_and_others_news_without() {
         outcome: DamageOutcome::Miss,
         push: None,
     };
-    assert!(game(&mut world, WorldEvent::Damage(damage)).ignored);
+    assert!(game(&mut world, WorldEvent::Damage(damage)).ignored());
     damage.source_id = 9;
     assert_eq!(
         notices(&mut world, WorldEvent::Damage(damage)),
@@ -4658,7 +4661,7 @@ fn the_session_grants_motion_until_any_reset() {
         })
     };
     let mut world = admitted();
-    assert!(game(&mut world, grant(2)).ignored);
+    assert!(game(&mut world, grant(2)).ignored());
     assert!(game(&mut world, grant(1)).motion);
     assert_eq!(world.motion().map(|grant| grant.falls), Some(true));
     assert_eq!(world.motion().map(|grant| grant.diagonal), Some(diagonal));
@@ -5117,7 +5120,7 @@ fn pet_buffs_and_command_identity_follow_ownership_and_incarnation() {
     game(&mut world, entered(2));
     connection(&mut world, true, false);
     game(&mut world, WorldEvent::Spawns(vec![pet()]));
-    assert!(game(&mut world, projection(1, 3)).ignored);
+    assert!(game(&mut world, projection(1, 3)).ignored());
     assert!(world.pet_intent().is_none());
     game(&mut world, projection(2, 1));
     assert_eq!(world.pet_intent(), Some(identity(1)));
@@ -5525,10 +5528,10 @@ fn resurrection_consent_is_scoped_to_the_offer_and_admission() {
         }),
     );
     assert!(world.resurrection().is_none());
-    assert!(game(&mut world, event(1, 3)).ignored);
+    assert!(game(&mut world, event(1, 3)).ignored());
     game(&mut world, entered(2));
     connection(&mut world, true, false);
-    assert!(game(&mut world, event(1, 4)).ignored);
+    assert!(game(&mut world, event(1, 4)).ignored());
     game(&mut world, event(2, 1));
     let next = world.resurrection().unwrap().id;
     let late = game(
@@ -5538,7 +5541,7 @@ fn resurrection_consent_is_scoped_to_the_offer_and_admission() {
             closure: ConsentClosure::Expired,
         },
     );
-    assert!(late.ignored);
+    assert!(late.ignored());
     assert_eq!(world.resurrection().unwrap().id, next);
 }
 
@@ -5595,15 +5598,15 @@ fn reading_text_cannot_reopen_after_disconnect_or_become_a_note_for_unknown_tita
     game(&mut world, text(1));
     let before = world.reading().cloned();
     for kind in [2, 255] {
-        assert!(game(&mut world, text(kind)).ignored);
+        assert!(game(&mut world, text(kind)).ignored());
         assert_eq!(world.reading(), before.as_ref());
     }
     connection(&mut world, false, false);
     assert!(world.reading().is_none());
-    assert!(game(&mut world, text(0)).ignored);
+    assert!(game(&mut world, text(0)).ignored());
     assert!(world.reading().is_none());
     game(&mut world, entered(2));
-    assert!(game(&mut world, text(1)).ignored);
+    assert!(game(&mut world, text(1)).ignored());
     connection(&mut world, true, false);
     game(&mut world, text(0));
     assert_eq!(world.reading().map(|text| text.kind), Some(0));
@@ -5637,7 +5640,7 @@ fn death_and_zone_transfer_clear_reading_and_ignore_late_text_while_suspended() 
         assert!(world.reading().is_some());
         game(&mut world, reset);
         assert!(world.reading().is_none());
-        assert!(game(&mut world, text).ignored);
+        assert!(game(&mut world, text).ignored());
         assert!(world.reading().is_none());
     }
 }
@@ -6042,7 +6045,7 @@ fn a_group_request_refused_is_said_for_its_admission_alone() {
             string_id: Some(12267),
         }]
     );
-    assert!(game(&mut world, refused(9)).ignored);
+    assert!(game(&mut world, refused(9)).ignored());
 }
 
 #[test]
@@ -6092,7 +6095,7 @@ fn the_players_own_listing_changes_and_says_which() {
         assert_eq!(world.player().unwrap().listing.anonymity, anonymity);
     }
     // A change made for an earlier admission says nothing.
-    assert!(set(&mut world, 9, ListingChange::Away(false)).ignored);
+    assert!(set(&mut world, 9, ListingChange::Away(false)).ignored());
     assert!(world.player().unwrap().listing.away);
 }
 
@@ -6119,7 +6122,7 @@ fn anonymous_and_roleplay_requests_wait_for_an_own_listing_update() {
             game(&mut world, request(1)).notices,
             [Notice::ListingRequested(change)]
         );
-        assert!(game(&mut world, request(9)).ignored);
+        assert!(game(&mut world, request(9)).ignored());
         game(
             &mut world,
             WorldEvent::Listing {
@@ -6158,7 +6161,7 @@ fn a_listing_request_keeps_the_received_state_until_an_update_arrives() {
         [Notice::ListingRequested(change)]
     );
     assert_eq!(world.player().unwrap().listing, initial);
-    assert!(game(&mut world, requested(9)).ignored);
+    assert!(game(&mut world, requested(9)).ignored());
     game(
         &mut world,
         WorldEvent::Listing {
@@ -6658,7 +6661,7 @@ fn the_login_servers_list_lasts_until_the_chosen_world_lists_characters() {
         refusal: ServerRefusal::Message(326),
     };
     world.ask_server(0);
-    assert!(game(&mut world, refused(3)).ignored);
+    assert!(game(&mut world, refused(3)).ignored());
     assert_eq!(world.servers().unwrap().asked, Some(0));
     assert!(game(&mut world, refused(4)).servers);
     let list = world.servers().unwrap();
@@ -7074,7 +7077,7 @@ fn the_titanium_sessions_duel_news_is_told_with_the_names_it_takes() {
     }
     // Out of the world, nothing is told.
     let mut outside = ClientWorld::default();
-    assert!(game(&mut outside, WorldEvent::DuelNews(DuelNews::NotYourself)).ignored);
+    assert!(game(&mut outside, WorldEvent::DuelNews(DuelNews::NotYourself)).ignored());
 }
 
 #[test]
@@ -7134,7 +7137,7 @@ fn an_inspection_of_the_player_says_who_looked_only_for_this_admission() {
             said: "Looker inspects you.".into(),
         }]
     );
-    assert!(game(&mut world, looked(2)).ignored);
+    assert!(game(&mut world, looked(2)).ignored());
 }
 
 #[test]
@@ -7156,7 +7159,7 @@ fn a_duel_question_follows_its_admission_and_closes_once() {
                 challenger: 5
             })
         )
-        .ignored
+        .ignored()
     );
     assert!(world.duel().is_none());
     game(
@@ -7247,7 +7250,7 @@ fn a_yell_stats_and_coins_are_told_as_they_come() {
     );
     let own = game(&mut world, increase(9, 3));
     assert_eq!(own.notices, []);
-    assert!(!own.ignored);
+    assert!(!own.ignored());
     let coins = Coins {
         platinum: 1,
         gold: 0,
@@ -7387,7 +7390,7 @@ fn dialogs_follow_the_current_receipt_and_disappear_on_disconnect() {
             },
         })
     };
-    assert!(game(&mut world, offer(admission + 1, 10)).ignored);
+    assert!(game(&mut world, offer(admission + 1, 10)).ignored());
     assert!(world.popup(now).is_none());
     game(&mut world, offer(admission, 1));
     game(&mut world, offer(admission, 2));
@@ -7399,7 +7402,7 @@ fn dialogs_follow_the_current_receipt_and_disappear_on_disconnect() {
         }),
     );
     assert_eq!(world.popup(now).unwrap().serial, 2);
-    assert!(game(&mut world, offer(admission, 1)).ignored);
+    assert!(game(&mut world, offer(admission, 1)).ignored());
     let deadline = now + std::time::Duration::from_secs(5);
     assert_eq!(
         world
@@ -7452,7 +7455,7 @@ fn inspecting_player_equipment_leaves_inventory_untouched() {
     game(&mut world, WorldEvent::Spawns(vec![other]));
     assert!(world.player_inspection().is_none());
     world.restart();
-    assert!(game(&mut world, WorldEvent::PlayerInspection(view)).ignored);
+    assert!(game(&mut world, WorldEvent::PlayerInspection(view)).ignored());
     assert!(world.player_inspection().is_none());
 }
 
@@ -7468,13 +7471,13 @@ fn marquees_only_project_from_the_admitted_stream() {
         text: "Synthetic banner".into(),
     };
     let event = WorldEvent::Marquee(banner.clone());
-    assert!(game(&mut ClientWorld::default(), event.clone()).ignored);
+    assert!(game(&mut ClientWorld::default(), event.clone()).ignored());
     let mut world = admitted();
     let changes = game(&mut world, event.clone());
     assert_eq!(changes.marquee, Some(banner));
     assert_eq!(changes.notices, []);
     connection(&mut world, false, false);
-    assert!(game(&mut world, event).ignored);
+    assert!(game(&mut world, event).ignored());
 }
 
 #[test]
@@ -8165,10 +8168,10 @@ fn character_lists_reject_older_scopes_and_accept_a_new_connection_with_reused_l
     let mut world = ClientWorld::default();
     game(&mut world, offered(7, 1));
     game(&mut world, offered(7, 2));
-    assert!(game(&mut world, offered(7, 1)).ignored);
-    assert!(game(&mut world, offered(7, 2)).ignored);
-    assert!(game(&mut world, offered(6, 9)).ignored);
-    assert!(!game(&mut world, offered(8, 1)).ignored);
+    assert!(game(&mut world, offered(7, 1)).ignored());
+    assert!(game(&mut world, offered(7, 2)).ignored());
+    assert!(game(&mut world, offered(6, 9)).ignored());
+    assert!(!game(&mut world, offered(8, 1)).ignored());
     assert_eq!(
         world.characters().unwrap().scope(),
         crate::deletion::Scope {
@@ -8437,7 +8440,10 @@ fn a_poison_answer_and_refusal_reach_chat_and_take_nothing_out() {
             },
         })
     };
-    assert!(game(&mut world, refused(2)).ignored, "another admission's");
+    assert!(
+        game(&mut world, refused(2)).ignored(),
+        "another admission's"
+    );
     assert_eq!(
         game(&mut world, refused(1)).notices,
         [Notice::ApplyPoisonRefused {
@@ -8465,7 +8471,7 @@ fn a_poison_answer_and_refusal_reach_chat_and_take_nothing_out() {
             event: PoisoningAnswer::Interrupted { string_id: 0x30d1 },
         })
     };
-    assert!(game(&mut world, interrupted(2)).ignored);
+    assert!(game(&mut world, interrupted(2)).ignored());
     assert_eq!(
         game(&mut world, interrupted(1)).notices,
         [Notice::PoisonInterrupted { string_id: 0x30d1 }]
@@ -8495,7 +8501,7 @@ fn news_the_world_does_not_show_is_named_for_the_gap_file() {
             }),
         );
         assert_eq!(changes.unshown, None);
-        assert_eq!(changes.ignored, session_id != 1);
+        assert_eq!(changes.ignored(), session_id != 1);
         assert_eq!(
             changes.notices,
             if session_id == 1 {
@@ -8580,7 +8586,7 @@ fn chat_channel_lines_take_their_slot_from_the_last_joined_list() {
                 }
             }),
         )
-        .ignored
+        .ignored()
     );
 }
 
@@ -8662,7 +8668,7 @@ fn the_latest_title_list_is_kept_where_offered_until_the_zone_changes() {
     };
     // Where the session does not offer titles, a list changes nothing.
     let mut world = admitted();
-    assert!(game(&mut world, list("Lord")).ignored);
+    assert!(game(&mut world, list("Lord")).ignored());
     assert!(world.titles().is_none());
 
     let mut world = ClientWorld::default();
@@ -8670,7 +8676,7 @@ fn the_latest_title_list_is_kept_where_offered_until_the_zone_changes() {
     connection(&mut world, true, false);
     assert!(world.titles().is_none());
     let changes = game(&mut world, list("Lord"));
-    assert!(!changes.ignored && changes.notices.is_empty());
+    assert!(!changes.ignored() && changes.notices.is_empty());
     // The latest list replaces the one before.
     game(&mut world, list("Lady"));
     assert_eq!(
@@ -8701,7 +8707,7 @@ fn the_chat_pace_holding_a_line_is_said_to_this_admission_only() {
         }]
     );
     let stale = game(&mut world, refused(9));
-    assert!(stale.ignored);
+    assert!(stale.ignored());
     assert_eq!(stale.notices, []);
 }
 
@@ -8794,7 +8800,7 @@ fn the_players_own_report_prints_its_amount_then_its_record_line() {
     );
     // An earlier admission's report says nothing.
     let stale = game(&mut world, reported(2, Hazard::Lava, true));
-    assert!(stale.ignored && stale.notices.is_empty());
+    assert!(stale.ignored() && stale.notices.is_empty());
     // The Mac-era program's lines for its own reports are unread here.
     world.carry_as(crate::GameDialect::EqMac);
     assert_eq!(
@@ -8954,7 +8960,7 @@ fn a_saved_stun_prints_its_line_by_id_in_colour_ten_for_this_admission_only() {
             })
         };
         let changes = game(&mut world, saved(1));
-        assert!(!changes.ignored);
+        assert!(!changes.ignored());
         assert_eq!(
             changes.notices,
             [Notice::ServerString {
@@ -8965,7 +8971,7 @@ fn a_saved_stun_prints_its_line_by_id_in_colour_ten_for_this_admission_only() {
         );
         assert_eq!(changes.notices[0].message_type(), Some(10));
         let stale = game(&mut world, saved(7));
-        assert!(stale.ignored);
+        assert!(stale.ignored());
         assert_eq!(stale.notices, []);
     }
 }
@@ -9000,17 +9006,17 @@ fn a_local_cast_clear_drops_the_cast_bar_with_no_line() {
     game(&mut world, pending(Some(42)));
     game(&mut world, pending(None));
     game(&mut world, begin(42));
-    assert!(game(&mut world, cleared(7)).ignored);
+    assert!(game(&mut world, cleared(7)).ignored());
     assert_eq!(world.casting().cast.map(|(spell, ..)| spell), Some(42));
 
     let dropped = game(&mut world, cleared(1));
-    assert!(!dropped.ignored);
+    assert!(!dropped.ignored());
     assert_eq!(dropped.notices, []);
     assert_eq!(dropped.cast, None);
     assert!(world.casting().cast.is_none());
     assert!(!world.zone.casts.contains_key(&9));
     // Nothing left to clear: the next gem press casts.
-    assert!(game(&mut world, cleared(1)).ignored);
+    assert!(game(&mut world, cleared(1)).ignored());
     assert_eq!(game(&mut world, begin(43)).cast, Some(CastNews::Began));
 }
 
@@ -9119,7 +9125,7 @@ fn local_pad_completion_cannot_replace_a_correction_or_new_admission() {
                 },
             }),
         );
-        assert!(refused.ignored && refused.replies.is_empty());
+        assert!(refused.ignored() && refused.replies.is_empty());
         assert_eq!(refused.notices, Vec::<Notice>::new());
         let refused = game(
             &mut world,
@@ -9131,7 +9137,7 @@ fn local_pad_completion_cannot_replace_a_correction_or_new_admission() {
                 },
             }),
         );
-        assert_eq!(refused.ignored, cancelled != 0);
+        assert_eq!(refused.ignored(), cancelled != 0);
         assert!(
             refused.notices.is_empty(),
             "only the host's final stop is announced"
@@ -9141,12 +9147,12 @@ fn local_pad_completion_cannot_replace_a_correction_or_new_admission() {
             "a completion refusal must not settle a crossing"
         );
         let changes = game(&mut world, WorldEvent::LocalPadCompleted(completed));
-        assert_eq!(changes.ignored, cancelled != 0);
+        assert_eq!(changes.ignored(), cancelled != 0);
         assert!(changes.placed.is_none());
         if cancelled == 0 {
             assert_eq!(changes.local_pad_completed, Some(completed));
             assert_eq!(world.player().unwrap().position, completed.position);
-            assert!(game(&mut world, WorldEvent::LocalPadCompleted(completed)).ignored);
+            assert!(game(&mut world, WorldEvent::LocalPadCompleted(completed)).ignored());
         }
     }
 }
@@ -9162,13 +9168,13 @@ fn a_duplicate_pad_at_the_same_origin_does_not_restart_its_probe() {
         entry,
         landing: entry,
     };
-    assert!(!game(&mut world, WorldEvent::LocalPadCrossed(crossing)).ignored);
-    assert!(game(&mut world, WorldEvent::LocalPadCrossed(crossing)).ignored);
+    assert!(!game(&mut world, WorldEvent::LocalPadCrossed(crossing)).ignored());
+    assert!(game(&mut world, WorldEvent::LocalPadCrossed(crossing)).ignored());
     let next = crate::LocalPadCrossing {
         revision: 2,
         ..crossing
     };
-    assert!(!game(&mut world, WorldEvent::LocalPadCrossed(next)).ignored);
+    assert!(!game(&mut world, WorldEvent::LocalPadCrossed(next)).ignored());
     assert!(
         game(
             &mut world,
@@ -9177,7 +9183,7 @@ fn a_duplicate_pad_at_the_same_origin_does_not_restart_its_probe() {
                 position: entry
             })
         )
-        .ignored
+        .ignored()
     );
 }
 
@@ -9324,7 +9330,7 @@ fn manual_meal_feedback_is_current_admission_titanium_news_without_inventory_cha
                 })
             };
             let stale = game(&mut world, event(2));
-            assert!(stale.ignored);
+            assert!(stale.ignored());
             assert_eq!(stale.notices, []);
             let news = game(&mut world, event(1));
             let expected = if generation == crate::GameDialect::Titanium {
@@ -9339,7 +9345,7 @@ fn manual_meal_feedback_is_current_admission_titanium_news_without_inventory_cha
             assert_eq!(world.inventory().items(), &before);
             game(&mut world, entered(2));
             let stale = game(&mut world, event(1));
-            assert!(stale.ignored);
+            assert!(stale.ignored());
             assert_eq!(stale.notices, []);
         }
     }

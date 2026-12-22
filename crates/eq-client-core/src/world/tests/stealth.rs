@@ -204,7 +204,7 @@ fn sent_hide_begins_once_and_only_own_accepted_movement_breaks_it() {
         ..WorldPosition::default()
     };
     assert_eq!(game(&mut world, placed(5, moved)).notices, []);
-    assert!(game(&mut world, walk(2, moved, false)).ignored);
+    assert!(game(&mut world, walk(2, moved, false)).ignored());
     assert_eq!(game(&mut world, walk(1, moved, true)).notices, []);
     assert!(world.stealth_button_down(Ability::Hide));
     assert_eq!(

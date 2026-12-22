@@ -210,7 +210,7 @@ impl Panels<'_> {
 
     /// Reconcile merchant intent only with admitted worker updates.
     fn merchant_news(&mut self, update: &WorldUpdate, changes: &mut Changes, world: &ClientWorld) {
-        if !changes.ignored
+        if !changes.ignored()
             && let Some(notice) = self.trade.merchant_news(update, world)
         {
             changes.notices.push(notice);
@@ -846,7 +846,7 @@ fn apply(
         eq_client_core::gaps::client(name, kind);
     }
     if let Some(outbox) = outbox
-        && !changes.ignored
+        && !changes.ignored()
     {
         match changes.reset {
             Some(Reset::Entered | Reset::Camped | Reset::Lost { ended: true, .. }) => {
@@ -1012,12 +1012,12 @@ fn trace(update: &WorldUpdate, changes: &eq_client_core::world::Changes, world: 
             effect @ (eq_client_core::effects::Effect::Nimbus { .. }
             | eq_client_core::effects::Effect::Particles { .. }),
         ) => {
-            debug!(target: "eq_spawn_effect", phase = "reduced", ?effect, dialect = ?world.generation(), admission = ?world.session_id(), connected = world.connected(), accepted = changes.spawn_effect.is_some(), ignored = changes.ignored);
+            debug!(target: "eq_spawn_effect", phase = "reduced", ?effect, dialect = ?world.generation(), admission = ?world.session_id(), connected = world.connected(), accepted = changes.spawn_effect.is_some(), ignored = changes.ignored());
         }
         WorldEvent::AdvancementAnswer(Admitted {
             session_id,
             event: AdvancementAnswer::Updated { updates },
-        }) if !changes.ignored => {
+        }) if !changes.ignored() => {
             debug!(
                 session_id,
                 count = updates.len(),
@@ -1030,7 +1030,7 @@ fn trace(update: &WorldUpdate, changes: &eq_client_core::world::Changes, world: 
         WorldEvent::TargetAnswer(Admitted {
             event: TargetAnswer::Sent { state, .. },
             ..
-        }) if !changes.ignored => {
+        }) if !changes.ignored() => {
             debug!("Target packet sent: {:?}", state.spawn_id);
         }
         WorldEvent::HealthPercent { spawn_id, percent }
@@ -1058,13 +1058,13 @@ fn trace(update: &WorldUpdate, changes: &eq_client_core::world::Changes, world: 
         {
             debug!(message_id, "Own cast interrupted");
         }
-        WorldEvent::Buff(update) if !changes.ignored => debug!(
+        WorldEvent::Buff(update) if !changes.ignored() => debug!(
             spell_id = update.spell_id,
             slot = update.slot,
             removed = update.buff.is_none(),
             "Own buff slot update"
         ),
-        WorldEvent::SpellEffect(effect) if !changes.ignored => trace_spell_effect(effect),
+        WorldEvent::SpellEffect(effect) if !changes.ignored() => trace_spell_effect(effect),
         // Hunger and thirst, and each bite the session takes for them.
         WorldEvent::Nourishment(nourishment) => debug!(
             food = nourishment.food,

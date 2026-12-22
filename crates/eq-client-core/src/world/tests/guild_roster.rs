@@ -161,7 +161,7 @@ fn roster_updates_outside_a_connected_admission_are_ignored() {
             &mut world,
             WorldEvent::Guild(GuildUpdate::Members(vec![guild_member("Late")]))
         )
-        .ignored
+        .ignored()
     );
     assert!(world.guild_members().is_none());
     connection(&mut world, true, false);

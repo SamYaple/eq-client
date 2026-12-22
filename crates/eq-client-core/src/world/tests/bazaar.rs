@@ -121,7 +121,7 @@ fn bazaar_timeout_discards_partial_rows_and_requires_an_explicit_recovery_reques
             at + Duration::from_secs(10),
             BazaarEvent::SearchDone
         )
-        .ignored
+        .ignored()
     );
     assert_eq!(sent.get(), 1);
     submit(&mut world, at + Duration::from_secs(10), search(), &sent).unwrap();
@@ -142,8 +142,8 @@ fn bazaar_welcome_is_received_counts_only_and_other_kinds_do_not_complete_it() {
     let at = Instant::now();
     let sent = Cell::new(0);
     submit(&mut world, at, BazaarCommand::Welcome, &sent).unwrap();
-    assert!(receive(&mut world, at, rows()).ignored);
-    assert!(receive(&mut world, at, BazaarEvent::SearchDone).ignored);
+    assert!(receive(&mut world, at, rows()).ignored());
+    assert!(receive(&mut world, at, BazaarEvent::SearchDone).ignored());
     assert_eq!(world.bazaar().counts(), None);
     receive(
         &mut world,
@@ -186,13 +186,13 @@ fn bazaar_refusal_and_queue_failure_never_claim_delivery_or_a_completed_search()
             },
         })
     };
-    assert!(game(&mut world, refused(2)).ignored);
+    assert!(game(&mut world, refused(2)).ignored());
     assert_eq!(world.bazaar().status(), BazaarStatus::Waiting);
     game(&mut world, refused(1));
     assert_eq!(world.bazaar().status(), BazaarStatus::Refused);
     assert_eq!(world.bazaar().refusal(), Some("Synthetic refusal"));
-    assert!(receive(&mut world, at, rows()).ignored);
-    assert!(receive(&mut world, at, BazaarEvent::SearchDone).ignored);
+    assert!(receive(&mut world, at, rows()).ignored());
+    assert!(receive(&mut world, at, BazaarEvent::SearchDone).ignored());
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn bazaar_new_admission_and_connection_loss_clear_received_rows_and_pending_stat
         assert_eq!(world.bazaar().status(), BazaarStatus::Idle);
         assert_eq!(world.bazaar().rows(), &[]);
         assert_eq!(world.bazaar_traders(), []);
-        assert!(receive(&mut world, at, BazaarEvent::SearchDone).ignored);
+        assert!(receive(&mut world, at, BazaarEvent::SearchDone).ignored());
         assert_eq!(sent.get(), 1);
     }
 }

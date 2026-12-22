@@ -128,8 +128,8 @@ fn a_new_admission_drops_active_and_released_aliases() {
     game(&mut world, entered(2));
     connection(&mut world, true, false);
     assert_eq!(world.casting().cast, None);
-    assert!(game(&mut world, pending(1, Some(42))).ignored);
-    assert!(game(&mut world, pending(1, None)).ignored);
+    assert!(game(&mut world, pending(1, Some(42))).ignored());
+    assert!(game(&mut world, pending(1, None)).ignored());
 
     game(&mut world, begin(9, 2936));
     for spell in [42, 43] {
@@ -147,11 +147,11 @@ fn timeout_alone_does_not_alias_a_later_own_begin() {
         &mut world,
         WorldEvent::BookAction(crate::BookActionStatus::AwaitingReply),
     );
-    assert!(game(&mut world, unconfirmed(1, 43)).ignored);
+    assert!(game(&mut world, unconfirmed(1, 43)).ignored());
     assert_eq!(world.casting().pending, Some(42));
 
     let timeout = game(&mut world, unconfirmed(1, 42));
-    assert!(!timeout.ignored);
+    assert!(!timeout.ignored());
     assert_eq!(timeout.cast, None);
     assert_eq!(timeout.notices, []);
     assert_eq!(world.casting().pending, None);
@@ -221,7 +221,7 @@ fn a_late_takp_item_start_uses_its_request_until_received_mana() {
         }),
     );
     game(&mut world, unconfirmed(1, u32::from(REQUESTED)));
-    assert!(game(&mut world, late(2)).ignored);
+    assert!(game(&mut world, late(2)).ignored());
     assert_eq!(receive_begin(&mut world, 8, BEGAN), None);
     assert_eq!(
         receive_begin(&mut world, 9, UNRELATED),
@@ -229,7 +229,7 @@ fn a_late_takp_item_start_uses_its_request_until_received_mana() {
     );
     assert_eq!(receive_mana(&mut world, UNRELATED), Some(CastNews::Ended));
 
-    assert!(!game(&mut world, late(1)).ignored);
+    assert!(!game(&mut world, late(1)).ignored());
     assert!(world.casting().pending.is_none());
     assert!(world.casting().cast.is_none());
     assert!(world.completed_cast_of(9).is_none());
@@ -248,7 +248,7 @@ fn a_late_takp_item_start_uses_its_request_until_received_mana() {
     assert!(world.completed_cast_of(9).is_none());
 
     game(&mut world, pending(1, Some(43)));
-    assert!(game(&mut world, late(1)).ignored);
+    assert!(game(&mut world, late(1)).ignored());
     game(&mut world, pending(1, None));
     game(&mut world, begin(9, 2936));
     assert_eq!(receive_mana(&mut world, REQUESTED), None);
@@ -266,11 +266,11 @@ fn a_new_admission_retires_a_late_cast_alias_before_the_next_start() {
     });
     game(&mut world, pending(1, Some(42)));
     game(&mut world, unconfirmed(1, 42));
-    assert!(!game(&mut world, late.clone()).ignored);
+    assert!(!game(&mut world, late.clone()).ignored());
 
     game(&mut world, entered(2));
     connection(&mut world, true, false);
-    assert!(game(&mut world, late).ignored);
+    assert!(game(&mut world, late).ignored());
     assert_eq!(game(&mut world, begin(9, 2935)).cast, Some(CastNews::Began));
     assert_eq!(game(&mut world, mana(42)).cast, None);
     assert_eq!(game(&mut world, mana(2935)).cast, Some(CastNews::Ended));
@@ -283,14 +283,14 @@ fn an_unconfirmed_notice_cannot_release_a_begun_or_new_admission_cast() {
     game(&mut world, unconfirmed(1, 42));
     game(&mut world, pending(1, Some(42)));
     game(&mut world, begin(9, 2935));
-    assert!(game(&mut world, unconfirmed(1, 42)).ignored);
+    assert!(game(&mut world, unconfirmed(1, 42)).ignored());
     assert_eq!(world.casting().cast.map(|(spell, ..)| spell), Some(2935));
     assert_eq!(game(&mut world, mana(42)).cast, Some(CastNews::Ended));
 
     game(&mut world, entered(2));
     connection(&mut world, true, false);
     game(&mut world, pending(2, Some(42)));
-    assert!(game(&mut world, unconfirmed(1, 42)).ignored);
+    assert!(game(&mut world, unconfirmed(1, 42)).ignored());
     assert_eq!(world.casting().pending, Some(42));
     game(&mut world, pending(2, None));
     game(&mut world, begin(9, 2935));

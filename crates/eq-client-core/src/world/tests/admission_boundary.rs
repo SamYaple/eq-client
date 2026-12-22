@@ -49,12 +49,12 @@ fn an_earlier_admissions_answer_is_marked_ignored_in_every_group() {
     let mut world = admitted();
     for event in once_silent(0) {
         let changes = game(&mut world, event.clone());
-        assert!(changes.ignored, "{event:?}");
+        assert!(changes.ignored(), "{event:?}");
         assert!(changes.notices.is_empty(), "{event:?}");
     }
     assert_eq!(world.boat_control(), ControlState::Unknown);
     for event in once_silent(1) {
-        assert!(!game(&mut world, event.clone()).ignored, "{event:?}");
+        assert!(!game(&mut world, event.clone()).ignored(), "{event:?}");
     }
     assert_eq!(world.boat_control(), ControlState::Acquired(VESSEL));
 }
@@ -136,7 +136,7 @@ fn a_late_answer_keeps_its_own_reason_after_a_death() {
     );
     assert!(world.is_dead());
     let late = game(&mut world, once_silent(0)[1].clone());
-    assert_eq!(late.ignored_why, Some(Ignored::Earlier));
+    assert_eq!(late.ignored, Some(Ignored::Earlier));
 }
 
 #[test]
@@ -151,24 +151,42 @@ fn news_ignored_as_the_original_does_leaves_no_gap() {
         push: None,
     });
     let changes = game(&mut world, between_strangers.clone());
-    assert!(changes.ignored && changes.damage.len() == 1);
+    assert!(changes.ignored() && changes.damage.len() == 1);
     assert_eq!(left(&mut world, between_strangers), None);
 }
 
+/// TAKP and Quarm send every spawn's health in one packet, read as hit points
+/// and a percent; the percent is used, so the hit points beside it are no
+/// loss. Elsewhere another spawn's hit points come alone.
 #[test]
-fn news_ignored_without_a_reason_still_leaves_a_gap() {
-    let world = admitted();
-    let changes = Changes {
-        ignored: true,
-        ..Changes::default()
+fn another_spawns_paired_hit_points_leave_no_gap() {
+    use crate::GameDialect::{EqMac, Rof2, Titanium};
+    let another = |spawn_id| WorldEvent::HitPoints {
+        spawn_id,
+        current: 40,
+        maximum: 100,
+        items: eq_network_game::world::ItemHitPoints::LeftOutOfCurrent,
     };
-    let (name, kind) = world
-        .left(&WorldUpdate::Game(WorldEvent::Ding), &changes)
-        .unwrap();
-    assert_eq!(
-        (name, kind.key().as_str()),
-        ("Ding", "dropped:no reason was given")
-    );
+    for (generation, paired) in [(Titanium, false), (EqMac, true), (Rof2, false)] {
+        let mut world = admitted();
+        world.carry_as(generation);
+        let lost = Some(("HitPoints", "dropped:it was about another spawn".to_owned()));
+        assert_eq!(
+            left(&mut world, another(5)),
+            if paired { None } else { lost },
+            "{generation:?}"
+        );
+        // The original leaves these unsaid whatever the generation.
+        let strangers = WorldEvent::Damage(crate::combat::Damage {
+            target_id: 901,
+            source_id: 902,
+            kind: 1,
+            spell_id: None,
+            outcome: crate::combat::DamageOutcome::Miss,
+            push: None,
+        });
+        assert_eq!(left(&mut world, strangers), None, "{generation:?}");
+    }
 }
 
 #[test]

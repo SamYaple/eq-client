@@ -6,9 +6,9 @@ use eq_network_game::{stamp::Admitted, zoning::ZoningAnswer};
 fn weather_keeps_explicit_clear_and_unknown_distinct_from_no_report() {
     let mut world = ClientWorld::default();
     let rain = Weather::Rain { intensity: 2 };
-    assert!(game(&mut world, WorldEvent::Weather(rain)).ignored);
+    assert!(game(&mut world, WorldEvent::Weather(rain)).ignored());
     game(&mut world, entered(1));
-    assert!(game(&mut world, WorldEvent::Weather(rain)).ignored);
+    assert!(game(&mut world, WorldEvent::Weather(rain)).ignored());
     connection(&mut world, true, false);
     assert_eq!(world.weather(), None);
 
@@ -24,7 +24,7 @@ fn weather_keeps_explicit_clear_and_unknown_distinct_from_no_report() {
         },
         Weather::Clear,
     ] {
-        assert!(!game(&mut world, WorldEvent::Weather(weather)).ignored);
+        assert!(!game(&mut world, WorldEvent::Weather(weather)).ignored());
         assert_eq!(world.weather(), Some(weather));
     }
 }
@@ -46,7 +46,7 @@ fn transfer_and_link_loss_forget_weather_even_when_the_same_admission_resumes() 
         }),
     );
     assert_eq!(world.weather(), None);
-    assert!(game(&mut world, rain.clone()).ignored);
+    assert!(game(&mut world, rain.clone()).ignored());
     game(
         &mut world,
         WorldEvent::ZoningAnswer(Admitted {
@@ -61,7 +61,7 @@ fn transfer_and_link_loss_forget_weather_even_when_the_same_admission_resumes() 
 
     game(&mut world, rain.clone());
     connection(&mut world, false, false);
-    assert!(game(&mut world, rain).ignored);
+    assert!(game(&mut world, rain).ignored());
     connection(&mut world, true, false);
     assert_eq!(world.weather(), None);
 }
@@ -83,7 +83,7 @@ fn a_new_admission_camp_or_session_end_cannot_inherit_weather() {
     connection(&mut world, true, false);
     game(&mut world, snow.clone());
     connection(&mut world, false, true);
-    assert!(game(&mut world, snow).ignored);
+    assert!(game(&mut world, snow).ignored());
     assert_eq!(world.weather(), None);
 }
 

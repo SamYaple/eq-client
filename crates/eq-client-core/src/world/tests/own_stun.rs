@@ -27,9 +27,9 @@ fn unknown_clear_and_stunned_are_distinct_and_only_scoped_newer_state_is_applied
         news.notices[..],
         [Notice::Stun(StunState::Stunned)]
     ));
-    assert!(game(&mut world, state(1, 1, StunState::Stunned)).ignored);
-    assert!(game(&mut world, state(1, 0, StunState::Clear)).ignored);
-    assert!(game(&mut world, state(2, 9, StunState::Clear)).ignored);
+    assert!(game(&mut world, state(1, 1, StunState::Stunned)).ignored());
+    assert!(game(&mut world, state(1, 0, StunState::Clear)).ignored());
+    assert!(game(&mut world, state(2, 9, StunState::Clear)).ignored());
     // A raw zero retains its original value, but does not release host state.
     game(&mut world, WorldEvent::Stun(None));
     assert!(world.is_stunned());
@@ -59,7 +59,7 @@ fn stun_expiry_preserves_death_and_old_release_cannot_change_a_new_admission() {
     assert_eq!(world.stun_state(), None);
     assert_eq!(world.stun_revision(), None);
     game(&mut world, state(2, 0, StunState::Stunned));
-    assert!(game(&mut world, state(1, 90, StunState::Clear)).ignored);
+    assert!(game(&mut world, state(1, 90, StunState::Clear)).ignored());
     assert!(world.is_stunned());
 }
 

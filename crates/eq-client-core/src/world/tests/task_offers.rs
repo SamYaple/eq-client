@@ -43,7 +43,7 @@ fn standing(world: &ClientWorld) -> Option<(u64, Vec<u32>)> {
 #[test]
 fn an_offer_stands_until_its_own_answer_the_next_offer_or_the_admissions_end() {
     let mut world = admitted();
-    assert!(game(&mut world, offered(9, 1, &[1000])).ignored);
+    assert!(game(&mut world, offered(9, 1, &[1000])).ignored());
     assert_eq!(standing(&world), None);
     game(&mut world, offered(1, 1, &[1000]));
     game(&mut world, offered(1, 2, &[1001, 1002]));
@@ -60,7 +60,7 @@ fn an_offer_stands_until_its_own_answer_the_next_offer_or_the_admissions_end() {
     game(&mut world, entered(2));
     assert_eq!(standing(&world), None);
     // The old admission's news is stale.
-    assert!(game(&mut world, offered(1, 4, &[1000])).ignored);
+    assert!(game(&mut world, offered(1, 4, &[1000])).ignored());
     connection(&mut world, true, false);
     game(&mut world, offered(2, 1, &[1000]));
     assert_eq!(standing(&world), Some((1, vec![1000])));
@@ -84,5 +84,5 @@ fn a_refused_task_request_is_told_only_in_its_own_admission() {
         [Notice::TaskRefused("That task isn't offered.".into())]
     );
     let stale = game(&mut world, refused(9));
-    assert!(stale.ignored && stale.notices.is_empty());
+    assert!(stale.ignored() && stale.notices.is_empty());
 }

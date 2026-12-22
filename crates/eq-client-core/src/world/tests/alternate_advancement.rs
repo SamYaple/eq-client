@@ -248,7 +248,7 @@ fn aa_observations_belong_to_one_live_admission() {
                 }
             })
         )
-        .ignored
+        .ignored()
     );
     game(&mut world, aa(2, selections));
     assert!(world.alternate_advancement().effects(1, 1).is_none());
@@ -269,7 +269,7 @@ fn aa_observations_belong_to_one_live_admission() {
                 }
             })
         )
-        .ignored
+        .ignored()
     );
 }
 
@@ -300,7 +300,7 @@ fn eqmac_aa_facts_are_kept_and_rof2_sends_none_yet() {
 
     let mut world = admitted();
     world.carry_as(crate::GameDialect::Rof2);
-    assert!(game(&mut world, aa(1, points)).ignored);
+    assert!(game(&mut world, aa(1, points)).ignored());
     assert_eq!(world.alternate_advancement().mac_points(), None);
 }
 
@@ -326,6 +326,6 @@ fn an_aa_refusal_is_this_sessions_news_only() {
         }]
     );
     let changes = game(&mut world, refused(2));
-    assert!(changes.ignored);
+    assert!(changes.ignored());
     assert_eq!(changes.notices.len(), 0);
 }

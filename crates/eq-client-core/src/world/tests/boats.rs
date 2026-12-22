@@ -133,6 +133,6 @@ fn a_server_move_within_the_zone_ends_a_held_arrival() {
             position: WorldPosition::default(),
         }),
     );
-    assert!(!moved.ignored);
+    assert!(!moved.ignored());
     assert!(world.arrival().is_none() && !world.arrival_held());
 }

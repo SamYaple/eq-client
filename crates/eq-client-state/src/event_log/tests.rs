@@ -112,7 +112,7 @@ fn removal_log_retains_pre_apply_state_without_inventing_missing_spawns() {
         std::time::Instant::now(),
         &eq_client_core::world::NoSpells,
     );
-    assert!(!news.ignored);
+    assert!(!news.ignored());
     assert!(news.attack_ended);
     assert_eq!(previous.selected, Some(42));
     assert!(online.target().selected.is_none());

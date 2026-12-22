@@ -256,7 +256,15 @@ impl ClientWorld {
             self.show_hp();
             self.bleed_out_news();
         } else {
-            changes.ignore(self.about_another());
+            changes.ignore(match self.about_another() {
+                // The percent beside it carries the other spawn's health.
+                Ignored::AboutAnother
+                    if crate::generations::dialect(self.generation).pairs_health_reports =>
+                {
+                    Ignored::ByDesign
+                }
+                why => why,
+            });
         }
     }
 

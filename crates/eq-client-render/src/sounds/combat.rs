@@ -239,7 +239,7 @@ impl Sounds {
         death: Option<Voice>,
         now: Instant,
     ) {
-        if let Some(voice) = death.filter(|_| !changes.ignored) {
+        if let Some(voice) = death.filter(|_| !changes.ignored()) {
             let number = self.combat.slot(voice, 10);
             self.voice(voice, [number, None]);
         }
@@ -247,7 +247,7 @@ impl Sounds {
             return;
         }
         if let WorldUpdate::Game(WorldEvent::Animation(motion)) = update
-            && !changes.ignored
+            && !changes.ignored()
             && let Some(voice) = Voice::get(world, motion.spawn_id, now)
         {
             let sounds = self.combat.swing(voice, motion.action);

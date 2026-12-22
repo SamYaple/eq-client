@@ -25,7 +25,7 @@ fn staged_discipline_state_leaves_a_profile_buff_cancellable() {
                 event: DisciplineAnswer::Admission { state },
             })
         };
-        assert!(game(&mut world, staged(2)).ignored);
+        assert!(game(&mut world, staged(2)).ignored());
         assert_eq!(world.casting().active_discipline(), Active::Unknown);
         game(&mut world, staged(1));
         assert_eq!(world.casting().active_discipline(), state);
@@ -68,7 +68,7 @@ fn cancellation_reports_are_scoped_progress_and_never_membership_authority() {
         &mut world,
         WorldEvent::BuffSnapshot(vec![None, None, None, Some(buff.clone())]),
     );
-    assert!(game(&mut world, report(2, Progress::Submitted)).ignored);
+    assert!(game(&mut world, report(2, Progress::Submitted)).ignored());
     assert!(world.buffs().cancellation().is_none());
     for progress in [
         Progress::Submitted,
@@ -93,8 +93,8 @@ fn cancellation_reports_are_scoped_progress_and_never_membership_authority() {
         }),
     );
     assert!(world.buffs().cancellation().is_none());
-    assert!(game(&mut world, report(1, Progress::Submitted)).ignored);
+    assert!(game(&mut world, report(1, Progress::Submitted)).ignored());
     game(&mut world, entered(3));
     assert!(world.buffs().cancellation().is_none());
-    assert!(game(&mut world, report(1, Progress::Unresolved)).ignored);
+    assert!(game(&mut world, report(1, Progress::Unresolved)).ignored());
 }

@@ -17,7 +17,7 @@ fn received_titanium_loot_close_clears_the_target_only_while_a_loot_lease_exists
                 &mut world,
                 WorldEvent::Loot(crate::loot::LootUpdate::Closed)
             )
-            .ignored
+            .ignored()
         );
         assert_eq!(world.target().selected, Some(5));
         world.open_loot(5);
@@ -39,7 +39,7 @@ fn received_titanium_loot_close_clears_the_target_only_while_a_loot_lease_exists
                 &mut world,
                 WorldEvent::Loot(crate::loot::LootUpdate::Closed)
             )
-            .ignored
+            .ignored()
         );
         assert_eq!(world.target().selected, Some(6));
     }
@@ -95,7 +95,7 @@ fn loot_request_results_retain_original_context_without_changing_world_authority
                 changes.notices.is_empty(),
                 "only the pending owner may present it"
             );
-            assert!(!changes.inventory && !changes.trade && !changes.ignored);
+            assert!(!changes.inventory && !changes.trade && !changes.ignored());
             assert!(changes.reset.is_none());
             assert_eq!(world.loot(), loot.as_ref());
             assert_eq!(world.inventory().items(), &inventory);
@@ -126,7 +126,7 @@ fn local_loot_results_from_an_earlier_admission_or_disconnected_session_are_igno
                     },
                 }),
             );
-            assert!(changes.ignored);
+            assert!(changes.ignored());
             assert!(changes.replies.is_empty() && changes.notices.is_empty());
             assert_eq!(world.loot(), loot.as_ref());
         }
