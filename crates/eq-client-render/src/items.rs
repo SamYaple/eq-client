@@ -334,10 +334,13 @@ pub(super) fn input(
             let composed = button
                 .arrival
                 .ok_or("This item link is not a received chat link")
-                .and_then(|arrival| chat.compose_clicked_link(arrival, &online));
-            match composed {
-                Ok(()) => typing.composing = true,
-                Err(reason) => chat.refuse(reason),
+                .and_then(|arrival| {
+                    chat.write_line(typing, sender.scripted(), |chat| {
+                        chat.compose_clicked_link(arrival, &online)
+                    })
+                });
+            if let Err(reason) = composed {
+                chat.refuse(reason);
             }
         } else if let Err(reason) = state.inspect_link(&button.link, &online, &sender, real.now()) {
             chat.refuse(reason);

@@ -255,8 +255,15 @@ impl WindowState {
             }
             Action::Contact => {
                 if let Some(name) = self.pages[0].selected(&chat.contacts.lists.friends).first() {
-                    chat.contact_draft(&messages.text(13_974, "/tell"), name);
-                    typing.composing = true;
+                    let tell = messages.text(13_974, "/tell");
+                    let written: Result<(), &str> =
+                        chat.write_line(typing, outbox.scripted(), |chat| {
+                            chat.contact_draft(&tell, name);
+                            Ok(())
+                        });
+                    if let Err(reason) = written {
+                        chat.refuse(reason);
+                    }
                 }
             }
             Action::Who => {

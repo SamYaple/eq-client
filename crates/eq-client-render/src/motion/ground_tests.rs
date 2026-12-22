@@ -2126,11 +2126,11 @@ fn speed_leg_result(scene: &Scene, origin: SpeedOrigin, walking: bool, last: Row
             (origin, walking, expected)
         );
         assert!(row.rate.is_finite() && row.rate > 0.);
-        if origin == SpeedOrigin::AuthoredMove || walking {
+        if walking {
             assert_eq!(
                 row.owner,
                 SpeedOwner::Ordinary,
-                "authored acts and explicit Walk retain their ordinary owner"
+                "explicit Walk retains its ordinary owner"
             );
         }
     }
@@ -2162,11 +2162,11 @@ fn speed_leg_result(scene: &Scene, origin: SpeedOrigin, walking: bool, last: Row
         last.accepted,
         last.shown,
     );
-    if origin == SpeedOrigin::PhysicalForward && !walking {
+    if !walking {
         assert!(
             rows.iter()
                 .any(|row| row.owner == SpeedOwner::CompletedFrame),
-            "physical Forward must exercise the completed-frame owner"
+            "Forward must exercise the completed-frame owner, whoever holds it"
         );
         assert!(ground_samples > 0);
     }
@@ -2290,10 +2290,16 @@ fn paired_script_speed_leg(pair: &mut [Scene; 2], walking: bool, crossing: bool)
         pair[1].app.world().resource::<SpeedInputs>().0.len()
     );
     let [authored, physical] = last.unwrap();
-    [
+    let travelled = [
         speed_leg_result(&pair[0], SpeedOrigin::AuthoredMove, walking, authored),
         speed_leg_result(&pair[1], SpeedOrigin::PhysicalForward, walking, physical),
-    ]
+    ];
+    assert_eq!(
+        travelled[0].to_bits(),
+        travelled[1].to_bits(),
+        "a script's move goes exactly as far as the held key: {travelled:?}"
+    );
+    travelled
 }
 
 #[test]

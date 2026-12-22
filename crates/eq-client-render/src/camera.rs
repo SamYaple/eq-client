@@ -107,7 +107,10 @@ pub(crate) fn fly_camera(
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     use crate::keys::Act;
-    let drag = if look.held && keys.has_keyboard() {
+    // A script looks around while the player types, as it does with the
+    // attached camera.
+    let scripts = scripted.as_ref().is_some_and(|input| input.active);
+    let drag = if look.held && (scripts || keys.has_keyboard()) {
         world_motion(&mut motion, scripted.as_deref())
     } else {
         motion.clear();
@@ -416,7 +419,7 @@ pub(super) fn orbit_camera(
     )>,
     players: Query<(&PlayerBody, &Transform), (With<Player>, Without<OrbitCamera>)>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    ui: windows::pointer::PointerUi,
+    (pointer, ui): (windows::pointer::Pointer, windows::pointer::PointerUi),
     preview: Option<Res<crate::select_preview::Preview>>,
     controller: Option<Res<crate::motion::Controls>>,
 ) {
@@ -427,11 +430,7 @@ pub(super) fn orbit_camera(
         && !online.world().is_unconscious()
         && (!online.enabled || online.world().connected());
     let accepts_input = scripted.as_ref().is_some_and(|input| input.active)
-        || windows.single().is_ok_and(|window| {
-            !window
-                .physical_cursor_position()
-                .is_some_and(|cursor| ui.contains(cursor))
-        });
+        || !pointer.point().is_some_and(|point| ui.contains(point.at));
     // The drag is the look's ([`look`]): once begun over the world it goes
     // on over the windows until the button is let go.
     let drag = if look.held {

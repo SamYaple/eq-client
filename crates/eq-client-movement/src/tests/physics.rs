@@ -11,7 +11,7 @@ use eq_client_core::movement::physics::{Physics, State};
 use eq_client_core::outfit::FlyMode;
 use eq_client_core::{StepCommand, WorldEvent, WorldPosition, movement::MotionCommand};
 use eq_network_game::appearance::AppearanceChange;
-use eq_network_game::movement::MotionSession;
+use eq_network_game::movement::{GroundSampleResult, MotionSession};
 
 const FRAME: Duration = Duration::from_millis(16);
 
@@ -107,8 +107,13 @@ impl Run {
                 let sent = self
                     .session
                     .try_send_ground_sample(request.as_ref(), state, now, |_| Ok(()))
-                    .map(|_| ());
-                (request, sent)
+                    .unwrap();
+                // The worker answers no frame that came too soon; the client
+                // reports a newer one.
+                if sent == GroundSampleResult::WaitingForInterval {
+                    return;
+                }
+                (request, Ok(()))
             }
             StepCommand::Move(request) => {
                 let request = stamp.on(request);
@@ -318,7 +323,7 @@ const ANYWHERE: [(State, Enter); 10] = [
 ];
 
 /// The states only a player on land can be in.
-const ON_LAND: [(State, Enter); 13] = [
+const ON_LAND: [(State, Enter); 11] = [
     (State::Shoreline, wade),
     (State::BoatPending, |run| {
         run.bench.controls.carrier.boat_pending = Some((run.bench.now, None));
@@ -346,12 +351,6 @@ const ON_LAND: [(State, Enter); 13] = [
     (State::OtherSpeed, |run| {
         run.bench.qol.run_speed_multiplier = eq_client_core::movement::RunSpeedMultiplier::MAX;
     }),
-    (State::ScriptKeys, |run| {
-        run.bench.script.acts = ActSet::of(&[Act::Forward]);
-    }),
-    (State::ScriptFaces, |run| {
-        run.bench.script.faces = Some(384.0);
-    }),
     (State::NotForward, |run| run.bench.hold(&[Act::Back])),
     (State::Diagonal, |run| {
         run.bench.hold(&[Act::Forward, Act::StrafeLeft]);
@@ -362,11 +361,8 @@ const ON_LAND: [(State, Enter); 13] = [
 ];
 
 /// The states only a swimmer can be in.
-const IN_WATER: [(State, Enter); 10] = [
+const IN_WATER: [(State, Enter); 9] = [
     (State::Shoreline, wade),
-    (State::ScriptTurnsSwimmer, |run| {
-        run.bench.script.faces = Some(100.0);
-    }),
     (State::GroundFrame, |run| {
         run.bench.controls.ground = dry().bench.controls.ground;
     }),
@@ -514,4 +510,159 @@ fn a_jump_takes_a_runner_from_the_ground_frames() {
             .iter()
             .any(|(choice, _)| choice.is_some_and(|choice| choice.why == jumping))
     );
+}
+
+#[test]
+fn a_script_moves_the_player_as_the_held_keys_do() {
+    for (scene, physics) in [
+        (dry as fn() -> Run, Physics::Ground),
+        (under_water, Physics::Swim),
+    ] {
+        for acts in [
+            &[Act::Forward][..],
+            &[Act::Back],
+            &[Act::StrafeLeft],
+            &[Act::TurnLeft],
+            &[Act::Forward, Act::TurnRight],
+            &[Act::Forward, Act::StrafeRight],
+        ] {
+            let [keys, script] = [false, true].map(|scripted| {
+                let mut run = scene();
+                if scripted {
+                    run.bench.script.active = true;
+                    run.bench.script.steers = true;
+                    run.bench.script.acts = ActSet::of(acts);
+                } else {
+                    run.bench.hold(acts);
+                }
+                run.frames(100);
+                run.bench.release();
+                run.bench.script.acts = ActSet::NONE;
+                run.frames(60);
+                run
+            });
+            assert!(keys.frames == script.frames, "{physics:?} {acts:?}");
+            assert_ne!(
+                script.frames[0].1,
+                script.session.position(),
+                "{physics:?} {acts:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_script_faces_the_player_on_the_path_that_moves_them() {
+    for (scene, physics) in [
+        (dry as fn() -> Run, Physics::Ground),
+        (under_water, Physics::Swim),
+    ] {
+        for acts in [&[][..], &[Act::Forward]] {
+            for goal in [128.0, 390.0] {
+                let mut run = scene();
+                let start = run.session.position();
+                run.bench.script.active = true;
+                run.bench.script.steers = true;
+                run.bench.script.acts = ActSet::of(acts);
+                run.bench.script.faces = Some(goal);
+                run.frames(300);
+                run.bench.script.faces = None;
+                run.frames(30);
+                let end = run.session.position();
+                let case = format!("{physics:?} {acts:?} {goal}");
+                assert!((end.heading - goal).abs() < 0.01, "{case}: {end:?}");
+                assert!(
+                    run.frames
+                        .iter()
+                        .all(|(choice, _)| choice.map(|choice| choice.physics) == Some(physics)),
+                    "{case}"
+                );
+                let travel = (end.x - start.x).hypot(end.y - start.y);
+                assert_eq!(travel > 1.0, !acts.is_empty(), "{case}: {travel}");
+            }
+        }
+    }
+}
+
+/// Level ground at this height from `near` to `far` along the way a player
+/// facing heading 384 goes, and as wide to either side.
+fn stretch(near: f32, far: f32, height: f32) -> Vec<[[f32; 3]; 3]> {
+    let along = Vec3::from_array(eq_client_core::render_vector([-1.0, 0.0, 0.0]));
+    let side = Vec3::Y.cross(along) * 50.0;
+    let [a, b, c, d] = [
+        along * near - side,
+        along * far - side,
+        along * far + side,
+        along * near + side,
+    ]
+    .map(|corner| (corner + Vec3::Y * height).to_array());
+    vec![[a, b, c], [a, c, d]]
+}
+
+/// Where a player who walks from one dock over a ship to the next is, frame
+/// by frame, by what moves them and whether they ride the ship.
+fn cross_a_ship(scripted: bool) -> Vec<(Option<Choice>, WorldPosition, bool)> {
+    use eq_client_core::movement::{CollisionInstance, CollisionMesh};
+    // Two docks and the ship's deck between them, over deep water.
+    let mut docks = stretch(-20.0, 30.0, 10.0);
+    docks.extend(stretch(50.0, 120.0, 10.0));
+    docks.extend(stretch(-200.0, 200.0, -40.0));
+    let mut collision = CollisionWorld::new(docks)
+        .unwrap()
+        .with_liquids(Water)
+        .with_swim_origin(3.0);
+    let deck = CollisionMesh::new(stretch(30.0, 50.0, 10.0)).unwrap();
+    collision.set_spawn_instances(vec![(
+        BOAT,
+        CollisionInstance::new(std::sync::Arc::new(deck), Vec3::ZERO, Quat::IDENTITY)
+            .unwrap()
+            .with_spawn_kind(eq_client_core::SpawnKind::Npc),
+    )]);
+    let mut run = Run::new(collision, 13.0);
+    let mut carriers = eq_client_core::movement::Carriers::default();
+    let spawned = WorldEvent::Spawns(vec![boat()]);
+    let observed = carriers.observe(
+        &spawned,
+        eq_client_core::GameDialect::Titanium,
+        run.bench.now,
+    );
+    run.bench.news([spawned, WorldEvent::Carriers(observed)]);
+    let ship = carriers.latest(BOAT).unwrap().sample();
+    if scripted {
+        run.bench.script.active = true;
+        run.bench.script.steers = true;
+        run.bench.script.acts = ActSet::of(&[Act::Forward]);
+    } else {
+        run.bench.hold(&[Act::Forward]);
+    }
+    (0..180)
+        .map(|_| {
+            // The worker names the ship's report before each step it checks.
+            run.session
+                .allow_carrier(Some((ship, WorldPosition::default())));
+            run.frames(1);
+            let (choice, position) = *run.frames.last().unwrap();
+            let controls = &run.bench.controls;
+            let rides = controls.carrier.boat.or(controls.ground.carrier());
+            (choice, position, rides.is_some())
+        })
+        .collect()
+}
+
+#[test]
+fn a_script_walks_from_a_dock_over_a_ship_to_the_next_dock_as_a_player_does() {
+    let [keys, script] = [false, true].map(cross_a_ship);
+    assert_eq!(keys, script);
+    assert!(
+        script
+            .iter()
+            .all(|(choice, ..)| choice.map(|choice| choice.physics) == Some(Physics::Ground))
+    );
+    // On the ship from one dock's edge to the other's, at one height.
+    for (_, position, rides) in &script {
+        let gone = -position.x;
+        assert_eq!(*rides, (30.0..50.0).contains(&gone), "{position:?}");
+        assert!((position.z - 13.0).abs() < 0.01, "{position:?}");
+    }
+    assert!(script.last().unwrap().1.x < -60.0);
 }

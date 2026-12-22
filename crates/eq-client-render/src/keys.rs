@@ -1117,7 +1117,9 @@ impl Typing {
     /// Whether the player has a chat line open, so that what a script types
     /// would go into it.
     pub(crate) fn player_composes(&self) -> bool {
-        self.composing && self.opener.script == Some(false)
+        // In the frame after it opened, before the chat has noted who opened
+        // it, the last frame's input says so.
+        self.composing && !self.opener.script.unwrap_or(self.opener.last)
     }
 
     /// Whether the chat line, and no other text field or key editor, owns

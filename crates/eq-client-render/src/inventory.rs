@@ -486,9 +486,11 @@ pub(super) fn input(
         Some(right_button::Action::Close(id)) => items.close_held(id.item),
         Some(right_button::Action::Tap(slot)) if ctrl && !shift && !alt => {
             if let Some(chat) = chat.as_deref_mut() {
-                match chat.compose_owned_link(slot.slot, &online) {
-                    Ok(()) => keys.p1().composing = true,
-                    Err(reason) => chat.refuse(reason),
+                let written = chat.write_line(&mut keys.p1(), sender.scripted(), |chat| {
+                    chat.compose_owned_link(slot.slot, &online)
+                });
+                if let Err(reason) = written {
+                    chat.refuse(reason);
                 }
             }
         }

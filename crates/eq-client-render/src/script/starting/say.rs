@@ -240,7 +240,9 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
             message,
             ordinal,
         } => {
-            if let Err(reason) = chat.compose_link((*admission, *message, *ordinal), &*online) {
+            if let Err(reason) = chat.write_for_script(|chat| {
+                chat.compose_link((*admission, *message, *ordinal), &*online)
+            }) {
                 script.stop(&mut *keys, &mut *mouse, reason);
             }
         }
@@ -252,7 +254,9 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
                     &mut *mouse,
                     "Item link composition needs the current admission",
                 );
-            } else if let Err(reason) = chat.compose_owned_link(*slot, &*online) {
+            } else if let Err(reason) =
+                chat.write_for_script(|chat| chat.compose_owned_link(*slot, &*online))
+            {
                 script.stop(&mut *keys, &mut *mouse, &reason);
             }
         }

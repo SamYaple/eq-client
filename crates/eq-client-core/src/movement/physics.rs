@@ -84,13 +84,6 @@ states! {
     Following: [Swim, Ground, Surface],
     /// A script's route moves the player.
     ScriptRoute: [Swim, Ground, Surface],
-    /// A script holds keys.
-    ScriptKeys: [Ground],
-    /// A script faces the player.
-    ScriptFaces: [Ground],
-    /// A script faces the swimmer, other than by a guided turn of swim frames
-    /// already under way.
-    ScriptTurnsSwimmer: [Swim],
     /// Melee positioning waits to move the player.
     MeleeWaiting: [Ground],
     /// The player rides a lift.

@@ -304,16 +304,9 @@ fn swim_states(
         placement_blocked,
     } = *stroke;
     let water = &controls.water;
-    // A scripted face uses the achieved, rate-limited heading above.
-    // Keep replaying those frames from the established wet state.
-    let guided = water.floor_swim.active() && steered.guided_script_turn;
     let states = held(controls, entered, settled)
         .and(owned(reads, controls, entered))
         .with(State::PlacementHeld, placement_blocked)
-        .with(
-            State::ScriptTurnsSwimmer,
-            settled.scripted_facing.is_some() && !guided,
-        )
         .with(State::Dry, !settled.swimming)
         .with(State::Shoreline, steered.shoreline_active)
         .with(State::WaterJump, water.water_jump.is_some())
@@ -506,17 +499,10 @@ fn ground_states(
     steered: &Steered,
     intent: &MotionInput,
 ) -> States {
-    let InputReads {
-        keys,
-        delta,
-        online,
-        ..
-    } = reads;
+    let InputReads { delta, online, .. } = reads;
     let states = held(controls, entered, settled)
         .and(owned(reads, controls, entered))
         .with(State::NotReady, delta.is_none())
-        .with(State::ScriptKeys, !keys.scripted().is_empty())
-        .with(State::ScriptFaces, settled.scripted_facing.is_some())
         .with(State::MeleeWaiting, steered.melee_waiting)
         .with(State::BoatPending, controls.carrier.boat_pending.is_some())
         .with(

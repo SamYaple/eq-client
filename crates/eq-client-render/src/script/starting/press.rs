@@ -123,8 +123,10 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                     &mut *mouse,
                     if preview_wheel {
                         "preview wheel needs the loaded selected character and attached camera"
+                    } else if matches!(step, Step::WorldLook { .. }) {
+                        "a world look needs an admitted player"
                     } else {
-                        "world gestures need an admitted player and attached camera"
+                        "a world wheel needs an admitted player and attached camera"
                     },
                 );
                 return false;

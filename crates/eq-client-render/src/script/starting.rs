@@ -77,7 +77,7 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             .as_ref()
             .is_some_and(|typing| typing.player_composes());
         if native_busy && !walking::is_step(&step) && !input::independent(&step)
-            || players_line && input::types(&step)
+            || players_line && input::writes_in_chat(&step)
         {
             script.steps.push_front(QueuedStep { step, line });
             // The interpreter materialized this action after the debugger check,

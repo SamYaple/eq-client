@@ -33,8 +33,6 @@ pub(crate) struct Steered {
     pub orbit_input_paused: bool,
     /// Melee positioning is about to move the player.
     pub melee_waiting: bool,
-    /// A script's guidance turned the player this frame.
-    pub guided_script_turn: bool,
 }
 
 /// Reads the keys and turns the player, in the order the system always had
@@ -78,7 +76,7 @@ pub(crate) fn steer(
         melee_waiting,
     } = yield_melee(reads, writes, entered, settled, own, &keyboard);
     let guidance = guidance(reads, writes, settled, own, context_holds);
-    let guided_script_turn = face(reads, writes, settled, guidance.as_ref(), &keyboard, cap);
+    face(reads, writes, settled, guidance.as_ref(), &keyboard, cap);
     shoreline(reads, writes, settled, shoreline_active, &keyboard);
     release(reads, writes, entered, settled, shoreline_active, &keyboard);
     Steered {
@@ -91,7 +89,6 @@ pub(crate) fn steer(
         manual: own.manual,
         orbit_input_paused,
         melee_waiting,
-        guided_script_turn,
     }
 }
 
@@ -520,8 +517,7 @@ fn guidance(
 }
 
 /// Turns the held facing: by guidance where it owns the turn, by the turn
-/// keys where they do, and otherwise yields it. Returns whether a script's
-/// guidance turned the player.
+/// keys where they do, and otherwise yields it.
 fn face(
     reads: &InputReads,
     writes: &mut InputWrites,
@@ -529,7 +525,7 @@ fn face(
     guidance: Option<&(f32, key_turn::Source)>,
     keyboard: &Keyboard,
     cap: f32,
-) -> bool {
+) {
     let Ready {
         focused,
         lying,
@@ -556,7 +552,6 @@ fn face(
         crate::generations::dialect(online.world().generation()).frame_turns && delta.is_some();
     #[cfg(any(test, feature = "testing"))]
     let frame_turns = frame_turns && !controls.test.suppress_key_facing;
-    let mut guided_script_turn = false;
     if let (true, Some(player), Some((_, drawn)), Some(camera)) = (
         frame_turns || guidance.is_some(),
         online.world().player(),
@@ -601,24 +596,23 @@ fn face(
                 ..owner
             })
         }) {
-            guided_script_turn = guide(reads, writes, &turning, guidance);
+            guide(reads, writes, &turning, guidance);
         } else if own {
             turn_by_keys(reads, writes, &turning, &intent);
         } else {
             controls.yield_key_facing(*drawn);
         }
     }
-    guided_script_turn
 }
 
 /// Turns the held facing toward what guidance asks, taking the facing up
-/// first where another source held it. Returns whether a script guides.
+/// first where another source held it.
 fn guide(
     reads: &InputReads,
     writes: &mut InputWrites,
     turning: &Turning,
     guidance: &(f32, key_turn::Source),
-) -> bool {
+) {
     let Turning {
         now,
         cap,
@@ -676,10 +670,8 @@ fn guide(
         *goal,
         cap,
     );
-    let guided_script_turn = matches!(source, key_turn::Source::Script(_));
     controls.turn.facing = None;
     controls.turn.released_turn = 0.;
-    guided_script_turn
 }
 
 /// Turns the held facing by the turn keys, and keeps what the turn had

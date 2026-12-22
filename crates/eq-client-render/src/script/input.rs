@@ -46,11 +46,19 @@ pub(super) fn independent(step: &super::Step) -> bool {
     }
 }
 
-/// Whether the step types keys, which an open text field would take.
-pub(super) const fn types(step: &super::Step) -> bool {
+/// Whether the step writes in the chat line while it is open: with keys, or
+/// a link it puts there.
+pub(super) const fn writes_in_chat(step: &super::Step) -> bool {
     use super::Step;
 
-    matches!(step, Step::Press(_) | Step::Hold(..) | Step::KeyDown(_))
+    matches!(
+        step,
+        Step::Press(_)
+            | Step::Hold(..)
+            | Step::KeyDown(_)
+            | Step::ComposeLink { .. }
+            | Step::ComposeOwnedLink { .. }
+    )
 }
 
 /// Origins for this frame's synthesized keyboard and pointer input.

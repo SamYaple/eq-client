@@ -10,12 +10,21 @@ pub(crate) struct LinkAll;
 pub(crate) fn click(
     clicks: Clicks<LinkAll>,
     online: Res<OnlineState>,
+    outbox: ResMut<crate::outbox::Outbox>,
     mut chat: ResMut<ChatState>,
     mut typing: ResMut<Typing>,
 ) {
-    if clicks.any() && append(&mut chat, &online) {
-        typing.composing = true;
-        typing.set(Holder::Quantity, false);
+    if !clicks.any() {
+        return;
+    }
+    // With no loot to link, nothing is said.
+    let written = chat.write_line(&mut typing, outbox.scripted(), |chat| {
+        append(chat, &online).then_some(()).ok_or(None)
+    });
+    match written {
+        Ok(()) => typing.set(Holder::Quantity, false),
+        Err(Some(reason)) => chat.refuse(reason),
+        Err(None) => (),
     }
 }
 

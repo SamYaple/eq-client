@@ -1617,6 +1617,105 @@ fn a_scripts_key_waits_while_the_player_has_a_chat_line_open() {
 }
 
 #[test]
+fn a_scripts_key_waits_for_a_line_the_player_opened_within_one_frame() {
+    use crate::chat::{self, ChatState, InGroup, InputBox, Panel};
+    let (mut app, window, _, other) = fixture(vec![Step::Press(vec![KeyCode::KeyX])]);
+    app.add_systems(Update, chat::input);
+    app.world_mut().entity_mut(other).insert((
+        Panel,
+        InputBox,
+        InGroup(crate::windows::WindowId::Chat),
+        InheritedVisibility::VISIBLE,
+    ));
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(440.0, 360.0)));
+    // Both edges of the player's click in one frame, as in a slow frame.
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state,
+            window,
+        });
+    }
+    frame_at(&mut app, 0);
+    assert!(app.world().resource::<crate::keys::Typing>().composing);
+    for ms in (10..500).step_by(10) {
+        frame_at(&mut app, ms);
+    }
+    assert_eq!(
+        app.world().resource::<RunStatus>().phase(),
+        Phase::WaitingForInput
+    );
+    assert_eq!(app.world().resource::<ChatState>().draft(), "");
+}
+
+#[test]
+fn a_script_opens_an_empty_line_and_never_sends_the_words_the_player_left() {
+    use crate::chat::{self, ChatState, Send};
+    use bevy::input::keyboard::{Key, KeyboardInput};
+    let key = |key| Step::Press(vec![key]);
+    let (mut app, window, target, _) = fixture(vec![
+        Step::Click(ClickTarget::Give),
+        key(KeyCode::Enter),
+        key(KeyCode::KeyX),
+        // Its own word is still there when it opens the line again.
+        key(KeyCode::Escape),
+        key(KeyCode::Enter),
+        // And its Send sends its own word, from the closed line too.
+        key(KeyCode::Escape),
+        Step::Click(ClickTarget::Give),
+    ]);
+    app.add_systems(Update, chat::input);
+    app.world_mut()
+        .entity_mut(target)
+        .insert(Send(crate::windows::WindowId::Chat));
+    let draft = |app: &App| app.world().resource::<ChatState>().draft().to_owned();
+    // The player types a word and closes the line on it.
+    let mut ms = 0;
+    for (key_code, logical_key) in [
+        (KeyCode::Enter, Key::Enter),
+        (KeyCode::KeyH, Key::Character("h".into())),
+        (KeyCode::Escape, Key::Escape),
+    ] {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                text: match &logical_key {
+                    Key::Character(text) => Some(text.clone()),
+                    _ => None,
+                },
+                logical_key: logical_key.clone(),
+                state,
+                repeat: false,
+                window,
+            });
+            frame_at(&mut app, ms);
+            ms += 10;
+        }
+    }
+    assert!(!app.world().resource::<crate::keys::Typing>().composing);
+    assert_eq!(draft(&app), "h");
+    // The script's Send leaves the word, and its Enter opens an empty line. Its
+    // own word stays. Offline, a sent line is refused and stays too.
+    let mut drafts = vec![draft(&app)];
+    while app.world().resource::<RunStatus>().phase() != Phase::Completed {
+        frame_at(&mut app, ms);
+        ms += 10;
+        if drafts.last() != Some(&draft(&app)) {
+            drafts.push(draft(&app));
+        }
+        assert!(ms < 5_000);
+    }
+    assert_eq!(drafts, ["h", "", "x"]);
+    // Only a line that was sent, or one set aside, is brought back.
+    let mut chat = app.world_mut().resource_mut::<ChatState>();
+    assert_eq!(chat.recalled(), "x");
+    assert_eq!(chat.recalled(), "h");
+}
+
+#[test]
 fn a_scripts_click_follows_no_help_link_under_the_players_pointer() {
     use crate::help;
     use bevy::text::{
