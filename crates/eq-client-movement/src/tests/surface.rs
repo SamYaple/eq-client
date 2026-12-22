@@ -1067,7 +1067,7 @@ fn surface_retake_uses_first_actual_wet_boundary_inside_the_request() {
 }
 
 #[test]
-fn surface_clock_holds_at_a_slight_uptilt_while_a_mob_nearby_moves() {
+fn surface_clock_holds_at_a_slight_uptilt_while_a_mob_and_a_door_move() {
     use eq_client_core::movement::{CollisionInstance, CollisionMesh};
     let mesh = std::sync::Arc::new(
         CollisionMesh::new([[[-2., -2., 0.], [2., -2., 0.], [-2., 2., 0.]]]).unwrap(),
@@ -1076,10 +1076,16 @@ fn surface_clock_holds_at_a_slight_uptilt_while_a_mob_nearby_moves() {
     let start = f.session.position();
     for i in 0..60_u16 {
         {
-            // The mob swims a unit a frame, well clear of the swimmer.
+            // The mob swims a unit a frame, well clear of the swimmer, and
+            // a door far off swings: its collider is made anew each frame.
             let world = &mut f.bench.collision;
             let at = Vec3::new(60. - f32::from(i), -3., 60.);
-            world.set_door_obstacles(Vec::new());
+            let swung = 100. + f32::from(i) * 0.1;
+            let door = [[swung, 0., 100.], [swung, 8., 100.], [100., 0., 104.]];
+            world.set_door_obstacles(vec![(
+                4,
+                std::sync::Arc::new(CollisionMesh::new([door]).unwrap()),
+            )]);
             world.set_spawn_instances(vec![(
                 8,
                 CollisionInstance::new(std::sync::Arc::clone(&mesh), at, Quat::IDENTITY).unwrap(),

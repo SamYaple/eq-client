@@ -499,13 +499,14 @@ impl CollisionWorld {
     /// The first part of the collision context that differs from `other`,
     /// for diagnostics; none when a clock may continue across them.
     ///
-    /// Spawn placements are left out. Every plan resolves each physical
-    /// piece against the current world and declines any contact at all
-    /// ([`SurfaceClock::plan`]), so a spawn that moves elsewhere cannot
-    /// change a stroke, and one that reaches the body declines it as
-    /// [`SurfaceDecline::Contact`]. Counting them stopped the clock each
-    /// time a mob nearby moved, and the ordinary path's surface crossing
-    /// then lost most of the swimmer's forward travel (6.673).
+    /// Doors and spawns are left out. Every plan resolves each physical piece
+    /// against the current world and declines any contact at all
+    /// ([`SurfaceClock::plan`]), so a door or a spawn that moves elsewhere
+    /// cannot change a stroke, and one that reaches the body declines it as
+    /// [`SurfaceDecline::Contact`]. Counting them stopped the clock each time
+    /// a mob or a door moved anywhere in the zone, and the ordinary path's
+    /// surface crossing then lost most of the swimmer's forward travel
+    /// (6.663).
     fn surface_context_change(&self, other: &Self) -> Option<&'static str> {
         let same_liquids = match (&self.liquids, &other.liquids) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -514,15 +515,6 @@ impl CollisionWorld {
         };
         if !self.same_terrain(other) {
             Some("terrain")
-        } else if !(Arc::ptr_eq(&self.obstacles, &other.obstacles)
-            || self.obstacles.len() == other.obstacles.len()
-                && self.obstacles.iter().zip(other.obstacles.iter()).all(
-                    |((id, a, rule), (other_id, b, other_rule))| {
-                        id == other_id && rule == other_rule && Arc::ptr_eq(a, b)
-                    },
-                ))
-        {
-            Some("obstacles")
         } else if !same_liquids {
             Some("liquids")
         } else if self.swim_origin != other.swim_origin

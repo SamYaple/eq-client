@@ -249,17 +249,15 @@ fn surface_retake_requires_a_checked_wet_boundary_not_a_crossing_guess() {
 }
 
 #[test]
-fn a_spawn_moving_nearby_keeps_the_clock_and_one_reaching_the_body_declines() {
+fn a_spawn_or_door_moving_nearby_keeps_the_clock_and_one_reaching_the_body_declines() {
     use super::super::{CollisionInstance, CollisionMesh};
     use glam::Quat;
-    let mesh = Arc::new(
-        // A wall square to the swimmer's +x stroke.
-        CollisionMesh::new([
-            [[0., -5., -5.], [0., 5., -5.], [0., -5., 5.]],
-            [[0., 5., -5.], [0., 5., 5.], [0., -5., 5.]],
-        ])
-        .unwrap(),
-    );
+    // A wall square to the swimmer's +x stroke.
+    let wall = [
+        [[0., -5., -5.], [0., 5., -5.], [0., -5., 5.]],
+        [[0., 5., -5.], [0., 5., 5.], [0., -5., 5.]],
+    ];
+    let mesh = Arc::new(CollisionMesh::new(wall).unwrap());
     let base = pool(-1000.);
     let spawn = |at| {
         let mut world = base.clone();
@@ -269,39 +267,49 @@ fn a_spawn_moving_nearby_keeps_the_clock_and_one_reaching_the_body_declines() {
         )]);
         world
     };
-    let first = SurfaceClock::plan(
-        None,
-        &spawn(Vec3::new(50., -4., 50.)),
-        Vec3::Y * -3.85,
-        WetVelocity::default(),
-        stroke(15., 100),
-    )
-    .unwrap();
-    // The mob swims on: every plan continues the same clock.
-    let mut plan = first;
-    for step in 1..20_u8 {
-        let at = Vec3::new(50. - f32::from(step), -4., 50.);
-        plan = SurfaceClock::plan(
-            Some(&plan.clock),
-            &spawn(at),
-            plan.feet,
-            plan.clock.velocity(),
+    // A door's collider is made anew at each place it swings through.
+    let door = |at: Vec3| {
+        let mut world = base.clone();
+        let placed = wall.map(|face| face.map(|corner| (Vec3::from_array(corner) + at).to_array()));
+        world.set_door_obstacles(vec![(4, Arc::new(CollisionMesh::new(placed).unwrap()))]);
+        world
+    };
+    let worlds: [&dyn Fn(Vec3) -> CollisionWorld; 2] = [&spawn, &door];
+    for world in worlds {
+        let first = SurfaceClock::plan(
+            None,
+            &world(Vec3::new(50., -4., 50.)),
+            Vec3::Y * -3.85,
+            WetVelocity::default(),
             stroke(15., 100),
         )
-        .unwrap_or_else(|reason| panic!("step {step}: {reason:?}"));
+        .unwrap();
+        // It moves on: every plan continues the same clock.
+        let mut plan = first;
+        for step in 1..20_u8 {
+            let at = Vec3::new(50. - f32::from(step), -4., 50.);
+            plan = SurfaceClock::plan(
+                Some(&plan.clock),
+                &world(at),
+                plan.feet,
+                plan.clock.velocity(),
+                stroke(15., 100),
+            )
+            .unwrap_or_else(|reason| panic!("step {step}: {reason:?}"));
+        }
+        // Across the swimmer's next stroke it declines it.
+        let ahead = plan.feet + Vec3::new(0.8, 3., 0.);
+        assert!(matches!(
+            SurfaceClock::plan(
+                Some(&plan.clock),
+                &world(ahead),
+                plan.feet,
+                plan.clock.velocity(),
+                stroke(15., 100),
+            ),
+            Err(SurfaceDecline::Contact | SurfaceDecline::Shortened)
+        ));
     }
-    // A mob across the swimmer's next stroke declines it.
-    let ahead = plan.feet + Vec3::new(0.8, 3., 0.);
-    assert!(matches!(
-        SurfaceClock::plan(
-            Some(&plan.clock),
-            &spawn(ahead),
-            plan.feet,
-            plan.clock.velocity(),
-            stroke(15., 100),
-        ),
-        Err(SurfaceDecline::Contact | SurfaceDecline::Shortened)
-    ));
 }
 
 #[test]
@@ -333,47 +341,23 @@ fn surface_changed_stroke_is_latched_only_at_the_existing_frame_boundary() {
 }
 
 #[test]
-fn surface_context_uses_exact_geometry_and_door_placements_not_list_allocations() {
+fn surface_context_is_the_terrain_and_water_not_the_doors_and_spawns() {
     use super::super::{CollisionInstance, CollisionMesh};
     use glam::Quat;
-    let mut world = pool(-1000.);
     let mesh = Arc::new(
         CollisionMesh::new([[[100., 100., 100.], [101., 100., 100.], [100., 101., 100.]]]).unwrap(),
     );
-    let make = |at| CollisionInstance::new(Arc::clone(&mesh), at, Quat::IDENTITY).unwrap();
+    let before = pool(-1000.);
+    let mut world = before.clone();
     world.set_door_obstacles(vec![(4, Arc::clone(&mesh))]);
-    world.set_spawn_instances(vec![(8, make(Vec3::ZERO))]);
-    let before = world.clone();
-    world.set_door_obstacles(vec![(4, Arc::clone(&mesh))]);
-    world.set_spawn_instances(vec![(8, make(Vec3::ZERO))]);
-    assert!(before.same_surface_context(&world));
-    // A spawn moving, arriving or leaving keeps the clock: each plan
-    // resolves its pieces against the current placements.
-    world.set_spawn_instances(vec![(8, make(Vec3::X * 5.))]);
-    assert!(before.same_surface_context(&world), "a spawn moved");
-    world.set_spawn_instances(vec![(8, make(Vec3::ZERO)), (9, make(Vec3::Y))]);
-    assert!(before.same_surface_context(&world), "a spawn arrived");
-    world.set_spawn_instances(vec![(8, make(Vec3::ZERO))]);
-    world.set_door_obstacles(vec![(5, Arc::clone(&mesh))]);
-    assert!(
-        !before.same_surface_context(&world),
-        "door identity changed"
-    );
-    world.set_door_obstacles_with(vec![(
-        4,
-        Arc::clone(&mesh),
-        super::super::Solidity {
-            floor: false,
-            wall: true,
-        },
+    assert!(before.same_surface_context(&world), "a door arrived");
+    world.set_spawn_instances(vec![(
+        8,
+        CollisionInstance::new(mesh, Vec3::X * 5., Quat::IDENTITY).unwrap(),
     )]);
-    assert!(!before.same_surface_context(&world), "door rules changed");
-    world.set_door_obstacles(Vec::new());
-    world.set_spawn_instances(Vec::new());
-    let empty = world.clone();
-    world.set_door_obstacles(Vec::new());
-    world.set_spawn_instances(Vec::new());
-    assert!(empty.same_surface_context(&world));
+    assert!(before.same_surface_context(&world), "a spawn arrived");
+    // The same pool made again is another zone's collision.
+    assert!(!before.same_surface_context(&pool(-1000.)));
 }
 
 #[test]
