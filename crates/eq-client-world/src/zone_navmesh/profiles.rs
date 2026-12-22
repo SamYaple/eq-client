@@ -3,7 +3,7 @@ use super::*;
 use eq_client_assets::{falls::Headroom, ui::InstalledClient};
 use eq_client_core::movement::navmesh::{MeshNavigator, NavMesh};
 use eq_client_core::movement::{
-    CollisionMesh, Navigator, PathProgress, Planned, Scope, SearchRequest,
+    CollisionMesh, Ledges, Navigator, PathProgress, Planned, Scope, SearchRequest,
 };
 use eq_client_movement::PlayerBody;
 
@@ -126,7 +126,7 @@ fn a_long_roofed_doorway_keeps_mesh_routing_for_the_body_that_fits() {
                     doors: if allowed { vec![7] } else { vec![] },
                     pads: std::sync::Arc::default(),
                     lifts: std::sync::Arc::default(),
-                    drops: 0.0,
+                    ledges: Ledges::default(),
                     swims: None,
                     ducks: None,
                     scope: Scope::Whole,
@@ -177,7 +177,7 @@ fn a_coordinate_beyond_the_authored_floor_stays_unreachable() {
         doors: vec![],
         pads: std::sync::Arc::default(),
         lifts: std::sync::Arc::default(),
-        drops: 0.0,
+        ledges: Ledges::default(),
         swims: None,
         ducks: None,
         scope: Scope::Whole,

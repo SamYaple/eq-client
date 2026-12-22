@@ -1,8 +1,8 @@
 //! A synthetic lift between a floor and a platform no walk joins.
 use super::*;
 use crate::movement::{
-    CollisionMesh, Lift, LiftEnd, LiftLink, Lifts, Navigator, Passage, PathProgress, Planned,
-    Route, RouteStep, Scope, SearchRequest, path,
+    CollisionMesh, Ledges, Lift, LiftEnd, LiftLink, Lifts, Navigator, Passage, PathProgress,
+    Planned, Route, RouteStep, Scope, SearchRequest, path,
 };
 use glam::Vec3Swizzles;
 use std::f32::consts::PI;
@@ -185,7 +185,7 @@ fn a_search_rides_a_lift_to_a_platform_no_walk_reaches() {
             doors: Vec::new(),
             pads: Arc::default(),
             lifts: Arc::clone(lifts),
-            drops: 0.0,
+            ledges: Ledges::default(),
             swims: None,
             ducks: None,
             scope: Scope::Whole,
@@ -469,7 +469,7 @@ fn a_walker_on_a_lift_rides_it_or_gets_off_it_first() {
             doors: Vec::new(),
             pads: Arc::default(),
             lifts: scene.lifts(),
-            drops: 0.0,
+            ledges: Ledges::default(),
             swims: None,
             ducks: None,
             scope: Scope::Whole,
@@ -524,7 +524,7 @@ fn no_way_drops_to_where_a_lift_comes_to_stand() {
             doors: Vec::new(),
             pads: Arc::default(),
             lifts,
-            drops: crate::movement::HARMLESS_DROP,
+            ledges: Ledges::off(crate::movement::HARMLESS_DROP),
             swims: None,
             ducks: None,
             scope: Scope::Whole,
@@ -663,7 +663,7 @@ fn a_walker_on_a_part_of_a_lift_away_from_its_deck_steps_down() {
     for goal in [GROUND, PLATFORM] {
         let mut route = scene
             .route(start, goal)
-            .with_drops(crate::movement::HARMLESS_DROP);
+            .with_ledges(Ledges::off(crate::movement::HARMLESS_DROP));
         let (step, feet, _) = ride(&scene, &mut route, (start, goal), answering(0.0));
         assert_eq!(step, RouteStep::Arrived, "{feet:?} to {goal}");
         assert!(feet.distance(goal) <= REACH + 0.5, "{feet:?}");

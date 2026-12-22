@@ -113,7 +113,7 @@ pub struct Dialect {
     pub damage_lines_read: bool,
     /// Door sounds play by the program's rules.
     pub door_sounds: bool,
-    /// Sliding doors are drawn moving.
+    /// Doors that slide or tip are drawn moving, and hinges placed tipped too.
     pub draws_slides: bool,
     /// `/duel` takes the current target (read R49-6h, TAKP read 11g).
     pub duel_target_read: bool,

@@ -2,8 +2,8 @@
 use super::*;
 use crate::movement::liquids::Boxes;
 use crate::movement::{
-    Fallback, Liquid, Liquids, Navigator, Passage, PathProgress, Planned, RouteSearch, Scope,
-    SearchRequest,
+    Fallback, Ledges, Liquid, Liquids, Navigator, Passage, PathProgress, Planned, RouteSearch,
+    Scope, SearchRequest,
 };
 use std::ops::Range;
 use std::sync::Arc;
@@ -74,7 +74,7 @@ fn search(
         doors: Vec::new(),
         pads: Arc::default(),
         lifts: Arc::default(),
-        drops: 0.0,
+        ledges: Ledges::default(),
         swims,
         ducks: None,
         scope: Scope::Whole,

@@ -738,7 +738,8 @@ fn inspect_walk() {
     let world = build_collision(&zone).unwrap();
     let (mut feet, goal) = (probe_point("EQ_PROBE_FEET"), probe_point("EQ_PROBE_GOAL"));
     let drops = probe_drops();
-    let mut route = Route::new(feet, goal, 10.0, height).with_drops(drops);
+    let mut route = Route::new(feet, goal, 10.0, height)
+        .with_ledges(eq_client_core::movement::Ledges::off(drops));
     let mut airborne = AirborneController::default();
     for sample in 0..400_u64 {
         let now = std::time::Duration::from_millis(sample * 150);
@@ -2087,7 +2088,7 @@ fn inspect_mesh_routes() {
                 doors: doors.clone(),
                 pads: Arc::clone(&pads),
                 lifts: std::sync::Arc::default(),
-                drops,
+                ledges: eq_client_core::movement::Ledges::off(drops),
                 swims: None,
                 ducks: None,
                 scope: Scope::Whole,
@@ -2140,6 +2141,7 @@ fn inspect_mesh_routes() {
                     loose,
                     clear,
                     drops,
+                    climbs,
                     repaired,
                     again,
                     fallback,
@@ -2152,9 +2154,9 @@ fn inspect_mesh_routes() {
                         .collect();
                     format!(
                         " legs={legs} cut={cut} pieces={pieces} loose_pieces={loose} clear={clear} walk_only={} \
-                         drops={drops} repaired={} repaired_eq=[{}] again={again} fallback={fallback:?} \
+                         drops={drops} climbs={climbs} repaired={} repaired_eq=[{}] again={again} fallback={fallback:?} \
                          refused_walk={} refused_height={} refused_door={} longest_check_ms={:.2}",
-                        pieces.saturating_sub(clear + drops + repaired.len()),
+                        pieces.saturating_sub(clear + drops + climbs + repaired.len()),
                         repaired.len(),
                         repairs.join(" "),
                         refused.walk,
@@ -2337,7 +2339,11 @@ fn islands(mesh: &eq_client_core::movement::navmesh::NavMesh, a: Vec3, b: Vec3) 
     let joined = at_a.zip(at_b).map(|((a, _), (b, _))| {
         (
             mesh.connected(a, b),
-            mesh.reaches(a, b, eq_client_core::movement::HARMLESS_DROP),
+            mesh.reaches(
+                a,
+                b,
+                eq_client_core::movement::Ledges::off(eq_client_core::movement::HARMLESS_DROP),
+            ),
         )
     });
     format!(
@@ -2472,7 +2478,7 @@ fn inspect_mesh_sizes() {
             doors: Vec::new(),
             pads: std::sync::Arc::default(),
             lifts: std::sync::Arc::default(),
-            drops: 0.0,
+            ledges: eq_client_core::movement::Ledges::default(),
             swims: None,
             ducks: None,
             scope: Scope::Whole,
@@ -2640,7 +2646,7 @@ fn inspect_mesh_leg() {
             doors: Vec::new(),
             pads: std::sync::Arc::default(),
             lifts: std::sync::Arc::default(),
-            drops: 0.0,
+            ledges: eq_client_core::movement::Ledges::default(),
             swims: None,
             ducks: None,
             scope: Scope::Whole,

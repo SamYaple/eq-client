@@ -48,6 +48,9 @@ pub enum Passage {
     Ride(LiftEnd),
     /// A stretch of water, swum straight to the position at its own height.
     Swim,
+    /// A stride up onto an edge higher than a step, which the walker's own
+    /// body takes them over.
+    Climb,
 }
 
 impl Passage {
@@ -57,7 +60,7 @@ impl Passage {
     pub const fn whole(self) -> bool {
         matches!(
             self,
-            Self::Pad | Self::Board(_) | Self::Ride(_) | Self::Alight(_) | Self::Swim
+            Self::Pad | Self::Board(_) | Self::Ride(_) | Self::Alight(_) | Self::Swim | Self::Climb
         )
     }
 
@@ -76,6 +79,31 @@ pub struct Ducked {
     pub height: f32,
     /// How far over its floor a ceiling has to be for it to walk upright.
     pub room: f32,
+}
+
+/// How far a path may go off a ledge or up one, where no floor leads down or
+/// up.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ledges {
+    /// How far down it may step off one; 0 for not at all.
+    pub down: f32,
+    /// How high an edge the walker's own stride takes them up onto; 0 for no
+    /// more than a step.
+    pub up: f32,
+}
+
+impl Ledges {
+    /// Off ledges as deep as `down`, and up none.
+    #[must_use]
+    pub const fn off(down: f32) -> Self {
+        Self { down, up: 0.0 }
+    }
+
+    /// Whether these take a way that rises `rise`, down below zero.
+    #[must_use]
+    pub fn take(self, rise: f32) -> bool {
+        (-self.down..=self.up).contains(&rise)
+    }
 }
 
 /// What a route asks a search for.
@@ -100,8 +128,8 @@ pub struct SearchRequest {
     pub pads: Arc<[PadLink]>,
     /// The lifts the path may ride.
     pub lifts: Arc<Lifts>,
-    /// How far down the path may step off a ledge; 0 for not at all.
-    pub drops: f32,
+    /// How far off or up a ledge the path may go.
+    pub ledges: Ledges,
     /// How far the path may go with the walker's head under water in one go,
     /// where only a way through deep water leads there; None for one who keeps
     /// out of it.
@@ -164,6 +192,8 @@ pub enum Planned {
         clear: usize,
         /// Drops off ledges the walker's own drop made.
         drops: usize,
+        /// Strides up onto edges.
+        climbs: usize,
         /// The legs a short grid search replaced, each as where it began
         /// and where the mesh had it end.
         repaired: Vec<(Vec3, Vec3)>,
@@ -229,7 +259,7 @@ impl Navigator for GridNavigator {
             request.low_height(),
         )
         .with_goal_height(request.goal_height)
-        .with_drops(request.drops)
+        .with_drops(request.ledges.down)
         .with_doors(request.doors);
         Box::new(match request.scope {
             Scope::Whole => search.with_weight(SEARCH_WEIGHT),
@@ -317,7 +347,7 @@ mod tests {
                     doors: vec![7],
                     pads: Arc::default(),
                     lifts: Arc::default(),
-                    drops: crate::movement::HARMLESS_DROP,
+                    ledges: Ledges::off(crate::movement::HARMLESS_DROP),
                     swims: None,
                     ducks: None,
                     scope,

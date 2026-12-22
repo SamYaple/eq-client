@@ -45,6 +45,8 @@ pub struct BuildReport {
     pub seams: usize,
     /// Ways off ledges found.
     pub drop_links: usize,
+    /// The ways up ledges.
+    pub climbs: usize,
     /// Stretches of outline whose seams or drops were refused for a panic.
     pub refused_stretches: usize,
     /// The search for both.

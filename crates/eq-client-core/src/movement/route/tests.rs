@@ -13,7 +13,7 @@ fn an_empty_finished_route_cannot_authorize_a_new_tail_off_a_platform() {
     let feet = Vec3::new(-1.0, 53.0, 0.0);
     let goal = Vec3::new(5.0, 0.0, 0.0);
     for drops in [0.0, crate::movement::HARMLESS_DROP] {
-        let mut route = Route::new(feet, feet, 1.0, 6.0).with_drops(drops);
+        let mut route = Route::new(feet, feet, 1.0, 6.0).with_ledges(Ledges::off(drops));
         // The old target was reached; the new target moved below it.
         route.search = None;
         assert_eq!(
@@ -77,6 +77,46 @@ fn a_turning_route_waits_before_an_off_leg_climb_but_can_walk_its_planned_slope(
     ))
     .unwrap();
     assert!(route.can_advance_facing(&ramp, feet, Vec3::new(0., 5., 10.), 0.));
+}
+
+#[test]
+fn a_stride_past_a_leg_goes_up_the_edge_the_way_climbs_next_and_off_no_drop() {
+    // The floor changes height 2.5 ahead, past a leg that ends 1.5 ahead.
+    let world = |beyond: f32| {
+        let mut ground = quad(
+            [-10., 0., -10.],
+            [-10., 0., 2.5],
+            [10., 0., 2.5],
+            [10., 0., -10.],
+        )
+        .to_vec();
+        ground.extend(quad(
+            [-10., beyond, 2.5],
+            [-10., beyond, 20.],
+            [10., beyond, 20.],
+            [10., beyond, 2.5],
+        ));
+        ground.extend(quad(
+            [-10., 0., 2.5],
+            [-10., beyond, 2.5],
+            [10., beyond, 2.5],
+            [10., 0., 2.5],
+        ));
+        CollisionWorld::new(ground).unwrap()
+    };
+    let (feet, toward) = (Vec3::ZERO, Vec3::Z * 1.5);
+    let mut route = Route::new(feet, Vec3::Z * 10., 1., 6.);
+    for (next, beyond, goes) in [
+        (Some(Passage::Climb), 3.5, true),
+        (Some(Passage::Climb), -6., false),
+        (None, 3.5, false),
+        (None, -6., false),
+        (None, 0., true),
+    ] {
+        route.crossings = [None, next].into();
+        let advances = route.can_advance_facing(&world(beyond), feet, toward, 0.);
+        assert_eq!(advances, goes, "{next:?}, {beyond}");
+    }
 }
 
 #[test]
@@ -220,7 +260,7 @@ fn follow_falling(planner: usize, start: Vec3, stride: f32, told: bool) -> (Vec3
     let mut feet = start;
     let mut route = planners(&world)[planner]
         .route(feet, goal, 1.5, 6.0)
-        .with_drops(crate::movement::HARMLESS_DROP);
+        .with_ledges(Ledges::off(crate::movement::HARMLESS_DROP));
     let mut controller = AirborneController::default();
     let (mut reversals, mut last) = (0, None::<Vec3>);
     for tick in 0..500_u64 {
@@ -1618,7 +1658,8 @@ fn a_way_down_beside_a_lift_waits_for_the_lift_to_leave_rather_than_go_on_it() {
         id: LIFT,
         open: false,
     };
-    let mut route = Route::new(feet, goal, 1.0, 6.0).with_drops(crate::movement::HARMLESS_DROP);
+    let mut route =
+        Route::new(feet, goal, 1.0, 6.0).with_ledges(Ledges::off(crate::movement::HARMLESS_DROP));
     route.lifts_leaving(vec![end]);
     let mut at = feet;
     let mut ms = 0;

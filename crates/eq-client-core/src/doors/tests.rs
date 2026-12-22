@@ -3,6 +3,9 @@ use std::time::Duration;
 
 /// A type 0 door's own return (0x48faa5, read R1b).
 const CLOSE_DELAY: Duration = Duration::from_secs(10);
+/// The same of a hinged door from the action that opens it, a millisecond over:
+/// it counts from the end of the swing, a quarter turn at 160 a second.
+const SWUNG_CLOSE_DELAY: Duration = CLOSE_DELAY.saturating_add(Duration::from_millis(801));
 
 fn ordinary() -> Door {
     Door {
@@ -238,7 +241,7 @@ fn an_opened_door_closes_after_the_delay_unless_the_server_closes_it_first() {
         &DoorUpdate::Spawn(vec![door(4, 0, 0), door(5, 0, 0)]),
         start,
     );
-    assert!(!table.closes_due(start + CLOSE_DELAY));
+    assert!(!table.closes_due(start + SWUNG_CLOSE_DELAY));
     table.apply(
         &DoorUpdate::Move {
             id: 4,
@@ -260,15 +263,15 @@ fn an_opened_door_closes_after_the_delay_unless_the_server_closes_it_first() {
         },
         start,
     );
-    let early = start + CLOSE_DELAY.saturating_sub(Duration::from_millis(1));
+    let early = start + SWUNG_CLOSE_DELAY.saturating_sub(Duration::from_millis(2));
     assert!(!table.closes_due(early));
     table.close_due(early);
     assert_eq!(action(&table, 4), Some(OPEN));
-    assert!(table.closes_due(start + CLOSE_DELAY));
-    table.close_due(start + CLOSE_DELAY);
+    assert!(table.closes_due(start + SWUNG_CLOSE_DELAY));
+    table.close_due(start + SWUNG_CLOSE_DELAY);
     assert_eq!(action(&table, 4), Some(CLOSE));
     assert_eq!(action(&table, 5), Some(CLOSE));
-    assert!(!table.closes_due(start + CLOSE_DELAY * 10));
+    assert!(!table.closes_due(start + SWUNG_CLOSE_DELAY * 10));
 }
 
 #[test]
@@ -291,8 +294,8 @@ fn opening_again_restarts_the_delay() {
         },
         later,
     );
-    assert!(!table.closes_due(start + CLOSE_DELAY));
-    assert!(table.closes_due(later + CLOSE_DELAY));
+    assert!(!table.closes_due(start + SWUNG_CLOSE_DELAY));
+    assert!(table.closes_due(later + SWUNG_CLOSE_DELAY));
 }
 
 #[test]

@@ -1,6 +1,14 @@
 use super::*;
 use eq_client_core::stamp::Stamped;
 
+/// A hinged door's swing: a quarter turn, in EQ heading units.
+const QUARTER_TURN: f32 = eq_client_core::FULL_TURN / 4.0;
+
+/// Where a door first drawn now stands turned.
+fn stands(door: &Door, generation: GameDialect) -> f32 {
+    turned(door, generation, None, None, 0.0)
+}
+
 fn model_with_radius(radius: Option<f32>) -> Model {
     Model {
         primitives: Vec::new(),
@@ -233,7 +241,7 @@ fn a_click_point_lies_on_the_door_as_drawn_mid_swing() {
     let entity = DoorEntity {
         id: definition.id,
         model: "TEST".into(),
-        swing: 0.0,
+        turned: 0.0,
         slide: 0.0,
         definition: definition.clone(),
         collider: None,
@@ -459,24 +467,51 @@ fn a_titanium_hinge_spawned_opening_swings_open_at_the_programs_rate() {
     // Read R49-28b: spawn states 1 and 2 both swing open from the base.
     for state in [1, 2] {
         door.state_at_spawn = state;
-        assert_eq!(
-            hinge_target(&door, GameDialect::Titanium),
-            Some(QUARTER_TURN)
-        );
-        assert_eq!(hinge_target(&door, GameDialect::Rof2), Some(QUARTER_TURN));
+        assert_eq!(stands(&door, GameDialect::Titanium), QUARTER_TURN);
+        assert_eq!(stands(&door, GameDialect::Rof2), QUARTER_TURN);
     }
+    // 8 a step of ms x 0.02: a quarter turn in 0.8 s, not sooner.
+    let frame = |at| turned(&door, GameDialect::Titanium, None, Some(at), 0.1);
+    let swing = (0..7).fold(0.0, |at, _| frame(at));
+    assert!(swing < QUARTER_TURN);
+    assert_eq!(frame(swing), QUARTER_TURN);
     // EQMac keeps its own reading of the received state.
     door.state_at_spawn = 2;
-    assert_eq!(hinge_target(&door, GameDialect::EqMac), None);
+    assert!(!swings(&door, GameDialect::EqMac));
+    assert_eq!(stands(&door, GameDialect::EqMac), 0.0);
     door.state_at_spawn = 3;
-    assert_eq!(hinge_target(&door, GameDialect::Titanium), Some(0.0));
-    // 8 a step of ms x 0.02: a quarter turn in 0.8 s, not sooner.
-    let mut swing = 0.0;
-    for _ in 0..7 {
-        swing = advance_hinge(swing, QUARTER_TURN, 0.1);
+    assert_eq!(stands(&door, GameDialect::Titanium), 0.0);
+}
+
+#[test]
+fn a_drawbridge_falls_across_the_gap_it_faces_and_rises_slower() {
+    let mut door = sliding_door();
+    door.open_type = 30;
+    let end = |door: &Door, turned: f32| posed(door, turned, Vec3::ZERO).rotation * Vec3::Y;
+    let near = |a: Vec3, b: Vec3| assert!((a - b).length() < 1e-4, "{a} {b}");
+    // Its model stands up, and its top comes down on the side it faces.
+    for heading in [0.0, 128.0, 300.0] {
+        door.position.heading = heading;
+        let faces = Quat::from_rotation_y(eq_client_core::static_yaw(heading)) * Vec3::X;
+        near(end(&door, 0.0), Vec3::Y);
+        near(end(&door, stands(&door, GameDialect::Titanium)), Vec3::Y);
+        near(end(&door, -QUARTER_TURN), faces);
+        near(end(&door, -64.0), (faces + Vec3::Y).normalize());
+        // One placed tipped starts from there: 64 leans back.
+        door.incline = 64;
+        near(end(&door, 0.0), (Vec3::Y - faces).normalize());
+        near(end(&door, -64.0), Vec3::Y);
+        door.incline = 0;
     }
-    assert!(swing < QUARTER_TURN);
-    assert_eq!(advance_hinge(swing, QUARTER_TURN, 0.1), QUARTER_TURN);
+    // Down at 200 a second and up at 80; the Mac era's rule isn't known.
+    let frame = |door: &Door, at| turned(door, GameDialect::Titanium, None, Some(at), 0.1);
+    door.action = Some(2);
+    assert_eq!(stands(&door, GameDialect::Titanium), -QUARTER_TURN);
+    assert_eq!(stands(&door, GameDialect::EqMac), 0.0);
+    assert!((frame(&door, 0.0) + 20.0).abs() < 1e-3);
+    door.action = Some(3);
+    assert!((frame(&door, -QUARTER_TURN) + 120.0).abs() < 1e-3);
+    assert!(!swings(&door, GameDialect::Titanium), "no hinge");
 }
 
 #[test]
@@ -510,17 +545,19 @@ fn a_route_may_open_only_a_hinged_door_open_or_shut() {
             GameDialect::Titanium
         ));
     }
-    assert!(!swings(
-        &eq_client_core::doors::Door {
-            incline: 90,
-            ..door
-        },
-        GameDialect::Titanium
-    ));
+    // One placed tipped swings all the same; the Mac era's isn't known to.
+    let tipped = eq_client_core::doors::Door {
+        incline: 90,
+        ..door.clone()
+    };
+    door.action = Some(2);
+    assert!(swings(&door, GameDialect::EqMac));
+    assert!(swings(&tipped, GameDialect::Titanium));
+    assert!(!swings(&tipped, GameDialect::EqMac));
 }
 
 #[test]
-fn hinge_endpoints_reverse_without_overshooting_and_unknown_types_stay_unknown() {
+fn hinge_endpoints_reverse_without_overshooting_and_unknown_actions_hold() {
     let bytes = [0u8; 80];
     let eq_client_core::doors::DoorUpdate::Spawn(mut doors) =
         eq_client_core::doors::decode(0x4c24, &bytes)
@@ -530,50 +567,46 @@ fn hinge_endpoints_reverse_without_overshooting_and_unknown_types_stay_unknown()
         panic!("spawn")
     };
     let door = &mut doors[0];
-    assert_eq!(hinge_target(door, GameDialect::Titanium), Some(0.0));
+    assert_eq!(stands(door, GameDialect::Titanium), 0.0);
     let shut_action = door.action;
     door.action = Some(2);
-    let swing = hinge_target(door, GameDialect::Titanium).unwrap();
+    let swing = stands(door, GameDialect::Titanium);
     assert_eq!(swing, QUARTER_TURN);
-    door.open_type = 5;
-    assert_eq!(hinge_target(door, GameDialect::Titanium), Some(-swing));
     // A door first drawn while the server holds it open is drawn at its
     // open pose, so a walk reads its hinge as fully swung, whichever way
     // it turns; one drawn shut reads 0.
-    for open_type in [0, 5] {
+    let part = |door: &Door| {
+        let turned = stands(door, GameDialect::Titanium);
+        passage_fraction(door, GameDialect::Titanium, turned, (0.0, None))
+    };
+    for (open_type, open) in [(0, swing), (5, -swing)] {
         door.open_type = open_type;
-        let open = open_swing(door).unwrap();
-        assert_eq!(
-            hinge_fraction(hinge_target(door, GameDialect::Titanium).unwrap(), open),
-            1.0
-        );
+        assert_eq!(stands(door, GameDialect::Titanium), open);
+        assert_eq!(part(door), Some(1.0));
         let shut = eq_client_core::doors::Door {
             action: shut_action,
             ..door.clone()
         };
-        assert_eq!(
-            hinge_fraction(hinge_target(&shut, GameDialect::Titanium).unwrap(), open),
-            0.0
-        );
+        assert_eq!(part(&shut), Some(0.0));
     }
-    door.open_type = 5;
-    let partway = advance_hinge(0.0, swing, 0.1);
+    door.open_type = 0;
+    let turn = Turn::of(door).unwrap();
+    let partway = advance_turn(0.0, &turn, true, 0.1);
     assert!(partway > 0.0 && partway < swing);
-    assert_eq!(advance_hinge(partway, 0.0, 0.1), 0.0);
-    assert_eq!(advance_hinge(0.0, swing, 5.0), partway);
-    let mut turned = 0.0;
-    for _ in 0..10 {
-        turned = advance_hinge(turned, swing, 0.1);
-    }
-    assert_eq!(turned, swing);
+    assert_eq!(advance_turn(partway, &turn, false, 0.1), 0.0);
+    assert_eq!(advance_turn(0.0, &turn, true, 5.0), partway);
+    let opened = (0..10).fold(0.0, |at, _| advance_turn(at, &turn, true, 0.1));
+    assert_eq!(opened, swing);
+    // An action nobody knows leaves it where it stands.
     door.action = Some(255);
-    assert_eq!(hinge_target(door, GameDialect::Titanium), None);
+    assert_eq!(
+        turned(door, GameDialect::Titanium, None, Some(partway), 0.1),
+        partway
+    );
+    assert!(!swings(door, GameDialect::Titanium));
     door.action = Some(2);
     door.open_type = 59;
-    assert_eq!(hinge_target(door, GameDialect::Titanium), None);
-    door.open_type = 5;
-    door.incline = 1;
-    assert_eq!(hinge_target(door, GameDialect::Titanium), None);
+    assert_eq!(stands(door, GameDialect::Titanium), 0.0);
 }
 
 #[test]

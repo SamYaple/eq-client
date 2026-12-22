@@ -1,7 +1,8 @@
 //! Local-model presentation of server-defined doors. Door actions remain separate from placement.
 use bevy::prelude::*;
 use eq_client_core::doors::{
-    DoorCommand, DoorRadius, Slide, Solidity, Vertical, titanium::rider_reach,
+    DoorCommand, DoorRadius, Slide, Solidity, Vertical,
+    titanium::{Turn, TurnAxis, rider_reach},
 };
 use eq_client_core::movement::{CollisionMesh, Lift};
 use eq_client_core::{
@@ -247,14 +248,15 @@ fn collider(model: &Model, transform: &Transform) -> Option<Arc<CollisionMesh>> 
     }
 }
 
-/// A drawn door, with how far it has swung or slid and its collider.
+/// A drawn door, with how far it has turned or slid and its collider.
 #[derive(Component)]
 pub struct DoorEntity {
     /// The door's ID in the zone's door table.
     pub id: u8,
     model: String,
-    /// How far the door has swung from its placed heading, in EQ heading units.
-    swing: f32,
+    /// How far the door has turned from its placed pose, in 512ths of a turn
+    /// about its [`Turn`]'s axis.
+    turned: f32,
     /// How far the door has slid from its placed position, in world units.
     slide: f32,
     definition: Door,
@@ -262,12 +264,12 @@ pub struct DoorEntity {
 }
 
 impl DoorEntity {
-    /// How far open a hinged door is drawn, as `Hinges` records it; None for
-    /// a door that does not swing.
+    /// How far open a turning door is drawn, as `Hinges` records it; None for
+    /// a door that does not turn.
     #[cfg(any(test, feature = "testing"))]
     #[must_use]
     pub fn hinge_open(&self) -> Option<f32> {
-        open_swing(&self.definition).map(|open| hinge_fraction(self.swing, open))
+        Turn::of(&self.definition).map(|turn| turn_fraction(self.turned, &turn))
     }
 }
 
@@ -283,13 +285,13 @@ impl DoorEntity {
         let mut previous = self.definition.clone();
         previous.action = definition.action;
         let replaced = previous != *definition;
-        if let Some(fraction) = hinge {
-            self.swing = open_swing(definition).unwrap_or(0.0) * fraction;
-        } else if replaced {
-            self.swing = hinge_target(definition, generation).unwrap_or(0.0);
-        } else if let Some(target) = hinge_target(definition, generation) {
-            self.swing = advance_hinge(self.swing, target, seconds);
-        }
+        self.turned = turned(
+            definition,
+            generation,
+            hinge,
+            (!replaced).then_some(self.turned),
+            seconds,
+        );
         let (distance, slide) = slide_pose(
             definition,
             generation,
@@ -298,7 +300,7 @@ impl DoorEntity {
         );
         self.slide = distance;
         self.definition = definition.clone();
-        posed(definition, self.swing, slide + rise(lift))
+        posed(definition, self.turned, slide + rise(lift))
     }
 }
 
@@ -441,9 +443,6 @@ pub fn tell_radii(
 #[derive(Resource, Default)]
 pub struct Hinges(pub BTreeMap<u8, f32>);
 
-/// A hinged door's swing: a quarter turn, in EQ heading units.
-pub const QUARTER_TURN: f32 = eq_client_core::FULL_TURN / 4.0;
-
 /// Which end a door stands at or heads for, by its generation's rule:
 /// Titanium's mover ([`eq_client_core::doors::titanium::endpoint`]: a door
 /// spawned in state 1 or 2 opens from its base, read R49-28b), inferred for
@@ -456,41 +455,52 @@ pub fn endpoint(door: &Door, generation: GameDialect) -> Option<bool> {
     }
 }
 
-/// Hinged types turn a quarter of the way around, to opposite sides, from their
-/// placed heading. The turn is in EQ's own heading units, so it shows the right
-/// way round in the renderer like every other heading. Other mechanisms need
-/// their own motion.
-fn hinge_target(door: &Door, generation: GameDialect) -> Option<f32> {
-    let open = open_swing(door)?;
-    Some(if endpoint(door, generation)? {
-        open
-    } else {
-        0.0
-    })
+/// How this generation draws the door turning, if it does: as the program
+/// turns each type, hinges about the vertical and drawbridges, levers and
+/// pendulums about their own level axis. The Mac era's client is known only
+/// to swing an upright door on its hinge.
+fn turn_of(door: &Door, generation: GameDialect) -> Option<Turn> {
+    let rules = eq_client_state::generations::dialect(generation);
+    Turn::of(door)
+        .filter(|turn| rules.draws_slides || turn.axis == TurnAxis::Heading && door.incline == 0)
 }
 
-/// How far a hinged door turns from its placed heading to stand open.
-fn open_swing(door: &Door) -> Option<f32> {
-    if door.incline != 0 {
-        return None;
+/// How far the door is turned a frame after `previous`, or for a door first
+/// drawn, where it stands at once. `hinge` is how far open the Mac era's own
+/// hinge stands, which says it all.
+fn turned(
+    door: &Door,
+    generation: GameDialect,
+    hinge: Option<f32>,
+    previous: Option<f32>,
+    seconds: f32,
+) -> f32 {
+    let Some(turn) = turn_of(door, generation) else {
+        return 0.0;
+    };
+    if let Some(fraction) = hinge {
+        return turn.by * fraction;
     }
-    match door.open_type {
-        0..=4 | 8 => Some(QUARTER_TURN),
-        5..=7 => Some(-QUARTER_TURN),
-        _ => None,
+    match (previous, endpoint(door, generation)) {
+        (Some(current), Some(open)) => advance_turn(current, &turn, open, seconds),
+        (Some(current), None) => current,
+        (None, Some(true)) => turn.by,
+        (None, _) => 0.0,
     }
 }
 
-/// Whether the generation models this ordinary hinge, in either endpoint.
-/// Scripted passage eligibility also includes the separately modeled slide.
+/// Whether the generation models this door's swing out of the way, at either
+/// end. Scripted passage eligibility also includes the separately modeled
+/// slide.
 pub fn swings(door: &Door, generation: GameDialect) -> bool {
-    hinge_target(door, generation).is_some()
+    turn_of(door, generation).is_some_and(|turn| turn.axis == TurnAxis::Heading)
+        && endpoint(door, generation).is_some()
 }
 
 /// Whether a route may open this door: any whose motion out of the way is
 /// drawn, whether it swings, slides, rises or sinks. Lifts, which carry the
-/// player instead, buttons, which only give a little, and mechanisms whose
-/// motion isn't known remain obstacles.
+/// player instead, buttons, which only give a little, what only tips, and
+/// mechanisms whose motion isn't known remain obstacles.
 pub fn route_usable(door: &Door, solidity: Solidity, generation: GameDialect) -> bool {
     /// How far a button gives (types 45 and 109), which opens no way.
     const NUDGE: f32 = 1.0;
@@ -509,11 +519,11 @@ pub fn route_usable(door: &Door, solidity: Solidity, generation: GameDialect) ->
 fn passage_fraction(
     door: &Door,
     generation: GameDialect,
-    swing: f32,
+    turned: f32,
     (slide, rise): (f32, Option<f32>),
 ) -> Option<f32> {
-    if let Some(open) = open_swing(door) {
-        return Some(hinge_fraction(swing, open));
+    if let Some(turn) = turn_of(door, generation) {
+        return Some(turn_fraction(turned, &turn));
     }
     if !eq_client_state::generations::dialect(generation).routes_through_moved_doors {
         return None;
@@ -561,17 +571,17 @@ fn slide_pose(
     )
 }
 
-/// Heading units a hinged door (types 0-8) swings in a second, both ways:
-/// 8 a step of elapsed ms x 0.02, so a quarter turn in 0.8 s (0x4368b3,
-/// read R49-28b).
-const HINGE_SPEED: f32 = 8.0 * 20.0;
-
-/// A hinged door's swing toward `target` over a frame, at the program's
-/// rate; it drives no packets. A frame swings the hinge by at most a tenth
-/// of a second's turn, and the last one lands it exactly on its target, so a
-/// walk waiting for the swing to end sees it end.
-pub fn advance_hinge(current: f32, target: f32, seconds: f32) -> f32 {
-    advance_toward(current, target, seconds, HINGE_SPEED)
+/// Where a door turned by `current` stands a frame later, on its way open or
+/// shut at the program's rate (0x4368b3); it drives no packets. A frame turns
+/// it by at most a tenth of a second's turn, and the last one lands it exactly
+/// on its end, so a walk waiting for the turn to end sees it end.
+pub fn advance_turn(current: f32, turn: &Turn, open: bool, seconds: f32) -> f32 {
+    let (target, speed) = if open {
+        (turn.by, turn.open_speed)
+    } else {
+        (0.0, turn.close_speed)
+    };
+    advance_toward(current, target, seconds, speed)
 }
 
 fn advance_toward(current: f32, target: f32, seconds: f32, speed: f32) -> f32 {
@@ -586,18 +596,31 @@ fn advance_toward(current: f32, target: f32, seconds: f32, speed: f32) -> f32 {
     }
 }
 
-/// How far a hinge swung this far stands toward its open swing, 0 to 1.
-fn hinge_fraction(swing: f32, open: f32) -> f32 {
-    (swing / open).clamp(0.0, 1.0)
+/// How far a door turned this far stands toward its open end, 0 to 1.
+fn turn_fraction(turned: f32, turn: &Turn) -> f32 {
+    (turned / turn.by).clamp(0.0, 1.0)
 }
 
 /// The same transform positions the model, pick mesh and collision mesh.
-fn posed(door: &Door, swing: f32, slide: Vec3) -> Transform {
+fn posed(door: &Door, turned: f32, slide: Vec3) -> Transform {
+    let (heading, tipped) = match Turn::of(door).map(|turn| turn.axis) {
+        Some(TurnAxis::Heading) => (turned, 0.0),
+        Some(TurnAxis::Incline) => (0.0, turned),
+        None => (0.0, 0.0),
+    };
     let mut transform = placement(door);
-    transform.rotation =
-        Quat::from_rotation_y(eq_client_core::static_yaw(door.position.heading + swing));
+    transform.rotation = orientation(door.position.heading + heading, door.tipped() + tipped);
     transform.translation += slide;
     transform
+}
+
+/// How a door's model stands, in the renderer's frame: tipped about its own
+/// level axis, then turned to its heading. A positive tip raises the side the
+/// door faces, its model's +X (graphics DLL 0x1018fd90; the direction agrees
+/// with what lies along the slopes of the Rathe Mountains).
+fn orientation(heading: f32, tipped: f32) -> Quat {
+    let tip = tipped / eq_client_core::FULL_TURN * std::f32::consts::TAU;
+    Quat::from_rotation_y(eq_client_core::static_yaw(heading)) * Quat::from_rotation_z(tip)
 }
 
 /// Nearest usable server definition in this admission with its distance, which
@@ -712,7 +735,7 @@ pub fn model_key(name: &str) -> String {
 fn placement(door: &eq_client_core::doors::Door) -> Transform {
     Transform {
         translation: Vec3::from_array(eq_client_core::render_position(door.position)),
-        rotation: Quat::from_rotation_y(eq_client_core::static_yaw(door.position.heading)),
+        rotation: orientation(door.position.heading, door.tipped()),
         scale: Vec3::splat(f32::from(door.size) / 100.0),
     }
 }
@@ -758,7 +781,7 @@ pub fn reconcile(
             let lift = doors.lift_offset(door.id, now);
             let next = door.update_pose(definition, generation, (hinge, lift), time.delta_secs());
             if let Some(fraction) =
-                passage_fraction(definition, generation, door.swing, (door.slide, lift))
+                passage_fraction(definition, generation, door.turned, (door.slide, lift))
             {
                 hinges.0.insert(door.id, fraction);
             }
@@ -800,19 +823,17 @@ pub fn reconcile(
         let Some(model) = models.0.get(&model_key(&door.model)) else {
             continue;
         };
-        let swing = state
-            .world()
-            .doors()
-            .hinge_fraction(id)
-            .and_then(|fraction| open_swing(door).map(|open| open * fraction))
-            .unwrap_or_else(|| hinge_target(door, generation).unwrap_or(0.0));
+        let turned = turned(door, generation, doors.hinge_fraction(id), None, 0.0);
         let (slide, offset) = slide_pose(door, generation, None, 0.0);
-        if let Some(fraction) =
-            passage_fraction(door, generation, swing, (slide, doors.lift_offset(id, now)))
-        {
+        if let Some(fraction) = passage_fraction(
+            door,
+            generation,
+            turned,
+            (slide, doors.lift_offset(id, now)),
+        ) {
             hinges.0.insert(id, fraction);
         }
-        let transform = posed(door, swing, offset + rise(doors.lift_offset(id, now)));
+        let transform = posed(door, turned, offset + rise(doors.lift_offset(id, now)));
         let collider = collider(model, &transform);
         obstacles.extend(
             collider
@@ -834,7 +855,7 @@ pub fn reconcile(
                 DoorEntity {
                     id,
                     model: model_key(&door.model),
-                    swing,
+                    turned,
                     slide,
                     definition: door.clone(),
                     collider,

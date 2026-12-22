@@ -3517,6 +3517,28 @@ pub fn harmless_drop(client: InstalledClient, world: &ClientWorld) -> f32 {
     })
 }
 
+/// How high an edge a route may lead the player's own stride up onto, on dry
+/// ground and upright: what their walk climbs ([`walking`]), less a little for
+/// a body wider than the estimate and for ground that isn't level before it.
+/// 0 for a program that doesn't lift the body over what it walks into, which
+/// climbs no more than a step.
+#[must_use]
+pub fn stride_up(client: InstalledClient, world: &ClientWorld, body: &PlayerBody) -> f32 {
+    const SPARE: f32 = 0.25;
+    let race = world.player().map_or(0, |player| player.race);
+    if client.falls().is_none_or(|falls| falls.edge_lift.is_none()) {
+        return 0.0;
+    }
+    let physics = walking(
+        physics(client, world.zone_gravity()),
+        client,
+        body,
+        race,
+        (true, false),
+    );
+    (physics.reach() - SPARE).max(0.0)
+}
+
 /// Says in the chat what a landing that hurt did, in the installed client's
 /// lines where its program's are read: the damage, then, on a fall the
 /// player lives through, the second line.

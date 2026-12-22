@@ -3,7 +3,7 @@
 //! where one's end tucks under the other's, come out as pieces apart. Each is
 //! tried once, at the build, and joins its two pieces for every route.
 
-use super::drops::{THINNING, over_outline, samples};
+use super::ledges::{THINNING, over_outline, samples};
 use super::{NavMesh, Outline, Seam, cell_of};
 use crate::movement::{
     CollisionWorld, MAX_GROUNDED_STEP,

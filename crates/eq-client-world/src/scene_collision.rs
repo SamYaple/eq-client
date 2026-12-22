@@ -280,11 +280,13 @@ fn walked_islands(zone: &ZoneAsset, mesh: &NavMesh) -> Vec<u32> {
 /// down to it. A floor the mesh doesn't cover (no collision under it) can't
 /// be walked to.
 fn walked_to(mesh: &NavMesh, walked: &[u32], feet: Vec3) -> bool {
+    // Up none: how high one's stride takes them is the player's own.
+    let down = eq_client_core::movement::Ledges::off(eq_client_core::movement::HARMLESS_DROP);
     mesh.locate(feet).is_some_and(|(polygon, _)| {
         let island = mesh.island_of(polygon);
         walked
             .iter()
-            .any(|&from| mesh.island_reaches(from, island, eq_client_core::movement::HARMLESS_DROP))
+            .any(|&from| mesh.island_reaches(from, island, down))
     })
 }
 

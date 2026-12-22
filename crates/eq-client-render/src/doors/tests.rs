@@ -227,9 +227,10 @@ fn nearby_doors_reuse_meshes_and_disappear_on_disconnect_or_model_change() {
 #[test]
 fn an_opened_door_swings_shut_on_the_clients_own_timer() {
     use eq_client_core::doors::DoorUpdate;
-    // Type 0 returns 10 s after the action (eqgame.exe 0x48faa5).
+    // Type 0 returns 10 s after it stands open (eqgame.exe 0x48faa5), and
+    // swings for 0.8 s first.
     let opened = std::time::Instant::now()
-        .checked_sub(std::time::Duration::from_secs(10))
+        .checked_sub(std::time::Duration::from_secs(11))
         .expect("the clock has run longer than the delay");
     let mut state = crate::online::OnlineState::new(true);
     let spawn = eq_client_core::doors::decode(0x4c24, &[0u8; 80])

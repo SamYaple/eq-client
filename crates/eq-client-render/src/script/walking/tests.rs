@@ -481,7 +481,7 @@ fn exit_selection_skips_an_unreachable_nearby_floor() {
         1.0,
         &[],
         &Arc::default(),
-        0.0,
+        Ledges::default(),
         None,
         &stop,
     )
@@ -498,7 +498,7 @@ fn exit_selection_skips_an_unreachable_nearby_floor() {
             1.0,
             &[],
             &Arc::default(),
-            0.0,
+            Ledges::default(),
             None,
             &stop
         )

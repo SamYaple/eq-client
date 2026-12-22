@@ -2,10 +2,10 @@
 //! ledges, run a budget at a time, then the funnel through the edges they
 //! share.
 
-use super::NavMesh;
 use super::water::{STROKE_TOLL, Stroke, Water};
+use super::{LedgeLink, NavMesh};
 use crate::movement::{
-    CollisionWorld, Lifts, MAX_GROUNDED_STEP, Passage,
+    CollisionWorld, Ledges, Lifts, MAX_GROUNDED_STEP, Passage,
     path::{CLEARANCE, DOOR_TOLL, LIFT_TOLL},
 };
 use glam::{Vec2, Vec3};
@@ -41,7 +41,7 @@ const LOOK: f32 = 4.0;
 /// for the wait, so a route takes none of them to save a few steps.
 pub(super) fn passage_cost(passage: Option<Passage>, start: Vec3, end: Vec3) -> f32 {
     match passage {
-        None | Some(Passage::Board(_) | Passage::Alight(_)) => start.distance(end),
+        None | Some(Passage::Board(_) | Passage::Alight(_) | Passage::Climb) => start.distance(end),
         Some(Passage::Door(_)) => start.distance(end) + DOOR_TOLL,
         Some(Passage::Pad) => DOOR_TOLL,
         Some(Passage::Ride(_)) => start.distance(end) + LIFT_TOLL,
@@ -60,8 +60,8 @@ enum Via {
     Link(usize),
     /// Over a strip by the mesh's seam.
     Seam(u32),
-    /// Off a ledge by the mesh's drop.
-    Drop(u32),
+    /// Off a ledge or up one by the mesh's way.
+    Ledge(u32),
     /// A collision-checked walk through a doorway, or a pad or lift.
     Ground(usize),
     /// Through water, past two places on the way.
@@ -73,8 +73,9 @@ enum Via {
 pub(super) enum Crossing {
     /// Across an edge two polygons share.
     Edge(Portal),
-    /// Off a ledge: walk to `top`, then step off and land at `landing`.
-    Drop { top: Vec3, landing: Vec3 },
+    /// Off a ledge or up one: walk to `start`, then step off or stride up and
+    /// stand at `end`.
+    Ledge { start: Vec3, end: Vec3 },
     /// A grounded walk between islands, possibly through a listed doorway,
     /// or a step onto a pad and its arrival.
     Ground {
@@ -95,8 +96,7 @@ impl Crossing {
     pub const fn stretch(&self) -> (Vec3, Vec3) {
         match *self {
             Self::Edge(Portal { left, right }) => (left, right),
-            Self::Drop { top, landing } => (top, landing),
-            Self::Ground { start, end, .. } => (start, end),
+            Self::Ground { start, end, .. } | Self::Ledge { start, end } => (start, end),
             Self::Swim { from, to, .. } => (from, to),
         }
     }
@@ -200,9 +200,9 @@ pub(super) struct PolygonSearch {
     areas: Areas,
     /// The estimate past which the search gives up.
     limit: f32,
-    /// How deep a drop of the mesh's the search takes.
-    drops: f32,
-    /// The zone's lifts, which come down on some of the drops' landings.
+    /// How far over a ledge of the mesh's the search goes.
+    ledges: Ledges,
+    /// The zone's lifts, which come down where some of those ways end.
     lifts: Arc<Lifts>,
     ground_links: Vec<GroundLink>,
     /// Where each pad is stepped on, and the least way on to the goal from
@@ -268,13 +268,13 @@ pub(super) enum Corridor {
 impl PolygonSearch {
     /// A search from `start` on polygon `from` to `goal` on polygon `to`,
     /// with the distance still to go weighed `weight` times; it may
-    /// step off ledges no deeper than `drops`.
+    /// go off `ledges` and up them.
     pub fn new(
         (start, from): (Vec3, u32),
         (goal, to): (Vec3, u32),
         weight: f32,
         areas: Areas,
-        drops: f32,
+        ledges: Ledges,
     ) -> Self {
         Self {
             goal,
@@ -282,7 +282,7 @@ impl PolygonSearch {
             weight,
             areas,
             limit: f32::INFINITY,
-            drops,
+            ledges,
             lifts: Arc::default(),
             ground_links: Vec::new(),
             pads: Vec::new(),
@@ -331,7 +331,7 @@ impl PolygonSearch {
             .fold(at.distance(self.goal), f32::min)
     }
 
-    /// Takes no drop that lands under one of `lifts`.
+    /// Takes no way over a ledge that ends under one of `lifts`.
     pub fn with_lifts(mut self, lifts: Arc<Lifts>) -> Self {
         self.lifts = lifts;
         self
@@ -413,7 +413,7 @@ impl PolygonSearch {
                 let Step { to, entry, via, .. } = step;
                 let edge = match via {
                     Via::Link(k) => Some(k),
-                    Via::Seam(_) | Via::Drop(_) | Via::Ground(_) | Via::Swim(_) => None,
+                    Via::Seam(_) | Via::Ledge(_) | Via::Ground(_) | Via::Swim(_) => None,
                 };
                 if self.done.contains(&to)
                     || (step.spare && refused != edge)
@@ -457,6 +457,15 @@ impl PolygonSearch {
         Corridor::Searching
     }
 
+    /// Whether the walker takes the way `link` over a ledge. Up one they go
+    /// upright, raised to its height before they are over it: a ducked body's
+    /// stride takes it over no edge.
+    fn takes(&self, link: &LedgeLink) -> bool {
+        let raised = link.start.with_y(link.end.y);
+        self.ledges.take(link.rise())
+            && (link.rise() <= 0.0 || self.areas.ducked(raised, link.end) <= 0.0)
+    }
+
     /// The moves off polygon `at` by other ways than its shared edges.
     fn leaps(&self, mesh: &NavMesh, at: u32) -> Vec<Step> {
         // Over a strip the mesh leaves out.
@@ -471,23 +480,23 @@ impl PolygonSearch {
                 spare: false,
             }
         });
-        // Off a ledge: walked to its top, then the drop's own way to its
-        // landing, as the grid charges a drop step.
-        let drops = mesh
-            .drops_from
+        // Over a ledge: walked to where that starts, then its own way to its
+        // end, as the grid charges a drop step.
+        let ledges = mesh
+            .ledges_from
             .get(&at)
             .into_iter()
             .flatten()
-            .filter(|&&d| mesh.drops[d as usize].depth() <= self.drops)
+            .filter(|&&d| self.takes(&mesh.ledges[d as usize]))
             .filter(|&&d| !self.lifts.in_shaft(d))
             .map(|&d| {
-                let link = &mesh.drops[d as usize];
+                let link = &mesh.ledges[d as usize];
                 Step {
                     to: link.to,
-                    leave: link.top,
-                    entry: link.landing,
-                    extra: link.top.distance(link.landing),
-                    via: Via::Drop(d),
+                    leave: link.start,
+                    entry: link.end,
+                    extra: link.start.distance(link.end),
+                    via: Via::Ledge(d),
                     spare: false,
                 }
             });
@@ -505,7 +514,7 @@ impl PolygonSearch {
                 via: Via::Ground(index),
                 spare: false,
             });
-        seams.chain(drops).chain(ground).collect()
+        seams.chain(ledges).chain(ground).collect()
     }
 
     /// The strokes off place `at`, which the way comes to at `point`.
@@ -547,7 +556,7 @@ impl PolygonSearch {
 
     /// The steps taken: the edges crossed, each set left then right by the
     /// polygon it leaves (its centre lies behind the edge, so the sides never
-    /// depend on how the corridor bent before it), and the drops.
+    /// depend on how the corridor bent before it), and the ways over ledges.
     fn edges(&self, mesh: &NavMesh) -> Vec<Crossing> {
         let mut edges = Vec::new();
         let mut at = self.to;
@@ -584,11 +593,11 @@ impl PolygonSearch {
                     });
                     continue;
                 }
-                Via::Drop(d) => {
-                    let link = &mesh.drops[d as usize];
-                    edges.push(Crossing::Drop {
-                        top: link.top,
-                        landing: link.landing,
+                Via::Ledge(d) => {
+                    let link = &mesh.ledges[d as usize];
+                    edges.push(Crossing::Ledge {
+                        start: link.start,
+                        end: link.end,
                     });
                     continue;
                 }

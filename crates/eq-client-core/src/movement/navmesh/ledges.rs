@@ -1,9 +1,10 @@
-//! Ways off ledges: points along the mesh's outline where the walker's own
+//! Ways over ledges: points along the mesh's outline where the walker's own
 //! drop, a grid cell straight out over the edge, lands it on a lower polygon
-//! within the drop limit.
+//! within the drop limit; and back up from there, where the ledge is no higher
+//! than a walker's stride takes it and no floor joins the two.
 
-use super::{DropLink, NavMesh, Outline};
-use crate::movement::path::{CELL, MAX_DROP, drop};
+use super::{LedgeLink, NavMesh, Outline};
+use crate::movement::path::{CELL, MAX_DROP, climb, drop};
 use crate::movement::{CollisionWorld, MAX_GROUNDED_STEP};
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
@@ -16,21 +17,30 @@ pub(super) const DROP_SPACING: f32 = 1.0;
 pub(super) const THINNING: f32 = 4.0;
 /// How far inside its polygon a drop starts, so it starts on the floor.
 const INSIDE: f32 = 0.1;
+/// The highest ledge a way up is found for: past what any walker's stride
+/// takes it up onto. How high one's does is [`Ledges::up`].
+///
+/// [`Ledges::up`]: crate::movement::Ledges::up
+pub(super) const MAX_CLIMB: f32 = 7.5;
 
-/// The ways off the ledges of `mesh` for a walker `height` tall, tried on
-/// `threads` threads in `world`, and how many stretches of outline were
+/// The ways over the ledges of `mesh` for walkers of its three `sizes`, tried
+/// on `threads` threads in `world`, and how many stretches of outline were
 /// refused for a panic; None when `cancelled` turns true first.
 pub(super) fn links(
     mesh: &NavMesh,
     world: &CollisionWorld,
-    height: f32,
+    sizes: [f32; 3],
     threads: usize,
     cancelled: &(dyn Fn() -> bool + Sync),
-) -> Option<(Vec<DropLink>, usize)> {
+) -> Option<(Vec<LedgeLink>, usize)> {
     let (found, refused) = over_outline(mesh, threads, cancelled, &|stretch| {
-        stretch_links(mesh, world, stretch, height)
+        let fits = mesh.polygons[stretch.polygon as usize].fits;
+        stretch_links(mesh, world, stretch, sizes[usize::from(fits.tallest())])
     })?;
-    Some((thin(found.into_iter()), refused))
+    let (ups, downs) = found.into_iter().partition(|link| link.rise() > 0.0);
+    let mut links = thin(downs);
+    links.extend(thin(ups));
+    Some((links, refused))
 }
 
 /// What `each` finds at every stretch of `mesh`'s outline, in the outline's
@@ -82,13 +92,14 @@ pub(super) fn over_outline<T: Clone + Send>(
     Some((found.into_iter().flatten().collect(), refused))
 }
 
-/// The drops along one stretch of outline, a [`DROP_SPACING`] apart.
+/// The drops along one stretch of outline, a [`DROP_SPACING`] apart, each with
+/// the way back up where there is one.
 pub(super) fn stretch_links(
     mesh: &NavMesh,
     world: &CollisionWorld,
     stretch: &Outline,
     height: f32,
-) -> Vec<DropLink> {
+) -> Vec<LedgeLink> {
     let flat = |v: Vec3| Vec2::new(v.x, v.z);
     let polygon = &mesh.polygons[stretch.polygon as usize];
     #[allow(clippy::cast_precision_loss)] // A polygon has a few corners.
@@ -108,6 +119,8 @@ pub(super) fn stretch_links(
             let ledge = ledge_at(world, at - Vec3::new(out.x, 0.0, out.y) * INSIDE, out)?;
             drop_from(mesh, world, stretch.polygon, &ledge, height)
         })
+        .flat_map(|off| [Some(off), back_up(mesh, world, off, height)])
+        .flatten()
         .collect()
 }
 
@@ -150,30 +163,49 @@ fn drop_from(
     from: u32,
     ledge: &Ledge,
     height: f32,
-) -> Option<DropLink> {
+) -> Option<LedgeLink> {
     let landing = drop(world, ledge.top, ledge.target, height, MAX_DROP)?;
     if ledge.top.y - landing.y <= MAX_GROUNDED_STEP {
         return None;
     }
     let (to, _) = mesh.locate(landing)?;
-    Some(DropLink {
+    Some(LedgeLink {
         from,
         to,
-        top: ledge.top,
-        landing,
+        start: ledge.top,
+        end: landing,
+    })
+}
+
+/// The way back up the drop `off`, by a stride of a walker `height` tall, where
+/// no floor joins its two ends: one that does is the better way.
+fn back_up(
+    mesh: &NavMesh,
+    world: &CollisionWorld,
+    off: LedgeLink,
+    height: f32,
+) -> Option<LedgeLink> {
+    if mesh.island_of(off.from) == mesh.island_of(off.to) {
+        return None;
+    }
+    climb(world, off.end, off.start, height, MAX_CLIMB).map(|end| LedgeLink {
+        from: off.to,
+        to: off.from,
+        start: off.end,
+        end,
     })
 }
 
 /// `links` with each kept only when no kept link between the same polygons
 /// leaves its ledge within [`THINNING`] of it.
-fn thin(links: impl Iterator<Item = DropLink>) -> Vec<DropLink> {
-    let mut kept: Vec<DropLink> = Vec::new();
+fn thin(links: Vec<LedgeLink>) -> Vec<LedgeLink> {
+    let mut kept: Vec<LedgeLink> = Vec::new();
     let mut by_pair: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
     for link in links {
         let pair = by_pair.entry((link.from, link.to)).or_default();
         if pair
             .iter()
-            .all(|&k| kept[k].top.distance(link.top) >= THINNING)
+            .all(|&k| kept[k].start.distance(link.start) >= THINNING)
         {
             pair.push(kept.len());
             kept.push(link);

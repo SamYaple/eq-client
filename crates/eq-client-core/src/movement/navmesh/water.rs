@@ -99,7 +99,7 @@ impl Shores {
         let threads = super::build_threads();
         let each = |outline: &Outline| along(mesh, &world, height, outline);
         let (mut all, _) =
-            super::drops::over_outline(mesh, threads, &|| false, &each).unwrap_or_default();
+            super::ledges::over_outline(mesh, threads, &|| false, &each).unwrap_or_default();
         let mut seen = HashSet::new();
         all.retain(|shore: &(Cell, Shore)| seen.insert((shore.0, shore.1.polygon)));
         let all: Vec<Shore> = all.into_iter().map(|(_, shore)| shore).collect();

@@ -275,6 +275,7 @@ pub(super) struct Planned {
     pub(super) legs: usize,
     pub(super) clear: usize,
     pub(super) drops: usize,
+    pub(super) climbs: usize,
     pub(super) repaired: usize,
     pub(super) fallback: &'static str,
 }
@@ -287,6 +288,7 @@ impl Planned {
                 legs,
                 clear,
                 drops,
+                climbs,
                 repaired,
                 fallback,
                 ..
@@ -295,6 +297,7 @@ impl Planned {
                 legs: *legs,
                 clear: *clear,
                 drops: *drops,
+                climbs: *climbs,
                 repaired: repaired.len(),
                 fallback: match fallback {
                     None => "none",
@@ -309,6 +312,7 @@ impl Planned {
                 legs: 0,
                 clear: 0,
                 drops: 0,
+                climbs: 0,
                 repaired: 0,
                 fallback: "none",
             },

@@ -1,0 +1,5 @@
+---
+features:
+  - "Drawbridges, levers and swinging pendulums now move, as in the drawbridges of Solusek's Eye."
+fixes:
+  - "Doors and objects that a zone places at a slant are drawn and stood on at that slant instead of level."

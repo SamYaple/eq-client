@@ -14,7 +14,7 @@ use eq_client_assets::{
 use eq_client_core::{
     WorldPosition,
     movement::{
-        CollisionWorld, Ducked, GridNavigator, Navigator, PathProgress, Route,
+        CollisionWorld, Ducked, GridNavigator, Ledges, Navigator, PathProgress, Route,
         Scope as SearchScope, SearchRequest,
         navmesh::{MeshNavigator, NavMesh},
         water::WetCaps,
@@ -244,12 +244,17 @@ pub(super) fn prepare(
 ) -> Result<bool, String> {
     // How far down it may step off a ledge. One that hurts would be held back
     // at the edge, so without leave for that no way takes it.
-    let drops = if !falls {
-        0.0
-    } else if script.allow_drops {
-        eq_client_core::movement::HARMLESS_DROP
+    let ledges = if falls {
+        Ledges {
+            down: if script.allow_drops {
+                eq_client_core::movement::HARMLESS_DROP
+            } else {
+                eq_client_movement::harmless_drop(client, online.world())
+            },
+            up: eq_client_movement::stride_up(client, online.world(), &body),
+        }
     } else {
-        eq_client_movement::harmless_drop(client, online.world())
+        Ledges::default()
     };
     let ducks = crate::motion::stance::ducked(client, online.world(), &body);
     // A zone line is walked into, not up to.
@@ -412,7 +417,7 @@ pub(super) fn prepare(
                             range,
                             &doors,
                             &ways,
-                            drops,
+                            ledges,
                             swims,
                             &cancellation,
                         )
@@ -473,7 +478,7 @@ pub(super) fn prepare(
     let feet = landing(world, &ways, feet, body.height);
     let standing = ways.lifts.standing(world, feet, body.height);
     let mut route = Route::new(feet, goal, range, body.height)
-        .with_drops(drops)
+        .with_ledges(ledges)
         .with_doors(openable_doors(online))
         .with_pads(ways.pads)
         .with_lifts(ways.lifts)
@@ -682,7 +687,7 @@ fn choose_exit(
     range: f32,
     doors: &[u8],
     ways: &Ways,
-    drops: f32,
+    ledges: Ledges,
     swims: Option<f32>,
     cancelled: &AtomicBool,
 ) -> Result<Vec3, String> {
@@ -748,7 +753,7 @@ fn choose_exit(
             doors: doors.to_vec(),
             pads: Arc::clone(&ways.pads),
             lifts: Arc::clone(&ways.lifts),
-            drops,
+            ledges,
             swims,
             ducks,
             scope: SearchScope::Whole,

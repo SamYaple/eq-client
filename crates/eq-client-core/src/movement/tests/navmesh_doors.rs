@@ -1,8 +1,8 @@
 //! Synthetic door-separated mesh islands, with the real collision step as judge.
 use super::*;
 use crate::movement::{
-    CollisionMesh, Navigator, Passage, PathProgress, Planned, Route, RouteSearch, RouteStep, Scope,
-    SearchRequest,
+    CollisionMesh, Ledges, Navigator, Passage, PathProgress, Planned, Route, RouteSearch,
+    RouteStep, Scope, SearchRequest,
 };
 use glam::Vec2;
 use std::sync::Arc;
@@ -56,7 +56,7 @@ fn search(
         doors,
         pads: Arc::default(),
         lifts: Arc::default(),
-        drops: 0.0,
+        ledges: Ledges::default(),
         swims: None,
         ducks: None,
         scope: Scope::Whole,
@@ -293,7 +293,7 @@ fn an_exact_place_does_not_arrive_on_the_floor_under_its_goal() {
         doors: Vec::new(),
         pads: Arc::default(),
         lifts: Arc::default(),
-        drops: 0.0,
+        ledges: Ledges::default(),
         swims: None,
         ducks: None,
         scope: Scope::Local,

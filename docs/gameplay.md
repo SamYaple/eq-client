@@ -84,6 +84,13 @@ units, under every standing body's climb; a small body ducking, or with its
 origin in water, climbs less than that, so a route may lead it to an edge
 its walk refuses until it stands or leaves the water.
 
+A route also strides up edges higher than that step where no floor leads up: as
+high as this player's own walk climbs, less half a unit, so 4 for a human of
+size 6. Nothing is pressed but forward. The mesh keeps such edges up to 7.5
+high where the body has room to pass over them. An edge that does stop the
+player is left out of the way found next. Another player being followed or
+attacked is not chased up one.
+
 Scripted walks can connect mesh islands beside a modeled usable door. Each
 connection must pass the ordinary collision walk with only that door removed;
 static walls, missing ground and other closed doors still block it. Following

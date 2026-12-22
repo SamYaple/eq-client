@@ -1033,7 +1033,7 @@ mod routes {
             doors,
             pads: Arc::default(),
             lifts: Arc::default(),
-            drops: 0.0,
+            ledges: crate::movement::Ledges::default(),
             swims: None,
             ducks: None,
             scope: Scope::Whole,
@@ -1978,21 +1978,22 @@ mod routes {
         found(run(&mut *search, &world, 256).0);
         assert_eq!(search.planned(), Planned::Grid);
     }
-    mod drops {
-        //! Ways off ledges, found at the build and taken by searches with
-        //! drops on.
+    mod ledges {
+        //! Ways off ledges and up them, found at the build and taken by
+        //! searches that ask for them.
 
-        use super::super::super::drops::{THINNING, over_outline, stretch_links};
-        use super::super::super::{DropLink, NavMesh};
+        use super::super::super::ledges::{THINNING, over_outline, stretch_links};
+        use super::super::super::{LedgeLink, NavMesh};
         use super::{block, floor, found, length, request, run, settings, zone};
         use crate::movement::path::{drop, walk};
         use crate::movement::{
-            CollisionMesh, CollisionWorld, Fallback, MAX_GROUNDED_STEP, Navigator, PathProgress,
-            Planned, RouteSearch, SearchRequest,
+            CollisionMesh, CollisionWorld, Fallback, MAX_GROUNDED_STEP, Navigator, Passage,
+            PathProgress, Planned, Route, RouteSearch, RouteStep, SearchRequest,
         };
         use glam::{Vec2, Vec3};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::Duration;
 
         /// A floor at y = 0 and a platform `high` tall over z < -5, with a
         /// ramp up to it at its far end when `ramp` is set.
@@ -2018,7 +2019,7 @@ mod routes {
 
         fn falling(start: Vec3, goal: Vec3) -> SearchRequest {
             SearchRequest {
-                drops: crate::movement::HARMLESS_DROP,
+                ledges: crate::movement::Ledges::off(crate::movement::HARMLESS_DROP),
                 ..request(start, goal, Vec::new())
             }
         }
@@ -2050,8 +2051,8 @@ mod routes {
             feet
         }
 
-        fn links(mesh: &NavMesh) -> &[DropLink] {
-            &mesh.drops
+        fn links(mesh: &NavMesh) -> &[LedgeLink] {
+            &mesh.ledges
         }
 
         fn mesh_of(navigator: &crate::movement::navmesh::MeshNavigator) -> &NavMesh {
@@ -2093,7 +2094,7 @@ mod routes {
             ] {
                 let (world, mesh) = zone(&platform(8.0, ramp));
                 let mut request = falling(start, goal);
-                request.drops = deepest;
+                request.ledges.down = deepest;
                 let mut search = mesh.search(request);
                 let progress = run(&mut *search, &world, 256).0;
                 let (_, drops, _, fallback) = planned(&*search);
@@ -2130,6 +2131,117 @@ mod routes {
             assert!(path.iter().any(|p| p.x > 20.0), "up the ramp: {path:?}");
         }
 
+        /// One whose stride takes them up edges as high as `up`.
+        fn striding(start: Vec3, goal: Vec3, up: f32) -> SearchRequest {
+            SearchRequest {
+                ledges: crate::movement::Ledges { down: 0.0, up },
+                ..request(start, goal, Vec::new())
+            }
+        }
+
+        #[test]
+        fn a_ledge_no_higher_than_the_walkers_stride_is_a_way_up() {
+            let (start, goal) = (Vec3::new(0.0, 0.0, 10.0), Vec3::new(0.0, 4.0, -15.0));
+            let (world, mesh) = zone(&platform(4.0, false));
+            let mut search = mesh.search(striding(start, goal, 4.5));
+            let path = found(run(&mut *search, &world, 256).0);
+            let passages = search.passages();
+            let climb = passages
+                .iter()
+                .position(|passage| *passage == Some(Passage::Climb))
+                .unwrap_or_else(|| panic!("{passages:?} {path:?}"));
+            assert!(path[climb - 1].y < 0.1 && path[climb].y > 3.9, "{path:?}");
+            assert!(path.last().unwrap().distance(goal) < 1.5, "{path:?}");
+            // For one whose stride is shorter there is none.
+            let mut search = mesh.search(striding(start, goal, 3.5));
+            assert_eq!(run(&mut *search, &world, 256).0, PathProgress::Failed);
+            assert_eq!(planned(&*search).3, Some(Fallback::OtherIsland));
+        }
+
+        #[test]
+        fn a_ramp_is_a_better_way_up_than_a_ledge() {
+            let (start, goal) = (Vec3::new(0.0, 0.0, 10.0), Vec3::new(0.0, 4.0, -15.0));
+            let (world, mesh) = zone(&platform(4.0, true));
+            let mut search = mesh.search(striding(start, goal, 4.5));
+            let path = found(run(&mut *search, &world, 256).0);
+            assert!(path.iter().any(|p| p.x > 20.0), "{path:?}");
+        }
+
+        #[test]
+        fn a_roof_low_over_a_ledge_leaves_no_way_up() {
+            // Room to stand below and on top, and over the edge none for a body
+            // that tall, or less than one that ducks walks upright in.
+            let (start, goal) = (Vec3::new(0.0, 0.0, 10.0), Vec3::new(-5.0, 4.0, -17.0));
+            let ducked = Some(crate::movement::Ducked {
+                height: 4.4,
+                room: 8.0,
+            });
+            for (roof, ducks, up) in [
+                (7.0, None, false),
+                (11.0, None, true),
+                (11.0, ducked, false),
+            ] {
+                let mut triangles = platform(4.0, false);
+                for (low, high) in [
+                    ([-38.0, -10.0], [28.0, 3.0]),
+                    ([-38.0, -38.0], [28.0, -25.0]),
+                    ([-38.0, -38.0], [-25.0, 3.0]),
+                    ([15.0, -38.0], [28.0, 3.0]),
+                ] {
+                    let ([x0, z0], [x1, z1]) = (low, high);
+                    triangles.extend(block([x0, roof, z0], [x1, 13.0, z1]));
+                    let under = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+                    let [a, b, c, d] = under.map(|[x, z]| [x, roof, z]);
+                    triangles.extend([[a, b, c], [a, c, d]]);
+                }
+                let (world, mesh) = zone(&triangles);
+                let request = SearchRequest {
+                    ducks,
+                    ..striding(start, goal, 4.5)
+                };
+                let mut search = mesh.search(request);
+                let progress = run(&mut *search, &world, 256).0;
+                assert_eq!(
+                    matches!(progress, PathProgress::Found(_)),
+                    up,
+                    "{roof} {ducks:?}"
+                );
+                // Known before any such way is tried.
+                let Planned::Mesh { again, .. } = search.planned() else {
+                    panic!("{:?}", search.planned());
+                };
+                assert_eq!(again, 0, "{roof} {ducks:?}");
+            }
+        }
+
+        #[test]
+        fn a_walker_a_ledge_holds_back_looks_for_a_way_without_it() {
+            let (start, goal) = (Vec3::new(0.0, 0.0, 10.0), Vec3::new(0.0, 4.0, -15.0));
+            let (world, mesh) = zone(&platform(4.0, false));
+            let mut route = Route::new(start, goal, 1.0, 6.0)
+                .with_navigator(Box::new(mesh))
+                .with_ledges(crate::movement::Ledges { down: 0.0, up: 4.5 });
+            let (mut feet, mut climbed) = (start, false);
+            for frame in 0..600 {
+                let now = Duration::from_millis(50) * frame;
+                match route.next(&world, feet, goal, 4096, now) {
+                    // A body whose stride doesn't take it up.
+                    RouteStep::Toward(next) if !route.climbing() => {
+                        feet += (next - feet).with_y(0.0).clamp_length_max(1.0);
+                    }
+                    RouteStep::Toward(_) => climbed = true,
+                    RouteStep::Searching => (),
+                    // With none, the walk ends as near below as it gets.
+                    RouteStep::Unreachable | RouteStep::Arrived => {
+                        assert!(climbed && feet.y < 0.1, "{feet}");
+                        return;
+                    }
+                    other => panic!("{other:?} at {feet}"),
+                }
+            }
+            panic!("still at {feet}");
+        }
+
         #[test]
         fn a_step_down_is_a_walk_not_a_drop() {
             let mut triangles = floor(0.0, -20.0, 20.0);
@@ -2139,15 +2251,44 @@ mod routes {
         }
 
         #[test]
+        fn a_step_down_onto_a_slope_is_a_way_down_and_up() {
+            // A platform a step high, and a slope that falls away from its
+            // foot: a stride out ends lower than a step, without a fall.
+            for (high, slope) in [(2.0, 0.3), (1.7, 0.9)] {
+                let mut triangles = block([-20.0, -10.0, -30.0], [20.0, 0.0, 0.0]);
+                let at = |x: f32, z: f32| [x, -high - z * slope, z];
+                triangles.extend([
+                    [at(-20.0, 0.0), at(-20.0, 30.0), at(20.0, 30.0)],
+                    [at(-20.0, 0.0), at(20.0, 30.0), at(20.0, 0.0)],
+                ]);
+                let (world, mesh) = zone(&triangles);
+                let (top, below) = (Vec3::new(0.0, 0.0, -15.0), Vec3::from(at(0.0, 20.0)));
+                for (start, goal, drops) in [(top, below, 1), (below, top, 0)] {
+                    let mut search = mesh.search(SearchRequest {
+                        ledges: crate::movement::Ledges {
+                            down: crate::movement::HARMLESS_DROP,
+                            up: 4.0,
+                        },
+                        ..request(start, goal, Vec::new())
+                    });
+                    found(run(&mut *search, &world, 256).0);
+                    let (_, dropped, repaired, fallback) = planned(&*search);
+                    let planned = (dropped, repaired, fallback);
+                    assert_eq!(planned, (drops, 0, None), "{high} {slope}: {start}");
+                }
+            }
+        }
+
+        #[test]
         fn drops_along_one_ledge_onto_one_floor_are_kept_apart() {
             let (_, mesh) = zone(&platform(8.0, false));
             let links = links(mesh_of(&mesh));
             assert_ne!(links.len(), 0);
             for (i, a) in links.iter().enumerate() {
-                assert!(a.top.y - a.landing.y > MAX_GROUNDED_STEP, "{a:?}");
+                assert!(a.start.y - a.end.y > MAX_GROUNDED_STEP, "{a:?}");
                 for b in &links[i + 1..] {
                     if (a.from, a.to) == (b.from, b.to) {
-                        assert!(a.top.distance(b.top) >= THINNING, "{a:?} {b:?}");
+                        assert!(a.start.distance(b.start) >= THINNING, "{a:?} {b:?}");
                     }
                 }
             }
@@ -2197,8 +2338,7 @@ mod routes {
             let triangles = platform(8.0, false);
             let (_, navigator) = zone(&triangles);
             // The floor in front of the platform, where the water is.
-            let into_water =
-                |links: &[DropLink]| links.iter().filter(|l| l.landing.z > -5.0).count();
+            let into_water = |links: &[LedgeLink]| links.iter().filter(|l| l.end.z > -5.0).count();
             assert_ne!(into_water(links(mesh_of(&navigator))), 0);
             let water = crate::movement::liquids::Boxes(vec![(
                 Vec3::new(-40.0, -1.0, -5.0),
@@ -2276,7 +2416,7 @@ mod routes {
 
         #[test]
         fn drops_are_kept_in_the_cache() {
-            let triangles = platform(8.0, false);
+            let triangles = platform(4.0, false);
             let folder = super::super::folder("drops");
             let cancel = AtomicBool::new(false);
             let built = crate::movement::navmesh::cache::load_or_build(
@@ -2297,8 +2437,17 @@ mod routes {
                 &settings(),
             )
             .unwrap();
-            assert_ne!(built.mesh.drops.len(), 0);
-            assert_eq!(read.drops, built.mesh.drops);
+            // Off the ledge, and up it.
+            for down in [true, false] {
+                assert!(
+                    built
+                        .mesh
+                        .ledges
+                        .iter()
+                        .any(|link| (link.rise() < 0.0) == down)
+                );
+            }
+            assert_eq!(read.ledges, built.mesh.ledges);
             let _ = std::fs::remove_dir_all(&folder);
         }
     }
@@ -2419,7 +2568,7 @@ mod sizes {
             doors: Vec::new(),
             pads: Arc::default(),
             lifts: Arc::default(),
-            drops: 0.0,
+            ledges: crate::movement::Ledges::default(),
             swims: None,
             ducks: None,
             scope: Scope::Whole,
@@ -2717,7 +2866,7 @@ mod headroom {
             doors: Vec::new(),
             pads: Arc::default(),
             lifts: Arc::default(),
-            drops: 0.0,
+            ledges: crate::movement::Ledges::default(),
             swims: None,
             scope: Scope::Whole,
         });
@@ -2780,9 +2929,9 @@ fn the_main_island_has_the_most_floor_and_says_how_clearly() {
     assert!(!mesh.island_reaches(
         main.island,
         mesh.island_of(small),
-        crate::movement::HARMLESS_DROP
+        crate::movement::Ledges::off(crate::movement::HARMLESS_DROP)
     ));
-    assert!(mesh.island_reaches(main.island, main.island, 0.0));
+    assert!(mesh.island_reaches(main.island, main.island, crate::movement::Ledges::default()));
 
     let mut alike = floor(0.0, -32.0, 0.0);
     alike.extend(floor(0.0, 16.0, 48.0));

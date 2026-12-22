@@ -11,8 +11,8 @@
 mod build;
 pub mod cache;
 mod doors;
-mod drops;
 mod holes;
+mod ledges;
 mod navigator;
 mod pads;
 mod plain;
@@ -20,7 +20,7 @@ mod route;
 mod seams;
 mod water;
 
-use super::CollisionWorld;
+use super::{CollisionWorld, Ledges};
 pub use build::{BuildReport, RefusedTile};
 use glam::{Vec2, Vec3};
 pub use navigator::MeshNavigator;
@@ -286,11 +286,11 @@ pub struct NavMesh {
     seams: Vec<Seam>,
     seams_from: HashMap<u32, Vec<u32>>,
     /// Ways off a ledge onto a lower polygon, by the polygon they leave.
-    drops: Vec<DropLink>,
-    drops_from: HashMap<u32, Vec<u32>>,
-    /// The islands each island reaches by its drops, directly, and how deep
-    /// the least of the drops to each is.
-    drops_to: Vec<Vec<(u32, f32)>>,
+    ledges: Vec<LedgeLink>,
+    ledges_from: HashMap<u32, Vec<u32>>,
+    /// The islands each island reaches over its ledges, directly, and how far
+    /// the least of the ways down and up to each rises.
+    ledges_to: Vec<Vec<(u32, f32)>>,
     /// The shores for each height of body a search went through water with.
     shores: Mutex<HashMap<u32, Arc<Shores>>>,
 }
@@ -303,20 +303,21 @@ struct Outline {
     polygon: u32,
 }
 
-/// A way off a ledge: walking from `top` on polygon `from` over its edge
-/// lands the walker at `landing` on polygon `to`, lower down. One way only.
+/// A way over a ledge, one way only. Off it: walking from `start` on polygon
+/// `from` over its edge lands the walker at `end` on polygon `to`, lower down.
+/// Or up it: the stride from `start` takes them onto its edge, at `end`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct DropLink {
+struct LedgeLink {
     from: u32,
     to: u32,
-    top: Vec3,
-    landing: Vec3,
+    start: Vec3,
+    end: Vec3,
 }
 
-impl DropLink {
-    /// How far down it goes.
-    fn depth(&self) -> f32 {
-        self.top.y - self.landing.y
+impl LedgeLink {
+    /// How far up it goes, below zero for one that leads down.
+    fn rise(&self) -> f32 {
+        self.end.y - self.start.y
     }
 }
 
@@ -368,7 +369,7 @@ impl NavMesh {
     }
 
     /// [`NavMesh::build`] in `world`, the zone's own world over the same
-    /// `triangles`, when there is one: its ledges' drops are tried there, and
+    /// `triangles`, when there is one: the ways over its ledges are tried there, and
     /// floor where the tallest size would be under water or in lava there
     /// is left out.
     #[must_use]
@@ -415,24 +416,26 @@ impl NavMesh {
             report.seams = seams.len() / 2;
             report.refused_stretches = refused;
             mesh = Self::from_parts(mesh.polygons, seams, Vec::new());
-            // Found for the tallest size: what it can drop off, every size
-            // can, and each drop is run again from the real feet.
-            let (drops, refused) =
-                drops::links(&mesh, &world, settings.sizes[2], threads, cancelled)?;
+            // Found for the tallest size that stands above: what it can drop
+            // off or climb, every size can, and each way is tried again from
+            // the real feet.
+            let (ledges, refused) =
+                ledges::links(&mesh, &world, settings.sizes, threads, cancelled)?;
             report.refused_stretches += refused;
-            links = drops;
+            links = ledges;
         }
-        report.drop_links = links.len();
+        report.climbs = links.iter().filter(|link| link.rise() > 0.0).count();
+        report.drop_links = links.len() - report.climbs;
         report.drop_elapsed = started.elapsed();
         report.elapsed += report.drop_elapsed;
-        let mut mesh = mesh.with_drops(links);
+        let mut mesh = mesh.with_ledges(links);
         mesh.incomplete = !report.refused.is_empty()
             || report.refused_stretches > 0
             || report.failed_hole_merges > 0;
         Some((mesh, report))
     }
 
-    fn from_parts(polygons: Vec<Polygon>, seams: Vec<Seam>, drops: Vec<DropLink>) -> Self {
+    fn from_parts(polygons: Vec<Polygon>, seams: Vec<Seam>, ledges: Vec<LedgeLink>) -> Self {
         let mut seams_from: HashMap<u32, Vec<u32>> = HashMap::new();
         for (i, seam) in (0..).zip(&seams) {
             seams_from.entry(seam.from).or_default().push(i);
@@ -452,36 +455,41 @@ impl NavMesh {
             walls,
             seams,
             seams_from,
-            drops: Vec::new(),
-            drops_from: HashMap::new(),
-            drops_to: Vec::new(),
+            ledges: Vec::new(),
+            ledges_from: HashMap::new(),
+            ledges_to: Vec::new(),
         }
-        .with_drops(drops)
+        .with_ledges(ledges)
     }
 
-    /// The mesh with `drops` as its ways off ledges.
-    fn with_drops(mut self, drops: Vec<DropLink>) -> Self {
-        let mut drops_from: HashMap<u32, Vec<u32>> = HashMap::new();
-        let mut drops_to = vec![Vec::new(); self.islands];
-        for (i, link) in drops.iter().enumerate() {
+    /// The mesh with `ledges` as its ways off ledges and up them.
+    fn with_ledges(mut self, ledges: Vec<LedgeLink>) -> Self {
+        let mut ledges_from: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut ledges_to = vec![Vec::new(); self.islands];
+        for (i, link) in ledges.iter().enumerate() {
             #[allow(clippy::cast_possible_truncation)] // Links are counted in u32.
-            drops_from.entry(link.from).or_default().push(i as u32);
+            ledges_from.entry(link.from).or_default().push(i as u32);
             let (from, to) = (
                 self.island[link.from as usize],
                 self.island[link.to as usize],
             );
-            let reached: &mut Vec<(u32, f32)> = &mut drops_to[from as usize];
+            let reached: &mut Vec<(u32, f32)> = &mut ledges_to[from as usize];
             if from == to {
                 continue;
             }
-            match reached.iter_mut().find(|(island, _)| *island == to) {
-                Some((_, least)) => *least = least.min(link.depth()),
-                None => reached.push((to, link.depth())),
+            let rise = link.rise();
+            let same_way = |&&mut (island, least): &&mut (u32, f32)| {
+                island == to && least.is_sign_negative() == rise.is_sign_negative()
+            };
+            match reached.iter_mut().find(same_way) {
+                Some((_, least)) if least.abs() > rise.abs() => *least = rise,
+                Some(_) => (),
+                None => reached.push((to, rise)),
             }
         }
-        self.drops = drops;
-        self.drops_from = drops_from;
-        self.drops_to = drops_to;
+        self.ledges = ledges;
+        self.ledges_from = ledges_from;
+        self.ledges_to = ledges_to;
         self
     }
 
@@ -517,9 +525,9 @@ impl NavMesh {
             .min_by(|a, b| (a.1 - at.y).abs().total_cmp(&(b.1 - at.y).abs()))
     }
 
-    /// Each of the drops off the mesh's ledges, with where it lands.
+    /// Each of the ways over the mesh's ledges, with where it ends.
     pub(super) fn landings(&self) -> impl Iterator<Item = (u32, Vec3)> {
-        (0..).zip(self.drops.iter().map(|link| link.landing))
+        (0..).zip(self.ledges.iter().map(|link| link.end))
     }
 
     /// The floor nearest `at`'s height among the polygons under it that
@@ -707,28 +715,28 @@ impl NavMesh {
     }
 
     /// Whether a walk from polygon `a` can reach polygon `b`: on one island,
-    /// or through islands that drops no deeper than `drops` lead down to.
+    /// or through islands that ways over `ledges` lead to.
     #[must_use]
-    pub fn reaches(&self, a: u32, b: u32, drops: f32) -> bool {
-        self.island_reaches(self.island[a as usize], self.island[b as usize], drops)
+    pub fn reaches(&self, a: u32, b: u32, ledges: Ledges) -> bool {
+        self.island_reaches(self.island[a as usize], self.island[b as usize], ledges)
     }
 
     /// Whether a walk from anywhere on island `from` can reach island `to`:
-    /// the same island, or one that drops no deeper than `drops` lead down to.
+    /// the same island, or one that ways over `ledges` lead to.
     #[must_use]
-    pub fn island_reaches(&self, from: u32, to: u32, drops: f32) -> bool {
-        self.leads(Some(from), Some(to), drops, &[], None)
+    pub fn island_reaches(&self, from: u32, to: u32, ledges: Ledges) -> bool {
+        self.leads(Some(from), Some(to), ledges, &[], None)
     }
 
-    /// Whether anything at all leads from island `from` to island `to`: drops
-    /// no deeper than `drops`, a way of `links`, from one island to another, or
-    /// the water between `shores`, taken for one. An end that is None is in
+    /// Whether anything at all leads from island `from` to island `to`: ways
+    /// over `ledges`, a way of `links`, from one island to another, or the
+    /// water between `shores`, taken for one. An end that is None is in
     /// the water itself.
     fn leads(
         &self,
         from: Option<u32>,
         to: Option<u32>,
-        drops: f32,
+        ledges: Ledges,
         links: &[(u32, u32)],
         shores: Option<&Shores>,
     ) -> bool {
@@ -751,8 +759,12 @@ impl NavMesh {
             if shores.is_some_and(|shores| shores.into.contains(&at)) {
                 stack.push(None);
             }
-            let down = self.drops_to[at as usize].iter();
-            stack.extend(down.filter(|way| way.1 <= drops).map(|way| Some(way.0)));
+            let steps = self.ledges_to[at as usize].iter();
+            stack.extend(
+                steps
+                    .filter(|way| ledges.take(way.1))
+                    .map(|way| Some(way.0)),
+            );
             let over = links.iter().filter(|link| link.0 == at);
             stack.extend(over.map(|link| Some(link.1)));
         }
@@ -811,7 +823,10 @@ impl NavMesh {
 
     /// Ways off ledges, as where each leaves its ledge and where it lands.
     pub fn drop_links(&self) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
-        self.drops.iter().map(|link| (link.top, link.landing))
+        self.ledges
+            .iter()
+            .filter(|link| link.rise() < 0.0)
+            .map(|link| (link.start, link.end))
     }
 
     /// The floor's area across, summed over the polygons a walker of `size`
@@ -899,7 +914,7 @@ impl NavMesh {
 
     /// The mesh a walker of `size` (0 to 2) uses: only the polygons that fit
     /// it, so an edge to one too low or too deep for it is outline, and only
-    /// the seams and drops between them.
+    /// the seams and ways over ledges between them.
     #[must_use]
     pub fn for_size(&self, size: u8) -> Self {
         const GONE: u32 = u32::MAX;
@@ -919,12 +934,12 @@ impl NavMesh {
                 link.to != GONE
             });
         }
-        let drops = self
-            .drops
+        let ledges = self
+            .ledges
             .iter()
             .filter_map(|link| {
                 let (from, to) = (kept[link.from as usize], kept[link.to as usize]);
-                (from != GONE && to != GONE).then_some(DropLink { from, to, ..*link })
+                (from != GONE && to != GONE).then_some(LedgeLink { from, to, ..*link })
             })
             .collect();
         let seams = self
@@ -935,7 +950,7 @@ impl NavMesh {
                 (from != GONE && to != GONE).then_some(Seam { from, to, ..*seam })
             })
             .collect();
-        let mut sized = Self::from_parts(polygons, seams, drops);
+        let mut sized = Self::from_parts(polygons, seams, ledges);
         sized.incomplete = self.incomplete;
         sized
     }

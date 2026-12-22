@@ -6,8 +6,8 @@
 use super::lift::ABOARD;
 use super::navigator::{Ducked, low_height};
 use super::{
-    CollisionWorld, GridNavigator, LiftEnd, Lifts, MAX_GROUNDED_STEP, Navigator, PadLink, Passage,
-    PathProgress, Planned, RouteSearch, Scope, SearchRequest, path,
+    CollisionWorld, GridNavigator, Ledges, LiftEnd, Lifts, MAX_GROUNDED_STEP, Navigator, PadLink,
+    Passage, PathProgress, Planned, RouteSearch, Scope, SearchRequest, path,
 };
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::{
@@ -396,9 +396,9 @@ pub struct Route {
     /// Whether the one fresh search a route may make has been spent, and
     /// whether a refused door came after that.
     replan: Replan,
-    /// How far down the route may step off a ledge; see
-    /// [`SearchRequest::drops`].
-    drops: f32,
+    /// How far off or up a ledge the route may go; see
+    /// [`SearchRequest::ledges`].
+    ledges: Ledges,
     /// How far the route may go with the head under water; see
     /// [`SearchRequest::swims`].
     swims: Option<f32>,
@@ -435,7 +435,7 @@ impl Route {
                     doors: Vec::new(),
                     pads: Arc::default(),
                     lifts: Arc::default(),
-                    drops: 0.0,
+                    ledges: Ledges::default(),
                     swims: None,
                     ducks: None,
                     scope: Scope::Whole,
@@ -445,7 +445,7 @@ impl Route {
             )),
             leaf_exit: None,
             navigator: Box::new(GridNavigator),
-            drops: 0.0,
+            ledges: Ledges::default(),
             swims: None,
             ducks: None,
             swum: false,
@@ -478,12 +478,12 @@ impl Route {
         }
     }
 
-    /// Lets the route step off ledges as deep as `drops`, for sessions that
-    /// simulate falls.
+    /// Lets the route go off ledges and up them as far as `ledges`, for
+    /// sessions that simulate falls and climbs.
     #[must_use]
-    pub fn with_drops(mut self, drops: f32) -> Self {
-        self.drops = drops;
-        self.restart(|request| request.drops = drops);
+    pub fn with_ledges(mut self, ledges: Ledges) -> Self {
+        self.ledges = ledges;
+        self.restart(|request| request.ledges = ledges);
         self
     }
 
@@ -767,7 +767,7 @@ impl Route {
                 .collect(),
             pads: Arc::default(),
             lifts: Arc::default(),
-            drops: self.drops,
+            ledges: self.ledges,
             swims: None,
             ducks: self.ducks,
             scope: Scope::Local,
@@ -787,7 +787,7 @@ impl Route {
             doors: self.doors.clone(),
             pads: Arc::clone(&self.pads),
             lifts: Arc::clone(&self.lifts),
-            drops: self.drops,
+            ledges: self.ledges,
             swims: self.swims,
             ducks: self.ducks,
             scope: Scope::Whole,
@@ -964,6 +964,11 @@ impl Route {
                     self.in_way = Some(end);
                     RouteStep::Lift(end)
                 } else if self.spend_replan() {
+                    // An edge their stride didn't take them onto: the new way
+                    // takes none as high.
+                    if let Some(edge) = self.waypoints.front().filter(|_| self.climbing()) {
+                        self.ledges.up = (edge.y - feet.y - MAX_GROUNDED_STEP / 4.0).max(0.0);
+                    }
                     self.replan(feet, goal);
                     RouteStep::Searching
                 } else {
@@ -1000,6 +1005,12 @@ impl Route {
         } else {
             look.min(BANK)
         })
+    }
+
+    /// Whether the walker is on their way up onto an edge.
+    #[must_use]
+    pub fn climbing(&self) -> bool {
+        self.crossings.front() == Some(&Some(Passage::Climb))
     }
 
     /// Which waypoint ahead is the next one a pad or a lift leads to, if the
@@ -1302,10 +1313,22 @@ impl Route {
         {
             return true;
         }
+        // Up the edge the way strides onto, whose face stands in front.
+        if self.climbing() {
+            return true;
+        }
+        // Past this leg lies the edge the way strides up next: its face is no
+        // wall, and the floor beyond it may be as high as it likes.
+        let edge = self.crossings.get(1) == Some(&Some(Passage::Climb));
+        let probe = if edge { flat(leg) } else { STRIDE_PROBE };
         // The forward sweep may meet a thin, steep face then leave it again
         // before the next floor sample. Test the full segment at step height.
         if world
-            .ray_distance(feet + Vec3::Y * MAX_GROUNDED_STEP, forward, STRIDE_PROBE)
+            .ray_distance(
+                feet + Vec3::Y * MAX_GROUNDED_STEP,
+                forward,
+                probe.min(STRIDE_PROBE),
+            )
             .is_some()
         {
             return false;
@@ -1314,7 +1337,9 @@ impl Route {
         let floor = |at| world.ground(at, self.height, self.height);
         floor(end)
             .zip(floor(projected))
-            .is_some_and(|(actual, route)| (actual - route).abs() <= MAX_GROUNDED_STEP)
+            .is_some_and(|(actual, route)| {
+                route - actual <= MAX_GROUNDED_STEP && (edge || actual - route <= MAX_GROUNDED_STEP)
+            })
     }
 
     /// Whether a swimmer's own way through the water carries them past the

@@ -91,7 +91,7 @@ fn a_zone_line_under_water_is_swum_to_at_its_highest() {
             1.0,
             &[],
             &Ways::default(),
-            0.0,
+            Ledges::default(),
             swims,
             &AtomicBool::new(false),
         )

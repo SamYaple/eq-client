@@ -40,6 +40,7 @@ use std::{
 
 pub(crate) mod boat;
 mod duck;
+mod edge;
 pub(crate) mod follow;
 mod levitation;
 mod lift;

@@ -14,7 +14,7 @@ use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{
     SpawnKind,
     movement::{
-        CollisionWorld, GridNavigator, MAX_GROUNDED_STEP, Navigator, PathProgress, Scope,
+        CollisionWorld, GridNavigator, Ledges, MAX_GROUNDED_STEP, Navigator, PathProgress, Scope,
         SearchRequest, navmesh::MeshNavigator,
     },
     world::{ClientWorld, Spawn},
@@ -359,6 +359,11 @@ fn start(
     guide.generation = meshes.map(ZoneNavMesh::generation);
     let body_height = body.height;
     let ducks = crate::motion::stance::ducked(client, world, body);
+    // The player steers: up what their own stride takes, and off no ledge.
+    let ledges = Ledges {
+        up: eq_client_movement::stride_up(client, world, body),
+        ..Ledges::default()
+    };
     guide.job.start(admission, move || {
         plan(
             navigator.as_ref(),
@@ -372,7 +377,7 @@ fn start(
                 doors: Vec::new(),
                 pads: std::sync::Arc::default(),
                 lifts: std::sync::Arc::default(),
-                drops: 0.0,
+                ledges,
                 swims: None,
                 ducks,
                 scope: Scope::Whole,

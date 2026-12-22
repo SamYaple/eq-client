@@ -12,7 +12,7 @@ use crate::movement::BODY_REACH;
 use crate::movement::lift::{Onto, WayOff};
 use crate::movement::navigator::LOCAL_EXPANSIONS;
 use crate::movement::path::{
-    CELL, CLEARANCE, DOOR_REACH, DOOR_TOLL, HEIGHT_REACH, clear_leg, drop, walk,
+    CELL, CLEARANCE, DOOR_REACH, DOOR_TOLL, HEIGHT_REACH, clear_leg, climb, drop, walk,
 };
 use crate::movement::{
     CollisionWorld, Fallback, GridNavigator, LiftLink, MAX_GROUNDED_STEP, Navigator, Passage,
@@ -143,6 +143,7 @@ struct MeshSearch {
     clear: usize,
     /// Drops off ledges taken.
     drops: usize,
+    climbs: usize,
     /// Each repaired leg's ends, as the mesh gave them.
     repaired: Vec<(Vec3, Vec3)>,
     /// The way's moves from polygon to polygon, and where each is made.
@@ -205,6 +206,9 @@ enum Checked {
     /// Refused for an end the floor isn't at, with the funnel's own legs
     /// still to try.
     Misplaced,
+    /// Refused, and no search near it would find another way: a stride up a
+    /// ledge, which leads where no floor does.
+    Barred,
 }
 
 /// The legs through `corridor` from `start` to `goal`: each stretch between
@@ -266,17 +270,18 @@ fn legs(
             }
             // Made into legs of the kind above before this.
             Crossing::Swim { .. } => (),
-            Crossing::Drop { top, landing } => {
-                legs.extend(stretch(from, top, &portals));
+            Crossing::Ledge { start, end } => {
+                legs.extend(stretch(from, start, &portals));
+                let up = end.y > start.y;
                 legs.push(Leg {
-                    to: landing,
-                    drop: true,
-                    passage: None,
+                    to: end,
+                    drop: !up,
+                    passage: up.then_some(Passage::Climb),
                     piece: false,
                     mid: false,
                 });
                 portals.clear();
-                from = landing;
+                from = end;
             }
         }
     }
@@ -465,6 +470,7 @@ impl MeshSearch {
             loose: 0,
             clear: 0,
             drops: 0,
+            climbs: 0,
             repaired: Vec::new(),
             moves: Vec::new(),
             shut: HashSet::new(),
@@ -602,7 +608,7 @@ impl MeshSearch {
         let SearchRequest { start, height, .. } = self.request;
         let off = self.request.lifts.off(world, start, height);
         let allowed = |off: &WayOff| match off {
-            WayOff::Down(rim, landing) => rim.y - landing.y <= self.request.drops,
+            WayOff::Down(rim, landing) => self.request.ledges.take(landing.y - rim.y),
             WayOff::Ride(_) => true,
         };
         if let Some(off) = off.filter(allowed) {
@@ -685,10 +691,10 @@ impl MeshSearch {
             .map(|link| (self.mesh.island_of(link.from), self.mesh.island_of(link.to)))
             .collect();
         let shores = water.as_ref().and(self.shores.as_deref());
-        let drops = self.request.drops;
+        let ledges = self.request.ledges;
         if !self
             .mesh
-            .leads(island(from), island(to), drops, &over, shores)
+            .leads(island(from), island(to), ledges, &over, shores)
         {
             return Err(Fallback::OtherIsland);
         }
@@ -697,7 +703,7 @@ impl MeshSearch {
             (goal, to),
             weight,
             self.areas(world, doors),
-            self.request.drops,
+            self.request.ledges,
         )
         .with_ground_links(links)
         .with_water(water)
@@ -801,6 +807,19 @@ impl MeshSearch {
         }
     }
 
+    /// Strides up from `from` onto the edge at `to`, from near enough to it.
+    /// Upright: a ducked body's stride takes it over no edge.
+    fn strides_up(&mut self, world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {
+        let SearchRequest { height, ledges, .. } = self.request;
+        let near = flat(to - from) <= CELL + REPAIR_REACH;
+        let Some(edge) = climb(world, from, to, height, ledges.up).filter(|_| near) else {
+            return false;
+        };
+        self.climbs += 1;
+        self.walked.push(edge, Some(Passage::Climb));
+        true
+    }
+
     /// Checks the next leg, from where the last one ended: a long leg is
     /// first cut into pieces, and a leg or piece the edge tests refuse
     /// starts a repair.
@@ -834,6 +853,13 @@ impl MeshSearch {
             self.walked.push(ride.edge, Some(Passage::Alight(end)));
             self.walked.push(ride.leave, Some(Passage::Alight(end)));
             return Checked::Stood;
+        }
+        if leg.passage == Some(Passage::Climb) {
+            return if self.strides_up(world, from, leg.to) {
+                Checked::Stood
+            } else {
+                Checked::Barred
+            };
         }
         if !leg.drop && !leg.piece && flat(leg.to - from) > PIECE {
             self.cut += 1;
@@ -920,7 +946,7 @@ impl MeshSearch {
     /// The walker's own drop from where it stands, taken where it lands where
     /// the mesh's drop did.
     fn steps_down(&mut self, world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {
-        let (height, drops) = (self.request.low_height(), self.request.drops);
+        let (height, drops) = (self.request.low_height(), self.request.ledges.down);
         let landing = drop(world, from, Vec2::new(to.x, to.z), height, drops).filter(|landing| {
             flat(*landing - to) <= REPAIR_REACH && (landing.y - to.y).abs() <= MAX_GROUNDED_STEP
         });
@@ -974,7 +1000,7 @@ impl MeshSearch {
         };
         Box::new(
             PathSearch::new(from, to, reach, self.request.low_height())
-                .with_drops(self.request.drops)
+                .with_drops(self.request.ledges.down)
                 .with_doors(self.request.doors.clone())
                 .with_goal_height(if last { self.request.goal_height } else { None })
                 .with_max_expansions(LOCAL_EXPANSIONS),
@@ -1155,6 +1181,10 @@ impl MeshSearch {
                         (legs, next) = self.plainly(plain);
                     }
                 }
+                Checked::Barred => {
+                    let from = self.walked.feet(self.request.start);
+                    return self.pass_by(world, from, leg);
+                }
             }
         }
         Stage::Legs { legs, next, repair }
@@ -1288,6 +1318,7 @@ impl RouteSearch for MeshSearch {
             loose: self.loose,
             clear: self.clear,
             drops: self.drops,
+            climbs: self.climbs,
             repaired: self.repaired.clone(),
             again: self.shut.len(),
             fallback: self.fallback.clone(),

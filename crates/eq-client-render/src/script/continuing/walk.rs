@@ -267,6 +267,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             if let RouteStep::Toward(toward) = step {
                 if !falling
                     && stroke.is_none()
+                    && !route.climbing()
                     && script.following.is_none_or(|last| last.toward != toward)
                     && let Err(reason) = drops::leg(
                         &solid.clone().with_collision_height(height),
@@ -367,6 +368,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     legs = planned.legs,
                     clear = planned.clear,
                     drops = planned.drops,
+                    climbs = planned.climbs,
                     repaired = planned.repaired,
                     fallback = planned.fallback,
                     "Script route ready"

@@ -604,12 +604,42 @@ pub(super) fn drop(
         if let Some(landing) = airborne.take_landing() {
             return (landing.fall_distance <= most).then_some(feet);
         }
+        // Already on the floor below, where the stride never left the ground.
+        if airborne.peak().is_none() {
+            return Some(feet);
+        }
         if from.y - feet.y > most {
             return None;
         }
         feet = step(&mut airborne, feet, Vec3::ZERO);
     }
     None
+}
+
+/// Strides up from `from` onto an edge at `to`, at most `most` higher: None
+/// where the body, lifted that high, has no room to pass over the edge and
+/// stand there. A program sweeps a walking body well over its soles, so an
+/// edge under it is passed over and the feet come up onto it.
+pub(super) fn climb(
+    world: &CollisionWorld,
+    from: Vec3,
+    to: Vec3,
+    height: f32,
+    most: f32,
+) -> Option<Vec3> {
+    /// How far over the edge the body passes, clear of its rounding.
+    const OVER: f32 = 0.05;
+    let rise = to.y - from.y;
+    if !(0.0..=most).contains(&rise) {
+        return None;
+    }
+    let lifted = from + Vec3::Y * (rise + OVER);
+    let passes = |at: Vec3, delta: Vec3| matches!(world.sweep(at, delta, height), Ok(None));
+    let over = to + Vec3::Y * OVER;
+    if !passes(from, lifted - from) || !passes(lifted, over - lifted) {
+        return None;
+    }
+    world.support(over).map(|_| to)
 }
 
 #[cfg(test)]

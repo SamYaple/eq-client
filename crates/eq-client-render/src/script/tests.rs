@@ -735,6 +735,12 @@ fn a_door_drawn_open_slowly_is_searched_round_only_once_its_leaf_stands_open() {
         wait.act(Some(false), Some(0.0), true, Duration::ZERO),
         DoorAction::Click
     );
+    let turn = eq_client_core::doors::titanium::Turn {
+        axis: eq_client_core::doors::titanium::TurnAxis::Heading,
+        by: 128.0,
+        open_speed: 160.0,
+        close_speed: 160.0,
+    };
     let mut swing = 0.0;
     let mut now = Duration::ZERO;
     let mut rerouted_at = None;
@@ -742,12 +748,8 @@ fn a_door_drawn_open_slowly_is_searched_round_only_once_its_leaf_stands_open() {
     // after the search round it makes the door a wall.
     for _ in 0..8 {
         now += frame;
-        swing = super::super::doors::advance_hinge(
-            swing,
-            super::super::doors::QUARTER_TURN,
-            frame.as_secs_f32(),
-        );
-        let hinge = swing / super::super::doors::QUARTER_TURN;
+        swing = super::super::doors::advance_turn(swing, &turn, true, frame.as_secs_f32());
+        let hinge = swing / turn.by;
         match wait.act(Some(true), Some(hinge), true, now) {
             DoorAction::Reroute => {
                 assert!(rerouted_at.is_none(), "one search round the leaf");

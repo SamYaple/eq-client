@@ -1,7 +1,7 @@
 //! Synthetic platforms joined only by teleporter pads.
 use super::*;
 use crate::movement::{
-    CollisionMesh, Navigator, PadLink, Passage, PathProgress, Planned, Route, RouteSearch,
+    CollisionMesh, Ledges, Navigator, PadLink, Passage, PathProgress, Planned, Route, RouteSearch,
     RouteStep, Scope, SearchRequest,
 };
 use std::sync::Arc;
@@ -51,7 +51,7 @@ fn search(
         doors: vec![7],
         pads: pads.into(),
         lifts: Arc::default(),
-        drops: 0.0,
+        ledges: Ledges::default(),
         swims: None,
         ducks: None,
         scope: Scope::Whole,
