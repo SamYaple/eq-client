@@ -1119,3 +1119,31 @@ fn a_surface_run_on_autorun_goes_on_whoever_has_the_keyboard() {
         assert_eq!(typing.1.physics, Physics::Surface);
     }
 }
+
+#[test]
+fn a_surface_run_ends_between_samples_when_the_keys_or_the_water_go() {
+    let ends: [fn(&mut Bench); 2] = [Bench::release, |bench| {
+        bench.client = InstalledClient::EqMac;
+    }];
+    for end in ends {
+        let mut run = Native::new(15_f32.to_radians(), -0.1, false, Instant::now());
+        let (request, _) = run.step(100);
+        run.accept(&request);
+        assert!(run.bench.controls.water.surface.active());
+        end(&mut run.bench);
+        // Too soon for a sample.
+        run.bench.controls.sample.last_accepted = run.time;
+        run.bench.update();
+        assert!(!run.bench.controls.water.surface.active());
+    }
+}
+
+#[test]
+fn no_surface_trial_is_made_in_water_the_client_has_no_rules_for() {
+    let mut run = Native::new(15_f32.to_radians(), -0.1, false, Instant::now());
+    run.bench.client = InstalledClient::EqMac;
+    run.bench.update();
+    assert!(!run.bench.controls.water.surface.pending());
+    let choice = run.bench.controls.physics.last().unwrap();
+    assert_eq!(choice.physics, Physics::Ordinary);
+}

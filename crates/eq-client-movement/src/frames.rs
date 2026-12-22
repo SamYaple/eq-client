@@ -68,7 +68,6 @@ pub(crate) fn owned(reads: &InputReads, controls: &Controls, entered: &Entered) 
         )
         .with(State::Jumping, controls.vertical.jump.is_some())
         .with(State::Crouching, controls.vertical.crouch.is_some())
-        .with(State::PadPending, controls.pad.is_some())
         .with(
             State::OtherSpeed,
             choices.movement_options.run_speed_multiplier
@@ -311,7 +310,6 @@ fn swim_states(
     let states = held(controls, entered, settled)
         .and(owned(reads, controls, entered))
         .with(State::PlacementHeld, placement_blocked)
-        .with(State::FlyOption, controls.choices.movement_options.fly)
         .with(
             State::ScriptTurnsSwimmer,
             settled.scripted_facing.is_some() && !guided,
@@ -517,7 +515,6 @@ fn ground_states(
     let states = held(controls, entered, settled)
         .and(owned(reads, controls, entered))
         .with(State::NotReady, delta.is_none())
-        .with(State::Lying, settled.lying)
         .with(State::ScriptKeys, !keys.scripted().is_empty())
         .with(State::ScriptFaces, settled.scripted_facing.is_some())
         .with(State::MeleeWaiting, steered.melee_waiting)

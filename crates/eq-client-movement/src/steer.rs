@@ -241,8 +241,8 @@ fn sample(
     }
     // The turn keys ramp up from the frame one is first held, and start
     // over when the way changes or both are let go.
-    // A locked orbit can read an authored turn in the background. The
-    // physical keyboard has already been cleared when it lacks focus.
+    // A locked orbit can read an authored turn while a text field has the
+    // keyboard. The physical keys have already been cleared then.
     let authored_orbit =
         locked_camera && settled.melee_available && !keys.script_orbit_keys.is_empty();
     let turn_keys = frame::turn_keys(frame::TurnKeysFacts {

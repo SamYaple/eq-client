@@ -6,8 +6,11 @@ use super::*;
 use crate::bench::boat::{BOAT, boat};
 use crate::bench::{PLAYER, SESSION, ScriptWalk, floor};
 use crate::choice::{Choice, Why};
+use eq_client_assets::regions::{ZoneLine, ZoneRegions};
 use eq_client_core::movement::physics::{Physics, State};
+use eq_client_core::outfit::FlyMode;
 use eq_client_core::{StepCommand, WorldEvent, WorldPosition, movement::MotionCommand};
+use eq_network_game::appearance::AppearanceChange;
 use eq_network_game::movement::MotionSession;
 
 const FRAME: Duration = Duration::from_millis(16);
@@ -87,6 +90,13 @@ impl Run {
                 command: MotionCommand::ClimbReach { per_step },
                 ..
             }) => return self.session.set_climb(per_step),
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::Jump { .. },
+                ..
+            }) => {
+                self.session.check_jump().unwrap();
+                return self.session.jumped();
+            }
             ClientCommand::Step(Stamped { stamp, command }) => (stamp, command),
             other => panic!("not a movement command: {other:?}"),
         };
@@ -255,6 +265,11 @@ fn stun(run: &mut Run) {
     })]);
 }
 
+/// A hop toward a bank under way.
+fn wade(run: &mut Run) {
+    run.bench.controls.water.shoreline.active = Some(shoreline::tests::hop(run.bench.now));
+}
+
 /// The states any player can be in, on land and in water.
 const ANYWHERE: [(State, Enter); 10] = [
     (State::Detached, |run| run.bench.viewing.detached = true),
@@ -303,7 +318,20 @@ const ANYWHERE: [(State, Enter); 10] = [
 ];
 
 /// The states only a player on land can be in.
-const ON_LAND: [(State, Enter); 9] = [
+const ON_LAND: [(State, Enter); 13] = [
+    (State::Shoreline, wade),
+    (State::BoatPending, |run| {
+        run.bench.controls.carrier.boat_pending = Some((run.bench.now, None));
+    }),
+    (State::GroundUnread, |run| {
+        run.bench.client = InstalledClient::EqMac;
+    }),
+    (State::GroundUnread, |run| {
+        run.bench.news([WorldEvent::Appearance {
+            spawn_id: PLAYER,
+            change: AppearanceChange::FlyMode(FlyMode::Levitating),
+        }]);
+    }),
     (State::Airborne, |run| {
         run.bench.collision = zone(5.0);
         run.frames(20);
@@ -334,7 +362,24 @@ const ON_LAND: [(State, Enter); 9] = [
 ];
 
 /// The states only a swimmer can be in.
-const IN_WATER: [(State, Enter); 5] = [
+const IN_WATER: [(State, Enter); 10] = [
+    (State::Shoreline, wade),
+    (State::ScriptTurnsSwimmer, |run| {
+        run.bench.script.faces = Some(100.0);
+    }),
+    (State::GroundFrame, |run| {
+        run.bench.controls.ground = dry().bench.controls.ground;
+    }),
+    (State::GrantUnapplied, |run| {
+        let mut speeds = run.bench.controls.speeds();
+        speeds.units_per_second = Some(1.0);
+        run.bench.controls.granted.straddle = Some((run.bench.now, speeds));
+    }),
+    (State::StrokeUnread, |run| {
+        run.bench.viewing.look = 0.5;
+        run.bench.hold(&[Act::Forward]);
+        run.bench.keys.clear();
+    }),
     (State::WaterJump, |run| {
         run.bench.controls.water.water_jump = Some(run.bench.now);
     }),
@@ -367,4 +412,106 @@ fn a_player_in_each_state_is_moved_by_the_ordinary_path_which_names_it() {
         assert_eq!(choice.physics, Physics::Ordinary, "{state:?}");
         assert_eq!(choice.why, Some(Why::State(state)));
     }
+}
+
+/// The states that keep the surface trial from a swimmer, besides the ones it
+/// shares with the swim frames.
+const AT_THE_SURFACE: [(State, Enter); 6] = [
+    (State::WalksOnWater, |run| {
+        run.bench.qol.set(Fix::JesusMode, true);
+    }),
+    (State::Shoreline, wade),
+    (State::WaterJumpRecent, |run| {
+        run.bench.controls.water.water_jump = Some(run.bench.now);
+    }),
+    (State::HopRecent, |run| {
+        run.bench.controls.water.surface_hop_applied = Some(run.bench.now);
+    }),
+    (State::SurfaceIdle, |_| ()),
+    (State::NotTravelling, |run| {
+        run.bench.hold(&[Act::Forward, Act::Back]);
+    }),
+];
+
+#[test]
+fn a_swimmer_in_each_state_the_surface_trial_leaves_has_it_named() {
+    for (state, enter) in AT_THE_SURFACE {
+        let mut run = under_water();
+        run.bench.controls.test.suppress_floor_swim = true;
+        run.bench.controls.water.floor_swim.retire();
+        enter(&mut run);
+        run.bench.frame(FRAME);
+        let choice = run.bench.controls.physics.last().unwrap();
+        assert_eq!(choice.physics, Physics::Ordinary, "{state:?}");
+        assert_eq!(choice.surface, Some(Why::State(state)));
+    }
+}
+
+#[test]
+fn a_frame_without_a_clock_is_not_ready_for_either_frame() {
+    for scene in [dry as fn() -> Run, under_water] {
+        let mut run = scene();
+        run.bench.controls.ground.retire();
+        run.bench.controls.water.floor_swim.retire();
+        run.bench.now += Duration::from_millis(100);
+        run.bench.controls.test.now = Some(run.bench.now);
+        run.bench.delta = None;
+        run.bench.update();
+        let choice = run.bench.controls.physics.last().unwrap();
+        assert_eq!(choice.why, Some(Why::State(State::NotReady)));
+    }
+}
+
+#[test]
+fn melee_positioning_that_waits_to_move_the_player_is_named() {
+    let mut bench = crate::bench::melee_gate::attacking_ahead();
+    bench.frame(Duration::from_millis(100));
+    let choice = bench.controls.physics.last().unwrap();
+    assert_eq!(choice.physics, Physics::Ordinary);
+    assert_eq!(choice.why, Some(Why::State(State::MeleeWaiting)));
+}
+
+#[test]
+fn swim_frames_end_at_a_zone_line() {
+    let mut run = under_water();
+    run.autorun().frames(60);
+    assert!(run.bench.controls.water.floor_swim.active());
+    run.bench.online.regions =
+        ZoneRegions::test_zone_line_slab(-1000.0, 1000.0, ZoneLine::Reference(7));
+    run.bench.frame(FRAME);
+    assert!(!run.bench.controls.water.floor_swim.active());
+}
+
+/// The reason a choice gives is the swim frame's in water and the ground
+/// frame's on land. These two keep each to its own.
+#[test]
+fn a_swimmer_on_the_bed_never_takes_a_ground_frame_nor_a_walker_a_swim_frame() {
+    let mut on_the_bed = Run::new(zone(-20.0), -17.0);
+    on_the_bed.bench.controls.test.suppress_floor_swim = true;
+    let mut walker = dry();
+    walker.bench.controls.test.suppress_ground = true;
+    for run in [&mut on_the_bed, &mut walker] {
+        run.autorun().frames(60);
+        assert_eq!(run.physics(), Some(Physics::Ordinary));
+        assert!(!run.bench.controls.ground.active());
+        assert!(!run.bench.controls.water.floor_swim.active());
+    }
+}
+
+#[test]
+fn a_jump_takes_a_runner_from_the_ground_frames() {
+    let mut run = dry();
+    run.autorun().frames(60);
+    assert_eq!(run.physics(), Some(Physics::Ground));
+    run.frames.clear();
+    run.bench.hold(&[Act::Jump]);
+    run.frames(1);
+    run.bench.release();
+    run.frames(20);
+    let jumping = Some(Why::State(State::Jumping));
+    assert!(
+        run.frames
+            .iter()
+            .any(|(choice, _)| choice.is_some_and(|choice| choice.why == jumping))
+    );
 }

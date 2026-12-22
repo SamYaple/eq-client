@@ -2006,7 +2006,7 @@ fn a_new_facing_shows_at_once_while_a_key_turn_eases() {
 }
 
 #[test]
-fn throttled_taps_survive_until_one_sample_but_not_focus_loss_or_expiry() {
+fn throttled_taps_survive_until_one_sample_but_not_a_text_field_or_expiry() {
     const MOVING: ActSet = eq_client_core::movement::keys::Act::MOVING;
     let start = Instant::now();
     let mut keys = Keyboard::default();

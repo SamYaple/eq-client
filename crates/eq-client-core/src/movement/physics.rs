@@ -73,16 +73,13 @@ states! {
     StunnedWalker: [Swim, Ground, SurfaceRun],
     /// The frame has no clock, zone, body, player or camera yet.
     NotReady: [Swim, Ground],
-    /// A placement the server sent still holds the player.
+    /// A placement the server sent still holds the player. Only `RoF2` does
+    /// that, and its water is not read yet, so no swimmer meets it today.
     PlacementHeld: [Swim, Surface],
     /// The player does not stand.
     NotStanding: [Swim, Ground, Surface, SurfaceRun],
-    /// The player lies where the program holds a lying player still.
-    Lying: [Ground],
     /// The player flies.
     Flying: [Swim, Ground, Surface],
-    /// The fly option is on.
-    FlyOption: [Swim],
     /// A follow moves the player.
     Following: [Swim, Ground, Surface],
     /// A script's route moves the player.
@@ -102,8 +99,6 @@ states! {
     OnBoat: [Swim, Ground, Surface],
     /// A boat's endpoint waits for its movement result.
     BoatPending: [Ground],
-    /// A pad's landing is pending.
-    PadPending: [Swim, Ground],
     /// A jump is under way.
     Jumping: [Swim, Ground, Surface],
     /// A jump's wind-up is under way or just ended.
@@ -163,6 +158,9 @@ states! {
     /// direction.
     NotTravelling: [Surface],
 }
+
+// [`States`] keeps one bit a state.
+const _: () = assert!(State::ALL.len() <= u64::BITS as usize);
 
 /// The states that hold in a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

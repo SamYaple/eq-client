@@ -102,6 +102,15 @@ fn body(world: &CollisionWorld) -> Body<'_> {
     }
 }
 
+/// A hop that has just left the bank's water, for a test of what a hop holds.
+pub(crate) fn hop(started: Instant) -> Arc {
+    Arc {
+        started,
+        velocity: ShorelineVelocity::start(0.0),
+        dry: false,
+    }
+}
+
 fn controls(start: Instant) -> Control {
     let mut controls = Control::default();
     controls.sent(MovementMode::Swim, None, start);

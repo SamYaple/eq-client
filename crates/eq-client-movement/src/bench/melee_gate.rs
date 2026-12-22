@@ -137,7 +137,7 @@ fn a_held_key_still_walks_into_the_line_and_the_crossing_is_asked_for() {
 }
 
 /// The same fight with no zone line between them.
-fn attacking_ahead() -> Bench {
+pub(crate) fn attacking_ahead() -> Bench {
     let mut bench = attacking_across_a_line();
     bench.online.regions = ZoneRegions::default();
     bench
