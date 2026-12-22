@@ -335,3 +335,19 @@ fn every_case_that_walks_as_the_capsule_says_why() {
         Some(Capsule::Unobserved)
     );
 }
+#[test]
+fn a_route_passes_over_only_what_its_program_s_raised_body_does() {
+    let touches = |client, top: f32| {
+        let sill = [
+            [[0.0, 0.0, -9.0], [0.0, 0.0, 9.0], [0.0, top, 9.0]],
+            [[0.0, 0.0, -9.0], [0.0, top, 9.0], [0.0, top, -9.0]],
+        ];
+        route_world(client, &CollisionWorld::new(sill).unwrap())
+            .clearance(glam::Vec3::ZERO, 6.0, 0.0)
+            .is_some()
+    };
+    assert!(!touches(InstalledClient::Titanium, 1.0));
+    assert!(touches(InstalledClient::Titanium, 2.5));
+    // The older program's mover is the capsule, which meets the low sill.
+    assert!(touches(InstalledClient::EqMac, 1.0));
+}

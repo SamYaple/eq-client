@@ -122,7 +122,8 @@ impl CollisionWorld {
     pub(super) fn query_body(&self, feet: Vec3, height: f32) -> (Pose, SharedShape) {
         self.body.sphere().map_or_else(
             || {
-                let (pose, capsule) = super::body(feet, self.body.height_or(height));
+                let height = self.body.height_or(height);
+                let (pose, capsule) = super::body_from(feet, self.body.base(), height);
                 (pose, SharedShape::new(capsule))
             },
             |sphere| sphere.placed(feet),

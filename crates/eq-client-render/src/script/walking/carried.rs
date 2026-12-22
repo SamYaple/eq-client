@@ -14,7 +14,7 @@ use eq_client_assets::regions::{ZoneLine, ZoneRegions};
 use eq_client_core::{
     PadLines, WorldPosition,
     doors::Door,
-    movement::{CollisionWorld, Lift, LiftLink, PadLink, navmesh::NavMesh},
+    movement::{CollisionWorld, Lift, Lifts, PadLink, navmesh::NavMesh},
 };
 use eq_client_movement::line_destination;
 use std::sync::{
@@ -46,7 +46,7 @@ impl Moves {
 #[derive(Clone, Default)]
 pub(super) struct Ways {
     pub(super) pads: Arc<[PadLink]>,
-    pub(super) lifts: Arc<[LiftLink]>,
+    pub(super) lifts: Arc<Lifts>,
 }
 
 /// The ways found for one walker in one zone visit, or the search for them.
@@ -161,12 +161,13 @@ pub(super) fn ready(
                     let stand = body.feet_offset;
                     find(&regions, &lines, &floors, &opened, stand, &cancellation)
                 }),
-                lifts: lifts
-                    .iter()
-                    .flat_map(|(lift, switches)| {
-                        lift.links(&mesh, &opened, switches, body.height, &cancellation)
-                    })
-                    .collect(),
+                lifts: Arc::new(Lifts::find(
+                    &lifts,
+                    &mesh,
+                    &opened,
+                    body.height,
+                    &cancellation,
+                )),
             }
         });
         script.carried = Some(Carried {
@@ -179,7 +180,7 @@ pub(super) fn ready(
         let ways = block_on(poll_once(task))?;
         bevy::log::info!(
             pad_entrances = ways.pads.len(),
-            lift_rides = ways.lifts.len(),
+            lift_rides = ways.lifts.rides().count(),
             "Script walk found the zone's pads and lifts"
         );
         carried.found = Found::Ready(ways);
@@ -191,7 +192,7 @@ pub(super) fn ready(
 }
 
 /// Every place on `floors` where a walker enters a pad, with where it lands.
-fn find(
+pub(crate) fn find(
     regions: &ZoneRegions,
     lines: &PadLines,
     floors: &[[[f32; 3]; 3]],

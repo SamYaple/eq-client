@@ -110,7 +110,8 @@ pub(super) fn aim(
     }
     let route = script.route.as_mut().expect("prepared above");
     route.movement_height(height, feet, goal);
-    let next = route.next_with(collision, (feet, falling), goal, SEARCH_BUDGET, now);
+    let routed = eq_client_movement::body_model::route_world(client, collision);
+    let next = route.next_with(&routed, (feet, falling), goal, SEARCH_BUDGET, now);
     // Prefer a continuous floor route. A weighted search with drop edges can
     // choose to climb a nearby ramp and jump off it to reach a ground target.
     // If that first search fails, try the ordinary fall-capable planner before

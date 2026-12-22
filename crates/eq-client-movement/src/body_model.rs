@@ -81,6 +81,23 @@ impl Query {
     }
 }
 
+/// `world` as a route for this installed program's walker checks its legs.
+/// The program raises a walking body by at least its lift's floor, so what
+/// stands lower than that never stops it: a lip across a doorway, say. The
+/// capsule that checks a leg passes over the same. A program whose body
+/// isn't read walks as the capsule, and so do its routes.
+#[must_use]
+pub fn route_world(client: InstalledClient, world: &CollisionWorld) -> CollisionWorld {
+    let world = world.clone();
+    if !crate::generations::installed(client).body_sphere {
+        return world;
+    }
+    match client.falls().and_then(|falls| falls.edge_lift) {
+        Some(lift) => world.with_low_clearance(lift.floor),
+        None => world,
+    }
+}
+
 /// Why a move walks as the older capsule and not as the program's body
 /// sphere. The capsule stands in `[I]` wherever no model adapter is read;
 /// each case is named here so that none is a silent fall-through.

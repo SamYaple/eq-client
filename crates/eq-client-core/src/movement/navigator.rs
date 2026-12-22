@@ -6,7 +6,7 @@
 //! implementation is free in how it searches, but every path it returns must
 //! be walkable by the walker's own collision steps.
 
-use super::{CollisionWorld, LiftEnd, LiftLink, PadLink, PathProgress, PathSearch};
+use super::{CollisionWorld, LiftEnd, Lifts, PadLink, PathProgress, PathSearch};
 use glam::Vec3;
 use std::{sync::Arc, time::Duration};
 
@@ -84,8 +84,8 @@ pub struct SearchRequest {
     pub doors: Vec<u8>,
     /// Teleporter pads the path may take.
     pub pads: Arc<[PadLink]>,
-    /// Rides on lifts the path may take.
-    pub lifts: Arc<[LiftLink]>,
+    /// The lifts the path may ride.
+    pub lifts: Arc<Lifts>,
     /// Whether the path may step off ledges.
     pub drops: bool,
     /// How far the search looks.

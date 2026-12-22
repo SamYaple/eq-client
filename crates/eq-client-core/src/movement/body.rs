@@ -16,6 +16,7 @@ use super::{BodySphere, body_response::Room};
 #[derive(Clone, Copy, Default)]
 pub(super) struct Body {
     height: Option<f32>,
+    clears: Option<f32>,
     sphere: Option<BodySphere>,
     room: Option<Room>,
 }
@@ -47,6 +48,11 @@ impl Body {
         self.height
     }
 
+    /// How far over the feet the capsule starts: what is lower never meets it.
+    pub(super) fn base(self) -> f32 {
+        self.clears.unwrap_or(super::LIFT)
+    }
+
     /// The height a capsule query and the carrier filter use.
     pub(super) fn height_or(self, given: f32) -> f32 {
         self.height.unwrap_or(given)
@@ -64,6 +70,10 @@ impl Body {
 
     pub(super) const fn set_height(&mut self, height: Option<f32>) {
         self.height = height;
+    }
+
+    pub(super) const fn set_clears(&mut self, clears: Option<f32>) {
+        self.clears = clears;
     }
 
     pub(super) const fn set_sphere(&mut self, sphere: Option<BodySphere>) {

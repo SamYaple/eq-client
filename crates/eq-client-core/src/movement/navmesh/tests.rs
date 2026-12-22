@@ -987,6 +987,81 @@ mod routes {
         assert!(!crosses(&mesh, &doorway));
     }
 
+    /// Two rooms joined by a doorway 10 wide, with a sill `sill` high across
+    /// it. The sill has no top: the floor of the far room starts 2 further
+    /// on, 1.0 up, and the ground under the near room runs on until there.
+    fn sill_in_a_doorway(sill: f32) -> Vec<[[f32; 3]; 3]> {
+        let ground = |y, low, high| {
+            super::quad(
+                [low, y, -20.0],
+                [low, y, 20.0],
+                [high, y, 20.0],
+                [high, y, -20.0],
+            )
+        };
+        let upright = |bottom: f32, top: f32, low: f32, high: f32| {
+            [
+                super::quad(
+                    [0.0, bottom, low],
+                    [0.0, bottom, high],
+                    [0.0, top, high],
+                    [0.0, top, low],
+                ),
+                super::quad(
+                    [0.0, bottom, low],
+                    [0.0, top, low],
+                    [0.0, top, high],
+                    [0.0, bottom, high],
+                ),
+            ]
+            .concat()
+        };
+        [
+            ground(0.0, -20.0, 2.0).to_vec(),
+            ground(1.0, 2.0, 20.0).to_vec(),
+            upright(0.0, sill, -5.0, 5.0),
+            upright(11.0, 20.0, -5.0, 5.0),
+            upright(0.0, 20.0, -20.0, -5.0),
+            upright(0.0, 20.0, 5.0, 20.0),
+        ]
+        .concat()
+    }
+
+    /// The raise a program gives its walking body.
+    const RAISED: f32 = 1.9;
+
+    #[test]
+    fn a_route_steps_over_a_sill_with_no_top_as_the_raised_body_does() {
+        let start = Vec3::new(-12.0, 0.0, 0.0);
+        let goal = Vec3::new(12.0, 1.0, 0.0);
+        let (world, mesh) = zone(&sill_in_a_doorway(1.0));
+        for (start, goal) in [(start, goal), (goal, start)] {
+            let mut search = mesh.search(request(start, goal, Vec::new()));
+            let (progress, _) = run(&mut *search, &world, 64);
+            assert!(
+                !matches!(progress, PathProgress::Found(_)) || mesh_planned(&*search).2.is_some(),
+                "a capsule that starts under the sill's top walks through it"
+            );
+
+            let raised = world.clone().with_low_clearance(RAISED);
+            let mut search = mesh.search(request(start, goal, Vec::new()));
+            let path = found(run(&mut *search, &raised, 64).0);
+            assert!(path.last().unwrap().distance(goal) <= 1.5, "{path:?}");
+            assert_eq!(mesh_planned(&*search).2, None);
+        }
+    }
+
+    #[test]
+    fn a_sill_over_the_raised_body_s_base_still_closes_a_doorway() {
+        let (world, _) = zone(&sill_in_a_doorway(2.5));
+        let raised = world.with_low_clearance(RAISED);
+        let mesh = split_floor(4.0, 1.0);
+        assert!(super::seams::crossing(&mesh, &raised, 0, 1, 6.0).is_none());
+        let (low, _) = zone(&sill_in_a_doorway(1.0));
+        let raised = low.with_low_clearance(RAISED);
+        assert!(super::seams::crossing(&mesh, &raised, 0, 1, 6.0).is_some());
+    }
+
     /// Runs `search` to its end, `budget` at a time; what it found, and the
     /// most work any one call did.
     fn run(

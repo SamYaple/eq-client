@@ -13,6 +13,60 @@ fn probe_point(name: &str) -> Vec3 {
     Vec3::new(values[0], values[1], values[2])
 }
 
+/// The zone as a Titanium walk's route sees it, so that a probe refuses the
+/// legs a walk refuses and no others.
+fn probe_route_world(
+    world: &eq_client_core::movement::CollisionWorld,
+) -> eq_client_core::movement::CollisionWorld {
+    eq_client_movement::body_model::route_world(
+        eq_client_assets::ui::InstalledClient::Titanium,
+        world,
+    )
+}
+
+/// The zone's own pads, as a walk finds them, from the private snapshot of
+/// its same-zone points `EQ_PROBE_PADS` names: a JSON list of
+/// `{"number", "zone", "target": [x, y, z]}` in server axes. None without it.
+fn probe_pads(
+    zone: &eq_client_assets::ZoneAsset,
+    floors: &[[[f32; 3]; 3]],
+    world: &eq_client_core::movement::CollisionWorld,
+    height: f32,
+) -> std::sync::Arc<[eq_client_core::movement::PadLink]> {
+    let Ok(path) = std::env::var("EQ_PROBE_PADS") else {
+        return std::sync::Arc::default();
+    };
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let mut table = u32::try_from(rows.len()).unwrap().to_le_bytes().to_vec();
+    let mut own = 0_u16;
+    for row in &rows {
+        let number: u32 = serde_json::from_value(row["number"].clone()).unwrap();
+        let [x, y, z]: [f32; 3] = serde_json::from_value(row["target"].clone()).unwrap();
+        own = serde_json::from_value(row["zone"].clone()).unwrap();
+        table.extend(number.to_le_bytes());
+        // The table's rows hold y before x; 999 keeps the player's heading.
+        for field in [y, x, z, 999.0] {
+            table.extend(field.to_le_bytes());
+        }
+        table.extend(own.to_le_bytes());
+        table.extend(0_u16.to_le_bytes());
+    }
+    let lines = eq_network_game::zoning::ZonePoints::decode(&table)
+        .unwrap()
+        .pads((own, 0));
+    let pads = crate::script::zone_pads(
+        &zone.regions,
+        &lines,
+        floors,
+        world,
+        height * 0.5,
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    println!("pad_points={} pad_entrances={}", rows.len(), pads.len());
+    pads
+}
+
 /// Optional private snapshot of closed door placements for offline routing.
 /// Configuration rows and received definitions must be labeled separately by
 /// the caller; this neither opens a connection nor supplies native evidence.
@@ -1810,6 +1864,7 @@ fn inspect_model_heights() {
 /// finding them in the zone's own world, the next line the zone's liquid
 /// regions and the cache file's bytes, then the three with the longest falls, each as EQ X,Y,Z
 /// from its top to its landing and as a route ready for `EQ_PROBE_ROUTES`.
+/// `EQ_PROBE_PADS` ([`probe_pads`]) lets the mesh route over the zone's pads.
 #[test]
 #[ignore = "requires EQ_PROBE_INSTALL and EQ_PROBE_ZONE"]
 #[allow(clippy::too_many_lines)]
@@ -1996,6 +2051,8 @@ fn inspect_mesh_routes() {
             },
         );
     let mesh = Arc::new(mesh);
+    let route_view = probe_route_world(&world);
+    let pads = probe_pads(&zone, &triangles, &world, height);
     let navigators: [(&str, Box<dyn Navigator>); 2] = [
         ("grid", Box::new(GridNavigator)),
         ("mesh", Box::new(MeshNavigator::new(Arc::clone(&mesh)))),
@@ -2018,14 +2075,14 @@ fn inspect_mesh_routes() {
                 reach: 10.0,
                 height,
                 doors: doors.clone(),
-                pads: std::sync::Arc::default(),
+                pads: Arc::clone(&pads),
                 lifts: std::sync::Arc::default(),
                 drops,
                 scope: Scope::Whole,
                 goal_height: None,
             });
             let progress = loop {
-                match search.advance(&world, 5000) {
+                match search.advance(&route_view, 5000) {
                     PathProgress::Searching => (),
                     done => break done,
                 }
@@ -2386,6 +2443,7 @@ fn inspect_mesh_sizes() {
     };
     let (tagged, tagged_seconds) = build("tagged", &Settings::sized(sizes));
     let meshes = tagged.split(sizes);
+    let route_view = probe_route_world(&world);
     let route = |mesh: &Arc<NavMesh>, start: Vec3, goal: Vec3, height: f32| {
         let searching = Instant::now();
         let navigator = MeshNavigator::new(Arc::clone(mesh));
@@ -2402,7 +2460,7 @@ fn inspect_mesh_sizes() {
             goal_height: None,
         });
         let progress = loop {
-            match search.advance(&world, 5000) {
+            match search.advance(&route_view, 5000) {
                 PathProgress::Searching => (),
                 done => break done,
             }
@@ -2552,6 +2610,7 @@ fn inspect_mesh_leg() {
         );
         mesh
     };
+    let route_view = probe_route_world(&world);
     let route = |mesh: &Arc<NavMesh>, height: f32| {
         let navigator = MeshNavigator::new(Arc::clone(mesh));
         let mut search = navigator.search(SearchRequest {
@@ -2567,7 +2626,7 @@ fn inspect_mesh_leg() {
             goal_height: None,
         });
         let progress = loop {
-            match search.advance(&world, 5000) {
+            match search.advance(&route_view, 5000) {
                 PathProgress::Searching => (),
                 done => break done,
             }

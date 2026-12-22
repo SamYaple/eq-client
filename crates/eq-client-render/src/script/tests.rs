@@ -569,11 +569,13 @@ fn a_walk_sends_for_a_lift_only_when_it_stands_at_its_other_end() {
         LiftAction::Refuse("it did not come")
     );
 
-    // With nothing in reach, only a lift that comes back by itself will do.
-    assert_eq!(
-        wait().act(&seen(Some(false), true, &[]), at(0)),
-        LiftAction::Wait
-    );
+    // One that comes back by itself is waited for, whatever is in reach.
+    for movers in [&[][..], &[9]] {
+        assert_eq!(
+            wait().act(&seen(Some(false), true, movers), at(0)),
+            LiftAction::Wait
+        );
+    }
     assert_eq!(
         wait().act(&seen(Some(false), false, &[]), at(0)),
         LiftAction::Refuse("nothing that moves it is in reach")

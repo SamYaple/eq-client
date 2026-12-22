@@ -1,7 +1,7 @@
 //! The zone's teleporter pads and lifts as links between the mesh's polygons,
 //! for one search.
 use super::{NavMesh, route::GroundLink};
-use crate::movement::{CollisionWorld, LiftLink, PadLink, Passage};
+use crate::movement::{CollisionWorld, Lifts, PadLink, Passage};
 use glam::Vec3;
 use std::collections::BTreeMap;
 
@@ -13,11 +13,11 @@ impl NavMesh {
     /// The islands a walk from polygon `from` reaches on foot, by `pads` and
     /// by `lifts`, its own first. No door or drop is counted.
     #[must_use]
-    pub fn islands_carried(&self, from: u32, pads: &[PadLink], lifts: &[LiftLink]) -> Vec<u32> {
+    pub fn islands_carried(&self, from: u32, pads: &[PadLink], lifts: &Lifts) -> Vec<u32> {
         let ways: Vec<_> = pads
             .iter()
             .map(|pad| (pad.entrance, pad.landing))
-            .chain(lifts.iter().map(|lift| (lift.wait, lift.leave)))
+            .chain(lifts.rides().map(|lift| (lift.wait, lift.leave)))
             .filter_map(|(start, end)| {
                 let island = |at| self.locate(at).map(|(polygon, _)| self.island_of(polygon));
                 Some((island(start)?, island(end)?))
@@ -39,8 +39,8 @@ impl NavMesh {
 
 /// A link for each ride on a lift. Every point of one was walked where it was
 /// made, with the lift standing at each end.
-pub(super) fn rides(mesh: &NavMesh, lifts: &[LiftLink]) -> impl Iterator<Item = GroundLink> {
-    lifts.iter().filter_map(|lift| {
+pub(super) fn rides(mesh: &NavMesh, lifts: &Lifts) -> impl Iterator<Item = GroundLink> {
+    lifts.rides().filter_map(|lift| {
         Some(GroundLink {
             passage: Some(Passage::Ride(lift.to())),
             from: mesh.locate(lift.wait)?.0,

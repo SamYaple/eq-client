@@ -87,6 +87,10 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 script.stop(&mut *keys, &mut *mouse, "walk lost its goal or collision");
                 return false;
             };
+            // The route is planned and followed in its own view; what the
+            // body itself does on a leg is asked of the zone's.
+            let solid = world;
+            let world = &eq_client_movement::body_model::route_world(client, solid);
             let range = match step {
                 Step::Walk(range, _)
                 | Step::WalkObject { range, .. }
@@ -197,6 +201,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             if script.door_wait.is_none() {
                 route.refresh_passages(world, feet, goal, |id| route_door(&*online, id));
             }
+            route.lifts_leaving(leaving_lifts(&*online));
             let searching = route.is_searching();
             route.movement_height(height, feet, goal);
             let call = std::time::Instant::now();
@@ -221,7 +226,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 if !falling
                     && script.following.is_none_or(|last| last.toward != toward)
                     && let Err(reason) = drops::leg(
-                        &world.clone().with_collision_height(height),
+                        &solid.clone().with_collision_height(height),
                         online.world(),
                         client,
                         body,

@@ -3,9 +3,10 @@
 //! The route owns the search and the waypoints still ahead; callers only report
 //! the character's feet and the goal each tick and steer toward what comes back.
 
+use super::lift::ABOARD;
 use super::{
-    CollisionWorld, GridNavigator, LiftEnd, LiftLink, MAX_GROUNDED_STEP, Navigator, PadLink,
-    Passage, PathProgress, Planned, RouteSearch, Scope, SearchRequest, path,
+    CollisionWorld, GridNavigator, LiftEnd, Lifts, MAX_GROUNDED_STEP, Navigator, PadLink, Passage,
+    PathProgress, Planned, RouteSearch, Scope, SearchRequest, path,
 };
 use glam::{Vec2, Vec3};
 use std::{
@@ -77,9 +78,6 @@ pub enum RouteStep {
     /// until it is there, calling it if it isn't on its way.
     Lift(LiftEnd),
 }
-
-/// How far from the feet a lift's floor still holds them.
-const ABOARD: f32 = 0.5;
 
 /// The one fresh search a route may make, after a stall or a refused door.
 #[derive(Clone, Copy, PartialEq)]
@@ -367,7 +365,12 @@ pub struct Route {
     /// Teleporter pads the route may take.
     pads: Arc<[PadLink]>,
     /// Rides on lifts the route may take.
-    lifts: Arc<[LiftLink]>,
+    lifts: Arc<Lifts>,
+    /// The lifts that leave where they stand by themselves, each with the end
+    /// it goes to.
+    leaving: Vec<LiftEnd>,
+    /// The one of them the walker waits for, because it stands in the way.
+    in_way: Option<LiftEnd>,
     /// Passage colliders included in the whole route or its latest refresh.
     door_geometry: [u64; 4],
     /// A refused door remains a wall during the route's one recovery.
@@ -435,6 +438,8 @@ impl Route {
             doors: Vec::new(),
             pads: Arc::default(),
             lifts: Arc::default(),
+            leaving: Vec::new(),
+            in_way: None,
             door_geometry: [0; 4],
             refused_door: None,
             background: None,
@@ -486,7 +491,7 @@ impl Route {
     /// Lets the route ride these lifts, for a follower that calls one as
     /// [`RouteStep::Lift`] asks.
     #[must_use]
-    pub fn with_lifts(mut self, lifts: Arc<[LiftLink]>) -> Self {
+    pub fn with_lifts(mut self, lifts: Arc<Lifts>) -> Self {
         self.restart(|request| request.lifts = Arc::clone(&lifts));
         self.lifts = lifts;
         self
@@ -528,6 +533,13 @@ impl Route {
         {
             change(request);
         }
+    }
+
+    /// Says which lifts leave where they stand by themselves now, each with
+    /// the end it goes to. The route is planned as if they had gone, and the
+    /// walker waits for one that stands in the way.
+    pub fn lifts_leaving(&mut self, leaving: Vec<LiftEnd>) {
+        self.leaving = leaving;
     }
 
     /// Automatic posture recovery is waiting for its observed Duck. It is
@@ -634,12 +646,7 @@ impl Route {
     /// A lift the follower could not bring: the route takes it no more, and
     /// searches again as for a [refused](Self::refused) door.
     pub fn refused_lift(&mut self, id: u8, feet: Vec3, goal: Vec3) {
-        self.lifts = self
-            .lifts
-            .iter()
-            .filter(|lift| lift.from.id != id)
-            .copied()
-            .collect();
+        Arc::make_mut(&mut self.lifts).refuse(id);
         if self.spend_replan() {
             self.replan(feet, goal);
         } else {
@@ -868,6 +875,14 @@ impl Route {
         let RouteStep::Toward(toward) = step else {
             return step;
         };
+        if self.in_way.is_some() {
+            self.in_way = self.lift_in_way(world, feet, toward);
+            if let Some(end) = self.in_way {
+                return RouteStep::Lift(end);
+            }
+            // The wait was no lack of progress.
+            self.best = None;
+        }
         self.steering += tick;
         let left = self.left(feet, goal);
         match self.best {
@@ -876,6 +891,9 @@ impl Route {
                     step
                 } else if !falling && let Some(door) = self.stalled_passage(world, feet, toward) {
                     RouteStep::OpenDoor(door)
+                } else if !falling && let Some(end) = self.lift_in_way(world, feet, toward) {
+                    self.in_way = Some(end);
+                    RouteStep::Lift(end)
                 } else if self.spend_replan() {
                     self.replan(feet, goal);
                     RouteStep::Searching
@@ -932,8 +950,9 @@ impl Route {
         }
         if let Some(search) = self.search.take() {
             let planners = (&*self.navigator, self.background.as_deref());
+            let gone = self.without_leaving(world, feet);
             let (finished, replaces) = match search.poll(
-                world,
+                gone.as_ref().unwrap_or(world),
                 &mut self.door_geometry,
                 (feet, self.height),
                 budget,
@@ -1141,6 +1160,35 @@ impl Route {
             return None;
         }
         world.door_between(&self.doors, feet, ahead, DOOR_MARGIN)
+    }
+
+    /// `world` once the lifts that leave by themselves have, all but one that
+    /// holds the walker; None if there are none.
+    fn without_leaving(&self, world: &CollisionWorld, feet: Vec3) -> Option<CollisionWorld> {
+        let under = world.ground_door(feet, ABOARD, ABOARD);
+        let ids: Vec<u8> = self
+            .leaving
+            .iter()
+            .map(|end| end.id)
+            .filter(|id| Some(*id) != under)
+            .collect();
+        (!ids.is_empty()).then(|| world.without_doors(&ids))
+    }
+
+    /// The lift that alone bars the next few units of the way, if it leaves by
+    /// itself.
+    fn lift_in_way(&self, world: &CollisionWorld, feet: Vec3, toward: Vec3) -> Option<LiftEnd> {
+        let ahead = feet + (toward - feet).with_y(0.0).clamp_length_max(STRIDE_PROBE);
+        let clear = |world: &CollisionWorld| {
+            path::walk(world, feet, Vec2::new(ahead.x, ahead.z), self.height).is_some()
+        };
+        if self.leaving.is_empty() || clear(world) {
+            return None;
+        }
+        self.leaving
+            .iter()
+            .copied()
+            .find(|end| clear(&world.without_doors(&[end.id])))
     }
 
     // Forward may be held for a closed panel beyond a short approach leg.

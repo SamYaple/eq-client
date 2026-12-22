@@ -350,7 +350,7 @@ fn start(
     if !destination.is_finite() {
         return Err("Find needs a known destination.");
     }
-    let collision = floors.clone();
+    let collision = eq_client_movement::body_model::route_world(client, floors);
     let cancel = Arc::new(AtomicBool::new(false));
     guide.cancel = Some(Arc::clone(&cancel));
     guide.planned = Some(reported);

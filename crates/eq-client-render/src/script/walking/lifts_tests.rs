@@ -8,19 +8,29 @@ use crate::script::{FORWARD, Phase, tests::frame_at};
 use bevy::prelude::*;
 use eq_client_core::ClientCommand;
 use eq_client_core::doors::{Door, DoorCommand, DoorUpdate};
+use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 const LIFT: u8 = 9;
-/// Its lever, beside where it stands at the top.
-const LEVER: u8 = 10;
+/// Its levers, beside where it stands at the top and on the ground.
+const HIGH: u8 = 10;
+const LOW: u8 = 11;
+/// How far the lift's deck hangs from its own place, out of use reach.
+const ARM: f32 = 100.0;
+/// How long the server holds a door open, in milliseconds.
+const HELD: u64 = 5000;
 const TRAVEL: f32 = 40.0;
 /// How far the test player's origin is over their feet.
 const STAND: f32 = 3.75;
-/// The deck's sides, its top, and where the platform over the ground starts.
+/// The deck's sides, its top, and where the platform over the ground starts:
+/// near enough that a walker's footprint never fits between the two, wherever
+/// their steps fall.
 const DECK: [f32; 2] = [10.0, 26.0];
 const LIP: f32 = 0.5;
-const PLATFORM: f32 = 27.0;
+const PLATFORM: f32 = 26.5;
+/// Where the wheel the lift hangs on stands while the deck is on the ground.
+const WHEEL: Vec3 = Vec3::new(-30.0, 0.0, -24.0);
 /// Real time from one frame to the next, and how far a walker goes in it.
 const FRAME: u64 = 50;
 const STEP: f32 = 1.5;
@@ -30,6 +40,21 @@ fn flat(y: f32, x: [f32; 2], z: [f32; 2]) -> [[[f32; 3]; 3]; 2] {
         [[x[0], y, z[0]], [x[0], y, z[1]], [x[1], y, z[1]]],
         [[x[0], y, z[0]], [x[1], y, z[1]], [x[1], y, z[0]]],
     ]
+}
+
+/// Four walls about `at`, `out` from it on each side.
+fn walls(at: Vec3, out: f32, high: f32) -> Vec<[[f32; 3]; 3]> {
+    let corners = [[-out, -out], [out, -out], [out, out], [-out, out]];
+    let point = |[x, z]: [f32; 2], y| [at.x + x, at.y + y, at.z + z];
+    (0..4)
+        .flat_map(|side| {
+            let (a, b) = (corners[side], corners[(side + 1) % 4]);
+            [
+                [point(a, 0.0), point(a, high), point(b, high)],
+                [point(a, 0.0), point(b, high), point(b, 0.0)],
+            ]
+        })
+        .collect()
 }
 
 /// The ground, and a platform over it beside where the deck comes to rest.
@@ -48,15 +73,18 @@ struct Trip {
     feet: Vec3,
     /// The way they face, in world headings.
     heading: f32,
-    /// Which end the server last sent the lift to.
-    open: bool,
+    /// Whether the lift's rest is its raised end.
+    raised: bool,
+    /// Until when the server holds each door open.
+    held: BTreeMap<u8, u64>,
     /// The doors the walk used, in order.
     uses: Vec<u8>,
 }
 
 impl Trip {
-    /// A walk from `feet` to `goal` with the lift at rest on the ground.
-    fn new(feet: Vec3, goal: Vec3) -> Self {
+    /// A walk from `feet` to `goal` by a lift that rests on the ground, or
+    /// `raised`, at its top.
+    fn new(raised: bool, feet: Vec3, goal: Vec3) -> Self {
         let mut app = pending_walk();
         let (sender, sent) = std::sync::mpsc::sync_channel(8);
         app.insert_resource(crate::outbox::Outbox::new(Some(sender)));
@@ -78,7 +106,11 @@ impl Trip {
             model_key("TEST_LIFT"),
             Model {
                 primitives: Vec::new(),
-                collision: flat(LIP, DECK.map(|x| x - middle), [-8.0, 8.0]).to_vec(),
+                collision: [
+                    flat(LIP, DECK.map(|x| x - middle + ARM), [-8.0, 8.0]).to_vec(),
+                    walls(WHEEL + Vec3::X * (ARM - middle), 6.0, 12.0),
+                ]
+                .concat(),
                 pick: Vec::new(),
                 radius: Some(12.0),
             },
@@ -90,12 +122,12 @@ impl Trip {
         let door = Door {
             id: LIFT,
             model: "TEST_LIFT".into(),
-            position: eq_client_core::world_position([middle, 0.0, 0.0], 0.0),
+            position: eq_client_core::world_position([middle - ARM, 0.0, 0.0], 0.0),
             incline: 0,
             size: 100,
             open_type: 59,
             state_at_spawn: 0,
-            invert_state: 0,
+            invert_state: u8::from(raised),
             parameter: 40,
             action: None,
         };
@@ -105,17 +137,33 @@ impl Trip {
             tick: 0,
             feet,
             heading: 0.0,
-            open: false,
+            raised,
+            held: BTreeMap::new(),
             uses: Vec::new(),
         };
-        let lever = Door {
-            id: LEVER,
+        let lever = |id, at| Door {
+            id,
             model: "TEST_LEVER".into(),
-            position: eq_client_core::world_position([32.0, TRAVEL + 3.0, -12.0], 0.0),
+            position: eq_client_core::world_position(at, 0.0),
             parameter: 1,
+            invert_state: 0,
             ..door.clone()
         };
-        trip.tell(&DoorUpdate::Spawn(vec![door, lever]));
+        let levers = [
+            lever(HIGH, [32.0, TRAVEL + 3.0, -12.0]),
+            lever(LOW, [6.0, 3.0, -10.0]),
+        ];
+        trip.tell(&DoorUpdate::Spawn(
+            [door.clone()].into_iter().chain(levers).collect(),
+        ));
+        if raised {
+            // It went back to its rest long ago.
+            trip.tell(&DoorUpdate::Move {
+                id: LIFT,
+                action: 2,
+            });
+            trip.tick = 400;
+        }
         trip.stand();
         let zone = trip.online().world().zone().to_owned();
         let mut meshes = trip.app.world_mut().resource_mut::<ZoneNavMesh>();
@@ -139,11 +187,21 @@ impl Trip {
         testing::doors(&mut online, update, now);
     }
 
-    /// Sends the lift to its other end, as the server answers a use.
-    fn turn(&mut self) {
-        self.open = !self.open;
-        let action = if self.open { 2 } else { 3 };
-        self.tell(&DoorUpdate::Move { id: LIFT, action });
+    /// Answers a use of door `id` as `EQEmu` does: it shuts a door it holds
+    /// open, and that is all; it opens any other, holds it open a while, and
+    /// opens or shuts what a lever moves. Nobody is told when it lets go.
+    fn turn(&mut self, id: u8) {
+        let now = self.tick * FRAME;
+        let held = self.held.remove(&id).is_some_and(|until| now < until);
+        if !held {
+            self.held.insert(id, now + HELD);
+        }
+        let inverted = id == LIFT && self.raised;
+        let action = if held == inverted { 2 } else { 3 };
+        self.tell(&DoorUpdate::Move { id, action });
+        if id != LIFT && !held {
+            self.turn(LIFT);
+        }
     }
 
     /// How far the lift stands over its base.
@@ -189,7 +247,7 @@ impl Trip {
                 panic!("{ask:?}")
             };
             self.uses.push(door_id);
-            self.turn();
+            self.turn(door_id);
         }
         // A script that ran to its end is taken away.
         let Some(script) = self.app.world().get_resource::<Script>() else {
@@ -205,19 +263,25 @@ impl Trip {
         if aboard {
             self.feet.y = self.rise() + LIP;
         }
+        let walls = self.app.world().resource::<crate::Collision>();
+        let walls = walls.0.as_ref().unwrap();
         if let Some(following) = script.following {
             let to = (following.toward - self.feet) * Vec3::new(1.0, 0.0, 1.0);
             self.heading = eq_client_core::world_heading(to.x.atan2(to.z));
             if script.acts.contains(&FORWARD) {
-                self.feet += to.clamp_length_max(STEP);
+                self.feet = walls.step(self.feet, to.clamp_length_max(STEP), 6.0);
             }
         }
-        // Whatever floor is within a step, as the walker's body would take.
-        let world = self.app.world().resource::<crate::Collision>();
+        // Whatever floor is within a step, as the walker's body would take, or
+        // the edge of one their footprint still stands on.
         let over = self.feet + Vec3::Y * 2.0;
-        match world.0.as_ref().unwrap().ray_distance(over, -Vec3::Y, 4.0) {
+        match walls.ray_distance(over, -Vec3::Y, 4.0) {
             Some(down) => self.feet.y = over.y - down,
-            None => panic!("nothing under the walker at {}", self.feet),
+            None => assert!(
+                walls.support(self.feet).is_some(),
+                "nothing under the walker at {}",
+                self.feet
+            ),
         }
         self.stand();
     }
@@ -242,30 +306,59 @@ const TOP: Vec3 = Vec3::new(60.0, TRAVEL, 5.0);
 
 #[test]
 fn a_walk_rides_a_lift_up_from_where_it_rests() {
-    let mut trip = Trip::new(GROUND, TOP);
+    let mut trip = Trip::new(false, GROUND, TOP);
     trip.finish();
     assert!(trip.feet.distance(TOP) < 4.0, "{}", trip.feet);
-    assert_eq!(trip.uses, [LIFT], "one use, from the deck");
+    assert_eq!(trip.uses, [LOW], "one use, from the deck");
 }
 
 #[test]
 fn a_walk_calls_a_lift_that_stands_at_the_other_end_and_rides_it() {
-    let mut trip = Trip::new(TOP, GROUND);
+    // Either way it goes back by itself, where another use would only call it
+    // to where it stands again.
+    for (raised, from, to, lever) in [(false, TOP, GROUND, HIGH), (true, GROUND, TOP, LOW)] {
+        let mut trip = Trip::new(raised, from, to);
+        trip.finish();
+        assert!(trip.feet.distance(to) < 4.0, "{}", trip.feet);
+        assert_eq!(trip.uses, [lever], "called from beside it, once");
+    }
+}
+
+#[test]
+fn a_walk_waits_for_the_lift_it_rode_to_leave_its_goal() {
+    let mut trip = Trip::new(true, TOP, WHEEL);
     trip.finish();
-    assert!(trip.feet.distance(GROUND) < 4.0, "{}", trip.feet);
-    assert_eq!(trip.uses[0], LEVER, "called from beside it");
-    assert_eq!(trip.uses.len(), 2, "{:?}", trip.uses);
+    assert!(trip.feet.distance(WHEEL) < 4.0, "{}", trip.feet);
+    assert_eq!(trip.uses, [HIGH], "it goes back by itself");
+    assert!(trip.rise() > 0.0);
+}
+
+#[test]
+fn a_walk_that_starts_on_a_lift_takes_it_or_gets_off() {
+    // On the deck where it rests, with the way on by the lift and without.
+    let deck = |y| Vec3::new(14.0, y + LIP, -5.0);
+    for (raised, from, to, uses) in [
+        (false, deck(0.0), TOP, &[LOW][..]),
+        (false, deck(0.0), GROUND, &[]),
+        (true, deck(TRAVEL), GROUND, &[HIGH]),
+        (true, deck(TRAVEL), TOP, &[]),
+    ] {
+        let mut trip = Trip::new(raised, from, to);
+        trip.finish();
+        assert!(trip.feet.distance(to) < 4.0, "{}", trip.feet);
+        assert_eq!(trip.uses, uses);
+    }
 }
 
 #[test]
 fn a_walk_lets_a_lift_already_on_its_way_come() {
-    let mut trip = Trip::new(GROUND, TOP);
-    trip.turn();
+    let mut trip = Trip::new(false, GROUND, TOP);
+    trip.turn(LIFT);
     while trip.rise() < TRAVEL {
         trip.frame();
     }
     // Someone else sends it back down as the walker gets there.
-    trip.turn();
+    trip.turn(LIFT);
     let uses = trip.uses.len();
     while trip.rise() > 0.0 {
         trip.frame();

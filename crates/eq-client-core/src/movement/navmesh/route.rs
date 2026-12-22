@@ -4,12 +4,13 @@
 
 use super::NavMesh;
 use crate::movement::{
-    Passage,
+    Lifts, Passage,
     path::{CLEARANCE, DOOR_TOLL, LIFT_TOLL},
 };
 use glam::{Vec2, Vec3};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::sync::Arc;
 
 /// An edge crossed: the stretch of it that keeps the route's room from the
 /// mesh's outline, its ends left then right for a walker crossing it.
@@ -145,6 +146,8 @@ pub(super) struct PolygonSearch {
     limit: f32,
     /// Whether the search takes the mesh's drops.
     drops: bool,
+    /// The zone's lifts, which come down on some of the drops' landings.
+    lifts: Arc<Lifts>,
     ground_links: Vec<GroundLink>,
     best: HashMap<u32, Reached>,
     done: HashSet<u32>,
@@ -206,6 +209,7 @@ impl PolygonSearch {
             areas,
             limit: f32::INFINITY,
             drops,
+            lifts: Arc::default(),
             ground_links: Vec::new(),
             best: HashMap::from([(from, (0.0, start, None))]),
             done: HashSet::new(),
@@ -216,6 +220,12 @@ impl PolygonSearch {
 
     pub fn with_ground_links(mut self, ground_links: Vec<GroundLink>) -> Self {
         self.ground_links = ground_links;
+        self
+    }
+
+    /// Takes no drop that lands under one of `lifts`.
+    pub fn with_lifts(mut self, lifts: Arc<Lifts>) -> Self {
+        self.lifts = lifts;
         self
     }
 
@@ -277,6 +287,7 @@ impl PolygonSearch {
                 .flatten()
                 .into_iter()
                 .flatten()
+                .filter(|&&d| !self.lifts.in_shaft(d))
                 .map(|&d| {
                     let link = &mesh.drops[d as usize];
                     (

@@ -111,6 +111,9 @@ struct MeshSearch {
     stage: Stage,
     /// The legs that stood so far.
     walked: Walked,
+    /// The ride a walker who starts on a lift gets off by, first of all,
+    /// and where they stand on it.
+    off: Option<(LiftLink, Vec3)>,
     /// The polygons the corridor passes through.
     corridor: HashSet<u32>,
     /// The way's legs by the funnel's own corners, to check in place of its
@@ -391,6 +394,7 @@ impl MeshSearch {
             request,
             stage: Stage::Start,
             walked: Walked::default(),
+            off: None,
             corridor: HashSet::new(),
             plain: None,
             legs: 0,
@@ -407,9 +411,44 @@ impl MeshSearch {
         }
     }
 
+    /// What is walked before the first leg: the way off the lift a walker
+    /// starts on.
+    fn unwalked(&self) -> Walked {
+        let mut walked = Walked::default();
+        if let Some((ride, _)) = self.off {
+            let end = Some(Passage::Alight(ride.to()));
+            walked.push(ride.edge, end);
+            walked.push(ride.leave, end);
+        }
+        walked
+    }
+
+    /// The way is found. One that gets off a lift only to board it again
+    /// stays aboard, if the lift stands where they can walk over it.
+    fn done(&mut self, world: &CollisionWorld) -> Stage {
+        if let Some((ride, feet)) = self.off {
+            let Walked { path, passages } = &mut self.walked;
+            let next = (2..path.len()).find(|&at| passages[at].is_some());
+            if let Some(board) = next
+                && passages[board] == Some(Passage::Board(ride.to()))
+                && walk(
+                    world,
+                    feet,
+                    Vec2::new(path[board].x, path[board].z),
+                    self.request.height,
+                )
+                .is_some_and(|end| (end.y - path[board].y).abs() <= MAX_GROUNDED_STEP)
+            {
+                path.drain(..board);
+                passages.drain(..board);
+            }
+        }
+        Stage::Done(true)
+    }
+
     fn fall_back(&mut self, why: Fallback) -> Stage {
         self.fallback = Some(why);
-        self.walked = Walked::default();
+        self.walked = self.unwalked();
         Stage::Grid(GridNavigator.search(self.request.clone()))
     }
 
@@ -428,7 +467,7 @@ impl MeshSearch {
             if doors.contains(&door) {
                 let widen = Vec3::new(BODY_REACH, 0.0, BODY_REACH);
                 areas.tolled.push((low - widen, high + widen));
-            } else if !self.request.lifts.iter().any(|lift| lift.from.id == door) {
+            } else if !self.request.lifts.has(door) {
                 areas.closed.push((low, high));
             }
         }
@@ -436,6 +475,12 @@ impl MeshSearch {
     }
 
     fn start(&mut self, world: &CollisionWorld) -> Stage {
+        let SearchRequest { start, height, .. } = self.request;
+        if let Some(ride) = self.request.lifts.off(world, start, height) {
+            self.off = Some((*ride, start));
+            self.request.start = ride.leave;
+            self.walked = self.unwalked();
+        }
         let doors = self.request.doors.clone();
         match self.polygons(world, &doors) {
             Ok(search) => Stage::Polygons(Box::new(search), None),
@@ -474,7 +519,8 @@ impl MeshSearch {
             self.areas(world, doors),
             self.request.drops,
         )
-        .with_ground_links(links))
+        .with_ground_links(links)
+        .with_lifts(Arc::clone(&self.request.lifts)))
     }
 
     /// The stage after the polygon search found `corridor`, or with None,
@@ -578,7 +624,7 @@ impl MeshSearch {
             let ride = self
                 .request
                 .lifts
-                .iter()
+                .rides()
                 .filter(|ride| ride.to() == end && ride.leave == leg.to)
                 .min_by(|a, b| {
                     let near = |ride: &LiftLink| ride.wait.distance_squared(from);
@@ -798,7 +844,7 @@ impl MeshSearch {
     /// The funnel's own legs to check from the start, with nothing kept of
     /// the shaped legs' walk.
     fn plainly(&mut self, plain: Vec<Leg>) -> (Vec<Leg>, usize) {
-        self.walked = Walked::default();
+        self.walked = self.unwalked();
         self.repaired.clear();
         self.legs = plain.len();
         (plain, 0)
@@ -842,7 +888,7 @@ impl MeshSearch {
                 continue;
             }
             let Some(&leg) = legs.get(next) else {
-                return Stage::Done(true);
+                return self.done(world);
             };
             let began = Instant::now();
             let checked = self.check(world, leg);
@@ -918,7 +964,14 @@ impl RouteSearch for MeshSearch {
                 Stage::Grid(mut search) => {
                     let progress = search.advance(world, left);
                     self.stage = Stage::Grid(search);
-                    return progress;
+                    return match progress {
+                        PathProgress::Found(path) => {
+                            // What is walked before a grid search is the way
+                            // off a lift.
+                            PathProgress::Found([self.walked.path.clone(), path].concat())
+                        }
+                        progress => progress,
+                    };
                 }
                 Stage::Done(true) => {
                     self.stage = Stage::Done(true);
@@ -934,14 +987,16 @@ impl RouteSearch for MeshSearch {
 
     fn closest(&self) -> Option<Vec<Vec3>> {
         match &self.stage {
-            Stage::Grid(search) => search.closest(),
+            Stage::Grid(search) => search
+                .closest()
+                .map(|path| [self.walked.path.clone(), path].concat()),
             _ => (!self.walked.path.is_empty()).then(|| self.walked.path.clone()),
         }
     }
 
     fn passages(&self) -> Vec<Option<Passage>> {
         match &self.stage {
-            Stage::Grid(search) => search.passages(),
+            Stage::Grid(search) => [self.walked.passages.clone(), search.passages()].concat(),
             _ => self.walked.passages.clone(),
         }
     }

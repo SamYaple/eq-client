@@ -406,6 +406,11 @@ impl NavMesh {
             .min_by(|a, b| (a.1 - at.y).abs().total_cmp(&(b.1 - at.y).abs()))
     }
 
+    /// Each of the drops off the mesh's ledges, with where it lands.
+    pub(super) fn landings(&self) -> impl Iterator<Item = (u32, Vec3)> {
+        (0..).zip(self.drops.iter().map(|link| link.landing))
+    }
+
     /// The floor nearest `at`'s height among the polygons under it that
     /// `keep` takes, however far from that height.
     #[must_use]

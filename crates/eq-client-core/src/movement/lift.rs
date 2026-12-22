@@ -4,7 +4,9 @@
 //! on an arm, a hub inside a tree. So nothing is taken from that place. The
 //! ways across a lift are the ones the walker's own collision finds at each
 //! end of its travel, with the lift standing there.
-use super::{CollisionMesh, CollisionWorld, MAX_GROUNDED_STEP, navmesh::NavMesh, path::walk};
+use super::{
+    BODY_REACH, CollisionMesh, CollisionWorld, MAX_GROUNDED_STEP, navmesh::NavMesh, path::walk,
+};
 use crate::doors::Solidity;
 use glam::{Vec2, Vec3};
 use std::collections::{BTreeMap, HashSet};
@@ -38,6 +40,8 @@ const FLOOR: f32 = 0.7;
 const FARTHEST: f32 = 65_536.0;
 /// How near its end a lift counts as standing there.
 const AT_END: f32 = 0.25;
+/// How far from the feet a lift's floor still holds them.
+pub(super) const ABOARD: f32 = 0.5;
 
 /// A lift as the zone places it: its solid triangles at its base, in render
 /// axes, and how far it goes from there, up or down.
@@ -76,6 +80,16 @@ pub struct LiftLink {
     pub(super) leave: Vec3,
 }
 
+/// The lifts of a zone, for one walker's routes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lifts {
+    rides: Vec<LiftLink>,
+    /// The mesh's drops that land where a lift's floor comes to stand.
+    shafts: HashSet<u32>,
+    /// The lifts no route rides any more.
+    refused: Vec<u8>,
+}
+
 /// Two stops a ride may join, after how far out of use reach it leaves the
 /// walker and how far apart the two are on the lift: the least is best.
 type Pair = ((f32, f32), Stop, Stop);
@@ -89,6 +103,81 @@ struct Stop {
     off: Vec3,
     /// The mesh island that floor lies on.
     island: u32,
+}
+
+impl Lifts {
+    /// Every way across `lifts` that `height` of walker can take, each lift
+    /// with the other places that may move it: see [`Lift::links`].
+    #[must_use]
+    pub fn find(
+        lifts: &[(Lift, Vec<Vec3>)],
+        mesh: &NavMesh,
+        world: &CollisionWorld,
+        height: f32,
+        cancelled: &AtomicBool,
+    ) -> Self {
+        Self {
+            rides: lifts
+                .iter()
+                .flat_map(|(lift, switches)| lift.links(mesh, world, switches, height, cancelled))
+                .collect(),
+            // The mesh is baked with no lift in the zone, so a floor under
+            // one is open to it.
+            shafts: mesh
+                .landings()
+                .filter(|(_, landing)| lifts.iter().any(|(lift, _)| lift.meets(*landing)))
+                .map(|(drop, _)| drop)
+                .collect(),
+            refused: Vec::new(),
+        }
+    }
+
+    /// The rides a route may take.
+    pub fn rides(&self) -> impl Iterator<Item = &LiftLink> {
+        self.rides
+            .iter()
+            .filter(|ride| !self.refused.contains(&ride.from.id))
+    }
+
+    /// Whether a ride on lift `id` is known, taken or not.
+    pub(super) fn has(&self, id: u8) -> bool {
+        self.rides.iter().any(|ride| ride.from.id == id)
+    }
+
+    /// Whether the mesh's drop lands where a lift comes to stand: on its
+    /// floor when it is there, and in its way when it isn't.
+    pub(super) fn in_shaft(&self, drop: u32) -> bool {
+        self.shafts.contains(&drop)
+    }
+
+    /// Rides lift `id` no more.
+    pub(super) fn refuse(&mut self, id: u8) {
+        self.refused.push(id);
+    }
+
+    /// The way off the lift that holds a walker's `feet`, if one does: the
+    /// ride whose last steps they are to take. A lift's floor is no part of
+    /// the mesh, so a route from there starts where those steps end.
+    pub(super) fn off(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Option<&LiftLink> {
+        let id = world.ground_door(feet, ABOARD, ABOARD)?;
+        self.rides
+            .iter()
+            .filter(|ride| ride.from.id == id)
+            .map(|ride| {
+                let blocked = !walks(world, feet, ride.edge, height);
+                (blocked, ride.edge.distance(feet), ride)
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            .map(|(.., ride)| ride)
+    }
+
+    /// Where a walker with their feet at `feet` stands for the mesh: there,
+    /// or beside the lift that holds them.
+    #[must_use]
+    pub fn standing(&self, world: &CollisionWorld, feet: Vec3, height: f32) -> Vec3 {
+        self.off(world, feet, height)
+            .map_or(feet, |ride| ride.leave)
+    }
 }
 
 impl Lift {
@@ -304,6 +393,14 @@ impl Lift {
     fn covers(&self, at: Vec3) -> bool {
         self.floors()
             .any(|triangle| height_on(triangle, Vec2::new(at.x, at.z)).is_some())
+    }
+
+    /// Whether a body standing at this point, at any height, is over or under
+    /// the lift's floor.
+    fn meets(&self, at: Vec3) -> bool {
+        [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z]
+            .into_iter()
+            .any(|way| self.covers(at + way * BODY_REACH))
     }
 
     /// The faces a walker can stand on.

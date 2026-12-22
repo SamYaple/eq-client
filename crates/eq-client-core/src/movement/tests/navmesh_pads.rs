@@ -120,7 +120,7 @@ fn the_islands_pads_reach_follow_each_pad_one_way() {
     let polygon = |at: usize| mesh.locate(centres[at]).unwrap().0;
     let hop = |from: usize, to: usize| pad(&world, centres[from], centres[to]);
     let reached = |from: usize, pads: &[PadLink]| -> Vec<bool> {
-        let islands = mesh.islands_carried(polygon(from), pads, &[]);
+        let islands = mesh.islands_carried(polygon(from), pads, &crate::movement::Lifts::default());
         assert_eq!(islands[0], mesh.island_of(polygon(from)));
         (0..4)
             .map(|at| islands.contains(&mesh.island_of(polygon(at))))

@@ -51,6 +51,8 @@ mod sight;
 mod starting;
 mod walking;
 pub(crate) use scope::{ExpectedWorld, refusal as world_refusal};
+#[cfg(test)]
+pub(crate) use walking::zone_pads;
 
 use eq_client_core::alternate_advancement::AdvancementCommand;
 use eq_client_core::{stamp::Stamp, targets::TargetCommand};
