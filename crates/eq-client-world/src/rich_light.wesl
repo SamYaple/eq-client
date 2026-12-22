@@ -3,7 +3,7 @@
 // unlit draw would multiply the texture by. Bevy's point lights (the zone's
 // lamps, carried lights) are worked out on a white surface, softly capped,
 // and added to the base before the texture multiplies both.
-#import bevy_pbr::{
+import bevy_pbr::render::{
     mesh_bindings::mesh,
     mesh_view_bindings::{lights, view},
     mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT,
@@ -11,7 +11,7 @@
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     forward_io::{VertexOutput, FragmentOutput},
-}
+};
 
 // The material's own values (BaseLightUniform in rich_light.rs).
 struct BaseLight {
@@ -20,34 +20,29 @@ struct BaseLight {
     // x: the soft ceiling on the lights' own brightness; y: 1 outdoors,
     // where it rises as the night's grading darkens the frame.
     limits: vec4<f32>,
-#ifdef GROUND
     // x: how far the coverage picture's coordinates run against the others'.
-    scale: vec4<f32>,
-#endif
+    @if(GROUND) scale: vec4<f32>,
 }
 
-#ifdef BINDLESS
+@if(BINDLESS) {
 // Bindless: every surface's values in one array, found through the
 // material's slot, so the surfaces draw in batches.
 struct BaseLightIndices {
-    // The standard material's entries, in the table only so that they are
-    // freed (BaseLight in rich_light.rs).
-    standard: array<u32, 50>,
     material: u32,
 }
-@group(#{MATERIAL_BIND_GROUP}) @binding(100) var<storage> base_light_indices: array<BaseLightIndices>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(101) var<storage> base_lights: array<BaseLight>;
-#else
-@group(#{MATERIAL_BIND_GROUP}) @binding(50) var<uniform> base_light: BaseLight;
-#endif
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage> base_light_indices: array<BaseLightIndices>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<storage> base_lights: array<BaseLight>;
+} @else {
+@group(constants::MATERIAL_BIND_GROUP) @binding(50) var<uniform> base_light: BaseLight;
+}
 
-#ifdef GROUND
+@if(GROUND) {
 // Ground blended from two pictures (blended_ground.rs). The first is the
 // standard material's own.
-@group(#{MATERIAL_BIND_GROUP}) @binding(51) var second_texture: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(52) var second_sampler: sampler;
-@group(#{MATERIAL_BIND_GROUP}) @binding(53) var coverage_texture: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(54) var coverage_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(51) var second_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(52) var second_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(53) var coverage_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(54) var coverage_sampler: sampler;
 
 fn to_gamma(linear: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055, linear * 12.92,
@@ -75,15 +70,15 @@ fn ground(first: vec3<f32>, in: VertexOutput) -> vec3<f32> {
     let mixed = to_gamma(first) * share.x + to_gamma(second) * share.y;
     return to_linear(saturate(mixed * 2.0 * to_gamma(coverage) * VERTEX_GREY));
 }
-#endif
+}
 
 fn own_light(in: VertexOutput) -> BaseLight {
-#ifdef BINDLESS
+@if(BINDLESS) {
     let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
     return base_lights[base_light_indices[slot].material];
-#else
+} @else {
     return base_light;
-#endif
+}
 }
 
 @fragment
@@ -95,18 +90,22 @@ fn fragment(
     let own = own_light(in);
     let base_tint = own.tint;
     let limits = own.limits;
-#ifdef VERTEX_COLORS
+@if(VERTEX_COLORS) {
     let base = in.color.rgb * base_tint.rgb;
     // The texture alone, as the surface's colour under the lights.
     in.color = vec4<f32>(1.0, 1.0, 1.0, in.color.a);
-#else
+} @else {
     let base = base_tint.rgb;
-#endif
+}
     var pbr_input = pbr_input_from_standard_material(in, is_front);
-    var surface = alpha_discard(pbr_input.material, pbr_input.material.base_color);
-#ifdef GROUND
+    var surface = alpha_discard(
+        pbr_input.material.flags,
+        pbr_input.material.alpha_cutoff,
+        pbr_input.material.base_color,
+    );
+@if(GROUND) {
     surface = vec4<f32>(ground(surface.rgb, in), 1.0);
-#endif
+}
     if limits.z > 0.5 {
         // The plain scene remains baked/unlit, with only the sun's
         // shadow map sampled to darken areas in geometric shadow.
@@ -119,13 +118,13 @@ fn fragment(
             }
         }
         var out: FragmentOutput;
-#ifdef GROUND
+@if(GROUND) {
         // In gamma space too: the ground is dark, where a product of linear
         // values comes out darker still.
         let plain = to_linear(to_gamma(surface.rgb) * to_gamma(base));
-#else
+} @else {
         let plain = surface.rgb * base;
-#endif
+}
         out.color = main_pass_post_lighting_processing(pbr_input,
             vec4(plain * mix(0.55, 1.0, shadow), surface.a));
         return out;

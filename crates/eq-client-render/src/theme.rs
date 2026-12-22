@@ -9,6 +9,7 @@
 //! Every text is in the face the official client writes in (Arial, for
 //! Titanium), read from Windows' own fonts at run time and never bundled;
 //! without it, Bevy's built-in face stays.
+use crate::controls_base::{Button, Interaction};
 use bevy::{
     asset::{AssetId, uuid_handle},
     ecs::system::EntityCommands,
@@ -468,7 +469,7 @@ mod font_options_tests {
             .add_systems(Update, (accept_font, draw_fonts).chain());
         let regular = app.world_mut().spawn(font(Size::Small)).id();
         let bold = app.world_mut().spawn(bold_font(Size::Small)).id();
-        let custom_source = bevy::text::FontSource::Monospace;
+        let custom_source = bevy::text::FontSource::monospace();
         let custom = app
             .world_mut()
             .spawn(TextFont {

@@ -1,6 +1,6 @@
 //! Keep keyboard modifiers paired with each event delivered to Bevy's editor.
 //!
-//! Bevy 0.19's widget reads the end-of-frame `ButtonInput<Key>` while handling
+//! Bevy's widget reads the end-of-frame `ButtonInput<Key>` while handling
 //! each event. A complete Ctrl+A chord in one frame otherwise loses Control.
 //! Replay only the modifier snapshot around each focused event, then restore
 //! the real input state. Editing, clipboard, selection and IME remain Bevy's.
@@ -69,6 +69,7 @@ pub(super) fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     use bevy::input::ButtonState;
 
     #[derive(Resource, Default)]
@@ -105,6 +106,7 @@ mod tests {
             .world_mut()
             .spawn((
                 super::super::view::Field::Path,
+                bevy::ui_widgets::TextInput,
                 bevy::text::EditableText::default(),
             ))
             .id();
@@ -207,10 +209,11 @@ mod tests {
             bevy::input::InputPlugin,
             InputDispatchPlugin,
             bevy::input_focus::InputFocusPlugin,
-            bevy::ui_widgets::EditableTextInputPlugin,
+            bevy::ui_widgets::TextInputPlugin,
         ))
         .add_message::<bevy::window::Ime>()
-        .add_message::<bevy::picking::events::Pointer<bevy::picking::events::Release>>()
+        .add_message::<bevy::picking::events::PointerRelease>()
+        .init_resource::<bevy::picking::events::PointerState>()
         .init_resource::<UiScale>()
         .init_resource::<HandoffTrace>()
         .insert_resource(crate::bazaar::test_online(std::time::Instant::now()));
@@ -313,13 +316,16 @@ mod tests {
             app.update();
             let origin = if note {
                 app.world_mut()
-                    .spawn((crate::dialogs::note::Field(1), EditableText::new("Before")))
+                    .spawn((
+                        crate::dialogs::note::Field(1),
+                        (bevy::ui_widgets::TextInput, EditableText::new("Before")),
+                    ))
                     .id()
             } else {
                 app.world_mut()
                     .spawn((
                         crate::raid::details::Field(crate::raid::details::EditAction::Note),
-                        EditableText::new("Before"),
+                        (bevy::ui_widgets::TextInput, EditableText::new("Before")),
                     ))
                     .id()
             };
@@ -381,7 +387,7 @@ mod tests {
             bevy::input_focus::InputFocusPlugin,
             bevy::input_focus::InputDispatchPlugin,
             bevy::ui::UiPlugin,
-            bevy::ui_widgets::EditableTextInputPlugin,
+            bevy::ui_widgets::TextInputPlugin,
         ));
         // Egui's real plugin loads its internal shader even without a GPU
         // sub-app. AssetPlugin alone does not create this typed collection.

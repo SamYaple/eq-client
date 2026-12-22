@@ -1,5 +1,6 @@
 //! Tabbed chat, with mobile palette colors and independent scroll positions.
 use super::targeted::{Targeted, targeted};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     online::OnlineState,

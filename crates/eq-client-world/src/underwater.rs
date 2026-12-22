@@ -1,4 +1,4 @@
-//! Better Water's view from under the surface (`underwater.wgsl`): after
+//! Better Water's view from under the surface (`underwater.wesl`): after
 //! the scene is drawn, a small shimmer and shafts of light falling through
 //! the water from the sun.
 //!
@@ -38,16 +38,17 @@ use bevy::{
         },
         renderer::{RenderContext, RenderDevice, ViewQuery},
         view::{
-            ExtractedView, Msaa, ViewDepthTexture, ViewTarget, ViewUniform, ViewUniformOffset,
-            ViewUniforms, prepare_view_targets,
+            ExtractedView, Msaa, ViewDepthStencilTexture, ViewTarget, ViewUniform,
+            ViewUniformOffset, ViewUniforms, prepare_view_targets,
         },
     },
     shader::{Shader, ShaderDefVal},
 };
 
 /// What the view under the surface adds once the scene is drawn. Mirrors
-/// `Underwater` in `underwater.wgsl`.
+/// `Underwater` in `underwater.wesl`.
 #[derive(Component, ExtractComponent, Clone, Copy, Default, ShaderType)]
+#[extract_app(RenderApp)]
 pub struct UnderwaterView {
     /// The tint of the light shafts (rgb) and how strong they are (a).
     pub shafts: Vec4,
@@ -68,7 +69,7 @@ pub struct UnderwaterView {
 
 /// Adds the under-surface view pass and its shader.
 pub fn register(app: &mut App) {
-    embedded_asset!(app, "underwater.wgsl");
+    embedded_asset!(app, "underwater.wesl");
     app.add_plugins((
         ExtractComponentPlugin::<UnderwaterView>::default(),
         UniformComponentPlugin::<UnderwaterView>::default(),
@@ -135,7 +136,7 @@ fn init_pipeline(
         layout: layout("underwater_layout", false),
         layout_msaa: layout("underwater_layout_msaa", true),
         fullscreen_shader: fullscreen_shader.clone(),
-        fragment_shader: load_embedded_asset!(asset_server.as_ref(), "underwater.wgsl"),
+        fragment_shader: load_embedded_asset!(asset_server.as_ref(), "underwater.wesl"),
     });
 }
 
@@ -218,7 +219,7 @@ type Drawn = (
     &'static UnderwaterPipelineId,
     &'static DynamicUniformIndex<UnderwaterView>,
     &'static ViewUniformOffset,
-    &'static ViewDepthTexture,
+    &'static ViewDepthStencilTexture,
     &'static Msaa,
 );
 
@@ -240,6 +241,9 @@ fn draw(
     ) else {
         return;
     };
+    let Some(depth) = depth.attachment.depth_stencil_views().depth_only_view() else {
+        return;
+    };
     let post_process = target.post_process_write();
     let layout = if msaa.samples() > 1 {
         &pipeline.layout_msaa
@@ -254,7 +258,7 @@ fn draw(
             &pipeline.sampler,
             settings_binding,
             view_binding,
-            depth.view(),
+            depth,
         )),
     );
     let mut pass = ctx

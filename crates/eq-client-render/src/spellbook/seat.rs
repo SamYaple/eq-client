@@ -163,6 +163,7 @@ fn sit(world: &ClientWorld, posture: Option<PostureState>, outbox: Option<&crate
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     use crate::online::testing;
     use eq_client_core::stamp::Stamp;
     use eq_client_core::stamp::Stamped;

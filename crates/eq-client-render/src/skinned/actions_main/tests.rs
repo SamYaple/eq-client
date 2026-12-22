@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Interaction;
 use crate::online::testing;
 use eq_client_core::{
     ClientCommand, PostureState, WorldEvent,
@@ -340,6 +341,7 @@ fn label_layout(app: &mut App, scale: f32) {
         PostUpdate,
     ))
     .init_resource::<UiSurface>()
+    .init_resource::<bevy::text::RemSize>()
     .insert_resource(UiScale(scale))
     .add_systems(
         PostUpdate,

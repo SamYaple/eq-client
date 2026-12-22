@@ -34,6 +34,7 @@ const CEILINGS: &[(&str, usize)] = &[
     ("clippy::unused_self", 3),
     ("clippy::wildcard_imports", 1),
     ("dead_code", 3),
+    ("deprecated", 1),
 ];
 
 /// The lint names inside each allowance attribute of `text`.

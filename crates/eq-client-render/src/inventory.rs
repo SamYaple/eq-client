@@ -1,4 +1,5 @@
 //! Compact inventory drawer with validated slot moves and local item inspection.
+use crate::controls_base::{Button, Interaction};
 pub(crate) mod auto;
 pub(crate) mod colors;
 pub(super) mod cursor;

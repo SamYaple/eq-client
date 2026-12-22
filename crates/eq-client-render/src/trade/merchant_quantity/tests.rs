@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::{Button, Interaction};
 use crate::{
     inventory::{InventoryState, SplitAction},
     online::{OnlineState, testing},
@@ -401,7 +402,6 @@ fn merchant_quantity_sale_can_select_the_remaining_received_stack() {
 }
 
 fn click<T: bevy::prelude::Component>(app: &mut bevy::prelude::App, action: T) {
-    use bevy::prelude::*;
     let button = app
         .world_mut()
         .spawn((Button, Interaction::None, action))

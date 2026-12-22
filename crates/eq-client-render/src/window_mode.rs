@@ -143,6 +143,8 @@ impl Plugin for WindowModePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Button;
+    use crate::controls_base::Interaction;
     use crate::keys::{Holder, Typing};
     use bevy::{
         input::{ButtonState, keyboard::Key},

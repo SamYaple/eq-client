@@ -1,6 +1,7 @@
 //! Map markers and inspection use the world snapshot, never the nearby 3D
 //! model set. Pinning is local; the separate Target button sends a command.
 use super::{MapCanvas, MapView, map_point};
+use crate::controls_base::{Button, Interaction};
 use crate::{online::OnlineState, theme, tooltip::Tooltip};
 use bevy::prelude::*;
 use eq_client_core::{

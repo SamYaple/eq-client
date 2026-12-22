@@ -1,3 +1,4 @@
+use crate::controls_base::Interaction;
 use crate::profile_files::CharacterProfile;
 use eq_client_core::food::{AutoEat, FoodCommand};
 use eq_client_core::movement::MotionCommand;

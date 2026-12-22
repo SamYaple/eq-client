@@ -4,6 +4,7 @@
 //! combat and trade input, then the drawing) and read only what leaves for
 //! the session, what is said and what is drawn, so they say nothing about
 //! where the facts are kept.
+use crate::controls_base::Button;
 use crate::{
     chat::ChatState,
     inventory::SlotButton,

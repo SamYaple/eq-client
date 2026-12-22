@@ -33,7 +33,9 @@ impl Position {
                 | Val::Vw(value)
                 | Val::Vh(value)
                 | Val::VMin(value)
-                | Val::VMax(value) => value.is_finite(),
+                | Val::VMax(value)
+                | Val::Em(value)
+                | Val::Rem(value) => value.is_finite(),
             })
     }
 

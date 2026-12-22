@@ -11,6 +11,7 @@ use super::{
     AbilityButton,
     choices::{Choices, Offer, Slot, offered},
 };
+use crate::controls_base::{Button, Interaction};
 use crate::{
     online::OnlineState,
     theme,

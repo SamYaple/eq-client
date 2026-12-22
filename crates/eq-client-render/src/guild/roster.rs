@@ -1,6 +1,7 @@
 //! Guild roster. A full received list establishes membership;
 //! deltas update it in core. Opening this window sends no request: the mapped
 //! protocol has no roster-refresh command, and an absent list stays unknown.
+use crate::controls_base::Button;
 use crate::{
     online::OnlineState,
     theme::{self, Size},

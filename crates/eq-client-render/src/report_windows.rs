@@ -54,6 +54,7 @@
 //! A click in either window's text box gives it the keyboard, as the map's
 //! search does; a script clicks it (`click("report", "bug_text")`) and then
 //! types with `press(...)`.
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     chat::ChatState,

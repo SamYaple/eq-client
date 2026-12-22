@@ -1,9 +1,9 @@
 //! Workbench chrome and views; no file access or script execution lives here.
 
+use crate::controls_base::{Button, Interaction};
 use bevy::{
     prelude::*,
     text::{EditableText, TextCursorStyle, TextEdit},
-    ui::widget::TextScroll,
 };
 
 use super::{Tab, Workbench, help, icons, syntax};
@@ -425,6 +425,7 @@ pub(super) fn spawn(
             Field::Path,
             Interaction::default(),
             windows::KeepsPress,
+            bevy::ui_widgets::TextInput,
             EditableText {
                 max_characters: Some(2048),
                 ..EditableText::new(&state.path)
@@ -725,7 +726,7 @@ pub(super) fn refresh(
             With<FlowText>,
         )>,
     >,
-    mut fields: Query<(&Field, &mut EditableText, &mut BorderColor, &mut TextScroll)>,
+    mut fields: Query<(&Field, &mut EditableText, &mut BorderColor)>,
     focus: Res<bevy::input_focus::InputFocus>,
     field_ids: Query<(Entity, &Field)>,
     mut buttons: Query<(&Action, &Interaction, &mut BackgroundColor)>,
@@ -836,7 +837,7 @@ pub(super) fn refresh(
         }
     }
     let revision_changed = previous.document_revision != Some(state.revision);
-    for (field, mut editor, mut border, mut scroll) in &mut fields {
+    for (field, mut editor, mut border) in &mut fields {
         if revision_changed {
             // Preserve Bevy's resolved font, width and layout generation. A fresh
             // editor loses those while the unchanged style components are cached.
@@ -846,7 +847,7 @@ pub(super) fn refresh(
                 Field::Source => &state.document.text,
             });
             editor.queue_edit(TextEdit::TextStart(false));
-            scroll.0 = Vec2::ZERO;
+            editor.viewport.offset = Vec2::ZERO;
         }
         let focused = focus.get().is_some_and(|entity| {
             field_ids.get(entity).is_ok_and(|(_, other)| {
@@ -1129,7 +1130,7 @@ pub(super) fn scroll(
             Entity,
             &ComputedNode,
             &bevy::text::TextLayoutInfo,
-            &mut TextScroll,
+            &mut EditableText,
         ),
         With<Field>,
     >,
@@ -1154,11 +1155,12 @@ pub(super) fn scroll(
             state.source_scroll = (state.source_scroll + rows).min(10_000);
         }
     }
-    for (entity, node, text, mut scroll) in &mut editors {
+    for (entity, node, text, mut editor) in &mut editors {
         if wheel.surface == Some(entity) {
             let maximum = (text.size.y - node.content_box().height()).max(0.0);
-            scroll.0.y =
-                (scroll.0.y - wheel.pixels / node.inverse_scale_factor()).clamp(0.0, maximum);
+            editor.viewport.offset.y = (editor.viewport.offset.y
+                - wheel.pixels / node.inverse_scale_factor())
+            .clamp(0.0, maximum);
         }
     }
 }

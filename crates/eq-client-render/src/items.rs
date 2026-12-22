@@ -1,5 +1,6 @@
 //! Clickable chat item links and a read-only server-backed details panel.
 use super::{online::OnlineState, outbox::Outbox};
+use crate::controls_base::{Button, Interaction};
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 use eq_client_core::items::ItemCommand;
@@ -655,7 +656,7 @@ pub(super) fn link_input(
     for (paragraph, transform, node, layout, block, visible, clip) in &paragraphs {
         if !visible.get()
             || node.is_empty()
-            || clip.is_some_and(|c| !c.clip.contains(cursor))
+            || clip.is_some_and(|c| !c.contains_point(cursor))
             || parents
                 .iter_ancestors(paragraph)
                 .find(|ancestor| viewports.contains(*ancestor))
@@ -669,7 +670,7 @@ pub(super) fn link_input(
         // Match Bevy's decoration transform: physical UI coordinates, relative to content origin.
         let point = inverse.transform_point2(cursor) - node.content_box().min;
         for section in hit_sections(&layout.run_geometry, point) {
-            if let Some(span) = block.entities().get(section)
+            if let Some(span) = block.entities().get(section as usize)
                 && let Ok(mut interaction) = links.get_mut(span.entity)
             {
                 *interaction = if mouse.just_pressed(MouseButton::Left) {
@@ -683,7 +684,7 @@ pub(super) fn link_input(
     }
 }
 
-fn hit_sections(runs: &[bevy::text::RunGeometry], point: Vec2) -> impl Iterator<Item = usize> + '_ {
+fn hit_sections(runs: &[bevy::text::RunGeometry], point: Vec2) -> impl Iterator<Item = u32> + '_ {
     runs.iter()
         .filter(move |run| run.bounds.contains(point))
         .map(|run| run.section_index)

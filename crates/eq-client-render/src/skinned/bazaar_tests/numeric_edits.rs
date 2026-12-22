@@ -197,7 +197,11 @@ fn caret_visible(app: &mut App, field: Field) -> f32 {
     let layout = world.get::<TextLayoutInfo>(entity).unwrap();
     let (visible, caret) = layout.cursor.expect("Actual shaped caret geometry");
     assert!(visible);
-    let scroll = world.get::<TextScroll>(entity).unwrap().0;
+    let scroll = world
+        .get::<bevy::text::EditableText>(entity)
+        .unwrap()
+        .viewport
+        .offset;
     let global = Affine2::from(*world.get::<UiGlobalTransform>(entity).unwrap());
     let transform = global * Affine2::from_translation(node.content_box().min - scroll);
     let bounds = glyph_rect(transform, caret);
@@ -205,7 +209,7 @@ fn caret_visible(app: &mut App, field: Field) -> f32 {
     let clip = world
         .get::<CalculatedClip>(entity)
         .unwrap()
-        .clip
+        .clip_rect()
         .intersect(viewport);
     assert!(
         bounds.min.x >= clip.min.x - 0.01 && bounds.max.x <= clip.max.x + 0.01,

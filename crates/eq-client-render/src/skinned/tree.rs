@@ -5,6 +5,7 @@ use super::{
     WORD_TAB_HEIGHT, at, border, border_insets, button, controls, frame, frame_tab, gauge, items,
     label, looks, reflow::Geometry, rgb, scrollbar, spell_gem, title, to_f32,
 };
+use crate::controls_base::{Button, Interaction};
 use crate::{
     theme::{self, Size},
     windows::WindowId,

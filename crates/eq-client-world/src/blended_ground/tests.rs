@@ -133,7 +133,7 @@ fn a_ground_is_drawn_from_both_pictures_by_its_shares_under_either_light() {
     app.world_mut().spawn((
         Camera3d::default(),
         bevy::camera::RenderTarget::from(target.clone()),
-        Tonemapping::None,
+        Tonemapping::Linear,
         Msaa::Off,
         Transform::from_xyz(0.0, 0.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));

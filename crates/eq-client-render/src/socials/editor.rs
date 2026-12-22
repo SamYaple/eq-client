@@ -1,5 +1,6 @@
 //! The skinned editor stages changes to one character's fixed social slot.
 use super::{State, page};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     clicks::Clicks,

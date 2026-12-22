@@ -1,5 +1,6 @@
 //! Existing named skin controls use the same Give/Cancel handlers as a click.
 use super::{background, frame_at, laid_out};
+use crate::controls_base::Button;
 use crate::{
     give::{self, GiveButton},
     online::{OnlineState, testing},

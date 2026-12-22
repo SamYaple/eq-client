@@ -1,4 +1,5 @@
 //! A click, held click or hover in progress: the pointer's glide, the press and its release.
+use crate::controls_base::Interaction;
 use crate::script::*;
 
 /// Whether the step is done this frame; false also when it stopped the run.

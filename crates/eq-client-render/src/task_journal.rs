@@ -21,6 +21,7 @@
 //! have no part here: `EQEmu` sends this client no shared tasks. Where the
 //! session takes no task requests, the journal is read only. The tasks'
 //! words are the server's and are shown here only, never logged.
+use crate::controls_base::{Button, Interaction};
 use crate::{
     Slot,
     clicks::Clicks,

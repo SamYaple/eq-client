@@ -1,5 +1,6 @@
 //! One transient editor, anchored to the active swatch in screen space so scrolling cannot clip it.
 use super::{Binding, ScriptChannel, SkinSlider, at, draw, height};
+use crate::controls_base::{Button, Interaction};
 use crate::{
     options::OptionsState,
     profile_files::{CharacterProfile, Profile},
@@ -193,7 +194,7 @@ pub(crate) fn manage(
             keep = input.shown.displayed(swatch.owner)
                 && vis.get()
                 && node.size().min_element() > 0.0
-                && clip.is_none_or(|c| c.clip.contains(transform.translation))
+                && clip.is_none_or(|c| c.contains_point(transform.translation))
                 && active.profile.as_ref() == input.profile.key_ref()
                 && !escaped
                 && !outside

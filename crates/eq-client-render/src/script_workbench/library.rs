@@ -1,5 +1,6 @@
 //! A bounded, asynchronous browser for `<installation>/Scripts` and its folders.
 use super::{Replace, Workbench};
+use crate::controls_base::Button;
 use crate::{
     background::Background,
     theme,

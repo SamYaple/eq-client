@@ -2,6 +2,7 @@
 //! wares in its grid or list, and the item chosen to buy or to sell, with its
 //! picture, name and price, which its Buy and Sell buttons act on.
 use super::{Action, TradeState};
+use crate::controls_base::Button;
 use crate::theme;
 use bevy::prelude::*;
 use eq_client_core::{

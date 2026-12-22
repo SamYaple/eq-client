@@ -1,5 +1,6 @@
 //! A normal movable, minimizable map when an installed skin has no usable one.
 use super::{MapButton, MapCanvas};
+use crate::controls_base::Button;
 use crate::{
     theme,
     windows::{self, Shown, WindowId},

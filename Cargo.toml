@@ -27,7 +27,7 @@ encoding_rs = "0.8"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
-bevy = { version = "0.19.1", default-features = false, features = [
+bevy = { version = "0.20.1", default-features = false, features = [
   "3d_bevy_render",
   "async_executor",
   "bevy_audio",
@@ -63,9 +63,7 @@ eq-client-world = { path = "crates/eq-client-world" }
 anyhow = "1"
 eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "997670116f5ecd4d5354fe1736f7f124798fbe71" }
 eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "997670116f5ecd4d5354fe1736f7f124798fbe71" }
-glam = "0.32.1"
-# rerecast speaks the newer glam; only the navmesh build hands it values.
-glam33 = { package = "glam", version = "0.33" }
+glam = "0.33"
 texpresso = "2.0.2"
 parry3d = "0.30.2"
 rerecast = { version = "=1.0.0", default-features = false, features = ["std"] }

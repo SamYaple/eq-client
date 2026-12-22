@@ -26,6 +26,7 @@
 //! so one press closes it either way (live look 12-09; the program's edit
 //! box handling of Escape is not read).
 
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},

@@ -96,6 +96,8 @@ impl crate::skinned::SkinWindow for Skin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Button;
+    use crate::controls_base::Interaction;
     use crate::online::testing as session;
     use bevy::ecs::system::RunSystemOnce;
 
@@ -741,6 +743,7 @@ mod tests {
                 PostUpdate,
             ))
             .init_resource::<UiSurface>()
+            .init_resource::<bevy::text::RemSize>()
             .init_resource::<bevy::text::TextPipeline>()
             .init_resource::<bevy::text::FontCx>()
             .init_resource::<bevy::text::ScaleCx>()

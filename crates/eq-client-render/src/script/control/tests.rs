@@ -1,4 +1,5 @@
 //! Synthetic control requests through the production receiver and driver.
+use crate::controls_base::Interaction;
 #[path = "../tests/control_checklist.rs"]
 mod checklist;
 #[path = "../tests/control_scope.rs"]

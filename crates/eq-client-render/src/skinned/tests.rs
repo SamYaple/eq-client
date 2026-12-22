@@ -885,7 +885,7 @@ fn a_button_the_client_does_not_have_yet_says_so_on_hover() {
         &Needs,
         Has<Interaction>,
         Has<crate::tooltip::Tooltip>,
-        Has<bevy::prelude::Button>,
+        Has<crate::controls_base::Button>,
     )>();
     let drawn: Vec<_> = controls
         .iter(app.world())

@@ -42,8 +42,8 @@ use bevy::{
     prelude::*,
     render::{
         render_resource::{
-            AsBindGroup, AsBindGroupError, BindGroupLayout, BindGroupLayoutEntry,
-            BindlessDescriptor, BindlessSlabResourceLimit, ShaderType, UnpreparedBindGroup,
+            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry,
+            BindlessDescriptor, BindlessSlabResourceLimit, ShaderType,
         },
         renderer::RenderDevice,
     },
@@ -151,7 +151,7 @@ const WARM_WHITE: [f32; 3] = [1.0, 0.86, 0.66];
 /// Below this outdoor scale the lights add nothing worth drawing.
 const DARK: f32 = 0.01;
 
-/// A zone surface lit per pixel (`rich_light.wgsl`).
+/// A zone surface lit per pixel (`rich_light.wesl`).
 pub type RichMaterial = ExtendedMaterial<StandardMaterial, BaseLight>;
 
 /// The rich material's own values.
@@ -172,17 +172,9 @@ pub struct BaseLight {
 /// [`BaseLight`]'s bindings. Bindless where the GPU allows, as Bevy's
 /// standard material is, so the zone's thousands of surfaces draw in batches
 /// rather than one by one (each surface keeps its own material).
-///
-/// The index table also covers the standard material's bindings (0 to 49),
-/// although only the last entry is this type's own. Bevy 0.19 frees a
-/// material's textures by searching the tables in the wrong direction, which
-/// finds only what the last table covers. With a table of 50 alone, no
-/// texture of a rich material ever left the GPU, so each zone's stayed.
-/// Once `MaterialBindlessSlab::get_bindless_index_table` compares the right
-/// way round, the table can go back to 50 alone, with the shader's padding.
 #[derive(AsBindGroup)]
 #[data(50, BaseLightUniform, binding_array(101))]
-#[bindless(index_table(range(0..51), binding(100)))]
+#[bindless(index_table(range(50..51), binding(100)))]
 pub struct BaseLightBindings {
     light: BaseLight,
 }
@@ -214,16 +206,17 @@ impl AsBindGroup for BaseLight {
 
     fn bind_group_data(&self) {}
 
-    fn unprepared_bind_group(
+    fn build_bind_group(
         &self,
         layout: &BindGroupLayout,
         device: &RenderDevice,
         param: &mut SystemParamItem<'_, '_, Self::Param>,
         force_no_bindless: bool,
-    ) -> Result<UnpreparedBindGroup, AsBindGroupError> {
+        output: &mut BindGroupBuilder,
+    ) -> Result<(), AsBindGroupError> {
         let plain = force_no_bindless || !Self::bindless_supported(device);
         self.bindings()
-            .unprepared_bind_group(layout, device, param, plain)
+            .build_bind_group(layout, device, param, plain, output)
     }
 
     fn bind_group_layout_entries(
@@ -266,7 +259,7 @@ pub(crate) fn lit_base(plain: &StandardMaterial, tuning: &Tuning) -> StandardMat
     }
 }
 
-/// [`BaseLight`] as the shader reads it (`rich_light.wgsl`).
+/// [`BaseLight`] as the shader reads it (`rich_light.wesl`).
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 pub struct BaseLightUniform {
     tint: Vec4,
@@ -290,7 +283,7 @@ impl From<&BaseLight> for BaseLightUniform {
 
 impl MaterialExtension for BaseLight {
     fn fragment_shader() -> ShaderRef {
-        "embedded://eq_client_world/rich_light.wgsl".into()
+        "embedded://eq_client_world/rich_light.wesl".into()
     }
 }
 
@@ -385,7 +378,7 @@ impl RichState {
     }
 
     /// How Better Water's surfaces take the lights (`rich` in
-    /// `water.wgsl`): 1 while Rich Lighting draws the zone (x), the lights'
+    /// `water.wesl`): 1 while Rich Lighting draws the zone (x), the lights'
     /// soft ceiling (y) and 1 outdoors (z), as its own surfaces have them;
     /// all 0 while it is off.
     pub fn water_light(&self) -> Vec4 {
@@ -439,7 +432,7 @@ impl Tuning {
                 "bloom" => flag.map(|value| self.bloom = value),
                 "sun_shadow" => flag.map(|value| self.sun_shadow = value),
                 "tone" => match value {
-                    "none" => Some(Tonemapping::None),
+                    "none" => Some(Tonemapping::Linear),
                     "reinhard" => Some(Tonemapping::ReinhardLuminance),
                     "boring" => Some(Tonemapping::SomewhatBoringDisplayTransform),
                     "blender" => Some(Tonemapping::BlenderFilmic),
@@ -460,7 +453,7 @@ impl Tuning {
 /// Registers Rich Lighting's material, its state, its tuning and the CPU
 /// light clustering.
 pub fn register(app: &mut App) {
-    embedded_asset!(app, "rich_light.wgsl");
+    embedded_asset!(app, "rich_light.wesl");
     app.add_plugins(MaterialPlugin::<RichMaterial>::default())
         .init_resource::<RichState>()
         .insert_resource(std::env::var("EQ_RICH_TUNE").map_or_else(
@@ -1056,7 +1049,7 @@ pub fn grade(
     let curve = if state.active && state.interior {
         tuning.tone
     } else {
-        Tonemapping::None
+        Tonemapping::Linear
     };
     // The glow, and with it the camera's high dynamic range target, follows
     // the options alone, not whether a zone is in: taken away at each zone

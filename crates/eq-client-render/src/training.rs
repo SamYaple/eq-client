@@ -4,6 +4,7 @@
 //! the chosen one, and Done or closing the window leaves. The session
 //! decides what may be practiced; this module keeps the window with the
 //! world's training.
+use crate::controls_base::{Button, Interaction};
 use crate::{
     Slot,
     online::OnlineState,

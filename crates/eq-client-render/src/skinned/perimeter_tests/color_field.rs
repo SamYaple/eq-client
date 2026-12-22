@@ -1,5 +1,6 @@
 //! Real picker nodes, Bevy layout, cursor hit testing and keyboard messages.
 use super::{app, bounds, fixture};
+use crate::controls_base::Interaction;
 use crate::keys::Holder;
 use crate::skinned::color_picker::{self, CLIENT_COLORS, HexEdit, Paint, Part};
 use crate::{

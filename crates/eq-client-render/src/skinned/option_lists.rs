@@ -3,6 +3,7 @@ use super::{
     color_picker::{Binding, Swatch},
     colors,
 };
+use crate::controls_base::{Button, Interaction};
 use crate::{online::OnlineState, options::OptionsState, theme};
 use bevy::prelude::*;
 use eq_client_core::{

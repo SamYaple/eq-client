@@ -5,7 +5,7 @@
 //! through its frames a few times a second, unlit, sometimes opaque or cut
 //! out by its colour key, and changes nothing when the camera goes under it.
 //! With the setting on, each surface the zone's regions show to be the top
-//! of water or lava wears [`WaterMaterial`] instead (`water.wgsl`): frames
+//! of water or lava wears [`WaterMaterial`] instead (`water.wesl`): frames
 //! blend into each other and flow in two layers, the surface is see-through
 //! looking down and reflects the sky at a glance, ripples catch the sun,
 //! deeper water darkens, foam gathers along the shore, and the view under
@@ -18,7 +18,10 @@ use crate::underwater::UnderwaterView;
 use bevy::{
     asset::embedded_asset,
     core_pipeline::prepass::DepthPrepass,
-    pbr::{DistanceFog, ExtendedMaterial, FogFalloff, MaterialExtension, MaterialPlugin},
+    pbr::{
+        DistanceFog, ExtendedMaterial, FogFalloff, MaterialExtension, MaterialPlugin,
+        ScreenSpaceTransmission,
+    },
     prelude::*,
     reflect::Reflect,
     render::render_resource::{AsBindGroup, Face, ShaderType},
@@ -50,7 +53,7 @@ pub struct WaterLook {
     reflection: Option<Handle<Image>>,
 }
 
-/// Mirrors `Water` in `water.wgsl`.
+/// Mirrors `Water` in `water.wesl`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType, Reflect)]
 struct WaterParams {
     /// The sky's colour at the horizon (rgb).
@@ -76,7 +79,7 @@ struct WaterParams {
 
 impl MaterialExtension for WaterLook {
     fn fragment_shader() -> ShaderRef {
-        "embedded://eq_client_world/water.wgsl".into()
+        "embedded://eq_client_world/water.wesl".into()
     }
 
     fn enable_shadows() -> bool {
@@ -281,28 +284,33 @@ fn centroid_key(point: Vec3) -> [i64; 3] {
 
 /// Registers Better Water's material and its systems.
 pub fn register(app: &mut App) {
-    embedded_asset!(app, "water.wgsl");
+    material(app);
     crate::underwater::register(app);
-    app.add_plugins(MaterialPlugin::<WaterMaterial>::default())
-        .add_systems(
-            Update,
-            (
-                wear,
-                even_light,
-                depth,
-                animate,
-                weather.after(crate::sky::refresh_sky),
-                rich_lit,
-            )
-                .chain()
-                .in_set(eq_client_state::Stage::Present),
+    app.add_systems(
+        Update,
+        (
+            wear,
+            even_light,
+            depth,
+            animate,
+            weather.after(crate::sky::refresh_sky),
+            rich_lit,
         )
-        .add_systems(
-            Update,
-            underwater
-                .after(crate::daylight::update)
-                .in_set(eq_client_state::Stage::Present),
-        );
+            .chain()
+            .in_set(eq_client_state::Stage::Present),
+    )
+    .add_systems(
+        Update,
+        underwater
+            .after(crate::daylight::update)
+            .in_set(eq_client_state::Stage::Present),
+    );
+}
+
+/// The material and its shader, without the systems that dress the zone.
+fn material(app: &mut App) {
+    embedded_asset!(app, "water.wesl");
+    app.add_plugins(MaterialPlugin::<WaterMaterial>::default());
 }
 
 fn better(options: &eq_client_state::options::OptionsState) -> bool {
@@ -664,9 +672,13 @@ fn depth(
     let on = better(&options);
     for (camera, has) in &cameras {
         if on && !has {
-            commands.entity(camera).insert(DepthPrepass);
+            commands
+                .entity(camera)
+                .insert((DepthPrepass, ScreenSpaceTransmission::default()));
         } else if !on && has {
-            commands.entity(camera).remove::<DepthPrepass>();
+            commands
+                .entity(camera)
+                .remove::<(DepthPrepass, ScreenSpaceTransmission)>();
         }
     }
 }
@@ -1041,6 +1053,9 @@ fn into_water(toward: Vec3) -> Vec3 {
     let cos_out = (1.0 - ratio * ratio * (1.0 - cos_in * cos_in)).sqrt();
     (incoming * ratio + Vec3::Y * (ratio * cos_in - cos_out)).normalize()
 }
+
+#[cfg(test)]
+mod drawn_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

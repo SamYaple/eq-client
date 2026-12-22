@@ -594,12 +594,6 @@ fn an_early_escape_outlives_the_routings_reset_once_and_a_late_one_does_not() {
     typing.route_escape(false);
     assert!(!typing.escape_taken());
 
-    // An early claim its box retires before the routing saw it is dropped.
-    typing.take_escape_early();
-    typing.retire_early_escape();
-    typing.route_escape(false);
-    assert!(!typing.escape_taken());
-
     // A tab drag that Escape ended uses the frame's Escape too.
     typing.route_escape(true);
     assert!(typing.escape_taken());

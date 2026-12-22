@@ -720,6 +720,7 @@ impl crate::skinned::SkinWindow for Skin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     use eq_client_core::confirmations::ConsentCommand;
     use eq_client_core::{confirmations::DuelCommand, stamp::Stamp, stamp::Stamped};
 

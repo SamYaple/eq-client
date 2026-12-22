@@ -60,7 +60,7 @@ materials stay two-sided. Collision and object animation are unchanged.
   Qeynos, Qeynos Hills and Lake of Ill Omen. Asset data and visual comparisons
   remain private.
 - Blend values and render-method mappings are retained. Unlisted methods
-  keep the existing opaque fallback. Bevy 0.19.1's alpha-blend pass already
+  keep the existing opaque fallback. Bevy 0.20.1's alpha-blend pass already
   tests depth without writing it and draws after the opaque world; opaque
   and masked materials retain their normal depth behavior. No depth offset
   or water-specific draw pass is added.

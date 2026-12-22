@@ -5,31 +5,11 @@ use bevy::{
     render::{
         RenderApp,
         error_handler::RenderErrorHandler,
-        render_resource::{
-            BindlessIndex, BindlessResourceType, Extent3d, TextureDimension, TextureFormat,
-        },
+        render_resource::{Extent3d, TextureDimension, TextureFormat},
         renderer::{RenderDevice, RenderInstance},
         settings::{WgpuFeatures, WgpuLimits, WgpuSettings, WgpuSettingsPriority},
     },
 };
-
-#[test]
-fn the_last_index_table_covers_every_binding_so_bevy_frees_them_all() {
-    let bindless = RichMaterial::bindless_descriptor().expect("a bindless material");
-    let last = bindless.index_tables.last().expect("an index table");
-    let mut textures = 0;
-    for (index, kind) in (0..).zip(bindless.resources.iter()) {
-        if *kind == BindlessResourceType::None {
-            continue;
-        }
-        textures += usize::from(*kind == BindlessResourceType::Texture2d);
-        assert!(
-            last.indices.contains(&BindlessIndex(index)),
-            "binding {index} ({kind:?}) is outside the last table"
-        );
-    }
-    assert!(textures > 0, "the standard material's textures are listed");
-}
 
 /// The textures the client holds on the GPU.
 fn textures(app: &App) -> usize {

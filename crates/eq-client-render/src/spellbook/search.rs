@@ -1,5 +1,6 @@
 //! Compact read-only browse results, in increasing server book-slot order.
 use super::{BookView, SpellNames, known_entries, sets};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},

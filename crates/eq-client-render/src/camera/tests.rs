@@ -36,7 +36,7 @@ fn the_scene_camera_draws_colours_without_a_tone_curve() {
         .single(&world)
         .copied()
         .unwrap();
-    assert_eq!(tone, bevy::core_pipeline::tonemapping::Tonemapping::None);
+    assert_eq!(tone, bevy::core_pipeline::tonemapping::Tonemapping::Linear);
 }
 
 fn free_app() -> (App, Entity, Entity) {

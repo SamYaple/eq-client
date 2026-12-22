@@ -1,4 +1,5 @@
 //! Local route guidance. It has no game command, movement or targeting sender.
+use crate::controls_base::Button;
 use crate::{
     Collision, Player, PlayerBody, ViewerSettings,
     background::Background,

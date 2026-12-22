@@ -1,7 +1,10 @@
 //! Paged view of the server's indexed spellbook: the skin's book where the
 //! installation has one (`skinned`), or else the client's own list.
+use crate::controls_base::{Button, Interaction};
 use crate::hud::action_bar::BookChange;
 use crate::theme::{self, Size};
+// Hides Bevy's trait of this name, whose `context` would clash.
+use anyhow::Context as ContextExt;
 use bevy::prelude::*;
 use eq_client_core::{SpellbookCommand, stamp::Stamped};
 mod lines;
@@ -754,7 +757,7 @@ fn request_memorize(
     gem: u8,
     names: &SpellNames,
 ) -> anyhow::Result<(u32, crate::outbox::BookEditReceipt)> {
-    use anyhow::{Context, ensure};
+    use anyhow::ensure;
     let spell_id = selected.context("Select a spell first")?;
     ensure!(gem < 8, "Choose a gem from 1 to 8");
     let (online, outbox) = online.zip(outbox).context("Connect to memorize a spell")?;
@@ -800,7 +803,6 @@ fn request_scribe(
     outbox: Option<&crate::outbox::Outbox>,
     names: &SpellNames,
 ) -> anyhow::Result<(u32, crate::outbox::BookEditReceipt)> {
-    use anyhow::Context;
     let (state, outbox) = online.zip(outbox).context("Connect to scribe a scroll")?;
     let stamp = outbox.stamp(state.world())?;
     let command = prepare_scribe(online, book, Some(stamp), None, names)?;

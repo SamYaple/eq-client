@@ -1,5 +1,6 @@
 //! Availability feedback uses the same validation as the scribe action.
 use super::{ScribeCursor, SpellNames, prepare_scribe};
+use crate::controls_base::Interaction;
 use crate::theme;
 use bevy::prelude::*;
 use eq_client_core::{SpellbookCommand, stamp::Stamped};

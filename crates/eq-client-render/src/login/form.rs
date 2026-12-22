@@ -6,6 +6,7 @@
 //! installation has its own login screen, that shows instead
 //! ([`super::official`]), and its controls do what this window's do.
 use super::{Availability, Connected, Field, FrontEnd, Link, Lit, Request, Screen};
+use crate::controls_base::Button;
 use crate::navmesh_prebuild::{self, NavmeshPrebuild};
 use crate::{online::OnlineState, theme, theme::Size};
 use bevy::input::keyboard::{Key, KeyboardInput};

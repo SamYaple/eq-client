@@ -6,6 +6,7 @@ use super::{
     pointer::{Point, Pointer},
     registry::{Layer, Toggle, WindowId},
 };
+use crate::controls_base::Interaction;
 use crate::theme;
 use bevy::prelude::*;
 use std::collections::BTreeSet;

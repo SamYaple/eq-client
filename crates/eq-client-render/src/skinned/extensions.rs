@@ -426,6 +426,7 @@ pub(super) fn options_pages(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     use crate::windows::WindowId;
     use bevy::prelude::Vec2;
     use eq_client_assets::sidl::TabBox;
@@ -556,7 +557,7 @@ mod tests {
         let control = app
             .world_mut()
             .spawn((
-                bevy::prelude::Interaction::None,
+                Interaction::None,
                 crate::options::OptionCheckbox(eq_client_core::options::Toggle::SpellEffects),
             ))
             .id();

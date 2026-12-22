@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Interaction;
 use crate::hud::messages::Messages;
 use crate::{
     confirm::{self, AnswerButton, Asked, QuestionText},

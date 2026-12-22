@@ -39,10 +39,8 @@ impl Quads {
 
 /// The entity drawing one texture's quads, from the first frame that has any.
 ///
-/// A frame with none hides it and leaves its last mesh alone: Bevy 0.19's
-/// mesh allocator skips a mesh with no vertices (`bevy_render`
-/// `mesh/allocator.rs:374`) but still copies it (`allocator.rs:423`), and
-/// logs a use-after-free error for it every frame.
+/// A frame with none hides it and leaves its last mesh alone: Bevy's mesh
+/// allocator warns about every mesh that has no vertices.
 pub(crate) struct Sprites {
     pub(crate) entity: Entity,
     mesh: Handle<Mesh>,

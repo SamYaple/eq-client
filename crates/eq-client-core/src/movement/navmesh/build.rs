@@ -6,8 +6,8 @@ use super::holes::{Merged, merge_holes};
 use super::{Link, Polygon, Settings};
 use crate::movement::liquids::submerged_in;
 use crate::movement::{CollisionWorld, Liquids};
+use glam::{UVec3, Vec3A};
 use glam::{Vec2, Vec3};
-use glam33::{UVec3, Vec3A};
 use rerecast::{AreaType, HeightfieldBuilder, PolygonNavmesh, RegionId, TriMesh};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -382,8 +382,8 @@ pub(super) fn tile_contours(
     trimesh.mark_walkable_triangles(settings.floor_normal_y.acos());
     let mut heightfield = HeightfieldBuilder {
         aabb: rerecast::Aabb3d {
-            min: glam33::Vec3::from_array(min.to_array()),
-            max: glam33::Vec3::from_array(max.to_array()),
+            min: glam::Vec3::from_array(min.to_array()),
+            max: glam::Vec3::from_array(max.to_array()),
         },
         cell_size: cs,
         cell_height: ch,

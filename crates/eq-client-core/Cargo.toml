@@ -13,7 +13,6 @@ jiff.workspace = true
 parry3d.workspace = true
 eq-client-axes.workspace = true
 glam.workspace = true
-glam33.workspace = true
 rerecast.workspace = true
 eq-network-game.workspace = true
 serde.workspace = true

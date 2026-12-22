@@ -1,5 +1,6 @@
 use super::super::{Action, TradeState, input};
 use super::*;
+use crate::controls_base::{Button, Interaction};
 use crate::online::{OnlineState, testing};
 use eq_client_core::{
     ClientCommand, SpawnKind, SpawnState, WorldEvent, WorldUpdate, loot::LootUpdate,

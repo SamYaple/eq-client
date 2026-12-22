@@ -7,6 +7,7 @@
 //! The screens are the installation's own where it has them
 //! ([`official`]), and else the client's own windows, whose look and words
 //! are ours.
+use crate::controls_base::{Button, Interaction};
 mod form;
 mod official;
 pub(super) mod silence;

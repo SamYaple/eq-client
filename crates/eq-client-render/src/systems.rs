@@ -705,6 +705,7 @@ pub(super) fn liquid_and_movement()
 /// Registers the startup work of the overlays and the windows' shared systems.
 pub(super) fn install_overlays(app: &mut App) {
     crate::socials::editor::install(app);
+    app.add_observer(keys::boxes_keep_escape);
     app.init_resource::<chat::TabDrag>().add_systems(
         Update,
         (crate::socials::page::present, chat::paint_drag).in_set(Stage::Present),

@@ -13,7 +13,7 @@ anyhow.workspace = true
 serde_json.workspace = true
 bevy.workspace = true
 texpresso.workspace = true
-bevy_egui = { version = "0.42", default-features = false, features = ["render", "default_fonts", "manage_clipboard"] }
+bevy_egui = { version = "0.43.2", default-features = false, features = ["render", "default_fonts", "manage_clipboard"] }
 eq-client-assets.workspace = true
 eq-client-core.workspace = true
 eq-client-crash.workspace = true

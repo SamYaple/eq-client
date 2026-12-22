@@ -220,7 +220,7 @@ impl Effect {
 
     /// The colour the texture is multiplied by, as [`vertex_colour`]; the
     /// ground's is the light times its baked colour, beside the grey its
-    /// shader gives ground without one (`rich_light.wgsl`), so it can pass 1.
+    /// shader gives ground without one (`rich_light.wesl`), so it can pass 1.
     #[must_use]
     pub fn vertex_colour(self, light: [f32; 3], baked: [u8; 4]) -> [f32; 4] {
         if self != Self::Ground {

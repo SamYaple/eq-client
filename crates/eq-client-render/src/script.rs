@@ -18,6 +18,7 @@
 //! Only the `gm("depop")` helper for a selected NPC is local-test only.
 pub(crate) mod control;
 mod input;
+use crate::controls_base::Interaction;
 use crate::outbox::Issuer;
 pub(crate) use eq_client_script::language;
 pub use eq_client_script::parse;

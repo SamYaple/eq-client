@@ -1,4 +1,5 @@
 //! How a script shares the client's input paths with the player.
+use crate::controls_base::Interaction;
 pub(super) mod world;
 
 use std::collections::HashSet;

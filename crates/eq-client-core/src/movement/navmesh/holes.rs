@@ -27,7 +27,7 @@
 //! it too, and this one now joins only the few holes that still arrive
 //! apart (four in 1,500 random fields of small solids).
 
-use glam33::U16Vec3;
+use glam::U16Vec3;
 use rerecast::ContourSet;
 use std::collections::BTreeMap;
 

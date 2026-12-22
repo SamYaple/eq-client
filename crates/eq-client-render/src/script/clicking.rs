@@ -1,5 +1,6 @@
 //! Gliding the script pointer to a control, scrolling it into view and pressing it.
 use super::*;
+use crate::controls_base::Interaction;
 
 /// Where a glide of the script pointer stands after a frame.
 pub(super) enum Glided {

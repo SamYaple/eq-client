@@ -326,4 +326,102 @@ mod tests {
             .composing = true;
         assert_eq!(press(&mut app), Escape::Unused);
     }
+
+    /// The app with Bevy's text boxes, the chat's routing and this module's.
+    fn box_app() -> App {
+        let mut app = crate::testing::app();
+        crate::online::testing::admit(
+            &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+            1,
+            crate::online::testing::player(1),
+        );
+        app.add_plugins((
+            bevy::input::InputPlugin,
+            bevy::input_focus::InputDispatchPlugin,
+            bevy::input_focus::InputFocusPlugin,
+            bevy::ui_widgets::TextInputPlugin,
+        ))
+        .add_message::<bevy::window::Ime>()
+        .add_message::<bevy::picking::events::PointerRelease>()
+        .init_resource::<bevy::picking::events::PointerState>()
+        .init_resource::<UiScale>()
+        .init_resource::<crate::windows::pointer::Wheel>()
+        .add_observer(crate::keys::boxes_keep_escape)
+        .add_systems(Update, (crate::chat::input, route).chain());
+        app
+    }
+
+    /// The box as its window builds it.
+    fn built(app: &mut App, build: impl FnOnce(&mut ChildSpawnerCommands)) -> Entity {
+        let mut commands = app.world_mut().commands();
+        let parent = commands.spawn(Node::default()).with_children(build).id();
+        app.world_mut().flush();
+        app.world().get::<Children>(parent).unwrap()[0]
+    }
+
+    /// The first Escape leaves the box and nothing else; the next is the window's.
+    fn the_box_keeps_the_first_escape(mut app: App, field: Entity, id: WindowId) {
+        use bevy::input::{ButtonState, keyboard::Key, keyboard::KeyboardInput};
+        use bevy::input_focus::{FocusCause, InputFocus};
+        window(&mut app, id);
+        let primary = app
+            .world_mut()
+            .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(field, FocusCause::Pressed);
+        for expected in [Escape::Unused, Escape::Close(id)] {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                app.world_mut().write_message(KeyboardInput {
+                    key_code: KeyCode::Escape,
+                    logical_key: Key::Escape,
+                    state,
+                    text: None,
+                    repeat: false,
+                    window: primary,
+                });
+            }
+            app.update();
+            assert_eq!(*app.world().resource::<Escape>(), expected);
+            assert_eq!(app.world().resource::<InputFocus>().get(), None);
+            app.update();
+            assert_eq!(*app.world().resource::<Escape>(), Escape::Unused);
+        }
+    }
+
+    #[test]
+    fn escape_in_the_script_path_box_leaves_the_window_open() {
+        let mut app = box_app();
+        let field = crate::script_workbench::path_box(&mut app);
+        the_box_keeps_the_first_escape(app, field, WindowId::Scripts);
+    }
+
+    #[test]
+    fn escape_in_the_inspection_note_leaves_the_window_open() {
+        let mut app = box_app();
+        app.add_systems(
+            Update,
+            crate::dialogs::note::focus.before(crate::chat::input),
+        );
+        let field = built(&mut app, |parent| {
+            crate::dialogs::note::field(parent, 1, "Hail");
+        });
+        the_box_keeps_the_first_escape(app, field, WindowId::PlayerInspection);
+    }
+
+    #[test]
+    fn escape_in_a_raid_box_leaves_the_window_open() {
+        use crate::raid::details::{EditAction, field, focus};
+        for action in [EditAction::Motd, EditAction::Note] {
+            let mut app = box_app();
+            app.init_resource::<crate::raid::RaidChoice>()
+                .add_systems(Update, focus.before(crate::chat::input));
+            let field = built(&mut app, |parent| {
+                field(parent, action, Node::default(), "Box");
+            });
+            the_box_keeps_the_first_escape(app, field, WindowId::Raid);
+        }
+    }
 }

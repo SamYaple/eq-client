@@ -1,6 +1,7 @@
 //! Saved-file shortcuts share slot storage and the ordinary hotkey carry rule.
 //! Only the exact runner started here accepts pause/resume/stop from a shortcut.
 use super::{Action, Bindings, Slot};
+use crate::controls_base::Interaction;
 use crate::{
     background::Background,
     profile_files::{CharacterProfile, Profile},

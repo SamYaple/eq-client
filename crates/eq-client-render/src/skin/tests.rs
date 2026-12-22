@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Interaction;
 use std::path::Path;
 
 fn app(install: &Path, ui_skin: Option<&str>) -> App {

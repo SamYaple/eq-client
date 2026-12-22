@@ -1,5 +1,6 @@
 //! Compact slots and bag-content grids.
 use super::{SlotButton, Tab, View, visible_slots};
+use crate::controls_base::Button;
 use crate::sheets::Art;
 use crate::theme::{self, Size};
 use bevy::prelude::*;
@@ -413,6 +414,7 @@ fn square(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     use crate::{inventory::InventoryState, online::OnlineState};
     use eq_client_core::inventory::InventoryUpdate;
 

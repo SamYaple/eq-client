@@ -94,7 +94,11 @@ fn options_tabs_wrap_inside_the_window_and_keep_page_contents_reachable() {
                 tab.min.x >= window.min.x && tab.max.x <= window.max.x + 0.01,
                 "every tab must remain inside the window: {tab:?} in {window:?}"
             );
-            let clip = app.world().get::<CalculatedClip>(*entity).unwrap().clip;
+            let clip = app
+                .world()
+                .get::<CalculatedClip>(*entity)
+                .unwrap()
+                .clip_rect();
             assert!(
                 clip.contains(tab.center()),
                 "the product click target must be unclipped"
@@ -715,7 +719,7 @@ fn default_size_wrapped_qol_reaches_speed(wheel_lines: Option<f32>) {
         let assert_visible = |world: &World, entities: &[Entity]| {
             for &entity in entities {
                 let control = bounds(world, entity);
-                let clip = world.get::<CalculatedClip>(entity).unwrap().clip;
+                let clip = world.get::<CalculatedClip>(entity).unwrap().clip_rect();
                 assert!(
                     control.min.cmpge(clip.min).all() && control.max.cmple(clip.max).all(),
                     "{control:?} must be visible inside {clip:?}"
@@ -732,7 +736,11 @@ fn default_size_wrapped_qol_reaches_speed(wheel_lines: Option<f32>) {
                 // The color picker follows Run Speed. Scroll whole wheel lines
                 // until the speed control itself enters the page.
                 let bottom = bounds(app.world(), speed).max.y;
-                let clip = app.world().get::<CalculatedClip>(speed).unwrap().clip;
+                let clip = app
+                    .world()
+                    .get::<CalculatedClip>(speed)
+                    .unwrap()
+                    .clip_rect();
                 ((bottom - clip.max.y).max(0.0) / LINE_PIXELS).ceil() * LINE_PIXELS
             },
             |lines| lines * LINE_PIXELS,
@@ -879,7 +887,11 @@ fn qol_controls_fit_the_width_and_scroll_fully_below_wrapped_tabs() {
                 app.update();
                 for &control in &controls {
                     let rect = bounds(app.world(), control);
-                    let clip = app.world().get::<CalculatedClip>(control).unwrap().clip;
+                    let clip = app
+                        .world()
+                        .get::<CalculatedClip>(control)
+                        .unwrap()
+                        .clip_rect();
                     assert!(
                         rect.min.cmpge(clip.min).all() && rect.max.cmple(clip.max).all(),
                         "complete control {rect:?} inside {clip:?}"
@@ -1080,7 +1092,7 @@ fn reveal_option(app: &mut App, entity: Entity, names: &OptionsPageNames) {
         .world()
         .get::<CalculatedClip>(entity)
         .expect("real control clip")
-        .clip;
+        .clip_rect();
     let view = bounds(app.world(), page);
     let positive = rect.size().cmpgt(Vec2::ZERO).all();
     let fits = rect.height() <= view.height() + 1.0;

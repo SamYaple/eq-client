@@ -4,6 +4,7 @@
 //! never picked or focused by Bevy, so only `Stage::Typing` translates keyboard
 //! messages. This also lets admission guards withdraw script input first.
 use super::{Field, Form};
+use crate::controls_base::Interaction;
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, modifiers},
@@ -17,7 +18,7 @@ use bevy::{
     text::{
         EditableText, EditableTextFilter, FontCx, LayoutCx, LineBreak, TextEdit, TextLayoutInfo,
     },
-    ui::{ContentSize, widget::TextScroll},
+    ui::ContentSize,
 };
 
 type Scope = Option<(u64, Option<u64>)>;
@@ -56,7 +57,6 @@ pub(crate) fn spawn(
                 active: false,
             },
             super::Words(field),
-            TextScroll::default(),
             TextLayoutInfo::default(),
             ContentSize::default(),
             EditableText {
@@ -202,26 +202,18 @@ type Shape<'w> = (
     Option<ResMut<'w, LayoutCx>>,
     Option<ResMut<'w, Clipboard>>,
 );
-type Geometry<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ComputedNode,
-        &'static UiGlobalTransform,
-        &'static TextScroll,
-    ),
->;
+type Geometry<'w, 's> = Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>;
 
 fn pointer_edit(
     entity: Entity,
     extend: bool,
     pointer: &Pointer<'_, '_>,
     geometry: &Geometry<'_, '_>,
+    scroll: Vec2,
 ) -> Option<TextEdit> {
     let point = pointer.point()?.at;
-    let (node, transform, scroll) = geometry.get(entity).ok()?;
-    let local =
-        transform.try_inverse()?.transform_point2(point) - node.content_box().min + scroll.0;
+    let (node, transform) = geometry.get(entity).ok()?;
+    let local = transform.try_inverse()?.transform_point2(point) - node.content_box().min + scroll;
     Some(if extend {
         TextEdit::ExtendSelectionToPoint(local)
     } else {
@@ -241,9 +233,6 @@ pub(super) fn edit(
     mut lines: Query<(Entity, &mut Line, &mut EditableText)>,
     (fonts, layout, clipboard): Shape,
 ) {
-    // Retire the previous frame even when hidden or without a
-    // usable editor. Chat consumes a new claim exactly once after this system.
-    typing.retire_early_escape();
     let events: Vec<_> = messages.read().cloned().collect();
     form.input.ready = true;
     for (_, mut line, mut edit) in &mut lines {
@@ -273,6 +262,7 @@ pub(super) fn edit(
             !mouse.just_pressed(MouseButton::Left),
             &pointer,
             &geometry,
+            edit.viewport.offset,
         )
     {
         edit.queue_edit(point);
@@ -316,16 +306,8 @@ pub(super) fn edit(
 
 /// Engine layout supplies the selection and caret geometry. Only presentation
 /// is opt-in: the child stays outside automatic keyboard/pointer dispatch.
-fn present(
-    mut lines: Query<(
-        &Line,
-        &EditableText,
-        &ComputedNode,
-        &mut TextLayoutInfo,
-        &mut TextScroll,
-    )>,
-) {
-    for (line, edit, node, mut layout, mut scroll) in &mut lines {
+fn present(mut lines: Query<(&Line, &mut EditableText, &ComputedNode, &mut TextLayoutInfo)>) {
+    for (line, mut edit, node, mut layout) in &mut lines {
         if !line.active {
             layout.selection_rects.clear();
             if let Some((visible, _)) = &mut layout.cursor {
@@ -343,15 +325,15 @@ fn present(
             Vec2::new(cursor.x1 as f32, cursor.y1 as f32),
         );
         layout.cursor = Some((true, cursor));
-        scroll.0.x = reveal(
-            scroll.0.x,
+        edit.viewport.offset.x = reveal(
+            edit.viewport.offset.x,
             node.content_box().width(),
             cursor,
             layout.size.x,
         );
         // The wrapper already centers a single line. Never reintroduce a
         // multiline vertical scroll into the authored numeric client height.
-        scroll.0.y = 0.0;
+        edit.viewport.offset.y = 0.0;
     }
 }
 
@@ -382,7 +364,8 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             PostUpdate,
             present
-                .after(bevy::ui::widget::scroll_editable_text)
+                .after(bevy::ui::UiSystems::Layout)
+                .after(bevy::ui::widget::update_editable_text_layout)
                 .in_set(bevy::ui::UiSystems::PostLayout),
         );
 }

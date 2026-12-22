@@ -1,3 +1,4 @@
+use crate::controls_base::Button;
 use eq_client_core::confirmations::DuelCommand;
 use eq_client_core::exchange::TradeCommand;
 use eq_client_core::inventory::InventoryCommand;
@@ -2056,8 +2057,11 @@ fn drop_input(app: &mut App, world_gesture: bool) {
                     .before(input),
             );
         let mut camera = Camera::default();
-        camera.computed.clip_from_view =
-            Mat4::perspective_infinite_reverse_rh(std::f32::consts::FRAC_PI_4, 4.0 / 3.0, 0.1);
+        camera.computed.clip_from_view = bevy::math::proj::perspective_infinite_reverse(
+            std::f32::consts::FRAC_PI_4,
+            4.0 / 3.0,
+            0.1,
+        );
         camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
             physical_size: UVec2::new(800, 600),
             scale_factor: 1.0,

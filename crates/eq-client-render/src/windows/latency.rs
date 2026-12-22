@@ -277,6 +277,8 @@ fn finish(mut trace: ResMut<Trace>, panels: Panels, shown: Res<Shown>, clock: Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Button;
+    use crate::controls_base::Interaction;
     use crate::{
         inventory::Panel,
         keys::{Act, Chord},

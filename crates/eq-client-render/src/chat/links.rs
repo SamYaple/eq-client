@@ -1,4 +1,5 @@
 //! HTTP(S) links in the plain-text portions of chat messages.
+use crate::controls_base::Interaction;
 use crate::theme::{self, Size};
 use bevy::{
     prelude::*,

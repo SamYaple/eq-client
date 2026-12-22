@@ -59,7 +59,8 @@ fn grade(minute: u16) -> ColorGrading {
     let mut grade = ColorGrading::default();
     grade.global.exposure = lit.exposure;
     grade.global.post_saturation = lit.saturation;
-    grade.global.temperature = lit.temperature;
+    // As `daylight::apply` leaves it while no tone curve runs.
+    grade.global.temperature = 0.0;
     grade
 }
 
@@ -117,7 +118,7 @@ fn offscreen_materials_match_ldr_grading_at_noon_dusk_and_night() {
         .spawn((
             Camera3d::default(),
             bevy::camera::RenderTarget::from(image.clone()),
-            Tonemapping::None,
+            Tonemapping::Linear,
             Msaa::Off,
             OrbitCamera {
                 focus: Vec3::ZERO,

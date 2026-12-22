@@ -1,5 +1,6 @@
 //! Shared footer controls for the skinned and fallback spellbook.
 use super::{Gems, MAX_SETS, Sets, apply::Apply};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     chat::{ChatState, system_line},
@@ -11,6 +12,8 @@ use crate::{
     tooltip::Tooltip,
     windows::{Frame, KeepsPress, Shown, WindowId},
 };
+// Hides Bevy's trait of this name, whose `context` would clash.
+use anyhow::Context as ContextExt;
 use bevy::{prelude::*, text::LineBreak};
 use std::{fmt::Write as _, time::Instant};
 
@@ -482,7 +485,6 @@ fn start(
     world: &eq_client_core::world::ClientWorld,
     outbox: &Outbox,
 ) -> anyhow::Result<()> {
-    use anyhow::Context;
     let selected = sets.panel.selected.as_ref().context("Choose a spell set")?;
     let target = *sets.saved.get(selected).context("Choose a spell set")?;
     sets.active = Some(Apply::start(selected.clone(), target, world, outbox)?);

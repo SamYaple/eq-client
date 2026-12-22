@@ -1,5 +1,6 @@
 //! A local map on every server: installed map lines, the player and all
 //! known entities. Entity inspection never sends a game command.
+use crate::controls_base::Button;
 mod controls;
 mod entities;
 pub(crate) mod find;

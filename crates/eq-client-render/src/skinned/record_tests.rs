@@ -12,7 +12,7 @@ fn piece(world: &World, entity: Entity, depth: usize, out: &mut String) {
         .inspect_entity(entity)
         .map(|components| {
             components
-                .map(|component| component.name().to_string())
+                .map(|(_, component)| component.name().to_string())
                 .collect()
         })
         .unwrap_or_default();

@@ -3,6 +3,7 @@
 //! swatches, the filter buttons and the few that act at once.
 use super::controls::{RUN_SPEED_SLIDER, RUN_SPEED_VALUE, UI_SCALE_SLIDER, UI_SCALE_VALUE};
 use super::{Bound, SkinButton, SkinWindow, bindings::option_checkbox, color_picker, option_lists};
+use crate::controls_base::Button;
 use crate::windows::WindowId;
 use bevy::prelude::*;
 use eq_client_core::corpses::ConsentAudience;

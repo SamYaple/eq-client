@@ -1,15 +1,13 @@
 // Better Water: the look of a water or lava surface (water.rs).
-#import bevy_pbr::{
+import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::PbrInput,
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings::{view, globals, view_transmission_texture, view_transmission_sampler},
     view_transformations::{depth_ndc_to_view_z, frag_coord_to_uv, position_world_to_ndc, ndc_to_uv},
-}
-#ifdef DEPTH_PREPASS
-#import bevy_pbr::prepass_utils::prepass_depth
-#endif
+};
+@if(DEPTH_PREPASS) import bevy_pbr::prepass::utils::prepass_depth;
 
 struct Water {
     sky: vec4<f32>,
@@ -22,13 +20,13 @@ struct Water {
     has_reflection: vec4<f32>,
 }
 
-@group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> water: Water;
-@group(#{MATERIAL_BIND_GROUP}) @binding(101) var frame_texture: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(102) var frame_sampler: sampler;
-@group(#{MATERIAL_BIND_GROUP}) @binding(103) var next_texture: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(104) var next_sampler: sampler;
-@group(#{MATERIAL_BIND_GROUP}) @binding(105) var reflection_texture: texture_cube<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(106) var reflection_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> water: Water;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var frame_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var frame_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var next_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var next_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var reflection_texture: texture_cube<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var reflection_sampler: sampler;
 
 // A hash of a lattice point, 0 to 1, that holds up at zone-sized coordinates.
 fn hash(p: vec2<f32>) -> f32 {
@@ -159,7 +157,7 @@ fn caustic_net(p: vec2<f32>, t: f32) -> f32 {
 
 // What Rich Lighting's lights (the zone's lamps, carried lights and the
 // sun, with their shadows) add here, as they light the ground beside the
-// water (rich_light.wgsl): worked out on a white surface with no ambient,
+// water (rich_light.wesl): worked out on a white surface with no ambient,
 // softly capped by luminance. No specular: the water makes its own glints.
 fn rich_light(input: PbrInput) -> vec3<f32> {
     var lit_input = input;
@@ -192,9 +190,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Frames blend into each other, and two layers flow apart.
     let blend = smoothstep(0.0, 1.0, clamp((t - water.timing.x) / max(water.timing.y, 0.001), 0.0, 1.0));
     var uv = vec2(0.0);
-#ifdef VERTEX_UVS_A
+@if(VERTEX_UVS_A) {
     uv = in.uv;
-#endif
+}
     let flow = select(0.03, 0.008, lava);
     let uv1 = uv + vec2(t * flow, t * flow * 0.6);
     let uv2 = uv * 0.71 + vec2(-t * flow * 0.8, t * flow * 0.45) + vec2(0.37, 0.11);
@@ -212,9 +210,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let footprint = max(length(dpdx(texels)), length(dpdy(texels)));
     let magnified = 1.0 - smoothstep(0.5, 1.5, footprint);
     var light = vec3(1.0);
-#ifdef VERTEX_COLORS
+@if(VERTEX_COLORS) {
     light = in.color.rgb;
-#endif
+}
     if water.rich.x > 0.5 && !lava {
         light += rich_light(pbr_input);
     }
@@ -256,7 +254,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var bend = slope * vec2(1.0, -1.0) * 0.12 / max(distance * 0.02, 1.0);
     var thickness = 12.0;
     var behind_at = world - to_eye * 12.0;
-#ifdef DEPTH_PREPASS
+@if(DEPTH_PREPASS) {
     if water.timing.w > 0.5 {
         let straight = depth_ndc_to_view_z(prepass_depth(in.position, 0u));
         let bent_coord = in.position.xy + bend * view.viewport.zw;
@@ -270,7 +268,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         behind_at = world - to_eye * thickness;
     }
-#endif
+}
     let behind = textureSampleLevel(view_transmission_texture, view_transmission_sampler, screen + bend, 0.0).rgb;
 
     // Taken here, out of the branches below, since it reads its own
@@ -312,12 +310,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let direction = mirrored * vec3(1.0, 1.0, -1.0);
         let sky_image = textureSampleLevel(reflection_texture, reflection_sampler, direction, 0.0).rgb;
         var reflected = mix(solid_sky, sky_image, water.has_reflection.x) * 0.85;
-#ifdef DEPTH_PREPASS
+@if(DEPTH_PREPASS) {
         if water.timing.w > 0.5 {
             let found = trace(world, mirrored, distance);
             reflected = mix(reflected, found.rgb, found.a);
         }
-#endif
+}
         // Calm patches mirror more than rough ones.
         let mirror = fresnel * (0.62 - 0.2 * wind);
         water_layer = mix(water_layer, reflected, mirror / max(opacity + mirror * (1.0 - opacity), 0.001));
@@ -367,7 +365,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 // narrowed down between the last two steps, and its weight eases in and
 // out (screen edges, reach, how far behind the surface the ray went), so a
 // moving camera slides reflections rather than popping them.
-#ifdef DEPTH_PREPASS
+@if(DEPTH_PREPASS) {
 fn behind_scene(point: vec3<f32>) -> vec3<f32> {
     // How far the point is behind what is drawn there (x, positive when
     // behind), and its place on screen (yz); x is -1e9 off screen.
@@ -427,4 +425,4 @@ fn trace(start: vec3<f32>, direction: vec3<f32>, distance: f32) -> vec4<f32> {
     }
     return vec4(0.0);
 }
-#endif
+}

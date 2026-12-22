@@ -13,6 +13,7 @@
 //! - Accept gives the dialog the colour and closes the picker; its close
 //!   box closes it and changes nothing.
 use super::labels::Dialog;
+use crate::controls_base::Interaction;
 use crate::keys::Holder;
 use crate::{
     clicks::Clicks,
@@ -480,6 +481,7 @@ mod tests {
 #[cfg(test)]
 mod raid_tests {
     use super::*;
+    use crate::controls_base::Button;
     use crate::{
         clicks::testing::click,
         online::{OnlineState, testing},

@@ -126,8 +126,8 @@ impl crate::skinned::SkinWindow for Skin {
     }
 
     fn button(&self, id: &str, _owner: crate::windows::WindowId) -> Option<crate::skinned::Bound> {
+        use crate::controls_base::Button;
         use crate::skinned::{Bound, Closes, SkinButton};
-        use bevy::prelude::Button;
         Some(match id {
             "TRW_TrackButton" => Bound::new("Tracks", |drawn, site| {
                 drawn.insert((

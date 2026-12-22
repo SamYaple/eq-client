@@ -1,3 +1,4 @@
+mod release;
 use super::*;
 use crate::zone_light;
 use eq_client_assets::lighting::PlacedLight;
@@ -6,8 +7,6 @@ use eq_client_core::{
     clock::{Fog, ZoneSky},
 };
 use eq_client_state::online::testing as session;
-
-mod release;
 
 #[test]
 fn the_base_lifts_every_vertex_by_a_little_of_the_zone_ambient() {
@@ -170,7 +169,7 @@ fn zone(sky: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
             look: 0.0,
         },
         Transform::default(),
-        Tonemapping::None,
+        Tonemapping::Linear,
     ));
     app.world_mut()
         .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
@@ -332,7 +331,7 @@ fn rich_lighting_swaps_the_zone_in_and_out_whole() {
         .query::<(&Tonemapping, Has<Bloom>)>()
         .single(world)
         .unwrap();
-    assert_eq!(*tone, Tonemapping::None);
+    assert_eq!(*tone, Tonemapping::Linear);
     assert!(!glow);
     let colours = match world
         .resource::<Assets<Mesh>>()
@@ -377,7 +376,7 @@ fn outdoors_rich_lighting_keeps_the_plain_day_and_adds_the_lamps() {
         .query::<(&Tonemapping, Has<Bloom>)>()
         .single(world)
         .unwrap();
-    assert_eq!(*tone, Tonemapping::None);
+    assert_eq!(*tone, Tonemapping::Linear);
     assert!(glow);
     match world
         .resource::<Assets<Mesh>>()

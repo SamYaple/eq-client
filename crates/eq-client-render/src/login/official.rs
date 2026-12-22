@@ -12,6 +12,7 @@
 //! skin's words are read from the installation; the login server picker
 //! and the status lines are this client's, in its own words.
 use super::{Availability, Field, FrontEnd, Screen as Showing, form, worlds};
+use crate::controls_base::Button;
 use crate::{
     navmesh_prebuild::{self, NavmeshPrebuild},
     online::OnlineState,

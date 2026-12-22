@@ -1,6 +1,7 @@
 //! Guild-window actions use the existing guild commands. A roster selection
 //! and confirmation bind the canonical member, actor, guild and admission;
 //! only a subsequent received roster change establishes an effect.
+use crate::controls_base::{Button, Interaction};
 use crate::{
     confirm::{Answer, Asked, Question},
     online::OnlineState,

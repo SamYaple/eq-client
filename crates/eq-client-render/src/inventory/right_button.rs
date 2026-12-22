@@ -1,4 +1,5 @@
 use super::SlotButton;
+use crate::controls_base::Interaction;
 use crate::online::OnlineState;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use eq_client_core::inventory::InventorySlot;

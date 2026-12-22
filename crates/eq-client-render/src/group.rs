@@ -2,6 +2,7 @@
 //! whatever the group, and neither a group nor an invitation opens it, as
 //! in the official client (eqgame.exe 0x4619cd, key command 0x98). It starts
 //! open (see [`crate::windows::Shown`]).
+use crate::controls_base::Button;
 use bevy::prelude::*;
 use eq_client_core::ClientCommand;
 use eq_client_core::{group::GroupCommand, stamp::Stamp};

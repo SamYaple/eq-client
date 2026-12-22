@@ -1,5 +1,6 @@
 //! The hotbar's bindings, kept per character; activating a binding uses the
 //! normal command validators.
+use crate::controls_base::{Button, Interaction};
 use crate::profile_files::{FileKind, Found};
 use crate::theme::{self, Size};
 use bevy::prelude::*;

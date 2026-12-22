@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Interaction;
 use eq_client_core::doors::DoorCommand;
 use eq_client_core::inventory::InventoryCommand;
 use eq_client_core::{SpawnState, WorldPosition};
@@ -812,7 +813,7 @@ fn target_app() -> (
 fn scene_camera(app: &mut App) {
     let mut camera = Camera::default();
     camera.computed.clip_from_view =
-        Mat4::perspective_infinite_reverse_rh(std::f32::consts::FRAC_PI_4, 4.0 / 3.0, 0.1);
+        bevy::math::proj::perspective_infinite_reverse(std::f32::consts::FRAC_PI_4, 4.0 / 3.0, 0.1);
     camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
         physical_size: UVec2::new(800, 600),
         scale_factor: 1.0,

@@ -20,6 +20,7 @@
 //! offers itself only once a run, not on zoning nor after another
 //! character enters. `/played` tells the time this run has lasted and,
 //! while the alarm is armed, the time left ([`crate::whereabouts`]).
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},

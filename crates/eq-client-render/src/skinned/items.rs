@@ -4,6 +4,7 @@
 //! moves a whole stack, and a right tap uses it while a hold inspects it, as in the client's own inventory window. Corpse and
 //! merchant cells retain their separate loot and catalog actions.
 use super::{Skinned, at, picture};
+use crate::controls_base::Button;
 use crate::{
     hud::hotbar,
     inventory::SlotButton,

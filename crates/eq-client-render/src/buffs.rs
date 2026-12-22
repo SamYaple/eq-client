@@ -1,6 +1,7 @@
 //! Buff display and explicit right-click cancellation of a beneficial buff
 //! in a received or modelled slot.
 use super::{online::OnlineState, spell_icons, spellbook::SpellNames, windows};
+use crate::controls_base::{Button, Interaction};
 use crate::{
     skinned::Shows,
     theme::{self, Size},

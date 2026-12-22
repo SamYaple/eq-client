@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::{Button, Interaction};
 use crate::online::testing;
 use eq_client_core::stamp::Stamped;
 use eq_client_core::{

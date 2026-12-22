@@ -1,5 +1,6 @@
 //! The installed Friends window uses the same per-character lists as chat.
 use super::{Asked, answer};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     chat::{ChatState, submit_typed_line, system_line},

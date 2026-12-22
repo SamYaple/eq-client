@@ -18,7 +18,8 @@ use crate::{
     online::OnlineState,
     outbox::Outbox,
 };
-use anyhow::Context;
+// Hides Bevy's trait of this name, whose `context` would clash.
+use anyhow::Context as ContextExt;
 use bevy::prelude::*;
 use eq_client_core::{
     Capability, ClientCommand, Coins,

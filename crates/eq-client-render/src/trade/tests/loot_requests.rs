@@ -1,4 +1,5 @@
 //! Actual outbox commands, typed updates, core replies and rendered notices.
+use crate::controls_base::{Button, Interaction};
 #[path = "loot_requests_presentation.rs"]
 mod presentation;
 use crate::online::OnlineState;

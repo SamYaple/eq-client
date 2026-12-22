@@ -722,7 +722,7 @@ fn a_hole_wound_against_its_region_s_outline_is_joined_to_it() {
     let contour = |points: &[(u16, u16)]| rerecast::Contour {
         vertices: points
             .iter()
-            .map(|&(x, z)| (glam33::U16Vec3::new(x, 11, z), 0))
+            .map(|&(x, z)| (glam::U16Vec3::new(x, 11, z), 0))
             .collect(),
         region: rerecast::RegionId::from(5),
         ..Default::default()

@@ -1,5 +1,6 @@
 //! Loot cells retain which button chose the destination until submission.
 use super::Action;
+use crate::controls_base::Interaction;
 use crate::inventory::right_button::Action as Right;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use eq_client_core::{inventory::InventorySlot, world::ClientWorld};

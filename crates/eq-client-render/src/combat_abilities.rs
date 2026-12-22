@@ -8,6 +8,7 @@
 //! lists disciplines in and what its saved `[CombatAbilities]` entries mean
 //! are not read, so it lists the known disciplines in the known list's order
 //! (recording checklist 6.488).
+use crate::controls_base::Button;
 use crate::{
     chat::ChatState,
     hud::hotbar,

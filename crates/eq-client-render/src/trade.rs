@@ -3,6 +3,7 @@
 //! L loots the targeted corpse, U trades with the targeted NPC, and Escape
 //! closes the window (see `escape`). A window closes only once the server has
 //! been told, so the server never keeps a session the player can no longer end.
+use crate::controls_base::{Button, Interaction};
 use crate::{
     online::OnlineState,
     outbox::{Outbox, Refusal, Stamp},

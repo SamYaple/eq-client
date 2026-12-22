@@ -1,5 +1,6 @@
 //! Shared HSV and hex editor for byte-precision chat colors and percentage-based combat text.
 use super::{at, controls::SkinSlider};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},

@@ -1,3 +1,4 @@
+use crate::controls_base::Button;
 #[test]
 fn the_player_plans_on_a_mesh_no_shorter_than_its_collision() {
     let body = |height, size| super::PlayerBody {

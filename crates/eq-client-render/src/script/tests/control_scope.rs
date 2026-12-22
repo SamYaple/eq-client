@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Interaction;
 use crate::online::OnlineState;
 use eq_client_core::{WorldEvent, ZoneOffer};
 use eq_client_core::{chat::ChatCommand, stamp::Stamp, stamp::Stamped};

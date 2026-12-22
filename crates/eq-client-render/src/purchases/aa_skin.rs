@@ -1,6 +1,7 @@
 //! The AA skin supplies the frame, categories, columns and controls. Selection and
 //! training are shared with the ordinary purchase window.
 use super::{BuyButton, PurchaseState, Row, RowId, Titles, Tone};
+use crate::controls_base::Button;
 use crate::{online::OnlineState, skinned, theme, windows::WindowId};
 use bevy::prelude::*;
 use eq_client_assets::{

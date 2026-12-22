@@ -4,6 +4,7 @@
 //! it, and the quantity window's slider and number box. A control the client
 //! keeps nothing for is drawn greyed out, as its buttons are.
 use super::{Area, WindowId, at, border, picture, to_f32};
+use crate::controls_base::{Button, Interaction};
 use crate::inventory::{InventoryState, SplitAction};
 use crate::keys::{Chord, Holder, KeyGroup, KeyMap, Typing};
 use crate::options::OptionsState;

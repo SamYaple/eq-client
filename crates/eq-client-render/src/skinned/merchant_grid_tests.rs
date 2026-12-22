@@ -1,5 +1,6 @@
 //! Synthetic merchant layouts: no installed skin, art or captured stock.
 use super::{Context, SlotContent, tree};
+use crate::controls_base::{Button, Interaction};
 use crate::{
     online::{OnlineState, testing},
     trade::{Action, MerchantSlot, TradeState},

@@ -43,6 +43,7 @@ impl Scene {
                 PostUpdate,
             ))
             .init_resource::<UiSurface>()
+            .init_resource::<bevy::text::RemSize>()
             .init_resource::<bevy::text::TextPipeline>()
             .init_resource::<bevy::text::FontCx>()
             .init_resource::<bevy::text::ScaleCx>()

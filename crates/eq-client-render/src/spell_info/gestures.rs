@@ -1,4 +1,5 @@
 use super::display;
+use crate::controls_base::Interaction;
 use crate::{
     buffs, hud,
     inventory::right_button::{Action, Press},

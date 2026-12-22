@@ -1,5 +1,6 @@
 //! The one floating tooltip: the text of the control under the pointer,
 //! beside the pointer. A greyed-out control says why it is greyed out.
+use crate::controls_base::{Button, Interaction};
 use crate::theme::{self, Size};
 use bevy::{prelude::*, window::PrimaryWindow};
 use std::time::Duration;

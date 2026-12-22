@@ -74,7 +74,7 @@ its own license.
 
 | Font | Embedded by | Copyright | License |
 | --- | --- | --- | --- |
-| Fira Mono Medium, reduced to a subset | `bevy_text` 0.19.1 | Digitized data copyright © 2012-2015, The Mozilla Foundation and Telefonica S.A. Fira Mono is a trademark of The Mozilla Corporation. | [SIL Open Font License 1.1](#sil-open-font-license-11) |
+| Fira Mono Medium, reduced to a subset | `bevy_text` 0.20.1 | Digitized data copyright © 2012-2015, The Mozilla Foundation and Telefonica S.A. Fira Mono is a trademark of The Mozilla Corporation. | [SIL Open Font License 1.1](#sil-open-font-license-11) |
 | Noto Emoji | `epaint_default_fonts` 0.36.2 | Copyright 2013 Google Inc. All Rights Reserved. Noto is a trademark of Google Inc. | [SIL Open Font License 1.1](#sil-open-font-license-11) |
 | Ubuntu Light | `epaint_default_fonts` 0.36.2 | Copyright 2011 Canonical Ltd. Ubuntu and Canonical are registered trademarks of Canonical Ltd. | [Ubuntu Font Licence 1.0](#ubuntu-font-licence-10) |
 | Hack | `epaint_default_fonts` 0.36.2 | Copyright (c) 2018 Source Foundry Authors. Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. | [MIT and Bitstream Vera](#hack-license) |

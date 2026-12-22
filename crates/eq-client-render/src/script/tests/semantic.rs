@@ -1,4 +1,5 @@
 use super::{frame_at, pointing, set_focus};
+use crate::controls_base::Button;
 use crate::{
     chat::{ChatState, system_line},
     items::ItemState,

@@ -504,6 +504,7 @@ pub(crate) fn installed_zones(installation: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     use std::collections::HashSet;
 
     /// Zones that build at once, save those named failing; `held` holds

@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Interaction;
 use crate::{
     clicks::testing as clicks,
     confirm::{self, AnswerButton, QuestionText},

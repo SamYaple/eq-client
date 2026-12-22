@@ -4,8 +4,8 @@
 // drawn there, and every point on it takes the light that reaches it from
 // the surface along the sun's bent direction. Both stay light so the view
 // stays clear.
-#import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput
-#import bevy_render::view::View
+import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
+import bevy_render::view::View;
 
 struct Underwater {
     shafts: vec4<f32>,
@@ -19,13 +19,13 @@ struct Underwater {
 @group(0) @binding(1) var screen_sampler: sampler;
 @group(0) @binding(2) var<uniform> settings: Underwater;
 @group(0) @binding(3) var<uniform> view: View;
-#ifdef MULTISAMPLED
+@if(MULTISAMPLED) {
 @group(0) @binding(4) var depth_texture: texture_multisampled_2d<f32>;
-#else
+} @else {
 @group(0) @binding(4) var depth_texture: texture_2d<f32>;
-#endif
+}
 
-// The same lattice hash as water.wgsl, and smooth value noise from it.
+// The same lattice hash as water.wesl, and smooth value noise from it.
 fn hash(p: vec2<f32>) -> f32 {
     var q = vec2<u32>(bitcast<u32>(i32(p.x)), bitcast<u32>(i32(p.y)));
     q = q * vec2(1597334673u, 3812015801u);

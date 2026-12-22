@@ -1,4 +1,5 @@
 //! The in-world view of the harness's reports.
+use crate::controls_base::Interaction;
 use bevy::{
     prelude::*,
     text::{Justify, LineBreak},

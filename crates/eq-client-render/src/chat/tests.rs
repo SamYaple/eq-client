@@ -3664,11 +3664,13 @@ fn a_nested_chat_line_only_links_in_its_frontmost_viewport() {
             std::iter::once((
                 span,
                 1,
-                "",
-                &TextFont::default(),
-                Color::WHITE,
-                default(),
-                default(),
+                bevy::text::TextElement::Text {
+                    text: "",
+                    font: &TextFont::default(),
+                    color: Color::WHITE,
+                    line_height: default(),
+                    letter_spacing: default(),
+                },
             )),
             LineBreak::NoWrap,
             Justify::Left,
@@ -3678,7 +3680,7 @@ fn a_nested_chat_line_only_links_in_its_frontmost_viewport() {
             &mut default(),
             &mut default(),
             Vec2::splat(100.0),
-            16.0,
+            bevy::text::RemSize(16.0),
         )
         .unwrap();
     world.entity_mut(paragraph).insert((

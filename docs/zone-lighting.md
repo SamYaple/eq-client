@@ -263,7 +263,7 @@ claims no parity; with it off, everything above holds unchanged. Nothing in
 it is set per zone: it works from each zone's own placed lights, baked light
 and ambient, on any installed client (the Mac-era one too).
 
-Zone surfaces draw with a lit material (`rich_light.wgsl`): the texture
+Zone surfaces draw with a lit material (`rich_light.wesl`): the texture
 times the vertex colour (the base), added as light the exposure doesn't
 scale, plus Bevy's point lights per pixel, with a soft specular highlight.
 The zone's placed lights are point lights, not the first three of a mesh's

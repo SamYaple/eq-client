@@ -1,5 +1,6 @@
 //! One virtual monotonic clock for input, request creation and local-result delivery.
 use super::*;
+use crate::controls_base::Interaction;
 use eq_client_core::StepCommand;
 use eq_client_core::{combat::CombatCommand, stamp::Stamped};
 use eq_client_core::{movement::MotionAnswer, stamp::Admitted};

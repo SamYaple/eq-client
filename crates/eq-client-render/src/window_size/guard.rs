@@ -232,13 +232,13 @@ fn incoming(mut bounds: Bounds, mut windows: Query<(Entity, &mut Window)>) {
     }
 }
 
-fn inserted(event: On<Insert, Window>, mut bounds: Bounds, mut windows: Query<&mut Window>) {
+fn inserted(event: On<Insert<Window>>, mut bounds: Bounds, mut windows: Query<&mut Window>) {
     if let Ok(mut window) = windows.get_mut(event.entity) {
         check(event.entity, &mut window, &mut bounds);
     }
 }
 
-fn removed(event: On<Remove, Window>, mut history: ResMut<History>) {
+fn removed(event: On<Remove<Window>>, mut history: ResMut<History>) {
     // Immediate cleanup works even without a device and before a same-entity
     // reinsertion. No per-frame retain scan or delayed stale cleanup is needed.
     history.windows.remove(&event.entity);

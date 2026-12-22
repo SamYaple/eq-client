@@ -260,7 +260,7 @@ impl crate::skinned::SkinWindow for Skin {
         let bound = |binding: Binding| {
             Bound::new(binding, move |drawn, site| {
                 drawn.insert((
-                    bevy::prelude::Button,
+                    crate::controls_base::Button,
                     SkinButton(site.button.look.clone()),
                     Pickable(Source::Fixed(binding)),
                     hotbar::need(Some(binding)),

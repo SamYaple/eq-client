@@ -9,6 +9,7 @@
 //! and `/raidwindow` open and close it, as those notes say, as the window
 //! stack toggles any window, and a raid invitation opens it (inferred: the
 //! installed line for one points the player to its Accept button).
+use crate::controls_base::{Button, Interaction};
 pub(crate) mod colors;
 pub(crate) mod controls;
 pub(crate) mod details;

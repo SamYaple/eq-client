@@ -3,6 +3,7 @@
 use super::format::{
     BUTTONS, Control, Frame, Input, Outcome, Setup, Writer, identifier, kind, known, variant,
 };
+use crate::controls_base::Interaction;
 use crate::{
     clicks::LeftButton,
     confirm::{Asked, Question},

@@ -1,5 +1,6 @@
 use super::super::{DragHandle, DragState, Frame, PositionLocked, input};
 use super::*;
+use crate::controls_base::{Button, Interaction};
 
 #[path = "../tests/resize_off_axis.rs"]
 mod off_axis;

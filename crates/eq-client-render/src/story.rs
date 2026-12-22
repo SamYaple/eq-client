@@ -22,6 +22,7 @@
 //! and keeps its own copy in its settings directory (`news.txt`), never
 //! writing the installation's file. Its UI is not rebuilt by `/loadskin`,
 //! so only a world entry checks for unread articles.
+use crate::controls_base::Button;
 use crate::{
     online::OnlineState,
     profile_files::{FileKind, Store},

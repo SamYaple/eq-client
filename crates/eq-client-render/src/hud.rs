@@ -1,5 +1,6 @@
 //! Offline character panel and empty action slots, ready for session data.
 
+use crate::controls_base::{Button, Interaction};
 pub(super) mod action_bar;
 pub(crate) mod hotbar;
 pub(crate) mod melody;

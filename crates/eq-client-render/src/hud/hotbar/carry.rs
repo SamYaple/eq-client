@@ -25,6 +25,7 @@
 //! that acts on the press ([`crate::clicks::OnPress`]).
 use super::{Action, Bindings};
 use crate::abilities::AbilityButton;
+use crate::controls_base::Interaction;
 use bevy::{prelude::*, ui::RelativeCursorPosition};
 use eq_client_core::{inventory::InventorySlot, world::ClientWorld};
 use std::time::{Duration, Instant};

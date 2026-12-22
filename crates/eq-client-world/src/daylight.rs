@@ -8,6 +8,7 @@
 //! ([`eq_client_assets::clock::ClientClock`]).
 use crate::camera::OrbitCamera;
 use bevy::{
+    core_pipeline::tonemapping::Tonemapping,
     pbr::{DistanceFog, FogFalloff},
     prelude::*,
     render::view::ColorGrading,
@@ -224,6 +225,7 @@ type Cameras<'w, 's> = Query<
         Entity,
         Option<&'static mut DistanceFog>,
         Option<&'static mut ColorGrading>,
+        Option<&'static Tonemapping>,
     ),
     With<OrbitCamera>,
 >;
@@ -271,7 +273,7 @@ pub fn update(
             if let Some(clear) = clear.as_mut() {
                 clear.0 = ClearColor::default().0;
             }
-            for (camera, fog, grading) in &mut cameras {
+            for (camera, fog, grading, _) in &mut cameras {
                 if fog.is_some() {
                     commands.entity(camera).remove::<DistanceFog>();
                 }
@@ -362,10 +364,19 @@ pub fn update(
         };
         clear.0 = color(background);
     }
-    for (camera, fog, grading) in &mut cameras {
+    for (camera, fog, grading, tone) in &mut cameras {
+        // The original's plain colours take no white balance: only a view
+        // with a tone curve is warmed or cooled. The engine applies it
+        // wherever tone mapping runs, `Linear` in HDR included, but never
+        // in a plain LDR view, so leave it out of both.
+        let balance = if tone == Some(&Tonemapping::Linear) {
+            0.0
+        } else {
+            lit.temperature
+        };
         let grade = |grading: &mut ColorGrading| {
             grading.global.exposure = lit.exposure;
-            grading.global.temperature = lit.temperature;
+            grading.global.temperature = balance;
             grading.global.post_saturation = lit.saturation;
         };
         if let Some(mut grading) = grading {

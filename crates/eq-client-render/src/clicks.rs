@@ -19,6 +19,7 @@
 //!
 //! A screen drawn again while the button is held replaces its controls, so
 //! that press clicks nothing and the player clicks again.
+use crate::controls_base::Interaction;
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 /// A control that acts as the left button's press begins on it, not when it
@@ -154,6 +155,7 @@ impl<T: Component> Clicks<'_, '_, T> {
 /// Clicks for tests, pressed and let go as Bevy marks them.
 #[cfg(test)]
 pub(crate) mod testing {
+    use crate::controls_base::Interaction;
     use bevy::{prelude::*, ui::RelativeCursorPosition};
 
     /// Gives a hand-built test app the click rule.

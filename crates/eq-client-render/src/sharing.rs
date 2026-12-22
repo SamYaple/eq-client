@@ -152,6 +152,7 @@ impl Plugin for SharingPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
 
     #[test]
     fn split_reads_four_amounts_as_atoi_does() {

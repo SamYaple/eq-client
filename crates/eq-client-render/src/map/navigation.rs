@@ -1,5 +1,6 @@
 //! Pointer navigation stays inside the map and never moves the character/camera.
 use super::{MapCanvas, MapView, Projection, ZOOM_STEPS, entities::Marker};
+use crate::controls_base::Interaction;
 use crate::windows::{
     Shown, WindowId,
     pointer::{Point, Pointer, Wheel},

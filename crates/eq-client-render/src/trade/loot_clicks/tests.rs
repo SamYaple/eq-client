@@ -1,4 +1,5 @@
 use super::super::{Action, TradeState, input, no_drop, taking_loot};
+use crate::controls_base::{Button, Interaction};
 use bevy::prelude::*;
 use eq_client_core::world::{Asked, Request, Stage, Waiting};
 use eq_client_core::{

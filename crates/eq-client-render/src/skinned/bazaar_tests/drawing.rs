@@ -1,5 +1,6 @@
 //! Authored geometry and real layout/clip controls, without a GPU or server.
 use super::*;
+use crate::controls_base::ClipRect as _;
 use bevy::ui::CalculatedClip;
 
 #[path = "resizing.rs"]
@@ -36,6 +37,7 @@ fn layout_at_scale_and_dpi(app: &mut App, scale: f32, physical_size: UVec2, dpi:
         PostUpdate,
     ))
     .init_resource::<UiSurface>()
+    .init_resource::<bevy::text::RemSize>()
     .init_resource::<bevy::text::TextPipeline>()
     .init_resource::<bevy::text::FontCx>()
     .init_resource::<bevy::text::ScaleCx>()
@@ -124,12 +126,13 @@ fn authored(app: &mut App, directory: &Path, skin: &str, height: Option<f32>) {
     if let Some(clip) = app.world().get::<CalculatedClip>(query) {
         eprintln!(
             "skin={skin} size={size:?} Query={bounds:?} clip={:?}",
-            clip.clip
+            clip.clip_rect()
         );
         assert!(
-            bounds.min.cmpge(clip.clip.min).all() && bounds.max.cmple(clip.clip.max).all(),
+            bounds.min.cmpge(clip.clip_rect().min).all()
+                && bounds.max.cmple(clip.clip_rect().max).all(),
             "authored Query {bounds:?} must remain inside its clip {:?}",
-            clip.clip
+            clip.clip_rect()
         );
     }
 }

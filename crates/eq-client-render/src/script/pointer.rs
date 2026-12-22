@@ -9,6 +9,7 @@
 //! is outside, or while explicit background ownership isolates native hit
 //! testing, and is drawn as an arrow of its own: the
 //! skin's `arrow.cur`, or this client's own arrow when the skin has none.
+use crate::controls_base::Interaction;
 use std::{collections::HashMap, time::Duration};
 
 use bevy::{
@@ -116,16 +117,7 @@ pub(crate) struct Aim<'w, 's> {
     handles: Query<'w, 's, (Entity, &'static DragHandle)>,
     pub(super) drag: Option<Res<'w, DragState>>,
     world_ui: crate::windows::pointer::WorldUi<'w, 's>,
-    clipping: Query<
-        'w,
-        's,
-        (
-            &'static ComputedNode,
-            &'static UiGlobalTransform,
-            &'static Node,
-        ),
-    >,
-    parents: Query<'w, 's, &'static ChildOf, Without<bevy::ui::OverrideClip>>,
+    clips: Query<'w, 's, Option<&'static CalculatedClip>>,
     ancestors: Query<'w, 's, &'static ChildOf>,
     lists: Query<'w, 's, Option<&'static ScrollPosition>, With<TakesWheel>>,
     owners: Query<
@@ -422,12 +414,9 @@ impl Aim<'_, '_> {
             self.rect(entity),
             self.top(at).map(|(entity, _)| entity),
             self.under(at),
-            bevy::ui::clip_check_recursive(
-                at * self.scale(),
-                entity,
-                &self.clipping,
-                &self.parents,
-            ),
+            self.clips
+                .get(entity)
+                .is_ok_and(|clip| clip.is_none_or(|clip| clip.contains_point(at * self.scale()))),
         )
     }
 
@@ -439,7 +428,10 @@ impl Aim<'_, '_> {
                 visibility.is_none_or(|visibility| visibility.get())
                     && node.size().cmpgt(Vec2::ZERO).all()
                     && node.contains_point(*transform, point)
-                    && bevy::ui::clip_check_recursive(point, entity, &self.clipping, &self.parents)
+                    && self
+                        .clips
+                        .get(entity)
+                        .is_ok_and(|clip| clip.is_none_or(|clip| clip.contains_point(point)))
             })
     }
 

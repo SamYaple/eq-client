@@ -77,7 +77,11 @@ fn bounds(app: &App, entity: Entity) -> Rect {
 
 fn clipped(app: &App, entity: Entity) -> (Rect, Rect) {
     let full = bounds(app, entity);
-    let clip = app.world().get::<CalculatedClip>(entity).unwrap().clip;
+    let clip = app
+        .world()
+        .get::<CalculatedClip>(entity)
+        .unwrap()
+        .clip_rect();
     (full, full.intersect(clip))
 }
 

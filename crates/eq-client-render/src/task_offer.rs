@@ -21,6 +21,7 @@
 //! Where the session takes no task requests, the offer is shown and its
 //! buttons are greyed out. The task's words are the server's and are shown
 //! here only, never logged; each request logs its ids.
+use crate::controls_base::{Button, Interaction};
 use crate::{
     Slot,
     clicks::Clicks,

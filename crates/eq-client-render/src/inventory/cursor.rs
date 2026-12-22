@@ -2,6 +2,7 @@
 //! cursor attachment where the skin has one, or else the client's own box
 //! with the item's name.
 use super::{InventorySlot, InventoryState};
+use crate::controls_base::Interaction;
 use crate::hud::hotbar::carry::{Carry, Face, Picture};
 use crate::skinned::CursorPlace;
 use crate::theme::{self, Size};

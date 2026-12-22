@@ -1,4 +1,5 @@
 //! Opt-in evidence of which input and authored button artwork actually met in one frame.
+use crate::controls_base::Interaction;
 use crate::{clicks::LeftButton, skinned::SkinId, windows::WindowId};
 use bevy::{
     log::tracing::{Level, enabled},

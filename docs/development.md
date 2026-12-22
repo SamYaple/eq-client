@@ -4,7 +4,7 @@
 
 ## Build
 
-The workspace uses Rust 2024 with minimum Rust 1.99 and Bevy 0.19.1. Use a native
+The workspace uses Rust 2024 with minimum Rust 1.99 and Bevy 0.20.1. Use a native
 Windows Rust toolchain to test native Windows behavior. Linux builds need
 `pkg-config` and ALSA development headers (`libasound2-dev` on Debian/Ubuntu).
 Windowed tests also require a working graphics/display environment; compiling

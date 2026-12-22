@@ -280,6 +280,7 @@ pub(crate) fn capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     use eq_client_core::qol::Fix;
 
     /// Players' key files name each action and key by its `Debug` text. A

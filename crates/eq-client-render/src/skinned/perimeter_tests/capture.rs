@@ -2,6 +2,7 @@
 //! Generated SIDL and atlas only; no session, installed art or desktop input.
 //! Uses the hidden-window route exercised by `map::preview::capture`.
 use super::{SHEET, bounds, fixture};
+use crate::controls_base::ClipRect as _;
 use bevy::{
     app::AppExit,
     prelude::*,
@@ -111,7 +112,7 @@ fn metadata(world: &mut World, requested_scale: f32) -> serde_json::Value {
             };
             let clipped = clip
                 .expect("all perimeter pictures must retain their clip")
-                .clip;
+                .clip_rect();
             serde_json::json!({
                 "case": name, "bounds": rect(bounds(world, entity)),
                 "clip": rect(clipped), "source_rect": rect(image.rect.unwrap()),

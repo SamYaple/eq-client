@@ -300,6 +300,8 @@ fn length(value: Val) -> String {
         Val::Vh(v) => format!("{v}vh"),
         Val::VMin(v) => format!("{v}vmin"),
         Val::VMax(v) => format!("{v}vmax"),
+        Val::Em(v) => format!("{v}em"),
+        Val::Rem(v) => format!("{v}rem"),
     }
 }
 

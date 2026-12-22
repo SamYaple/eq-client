@@ -1,6 +1,7 @@
 //! A persistent corner launcher; its entries use the same window toggles as keys.
 //! Artwork comes from the installed EQ main button, never bundled textures.
 
+use crate::controls_base::{Button, Interaction};
 use bevy::prelude::*;
 use eq_client_assets::sidl::Element;
 

@@ -11,6 +11,7 @@
 use super::{BookView, ScribeRefusal, SpellNames, note, prepare_scribe};
 use crate::chat::{ChatState, Said, system_line};
 use crate::confirm::{Answer, Asked, Question};
+use crate::controls_base::{Button, Interaction};
 use crate::hud::action_bar::{ActionRequests, BookChange};
 use crate::outbox::BookEditReceipt;
 use crate::windows::WindowId;

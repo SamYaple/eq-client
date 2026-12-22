@@ -1,5 +1,6 @@
 //! Generated SIDL/art through the production border and Bevy layout/clip paths.
 //! Pixel sampling below is a CPU UV check, not a GPU/native render comparison.
+use crate::controls_base::ClipRect as _;
 mod capture;
 mod capture_pixels;
 mod color_field;
@@ -88,6 +89,7 @@ fn app(scale: f32, pixels: image::RgbaImage) -> App {
             PostUpdate,
         ))
         .init_resource::<UiSurface>()
+        .init_resource::<bevy::text::RemSize>()
         .init_resource::<bevy::text::TextPipeline>()
         .init_resource::<bevy::text::FontCx>()
         .init_resource::<bevy::text::ScaleCx>()
@@ -444,7 +446,7 @@ fn resize_reflows_real_nested_chat_widgets_clips_and_perimeter_without_replaceme
                 .collect::<std::collections::BTreeSet<_>>(),
             entities.into_iter().collect()
         );
-        let clip = world.get::<CalculatedClip>(input).unwrap().clip;
+        let clip = world.get::<CalculatedClip>(input).unwrap().clip_rect();
         assert!(clip.max.cmple(bounds(world, root).max).all());
         let perimeter = world
             .query::<(&reflow::Geometry, &pixel_edges::Piece)>()
@@ -548,7 +550,10 @@ fn assert_frame_bounds(
             piece.min.cmpge(frame.min).all() && piece.max.cmple(frame.max).all(),
             "{tag}: {piece:?} outside {frame:?}"
         );
-        assert_eq!(world.get::<CalculatedClip>(*entity).unwrap().clip, clip);
+        assert_eq!(
+            world.get::<CalculatedClip>(*entity).unwrap().clip_rect(),
+            clip
+        );
         assert_cut(world, *entity, tag, piece);
     }
 }
@@ -559,7 +564,7 @@ fn geometry(world: &World, entities: &BTreeMap<String, Entity>) -> Vec<(Rect, Re
         .map(|entity| {
             (
                 bounds(world, *entity),
-                world.get::<CalculatedClip>(*entity).unwrap().clip,
+                world.get::<CalculatedClip>(*entity).unwrap().clip_rect(),
             )
         })
         .collect()
@@ -619,7 +624,11 @@ fn perimeter_joins_and_uv_margins_survive_fractional_physical_scales() {
                 ),
                 "{tag} at {scale}"
             );
-            let clip = app.world().get::<CalculatedClip>(entity).unwrap().clip;
+            let clip = app
+                .world()
+                .get::<CalculatedClip>(entity)
+                .unwrap()
+                .clip_rect();
             assert_eq!(clip, root_bounds);
             assert_cut(app.world(), entity, tag, rect);
         }
@@ -719,7 +728,10 @@ fn perimeter_small_and_empty_windows_keep_nonnegative_clients_and_clipped_art() 
                 let drawn = bounds(app.world(), *entity);
                 assert!(drawn.width() > 0.0 && drawn.height() > 0.0);
                 assert_eq!(
-                    app.world().get::<CalculatedClip>(*entity).unwrap().clip,
+                    app.world()
+                        .get::<CalculatedClip>(*entity)
+                        .unwrap()
+                        .clip_rect(),
                     root
                 );
             }
@@ -779,7 +791,7 @@ fn a_lists_words_are_cut_at_their_column() {
         .map(|cell| {
             let words = world.get::<Children>(cell).unwrap()[0];
             assert!(world.get::<Text>(words).is_some());
-            let clip = world.get::<CalculatedClip>(words).unwrap().clip;
+            let clip = world.get::<CalculatedClip>(words).unwrap().clip_rect();
             (clip.min.x, clip.max.x)
         })
         .collect();
@@ -839,7 +851,10 @@ fn check_map_reflow(screen: Screen) {
         let after = bounds(world, canvas);
         assert!((after.width() - before.width() - delta.x).abs() < 1.1);
         assert!((after.height() - before.height() - delta.y).abs() < 1.1);
-        let clip = world.get::<bevy::ui::CalculatedClip>(canvas).unwrap().clip;
+        let clip = world
+            .get::<bevy::ui::CalculatedClip>(canvas)
+            .unwrap()
+            .clip_rect();
         assert!(clip.max.cmple(bounds(world, root).max).all());
         assert!(world.get::<crate::map::MapCanvas>(canvas).is_some());
     }

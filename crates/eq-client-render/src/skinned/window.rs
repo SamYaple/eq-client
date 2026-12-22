@@ -2,6 +2,7 @@
 //! control and asks its window what it is; the window answers with what the
 //! toolkit should give it. The toolkit knows no window by name.
 use super::{Area, Shows};
+use crate::controls_base::Button;
 use crate::windows::WindowId;
 use bevy::prelude::*;
 use eq_client_assets::sidl;

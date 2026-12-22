@@ -17,6 +17,7 @@
 //! file for every account and character. This client keeps its own
 //! `notes.txt` in its settings directory, also one for every character,
 //! starting from the installation's file, which it never writes.
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},

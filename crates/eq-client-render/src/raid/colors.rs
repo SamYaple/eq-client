@@ -1,4 +1,5 @@
 //! Raid class preferences use the shared accept/cancel color dialog.
+use crate::controls_base::Button;
 use crate::{
     online::OnlineState,
     options::OptionsState,

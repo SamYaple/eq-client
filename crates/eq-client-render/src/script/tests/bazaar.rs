@@ -26,6 +26,7 @@ fn fixture(frame_layout: bool) -> (App, mpsc::Receiver<ClientCommand>) {
         (
             bevy::ui::widget::update_editable_text_styles,
             bevy::ui::widget::update_editable_text_layout,
+            bevy::ui::update::update_clipping_system,
         )
             .chain()
             .after(bevy::text::EditableTextSystems)

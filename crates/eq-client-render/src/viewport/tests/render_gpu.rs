@@ -106,7 +106,7 @@ fn camera_split_preserves_full_view_hud_and_crops_only_the_world_even_with_hdr_g
             Camera3d::default(),
             IsDefaultUiCamera,
             RenderTarget::from(image.clone()),
-            Tonemapping::None,
+            Tonemapping::Linear,
             Msaa::Off,
             orbit(),
         ))

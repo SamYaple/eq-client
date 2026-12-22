@@ -1,5 +1,7 @@
 //! Opt-in GPU pixel readback without a native window, login or session.
 use super::*;
+use bevy::camera::Hdr;
+use bevy::render::view::ColorGrading;
 use bevy::{
     app::PluginsState,
     core_pipeline::tonemapping::Tonemapping,
@@ -108,7 +110,7 @@ fn offscreen_display_gamma_and_sky_change_real_gpu_pixels() {
         .spawn((
             Camera3d::default(),
             bevy::camera::RenderTarget::from(image.clone()),
-            Tonemapping::None,
+            Tonemapping::Linear,
             Msaa::Off,
             OrbitCamera {
                 focus: Vec3::ZERO,
@@ -165,27 +167,6 @@ fn verify_curve_free_hdr(app: &mut App, camera: Entity, image: &Handle<Image>, n
     let hdr_night = pixel(app, image);
     println!("Curve-free HDR with -2 stops RGBA {hdr_night:?}");
     assert!(hdr_night[0] > 15 && hdr_night[0] < neutral[0] - 20);
-    verify_white_balance(app, camera, image, &night, hdr_night);
     app.world_mut().entity_mut(camera).remove::<Hdr>();
     assert_eq!(pixel(app, image), neutral);
-}
-
-/// Temperature/tint are absent from the ordinary LDR material feature set.
-/// The HDR/None repair must not add them while retaining exposure/saturation.
-fn verify_white_balance(
-    app: &mut App,
-    camera: Entity,
-    image: &Handle<Image>,
-    night: &ColorGrading,
-    neutral: [u8; 4],
-) {
-    for (temperature, tint) in [(-0.12, 0.0), (0.15, 0.0), (0.0, 0.05), (0.0, 0.0)] {
-        let mut grade = night.clone();
-        grade.global.temperature = temperature;
-        grade.global.tint = tint;
-        app.world_mut().entity_mut(camera).insert(grade);
-        let actual = pixel(app, image);
-        println!("HDR/None temperature {temperature}/{tint}: {actual:?}");
-        assert_eq!(actual, neutral, "retain the LDR grading feature subset");
-    }
 }

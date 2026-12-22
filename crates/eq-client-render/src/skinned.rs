@@ -4,6 +4,7 @@
 //! frame and pieces, and what each gauge and label shows follows the
 //! official client's numbering. A skin without the window, or a viewer
 //! without an installation, keeps the client's own chrome.
+use crate::controls_base::{Button, Interaction};
 #[cfg(test)]
 mod aa_tests;
 mod extensions;

@@ -576,7 +576,7 @@ pub(crate) fn click<P: Component, M: Message + From<String>>(
     for (page, transform, node, layout, block, visible, clip) in &pages {
         if !visible.get()
             || node.is_empty()
-            || clip.is_some_and(|c| !c.clip.contains(cursor))
+            || clip.is_some_and(|c| !c.contains_point(cursor))
             || !ui.descends_from(page, front)
         {
             continue;
@@ -591,7 +591,7 @@ pub(crate) fn click<P: Component, M: Message + From<String>>(
             .filter(|run| run.bounds.contains(point))
             .find_map(|run| {
                 links
-                    .get(block.entities().get(run.section_index)?.entity)
+                    .get(block.entities().get(run.section_index as usize)?.entity)
                     .ok()
             });
         if let Some(Link(page)) = hit {

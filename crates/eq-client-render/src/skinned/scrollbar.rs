@@ -5,6 +5,7 @@
 //! button, so it keeps the press: the window frame beneath, which a press
 //! drags, never gets it.
 use super::{Area, SkinButton, WindowId, at, to_f32};
+use crate::controls_base::{Button, Interaction};
 use crate::windows::pointer::{LINE_PIXELS, Point, Pointer, TakesWheel, Wheel};
 use bevy::{prelude::*, ui::RelativeCursorPosition};
 use eq_client_assets::sidl::{Piece, ScrollbarLook};

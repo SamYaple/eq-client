@@ -1,5 +1,6 @@
 //! Map search and watch controls share normal keyboard, click and scrolling rules.
 use super::{MapView, entities, landmarks, watch::WatchState};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},

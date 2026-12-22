@@ -1,6 +1,7 @@
 //! Real Bevy focus and production input/drive/click order, with synthetic
 //! backend messages and computed bounds. No renderer, OS window or live input.
 use super::*;
+use crate::controls_base::Button;
 use bevy::{
     app::{HierarchyPropagatePlugin, PropagateSet},
     camera::RenderTarget,
@@ -1817,11 +1818,13 @@ fn a_scripts_click_follows_no_help_link_under_the_players_pointer() {
             std::iter::once((
                 link,
                 1,
-                "",
-                &TextFont::default(),
-                Color::WHITE,
-                default(),
-                default(),
+                bevy::text::TextElement::Text {
+                    text: "",
+                    font: &TextFont::default(),
+                    color: Color::WHITE,
+                    line_height: default(),
+                    letter_spacing: default(),
+                },
             )),
             LineBreak::NoWrap,
             Justify::Left,
@@ -1831,7 +1834,7 @@ fn a_scripts_click_follows_no_help_link_under_the_players_pointer() {
             &mut default(),
             &mut default(),
             Vec2::splat(100.0),
-            16.0,
+            bevy::text::RemSize(16.0),
         )
         .unwrap();
     app.world_mut().entity_mut(page).insert((

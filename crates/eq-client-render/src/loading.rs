@@ -40,6 +40,7 @@
 //! once Enter World is asked for, so the two read as one (inferred, 6.222).
 //! Without the picture, the cover is this client's own: a dark screen with
 //! one word on it.
+use crate::controls_base::Button;
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 use eq_client_assets::ui::InstalledClient;

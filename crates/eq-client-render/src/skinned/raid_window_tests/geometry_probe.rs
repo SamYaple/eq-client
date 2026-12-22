@@ -21,7 +21,9 @@ fn bounds(world: &World, entity: Entity) -> Rect {
 
 fn measure(world: &World, entity: Entity) -> Measured {
     let bounds = bounds(world, entity);
-    let clip = world.get::<CalculatedClip>(entity).map(|clip| clip.clip);
+    let clip = world
+        .get::<CalculatedClip>(entity)
+        .map(crate::controls_base::ClipRect::clip_rect);
     Measured {
         entity,
         bounds,

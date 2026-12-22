@@ -1,5 +1,6 @@
 //! Explicit read-only Bazaar requests through the ordinary UI and outbox.
 //! Opening, resetting and refreshing the local trader list send nothing.
+use crate::controls_base::Button;
 use crate::keys::Holder;
 use crate::{
     chat::ChatState,

@@ -286,7 +286,7 @@ fn assert_edit_ink(app: &mut App, words: Entity, text: &str, scale: f32) {
     let clip = world
         .get::<CalculatedClip>(words)
         .expect("final inherited clip")
-        .clip;
+        .clip_rect();
     let images = world.resource::<Assets<Image>>();
     let regular = world
         .resource::<Assets<Font>>()

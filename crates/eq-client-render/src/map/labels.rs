@@ -13,6 +13,7 @@
 //!   map saves it first too; this client only does so when a label changed,
 //!   so a map it was never asked to change is never written.
 use super::{MapMotion, MapView, Projection};
+use crate::controls_base::Interaction;
 use crate::keys::Holder;
 use crate::{
     chat::ChatState,

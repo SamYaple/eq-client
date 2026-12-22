@@ -1,6 +1,7 @@
 //! The public note comes from the guild roster. Personal notes and the offline
 //! filter belong to the viewing character's local profile.
 use super::management::{self, Selection};
+use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, search},

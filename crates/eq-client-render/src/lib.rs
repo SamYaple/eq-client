@@ -73,6 +73,7 @@ mod commands;
 mod compass;
 mod confirm;
 mod contacts;
+mod controls_base;
 mod corpses;
 mod counters;
 mod creation_preview;

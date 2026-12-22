@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls_base::Interaction;
 
 #[test]
 fn a_size_saved_under_the_former_scope_moves_to_the_present_one() {

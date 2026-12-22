@@ -403,7 +403,7 @@ pub(super) fn spawn_camera(
         // zones without a sky are coloured to the engine's own numbers
         // (`docs/zone-lighting.md`), and the same holds on both sides of
         // a zone line. Colour grading (the night's exposure) still applies.
-        bevy::core_pipeline::tonemapping::Tonemapping::None,
+        bevy::core_pipeline::tonemapping::Tonemapping::Linear,
         projection,
         orbit_transform(&orbit),
         orbit,

@@ -224,7 +224,7 @@ fn capture() {
                 Camera3d::default(),
                 bevy::camera::RenderTarget::from(camera_image.clone()),
                 Msaa::Off,
-                Tonemapping::None,
+                Tonemapping::Linear,
                 Projection::Perspective(PerspectiveProjection {
                     near: 1.0,
                     ..default()

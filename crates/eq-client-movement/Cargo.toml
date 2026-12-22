@@ -10,7 +10,7 @@ rust-version.workspace = true
 [dependencies]
 # Only the derives that let the renderer keep the movement state as a
 # resource and the body as a component, and only with the `bevy` feature.
-bevy_ecs = { version = "0.19.1", default-features = false, features = ["std"], optional = true }
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std"], optional = true }
 eq-client-assets.workspace = true
 eq-client-core.workspace = true
 glam.workspace = true

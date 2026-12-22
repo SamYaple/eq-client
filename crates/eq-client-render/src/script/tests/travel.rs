@@ -1,5 +1,6 @@
 //! Admission changes and observations using the ordinary script driver.
 use super::{background, frame_at};
+use crate::controls_base::{Button, Interaction};
 use crate::online::{OnlineState, testing};
 use crate::script::{Phase, Program, RunStatus, Script};
 use bevy::prelude::*;

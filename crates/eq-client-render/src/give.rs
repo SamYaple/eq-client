@@ -9,6 +9,7 @@
 //! the window (its Cancel button or Escape) takes everything back. The
 //! session decides what may be asked and moved; this module keeps the
 //! window with the world's exchange.
+use crate::controls_base::Interaction;
 use crate::inventory::{Handed, right_button::Action as Right};
 use crate::{
     online::OnlineState,

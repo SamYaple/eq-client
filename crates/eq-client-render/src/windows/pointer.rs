@@ -200,15 +200,7 @@ pub(crate) struct PointerUi<'w, 's> {
 #[derive(SystemParam)]
 pub(crate) struct WorldUi<'w, 's> {
     surfaces: Surfaces<'w, 's>,
-    clipping: Query<
-        'w,
-        's,
-        (
-            &'static ComputedNode,
-            &'static UiGlobalTransform,
-            &'static Node,
-        ),
-    >,
+    clips: Query<'w, 's, Option<&'static CalculatedClip>>,
     parents: Query<'w, 's, &'static ChildOf, Without<bevy::ui::OverrideClip>>,
 }
 
@@ -279,12 +271,10 @@ impl WorldUi<'_, '_> {
                 visibility.is_none_or(|visibility| visibility.get())
                     && node.size().cmpgt(Vec2::ZERO).all()
                     && node.contains_point(**transform, cursor)
-                    && bevy::ui::clip_check_recursive(
-                        cursor,
-                        *entity,
-                        &self.clipping,
-                        &self.parents,
-                    )
+                    && self
+                        .clips
+                        .get(*entity)
+                        .is_ok_and(|clip| clip.is_none_or(|clip| clip.contains_point(cursor)))
             })
             .max_by_key(|(.., stack)| stack.map_or(0, |stack| stack.0))
             .map(|(entity, ..)| entity)
@@ -294,6 +284,7 @@ impl WorldUi<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Button;
 
     #[derive(Resource, Default)]
     struct Hit(bool);
@@ -465,10 +456,16 @@ mod tests {
     #[test]
     fn clipped_and_hidden_controls_do_not_block_world_input() {
         let mut app = App::new();
-        app.init_resource::<Hit>()
-            .add_systems(Update, |ui: PointerUi, mut hit: ResMut<Hit>| {
-                hit.0 = ui.contains(Vec2::splat(50.0));
-            });
+        app.init_resource::<Hit>().add_systems(
+            Update,
+            (
+                bevy::ui::update::update_clipping_system,
+                |ui: PointerUi, mut hit: ResMut<Hit>| {
+                    hit.0 = ui.contains(Vec2::splat(50.0));
+                },
+            )
+                .chain(),
+        );
         let parent = app
             .world_mut()
             .spawn((

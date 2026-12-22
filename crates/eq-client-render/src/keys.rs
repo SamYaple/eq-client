@@ -1091,6 +1091,22 @@ fn held_back_while_typing(act: Act) -> bool {
     )
 }
 
+/// Escape in one of Bevy's own text boxes is that box's alone. Bevy takes the
+/// keyboard off the box and lets the press go on, so by the time the client
+/// routes it no box holds it, and it would close the window behind as well.
+pub(crate) fn boxes_keep_escape(
+    press: On<bevy::input_focus::FocusedInput<bevy::input::keyboard::KeyboardInput>>,
+    boxes: Query<(), With<bevy::ui_widgets::TextInput>>,
+    mut typing: ResMut<Typing>,
+) {
+    if press.input.logical_key == bevy::input::keyboard::Key::Escape
+        && press.input.state.is_pressed()
+        && boxes.contains(press.original_event_target())
+    {
+        typing.take_escape_early();
+    }
+}
+
 impl Typing {
     /// The chat line alone has the keyboard.
     #[cfg(test)]
@@ -1164,12 +1180,6 @@ impl Typing {
     pub(crate) const fn take_escape_early(&mut self) {
         self.escape.taken = true;
         self.escape.early = true;
-    }
-
-    /// The box that claims Escape early starts its own frame: a claim the
-    /// routing never collected is dropped.
-    pub(crate) const fn retire_early_escape(&mut self) {
-        self.escape.early = false;
     }
 
     /// The chat's routing starts the frame: the last frame's Escape is

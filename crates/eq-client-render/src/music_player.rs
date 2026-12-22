@@ -42,6 +42,7 @@
 //! The program's `list` lines after 7539 and what it does at the list's
 //! end are unread: here each song is listed as `N: name`, and the list
 //! starts over \[I\].
+use crate::controls_base::Interaction;
 use crate::windows::{Shown, Stack, WindowId};
 use bevy::{
     audio::{AudioSink, AudioSinkPlayback, PlaybackMode, Volume},

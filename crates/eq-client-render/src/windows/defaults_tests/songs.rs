@@ -89,6 +89,7 @@ fn app(directory: &std::path::Path, skin: &str, screen: UVec2) -> (App, [Entity;
             PostUpdate,
         ))
         .init_resource::<UiSurface>()
+        .init_resource::<bevy::text::RemSize>()
         .init_resource::<bevy::text::TextPipeline>()
         .init_resource::<bevy::text::FontCx>()
         .init_resource::<bevy::text::ScaleCx>()

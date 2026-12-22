@@ -2,6 +2,7 @@
 //! Occupied slots select a character; available empty slots start creation
 //! in the installed skin's list or the client's fallback list.
 use super::{online::OnlineState, outbox::Outbox, windows::WindowId};
+use crate::controls_base::{Button, Interaction};
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 pub(crate) use eq_client_state::character_select::*;

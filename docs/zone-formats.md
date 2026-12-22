@@ -94,7 +94,7 @@ at `e_fCoverageScale` times the others', and then by its light. The doubling is
 undone here: the ground of the original's Lavastorm is no brighter in pictures of it,
 which fits the 0x808080 the loader gives every vertex beside its baked colour
 (0x10052720) (inferred). That this effect serves the material is inferred from its
-parameters, which match no other's (`blended_ground.rs`, `rich_light.wgsl`). Where
+parameters, which match no other's (`blended_ground.rs`, `rich_light.wesl`). Where
 the ground has baked light, all of it but the lava is split by the squares of a grid 256
 units a side, so that each piece takes the lights near it.
 

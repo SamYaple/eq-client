@@ -95,6 +95,49 @@ fn no_sky_background_matches_fog_without_replacing_the_sky() {
     }
 }
 
+/// The engine would cool a plain view at night with its glow on, and not with
+/// it off, so the two would differ.
+#[test]
+fn only_a_view_with_a_tone_curve_takes_the_nights_blue_cast() {
+    let mut app = App::new();
+    app.insert_resource(crate::online::OnlineState::new(true))
+        .init_resource::<eq_client_state::options::OptionsState>()
+        .insert_resource(launch_ambient())
+        .insert_resource(eq_client_state::ViewerSettings(
+            eq_client_state::ViewerConfig::default(),
+        ))
+        .add_systems(Update, update);
+    let [plain, curved] = [Tonemapping::Linear, Tonemapping::TonyMcMapface].map(|tone| {
+        let camera = OrbitCamera {
+            focus: Vec3::ZERO,
+            radius: 120.0,
+            yaw: 0.0,
+            pitch: -0.5,
+            pulled: None,
+            view: default(),
+            look: 0.0,
+        };
+        app.world_mut().spawn((camera, tone)).id()
+    });
+    eq_client_state::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [
+            eq_client_core::WorldEvent::Sky(zone(1, [120, 140, 160])),
+            eq_client_core::WorldEvent::TimeOfDay(at(0)),
+        ],
+    );
+    // Once as the view gets its grading, once as it keeps it.
+    for _ in 0..2 {
+        app.update();
+        let [plain, curved] =
+            [plain, curved].map(|view| &app.world().get::<ColorGrading>(view).unwrap().global);
+        assert!(plain.temperature.abs() < f32::EPSILON);
+        assert!(curved.temperature < 0.0);
+        assert!(plain.exposure < 0.0, "the night still darkens it");
+        assert!((plain.exposure - curved.exposure).abs() < f32::EPSILON);
+    }
+}
+
 #[test]
 fn leaving_the_world_puts_back_the_launch_lighting() {
     let mut app = App::new();

@@ -84,7 +84,7 @@ pub(super) fn spawn(commands: &mut Commands, frame: Entity) {
     for (forward, words) in [(false, "<"), (true, ">")] {
         let button = super::super::slot(commands, row, words, 24.0, false);
         commands.entity(button).insert((
-            bevy::prelude::Button,
+            crate::controls_base::Button,
             Button(forward),
             crate::outbox::Needs::Nothing,
         ));

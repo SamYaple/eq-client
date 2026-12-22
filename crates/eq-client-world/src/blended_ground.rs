@@ -3,7 +3,7 @@
 //! of the two, shades it ([`eq_client_assets::GroundBlend`]).
 //!
 //! A standard material has no room for this, so such a surface always wears
-//! [`GroundMaterial`]. It shares Rich Lighting's shader (`rich_light.wgsl`),
+//! [`GroundMaterial`]. It shares Rich Lighting's shader (`rich_light.wesl`),
 //! which draws it by the same rule as every other zone surface: the plain
 //! look while Rich Lighting is off, and its lights while it is on.
 use crate::{
@@ -42,7 +42,7 @@ pub struct GroundLook {
     coverage: Handle<Image>,
 }
 
-/// Mirrors `BaseLight` in `rich_light.wgsl` as it is under `GROUND`.
+/// Mirrors `BaseLight` in `rich_light.wesl` as it is under `GROUND`.
 #[derive(Clone, Copy, Debug, ShaderType, Reflect)]
 struct GroundParams {
     #[reflect(ignore)]
@@ -53,7 +53,7 @@ struct GroundParams {
 
 impl MaterialExtension for GroundLook {
     fn fragment_shader() -> ShaderRef {
-        "embedded://eq_client_world/rich_light.wgsl".into()
+        "embedded://eq_client_world/rich_light.wesl".into()
     }
 
     fn specialize(

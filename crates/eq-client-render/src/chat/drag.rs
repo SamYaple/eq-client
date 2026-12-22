@@ -1,5 +1,6 @@
 //! Dragging starts on a real tab press and uses the same hit testing as the UI.
 use super::{ChatState, TabButton, TabStrip, groups::Insert};
+use crate::controls_base::Interaction;
 use crate::{
     clicks::LeftButton,
     theme::{self, Size},
@@ -297,6 +298,7 @@ pub(crate) fn paint(
 mod tests {
     use super::*;
     use crate::clicks::testing::{press, release};
+    use crate::controls_base::Button;
     use bevy::ui::ComputedStackIndex;
 
     fn fixture() -> App {

@@ -1,5 +1,6 @@
 //! A spell gem's skin pieces, drawn as the installed client's program draws
 //! them where that is read ([`eq_client_assets::ui::InstalledClient::gem_draw`]).
+use crate::controls_base::Interaction;
 use crate::{hud::SpellGem, online::OnlineState, spellbook::SpellNames};
 use bevy::prelude::*;
 use eq_client_assets::ui::{GemDraw, InstalledClient};

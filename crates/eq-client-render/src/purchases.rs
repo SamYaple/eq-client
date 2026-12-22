@@ -1,4 +1,5 @@
 //! Interactive point purchases using admission-stamped received offers.
+use crate::controls_base::{Button, Interaction};
 pub(crate) mod aa_skin;
 
 use eq_client_core::alternate_advancement::AdvancementCommand;

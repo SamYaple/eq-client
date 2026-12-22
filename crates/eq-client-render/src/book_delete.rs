@@ -1,5 +1,8 @@
 //! Confirmed deletion and server-authoritative reordering of spellbook entries.
+use crate::controls_base::Button;
 use crate::theme::{self, Size};
+// Hides Bevy's trait of this name, whose `context` would clash.
+use anyhow::Context as ContextExt;
 use bevy::prelude::*;
 use eq_client_core::{ClientCommand, SpellBook};
 use eq_client_core::{SpellbookCommand, stamp::Stamp};
@@ -102,7 +105,7 @@ impl Confirmation {
         (session, spell, book): (Option<u64>, Option<u32>, Option<&SpellBook>),
         asks: bool,
     ) -> anyhow::Result<Option<ClientCommand>> {
-        use anyhow::{Context, ensure};
+        use anyhow::ensure;
         self.validate(session, spell, book);
         ensure!(!self.queued, "Waiting for spellbook reply");
         match action {
@@ -156,7 +159,6 @@ fn reorder(
     book: Option<&SpellBook>,
     later: bool,
 ) -> anyhow::Result<ClientCommand> {
-    use anyhow::Context;
     let session_id = session.context("Connect before reordering spells")?;
     let from_spell = spell.context("Select a spell first")?;
     let slots = book.context("Spellbook unavailable")?.slots();

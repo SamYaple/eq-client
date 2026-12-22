@@ -1,5 +1,6 @@
 //! Per-storage-slot bag tints; presentation choices never send inventory commands.
 use super::InventoryState;
+use crate::controls_base::Button;
 use crate::theme::{self, Size};
 use bevy::prelude::*;
 use eq_client_core::inventory::InventorySlot;
@@ -136,6 +137,7 @@ pub(crate) fn input(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls_base::Interaction;
     #[test]
     fn palette_press_changes_only_its_group_and_closes_popup() {
         let mut app = App::new();

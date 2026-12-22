@@ -11,9 +11,9 @@ rust-version.workspace = true
 # Only these pieces of Bevy: keys a step presses, a drag's vector, and the
 # derives that let the renderer keep run status as resources. No window,
 # render or UI crate belongs here.
-bevy_ecs = { version = "0.19.1", default-features = false, features = ["std"] }
-bevy_input = { version = "0.19.1", default-features = false, features = ["std", "keyboard", "smol_str"] }
-bevy_math = { version = "0.19.1", default-features = false, features = ["std"] }
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std"] }
+bevy_input = { version = "0.20.1", default-features = false, features = ["std", "keyboard", "smol_str"] }
+bevy_math = { version = "0.20.1", default-features = false, features = ["std"] }
 eq-client-core.workspace = true
 serde_json.workspace = true
 

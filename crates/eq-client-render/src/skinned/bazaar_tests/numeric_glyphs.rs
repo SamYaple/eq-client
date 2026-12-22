@@ -1,5 +1,6 @@
 //! Test-only ink witnesses: portable and installed faces remain distinct.
 use super::*;
+use crate::controls_base::ClipRect as _;
 use bevy::{
     app::{HierarchyPropagatePlugin, PropagateSet, TaskPoolPlugin},
     asset::{AssetId, AssetPlugin},
@@ -12,7 +13,7 @@ use bevy::{
         CalculatedClip, ui_layout_system,
         ui_surface::UiSurface,
         update::{propagate_ui_target_cameras, update_clipping_system},
-        widget::{TextScroll, measure_text_system, text_system},
+        widget::{measure_text_system, text_system},
     },
 };
 
@@ -20,6 +21,23 @@ use bevy::{
 mod edits;
 
 fn shaping(app: &mut App, scale: f32) {
+    // UiPlugin requires this of every text box; a field already spawned
+    // needs it put on.
+    let fields: Vec<_> = app
+        .world_mut()
+        .query_filtered::<Entity, With<bevy::text::EditableText>>()
+        .iter(app.world())
+        .collect();
+    // Fields made later get it as UiPlugin gives it.
+    let _ = app.try_register_required_components::<
+        bevy::text::EditableText,
+        bevy::ui::widget::EditableTextContentSizeState,
+    >();
+    for field in fields {
+        app.world_mut()
+            .entity_mut(field)
+            .insert(bevy::ui::widget::EditableTextContentSizeState::default());
+    }
     app.add_plugins((
         TaskPoolPlugin::default(),
         AssetPlugin::default(),
@@ -36,6 +54,7 @@ fn shaping(app: &mut App, scale: f32) {
         PostUpdate,
     ))
     .init_resource::<UiSurface>()
+    .init_resource::<bevy::text::RemSize>()
     .insert_resource(UiScale(scale))
     .add_systems(
         PostUpdate,
@@ -46,9 +65,10 @@ fn shaping(app: &mut App, scale: f32) {
             bevy::ui::widget::update_editable_text_styles,
             measure_text_system.in_set(bevy::ui::UiSystems::Content),
             ui_layout_system,
+            bevy::ui::widget::sync_editable_text_viewports,
+            bevy::ecs::schedule::ApplyDeferred,
             text_system,
             bevy::ui::widget::update_editable_text_layout,
-            bevy::ui::widget::scroll_editable_text,
             pixel_edges::snap,
             update_clipping_system,
         )
@@ -290,15 +310,15 @@ fn assert_values_visible(
         // Match Bevy's UI text extraction: glyph positions are already physical
         // pixels; the content-box translation must not apply UI scale twice.
         let global = Affine2::from(*world.get::<UiGlobalTransform>(entity).unwrap());
-        let scroll = world.get::<TextScroll>(entity);
+        let scroll = world.get::<bevy::text::EditableText>(entity);
         let transform = global
             * Affine2::from_translation(
-                node.content_box().min - scroll.map_or(Vec2::ZERO, |s| s.0),
+                node.content_box().min - scroll.map_or(Vec2::ZERO, |s| s.viewport.offset),
             );
         let mut clip = world
             .get::<CalculatedClip>(entity)
             .expect("Final scroller clip")
-            .clip;
+            .clip_rect();
         if scroll.is_some() {
             clip = clip.intersect(Rect::from_center_size(
                 global.translation + node.content_box().center(),

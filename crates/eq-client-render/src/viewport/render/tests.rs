@@ -1,5 +1,6 @@
 //! Offline engine/layout controls; no native rendering or gameplay claim.
 use super::*;
+use crate::controls_base::{Button, Interaction};
 use bevy::{
     camera::{CameraProjection, ComputedCameraValues, RenderTargetInfo},
     ecs::system::RunSystemOnce,
@@ -305,6 +306,7 @@ fn hud_layout_and_button_focus_survive_a_smaller_world_at_all_scales() {
                     PostUpdate,
                 ))
                 .init_resource::<UiSurface>()
+                .init_resource::<bevy::text::RemSize>()
                 .init_resource::<bevy::text::TextPipeline>()
                 .init_resource::<bevy::text::FontCx>()
                 .init_resource::<bevy::text::ScaleCx>()
