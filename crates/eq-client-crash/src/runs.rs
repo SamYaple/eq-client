@@ -18,15 +18,20 @@ use crate::report::{self, Kind, Log, Report};
 /// How much of the end of an ended run's log a report carries.
 const LOG_TAIL: u64 = 256 * 1024;
 
-/// What a run's file says.
+/// How a run's file writes when the run began.
+const BEGAN: &str = "%Y-%m-%d %H:%M:%S UTC";
+
+/// What a run's file says. The file can be changed after the client wrote
+/// it, and the build and the beginning are filed, so [`Marker::read`] takes
+/// only what the client could have written there.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Marker {
     pid: u32,
     /// The process's start, in seconds since 1970 as the system tells it,
     /// so a later process given the same id isn't taken for this one.
     start: u64,
-    build: String,
-    began: String,
+    build: Option<String>,
+    began: Option<jiff::Timestamp>,
     /// The run's log file, once it has one.
     log: Option<PathBuf>,
     /// A stall's report while the stall goes on.
@@ -35,10 +40,13 @@ struct Marker {
 
 impl Marker {
     fn text(&self) -> String {
-        let mut text = format!(
-            "pid={}\nstart={}\nbuild={}\nbegan={}\n",
-            self.pid, self.start, self.build, self.began
-        );
+        let mut text = format!("pid={}\nstart={}\n", self.pid, self.start);
+        if let Some(build) = &self.build {
+            let _ = writeln!(text, "build={build}");
+        }
+        if let Some(began) = &self.began {
+            let _ = writeln!(text, "began={}", began.strftime(BEGAN));
+        }
         if let Some(log) = &self.log {
             let _ = writeln!(text, "log={}", log.display());
         }
@@ -57,8 +65,13 @@ impl Marker {
             match key {
                 "pid" => marker.pid = value.parse().ok()?,
                 "start" => marker.start = value.parse().ok()?,
-                "build" => value.clone_into(&mut marker.build),
-                "began" => value.clone_into(&mut marker.began),
+                "build" => marker.build = is_build(value).then(|| value.to_owned()),
+                "began" => {
+                    marker.began = jiff::civil::DateTime::strptime(BEGAN, value)
+                        .and_then(|began| began.to_zoned(jiff::tz::TimeZone::UTC))
+                        .ok()
+                        .map(|began| began.timestamp());
+                }
                 "log" => marker.log = Some(PathBuf::from(value)),
                 "stalled" => marker.stalled = Some(PathBuf::from(value)),
                 _ => (),
@@ -66,6 +79,16 @@ impl Marker {
         }
         (marker.pid != 0).then_some(marker)
     }
+}
+
+/// Whether `text` could name a build: a version, a commit, and the words and
+/// marks around them.
+fn is_build(text: &str) -> bool {
+    (1..=200).contains(&text.len())
+        && text.chars().all(|letter| {
+            letter.is_ascii_alphanumeric()
+                || matches!(letter, ' ' | '.' | '-' | '+' | '(' | ')' | ';')
+        })
 }
 
 /// This run's file and what it says.
@@ -114,10 +137,8 @@ impl Run {
         let marker = Marker {
             pid,
             start: start_of(pid).unwrap_or_default(),
-            build: reports.build.clone(),
-            began: jiff::Timestamp::now()
-                .strftime("%Y-%m-%d %H:%M:%S UTC")
-                .to_string(),
+            build: Some(reports.build.clone()),
+            began: Some(jiff::Timestamp::now()),
             log: None,
             stalled: None,
         };
@@ -197,9 +218,16 @@ pub fn report_unclean_ends() -> Vec<PathBuf> {
 }
 
 fn report_unclean_end(marker: &Marker) -> Option<PathBuf> {
+    let unknown = || "unknown".to_owned();
+    let began = marker
+        .began
+        .map_or_else(unknown, |began| began.strftime(BEGAN).to_string());
     let mut facts = vec![
-        ("Build of that run", marker.build.clone()),
-        ("That run began", marker.began.clone()),
+        (
+            "Build of that run",
+            marker.build.clone().unwrap_or_else(unknown),
+        ),
+        ("That run began", began.clone()),
         ("Its process", marker.pid.to_string()),
     ];
     let mut local = Vec::new();
@@ -210,10 +238,7 @@ fn report_unclean_end(marker: &Marker) -> Option<PathBuf> {
                 .ok()
                 .and_then(|time| jiff::Timestamp::try_from(time).ok())
             {
-                facts.push((
-                    "Its log last written",
-                    modified.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
-                ));
+                facts.push(("Its log last written", modified.strftime(BEGAN).to_string()));
             }
             local.push(("Where that run's log is", path.display().to_string()));
             tail(path)
@@ -223,7 +248,7 @@ fn report_unclean_end(marker: &Marker) -> Option<PathBuf> {
     };
     report::write(Report {
         kind: Kind::UncleanEnd,
-        title: format!("Client ended without a word (run began {})", marker.began),
+        title: format!("Client ended without a word (run began {began})"),
         facts,
         sections: Vec::new(),
         local,
@@ -259,13 +284,27 @@ mod tests {
         let marker = Marker {
             pid: 42,
             start: 1_700_000_000,
-            build: "0.1.0 abc".to_owned(),
-            began: "2026-12-18 16:00:00 UTC".to_owned(),
+            build: Some("0.1.1 (git 61b7b1eb; tracked tree clean; checkout)".to_owned()),
+            began: Some("2026-12-18T16:00:00Z".parse().unwrap()),
             log: Some(PathBuf::from("settings/eq-client.log")),
             stalled: Some(PathBuf::from("settings/crash-reports/x-window-stall")),
         };
         assert_eq!(Marker::read(&marker.text()), Some(marker));
         assert_eq!(Marker::read("nonsense"), None);
+    }
+
+    #[test]
+    fn a_changed_run_file_files_none_of_its_words() {
+        for (build, began) in [
+            ("$(id)", "$(id)"),
+            ("0.1.1 `id`", "2026-12-18 16:00:00 UTC $(id)"),
+            ("C:\\Users\\someone", "2026-12-18"),
+            ("", ""),
+        ] {
+            let marker = Marker::read(&format!("pid=42\nbuild={build}\nbegan={began}\n")).unwrap();
+            assert_eq!(marker.began, None, "{began}");
+            assert_eq!(marker.build, None, "{build}");
+        }
     }
 
     #[test]

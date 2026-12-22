@@ -94,6 +94,13 @@ pub(crate) struct Report {
     pub(crate) dump: bool,
 }
 
+/// Where the filing command can be pasted.
+const COMMAND_SHELL: &str = if cfg!(windows) {
+    "Paste it into PowerShell; it does not work in cmd.exe."
+} else {
+    "Paste it into a shell such as sh or bash."
+};
+
 /// The file that holds [`Report::local`].
 const LOCAL_DETAILS: &str = "details-local.txt";
 
@@ -227,6 +234,10 @@ fn markdown(
         text,
         "- `recent-log.txt`: {log_is}. It can hold character, zone and server names."
     );
+    let _ = writeln!(
+        text,
+        "- `bead-command.txt`: the command that files this report. {COMMAND_SHELL}"
+    );
     if !report.local.is_empty() {
         let names: Vec<_> = report.local.iter().map(|(name, _)| *name).collect();
         let _ = writeln!(
@@ -242,7 +253,7 @@ fn markdown(
                 text,
                 "- `minidump.dmp`: every thread's stack when this report was written. Open it \
                  in WinDbg or Visual Studio with `eq_client.pdb` from the same build. It can \
-                 hold names and passwords, so don't share it."
+                 hold names and passwords, so don't post it; send it only to a developer."
             );
         }
         Some(Err(error)) => {
