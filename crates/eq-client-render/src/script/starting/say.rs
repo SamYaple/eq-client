@@ -5,6 +5,7 @@ use crate::script::*;
 #[allow(clippy::too_many_lines)]
 pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
     let Frame {
+        commands,
         script,
         keys,
         mouse,
@@ -268,6 +269,7 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
             if let Err(error) = crate::task_offer::script_answer(
                 *request,
                 script.chat_admission(),
+                &mut *commands,
                 &observed.1,
                 &mut *online,
             ) {

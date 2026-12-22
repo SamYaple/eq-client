@@ -106,15 +106,19 @@ pub(crate) struct Selection {
     /// The admission and count of the last opening the server asked for.
     opened: (Option<u64>, u64),
     chosen: Option<Chosen>,
-    /// The finished list the choice below was made in.
-    list: FinishedList,
-    finished: Option<u32>,
+    /// The finished task chosen, by its place in the list it was chosen in.
+    finished: Option<(FinishedList, u32)>,
     /// How often the chosen finished task's steps were asked for.
     asks: u8,
     /// When any finished task's steps were last asked for.
     asked: Option<Duration>,
     /// Remove's question, and when it was asked.
     removing: Option<(Question, Instant)>,
+}
+
+/// The finished list the world holds now.
+fn finished_list(world: &ClientWorld) -> FinishedList {
+    (world.session_id(), world.task_journal().listed())
 }
 
 fn chosen(entry: &TaskEntry) -> Chosen {
@@ -147,9 +151,25 @@ impl Selection {
             .or_else(|| ordered(journal).first().copied())
     }
 
-    /// Asks for the chosen finished task's steps while they haven't come.
+    /// The chosen finished task's place, while the list it was chosen in
+    /// stands.
+    fn finished(&self, world: &ClientWorld) -> Option<u32> {
+        self.finished
+            .and_then(|(list, index)| (list == finished_list(world)).then_some(index))
+    }
+
+    /// Chooses a finished task, for a click or a script.
+    fn finish(&mut self, list: FinishedList, index: u32) {
+        if self.finished != Some((list, index)) {
+            self.finished = Some((list, index));
+            self.asks = 0;
+        }
+    }
+
+    /// Asks for the chosen finished task's steps while they haven't come. A
+    /// request that couldn't go counts too, so its refusal isn't said forever.
     fn ask(&mut self, world: &ClientWorld, outbox: &Outbox, now: Duration) {
-        let Some(index) = self.finished else {
+        let Some(index) = self.finished(world) else {
             return;
         };
         if self.asks < ASKS
@@ -356,7 +376,7 @@ fn step_lines(entry: &TaskEntry, messages: &Messages, spells: Option<&SpellNames
     lines
 }
 
-fn finished_lines(journal: &TaskJournal, selection: &Selection) -> Vec<Line> {
+fn finished_lines(journal: &TaskJournal, finished: Option<u32>) -> Vec<Line> {
     let zone = jiff::tz::TimeZone::system();
     (0..)
         .zip(journal.completed())
@@ -367,7 +387,7 @@ fn finished_lines(journal: &TaskJournal, selection: &Selection) -> Vec<Line> {
                 crate::story::ctime(i64::from(task.completed_at), &zone),
             ],
             ink: Color::WHITE,
-            chosen: selection.finished == Some(index),
+            chosen: finished == Some(index),
             row: Some(Row::Finished(index)),
         })
         .collect()
@@ -459,8 +479,7 @@ fn coins(copper: u32, messages: &Messages) -> String {
     .join(", ")
 }
 
-/// Opens the window when the server's description asks for it, and drops the
-/// choices made on a finished list the server has replaced.
+/// Opens the window when the server's description asks for it.
 fn follow(
     online: Res<OnlineState>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
@@ -476,11 +495,6 @@ fn follow(
             shown.open(WINDOW);
             stack.raise(WINDOW);
         }
-    }
-    let list = (session, journal.listed());
-    if selection.list != list {
-        selection.list = list;
-        selection.finished = None;
     }
 }
 
@@ -502,12 +516,7 @@ fn buttons(
         }
         match *row {
             Row::Entry(at, task_id) => selection.chosen = Some((at, task_id)),
-            Row::Finished(index) => {
-                if selection.finished != Some(index) {
-                    selection.finished = Some(index);
-                    selection.asks = 0;
-                }
-            }
+            Row::Finished(index) => selection.finish(finished_list(world), index),
         }
     }
     selection.ask(world, &outbox, time.elapsed());
@@ -585,43 +594,46 @@ pub(crate) fn script_remove(
     outbox: &Outbox,
     world: &ClientWorld,
 ) -> Result<(), String> {
-    let outbox = scripted(admission, outbox, world)?;
+    admitted(admission, world)?;
     let entry = world
         .task_journal()
         .entries()
         .iter()
         .find(|entry| entry.description.task_id == task_id)
         .ok_or("the journal doesn't hold this task")?;
-    remove(world, &outbox, entry).map_err(|refusal| refusal.text().to_owned())
+    remove(world, &outbox.for_script(admission), entry).map_err(|refusal| refusal.text().to_owned())
 }
 
-/// Asks for the steps of the last time this task was finished, for a script.
+/// Chooses the last time this task was finished for a script, as a click on
+/// its row does, and the journal asks for its steps.
 pub(crate) fn script_history(
     task_id: u32,
     admission: Option<u64>,
-    outbox: &Outbox,
+    commands: &mut Commands,
     world: &ClientWorld,
 ) -> Result<(), String> {
-    let outbox = scripted(admission, outbox, world)?;
+    admitted(admission, world)?;
+    if !world.can(Capability::Tasks) {
+        return Err("this session takes no task requests".into());
+    }
     let index = (0..)
         .zip(world.task_journal().completed())
         .filter_map(|(index, task)| (task.task_id == task_id).then_some(index))
         .last()
         .ok_or("the finished list doesn't have this task")?;
-    task_offer::send(world, &outbox, TaskCommand::AskHistory { index })
-        .map_err(|refusal| refusal.text().to_owned())
+    let list = finished_list(world);
+    commands.queue(move |world: &mut World| {
+        world.resource_mut::<Selection>().finish(list, index);
+    });
+    Ok(())
 }
 
-/// The outbox of a script whose admission still stands.
-fn scripted(
-    admission: Option<u64>,
-    outbox: &Outbox,
-    world: &ClientWorld,
-) -> Result<Outbox, String> {
+/// Whether a script's admission still stands.
+fn admitted(admission: Option<u64>, world: &ClientWorld) -> Result<(), String> {
     if admission.is_some_and(|admission| world.session_id() != Some(admission)) {
         return Err("the task step's admission has ended".into());
     }
-    Ok(outbox.for_script(admission))
+    Ok(())
 }
 
 const ROW_HEIGHT: f32 = 16.0;
@@ -642,9 +654,9 @@ fn fill(
             List::Steps => selection.entry(journal).map_or_else(Vec::new, |entry| {
                 step_lines(entry, &messages, spells.as_deref())
             }),
-            List::Finished => finished_lines(journal, &selection),
+            List::Finished => finished_lines(journal, selection.finished(online.world())),
             List::DoneSteps => selection
-                .finished
+                .finished(online.world())
                 .and_then(|index| journal.history(index))
                 .map_or_else(Vec::new, |history| done_lines(&history.steps, &messages)),
         };

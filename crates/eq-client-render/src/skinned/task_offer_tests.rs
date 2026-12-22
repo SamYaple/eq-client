@@ -410,17 +410,31 @@ fn where_tasks_take_no_answer_the_offer_is_only_shown() {
 
 #[test]
 fn a_script_answers_only_the_offer_of_its_admission() {
+    let (world, mut queue) = (World::new(), bevy::ecs::world::CommandQueue::default());
+    let mut commands = Commands::new(&mut queue, &world);
     let mut online = OnlineState::new(true);
     let (sender, received) = mpsc::sync_channel(4);
     let outbox = Outbox::new(Some(sender));
     testing::admit(&mut online, 5, testing::player(7));
     let accept = TaskRequest::Accept(1000);
-    assert!(script_answer(accept, Some(5), &outbox, &mut online).is_err());
+    assert!(script_answer(accept, Some(5), &mut commands, &outbox, &mut online).is_err());
     testing::news(&mut online, [offered(5, 3, &[1000])]);
-    assert!(script_answer(accept, Some(4), &outbox, &mut online).is_err());
-    assert!(script_answer(TaskRequest::Accept(9), Some(5), &outbox, &mut online).is_err());
+    assert!(script_answer(accept, Some(4), &mut commands, &outbox, &mut online).is_err());
+    assert!(
+        script_answer(
+            TaskRequest::Accept(9),
+            Some(5),
+            &mut commands,
+            &outbox,
+            &mut online
+        )
+        .is_err()
+    );
     assert_eq!(posted(&received), None);
-    assert_eq!(script_answer(accept, Some(5), &outbox, &mut online), Ok(()));
+    assert_eq!(
+        script_answer(accept, Some(5), &mut commands, &outbox, &mut online),
+        Ok(())
+    );
     assert_eq!(
         posted(&received),
         Some(TaskCommand::Accept {
@@ -429,5 +443,14 @@ fn a_script_answers_only_the_offer_of_its_admission() {
         })
     );
     // One answer ends it.
-    assert!(script_answer(TaskRequest::Decline, Some(5), &outbox, &mut online).is_err());
+    assert!(
+        script_answer(
+            TaskRequest::Decline,
+            Some(5),
+            &mut commands,
+            &outbox,
+            &mut online
+        )
+        .is_err()
+    );
 }

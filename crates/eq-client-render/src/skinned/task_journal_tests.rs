@@ -12,6 +12,7 @@ use crate::{
     task_journal::{Details, RemoveButton, Rows, TaskJournalPlugin, script_history, script_remove},
     windows::Shown,
 };
+use bevy::ecs::system::RunSystemOnce;
 use eq_client_core::{
     ClientCommand, WorldEvent,
     stamp::Admitted,
@@ -385,7 +386,6 @@ fn a_script_names_its_task_by_id_and_only_in_its_admission() {
     let remove = |task_id, admission| script_remove(task_id, Some(admission), &outbox, world);
     assert!(remove(1003, 4).is_err());
     assert!(remove(9, 5).is_err());
-    assert!(script_history(9, Some(5), &outbox, world).is_err());
     assert_eq!(posted(&received), None);
     assert_eq!(remove(1002, 5), Ok(()));
     assert_eq!(
@@ -395,4 +395,39 @@ fn a_script_names_its_task_by_id_and_only_in_its_admission() {
             at: quest(1)
         })
     );
+}
+
+#[test]
+fn a_script_and_the_window_ask_for_a_finished_quests_steps_in_one_line() {
+    let (mut app, received) = journal();
+    let mut list = finished(&["Older", "Newer"]);
+    if let WorldEvent::TaskAnswer(Admitted {
+        event: TaskAnswer::Completed { list },
+        ..
+    }) = &mut list
+    {
+        list[1].task_id = 8;
+    }
+    hear(&mut app, list);
+    let script = |app: &mut App, task_id, admission| {
+        let asked = app
+            .world_mut()
+            .run_system_once(move |mut commands: Commands, online: Res<OnlineState>| {
+                script_history(task_id, Some(admission), &mut commands, online.world())
+            })
+            .unwrap();
+        app.update();
+        asked
+    };
+    assert!(script(&mut app, 9, 5).is_err());
+    assert!(script(&mut app, 8, 4).is_err());
+    assert_eq!(posted(&received), None);
+    let ask = |index| Some(TaskCommand::AskHistory { index });
+    let row = rows(&mut app, 2)[0].0;
+    click(&mut app, row);
+    app.update();
+    assert_eq!(script(&mut app, 8, 5), Ok(()));
+    assert_eq!((posted(&received), posted(&received)), (ask(0), None));
+    pass(&mut app, 1500);
+    assert_eq!((posted(&received), posted(&received)), (ask(1), None));
 }

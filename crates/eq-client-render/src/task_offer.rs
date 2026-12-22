@@ -224,6 +224,7 @@ fn window(
 pub(crate) fn script_answer(
     request: TaskRequest,
     admission: Option<u64>,
+    commands: &mut Commands,
     outbox: &Outbox,
     online: &mut OnlineState,
 ) -> Result<(), String> {
@@ -234,7 +235,7 @@ pub(crate) fn script_answer(
             return task_journal::script_remove(task_id, admission, outbox, online.world());
         }
         TaskRequest::History(task_id) => {
-            return task_journal::script_history(task_id, admission, outbox, online.world());
+            return task_journal::script_history(task_id, admission, commands, online.world());
         }
     };
     let offer = online
