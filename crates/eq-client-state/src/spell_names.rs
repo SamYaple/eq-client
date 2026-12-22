@@ -399,38 +399,3 @@ impl SpellNames {
         )
     }
 }
-
-/// Supplies complete spell modifiers to the engine-independent estimator.
-impl eq_client_core::resources::ResourceSpells for SpellNames {
-    fn preserves_capacities(&self, spell: u32) -> bool {
-        self.mechanics(spell)
-            .is_some_and(eq_client_assets::spells::Mechanics::preserves_mana_and_endurance_capacity)
-    }
-    fn resource_bonuses(
-        &self,
-        carried: &eq_client_core::buffs::Carried,
-        dialect: eq_client_core::GameDialect,
-    ) -> Option<eq_client_core::resources::ResourceBonuses> {
-        let projection = self
-            .mechanics(carried.spell())?
-            .resource_projection(|effect| {
-                carried.amount(dialect, effect.id, effect.formula, |level| {
-                    effect.base_magnitude(level)
-                })
-            });
-        if !projection.unresolved.is_empty() {
-            return None;
-        }
-        let b = projection.modifiers;
-        Some(eq_client_core::resources::ResourceBonuses {
-            strength: b.strength,
-            stamina: b.stamina,
-            dexterity: b.dexterity,
-            agility: b.agility,
-            intelligence: b.intelligence,
-            wisdom: b.wisdom,
-            mana: b.mana,
-            endurance: b.endurance,
-        })
-    }
-}

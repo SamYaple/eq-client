@@ -1,0 +1,4 @@
+fixes:
+  - "Your maximum endurance now drops when you carry more than your strength allows, just as AGI does."
+  - "Your maximum mana and endurance stay visible while you move worn gear. A **~** marks them until the server confirms the move."
+  - "The weight limit in **Inventory** now includes strength from alternate abilities, so it matches STR."

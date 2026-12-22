@@ -354,6 +354,7 @@ fn a_tired_jump_says_so_and_does_not_crouch() {
     let (mut app, receiver) = standing_jump(InstalledClient::Titanium);
     app.insert_resource(crate::hud::HudState {
         resource_estimate: Some((0, 500)),
+        ..Default::default()
     });
     app.update();
     assert_eq!(stances_and_jump(&receiver), (Vec::new(), false));
@@ -377,6 +378,7 @@ fn a_jump_takes_a_tenth_of_the_maximum_endurance_at_most_50_at_take_off() {
     let (mut app, receiver) = standing_jump(InstalledClient::Titanium);
     app.insert_resource(crate::hud::HudState {
         resource_estimate: Some((0, 300)),
+        ..Default::default()
     });
     crate::online::testing::resources(
         &mut app.world_mut().resource_mut::<online::OnlineState>(),

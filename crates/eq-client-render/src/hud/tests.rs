@@ -1044,6 +1044,7 @@ fn estimated_resource_bars_fill_and_clear_with_their_maxima() {
     testing::resources(&mut state, 10, 15);
     app.insert_resource(HudState {
         resource_estimate: Some((20, 20)),
+        ..Default::default()
     })
     .insert_resource(state)
     .init_resource::<crate::spellbook::SpellNames>()

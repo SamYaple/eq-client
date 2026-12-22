@@ -1,46 +1,13 @@
 use super::*;
+use crate::online::testing;
 use eq_client_core::{
-    BaseAttributes, PlayerState, WorldEvent, WorldUpdate,
-    inventory::InventoryUpdate,
-    world::{ClientWorld, NoSpells, SpellCatalog},
+    BaseAttributes, Buff, BuffUpdate, ItemBonuses, ItemHitPoints, PlayerState, SpellEffect,
+    WorldEvent,
+    alternate_advancement::{AdvancementAnswer, Effect, Rank, Selection, Update as AaUpdate},
+    buffs::Applies,
+    inventory::{InventoryItem, InventorySlot, InventoryUpdate},
+    stamp::Admitted,
 };
-
-/// Tells the world one piece of news, with this spell data to hand.
-fn tell(world: &mut ClientWorld, event: WorldEvent, spells: &dyn SpellCatalog) {
-    world.apply(&WorldUpdate::Game(event), std::time::Instant::now(), spells);
-}
-
-/// The player admitted, with an empty buff table.
-fn admitted() -> ClientWorld {
-    let mut world = ClientWorld::default();
-    for event in [
-        WorldEvent::Entered {
-            capabilities: Vec::new(),
-            choices: Vec::new(),
-            session_id: 1,
-            zone: "qeytoqrg".into(),
-            player: Box::new(player()),
-            far_clip: None,
-            server: eq_client_core::server_rules::Server::EqEmu,
-            zone_id: 0,
-        },
-        WorldEvent::BuffSnapshot(Vec::new()),
-    ] {
-        tell(&mut world, event, &NoSpells);
-    }
-    world
-}
-
-fn buff(spell_id: u32, buff: Option<eq_client_core::Buff>) -> WorldEvent {
-    WorldEvent::Buff(eq_client_core::BuffUpdate {
-        applies: eq_client_core::buffs::Applies::Received,
-        record_type: 0,
-        entity_id: 7,
-        slot: 0,
-        spell_id,
-        buff,
-    })
-}
 
 fn player() -> PlayerState {
     PlayerState {
@@ -70,7 +37,7 @@ fn player() -> PlayerState {
         skills: None,
         practice_points: None,
         languages: None,
-        intoxication: None,
+        intoxication: Some(0),
         disciplines: None,
         spell_refresh_ms: None,
         memorized_spells: [None; 8],
@@ -85,175 +52,151 @@ fn player() -> PlayerState {
     }
 }
 
-#[test]
-fn harmless_stack_moves_keep_estimates_but_stat_food_and_equipment_do_not() {
-    use eq_client_core::ItemBonuses;
-    use eq_client_core::inventory::{Inventory, InventorySlot};
-    let world = admitted();
-    let names = SpellNames::default();
-    let mut milk = crate::preview::items().remove(0);
-    milk.slot = InventorySlot(22);
-    milk.rules.item_type = 15;
-    milk.details.bonuses = Some(ItemBonuses::default());
-    milk.details.equipment = Some(eq_client_core::EquipmentRules::default());
-    milk.stack_count = Some(5);
-    for mana_bonus in [0, 10] {
-        milk.details.bonuses.as_mut().unwrap().mana = mana_bonus;
-        let mut inventory = Inventory::default();
-        inventory.apply(InventoryUpdate::Snapshot(vec![milk.clone()]));
-        let mut held = milk.clone();
-        held.slot = InventorySlot::CURSOR;
-        inventory.apply(InventoryUpdate::Prediction(vec![held]));
-        assert_eq!(
-            estimate(&player(), &inventory, &world, &names),
-            (mana_bonus == 0).then_some((25, 20))
-        );
-        // Moving the item onward cannot erase the unresolved original food.
-        inventory.apply(InventoryUpdate::Prediction(vec![]));
-        assert_eq!(
-            estimate(&player(), &inventory, &world, &names),
-            (mana_bonus == 0).then_some((25, 20))
-        );
-    }
-    let mut equipment = milk;
-    equipment.slot = InventorySlot(0);
-    let mut inventory = Inventory::default();
-    inventory.apply(InventoryUpdate::Snapshot(vec![equipment]));
-    inventory.apply(InventoryUpdate::Prediction(vec![]));
-    assert_eq!(estimate(&player(), &inventory, &world, &names), None);
+/// A player of whom everything is known, with nothing on.
+fn known(player: PlayerState) -> OnlineState {
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, player);
+    testing::empty_carried_coins(&mut online);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![]));
+    testing::news(
+        &mut online,
+        [
+            WorldEvent::BuffSnapshot(vec![None; 25]),
+            WorldEvent::HitPoints {
+                spawn_id: 7,
+                current: 1000,
+                maximum: 1000,
+                items: ItemHitPoints::LeftOut,
+            },
+        ],
+    );
+    abilities(&mut online, AaUpdate::Selections(Some(vec![])));
+    online
 }
 
-#[test]
-fn estimates_follow_buffs_and_invalidate_missing_data() {
-    let mut inventory = eq_client_core::inventory::Inventory::default();
-    inventory.apply(InventoryUpdate::Snapshot(vec![]));
-    let mut world = admitted();
+fn abilities(online: &mut OnlineState, update: AaUpdate) {
+    testing::news(
+        online,
+        [WorldEvent::AdvancementAnswer(Admitted {
+            session_id: 1,
+            event: AdvancementAnswer::Updated {
+                updates: vec![update],
+            },
+        })],
+    );
+}
+
+/// The maximum mana and endurance, and whether they are marked.
+fn shown(online: &OnlineState, names: &SpellNames) -> Option<(u32, u32, bool)> {
+    maxima(online.world(), names).map(|maxima| (maxima.mana, maxima.endurance, !maxima.known))
+}
+
+/// Spell 42, a buff of ten to wisdom.
+fn wisdom() -> SpellNames {
     let mut fields = vec!["0"; 183];
     fields[0] = "42";
     fields[1] = "Synthetic wisdom";
+    fields[16] = "3";
+    fields[17] = "360";
     fields[20] = "10";
     fields[70] = "100";
+    fields[83] = "1";
+    fields[86..98].fill("254");
     fields[86] = "9";
-    let names = SpellNames::parse(&fields.join("^"));
-    assert_eq!(
-        estimate(&player(), &inventory, &world, &names),
-        Some((25, 20))
+    fields[98] = "5";
+    SpellNames::parse(&fields.join("^"))
+}
+
+fn buff(applies: Applies, buff: Option<Buff>) -> WorldEvent {
+    WorldEvent::Buff(BuffUpdate {
+        applies,
+        record_type: 2,
+        entity_id: 7,
+        slot: 0,
+        spell_id: 42,
+        buff,
+    })
+}
+
+fn worn(slot: i32, bonuses: ItemBonuses, weight_tenths: u32) -> InventoryItem {
+    let mut item = crate::preview::items().remove(0);
+    item.slot = InventorySlot(slot);
+    item.bag_slots = 0;
+    item.details.slots = 1 << slot;
+    item.details.classes = u32::MAX;
+    item.details.races = u32::MAX;
+    item.details.bonuses = Some(bonuses);
+    item.details.equipment = Some(eq_client_core::EquipmentRules::default());
+    item.details.weight_tenths = weight_tenths;
+    item
+}
+
+#[test]
+fn a_buff_in_a_slot_counts_and_one_whose_spell_is_unknown_marks_the_maxima() {
+    let mut online = known(player());
+    let names = wisdom();
+    assert_eq!(shown(&online, &names), Some((25, 20, false)));
+    let record = Buff {
+        spell_id: 42,
+        caster_level: 1,
+        effect_type: 2,
+        bard_modifier: 10,
+        duration_ticks: 10,
+        counters: 0,
+        caster_id: 7,
+    };
+    testing::news(&mut online, [buff(Applies::Received, Some(record))]);
+    assert_eq!(shown(&online, &names), Some((27, 20, false)));
+    assert_eq!(shown(&online, &SpellNames::default()), Some((25, 20, true)));
+    // Mana over the maximum, as when a buff ends at full mana, changes nothing.
+    testing::news(
+        &mut online,
+        [WorldEvent::Mana(26), buff(Applies::Received, None)],
     );
-    tell(
-        &mut world,
-        buff(
-            42,
-            Some(eq_client_core::Buff {
-                spell_id: 42,
-                caster_level: 1,
-                effect_type: 2,
-                bard_modifier: 10,
-                duration_ticks: 10,
-                counters: 0,
-                caster_id: 7,
-            }),
-        ),
-        &NoSpells,
-    );
-    assert_eq!(
-        estimate(&player(), &inventory, &world, &names),
-        Some((27, 20))
-    );
-    assert_eq!(
-        estimate(&player(), &inventory, &world, &SpellNames::default()),
-        None
-    );
-    assert_eq!(
-        eq_client_core::resources::estimate_titanium(
-            &player(),
-            &inventory,
-            &world,
-            &SpellNames::default(),
-        ),
-        Err(eq_client_core::resources::EstimateUnavailable::Spell(42))
-    );
-    let confirmed = world.buffs().slots().unwrap()[&0].clone();
-    // A record of type 4 gives the wisdom such a spell takes.
-    fields[20] = "-10";
-    let drain = SpellNames::parse(&fields.join("^"));
-    let mut reversed = confirmed.clone();
-    reversed.effect_type = 4;
-    tell(&mut world, buff(42, Some(reversed)), &NoSpells);
-    assert_eq!(
-        estimate(&player(), &inventory, &world, &drain),
-        Some((27, 20))
-    );
-    tell(&mut world, buff(42, Some(confirmed.clone())), &NoSpells);
-    tell(
-        &mut world,
-        WorldEvent::SpellEffect(eq_client_core::SpellEffect {
+    assert_eq!(shown(&online, &names), Some((25, 20, false)));
+}
+
+#[test]
+fn a_proven_landing_counts_at_once_and_an_unproven_one_marks_the_maxima() {
+    let names = wisdom();
+    // The caster's level is known, then not.
+    for (caster_id, expected) in [(7, (27, 20, false)), (999, (25, 20, true))] {
+        let mut online = known(player());
+        let landing = WorldEvent::SpellEffect(SpellEffect {
             target_id: 7,
-            caster_id: 7,
+            caster_id,
             caster_level: 1,
             instrument_modifier: 10,
             spell_id: 42,
             spell_level: 1,
             effect_flag: 4,
             push: None,
-        }),
-        &NoSpells,
-    );
-    assert_eq!(estimate(&player(), &inventory, &world, &names), None);
-    tell(&mut world, buff(42, Some(confirmed)), &NoSpells);
-    assert_eq!(
-        estimate(&player(), &inventory, &world, &names),
-        Some((27, 20))
-    );
-    tell(&mut world, WorldEvent::BuffSnapshot(Vec::new()), &NoSpells);
-    assert_eq!(
-        estimate(&player(), &inventory, &world, &names),
-        Some((25, 20))
-    );
-    // Mana over the maximum, as when a buff ends at full mana, hides nothing.
-    tell(&mut world, WorldEvent::Mana(26), &NoSpells);
-    assert_eq!(
-        estimate(&player(), &inventory, &world, &names),
-        Some((25, 20))
-    );
-    // A dropped connection forgets the buffs.
-    world.apply(
-        &WorldUpdate::Connection(eq_client_core::world::Link::Entering),
-        std::time::Instant::now(),
-        &NoSpells,
-    );
-    assert_eq!(estimate(&player(), &inventory, &world, &names), None);
-    tell(&mut world, WorldEvent::BuffSnapshot(Vec::new()), &NoSpells);
-    inventory.apply(InventoryUpdate::Invalidated);
-    assert_eq!(estimate(&player(), &inventory, &world, &names), None);
+        });
+        testing::news_with(&mut online, [landing], &names);
+        let buffs = online.world().buffs();
+        assert!(buffs.slots().unwrap().is_empty());
+        assert_eq!(buffs.effects().len(), 1);
+        assert_eq!(shown(&online, &names), Some(expected));
+        testing::news(&mut online, [buff(Applies::FadeBySpell, None)]);
+        assert_eq!(shown(&online, &names), Some((25, 20, false)));
+    }
 }
 
 #[test]
 fn chosen_abilities_count_once_the_server_has_told_of_them() {
-    use eq_client_core::alternate_advancement::{
-        AdvancementAnswer, Effect, Rank, Selection, Update,
-    };
-    let mut inventory = eq_client_core::inventory::Inventory::default();
-    inventory.apply(InventoryUpdate::Snapshot(vec![]));
     let names = SpellNames::default();
-    let mut world = admitted();
-    let mut answer = |update| {
-        let event = WorldEvent::AdvancementAnswer(eq_client_core::stamp::Admitted {
-            session_id: 1,
-            event: AdvancementAnswer::Updated {
-                updates: vec![update],
-            },
-        });
-        tell(&mut world, event, &NoSpells);
-        estimate(&player(), &inventory, &world, &names)
-    };
-    let chosen = Update::Selections(Some(vec![Selection { id: 42, value: 1 }]));
-    assert_eq!(answer(chosen), Some((25, 20)));
-    for (id, expected) in [
-        (9, Some((27, 20))),
-        (159, Some((27, 21))),
-        (97, Some((35, 20))),
-        (190, Some((25, 30))),
-        (10, Some((25, 20))),
+    let mut online = known(player());
+    abilities(
+        &mut online,
+        AaUpdate::Selections(Some(vec![Selection { id: 42, value: 1 }])),
+    );
+    assert_eq!(shown(&online, &names), Some((25, 20, true)));
+    for (id, mana, endurance) in [
+        (9, 27, 20),
+        (159, 27, 21),
+        (97, 35, 20),
+        (190, 25, 30),
+        (10, 25, 20),
     ] {
         let rank = Rank {
             id: 42,
@@ -283,169 +226,68 @@ fn chosen_abilities_count_once_the_server_has_told_of_them() {
                 slot: 1,
             }],
         };
-        let told = Update::Definition {
-            id: 42,
-            rank: Some(rank),
-        };
-        assert_eq!(answer(told), expected, "effect {id}");
+        abilities(
+            &mut online,
+            AaUpdate::Definition {
+                id: 42,
+                rank: Some(rank),
+            },
+        );
+        assert_eq!(
+            shown(&online, &names),
+            Some((mana, endurance, false)),
+            "effect {id}"
+        );
     }
 }
 
 #[test]
-fn a_proven_landing_counts_at_once_and_an_unproven_one_hides_the_estimate() {
-    let mut inventory = eq_client_core::inventory::Inventory::default();
-    inventory.apply(InventoryUpdate::Snapshot(vec![]));
-    let mut fields = vec!["0"; 183];
-    fields[0] = "42";
-    fields[1] = "Synthetic wisdom";
-    fields[16] = "3";
-    fields[17] = "360";
-    fields[20] = "10";
-    fields[70] = "100";
-    fields[83] = "1";
-    fields[86..98].fill("254");
-    fields[86] = "9";
-    fields[98] = "5";
-    let names = SpellNames::parse(&fields.join("^"));
-    let landing = |caster_id| {
-        WorldEvent::SpellEffect(eq_client_core::SpellEffect {
-            target_id: 7,
-            caster_id,
-            caster_level: 1,
-            instrument_modifier: 10,
-            spell_id: 42,
-            spell_level: 1,
-            effect_flag: 4,
-            push: None,
-        })
+fn a_load_over_strength_lowers_the_maximum_endurance_through_agility() {
+    let names = SpellNames::default();
+    let mut player = player();
+    player.level = 60;
+    let mut online = known(player);
+    for (weight_tenths, endurance) in [(750, 1237), (1500, 1192), (750, 1237)] {
+        let load = worn(0, ItemBonuses::default(), weight_tenths);
+        testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![load]));
+        assert_eq!(shown(&online, &names), Some((1516, endurance, false)));
+    }
+}
+
+#[test]
+fn a_moving_item_marks_the_maxima_and_counts_where_it_is_now() {
+    let names = SpellNames::default();
+    let mut online = known(player());
+    let bonuses = ItemBonuses {
+        mana: 10,
+        endurance: 5,
+        ..Default::default()
     };
-    // The caster's level is known, then not.
-    for (caster_id, expected) in [(7, Some((27, 20))), (999, None)] {
-        let mut world = admitted();
-        tell(
-            &mut world,
-            WorldEvent::BuffSnapshot(vec![None; 25]),
-            &NoSpells,
-        );
-        tell(&mut world, landing(caster_id), &names);
-        assert!(world.buffs().slots().unwrap().is_empty());
-        assert_eq!(world.buffs().effects().len(), 1);
-        assert_eq!(estimate(&player(), &inventory, &world, &names), expected);
-        let fade = WorldEvent::Buff(eq_client_core::BuffUpdate {
-            applies: eq_client_core::buffs::Applies::FadeBySpell,
-            entity_id: 7,
-            slot: 0,
-            spell_id: 42,
-            record_type: 2,
-            buff: None,
-        });
-        tell(&mut world, fade, &names);
-        assert_eq!(
-            estimate(&player(), &inventory, &world, &names),
-            Some((25, 20))
-        );
-    }
+    let ring = worn(15, bonuses, 0);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![ring.clone()]));
+    assert_eq!(shown(&online, &names), Some((35, 25, false)));
+    let mut held = ring.clone();
+    held.slot = InventorySlot::CURSOR;
+    testing::inventory(&mut online, InventoryUpdate::Prediction(vec![held.clone()]));
+    assert_eq!(shown(&online, &names), Some((25, 20, true)));
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![held]));
+    assert_eq!(shown(&online, &names), Some((25, 20, false)));
+    testing::inventory(&mut online, InventoryUpdate::Prediction(vec![ring]));
+    assert_eq!(shown(&online, &names), Some((35, 25, true)));
 }
 
 #[test]
-fn harmless_effects_preserve_estimates_independently_of_duration() {
-    let mut inventory = eq_client_core::inventory::Inventory::default();
-    inventory.apply(InventoryUpdate::Snapshot(vec![]));
-    for (primary, alternate, expected_instant) in
-        [(0, 0, true), (1, 0, false), (0, 7, false), (99, 0, false)]
-    {
-        let mut fields = vec!["0".to_owned(); 183];
-        fields[0] = "42".into();
-        fields[1] = "Synthetic effect".into();
-        fields[16] = primary.to_string();
-        fields[181] = alternate.to_string();
-        let names = SpellNames::parse(&fields.join("^"));
-        let mut world = admitted();
-        tell(
-            &mut world,
-            WorldEvent::SpellEffect(eq_client_core::SpellEffect {
-                target_id: 7,
-                // A caster the client doesn't know: the record is unproven.
-                caster_id: 999,
-                caster_level: 1,
-                instrument_modifier: 10,
-                spell_id: 42,
-                spell_level: 1,
-                effect_flag: 4,
-                push: None,
-            }),
-            &names,
-        );
-        assert_eq!(world.buffs().effects().is_empty(), expected_instant);
-        assert_eq!(
-            estimate(&player(), &inventory, &world, &names),
-            Some((25, 20))
-        );
-        if !expected_instant {
-            // An unknown or resource-bearing existing buff could have been
-            // replaced. Do not retain its old bonus or silently discard it.
-            tell(
-                &mut world,
-                buff(
-                    43,
-                    Some(eq_client_core::Buff {
-                        spell_id: 43,
-                        caster_level: 1,
-                        effect_type: 2,
-                        bard_modifier: 10,
-                        duration_ticks: 10,
-                        counters: 0,
-                        caster_id: 7,
-                    }),
-                ),
-                &NoSpells,
-            );
-            assert_eq!(estimate(&player(), &inventory, &world, &names), None);
-            for effect_id in ["9", "97", "190", "9999"] {
-                let mut other = fields.clone();
-                other[0] = "43".into();
-                other[20] = "10".into();
-                other[70] = "100".into();
-                other[86] = effect_id.into();
-                let combined =
-                    SpellNames::parse(&format!("{}\n{}", fields.join("^"), other.join("^")));
-                assert_eq!(estimate(&player(), &inventory, &world, &combined), None);
-            }
-        }
-    }
-}
-
-#[test]
-fn a_slotted_instrument_effect_preserves_capacity_only_when_classified_harmless() {
-    let mut inventory = eq_client_core::inventory::Inventory::default();
-    inventory.apply(InventoryUpdate::Snapshot(vec![]));
-    let mut world = admitted();
-    let mut fields = vec!["0"; 183];
-    fields[0] = "42";
-    fields[1] = "Synthetic song";
-    fields[16] = "3";
-    fields[20] = "10";
-    fields[70] = "100";
-    tell(
-        &mut world,
-        buff(
-            42,
-            Some(eq_client_core::Buff {
-                spell_id: 42,
-                caster_level: 0,
-                effect_type: 2,
-                bard_modifier: 22,
-                duration_ticks: 3,
-                counters: 0,
-                caster_id: 7,
-            }),
-        ),
-        &NoSpells,
-    );
-    for (effect, expected) in [("0", Some((25, 20))), ("9", None), ("9999", None)] {
-        fields[86] = effect;
-        let names = SpellNames::parse(&fields.join("^"));
-        assert_eq!(estimate(&player(), &inventory, &world, &names), expected);
+fn there_are_no_maxima_without_a_class_base_attributes_or_a_read_formula() {
+    let names = SpellNames::default();
+    let changes: [fn(&mut PlayerState); 3] = [
+        |player| player.class = None,
+        |player| player.base_attributes = None,
+        |player| player.level = 61,
+    ];
+    for change in changes {
+        let mut player = player();
+        change(&mut player);
+        assert_eq!(shown(&known(player), &names), None);
     }
 }
 
@@ -453,9 +295,9 @@ fn a_slotted_instrument_effect_preserves_capacity_only_when_classified_harmless(
 fn scheduled_estimate_clears_on_disconnect_and_when_rules_are_disabled() {
     let mut app = App::new();
     let mut online = OnlineState::new(true);
-    crate::online::testing::admit(&mut online, 1, player());
-    crate::online::testing::buffs(&mut online, std::collections::BTreeMap::new());
-    crate::online::testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![]));
+    testing::admit(&mut online, 1, player());
+    testing::buffs(&mut online, std::collections::BTreeMap::new());
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![]));
     app.insert_resource(ViewerSettings(super::super::ViewerConfig {
         estimate_titanium_resources: true,
         ..default()
@@ -469,11 +311,14 @@ fn scheduled_estimate_clears_on_disconnect_and_when_rules_are_disabled() {
         app.world().resource::<HudState>().resource_estimate,
         Some((25, 20))
     );
-    crate::online::testing::connect(&mut app.world_mut().resource_mut::<OnlineState>(), false);
+    // The abilities, the coins and the hit points are still to come.
+    assert!(app.world().resource::<HudState>().resource_estimate_marked);
+    testing::connect(&mut app.world_mut().resource_mut::<OnlineState>(), false);
     app.update();
     assert_eq!(app.world().resource::<HudState>().resource_estimate, None);
-    crate::online::testing::connect(&mut app.world_mut().resource_mut::<OnlineState>(), true);
-    crate::online::testing::buffs(
+    assert!(!app.world().resource::<HudState>().resource_estimate_marked);
+    testing::connect(&mut app.world_mut().resource_mut::<OnlineState>(), true);
+    testing::buffs(
         &mut app.world_mut().resource_mut::<OnlineState>(),
         std::collections::BTreeMap::new(),
     );

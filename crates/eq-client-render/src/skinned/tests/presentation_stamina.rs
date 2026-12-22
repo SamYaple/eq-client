@@ -1,7 +1,7 @@
-use super::*;
 use crate::online::{OnlineState, testing};
+use crate::spellbook::SpellNames;
 use eq_client_core::{
-    BaseAttributes, ItemHitPoints, WorldEvent,
+    BaseAttributes, GameDialect, ItemHitPoints, WorldEvent,
     alternate_advancement::{AdvancementAnswer, Effect, Rank, Selection, Update},
     inventory::{InventoryItem, InventorySlot, InventoryUpdate},
     stamp::Admitted,
@@ -66,7 +66,7 @@ fn state(stamina: i32, level: u8, drunk: u32) -> OnlineState {
 }
 
 fn shown(online: &OnlineState, names: &SpellNames, kind: u32) -> String {
-    super::super::label_text(online.world(), None, None, kind, names)
+    super::label_text(online.world(), None, None, kind, names)
 }
 
 fn equipped(stamina: i32, hp: i32) -> InventoryItem {

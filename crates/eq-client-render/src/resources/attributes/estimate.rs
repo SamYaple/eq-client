@@ -1,9 +1,7 @@
 //! UI-only partial sum. Missing values are omitted, never asserted to be zero.
 //! The caller marks every result with `~`; HP, movement and profile use none of it.
 use super::{Attribute, Bonuses, SpellNames};
-use eq_client_core::{
-    PlayerState, buffs::Carried, inventory::InventorySlot, resources, world::ClientWorld,
-};
+use eq_client_core::{PlayerState, buffs::Carried, resources, world::ClientWorld};
 
 pub(super) fn known(
     world: &ClientWorld,
@@ -27,15 +25,12 @@ pub(super) fn known(
     if of == Attribute::Agility {
         value = super::agility_left(world, names, player.level, value).unwrap_or(value);
     }
-    let cap = match player.level {
-        0 => i64::MAX, // Unknown level cannot establish an upper cap.
-        1..=60 => 255,
-        level => (i64::from(level) * 5 - 45 + bonuses.cap).max(1),
-    };
     // Even without profile attributes, the native final floor is established.
-    value.clamp(1, cap)
+    bonuses.capped(value, player.level)
 }
 
+/// Counts what is worn now, whatever the server has yet to say of it: the
+/// program adds up the items it holds (0x4212b3).
 fn add_equipment(
     world: &ClientWorld,
     names: &SpellNames,
@@ -43,42 +38,15 @@ fn add_equipment(
     bonuses: &mut Bonuses,
 ) {
     let inventory = world.worker_inventory();
-    if !inventory.received()
-        || inventory.stale()
-        || inventory.equipment_history_uncertain()
-        || player.level == 0
-    {
+    if inventory.stale() {
         return;
     }
-    let Some(class) = player.class.filter(|class| (1..=16).contains(class)) else {
-        return;
-    };
-    for (&slot, item) in inventory
-        .items()
-        .range(InventorySlot(0)..=InventorySlot(20))
-    {
-        let Ok(bit) = u32::try_from(slot.0) else {
-            continue;
-        };
-        if item.is_unreadable()
-            || item.augmented()
-            || item.slot != slot
-            || item.bag_slots != 0
-            || item.details.slots & (1 << bit) == 0
-            || resources::usable_by(&item.details, class, player.race) != Some(true)
-        {
-            continue;
-        }
-        let Some(scaled) =
-            resources::eqemu_equipment_by_level(&item.details, u16::from(player.level))
-        else {
-            continue;
-        };
-        bonuses.amount += i64::from(bonuses.of.of(&scaled.bonuses));
-        if let Some(worn) = scaled
-            .worn
-            .and_then(|worn| Carried::worn(&worn, u16::from(player.level)))
-        {
+    let level = u16::from(player.level);
+    let class = player.class.unwrap_or_default();
+    let worn = resources::eqemu_current_equipment(inventory, class, player.race, level);
+    for (_, item) in worn.items {
+        bonuses.amount += i64::from(bonuses.of.of(&item.bonuses));
+        if let Some(worn) = item.worn.and_then(|worn| Carried::worn(&worn, level)) {
             // The evaluator retains known terms and reports incompleteness;
             // every path through this module is already explicitly estimated.
             let _ = bonuses.spell(names, &worn, world.generation());

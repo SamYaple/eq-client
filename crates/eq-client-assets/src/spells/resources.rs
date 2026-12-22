@@ -46,16 +46,6 @@ pub struct Projection {
 }
 
 impl Mechanics {
-    /// Whether every effect is known to leave mana/endurance capacity unchanged.
-    /// This is independent of duration, caster level and instrument scaling. It
-    /// does not establish stacking: callers must also check possibly replaced buffs.
-    #[must_use]
-    pub fn preserves_mana_and_endurance_capacity(&self) -> bool {
-        self.effects
-            .iter()
-            .all(|effect| matches!(effect.id, 0..=3 | 10..=15 | 69 | 79 | 254))
-    }
-
     /// Projects direct resource effects without turning unsupported mechanics into zero.
     /// `amount` works out one effect; stacking, focus and server-specific adjustments
     /// remain external.
@@ -122,16 +112,6 @@ mod tests {
             };
         }
         spell
-    }
-
-    #[test]
-    fn capacity_independence_excludes_resource_stats_and_unknowns() {
-        for id in [0, 1, 2, 3, 10, 11, 12, 13, 14, 15, 69, 79, 254] {
-            assert!(spell(&[(id, 99, 999)]).preserves_mana_and_endurance_capacity());
-        }
-        for id in [4, 5, 6, 7, 8, 9, 97, 159, 190, 9999] {
-            assert!(!spell(&[(id, 0, 100)]).preserves_mana_and_endurance_capacity());
-        }
     }
 
     #[test]

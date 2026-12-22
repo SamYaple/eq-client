@@ -1,7 +1,9 @@
-//! Titanium `EQType`s 5 to 11 are effective attributes, not the profile's base.
+//! What the client adds up for the player: each attribute as it is in force,
+//! which Titanium's `EQType`s 5 to 11 print and its maxima are worked out from,
+//! and what is added straight to the maxima.
 use crate::spellbook::SpellNames;
 use eq_client_core::{
-    BaseAttributes, GameDialect, ItemBonuses, buffs::Carried, world::ClientWorld,
+    BaseAttributes, GameDialect, ItemBonuses, PlayerState, buffs::Carried, world::ClientWorld,
 };
 
 mod estimate;
@@ -11,9 +13,9 @@ const ALL_ATTRIBUTES: u32 = 159;
 /// The effect that raises one attribute's cap, or every one's.
 const ATTRIBUTE_CAP: u32 = 262;
 
-/// An attribute with a label.
+/// One of the sums.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Attribute {
+pub(crate) enum Attribute {
     Strength,
     Stamina,
     Dexterity,
@@ -21,11 +23,15 @@ pub(super) enum Attribute {
     Wisdom,
     Intelligence,
     Charisma,
+    /// What is added to the maximum mana that the attributes give.
+    AddedMana,
+    /// What is added to the maximum endurance that the attributes give.
+    AddedEndurance,
 }
 
 impl Attribute {
     /// The attribute a label's `EQType` shows.
-    pub(super) const fn labelled(kind: u32) -> Option<Self> {
+    pub(crate) const fn labelled(kind: u32) -> Option<Self> {
         Some(match kind {
             5 => Self::Strength,
             6 => Self::Stamina,
@@ -39,20 +45,22 @@ impl Attribute {
     }
 
     /// The effect that raises it alone, and its number among those whose cap
-    /// effect 262 raises.
-    const fn effects(self) -> (u32, i32) {
+    /// effect 262 raises, where it has a cap.
+    const fn effects(self) -> (u32, Option<i32>) {
         match self {
-            Self::Strength => (4, 0),
-            Self::Stamina => (7, 1),
-            Self::Dexterity => (5, 3),
-            Self::Agility => (6, 2),
-            Self::Wisdom => (9, 4),
-            Self::Intelligence => (8, 5),
-            Self::Charisma => (10, 6),
+            Self::Strength => (4, Some(0)),
+            Self::Stamina => (7, Some(1)),
+            Self::Dexterity => (5, Some(3)),
+            Self::Agility => (6, Some(2)),
+            Self::Wisdom => (9, Some(4)),
+            Self::Intelligence => (8, Some(5)),
+            Self::Charisma => (10, Some(6)),
+            Self::AddedMana => (97, None),
+            Self::AddedEndurance => (190, None),
         }
     }
 
-    pub(super) const fn base(self, base: &BaseAttributes) -> i32 {
+    pub(crate) const fn base(self, base: &BaseAttributes) -> i32 {
         match self {
             Self::Strength => base.strength,
             Self::Stamina => base.stamina,
@@ -61,6 +69,7 @@ impl Attribute {
             Self::Wisdom => base.wisdom,
             Self::Intelligence => base.intelligence,
             Self::Charisma => base.charisma,
+            Self::AddedMana | Self::AddedEndurance => 0,
         }
     }
 
@@ -73,6 +82,8 @@ impl Attribute {
             Self::Wisdom => item.wisdom,
             Self::Intelligence => item.intelligence,
             Self::Charisma => item.charisma,
+            Self::AddedMana => item.mana,
+            Self::AddedEndurance => item.endurance,
         }
     }
 
@@ -88,7 +99,7 @@ impl Attribute {
             Self::Strength | Self::Stamina => sum + steps,
             Self::Dexterity | Self::Agility => sum - steps,
             Self::Wisdom | Self::Intelligence => sum * (200 - drunk).max(40) / 200,
-            Self::Charisma => sum,
+            Self::Charisma | Self::AddedMana | Self::AddedEndurance => sum,
         }
     }
 }
@@ -110,6 +121,8 @@ fn agility_left(world: &ClientWorld, names: &SpellNames, level: u8, sum: i64) ->
     let strength = total(world, names, Attribute::Strength)?;
     let weight = i64::try_from(world.display_weight().ok()?.tenths / 10).ok()?;
     // Weight takes half of what it is over strength by, as a part of strength.
+    // The program's weight is in whole units; `EQEmu` counts tenths, so its own
+    // agility can be one lower.
     let over = (weight - strength).max(0);
     Some(sum * (quarters * strength - 2 * over).max(0) / (4 * strength))
 }
@@ -132,12 +145,27 @@ impl Bonuses {
 
     /// Whether an effect changes the attribute.
     const fn raises(&self, id: u32) -> bool {
-        id == ALL_ATTRIBUTES || id == self.of.effects().0
+        let (own, cap) = self.of.effects();
+        id == own || id == ALL_ATTRIBUTES && cap.is_some()
     }
 
     /// Whether an effect changes its cap.
     const fn raises_cap(&self, id: u32, limit: i32) -> bool {
-        id == ATTRIBUTE_CAP && (limit == -1 || limit == self.of.effects().1)
+        match self.of.effects().1 {
+            Some(own) => id == ATTRIBUTE_CAP && (limit == -1 || limit == own),
+            None => false,
+        }
+    }
+
+    /// The whole sum within its cap, where it has one.
+    fn capped(&self, sum: i64, level: u8) -> i64 {
+        let cap = match level {
+            _ if self.of.effects().1.is_none() => return sum,
+            0 => i64::MAX, // Unknown level cannot establish an upper cap.
+            1..=60 => 255,
+            level => (i64::from(level) * 5 - 45 + self.cap).max(1),
+        };
+        sum.clamp(1, cap)
     }
 
     const fn add(&mut self, id: u32, value: i64, limit: i32) {
@@ -146,6 +174,14 @@ impl Bonuses {
         } else if self.raises_cap(id, limit) {
             self.cap += value;
         }
+    }
+
+    /// Adds the chosen alternate abilities, once all of them are known.
+    fn abilities(&mut self, world: &ClientWorld, class: u32, level: u8) -> Option<()> {
+        for effect in world.alternate_advancement().effects(class, level)? {
+            self.add(effect.id, i64::from(effect.value), effect.limit);
+        }
+        Some(())
     }
 
     // Retain evaluable terms for the marked UI estimate, while returning None
@@ -172,17 +208,37 @@ impl Bonuses {
 
 /// A present character always gets a numeric label. The marker means only
 /// independently known inputs were included, not a complete or authoritative total.
-pub(super) fn text(world: &ClientWorld, names: &SpellNames, of: Attribute) -> String {
+pub(crate) fn text(world: &ClientWorld, names: &SpellNames, of: Attribute) -> String {
     let Some(player) = world.player() else {
         return String::new();
     };
+    let (value, known) = value(world, names, player, of);
+    let mark = if known { "" } else { "~" };
+    format!("{mark}{value}")
+}
+
+/// The sum now, and whether every contributing value is known.
+pub(super) fn value(
+    world: &ClientWorld,
+    names: &SpellNames,
+    player: &PlayerState,
+    of: Attribute,
+) -> (i64, bool) {
     total(world, names, of).map_or_else(
-        || format!("~{}", estimate::known(world, names, player, of)),
-        |value| value.to_string(),
+        || (estimate::known(world, names, player, of), false),
+        |value| (value, true),
     )
 }
 
-/// Calculates the shown attribute only when all contributing values are known.
+/// What the chosen alternate abilities add, once all of them are known.
+pub(crate) fn from_abilities(world: &ClientWorld, of: Attribute) -> Option<i64> {
+    let player = world.player()?;
+    let mut bonuses = Bonuses::new(of);
+    bonuses.abilities(world, player.class?, player.level)?;
+    Some(bonuses.amount)
+}
+
+/// Calculates the sum only when all contributing values are known.
 fn total(world: &ClientWorld, names: &SpellNames, of: Attribute) -> Option<i64> {
     if !world.connected() || world.session_id().is_none() {
         return None;
@@ -210,9 +266,7 @@ fn total(world: &ClientWorld, names: &SpellNames, of: Attribute) -> Option<i64> 
             bonuses.spell(names, &worn, world.generation())?;
         }
     }
-    for effect in world.alternate_advancement().effects(class, level)? {
-        bonuses.add(effect.id, i64::from(effect.value), effect.limit);
-    }
+    bonuses.abilities(world, class, level)?;
     for carried in world.buffs().summed()? {
         // A proven native model has already selected the record's level, type
         // and refresh choice, so its value needs no received slot. Any other
@@ -225,14 +279,5 @@ fn total(world: &ClientWorld, names: &SpellNames, of: Attribute) -> Option<i64> 
     if of == Attribute::Agility {
         value = agility_left(world, names, level, value)?;
     }
-    let cap = if level > 60 {
-        i64::from(level) * 5 - 45 + bonuses.cap
-    } else {
-        255
-    };
-    Some(value.clamp(1, cap.max(1)))
+    Some(bonuses.capped(value, level))
 }
-
-#[cfg(test)]
-#[path = "../tests/presentation_stamina.rs"]
-mod tests;

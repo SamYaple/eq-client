@@ -1,15 +1,18 @@
 //! Reads authoritative world state into skin gauges, labels and conditional visibility.
 use super::{Shows, Step, gem_name};
-use crate::theme;
-use attributes::Attribute;
+use crate::{
+    resources::attributes::{self, Attribute},
+    theme,
+};
 use bevy::prelude::*;
-
-mod attributes;
 
 #[cfg(test)]
 mod level_tests;
 #[cfg(test)]
 mod load_tests;
+#[cfg(test)]
+#[path = "tests/presentation_stamina.rs"]
+mod stamina_tests;
 
 /// Whether a piece that shows only at times shows now; None for one that
 /// always shows.
@@ -154,6 +157,14 @@ fn show_labels(
             Shows::Label(134) => (
                 crate::hud::action_bar::cast_spell(world)
                     .map_or_else(String::new, |spell| names.label(spell)),
+                None,
+            ),
+            // A maximum with an input unknown is marked as an attribute is.
+            Shows::Label(kind @ (125 | 127)) if hud.resource_estimate_marked => (
+                format!(
+                    "~{}",
+                    label_text(world, hud.resource_estimate, load, kind, names)
+                ),
                 None,
             ),
             Shows::Label(kind) => (

@@ -21,6 +21,8 @@ use eq_client_core::world::PressedGem;
 pub(super) struct HudState {
     /// Calculated, unverified maxima (mana, endurance), never server-reported values.
     pub resource_estimate: Option<(u32, u32)>,
+    /// Whether they leave out something the client doesn't know.
+    pub resource_estimate_marked: bool,
 }
 
 #[derive(Component)]
