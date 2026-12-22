@@ -686,19 +686,10 @@ fn hit_sections(runs: &[bevy::text::RunGeometry], point: Vec2) -> impl Iterator<
         .map(|run| run.section_index)
 }
 
-/// Scrolls long definitions while keeping the camera still beneath the panel.
-pub(super) fn scroll(
+/// Whether the pointer is over the panel, which keeps the camera still.
+pub(super) fn hover(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut panels: Query<
-        (
-            Entity,
-            &UiGlobalTransform,
-            &ComputedNode,
-            &mut ScrollPosition,
-        ),
-        With<ItemPanel>,
-    >,
-    wheel: Res<super::windows::pointer::Wheel>,
+    panels: Query<(&UiGlobalTransform, &ComputedNode), With<ItemPanel>>,
     mut state: ResMut<ItemState>,
 ) {
     state.hovered = false;
@@ -712,12 +703,9 @@ pub(super) fn scroll(
     if state.selected.is_none() {
         return;
     }
-    for (entity, transform, node, mut position) in &mut panels {
+    for (transform, node) in &panels {
         if super::windows::contains(cursor, transform, node) {
             state.hovered = true;
-        }
-        if wheel.surface == Some(entity) {
-            super::windows::scroll_by(&mut position, node, wheel.pixels);
         }
     }
 }

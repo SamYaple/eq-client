@@ -5030,7 +5030,7 @@ fn merchant_list(steps: Vec<Step>, rows: u32, content: u32) -> (App, Entity, Vec
             (
                 crate::windows::pointer::wheel,
                 pointer::turn,
-                super::super::skinned::scroll_lists,
+                crate::windows::pointer::scroll,
                 lay_out,
             )
                 .chain()

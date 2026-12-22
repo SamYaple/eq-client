@@ -120,7 +120,6 @@ impl SkinWindow for Skin {
     fn tabs(&self) -> Option<super::TabRules> {
         Some(super::TabRules {
             wraps: true,
-            grows: true,
             ..Default::default()
         })
     }

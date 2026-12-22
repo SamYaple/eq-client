@@ -1118,20 +1118,14 @@ pub(super) fn source_line(
     commands.entity(parent).add_child(row);
 }
 
-/// Give the wheel to the editor or help pane without zooming the game camera.
-#[allow(
-    clippy::type_complexity,
-    reason = "the query shares scrolling across two Bevy panes"
-)]
+/// Give the wheel to the source or a text field, which move by their own
+/// rows and text, and show each help page from its top.
 pub(super) fn scroll(
     wheel: Res<Wheel>,
     mut state: ResMut<Workbench>,
     source: Query<Entity, With<SourceLines>>,
     mut page: Local<Option<usize>>,
-    mut panels: Query<
-        (Entity, &ComputedNode, &mut ScrollPosition, Has<HelpScroll>),
-        Or<(With<HelpScroll>, With<FlowPane>)>,
-    >,
+    mut help: Query<&mut ScrollPosition, With<HelpScroll>>,
     mut editors: Query<
         (
             Entity,
@@ -1142,12 +1136,9 @@ pub(super) fn scroll(
         With<Field>,
     >,
 ) {
-    for (entity, node, mut scroll, help) in &mut panels {
-        if help && *page != Some(state.help_page) {
+    for mut scroll in &mut help {
+        if *page != Some(state.help_page) {
             scroll.0.y = 0.0;
-        }
-        if wheel.surface == Some(entity) {
-            windows::scroll_by(&mut scroll, node, wheel.pixels);
         }
     }
     *page = Some(state.help_page);

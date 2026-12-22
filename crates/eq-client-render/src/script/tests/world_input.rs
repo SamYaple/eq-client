@@ -503,3 +503,49 @@ fn received_admission_change_withdraws_a_same_frame_gesture_before_camera_input(
     );
     released(&app);
 }
+
+#[test]
+fn a_scripted_look_keeps_the_wheel_from_the_lists() {
+    use crate::windows::pointer::{TakesWheel, Wheel, register, wheel};
+    let offset = |steps: Vec<Step>| {
+        let looking = !steps.is_empty();
+        let (mut app, _, _) = fixture(steps);
+        register(&mut app);
+        let list = app
+            .world_mut()
+            .spawn((
+                TakesWheel,
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+                ComputedNode {
+                    size: Vec2::splat(100.0),
+                    content_size: Vec2::new(100.0, 300.0),
+                    inverse_scale_factor: 1.0,
+                    ..default()
+                },
+            ))
+            .id();
+        // Whatever turned the wheel over the list this frame. A real turn of
+        // the wheel would also end the script's hold on the input.
+        app.add_systems(
+            Update,
+            (move |mut wheel: ResMut<Wheel>| {
+                *wheel = Wheel {
+                    pixels: -72.0,
+                    lines: -3.0,
+                    surface: Some(list),
+                };
+            })
+            .after(wheel)
+            .before(crate::script::pointer::turn)
+            .in_set(crate::Stage::Typing),
+        );
+        frame(&mut app, 0);
+        assert_eq!(app.world().resource::<WorldInput>().active, looking);
+        app.world().get::<ScrollPosition>(list).unwrap().y
+    };
+    assert_eq!(offset(Vec::new()), 72.0);
+    assert_eq!(offset(vec![look(100)]), 0.0);
+}

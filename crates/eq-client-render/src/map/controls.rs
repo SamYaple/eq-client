@@ -270,27 +270,6 @@ pub(crate) fn update(
     });
 }
 
-/// Map lists consume wheel input instead of zooming the world camera.
-#[allow(
-    clippy::type_complexity,
-    reason = "the query shares scrolling across two Bevy lists"
-)]
-pub(crate) fn scroll(
-    wheel: Res<windows::pointer::Wheel>,
-    mut lists: Query<
-        (&ComputedNode, &mut ScrollPosition),
-        Or<(With<WatchList>, With<landmarks::List>)>,
-    >,
-) {
-    if let Some(surface) = wheel.surface
-        && let Ok((node, mut scroll)) = lists.get_mut(surface)
-    {
-        let maximum =
-            ((node.content_size().y - node.size().y) * node.inverse_scale_factor()).max(0.0);
-        scroll.0.y = (scroll.0.y - wheel.pixels).clamp(0.0, maximum);
-    }
-}
-
 pub(super) fn button(label: &str) -> impl Bundle {
     (
         Button,

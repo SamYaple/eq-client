@@ -106,14 +106,24 @@ pub(super) fn page(
 
 pub(crate) fn page_layout(
     boxes: Query<(&ComputedNode, &ScrollPosition)>,
+    insides: Query<(&super::pages::Inside, &Node), Without<PageBar>>,
     mut bars: Query<(&Scrollbar, &mut Node), With<PageBar>>,
 ) {
+    // A page's pieces follow a new height one layout later. What they reach
+    // past the page until then is not there to scroll to.
+    let late = |page: Entity, shown: f32| {
+        insides.iter().any(|(inside, node)| {
+            inside.page == page
+                && matches!(node.height, Val::Px(height) if height > inside.height(shown) + 0.5)
+        })
+    };
     for (bar, mut node) in &mut bars {
         let Ok((viewport, offset)) = boxes.get(bar.scrolled) else {
             continue;
         };
         let view = View::of(viewport, offset);
-        let display = if view.shown > 0.0 && view.travel > 0.5 {
+        let scrolls = view.travel > 0.5 && !late(bar.scrolled, view.shown);
+        let display = if view.shown > 0.0 && scrolls {
             Display::Flex
         } else {
             Display::None

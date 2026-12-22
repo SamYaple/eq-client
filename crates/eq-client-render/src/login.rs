@@ -14,7 +14,7 @@ mod worlds;
 
 pub(super) use form::form;
 pub(super) use official::{LoginLook, login_screen, read as read_look, worlds_screen};
-pub(super) use worlds::{LoginStrings, scroll, worlds};
+pub(super) use worlds::{LoginStrings, follow_highlight, worlds};
 
 use super::{
     online::OnlinePresentation, online::OnlineState, online::Updates, outbox::Outbox, theme,

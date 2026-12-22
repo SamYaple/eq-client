@@ -542,3 +542,91 @@ fn the_filters_names_choose_their_groups_and_all_chooses_none() {
         );
     }
 }
+
+/// Every list the client fills, by the window and the name the skin gives it.
+const LISTS: [(WindowId, &str); 24] = [
+    (WindowId::BazaarSearch, "BZR_ItemList"),
+    (WindowId::Options, "OFP_FilterList"),
+    (WindowId::Options, "OCP_ColorChooseList"),
+    (WindowId::Options, KEY_LIST),
+    (WindowId::LoadSkin, "SkinList"),
+    (WindowId::Training, "SkillList"),
+    (WindowId::AlternateAdvancement, "List1"),
+    (WindowId::AlternateAdvancement, "List11"),
+    (WindowId::Tracking, "TRW_TrackingList"),
+    (WindowId::SkillSelect, "SKSW_SkillSelectorList"),
+    (WindowId::Skills, "SkillList"),
+    (WindowId::Merchant, "ItemList"),
+    (WindowId::Raid, "RAID_PlayerList"),
+    (WindowId::Raid, "RAID_NoteList"),
+    (WindowId::Raid, "RAID_NotInGroupPlayerList"),
+    (WindowId::RaidOptions, "RAIDOPTIONS_LooterList"),
+    (WindowId::Guild, "MemberList"),
+    (WindowId::Friends, "FriendsList"),
+    (WindowId::Friends, "IgnoreList"),
+    (WindowId::Story, "StoryList"),
+    (WindowId::FileSelection, "FileList"),
+    (WindowId::TaskOffer, "TaskList"),
+    (WindowId::Options, "FilterList"),
+    (WindowId::Options, "ColorChooseList"),
+];
+
+#[test]
+fn the_wheel_scrolls_every_list_the_client_fills() {
+    use crate::windows::pointer::{TakesWheel, Wheel, scroll};
+    use bevy::ecs::system::RunSystemOnce;
+    for (owner, id) in LISTS {
+        assert!(owner.skin().list(id, owner).is_some(), "{owner:?} {id}");
+        let mut app = crate::testing::app();
+        app.init_resource::<Wheel>().add_systems(Update, scroll);
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
+                let area = Area {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 100.0,
+                    height: 100.0,
+                };
+                let list = Listbox {
+                    id: Some(id.into()),
+                    area: None,
+                    anchors: None,
+                    template: None,
+                    columns: vec![eq_client_assets::sidl::Column {
+                        heading: "Name".into(),
+                        width: 100.0,
+                        header: None,
+                    }],
+                    font: None,
+                    scrollbar: None,
+                    header: None,
+                };
+                commands.spawn(Node::default()).with_children(|window| {
+                    listbox(window, &mut art, &list, &area, owner);
+                });
+            })
+            .unwrap();
+        // The rows as the skin's list draws them, 100 of their 300 pixels showing.
+        let mut lists = app
+            .world_mut()
+            .query_filtered::<Entity, (With<TakesWheel>, With<ScrollPosition>)>();
+        let rows = lists.single(app.world()).expect("one list takes the wheel");
+        app.world_mut().entity_mut(rows).insert(ComputedNode {
+            size: Vec2::splat(100.0),
+            content_size: Vec2::new(100.0, 300.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        });
+        *app.world_mut().resource_mut::<Wheel>() = Wheel {
+            pixels: -72.0,
+            lines: -3.0,
+            surface: Some(rows),
+        };
+        app.update();
+        assert_eq!(
+            app.world().get::<ScrollPosition>(rows).unwrap().y,
+            72.0,
+            "{owner:?} {id}"
+        );
+    }
+}

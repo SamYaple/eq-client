@@ -1,12 +1,9 @@
 //! A bounded, asynchronous browser for `<installation>/Scripts` and its folders.
-use super::{Replace, Tab, Workbench};
+use super::{Replace, Workbench};
 use crate::{
     background::Background,
     theme,
-    windows::{
-        self, Shown, WindowId,
-        pointer::{TakesWheel, Wheel},
-    },
+    windows::{self, Shown, WindowId, pointer::TakesWheel},
 };
 use bevy::prelude::*;
 use std::{
@@ -361,19 +358,15 @@ pub(super) fn draw(
     *previous = Some(library.revision);
 }
 
-/// Scroll the file list independently of the document and game camera.
-pub(super) fn scroll(
-    wheel: Res<Wheel>,
+/// Shows a folder from its top when the file list changes.
+pub(super) fn rewind(
     state: Res<Workbench>,
-    mut lists: Query<(Entity, &ComputedNode, &mut ScrollPosition), With<List>>,
+    mut lists: Query<&mut ScrollPosition, With<List>>,
     mut revision: Local<u64>,
 ) {
-    for (entity, node, mut scroll) in &mut lists {
+    for mut scroll in &mut lists {
         if *revision != state.library.revision {
             scroll.0 = Vec2::ZERO;
-        }
-        if wheel.surface == Some(entity) && state.tab == Tab::Editor {
-            windows::scroll_by(&mut scroll, node, wheel.pixels);
         }
     }
     *revision = state.library.revision;

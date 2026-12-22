@@ -1316,16 +1316,6 @@ fn short_names(trade: &TradeState, world: &ClientWorld, slot: u32) -> [String; 2
     [merchant, ware]
 }
 
-/// Scrolls the loot or merchant list the wheel turns.
-pub(super) fn scroll(
-    wheel: Res<windows::pointer::Wheel>,
-    mut lists: Query<(&ComputedNode, &mut ScrollPosition), With<Rows>>,
-) {
-    if let Some((node, mut position)) = wheel.surface.and_then(|list| lists.get_mut(list).ok()) {
-        windows::scroll_by(&mut position, node, wheel.pixels);
-    }
-}
-
 /// Carried slots and their bag contents; equipment and the cursor are excluded.
 fn sellable_slot(slot: i32) -> bool {
     eq_client_core::inventory::InventorySlot(slot).is_carried()

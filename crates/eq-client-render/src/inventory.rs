@@ -807,19 +807,10 @@ pub(super) fn feedback(
     }
 }
 
-/// Scrolls inventory without zooming or dragging the camera through the drawer.
-pub(super) fn scroll(
+/// Whether the pointer is over the drawer, which keeps the camera still.
+pub(super) fn hover(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut panels: Query<
-        (
-            Entity,
-            &UiGlobalTransform,
-            &ComputedNode,
-            &mut ScrollPosition,
-        ),
-        With<Panel>,
-    >,
-    wheel: Res<super::windows::pointer::Wheel>,
+    panels: Query<(&UiGlobalTransform, &ComputedNode), With<Panel>>,
     shown: Res<super::windows::Shown>,
     mut state: ResMut<InventoryState>,
 ) {
@@ -834,12 +825,9 @@ pub(super) fn scroll(
     else {
         return;
     };
-    for (entity, transform, node, mut position) in &mut panels {
+    for (transform, node) in &panels {
         if super::windows::contains(cursor, transform, node) {
             state.hovered = true;
-        }
-        if wheel.surface == Some(entity) {
-            super::windows::scroll_by(&mut position, node, wheel.pixels);
         }
     }
 }

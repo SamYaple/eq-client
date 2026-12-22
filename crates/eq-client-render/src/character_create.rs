@@ -247,17 +247,6 @@ pub(super) struct Root;
 #[derive(Component)]
 pub(super) struct Panel;
 
-pub(super) fn scroll(
-    wheel: Res<crate::windows::pointer::Wheel>,
-    mut panels: Query<(Entity, &ComputedNode, &mut ScrollPosition), With<Panel>>,
-) {
-    for (entity, node, mut position) in &mut panels {
-        if wheel.surface == Some(entity) {
-            crate::windows::scroll_by(&mut position, node, wheel.pixels);
-        }
-    }
-}
-
 /// Claim before chat, navigation, Escape routing and gameplay input. Keep
 /// the claim for a closing frame so Escape cannot also leave character select.
 pub(super) fn claim(editor: Res<Editor>, mut typing: ResMut<crate::keys::Typing>) {
@@ -766,7 +755,7 @@ fn home(panel: &mut ChildSpawnerCommands, form: &Form) {
 }
 
 /// Registers character creation: its claim of the keyboard and its typing
-/// after the login's claim and before the wheel, and its screen and scroll
+/// after the login's claim and before the wheel, and its screen
 /// after the login's quit and before the chat's groups close in the frame's
 /// input.
 pub(crate) struct CharacterCreatePlugin;
@@ -783,8 +772,7 @@ impl Plugin for CharacterCreatePlugin {
         )
         .add_systems(
             Update,
-            (present, scroll)
-                .chain()
+            present
                 .after(crate::login::quit)
                 .before(crate::chat::close_groups)
                 .in_set(crate::Stage::Input),

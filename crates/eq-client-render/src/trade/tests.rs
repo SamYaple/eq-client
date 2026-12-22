@@ -275,7 +275,10 @@ fn one_wheel_turn_scrolls_only_the_list_on_top() {
     let mut app = App::new();
     app.add_message::<MouseWheel>()
         .init_resource::<windows::pointer::Wheel>()
-        .add_systems(Update, (windows::pointer::wheel, scroll).chain());
+        .add_systems(
+            Update,
+            (windows::pointer::wheel, windows::pointer::scroll).chain(),
+        );
     let mut window = Window::default();
     window.set_physical_cursor_position(Some(bevy::math::DVec2::new(100.0, 100.0)));
     let window = app
@@ -288,6 +291,11 @@ fn one_wheel_turn_scrolls_only_the_list_on_top() {
             .spawn((
                 rows,
                 windows::pointer::TakesWheel,
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+                InheritedVisibility::VISIBLE,
                 ScrollPosition(Vec2::new(0.0, 50.0)),
                 ComputedNode {
                     size: Vec2::new(200.0, 200.0),

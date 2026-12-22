@@ -216,7 +216,7 @@ pub(crate) fn install(app: &mut App) {
                 view::refresh,
                 view::length_label,
                 view::scroll,
-                library::scroll,
+                library::rewind,
             )
                 .chain()
                 .in_set(crate::Stage::Present),

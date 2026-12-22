@@ -65,6 +65,8 @@ pub(crate) mod looks;
 mod merchant_grid_tests;
 #[cfg(test)]
 mod outline_checkbox_tests;
+mod pages;
+pub(crate) use pages::fit as fit_pages;
 mod perimeter;
 mod reflow;
 #[cfg(test)]
@@ -84,7 +86,7 @@ pub(crate) mod scrollbar;
 pub(crate) use controls::{
     AMOUNT_BOX, Amount, AmountBox, Choosing, DropDown, DropDownChoice, KeyFilter, Listing,
     QUANTITY_SLIDER, Sets, SkinSlider, ValueLabel, bazaar_combo, drop_downs, fill_lists, headings,
-    light_choices, scroll_lists, show_amount, show_choices, show_sliders, slide, type_amount,
+    light_choices, show_amount, show_choices, show_sliders, slide, type_amount,
 };
 
 pub(crate) use items::{
@@ -2553,8 +2555,7 @@ fn label(
     if skin.leaves_out_label(name) {
         return;
     }
-    let geometry = owner
-        .is_chat()
+    let geometry = reflow::labels_follow(owner)
         .then(|| label.anchors.map(reflow::Geometry))
         .flatten();
     if label.client_value == Some(eq_client_assets::sidl::LabelValue::ExperiencePercent) {

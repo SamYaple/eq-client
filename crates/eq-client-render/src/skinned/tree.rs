@@ -804,13 +804,18 @@ pub(super) fn tabbed(
         // participates in layout so no tab overlaps the page below it.
         let mut column = at(inside.x, inside.y, inside.width, inside.height);
         column.flex_direction = FlexDirection::Column;
-        // A stretched root tab box follows the client area during a drag.
-        // Nested and explicitly placed tab boxes keep their authored bounds.
-        if tabs.area.is_none() && context.depth == 0 {
+        // A tab box the skin stretches follows the window's client area, or
+        // the page it lies on. One the skin places keeps its bounds.
+        let stretched = tabs.area.is_none();
+        if stretched && context.depth == 0 {
             column.width = percent(100);
             column.height = percent(100);
         }
-        window.spawn(column).with_children(|column| {
+        let mut column = window.spawn(column);
+        if stretched && context.depth > 0 {
+            column.insert(Geometry::inset(0.0, 0.0, 0.0, 0.0));
+        }
+        column.with_children(|column| {
             let origin = Area {
                 x: 0.0,
                 y: 0.0,
@@ -823,7 +828,8 @@ pub(super) fn tabbed(
     }
 }
 
-/// Builds the tabs and pages; Options alone uses a wrapping, flowing strip.
+/// Builds the tabs and pages, under a strip that wraps where the window's
+/// tabs do.
 fn tabbed_pages(
     window: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
@@ -1014,33 +1020,72 @@ fn tabbed_page_contents(
             pieces(page_area, art, &page.pieces, &inside, context);
         }
     };
-    if context.id.skin().tabs().is_some_and(|tabs| tabs.grows) {
-        // A generated page fills the actual viewport and grows only when
-        // its controls need more height. The authored page height assumes
-        // one tab row and would add empty scroll range below a wrapped strip.
-        let vertical = if generated.is_some() {
-            Node {
-                min_height: px(area.height),
-                align_self: AlignSelf::Stretch,
-                ..default()
-            }
-        } else {
-            Node {
-                height: px(area.height),
-                ..default()
-            }
-        };
-        viewport
-            .spawn(Node {
-                width: percent(100),
-                flex_shrink: 0.0,
-                ..vertical
-            })
-            .with_children(draw_page);
-    } else {
+    if !context.id.skin().tabs().is_some_and(|tabs| tabs.wraps) {
         let mut draw_page = draw_page;
         draw_page(viewport);
+        return;
     }
+    if generated.is_some() {
+        viewport
+            .spawn(page_body(area.height))
+            .with_children(draw_page);
+    } else {
+        fitted_page(viewport, art, (tabs, page), &area, context);
+    }
+}
+
+/// A page fills what its wrapped tabs leave, and grows past it only when its
+/// controls need more height.
+fn page_body(least: f32) -> Node {
+    Node {
+        width: percent(100),
+        min_height: px(least),
+        align_self: AlignSelf::Stretch,
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
+/// One of the skin's own pages, whose pieces follow the height its wrapped
+/// tabs leave. `area` is the page's under one row of tabs.
+fn fitted_page(
+    viewport: &mut ChildSpawnerCommands,
+    art: &mut crate::sheets::Art,
+    (tabs, page): (
+        &eq_client_assets::sidl::TabBox,
+        &eq_client_assets::sidl::Page,
+    ),
+    area: &Area,
+    context: &Context,
+) {
+    let look = tabs.page_frame.as_ref();
+    let insets = look.map_or_else(frame::Insets::default, frame::insets);
+    let inside = Area {
+        x: 0.0,
+        y: 0.0,
+        width: area.width - insets.left - insets.right,
+        height: area.height - insets.top - insets.bottom,
+    };
+    let (pieces, least) = super::pages::following(&page.pieces, inside.height, context.id);
+    let page = viewport.target_entity();
+    viewport
+        .spawn(page_body(insets.top + least + insets.bottom))
+        .with_children(|body| {
+            if let Some(look) = look {
+                frame::around(body, art, look);
+            }
+            body.spawn((
+                super::pages::Inside {
+                    page,
+                    insets,
+                    least,
+                },
+                at(insets.left, insets.top, inside.width, inside.height),
+            ))
+            .with_children(|page_area| {
+                self::pieces(page_area, art, &pieces, &inside, context);
+            });
+        });
 }
 
 /// How tall a tab box's row of tabs is: its tallest tab, each showing its

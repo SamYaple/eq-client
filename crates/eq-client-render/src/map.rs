@@ -16,9 +16,7 @@ mod target;
 mod watch;
 mod window;
 
-pub(crate) use controls::{
-    actions as control_actions, focus as search_focus, scroll as scroll_watches,
-};
+pub(crate) use controls::{actions as control_actions, focus as search_focus};
 pub(crate) use controls::{input as search_input, update as update_controls};
 pub(crate) use entities::{finite as placeable, inspect, update as update_entities};
 pub(crate) use items::update as update_items;
@@ -919,7 +917,6 @@ impl Plugin for MapPlugin {
                     control_actions,
                     landmark_actions,
                     target_input,
-                    scroll_watches,
                 )
                     .chain()
                     .in_set(crate::Slot::Buttons),

@@ -248,6 +248,11 @@ pub(super) fn retains_geometry(id: super::WindowId) -> bool {
     id.is_chat() || id.skin().resizing().is_some()
 }
 
+/// Whether a window's labels keep their anchors too: only the chat's do.
+pub(super) fn labels_follow(id: super::WindowId) -> bool {
+    id.is_chat()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -42,18 +42,23 @@ pub(super) fn bottom(page: &Page) -> f32 {
 pub(super) fn pieces_bottom(pieces: &[Piece]) -> f32 {
     pieces
         .iter()
-        .filter_map(|(_, e)| match e {
-            Element::Tabs(t) => t.area,
-            Element::Listbox(l) => l.area,
-            Element::View(v) => Some(v.area),
-            Element::Combobox(c) => Some(c.area),
-            Element::Slider(s) => Some(s.area),
-            Element::TextBox(t) => Some(t.area),
-            Element::SpellGem(g) => Some(g.area),
-            _ => super::tree::placed_area(e),
-        })
+        .filter_map(|(_, e)| placed(e))
         .map(|a| a.y + a.height)
         .fold(0.0, f32::max)
+}
+
+/// Where the skin places a piece in its page, unless it only stretches.
+pub(super) const fn placed(element: &Element) -> Option<Area> {
+    match element {
+        Element::Tabs(t) => t.area,
+        Element::Listbox(l) => l.area,
+        Element::View(v) => Some(v.area),
+        Element::Combobox(c) => Some(c.area),
+        Element::Slider(s) => Some(s.area),
+        Element::TextBox(t) => Some(t.area),
+        Element::SpellGem(g) => Some(g.area),
+        _ => super::tree::placed_area(element),
+    }
 }
 
 pub(super) fn mark(page: &mut Page, id: &str, risk: bool, x: f32, y: f32, font: Option<u8>) {

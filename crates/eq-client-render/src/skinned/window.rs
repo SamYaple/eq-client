@@ -379,12 +379,9 @@ pub(crate) enum Resizing {
 /// How a window's tab boxes show their pages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TabRules {
-    /// Whether the row of tabs wraps onto more rows, its height part of
-    /// the layout.
+    /// Whether the row of tabs wraps onto more rows, and the page fits what
+    /// they leave.
     pub(crate) wraps: bool,
-    /// Whether a page fills what is left and grows only as its controls
-    /// need.
-    pub(crate) grows: bool,
     /// Whether scripts name the outermost tabs by their pages' names.
     pub(crate) named: bool,
 }

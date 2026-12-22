@@ -35,10 +35,7 @@ pub(crate) fn install(app: &mut App) {
                 .after(super::stack::toggle)
                 .in_set(crate::Stage::Route),
         )
-        .add_systems(
-            Update,
-            (present, artwork, scroll).in_set(crate::Stage::Present),
-        );
+        .add_systems(Update, (present, artwork).in_set(crate::Stage::Present));
 }
 
 /// Build a corner button and a menu whose outside-click shield prevents fallthrough.
@@ -316,16 +313,6 @@ fn artwork(
                 Visibility::Inherited
             };
         }
-    }
-}
-
-fn scroll(
-    wheel: Res<super::pointer::Wheel>,
-    mut panels: Query<(&ComputedNode, &mut ScrollPosition), With<Panel>>,
-) {
-    if let Some((node, mut position)) = wheel.surface.and_then(|entity| panels.get_mut(entity).ok())
-    {
-        super::scroll_by(&mut position, node, wheel.pixels);
     }
 }
 

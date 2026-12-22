@@ -1386,7 +1386,7 @@ pub(super) fn listbox(
         BackgroundColor(theme::INSET),
         crate::windows::KeepsPress,
     ));
-    if owner.is_chat() || owner.skin().resizes_lists() {
+    if lists_follow(owner) {
         if let Some(anchors) = list.anchors {
             drawn.insert(super::reflow::Geometry(anchors));
         } else if list.area.is_none() {
@@ -1429,7 +1429,7 @@ pub(super) fn listbox(
             },
             ScrollPosition::default(),
         ));
-        if owner.is_chat() || owner.skin().resizes_lists() {
+        if lists_follow(owner) {
             let insets = list
                 .template
                 .as_ref()
@@ -1447,6 +1447,8 @@ pub(super) fn listbox(
         if let Some(listing) = listing {
             let columns = list.columns.iter().map(|column| column.width).collect();
             filled_by(&mut rows, listing, columns, (list.id.as_deref(), owner));
+            // Whatever fills it, a list the client fills scrolls.
+            rows.insert(crate::windows::pointer::TakesWheel);
         }
         if let Some(look) = bar {
             list_scrollbar(
@@ -1461,6 +1463,13 @@ pub(super) fn listbox(
     });
 }
 
+/// Whether a window's lists follow the size of what they lie in: the window,
+/// or a page under tabs that wrap.
+fn lists_follow(owner: WindowId) -> bool {
+    let skin = owner.skin();
+    owner.is_chat() || skin.resizes_lists() || skin.tabs().is_some_and(|tabs| tabs.wraps)
+}
+
 fn list_scrollbar(
     frame: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
@@ -1469,61 +1478,52 @@ fn list_scrollbar(
     (scrolled, owner): (Entity, WindowId),
     size: Vec2,
 ) {
-    if owner.skin().resizes_lists() {
+    if lists_follow(owner) {
         super::scrollbar::retained(frame, art, look, client, (scrolled, Some(owner)), size);
     } else {
         super::scrollbar::spawn(frame, art, look, client, (scrolled, Some(owner)));
     }
 }
 
-/// Marks a list's rows for what fills them, with each column's width, and
-/// lets the wheel scroll them.
+/// Marks a list's rows for what fills them, with each column's width.
 fn filled_by(
     rows: &mut EntityCommands,
     listing: Listing,
     columns: Vec<f32>,
     (id, owner): (Option<&str>, WindowId),
 ) {
-    let wheel = crate::windows::pointer::TakesWheel;
     match listing {
-        Listing::Bazaar => rows.insert((crate::bazaar::Rows::new(columns), wheel)),
-        Listing::FilterCategories => {
-            rows.insert((super::option_lists::FilterRows::new(&columns), wheel))
-        }
+        Listing::Bazaar => rows.insert(crate::bazaar::Rows::new(columns)),
+        Listing::FilterCategories => rows.insert(super::option_lists::FilterRows::new(&columns)),
         Listing::ChatColors => {
             super::option_lists::chat_rows(rows, &columns);
-            rows.insert((super::option_lists::ColorRows, wheel))
+            rows.insert(super::option_lists::ColorRows)
         }
-        Listing::Keys => rows.insert((
-            ListRows {
-                listing,
-                columns,
-                filled: false,
-                filter: None,
-            },
-            wheel,
-        )),
+        Listing::Keys => rows.insert(ListRows {
+            listing,
+            columns,
+            filled: false,
+            filter: None,
+        }),
         Listing::Advancement(kind) => {
-            rows.insert((crate::purchases::aa_skin::Rows::new(kind, columns), wheel))
+            rows.insert(crate::purchases::aa_skin::Rows::new(kind, columns))
         }
-        Listing::Training => rows.insert((crate::training::SkillRows::new(columns), wheel)),
-        Listing::Tracking => rows.insert((crate::tracking::TrackRows::new(columns), wheel)),
-        Listing::SkillSelect => {
-            rows.insert((crate::abilities::picker::PickRows::new(columns), wheel))
-        }
-        Listing::InstalledSkins => rows.insert((crate::skin::browser::List, wheel)),
-        Listing::Skills => rows.insert((crate::skills::SkillsList::new(columns), wheel)),
-        Listing::Merchant => rows.insert((crate::trade::MerchantRows::new(columns), wheel)),
-        Listing::Raid(list) => rows.insert((crate::raid::RaidRows::new(list, columns), wheel)),
-        Listing::Contacts(page) => rows.insert((crate::contacts::window::Rows::new(page), wheel)),
-        Listing::Guild => rows.insert((crate::guild::roster::GuildRows::new(columns), wheel)),
-        Listing::Story => rows.insert((crate::story::StoryRows::new(columns), wheel)),
-        Listing::Files => rows.insert((crate::file_window::FileRows::default(), wheel)),
+        Listing::Training => rows.insert(crate::training::SkillRows::new(columns)),
+        Listing::Tracking => rows.insert(crate::tracking::TrackRows::new(columns)),
+        Listing::SkillSelect => rows.insert(crate::abilities::picker::PickRows::new(columns)),
+        Listing::InstalledSkins => rows.insert(crate::skin::browser::List),
+        Listing::Skills => rows.insert(crate::skills::SkillsList::new(columns)),
+        Listing::Merchant => rows.insert(crate::trade::MerchantRows::new(columns)),
+        Listing::Raid(list) => rows.insert(crate::raid::RaidRows::new(list, columns)),
+        Listing::Contacts(page) => rows.insert(crate::contacts::window::Rows::new(page)),
+        Listing::Guild => rows.insert(crate::guild::roster::GuildRows::new(columns)),
+        Listing::Story => rows.insert(crate::story::StoryRows::new(columns)),
+        Listing::Files => rows.insert(crate::file_window::FileRows::default()),
         Listing::Window => {
             owner
                 .skin()
                 .list_rows(id.unwrap_or_default(), columns, rows);
-            rows.insert(wheel)
+            rows
         }
     };
 }
@@ -1674,31 +1674,6 @@ pub(crate) fn fill_lists(
         }
         rows.filled = true;
         rows.filter = wanted;
-    }
-}
-
-/// The lists the wheel scrolls: those the client fills, and the text boxes.
-type ScrolledList = Or<(
-    With<ListRows>,
-    With<super::option_lists::FilterRows>,
-    With<super::option_lists::ColorRows>,
-    With<crate::training::SkillRows>,
-    With<crate::skills::SkillsList>,
-    With<crate::trade::MerchantRows>,
-    With<crate::raid::RaidRows>,
-    With<crate::guild::roster::GuildRows>,
-    With<crate::bazaar::Rows>,
-    With<super::ScrolledView>,
-    With<super::ScrolledText>,
-)>;
-
-/// Scrolls the list or text box the wheel turns.
-pub(crate) fn scroll_lists(
-    wheel: Res<crate::windows::pointer::Wheel>,
-    mut lists: Query<(&ComputedNode, &mut ScrollPosition), ScrolledList>,
-) {
-    if let Some((node, mut position)) = wheel.surface.and_then(|list| lists.get_mut(list).ok()) {
-        crate::windows::scroll_by(&mut position, node, wheel.pixels);
     }
 }
 

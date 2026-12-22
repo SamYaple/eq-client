@@ -103,6 +103,7 @@ fn app(scale: f32, pixels: image::RgbaImage) -> App {
             PostUpdate,
             (
                 propagate_ui_target_cameras,
+                pages::fit,
                 reflow::update,
                 ui_layout_system,
                 pixel_edges::snap,

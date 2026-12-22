@@ -181,30 +181,17 @@ pub(super) fn last_world(front: &FrontEnd, online: &OnlineState) -> Option<usize
         .position(|server| server.name.eq_ignore_ascii_case(last) && server.status.open())
 }
 
-/// Scrolls the list of worlds as the wheel turns over it, and keeps the
-/// highlighted world in view as Up and Down browse.
-pub(crate) fn scroll(
+/// Keeps the highlighted world in view as Up and Down browse.
+pub(crate) fn follow_highlight(
     front: Res<FrontEnd>,
-    wheel: Res<crate::windows::pointer::Wheel>,
-    mut lists: Query<
-        (
-            Entity,
-            &ComputedNode,
-            &UiGlobalTransform,
-            &mut ScrollPosition,
-        ),
-        With<Rows>,
-    >,
+    mut lists: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<Rows>>,
     rows: Query<(&Action, &ComputedNode, &UiGlobalTransform)>,
     mut followed: Local<Option<usize>>,
 ) {
-    let Ok((entity, list, place, mut position)) = lists.single_mut() else {
+    let Ok((list, place, mut position)) = lists.single_mut() else {
         *followed = None;
         return;
     };
-    if wheel.surface == Some(entity) {
-        crate::windows::scroll_by(&mut position, list, wheel.pixels);
-    }
     if front.highlighted == *followed {
         return;
     }

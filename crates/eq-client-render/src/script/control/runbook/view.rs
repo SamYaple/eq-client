@@ -12,10 +12,7 @@ use crate::{
     login::{FrontEnd, Screen},
     online::OnlineState,
     theme::{self, Size},
-    windows::{
-        self, Shown, WindowId,
-        pointer::{TakesWheel, Wheel},
-    },
+    windows::{self, Shown, WindowId, pointer::TakesWheel},
 };
 
 #[derive(Component)]
@@ -202,10 +199,10 @@ fn refresh(
         Res<Shown>,
         Query<&mut ExportButton>,
     ),
-    (wheel, mut previous): (Res<Wheel>, Local<Option<DisplayedRun>>),
+    mut previous: Local<Option<DisplayedRun>>,
     mut root: Query<&mut Node, With<Root>>,
     mut headings: Query<(&Heading, &mut Text)>,
-    mut list: Query<(Entity, &ComputedNode, &mut ScrollPosition), With<Rows>>,
+    mut list: Query<(Entity, &mut ScrollPosition), With<Rows>>,
 ) {
     let Ok(mut root) = root.single_mut() else {
         return;
@@ -215,14 +212,11 @@ fn refresh(
     if root.display != display {
         root.display = display;
     }
-    let Ok((parent, node, mut scroll)) = list.single_mut() else {
+    let Ok((parent, mut scroll)) = list.single_mut() else {
         return;
     };
     if !open {
         return;
-    }
-    if wheel.surface == Some(parent) {
-        windows::scroll_by(&mut scroll, node, wheel.pixels);
     }
     let run = bridge.runbook.as_ref();
     if let Ok(mut button) = export_button.single_mut() {

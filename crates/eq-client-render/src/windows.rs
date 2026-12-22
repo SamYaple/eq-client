@@ -81,7 +81,11 @@ pub(super) fn register_layout(app: &mut App) {
     // Restore saved placement before reflowing a rebuilt window.
     app.add_systems(
         PostUpdate,
-        (layout::remember, crate::skinned::reflow_layout)
+        (
+            layout::remember,
+            crate::skinned::fit_pages,
+            crate::skinned::reflow_layout,
+        )
             .chain()
             .before(bevy::ui::UiSystems::Layout),
     );

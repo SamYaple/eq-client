@@ -406,17 +406,6 @@ fn equipment(
     panel
 }
 
-pub(super) fn scroll(
-    wheel: Res<windows::pointer::Wheel>,
-    mut bodies: Query<(&ComputedNode, &mut ScrollPosition), With<ScrollBody>>,
-) {
-    if let Some(entity) = wheel.surface
-        && let Ok((node, mut position)) = bodies.get_mut(entity)
-    {
-        windows::scroll_by(&mut position, node, wheel.pixels);
-    }
-}
-
 /// Registers the server's dialogs: their buttons in the frame's input, and
 /// their presentation with the item windows raised before it and the popups
 /// restacked after it.
@@ -432,7 +421,6 @@ impl Plugin for DialogsPlugin {
                     present,
                     crate::windows::restack_popups,
                     inspect_button,
-                    scroll,
                 )
                     .chain()
                     .in_set(crate::Stage::Present),

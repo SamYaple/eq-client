@@ -64,7 +64,7 @@ fn fixture() -> (App, Notes, mpsc::Receiver<ClientCommand>) {
         (
             crate::windows::pointer::wheel.before(crate::script::pointer::turn),
             crate::raid::fill.after(buttons),
-            crate::skinned::scroll_lists.after(crate::script::pointer::turn),
+            crate::windows::pointer::scroll.after(crate::script::pointer::turn),
         ),
     );
     for _ in 0..5 {

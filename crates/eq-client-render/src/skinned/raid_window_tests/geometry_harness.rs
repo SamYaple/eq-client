@@ -71,15 +71,13 @@ pub(super) fn app(
     app.add_systems(
         Update,
         (
-            (
-                crate::windows::pointer::wheel,
-                crate::skinned::scrollbar::scroll,
-                crate::script::pointer::turn,
-            )
-                .chain()
-                .in_set(crate::Stage::Typing),
-            crate::skinned::scroll_lists.after(crate::Stage::Typing),
-        ),
+            crate::windows::pointer::wheel,
+            crate::skinned::scrollbar::scroll,
+            crate::script::pointer::turn,
+            crate::windows::pointer::scroll,
+        )
+            .chain()
+            .in_set(crate::Stage::Typing),
     );
     app.add_systems(
         PreUpdate,

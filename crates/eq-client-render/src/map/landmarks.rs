@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, time::Instant};
 
 mod ui;
 pub(super) use ui::chrome;
-pub(crate) use ui::{List, draw, present};
+pub(crate) use ui::{draw, present};
 
 const LIMIT: usize = 64;
 const LABEL_BYTES: usize = 72;
