@@ -178,9 +178,19 @@ pub struct Spawn {
     /// When the server last said where the spawn is, from which the client
     /// carries it on.
     pub reported: Instant,
+    /// Whether its head was last built with its helm shown. A flag that
+    /// changes on its own (appearance kind 43) doesn't rebuild the head in
+    /// the Titanium program (read R49-13 a); the next head wear change does
+    /// (inferred), and so do a new model and becoming a corpse.
+    pub helm: bool,
 }
 
 impl Spawn {
+    /// Builds the spawn's head anew, with its helm as its flag now says.
+    const fn build_head(&mut self) {
+        self.helm = self.state.appearance.show_helm;
+    }
+
     /// Where the client generation has the spawn at `now`: carried on from
     /// its latest report as its program carries it
     /// ([`crate::entities::carried`]), from when that report came, however

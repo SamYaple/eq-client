@@ -341,7 +341,7 @@ pub(super) fn state(
         gear = ?online.world().player().map(|player| player.appearance.materials),
         tints = ?online.world().player().map(|player| player.appearance.tints),
         face = ?online.world().player().map(|player| player.appearance.face),
-        show_helm = ?online.world().player().map(|player| player.appearance.show_helm),
+        show_helm_at_entry = ?online.world().player().map(|player| player.appearance.show_helm),
         listing = ?online.world().player().map(|player| player.listing),
         group = ?group(online),
         group_invitation = ?online.world().group_invitation(),
@@ -573,8 +573,8 @@ fn pet_ownership(world: &eq_client_core::world::ClientWorld) -> serde_json::Valu
 }
 
 /// A nearby spawn's gear: its id, materials per texture slot, the chest's
-/// tint and whether its helm shows.
-type Gear = (u16, [u32; 9], Option<[u8; 3]>, bool);
+/// tint, whether its helm is to show and whether its head was last built so.
+type Gear = (u16, [u32; 9], Option<[u8; 3]>, bool, bool);
 
 /// A nearby spawn's model: its id, race, gender and the model they draw.
 type NearbyModel = (u16, u32, u32, Option<&'static str>);
@@ -875,24 +875,27 @@ fn looks(
     nearby: &[NearbySpawn],
 ) -> (Vec<NearbyModel>, Vec<Gear>) {
     let spawns = || {
-        nearby.iter().filter_map(|entry| {
-            Some((
-                entry.0,
-                online.world().spawn(entry.0).map(|spawn| &spawn.state)?,
-            ))
-        })
+        nearby
+            .iter()
+            .filter_map(|entry| Some((entry.0, online.world().spawn(entry.0)?)))
     };
     let models = spawns()
         .map(|(id, spawn)| {
-            let model = eq_client_core::races::model(spawn.race, spawn.gender);
-            (id, spawn.race, spawn.gender, model)
+            let (race, gender) = (spawn.state.race, spawn.state.gender);
+            (id, race, gender, eq_client_core::races::model(race, gender))
         })
         .collect();
     let gear = spawns()
         .take(6)
         .map(|(id, spawn)| {
-            let look = spawn.appearance;
-            (id, look.materials, look.tints[1], look.show_helm)
+            let look = spawn.state.appearance;
+            (
+                id,
+                look.materials,
+                look.tints[1],
+                look.show_helm,
+                spawn.helm,
+            )
         })
         .collect();
     (models, gear)

@@ -213,8 +213,7 @@ pub(super) fn dress(
 ) {
     let generation = wardrobe.loads.generation();
     for (mut character, remote, listed) in &mut characters {
-        let ((race, look), flag) = worn(listed, remote, online.world(), options.options.show_helm);
-        let helm = shown_helm(remote.is_some(), character.dressed.as_ref(), &look, flag);
+        let ((race, look), helm) = worn(listed, remote, online.world(), options.options.show_helm);
         if character.dressed_generation == generation && character.dressed == Some((look, helm)) {
             continue;
         }
@@ -294,31 +293,6 @@ fn finish_look(
         character.dressed = None;
     }
     // While the same gear loads again, the old generation keeps us polling.
-    // Its drawn helm must still inform shown_helm until a real head change.
-}
-
-/// Whether the helm shows, given the flag [`worn`] gives and what was last
-/// drawn. Another spawn's kind 43 only sets its flag; the program doesn't
-/// rebuild the model for it (read R49-13 a). The flag shows at that spawn's
-/// next head build, which a head wear change makes (inferred), so until then
-/// its helm stays as drawn. The player's own follows the option at once.
-fn shown_helm(
-    remote: bool,
-    drawn: Option<&(Appearance, bool)>,
-    look: &Appearance,
-    flag: bool,
-) -> bool {
-    let head = outfit::TextureSlot::Head.index();
-    match drawn {
-        Some((drawn, helm))
-            if remote
-                && drawn.materials[head] == look.materials[head]
-                && drawn.tints[head] == look.tints[head] =>
-        {
-            *helm
-        }
-        _ => flag,
-    }
 }
 
 /// What a character wears, by race and appearance, and whether its helm
@@ -326,16 +300,17 @@ fn shown_helm(
 /// their spawn record's, and the player (and the paperdoll copy) the
 /// player's. Every other spawn's helm follows its own show-helm flag, as
 /// the Titanium program draws it (read R49-13, checklist 6.513): the flag
-/// comes from the spawn record (byte 139) and appearance kind 43, and the
-/// head slot's model is nothing while it is off, with no player, NPC or
-/// corpse distinction. `EQEmu` sends a player's own option and, for an NPC,
-/// whether its helm texture is set. The flag counts only where the session
-/// offers Show My Helm (`Capability::ShowingHelm`): elsewhere a record's
-/// flag is unchecked (P99) or never said anything (`EQMac`, whose records
-/// always say shown and where TAKP hides a helm as head material 0, and
-/// `RoF2`), and every helm shows as before. A listed character shows its
+/// comes from the spawn record (byte 139) and appearance kind 43, takes
+/// effect when the head is next built ([`eq_client_core::world::Spawn::helm`]),
+/// and the head slot's model is nothing while it is off, with no player, NPC
+/// or corpse distinction. `EQEmu` sends a player's own option and, for an
+/// NPC, whether its helm texture is set. The flag counts only where the
+/// session offers Show My Helm (`Capability::ShowingHelm`): elsewhere a
+/// record's flag is unchecked (P99) or never said anything (`EQMac`, whose
+/// records always say shown and where TAKP hides a helm as head material 0,
+/// and `RoF2`), and every helm shows as before. A listed character shows its
 /// helm, as its list says nothing of it; the player's own follows the Show
-/// My Helm option at once. When a changed flag shows is [`dress`]'s.
+/// My Helm option at once.
 fn worn(
     listed: Option<&super::select_preview::Look>,
     remote: Option<&super::entities::RemoteEntity>,
@@ -345,10 +320,11 @@ fn worn(
     let (look, helm) = match (listed, remote) {
         (Some(listed), _) => (Some((listed.race, listed.appearance)), true),
         (None, Some(remote)) => {
-            let spawn = world.spawn(remote.id).map(|spawn| &spawn.state);
+            let spawn = world.spawn(remote.id);
             let flagged = world.can(eq_client_core::Capability::ShowingHelm);
-            let helm = spawn.is_none_or(|spawn| !flagged || spawn.appearance.show_helm);
-            (spawn.map(|spawn| (spawn.race, spawn.appearance)), helm)
+            let helm = spawn.is_none_or(|spawn| !flagged || spawn.helm);
+            let look = spawn.map(|spawn| (spawn.state.race, spawn.state.appearance));
+            (look, helm)
         }
         (None, None) => (
             world.player().map(|player| {
@@ -747,14 +723,9 @@ mod tests {
             assert!(!helm(&online, id), "{id}");
         }
         assert!(helm(&online, 6));
-        // A kind 43 change for another player changes the flag at once; when
-        // it shows is `shown_helm`'s.
-        let before = worn(
-            None,
-            Some(&super::super::entities::RemoteEntity::new(2, None, 6.0)),
-            online.world(),
-            false,
-        );
+        // A player who turns the option on: kind 43 alone leaves the head as
+        // built, and the head wear change after it shows the helm, although
+        // it names the material the spawn already has.
         testing::news(
             &mut online,
             [WorldEvent::Appearance {
@@ -762,43 +733,23 @@ mod tests {
                 change: eq_network_game::appearance::AppearanceChange::ShowHelm(true),
             }],
         );
-        let after = worn(
-            None,
-            Some(&super::super::entities::RemoteEntity::new(2, None, 6.0)),
-            online.world(),
-            false,
+        assert!(!helm(&online, 2));
+        testing::news(
+            &mut online,
+            [WorldEvent::WearChange(eq_client_core::outfit::WearChange {
+                spawn_id: 2,
+                slot: outfit::TextureSlot::Head,
+                material: 0,
+                tint: None,
+            })],
         );
-        assert_ne!(before, after);
-        assert!(after.1);
+        assert!(helm(&online, 2));
         // Elsewhere (P99 unchecked; EQMac and RoF2 records that never say),
         // every helm shows as before, a record's default included.
         let online = admitted(Vec::new());
         for id in 2..=6 {
             assert!(helm(&online, id), "{id}");
         }
-    }
-
-    #[test]
-    fn another_spawns_changed_flag_waits_for_its_next_head_build() {
-        let look = Appearance::default();
-        let drawn = (look, true);
-        // Before anything is drawn, the flag decides.
-        assert!(!shown_helm(true, None, &look, false));
-        // A kind 43 alone doesn't redraw another spawn's helm.
-        assert!(shown_helm(true, Some(&drawn), &look, false));
-        // Its next head wear change does: a new material or tint.
-        let mut helmed = look;
-        helmed.materials[outfit::TextureSlot::Head.index()] = 3;
-        assert!(!shown_helm(true, Some(&drawn), &helmed, false));
-        let mut tinted = look;
-        tinted.tints[outfit::TextureSlot::Head.index()] = Some([1, 2, 3]);
-        assert!(!shown_helm(true, Some(&drawn), &tinted, false));
-        // Another slot's change leaves the head as drawn.
-        let mut chest = look;
-        chest.materials[outfit::TextureSlot::Chest.index()] = 3;
-        assert!(shown_helm(true, Some(&drawn), &chest, false));
-        // The player's own follows the option at once.
-        assert!(!shown_helm(false, Some(&drawn), &look, false));
     }
 
     #[test]

@@ -370,27 +370,6 @@ fn unchanged_wear_rebuilds_a_dyed_base_after_the_wardrobe_reopens() {
 }
 
 #[test]
-fn a_pending_texture_refresh_keeps_the_remote_helm_until_a_head_change() {
-    let mut world = World::new();
-    let root = character(&mut world);
-    let mut actor = world
-        .get_mut::<crate::character::AnimatedCharacter>(root)
-        .unwrap();
-    let mut look = Appearance::default();
-    finish_look(&mut actor, (look, true), 1, true);
-    // The server changed the show flag without changing the head.
-    let visible = shown_helm(true, actor.dressed.as_ref(), &look, false);
-    assert!(visible);
-    finish_look(&mut actor, (look, visible), 2, false);
-    assert_eq!(actor.dressed_generation, 1);
-    assert!(shown_helm(true, actor.dressed.as_ref(), &look, false));
-    finish_look(&mut actor, (look, visible), 2, true);
-    assert_eq!(actor.dressed_generation, 2);
-    look.materials[TextureSlot::Head.index()] = 1;
-    assert!(!shown_helm(true, actor.dressed.as_ref(), &look, false));
-}
-
-#[test]
 fn reordering_texture_packs_refreshes_an_unchanged_ground_item() {
     check_retained_item::<crate::ground::GroundEntity>();
 }

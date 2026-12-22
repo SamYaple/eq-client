@@ -6905,6 +6905,65 @@ fn the_zone_keeps_how_spawns_show_their_names_and_where_corpses_lie() {
 }
 
 #[test]
+fn a_changed_helm_flag_waits_for_the_spawns_next_head() {
+    use crate::outfit::{Features, TextureSlot, WearChange};
+    use eq_network_game::appearance::{AppearanceChange, Illusion};
+    let mut world = ClientWorld::default();
+    game(&mut world, entered(1));
+    let mut hidden = spawn(5);
+    hidden.appearance.show_helm = false;
+    hidden.appearance.materials[TextureSlot::Head.index()] = 3;
+    game(&mut world, WorldEvent::Spawns(vec![hidden]));
+    let flag = |world: &mut ClientWorld, show| {
+        let change = AppearanceChange::ShowHelm(show);
+        game(
+            world,
+            WorldEvent::Appearance {
+                spawn_id: 5,
+                change,
+            },
+        );
+        world.spawn(5).unwrap().helm
+    };
+    let wear = |world: &mut ClientWorld, slot| {
+        let change = WearChange {
+            spawn_id: 5,
+            slot,
+            material: 3,
+            tint: None,
+        };
+        game(world, WorldEvent::WearChange(change));
+        world.spawn(5).unwrap().helm
+    };
+    assert!(!world.spawn(5).unwrap().helm);
+    // The flag alone builds no head, and neither does other gear.
+    assert!(!flag(&mut world, true));
+    assert!(!wear(&mut world, TextureSlot::Chest));
+    // A head wear change does, though it names the helm already worn.
+    assert!(wear(&mut world, TextureSlot::Head));
+    assert!(flag(&mut world, false));
+    assert!(!wear(&mut world, TextureSlot::Head));
+    // So does a new model.
+    assert!(!flag(&mut world, true));
+    let change = AppearanceChange::Illusion(Illusion {
+        race: 2,
+        gender: 0,
+        texture: None,
+        helm_texture: None,
+        size: 6.0,
+        features: Features::default(),
+    });
+    game(
+        &mut world,
+        WorldEvent::Appearance {
+            spawn_id: 5,
+            change,
+        },
+    );
+    assert!(world.spawn(5).unwrap().helm);
+}
+
+#[test]
 fn what_other_players_ask_of_the_player_changes_nothing_yet() {
     use eq_network_game::popups::Popup;
     use eq_network_game::socials::{VoiceKind, VoiceMacro};

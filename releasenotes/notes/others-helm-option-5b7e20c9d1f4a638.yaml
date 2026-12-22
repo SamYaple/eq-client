@@ -1,0 +1,2 @@
+fixes:
+  - "Another player's helm now appears when they turn **Show My Helm** on. It used to stay hidden until they took the helm off and put it back on."

@@ -183,6 +183,7 @@ impl Zone {
                     revision: *revision,
                     incarnation: *revision,
                     reported: now,
+                    helm: spawn.appearance.show_helm,
                 },
             );
         }
@@ -327,6 +328,12 @@ impl Zone {
     pub(super) fn wear(&mut self, change: &WearChange) {
         if let Some(spawn) = self.spawns.get_mut(&change.spawn_id) {
             spawn.state.appearance.apply(change);
+            // Every head wear change counts, one that names the helm the
+            // spawn already wears too: that is how a player who turns Show
+            // My Helm on is told of.
+            if change.slot == crate::outfit::TextureSlot::Head {
+                spawn.build_head();
+            }
         }
     }
 
@@ -397,6 +404,7 @@ impl Zone {
             spawn.state.kind = kind;
             spawn.state.pet_owner = None;
             still_if_corpse(&mut spawn.state);
+            spawn.build_head();
             spawn.revision = *revision;
         }
     }
@@ -759,6 +767,9 @@ impl super::ClientWorld {
             spawn.state.apply_appearance(change);
             if keep_gender {
                 spawn.state.gender = gender;
+            }
+            if matches!(change, AppearanceChange::Illusion(_)) {
+                spawn.build_head();
             }
         }
         let Some(player) = self.player.as_mut().filter(|p| p.spawn_id == id) else {

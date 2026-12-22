@@ -22,7 +22,8 @@ There every other spawn's helm follows its
 own flag, as the original client draws it (read R49-13): players, NPCs and
 corpses alike, from the spawn and each change of it. A change for another
 spawn shows at its next head wear change, as the original's does (inferred),
-not at once. On other servers every helm shows (checklist 6.513).
+not at once. Turning the option on sends both, the second naming the helm that
+was worn all along. On other servers every helm shows (checklist 6.513).
 One-shot animations use the received playback rate when it is positive and
 finite, with the authored rate as the fallback.
 
