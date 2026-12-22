@@ -158,6 +158,8 @@ pub(crate) struct MouseLook {
     pub(crate) held: bool,
     /// The left button is held from a press that belonged to this look.
     pub(crate) left: bool,
+    /// A script holds the look, with its own right button.
+    pub(crate) scripted: bool,
 }
 
 impl MouseLook {
@@ -166,9 +168,21 @@ impl MouseLook {
     pub(crate) fn right(&mut self, down: bool, available: bool, world: bool) {
         if down {
             self.held = available && world;
+            self.scripted = false;
         } else {
             *self = Self::default();
         }
+    }
+
+    /// Takes the look for a script, whose pointer is over the open world.
+    pub(crate) fn script_takes(&mut self) {
+        self.held = true;
+        self.scripted = true;
+    }
+
+    /// Whether the player holds the look, and so steers the character.
+    pub(crate) const fn players(self) -> bool {
+        self.held && !self.scripted
     }
 }
 
@@ -219,7 +233,9 @@ pub(crate) fn look(
     let available =
         window.is_some() && playing && !script.is_some_and(|script| script.background_owns_input());
     aim.acquired = false;
-    aim.interrupted = !available || ownership.admission != admission;
+    // A script's look ends where the player takes the input back, and their
+    // press begins one of their own.
+    aim.interrupted = !available || ownership.admission != admission || look.scripted;
     if aim.interrupted {
         *look = MouseLook::default();
     }

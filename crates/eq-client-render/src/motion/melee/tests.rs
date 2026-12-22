@@ -275,7 +275,7 @@ fn melee_manual_movement_rmb_scripts_and_capability_loss_keep_normal_input() {
             1 => {
                 app.insert_resource(crate::camera::MouseLook {
                     held: true,
-                    left: false,
+                    ..default()
                 });
             }
             2 => {

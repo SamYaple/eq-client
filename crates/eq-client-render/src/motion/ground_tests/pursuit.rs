@@ -181,7 +181,7 @@ fn pursuit_6716_real_script_and_manual_look_yield_then_release() {
             } else {
                 scene.app.insert_resource(crate::camera::MouseLook {
                     held: true,
-                    left: false,
+                    ..default()
                 });
             }
             let (decisions, proposals, _) = observe(&mut scene, 60);

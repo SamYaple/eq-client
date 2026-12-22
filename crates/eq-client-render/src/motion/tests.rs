@@ -3528,7 +3528,7 @@ fn free_camera_stops_autorun_and_sends_no_character_input() {
     app.add_systems(Update, crate::camera::toggle_free.before(input));
     app.insert_resource(MouseLook {
         held: true,
-        left: false,
+        ..default()
     });
     {
         let mut controls = app.world_mut().resource_mut::<Controls>();

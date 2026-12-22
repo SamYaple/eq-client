@@ -142,7 +142,7 @@ pub(crate) fn apply(
         if held {
             // The executor already hit-tested the drawn script pointer over
             // visible world space. Once captured, ordinary look stays held.
-            look.right(true, true, true);
+            look.script_takes();
             if !was_held {
                 aim.acquired = true;
             }

@@ -18,7 +18,12 @@ pub(super) fn fixture(steps: Vec<Step>) -> (App, Entity, Entity) {
             Update,
             crate::windows::pointer::wheel.in_set(crate::Stage::Typing),
         )
-        .add_systems(Update, crate::camera::turn.in_set(crate::Stage::Input))
+        .add_systems(
+            Update,
+            (crate::camera::turn, interrupt_walk)
+                .chain()
+                .in_set(crate::Stage::Input),
+        )
         .add_systems(
             Update,
             (crate::camera::look_keys, crate::orbit_camera)
@@ -387,6 +392,62 @@ fn a_scripts_look_turns_as_far_when_another_window_comes_to_the_front() {
 }
 
 #[test]
+fn a_scripts_look_is_not_the_players_steering() {
+    let source = "look(\"world\", 300, 0, 200)\nlook(\"world\", 0, 0, 200)\nwait(50)";
+    for focused in [false, true] {
+        let (mut app, window, camera) = fixture(Vec::new());
+        let program = Program::parse(source, Path::new(".")).unwrap();
+        app.insert_resource(Script::from_program(program).offline_preview(true));
+        set_focus(&mut app, window, focused);
+        let mut looking = 0;
+        for ms in (0..=800).step_by(10) {
+            frame(&mut app, ms);
+            let look = app.world().resource::<MouseLook>();
+            assert!(!look.players());
+            looking += u8::from(look.held);
+        }
+        assert_eq!(
+            app.world().resource::<RunStatus>().phase(),
+            Phase::Completed,
+            "{:?}",
+            app.world().resource::<RunStatus>().events()
+        );
+        assert!(looking >= 40, "{looking}");
+        assert!(
+            app.world()
+                .get::<crate::OrbitCamera>(camera)
+                .unwrap()
+                .yaw
+                .abs()
+                > 0.0
+        );
+        released(&app);
+    }
+}
+
+#[test]
+fn the_players_left_press_during_a_scripts_look_is_a_click_of_their_own() {
+    let (mut app, window, _) = fixture(vec![look(1000)]);
+    set_focus(&mut app, window, true);
+    frame(&mut app, 0);
+    frame(&mut app, 10);
+    assert!(app.world().resource::<MouseLook>().held);
+    app.world_mut().write_message(MouseButtonInput {
+        window,
+        button: MouseButton::Left,
+        state: bevy::input::ButtonState::Pressed,
+    });
+    frame(&mut app, 20);
+    assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Failed);
+    assert_eq!(*app.world().resource::<MouseLook>(), MouseLook::default());
+    assert!(
+        app.world()
+            .resource::<ButtonInput<MouseButton>>()
+            .pressed(MouseButton::Left)
+    );
+}
+
+#[test]
 fn native_right_press_survives_script_look_cancellation() {
     let (mut app, window, _) = fixture(vec![look(1000)]);
     frame(&mut app, 0);
@@ -404,7 +465,7 @@ fn native_right_press_survives_script_look_cancellation() {
             .resource::<ButtonInput<MouseButton>>()
             .pressed(MouseButton::Right)
     );
-    assert!(app.world().resource::<MouseLook>().held);
+    assert!(app.world().resource::<MouseLook>().players());
 }
 
 #[test]

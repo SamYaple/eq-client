@@ -324,6 +324,8 @@ pub(super) fn observe(
     }
 }
 
+/// Ends a run whose character the player takes back.
+///
 /// Runs after text fields consume native input and before locomotion reads acts.
 /// The player's own movement keys take the character back from a walk, and
 /// from any other step. Other native input makes a run wait, or ends it where
@@ -348,15 +350,19 @@ pub(crate) fn interrupt_walk(
     }
     let (mut keys, mut mouse) = input;
     let mut native = navigation.sample(&keys.state);
-    // Routed acts are semantic, not synthetic key presses. Any latched raw keys
-    // still belong to the script and must not cancel their own destination.
+    // Only the player's own input counts, whatever the script holds. Routed
+    // acts are semantic, not synthetic key presses, but a key the script holds
+    // is down here too. It is the player's if they hold it as well.
+    let theirs = keys.background.as_ref().map(|input| &input.keys);
     for key in script.held.iter().chain(&script.latched) {
-        native.reset(*key);
+        if !theirs.is_some_and(|theirs| theirs.contains(key)) {
+            native.reset(*key);
+        }
     }
     if !typing.gameplay_available() {
         native.reset_all();
     }
-    let steering = look.as_ref().is_some_and(|look| look.held);
+    let steering = look.as_ref().is_some_and(|look| look.players());
     if crate::keys::movement::requested(&map, &native, &[], steering) {
         let reason = if script.walking() {
             "walk interrupted by character movement input"

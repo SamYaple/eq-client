@@ -209,6 +209,38 @@ fn script_walk_6721_forward_and_remapped_movement_interrupt_without_eating_nativ
 }
 
 #[test]
+fn the_players_press_of_a_key_the_script_holds_interrupts_its_walk() {
+    let (mut app, window) = app();
+    crate::keys::testing::bind(
+        &mut app,
+        crate::keys::Act::Forward,
+        crate::keys::Chord::key(KeyCode::KeyW),
+    );
+    app.world_mut().resource_mut::<Script>().latched = vec![KeyCode::KeyW];
+    frame_at(&mut app, 10);
+    active(&app);
+    assert!(
+        app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::KeyW)
+    );
+    key(
+        &mut app,
+        window,
+        KeyCode::KeyW,
+        Key::Character("w".into()),
+        Some("w"),
+        true,
+    );
+    frame_at(&mut app, 20);
+    assert!(!app.world().contains_resource::<Script>());
+    assert_eq!(
+        app.world().resource::<crate::script::RunStatus>().phase(),
+        Phase::Failed
+    );
+}
+
+#[test]
 fn script_walk_6721_captured_character_steering_interrupts_but_ui_buttons_do_not() {
     let (mut app, window) = app();
     app.world_mut()

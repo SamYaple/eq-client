@@ -46,7 +46,11 @@ fn tick(app: &mut App, base: Instant, frame: u64) {
 }
 
 fn mouse(app: &mut App, held: bool) {
-    app.insert_resource(MouseLook { held, left: held });
+    app.insert_resource(MouseLook {
+        held,
+        left: held,
+        ..default()
+    });
 }
 
 fn action(app: &mut App, input: Input, frame: usize) {
