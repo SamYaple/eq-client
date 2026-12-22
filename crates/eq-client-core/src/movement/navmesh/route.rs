@@ -49,9 +49,11 @@ type Reached = (f32, Vec3, Option<(u32, Via)>);
 enum Via {
     /// Across the shared edge of that polygon's link.
     Link(usize),
+    /// Over a strip by the mesh's seam.
+    Seam(u32),
     /// Off a ledge by the mesh's drop.
     Drop(u32),
-    /// A collision-checked walk between separate mesh polygons, or a pad.
+    /// A collision-checked walk through a doorway, or a pad or lift.
     Ground(usize),
 }
 
@@ -71,6 +73,17 @@ pub(super) enum Crossing {
     },
 }
 
+impl Crossing {
+    /// The stretch it is made over: the edge's ends, or its own.
+    pub const fn stretch(&self) -> (Vec3, Vec3) {
+        match *self {
+            Self::Edge(Portal { left, right }) => (left, right),
+            Self::Drop { top, landing } => (top, landing),
+            Self::Ground { start, end, .. } => (start, end),
+        }
+    }
+}
+
 /// Boxes a request treats apart from the rest: doors. A move across the
 /// floor that passes through one costs a toll, or can't be made. Only the
 /// moves through a door's own box are marked, so the rooms on either side of
@@ -85,6 +98,8 @@ pub(super) struct Areas {
     pub closed: Vec<(Vec3, Vec3)>,
     /// How far below a box's bottom a floor still meets it.
     pub below: f32,
+    /// Moves from one polygon to the next that a walker was refused.
+    pub refused: HashSet<(u32, u32)>,
 }
 
 impl Areas {
@@ -178,6 +193,19 @@ impl Ord for Open {
         // order never depends on insertion.
         other.0.total_cmp(&self.0).then(other.1.cmp(&self.1))
     }
+}
+
+/// A move the search can make from one polygon to the next.
+struct Step {
+    to: u32,
+    /// Where on the polygon it leaves, and where it comes onto the next.
+    leave: Vec3,
+    entry: Vec3,
+    /// What it costs from the one to the other.
+    extra: f32,
+    via: Via,
+    /// Stands by for an entry that was refused.
+    spare: bool,
 }
 
 /// How an A* slice ended.
@@ -277,60 +305,41 @@ impl PolygonSearch {
                     (left, true),
                     (right, true),
                 ]
-                .map(|(entry, spare)| (link.to, entry, 0.0, Via::Link(k), spare))
+                .map(|(entry, spare)| Step {
+                    to: link.to,
+                    leave: entry,
+                    entry,
+                    extra: 0.0,
+                    via: Via::Link(k),
+                    spare,
+                })
             });
-            // Or off a ledge: walked to its top, then the drop's own way to
-            // its landing, as the grid charges a drop step.
-            let drops = mesh
-                .drops_from
-                .get(&at)
-                .into_iter()
-                .flatten()
-                .filter(|&&d| mesh.drops[d as usize].depth() <= self.drops)
-                .filter(|&&d| !self.lifts.in_shaft(d))
-                .map(|&d| {
-                    let link = &mesh.drops[d as usize];
-                    (
-                        link.to,
-                        link.landing,
-                        link.top.distance(link.landing),
-                        Via::Drop(d),
-                        false,
-                    )
-                });
-            let ground = self
-                .ground_links
-                .iter()
-                .enumerate()
-                .filter(|(_, link)| link.from == at)
-                .map(|(index, link)| {
-                    (
-                        link.to,
-                        link.end,
-                        passage_cost(link.passage, link.start, link.end),
-                        Via::Ground(index),
-                        false,
-                    )
-                });
+            let leaps = self.leaps(mesh, at);
             let mut refused = None;
-            for (to, entry, extra, via, spare) in links.chain(drops).chain(ground) {
+            for step in links.chain(leaps) {
+                let Step { to, entry, via, .. } = step;
                 let edge = match via {
                     Via::Link(k) => Some(k),
-                    Via::Drop(_) | Via::Ground(_) => None,
+                    Via::Seam(_) | Via::Drop(_) | Via::Ground(_) => None,
                 };
-                if self.done.contains(&to) || (spare && refused != edge) {
+                if self.done.contains(&to)
+                    || (step.spare && refused != edge)
+                    || self.areas.refused.contains(&(at, to))
+                {
                     continue;
                 }
-                let walked_to = match via {
-                    Via::Link(_) => entry,
-                    Via::Drop(d) => mesh.drops[d as usize].top,
-                    Via::Ground(index) => self.ground_links[index].start,
-                };
                 // The last polygon adds the way on to the goal.
-                let Some(mut toll) = self.areas.cost(point, walked_to) else {
+                let Some(mut toll) = self.areas.cost(point, step.leave) else {
                     refused = edge;
                     continue;
                 };
+                // A strip can lie in a doorway.
+                if matches!(via, Via::Seam(_)) {
+                    let Some(over) = self.areas.cost(step.leave, entry) else {
+                        continue;
+                    };
+                    toll += over;
+                }
                 let onward = if to == self.to {
                     let Some(last) = self.areas.cost(entry, self.goal) else {
                         refused = edge;
@@ -341,7 +350,7 @@ impl PolygonSearch {
                 } else {
                     0.0
                 };
-                let next = cost + point.distance(walked_to) + extra + onward + toll;
+                let next = cost + point.distance(step.leave) + step.extra + onward + toll;
                 if self.best.get(&to).is_none_or(|(old, _, _)| next < *old) {
                     self.best.insert(to, (next, entry, Some((at, via))));
                     let estimate = next + self.weight * entry.distance(self.goal);
@@ -350,6 +359,57 @@ impl PolygonSearch {
             }
         }
         Corridor::Searching
+    }
+
+    /// The moves off polygon `at` by other ways than its shared edges.
+    fn leaps(&self, mesh: &NavMesh, at: u32) -> Vec<Step> {
+        // Over a strip the mesh leaves out.
+        let seams = mesh.seams_from.get(&at).into_iter().flatten().map(|&s| {
+            let seam = &mesh.seams[s as usize];
+            Step {
+                to: seam.to,
+                leave: seam.start,
+                entry: seam.end,
+                extra: seam.start.distance(seam.end),
+                via: Via::Seam(s),
+                spare: false,
+            }
+        });
+        // Off a ledge: walked to its top, then the drop's own way to its
+        // landing, as the grid charges a drop step.
+        let drops = mesh
+            .drops_from
+            .get(&at)
+            .into_iter()
+            .flatten()
+            .filter(|&&d| mesh.drops[d as usize].depth() <= self.drops)
+            .filter(|&&d| !self.lifts.in_shaft(d))
+            .map(|&d| {
+                let link = &mesh.drops[d as usize];
+                Step {
+                    to: link.to,
+                    leave: link.top,
+                    entry: link.landing,
+                    extra: link.top.distance(link.landing),
+                    via: Via::Drop(d),
+                    spare: false,
+                }
+            });
+        // By a lift or a pad.
+        let ground = self
+            .ground_links
+            .iter()
+            .enumerate()
+            .filter(|(_, link)| link.from == at)
+            .map(|(index, link)| Step {
+                to: link.to,
+                leave: link.start,
+                entry: link.end,
+                extra: passage_cost(link.passage, link.start, link.end),
+                via: Via::Ground(index),
+                spare: false,
+            });
+        seams.chain(drops).chain(ground).collect()
     }
 
     /// The polygons of the corridor found, the goal's among them.
@@ -379,6 +439,15 @@ impl PolygonSearch {
                         passage: link.passage,
                         start: link.start,
                         end: link.end,
+                    });
+                    continue;
+                }
+                Via::Seam(s) => {
+                    let seam = &mesh.seams[s as usize];
+                    edges.push(Crossing::Ground {
+                        passage: None,
+                        start: seam.start,
+                        end: seam.end,
                     });
                     continue;
                 }

@@ -286,8 +286,8 @@ fn prebuild_control(
         navmesh_prebuild::Toggle,
         at(area.x, area.y, area.width, area.height),
         crate::tooltip::Tooltip(
-            "Builds the navigation meshes of the installed zones not built yet, one at a time. \
-             Connecting to a world stops it; the next press carries on."
+            "Builds the navigation meshes of the installed zones not built yet, on all of your \
+             processor but one core. Connecting to a world stops it; the next press carries on."
                 .to_owned(),
         ),
     ));

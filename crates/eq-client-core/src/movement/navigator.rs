@@ -136,6 +136,9 @@ pub enum Planned {
         /// The legs a short grid search replaced, each as where it began
         /// and where the mesh had it end.
         repaired: Vec<(Vec3, Vec3)>,
+        /// How many times it looked for another way, one that passed by the
+        /// places found refused.
+        again: usize,
         /// Why the grid took over the whole search, if it did.
         fallback: Option<Fallback>,
         /// The pieces the edge tests refused, by why.

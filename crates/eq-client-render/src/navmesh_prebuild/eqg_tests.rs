@@ -159,7 +159,7 @@ fn prebuild_bazaar_rechecks_geometry_even_when_a_stale_cache_is_counted_present(
     let triangles = crate::collision_triangles(&asset);
     let world = crate::collision_world(&asset, triangles.clone(), None);
     let settings = installed.settings();
-    let (mesh, _) = navmesh::NavMesh::build_in(
+    let (mesh, _) = eq_client_core::movement::navmesh::NavMesh::build_in(
         &triangles,
         world.as_ref(),
         &settings,
@@ -185,7 +185,7 @@ fn prebuild_bazaar_rechecks_geometry_even_when_a_stale_cache_is_counted_present(
     // An archive the reader refuses is no zone to build a mesh of.
     assert_eq!(installed.held("bazaar"), Held::Unread);
     assert!(matches!(
-        installed.build("bazaar", &AtomicBool::new(false)),
+        installed.build("bazaar", 2, &AtomicBool::new(false)),
         Built::Unread(_)
     ));
 }
@@ -271,7 +271,7 @@ fn a_classic_zone_that_wont_load_is_a_failure_to_show_not_a_zone_left_out() {
         assert_eq!(installed.held(zone), Held::Missing, "{zone}");
         assert!(
             matches!(
-                installed.build(zone, &AtomicBool::new(false)),
+                installed.build(zone, 2, &AtomicBool::new(false)),
                 Built::Failed(_)
             ),
             "{zone}"

@@ -6,7 +6,7 @@
 
 use super::holes::{Merged, merge_holes};
 use super::plain::{Layer, Square, layers};
-use super::{Link, Polygon, Settings};
+use super::{Fits, Link, Polygon, Settings};
 use crate::movement::liquids::submerged_in;
 use crate::movement::{CollisionWorld, Liquids};
 use glam::{UVec3, Vec3A};
@@ -41,11 +41,13 @@ pub struct BuildReport {
     pub deep_triangles: usize,
     /// Each build thread's tiles and the time it spent building them.
     pub threads: Vec<(usize, Duration)>,
+    /// Short walks found between pieces of floor that share no edge.
+    pub seams: usize,
     /// Ways off ledges found.
     pub drop_links: usize,
-    /// Stretches of outline whose drops were refused for a panic.
+    /// Stretches of outline whose seams or drops were refused for a panic.
     pub refused_stretches: usize,
-    /// The search for ways off ledges.
+    /// The search for both.
     pub drop_elapsed: Duration,
     /// The whole build.
     pub elapsed: Duration,
@@ -617,15 +619,15 @@ pub(super) fn tile_contours(
     let mut compact = heightfield
         .into_compact(walkable_height, walkable_climb)
         .map_err(refused("compact"))?;
+    tag_sizes(&mut compact, settings)?;
     // Only the liquids in the tile, up to the tallest size's head over its
     // highest floor, are asked about; a tile with none asks nothing.
     if let Some(liquids) =
         world.and_then(|world| world.liquids_within(min, max + Vec3::Y * settings.sizes[2]))
     {
-        leave_out_drowned(&mut compact, &*liquids, settings.sizes[2]);
+        leave_out_drowned(&mut compact, &*liquids, settings);
     }
-    tag_sizes(&mut compact, settings)?;
-    keep_sizes_off_low_ceilings(&mut compact, radius);
+    keep_sizes_apart(&mut compact, radius);
     compact.erode_walkable_area(radius);
     compact.build_distance_field();
     compact
@@ -634,16 +636,14 @@ pub(super) fn tile_contours(
     Ok(compact.build_contours(1.3, radius * 8, rerecast::BuildContoursFlags::default()))
 }
 
-/// Marks not walkable each walkable span where a walker `height` tall,
-/// standing on it at the middle of its cell, would be under water or in
-/// lava in `liquids`, the zone's world's within the tile: the walker's own guard refuses every step there, so no
-/// route can use it. Floor too deep for the tallest size is too deep for
-/// every size; shallows only a taller size can wade stay, and a shorter
-/// walker's legs through them are refused by its own check.
+/// Takes from each walkable span the sizes that, standing on it at the
+/// middle of its cell, would be under water or in lava in `liquids`, the
+/// zone's world's within the tile: the walker's own guard refuses every step
+/// there. A size's height stands for its walkers', who are no shorter.
 fn leave_out_drowned(
     compact: &mut rerecast::CompactHeightfield,
     liquids: &dyn Liquids,
-    height: f32,
+    settings: &Settings,
 ) {
     let (cs, ch, min) = (compact.cell_size, compact.cell_height, compact.aabb.min);
     for z in 0..compact.height {
@@ -651,25 +651,25 @@ fn leave_out_drowned(
             let cell = compact.cell_at(x, z);
             let spans = cell.index() as usize..cell.index() as usize + usize::from(cell.count());
             for i in spans {
-                if !compact.areas[i].is_walkable() {
-                    continue;
-                }
                 let feet = Vec3::new(
                     min.x + (f32::from(x) + 0.5) * cs,
                     min.y + f32::from(compact.spans[i].y) * ch,
                     min.z + (f32::from(z) + 0.5) * cs,
                 );
-                if submerged_in(liquids, feet, height) {
-                    compact.areas[i] = AreaType::NOT_WALKABLE;
+                for (size, &height) in settings.sizes.iter().enumerate() {
+                    let bit = 1 << size;
+                    if compact.areas[i].0 & bit != 0 && submerged_in(liquids, feet, height) {
+                        compact.areas[i].0 &= !bit;
+                    }
                 }
             }
         }
     }
 }
 
-/// Tags each walkable span with the sizes its headroom fits: area 1 for the
-/// shortest alone, 2 for the two shorter, 3 for all three. Regions, and so
-/// polygons, never cross a change of tag.
+/// Tags each walkable span with the sizes its headroom fits, as [`Fits`]
+/// keeps them; an area of none is not walkable. Regions, and so polygons,
+/// never cross a change of tag.
 fn tag_sizes(
     compact: &mut rerecast::CompactHeightfield,
     settings: &Settings,
@@ -693,36 +693,39 @@ fn tag_sizes(
             continue;
         }
         let headroom = f32::from(span.height()) * ch;
-        #[allow(clippy::cast_possible_truncation)] // At most three sizes.
-        let fits = (0..settings.sizes.len())
-            .filter(|&index| headroom >= settings.clearance(index))
-            .count() as u8;
         // The build's own height filter leaves only spans the shortest fits.
-        *area = AreaType(fits.max(1));
+        *area = AreaType((1..settings.sizes.len()).fold(1, |fits, size| {
+            fits | u8::from(headroom >= settings.clearance(size)) << size
+        }));
     }
     Ok(())
 }
 
-/// Narrows each taller size's floor away from where a shorter size's alone
-/// begins by the walker's `radius`, as a plain build at that size erodes it
-/// from the low ceiling: a walker standing on a size's floor keeps its
-/// whole width out from under a ceiling too low for it. For each size, the
-/// spans of the sizes under it are treated as walls, rerecast's own erosion
-/// runs, and a span it takes falls to the size below.
-fn keep_sizes_off_low_ceilings(compact: &mut rerecast::CompactHeightfield, radius: u16) {
+/// Narrows each size's floor away from where it no longer fits by the
+/// walker's `radius`, as a plain build at that size erodes it from a low
+/// ceiling: a walker standing on a size's floor keeps its whole width out
+/// from under a ceiling too low for it, and as far from water too deep. For
+/// each size, the spans it doesn't fit are treated as walls, rerecast's own
+/// erosion runs, and what it takes that size loses.
+fn keep_sizes_apart(compact: &mut rerecast::CompactHeightfield, radius: u16) {
     let mut tags = compact.areas.clone();
-    for size in [3_u8, 2] {
+    let walkable = |tag: &&AreaType| tag.is_walkable();
+    for bit in [0b100_u8, 0b010, 0b001] {
+        // One that fits wherever any does has nothing to keep from.
+        if tags.iter().filter(walkable).all(|tag| tag.0 & bit != 0) {
+            continue;
+        }
         for (area, tag) in compact.areas.iter_mut().zip(&tags) {
-            *area = if tag.0 >= size && tag.is_walkable() {
-                *tag
-            } else {
+            *area = if tag.0 & bit == 0 {
                 AreaType::NOT_WALKABLE
+            } else {
+                *tag
             };
         }
         compact.erode_walkable_area(radius);
         for (tag, area) in tags.iter_mut().zip(&compact.areas) {
-            if tag.is_walkable() && tag.0 >= size && !area.is_walkable() {
-                *tag = AreaType(size - 1);
+            if !area.is_walkable() {
+                tag.0 &= !bit;
             }
         }
     }
@@ -737,7 +740,7 @@ fn open_ground(corners: [Vec3; 4], place: Place) -> Tiled {
         polygon: Polygon {
             vertices: corners.to_vec(),
             links: Vec::new(),
-            size: 2,
+            fits: Fits::ALL,
         },
         open: vec![(0, a, b), (1, b, c), (2, c, d), (3, d, a)],
         place,
@@ -788,8 +791,8 @@ fn append_square(tiled: &mut Vec<Tiled>, mesh: &PolygonNavmesh, place: Place) {
             polygon: Polygon {
                 vertices,
                 links,
-                // Areas 1 to 3, as `tag_sizes` sets them.
-                size: (*mesh.areas[p]).clamp(1, 3) - 1,
+                // As `tag_sizes` sets the areas.
+                fits: Fits::read(*mesh.areas[p]).unwrap_or(Fits::ALL),
             },
             open,
             place,

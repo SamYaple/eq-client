@@ -18,50 +18,32 @@ pub(super) const THINNING: f32 = 4.0;
 const INSIDE: f32 = 0.1;
 
 /// The ways off the ledges of `mesh` for a walker `height` tall, tried on
-/// `threads` threads in `world` without its doors, or in a world over
-/// `triangles` when there is none, and how many stretches of outline were
-/// refused for a panic; None when `cancelled` turns true first. It is asked
-/// before each stretch.
+/// `threads` threads in `world`, and how many stretches of outline were
+/// refused for a panic; None when `cancelled` turns true first.
 pub(super) fn links(
-    mesh: &NavMesh,
-    triangles: &[[[f32; 3]; 3]],
-    world: Option<&CollisionWorld>,
-    height: f32,
-    threads: usize,
-    cancelled: &(dyn Fn() -> bool + Sync),
-) -> Option<(Vec<DropLink>, usize)> {
-    let world = match world {
-        // The zone's own world, water and all, as the walker falls in it;
-        // doors open and shut, so the mesh leaves them out.
-        Some(world) => {
-            let mut world = world.clone();
-            world.set_obstacles(Vec::new());
-            world
-        }
-        None => match CollisionWorld::new(triangles.iter().copied()) {
-            Ok(world) => world,
-            // No world to drop in, so no drops; the walk finds none either.
-            Err(_) => return Some((Vec::new(), 0)),
-        },
-    };
-    links_with(mesh, &world, height, threads, cancelled, &stretch_links)
-}
-
-/// Finds one stretch's drops.
-pub(super) type StretchLinks<'a> =
-    dyn Fn(&NavMesh, &CollisionWorld, &Outline, f32) -> Vec<DropLink> + Sync + 'a;
-
-/// [`links`] in `world`, each stretch's drops found by `stretch_links`.
-pub(super) fn links_with(
     mesh: &NavMesh,
     world: &CollisionWorld,
     height: f32,
     threads: usize,
     cancelled: &(dyn Fn() -> bool + Sync),
-    stretch_links: &StretchLinks<'_>,
 ) -> Option<(Vec<DropLink>, usize)> {
+    let (found, refused) = over_outline(mesh, threads, cancelled, &|stretch| {
+        stretch_links(mesh, world, stretch, height)
+    })?;
+    Some((thin(found.into_iter()), refused))
+}
+
+/// What `each` finds at every stretch of `mesh`'s outline, in the outline's
+/// order, on `threads` threads, and how many stretches were refused for a
+/// panic. None when `cancelled`, asked before each stretch, turns true first.
+pub(super) fn over_outline<T: Clone + Send>(
+    mesh: &NavMesh,
+    threads: usize,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    each: &(dyn Fn(&Outline) -> Vec<T> + Sync),
+) -> Option<(Vec<T>, usize)> {
     let next = AtomicUsize::new(0);
-    let mut found: Vec<Option<Vec<DropLink>>> = vec![None; mesh.outline.len()];
+    let mut found: Vec<Option<Vec<T>>> = vec![None; mesh.outline.len()];
     let mut refused = 0;
     std::thread::scope(|scope| {
         let handles: Vec<_> = (0..threads.max(1))
@@ -73,11 +55,9 @@ pub(super) fn links_with(
                         let Some(stretch) = mesh.outline.get(i) else {
                             break;
                         };
-                        // A stretch whose drops panic is refused, and the
-                        // rest go on.
-                        let links = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                            stretch_links(mesh, world, stretch, height)
-                        }));
+                        // A stretch that panics is refused, and the rest go
+                        // on.
+                        let links = std::panic::catch_unwind(AssertUnwindSafe(|| each(stretch)));
                         done.push((i, links.ok()));
                     }
                     done
@@ -98,8 +78,8 @@ pub(super) fn links_with(
         }
     });
     // A stretch left untried means the pass was cancelled.
-    let found: Vec<Vec<DropLink>> = found.into_iter().collect::<Option<_>>()?;
-    Some((thin(found.into_iter().flatten()), refused))
+    let found: Vec<Vec<T>> = found.into_iter().collect::<Option<_>>()?;
+    Some((found.into_iter().flatten().collect(), refused))
 }
 
 /// The drops along one stretch of outline, a [`DROP_SPACING`] apart.
@@ -123,16 +103,23 @@ pub(super) fn stretch_links(
     if out.dot(flat(stretch.a.lerp(stretch.b, 0.5)) - centre) < 0.0 {
         out = -out;
     }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A stretch's samples.
-    let samples = (span / DROP_SPACING).floor().max(1.0) as usize;
-    (0..samples)
-        .filter_map(|k| {
-            #[allow(clippy::cast_precision_loss)] // A stretch's samples.
-            let at = stretch.a.lerp(stretch.b, (k as f32 + 0.5) / samples as f32);
+    samples(stretch)
+        .filter_map(|at| {
             let ledge = ledge_at(world, at - Vec3::new(out.x, 0.0, out.y) * INSIDE, out)?;
             drop_from(mesh, world, stretch.polygon, &ledge, height)
         })
         .collect()
+}
+
+/// Points along a stretch of outline, a [`DROP_SPACING`] apart; one for a
+/// shorter stretch.
+pub(super) fn samples(stretch: &Outline) -> impl Iterator<Item = Vec3> + use<> {
+    let (a, b) = (stretch.a, stretch.b);
+    let span = (b - a).with_y(0.0).length();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A stretch's samples.
+    let count = (span / DROP_SPACING).floor().max(1.0) as usize;
+    #[allow(clippy::cast_precision_loss)] // A stretch's samples.
+    (0..count).map(move |k| a.lerp(b, (k as f32 + 0.5) / count as f32))
 }
 
 /// A point at a ledge: its floor, and where a grid cell out from it lies.

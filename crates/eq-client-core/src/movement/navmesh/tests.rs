@@ -278,27 +278,50 @@ fn floor_under_water_too_deep_to_stand_in_has_no_mesh() {
 }
 
 #[test]
-fn floor_under_water_the_tallest_size_can_wade_keeps_its_mesh() {
-    // Water 7 deep closes over the two shorter sizes' heads, not the
-    // tallest's: the floor stays, and each walker's own check decides.
-    let triangles = floor(0.0, -32.0, 32.0);
+fn floor_under_water_only_the_tallest_size_can_wade_is_its_alone() {
+    // A canal across the floor, too deep for the two shorter sizes' heads
+    // and not for the tallest's.
+    let mut triangles = Vec::new();
+    let strip = |y: f32, z0: f32, z1: f32| {
+        [
+            [[-32.0, y, z0], [32.0, y, z1], [32.0, y, z0]],
+            [[-32.0, y, z0], [-32.0, y, z1], [32.0, y, z1]],
+        ]
+    };
+    let slope = |y0: f32, z0: f32, y1: f32, z1: f32| {
+        [
+            [[-32.0, y0, z0], [32.0, y1, z1], [32.0, y0, z0]],
+            [[-32.0, y0, z0], [-32.0, y1, z1], [32.0, y1, z1]],
+        ]
+    };
+    triangles.extend(strip(0.0, -32.0, -18.0));
+    triangles.extend(slope(0.0, -18.0, -7.5, -6.0));
+    triangles.extend(strip(-7.5, -6.0, 6.0));
+    triangles.extend(slope(-7.5, 6.0, 0.0, 18.0));
+    triangles.extend(strip(0.0, 18.0, 32.0));
     let world = with_water(
         &triangles,
-        &[(Vec3::new(-40.0, -1.0, -40.0), Vec3::new(40.0, 7.0, 40.0))],
+        &[(Vec3::new(-40.0, -9.0, -40.0), Vec3::new(40.0, -0.3, 40.0))],
     );
     let sized = Settings {
         cell_size: 0.25,
         tile: 16.0,
         ..Settings::sized([4.0, 6.0, 9.0])
     };
-    let build = |world: Option<&CollisionWorld>| {
-        NavMesh::build_in(&triangles, world, &sized, 2, &AtomicBool::new(false))
-            .unwrap()
-            .0
-    };
-    let (wet, dry) = (build(Some(&world)), build(None));
-    assert_eq!(wet.polygon_count(), dry.polygon_count());
-    assert!((wet.floor_area(2) - dry.floor_area(2)).abs() < 1.0);
+    let mesh = NavMesh::build_in(&triangles, Some(&world), &sized, 2, &AtomicBool::new(false))
+        .unwrap()
+        .0;
+    let meshes = mesh.split(sized.sizes);
+    let (from, to) = (Vec3::new(0.0, 0.0, -25.0), Vec3::new(0.0, 0.0, 25.0));
+    for (height, across) in [(4.0, false), (6.0, false), (9.0, true)] {
+        let mesh = meshes.for_height(height).unwrap();
+        let island = |at| mesh.locate(at).map(|(polygon, _)| mesh.island_of(polygon));
+        assert!(island(from).is_some() && island(to).is_some(), "{height}");
+        assert_eq!(island(from) == island(to), across, "{height}");
+        // The bed is no floor to those it drowns.
+        let bed = mesh.locate(Vec3::new(0.0, -7.5, 0.0));
+        assert_eq!(bed.is_some_and(|(_, y)| y < -6.0), across, "{height}");
+    }
 }
 
 #[test]
@@ -319,8 +342,9 @@ fn a_far_pair_end_lies_on_its_polygon_even_where_the_polygon_bends() {
         vec![Polygon {
             vertices,
             links: Vec::new(),
-            size: 0,
+            fits: Fits::ALL,
         }],
+        Vec::new(),
         Vec::new(),
     );
     let (a, b) = mesh.far_pair().unwrap();
@@ -476,13 +500,9 @@ fn incomplete_coverage_survives_cache_and_walker_splits() {
     let read = cache::load(&folder, "zone", &triangles, None, &settings()).unwrap();
     assert!(read.incomplete());
     assert!(!cache::present(&folder, "zone", &settings()));
+    let sized = read.split([4.0, 6.0, 9.0]);
     for size in [4.0, 6.0, 9.0] {
-        assert!(
-            read.split([4.0, 6.0, 9.0])
-                .for_height(size)
-                .unwrap()
-                .incomplete()
-        );
+        assert!(sized.for_height(size).unwrap().incomplete());
     }
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -710,7 +730,7 @@ fn a_tile_that_panics_is_refused_and_the_rest_are_built() {
         }]
     );
     assert_eq!(report.tiles_with_polygons, report.tiles - 1);
-    let mesh = NavMesh::from_parts(polygons, Vec::new());
+    let mesh = NavMesh::from_parts(polygons, Vec::new(), Vec::new());
     assert!(mesh.locate(Vec3::new(-28.0, 0.0, -28.0)).is_none());
     assert!(mesh.locate(Vec3::new(28.0, 0.0, 28.0)).is_some());
 }
@@ -963,7 +983,7 @@ mod routes {
     //! Routes over the mesh, each leg judged by the walker's edge tests.
 
     use super::{block, floor, settings};
-    use crate::movement::navmesh::{MeshNavigator, NavMesh};
+    use crate::movement::navmesh::{Fits, MeshNavigator, NavMesh};
     use crate::movement::path::{CLEARANCE, DOOR_TOLL};
     use crate::movement::{
         CollisionMesh, CollisionWorld, Fallback, Navigator, Passage, PathProgress, Planned,
@@ -1006,7 +1026,7 @@ mod routes {
                 Vec3::new(low, y, 12.0),
             ],
             links: Vec::new(),
-            size: 2,
+            fits: Fits::ALL,
         };
         NavMesh::from_parts(
             vec![
@@ -1014,13 +1034,21 @@ mod routes {
                 rectangle(gap / 2.0, 24.0, rise),
             ],
             Vec::new(),
+            Vec::new(),
         )
+    }
+
+    /// `mesh` with its pieces joined by the walks a build finds in `world`.
+    fn joined(mesh: NavMesh, world: &CollisionWorld) -> NavMesh {
+        let (seams, refused) = super::seams::links(&mesh, world, [6.0; 3], 2, &|| false).unwrap();
+        assert_eq!(refused, 0);
+        NavMesh::from_parts(mesh.polygons, seams, Vec::new())
     }
 
     #[test]
     fn walkable_ground_across_an_eroded_strip_stays_on_the_mesh_in_both_directions() {
         let world = CollisionWorld::new(floor(0.0, -25.0, 25.0)).unwrap();
-        let mesh = MeshNavigator::new(Arc::new(split_floor(2.0, 0.0)));
+        let mesh = MeshNavigator::new(Arc::new(joined(split_floor(2.0, 0.0), &world)));
         for x in [-18.0, 18.0] {
             let start = Vec3::X * x;
             let goal = -start;
@@ -1033,26 +1061,66 @@ mod routes {
 
     #[test]
     fn ordinary_ground_links_require_support_headroom_and_an_unobstructed_walk() {
-        let mesh = split_floor(2.0, 0.0);
         let ground = floor(0.0, -25.0, 25.0);
-        let crosses = |mesh: &NavMesh, world: &CollisionWorld| {
-            super::seams::crossing(mesh, world, 0, 1, 6.0).is_some()
+        let crosses = |gap: f32, rise: f32, world: &CollisionWorld| {
+            joined(split_floor(gap, rise), world).connected(0, 1)
         };
         let world = CollisionWorld::new(ground.clone()).unwrap();
-        assert!(crosses(&mesh, &world));
-        assert!(!crosses(&split_floor(8.0, 0.0), &world));
-        assert!(!crosses(&split_floor(2.0, 12.0), &world));
+        assert!(crosses(2.0, 0.0, &world));
+        assert!(!crosses(8.0, 0.0, &world));
+        assert!(!crosses(2.0, 12.0, &world));
         let pit = CollisionWorld::new(floor(-30.0, -25.0, 25.0)).unwrap();
-        assert!(!crosses(&mesh, &pit));
+        assert!(!crosses(2.0, 0.0, &pit));
         let wall = block([-0.25, 0.0, -25.0], [0.25, 9.0, 25.0]);
         let blocked = CollisionWorld::new([ground.clone(), wall.clone()].concat()).unwrap();
-        assert!(!crosses(&mesh, &blocked));
+        assert!(!crosses(2.0, 0.0, &blocked));
         let ceiling = block([-8.0, 3.0, -25.0], [8.0, 5.0, 25.0]);
         let low_room = CollisionWorld::new([ground, ceiling].concat()).unwrap();
-        assert!(!crosses(&mesh, &low_room));
-        let mut doorway = world;
-        doorway.set_door_obstacles(vec![(7, Arc::new(CollisionMesh::new(wall).unwrap()))]);
-        assert!(!crosses(&mesh, &doorway));
+        assert!(!crosses(2.0, 0.0, &low_room));
+    }
+
+    #[test]
+    fn a_strip_under_a_door_is_crossed_only_by_a_route_that_opens_it() {
+        let mut world = CollisionWorld::new(floor(0.0, -25.0, 25.0)).unwrap();
+        let mesh = MeshNavigator::new(Arc::new(joined(split_floor(2.0, 0.0), &world)));
+        let door = CollisionMesh::new(block([-0.25, 0.0, -25.0], [0.25, 9.0, 25.0])).unwrap();
+        world.set_door_obstacles(vec![(7, Arc::new(door))]);
+        for (doors, opens) in [(vec![], false), (vec![7], true)] {
+            let mut search = mesh.search(request(Vec3::X * -18.0, Vec3::X * 18.0, doors));
+            let (progress, _) = run(&mut *search, &world, 64);
+            assert_eq!(matches!(progress, PathProgress::Found(_)), opens);
+        }
+    }
+
+    /// Four floors in a row, each a strip apart from the next: a route over
+    /// all of them crosses pieces neither its start nor its goal lies on.
+    #[test]
+    fn a_route_crosses_as_many_strips_as_lie_on_its_way() {
+        let world = CollisionWorld::new(floor(0.0, -50.0, 50.0)).unwrap();
+        let mesh = split_floor(2.0, 0.0);
+        let mut polygons = mesh.polygons;
+        for i in 0..2 {
+            let mut next = polygons[i].clone();
+            for corner in &mut next.vertices {
+                corner.z += 26.0;
+            }
+            polygons.push(next);
+        }
+        // Only the far pair is joined across x = 0.
+        for corner in &mut polygons[1].vertices {
+            corner.x += 8.0;
+        }
+        let mesh = joined(
+            NavMesh::from_parts(polygons, Vec::new(), Vec::new()),
+            &world,
+        );
+        assert_eq!(mesh.island_count(), 1);
+        let mesh = MeshNavigator::new(Arc::new(mesh));
+        let (start, goal) = (Vec3::X * -18.0, Vec3::X * 20.0);
+        let mut search = mesh.search(request(start, goal, Vec::new()));
+        let path = found(run(&mut *search, &world, 64).0);
+        assert!(path.last().unwrap().distance(goal) < 1.0);
+        assert_eq!(mesh_planned(&*search).2, None);
     }
 
     /// A leg that climbs as it nears a wall ends too high over the wall's foot
@@ -1071,9 +1139,9 @@ mod routes {
         let floor = super::Polygon {
             vertices,
             links: Vec::new(),
-            size: 2,
+            fits: Fits::ALL,
         };
-        let mesh = NavMesh::from_parts(vec![floor], Vec::new());
+        let mesh = NavMesh::from_parts(vec![floor], Vec::new(), Vec::new());
         let (from, to) = (corner(0.0, 2.0), Vec3::new(0.0, 1.5, 0.5));
         let mut new = Vec::new();
         let way = super::super::navigator::rounded(
@@ -1154,11 +1222,10 @@ mod routes {
     fn a_sill_over_the_raised_body_s_base_still_closes_a_doorway() {
         let (world, _) = zone(&sill_in_a_doorway(2.5));
         let raised = world.with_low_clearance(RAISED);
-        let mesh = split_floor(4.0, 1.0);
-        assert!(super::seams::crossing(&mesh, &raised, 0, 1, 6.0).is_none());
+        assert!(!joined(split_floor(4.0, 1.0), &raised).connected(0, 1));
         let (low, _) = zone(&sill_in_a_doorway(1.0));
         let raised = low.with_low_clearance(RAISED);
-        assert!(super::seams::crossing(&mesh, &raised, 0, 1, 6.0).is_some());
+        assert!(joined(split_floor(4.0, 1.0), &raised).connected(0, 1));
     }
 
     /// Runs `search` to its end, `budget` at a time; what it found, and the
@@ -1814,6 +1881,30 @@ mod routes {
     }
 
     #[test]
+    fn a_way_the_walker_is_refused_is_passed_by_for_another_over_the_mesh() {
+        // Two gaps in a wall: the near one is open in the mesh and filled in
+        // the world, with no way round it a short search finds.
+        let mut triangles = floor(0.0, -200.0, 200.0);
+        triangles.extend(block([-160.0, 0.0, -0.5], [20.0, 10.0, 0.5]));
+        triangles.extend(block([28.0, 0.0, -0.5], [200.0, 10.0, 0.5]));
+        let (mut world, mesh) = zone(&triangles);
+        let plug = CollisionMesh::new(block([19.0, 0.0, -0.5], [29.0, 10.0, 0.5])).unwrap();
+        world.set_obstacles(vec![Arc::new(plug)]);
+        let (start, goal) = (Vec3::new(0.0, 0.0, -20.0), Vec3::new(0.0, 0.0, 20.0));
+        let mut search = mesh.search(request(start, goal, Vec::new()));
+        let path = found(run(&mut *search, &world, 256).0);
+        assert!(path.iter().any(|at| at.x < -159.0), "{path:?}");
+        let Planned::Mesh {
+            again, fallback, ..
+        } = search.planned()
+        else {
+            panic!("the grid planned");
+        };
+        assert!(again > 0);
+        assert_eq!(fallback, None);
+    }
+
+    #[test]
     fn a_leg_no_repair_can_mend_hands_the_whole_way_to_the_grid() {
         // The wall's gap filled in the world but open in the mesh.
         let mut triangles = floor(0.0, -40.0, 40.0);
@@ -1867,7 +1958,7 @@ mod routes {
         //! Ways off ledges, found at the build and taken by searches with
         //! drops on.
 
-        use super::super::super::drops::{THINNING, links_with};
+        use super::super::super::drops::{THINNING, over_outline, stretch_links};
         use super::super::super::{DropLink, NavMesh};
         use super::{block, floor, found, length, request, run, settings, zone};
         use crate::movement::path::{drop, walk};
@@ -2150,11 +2241,11 @@ mod routes {
             let mesh = mesh_of(&navigator);
             let world = CollisionWorld::new(triangles.iter().copied()).unwrap();
             let first = AtomicBool::new(true);
-            let panicking = |mesh: &NavMesh, world: &CollisionWorld, stretch: &_, height: f32| {
+            let (found, refused) = over_outline(mesh, 1, &|| false, &|stretch| {
                 assert!(!first.swap(false, Ordering::Relaxed), "the first stretch");
-                super::super::super::drops::stretch_links(mesh, world, stretch, height)
-            };
-            let (found, refused) = links_with(mesh, &world, 6.0, 1, &|| false, &panicking).unwrap();
+                stretch_links(mesh, &world, stretch, 6.0)
+            })
+            .unwrap();
             assert_eq!(refused, 1);
             assert_ne!(found.len(), 0);
         }
@@ -2355,10 +2446,10 @@ mod sizes {
                 let centre = polygon.vertices.iter().sum::<Vec3>() / polygon.vertices.len() as f32;
                 centre.x.abs() < 1.0 && centre.z.abs() < 3.0 && centre.y < 2.0
             })
-            .map(|polygon| polygon.size)
+            .map(|polygon| polygon.fits.0)
             .collect();
         assert!(
-            !under.is_empty() && under.iter().all(|&size| size == 0),
+            !under.is_empty() && under.iter().all(|&fits| fits == 0b001),
             "{under:?}"
         );
         let meshes = tagged.split(SIZES);
@@ -2405,8 +2496,8 @@ mod sizes {
         triangles.extend(block([-1.0, 0.0, 6.0], [1.0, 14.0, 24.0]));
         triangles.extend(block([-1.0, 0.0, 30.0], [1.0, 14.0, 40.0]));
         let world = CollisionWorld::new(triangles.iter().copied()).unwrap();
-        let tagged = build(&triangles, &sized());
-        let meshes = tagged.split(SIZES);
+        let meshes = build(&triangles, &sized()).split(SIZES);
+        let tagged = meshes.for_height(SIZES[0]).unwrap();
         let (start, goal) = (Vec3::new(-20.0, 0.5, -21.0), Vec3::new(20.0, 0.5, -21.0));
         for (size, &height) in SIZES.iter().enumerate() {
             let plain = Arc::new(build(&triangles, &plain(height)));

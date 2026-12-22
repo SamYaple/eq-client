@@ -1,0 +1,2 @@
+features:
+  - "**Build navmeshes** on the login screen finishes much sooner. It now builds several zones at once and uses every processor core but one."

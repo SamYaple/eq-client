@@ -1,8 +1,9 @@
 //! Building every installed zone's navigation mesh from the login screen,
 //! while the `navmesh` switch is on: one button of ours, **Build navmeshes**,
-//! that builds the zones whose meshes aren't kept yet, one at a time in
-//! zone-number order, into the cache zone entry reads, and a line counting
-//! them. Pressing it again stops the batch, as does a world connection, so
+//! that builds the zones whose meshes aren't kept yet, in zone-number order,
+//! into the cache zone entry reads, and a line counting them. No game runs
+//! beside it, so it takes all of the machine but one core, for a few zones at
+//! once. Pressing it again stops the batch, as does a world connection, so
 //! zone entry's own build never competes with it; every zone finished is
 //! kept, and the next press carries on from there.
 //!
@@ -20,7 +21,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, block_on, poll_once};
 use eq_client_assets::ZoneLayout;
-use eq_client_core::movement::navmesh::{self, Settings, cache};
+use eq_client_core::movement::navmesh::{Settings, cache};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -43,9 +44,19 @@ pub(crate) trait Zones: Send + Sync + 'static {
     fn list(&self) -> Vec<String>;
     /// Whether `zone`'s mesh is kept already.
     fn held(&self, zone: &str) -> Held;
-    /// Builds and keeps `zone`'s mesh, unless `cancel` is set first.
-    fn build(&self, zone: &str, cancel: &AtomicBool) -> Built;
+    /// How many threads a batch may take.
+    fn threads(&self) -> usize;
+    /// Builds and keeps `zone`'s mesh on so many threads, unless `cancel` is
+    /// set first.
+    fn build(&self, zone: &str, threads: usize, cancel: &AtomicBool) -> Built;
 }
+
+/// Threads each zone of a batch is given, at least, where there are enough:
+/// reading a zone, joining its tiles and keeping its mesh take one thread
+/// however many it has, so past a few threads another zone is worth more.
+const THREADS_A_ZONE: usize = 4;
+/// The most zones built at once, each with its ground in memory.
+const ZONES_AT_ONCE: usize = 6;
 
 /// What there is of one zone before a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +124,8 @@ struct Progress {
     failed: AtomicUsize,
     /// The zones found unreadable, which leave the batch's total.
     unread: AtomicUsize,
-    current: Mutex<Option<String>>,
+    /// The zones being built, in order.
+    current: Mutex<Vec<String>>,
 }
 
 /// Offers the batch on the login screen while the switch is on, where
@@ -184,14 +196,14 @@ impl NavmeshPrebuild {
     }
 
     /// The line under the button, such as `Navmeshes: 38 / 211 zones
-    /// (building ecommons), 2 failed`.
+    /// (building ecommons and 2 more), 2 failed`.
     pub(crate) fn line(&self) -> String {
         let (done, total, building, failed) = match &self.state {
             State::Uncounted | State::Counting(_) => return "Navmeshes: counting zones".to_owned(),
             State::Idle(counted) => (
                 counted.total - counted.missing.len(),
                 counted.total,
-                None,
+                Vec::new(),
                 self.failed,
             ),
             State::Building(batch) => (
@@ -201,7 +213,10 @@ impl NavmeshPrebuild {
                 batch.progress.failed.load(Ordering::Relaxed),
             ),
         };
-        let building = building.map(|zone| format!(" (building {zone})"));
+        let building = building.split_first().map(|(zone, more)| {
+            let more = (!more.is_empty()).then(|| format!(" and {} more", more.len()));
+            format!(" (building {zone}{})", more.unwrap_or_default())
+        });
         let failed = (failed > 0).then(|| format!(", {failed} failed"));
         format!(
             "Navmeshes: {done} / {total} zones{}{}",
@@ -244,7 +259,7 @@ impl NavmeshPrebuild {
         }
     }
 
-    /// Starts building the zones not kept yet, one at a time.
+    /// Starts building the zones not kept yet.
     fn start(&mut self) {
         let State::Idle(counted) = std::mem::replace(&mut self.state, State::Uncounted) else {
             return;
@@ -261,7 +276,7 @@ impl NavmeshPrebuild {
                 Arc::clone(&progress),
                 Arc::clone(&cancel),
             );
-            spawn(move || run(&*zones, counted.missing, &progress, &cancel))
+            spawn(move || run(&*zones, &counted.missing, &progress, &cancel))
         };
         info!(zones = counted.total, missing, "Navmesh prebuild started");
         self.state = State::Building(Batch {
@@ -288,51 +303,81 @@ fn spawn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Task<T
     AsyncComputeTaskPool::get_or_init(TaskPool::new).spawn(async move { work() })
 }
 
-/// Builds `missing` in turn, counting each into `progress`, until `cancel`
-/// is set; the zones still not kept.
+/// Builds `missing` in order, a few at once, counting each into `progress`,
+/// until `cancel` is set; the zones still not kept.
 fn run(
     zones: &dyn Zones,
-    missing: Vec<String>,
+    missing: &[String],
     progress: &Progress,
     cancel: &AtomicBool,
 ) -> Vec<String> {
-    let mut left = Vec::new();
-    let mut zones_left = missing.into_iter();
-    for zone in zones_left.by_ref() {
-        if cancel.load(Ordering::Relaxed) {
-            left.push(zone);
-            break;
-        }
-        *eq_client_core::locks::lock(&progress.current) = Some(zone.clone());
-        // A zone that panics on the way is one that failed, not the end of
-        // the batch.
-        let built = catch_unwind(AssertUnwindSafe(|| zones.build(&zone, cancel)))
-            .unwrap_or_else(|_| Built::Failed("panicked".to_owned()));
-        match built {
-            Built::Kept => {
-                progress.done.fetch_add(1, Ordering::Relaxed);
-            }
-            Built::Unread(reason) => {
-                info!(
-                    zone = zone.as_str(),
-                    reason, "Navmesh prebuild left out a zone it can't read"
-                );
-                progress.unread.fetch_add(1, Ordering::Relaxed);
-            }
-            Built::Failed(reason) => {
-                warn!(zone = zone.as_str(), reason, "Navmesh prebuild failed");
-                progress.failed.fetch_add(1, Ordering::Relaxed);
-                left.push(zone);
-            }
-            Built::Stopped => {
-                left.push(zone);
+    let threads = zones.threads().max(1);
+    let workers = (threads / THREADS_A_ZONE)
+        .clamp(1, ZONES_AT_ONCE)
+        .min(missing.len());
+    let next = AtomicUsize::new(0);
+    let kept: Vec<AtomicBool> = missing.iter().map(|_| AtomicBool::new(false)).collect();
+    let work = || {
+        while !cancel.load(Ordering::Relaxed) {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(zone) = missing.get(at) else {
                 break;
-            }
+            };
+            // The last zones share out the threads of the ones that are done.
+            let beside = (missing.len() - at).min(workers);
+            eq_client_core::locks::lock(&progress.current).push(zone.clone());
+            let settled = build(zones, zone, threads.div_ceil(beside), progress, cancel);
+            kept[at].store(settled, Ordering::Relaxed);
+            eq_client_core::locks::lock(&progress.current).retain(|other| other != zone);
         }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(work);
+        }
+        work();
+    });
+    missing
+        .iter()
+        .zip(kept)
+        .filter(|(_, kept)| !kept.load(Ordering::Relaxed))
+        .map(|(zone, _)| zone.clone())
+        .collect()
+}
+
+/// Builds one zone of a batch and counts how it ended. False while it is still
+/// to build.
+fn build(
+    zones: &dyn Zones,
+    zone: &str,
+    threads: usize,
+    progress: &Progress,
+    cancel: &AtomicBool,
+) -> bool {
+    // A zone that panics on the way is one that failed, not the end of the
+    // batch.
+    let built = catch_unwind(AssertUnwindSafe(|| zones.build(zone, threads, cancel)))
+        .unwrap_or_else(|_| Built::Failed("panicked".to_owned()));
+    match built {
+        Built::Kept => {
+            progress.done.fetch_add(1, Ordering::Relaxed);
+            true
+        }
+        Built::Unread(reason) => {
+            info!(
+                zone,
+                reason, "Navmesh prebuild left out a zone it can't read"
+            );
+            progress.unread.fetch_add(1, Ordering::Relaxed);
+            true
+        }
+        Built::Failed(reason) => {
+            warn!(zone, reason, "Navmesh prebuild failed");
+            progress.failed.fetch_add(1, Ordering::Relaxed);
+            false
+        }
+        Built::Stopped => false,
     }
-    *eq_client_core::locks::lock(&progress.current) = None;
-    left.extend(zones_left);
-    left
 }
 
 /// Starts or stops the batch as its button is clicked.
@@ -438,7 +483,11 @@ impl Zones for Installed {
         )
     }
 
-    fn build(&self, zone: &str, cancel: &AtomicBool) -> Built {
+    fn threads(&self) -> usize {
+        std::thread::available_parallelism().map_or(1, |cores| cores.get() - 1)
+    }
+
+    fn build(&self, zone: &str, threads: usize, cancel: &AtomicBool) -> Built {
         let started = Instant::now();
         let asset = match eq_client_assets::load_zone_collision(&self.installation, zone) {
             Ok(asset) => asset,
@@ -456,7 +505,6 @@ impl Zones for Installed {
         let triangles = crate::collision_triangles(&asset);
         let world = crate::collision_world(&asset, triangles.clone(), None);
         let settings = self.settings();
-        let threads = navmesh::build_threads();
         let Some(loaded) = cache::load_or_build(
             Some(&self.directory),
             zone,
@@ -519,6 +567,9 @@ mod tests {
         early: bool,
         held: Mutex<bool>,
         tried: AtomicUsize,
+        threads: usize,
+        /// The threads each build was given.
+        given: Mutex<Vec<usize>>,
     }
 
     impl Fake {
@@ -531,6 +582,8 @@ mod tests {
                 early: false,
                 held: Mutex::new(false),
                 tried: AtomicUsize::new(0),
+                threads: 1,
+                given: Mutex::default(),
             })
         }
     }
@@ -550,7 +603,12 @@ mod tests {
             }
         }
 
-        fn build(&self, zone: &str, cancel: &AtomicBool) -> Built {
+        fn threads(&self) -> usize {
+            self.threads
+        }
+
+        fn build(&self, zone: &str, threads: usize, cancel: &AtomicBool) -> Built {
+            self.given.lock().unwrap().push(threads);
             self.tried.fetch_add(1, Ordering::Relaxed);
             while *self.held.lock().unwrap() {
                 if cancel.load(Ordering::Relaxed) {
@@ -712,6 +770,31 @@ mod tests {
         press(&mut app);
         until(&mut app, idle);
         assert_eq!(line(&app), "Navmeshes: 3 / 3 zones");
+    }
+
+    #[test]
+    fn many_cores_build_several_zones_at_once_and_a_stop_ends_them_all() {
+        let zones = Arc::new(Fake {
+            threads: 11,
+            ..Arc::into_inner(Fake::new(&["a", "b", "c"], &[], &[])).unwrap()
+        });
+        let mut app = app(Arc::clone(&zones));
+        until(&mut app, idle);
+        *zones.held.lock().unwrap() = true;
+        press(&mut app);
+        until(&mut app, |prebuild| {
+            prebuild.line().ends_with(" and 1 more)")
+        });
+        assert_eq!(zones.given.lock().unwrap()[..], [6, 6]);
+        press(&mut app);
+        until(&mut app, idle);
+        assert_eq!(line(&app), "Navmeshes: 0 / 3 zones");
+        assert_eq!(zones.tried.load(Ordering::Relaxed), 2);
+        *zones.held.lock().unwrap() = false;
+        press(&mut app);
+        until(&mut app, idle);
+        assert_eq!(line(&app), "Navmeshes: 3 / 3 zones");
+        assert_eq!(zones.tried.load(Ordering::Relaxed), 5);
     }
 
     #[test]

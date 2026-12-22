@@ -491,7 +491,13 @@ pub fn settings(
     client: eq_client_assets::ui::InstalledClient,
     zone: eq_client_assets::scale::ZoneScale,
 ) -> Settings {
-    let sized = Settings::sized(walker_sizes());
+    let sized = Settings {
+        steps_over: client
+            .falls()
+            .and_then(|falls| falls.edge_lift)
+            .map_or(0.0, |lift| lift.floor),
+        ..Settings::sized(walker_sizes())
+    };
     match client.headroom() {
         Some(rule) => {
             let guard = sized.cell_height;
@@ -669,7 +675,13 @@ mod tests {
             )
         );
         assert_eq!(titanium.sizes, walker_sizes());
-        assert_eq!(eqmac, titanium);
+        // Only Titanium's program raises a walking body over what is low.
+        assert!((titanium.steps_over - 1.9).abs() < 1e-6 && eqmac.steps_over == 0.0);
+        let alike = Settings {
+            steps_over: titanium.steps_over,
+            ..eqmac
+        };
+        assert_eq!(alike, titanium);
         for (index, size) in walker_sizes().into_iter().enumerate() {
             let room =
                 2.0 * eq_client_core::drawn_feet_offset(size * 0.2) + 0.5 + titanium.cell_height;

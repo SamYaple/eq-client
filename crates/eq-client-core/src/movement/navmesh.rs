@@ -54,6 +54,9 @@ pub struct Settings {
     /// checklist 6.504): a span fits a size when its headroom is at least
     /// the larger of the two. 0 asks nothing more than the capsule.
     pub standing_room: [f32; 3],
+    /// How far over its feet the program raises a walking body, so what
+    /// stands lower never stops it; 0 when it walks as the capsule.
+    pub steps_over: f32,
     /// The highest step the walker climbs.
     pub climb: f32,
     /// The lowest floor normal's up component the walker stands on.
@@ -88,6 +91,7 @@ impl Settings {
             sizes: [height; 3],
             lift: super::LIFT,
             standing_room: [0.0; 3],
+            steps_over: 0.0,
             climb: super::MAX_GROUNDED_STEP,
             // The collision's own floor limit.
             floor_normal_y: 0.7,
@@ -152,9 +156,36 @@ struct Polygon {
     /// Corners, counter-clockwise seen from above.
     vertices: Vec<Vec3>,
     links: Vec<Link>,
-    /// The tallest of the build's sizes, 0 to 2, that fits under the lowest
-    /// headroom over the polygon's floor; every shorter size fits too.
-    size: u8,
+    /// The build's sizes that can use its floor.
+    fits: Fits,
+}
+
+/// Which of a build's three sizes can use some floor, a bit for each: a low
+/// ceiling keeps the taller ones off, deep water the shorter.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct Fits(u8);
+
+impl Fits {
+    const ALL: Self = Self(0b111);
+
+    /// These bits, where they name some size.
+    fn read(bits: u8) -> Option<Self> {
+        (bits > 0 && bits <= Self::ALL.0).then_some(Self(bits))
+    }
+
+    const fn has(self, size: u8) -> bool {
+        self.0 >> size & 1 == 1
+    }
+
+    /// The sizes that can use both; None when no size can.
+    fn both(self, other: Self) -> Option<Self> {
+        Self::read(self.0 & other.0)
+    }
+
+    /// The tallest of them, 0 to 2.
+    fn tallest(self) -> u8 {
+        (0..3).rev().find(|&size| self.has(size)).unwrap_or(0)
+    }
 }
 
 impl Polygon {
@@ -193,7 +224,8 @@ impl Polygon {
 /// A link [`NavMesh::link_faults`] finds wrong.
 #[derive(Clone, Debug)]
 pub struct LinkFault {
-    /// The sizes of the polygon it leaves and the one it leads to.
+    /// The tallest sizes that can use the polygon it leaves and the one it
+    /// leads to.
     pub sizes: (u8, u8),
     /// The portal's one end.
     pub a: Vec3,
@@ -246,6 +278,10 @@ pub struct NavMesh {
     /// Each polygon's links' stretches with a route's room, measured when a
     /// route first comes to the polygon.
     roomy: Vec<OnceLock<Vec<(Vec3, Vec3)>>>,
+    /// Short walks between polygons that share no edge, by the polygon they
+    /// leave.
+    seams: Vec<Seam>,
+    seams_from: HashMap<u32, Vec<u32>>,
     /// Ways off a ledge onto a lower polygon, by the polygon they leave.
     drops: Vec<DropLink>,
     drops_from: HashMap<u32, Vec<u32>>,
@@ -276,6 +312,34 @@ impl DropLink {
     /// How far down it goes.
     fn depth(&self) -> f32 {
         self.top.y - self.landing.y
+    }
+}
+
+/// A short walk from `start` on polygon `from` to `end` on polygon `to` over a
+/// strip that is no part of the mesh. Each has its own way back beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seam {
+    from: u32,
+    to: u32,
+    start: Vec3,
+    end: Vec3,
+}
+
+impl Seam {
+    /// The same walk the other way.
+    const fn back(self) -> Self {
+        Self {
+            from: self.to,
+            to: self.from,
+            start: self.end,
+            end: self.start,
+        }
+    }
+
+    /// The sizes that can use both ends; None when no size can.
+    fn fits(&self, mesh: &NavMesh) -> Option<Fits> {
+        let fits = |i: u32| mesh.polygons[i as usize].fits;
+        fits(self.from).both(fits(self.to))
     }
 }
 
@@ -324,14 +388,36 @@ impl NavMesh {
     ) -> Option<(Self, BuildReport)> {
         let (polygons, mut report) =
             build::polygons(triangles, world, settings, threads, cancelled)?;
-        let mesh = Self::from_parts(polygons, Vec::new());
+        let mut mesh = Self::from_parts(polygons, Vec::new(), Vec::new());
         let started = std::time::Instant::now();
-        let (links, refused) =
+        let world = match world {
+            // The zone's own world, water and all, as the walker falls in it;
+            // doors open and shut, so the mesh leaves them out.
+            Some(world) => {
+                let mut world = world.clone();
+                world.set_obstacles(Vec::new());
+                Some(world)
+            }
+            // No world to walk or drop in, so no such ways; a walk there finds
+            // none either.
+            None => CollisionWorld::new(triangles.iter().copied()).ok(),
+        };
+        let mut links = Vec::new();
+        if let Some(world) = world {
+            let walking = world.clone().with_low_clearance(settings.steps_over);
+            let (seams, refused) =
+                seams::links(&mesh, &walking, settings.sizes, threads, cancelled)?;
+            report.seams = seams.len() / 2;
+            report.refused_stretches = refused;
+            mesh = Self::from_parts(mesh.polygons, seams, Vec::new());
             // Found for the tallest size: what it can drop off, every size
             // can, and each drop is run again from the real feet.
-            drops::links(&mesh, triangles, world, settings.sizes[2], threads, cancelled)?;
+            let (drops, refused) =
+                drops::links(&mesh, &world, settings.sizes[2], threads, cancelled)?;
+            report.refused_stretches += refused;
+            links = drops;
+        }
         report.drop_links = links.len();
-        report.refused_stretches = refused;
         report.drop_elapsed = started.elapsed();
         report.elapsed += report.drop_elapsed;
         let mut mesh = mesh.with_drops(links);
@@ -341,8 +427,12 @@ impl NavMesh {
         Some((mesh, report))
     }
 
-    fn from_parts(polygons: Vec<Polygon>, drops: Vec<DropLink>) -> Self {
-        let (island, islands) = islands(&polygons);
+    fn from_parts(polygons: Vec<Polygon>, seams: Vec<Seam>, drops: Vec<DropLink>) -> Self {
+        let mut seams_from: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (i, seam) in (0..).zip(&seams) {
+            seams_from.entry(seam.from).or_default().push(i);
+        }
+        let (island, islands) = islands(&polygons, &seams);
         let index = index(&polygons);
         let (outline, walls) = walls(&polygons);
         Self {
@@ -354,6 +444,8 @@ impl NavMesh {
             index,
             outline,
             walls,
+            seams,
+            seams_from,
             drops: Vec::new(),
             drops_from: HashMap::new(),
             drops_to: Vec::new(),
@@ -549,11 +641,10 @@ impl NavMesh {
         }
     }
 
-    /// The size polygon `i` is tagged for: 0 for the shortest alone, up to 2
-    /// for all three.
+    /// The tallest size, 0 to 2, that can use polygon `i`.
     #[must_use]
     pub fn polygon_size(&self, i: u32) -> u8 {
-        self.polygons[i as usize].size
+        self.polygons[i as usize].fits.tallest()
     }
 
     /// Every link whose portal doesn't lie on an edge of the polygon it
@@ -577,7 +668,7 @@ impl NavMesh {
                 let one_way = !to.links.iter().any(|back| back.to == from as u32);
                 if across > horizontal || up > vertical || one_way {
                     faults.push(LinkFault {
-                        sizes: (polygon.size, to.size),
+                        sizes: (polygon.fits.tallest(), to.fits.tallest()),
                         a: link.a,
                         b: link.b,
                         across,
@@ -694,7 +785,7 @@ impl NavMesh {
     pub fn floor_area(&self, size: u8) -> f32 {
         self.polygons
             .iter()
-            .filter(|polygon| polygon.size >= size)
+            .filter(|polygon| polygon.fits.has(size))
             .map(Polygon::area)
             .sum()
     }
@@ -771,16 +862,16 @@ impl NavMesh {
             .sum()
     }
 
-    /// The mesh a walker of `size` (0 to 2) uses: only the polygons whose
-    /// headroom fits it, so an edge to one too low for it is outline, and
-    /// only the drops between them.
+    /// The mesh a walker of `size` (0 to 2) uses: only the polygons that fit
+    /// it, so an edge to one too low or too deep for it is outline, and only
+    /// the seams and drops between them.
     #[must_use]
     pub fn for_size(&self, size: u8) -> Self {
         const GONE: u32 = u32::MAX;
         let mut kept = vec![GONE; self.polygons.len()];
         let mut polygons = Vec::new();
         for (i, polygon) in self.polygons.iter().enumerate() {
-            if polygon.size >= size {
+            if polygon.fits.has(size) {
                 #[allow(clippy::cast_possible_truncation)] // Polygons are counted in u32.
                 let at = polygons.len() as u32;
                 kept[i] = at;
@@ -801,28 +892,47 @@ impl NavMesh {
                 (from != GONE && to != GONE).then_some(DropLink { from, to, ..*link })
             })
             .collect();
-        let mut sized = Self::from_parts(polygons, drops);
+        let seams = self
+            .seams
+            .iter()
+            .filter_map(|seam| {
+                let (from, to) = (kept[seam.from as usize], kept[seam.to as usize]);
+                (from != GONE && to != GONE).then_some(Seam { from, to, ..*seam })
+            })
+            .collect();
+        let mut sized = Self::from_parts(polygons, seams, drops);
         sized.incomplete = self.incomplete;
         sized
     }
 
     /// The mesh split for the build's three walker `sizes` (heights, shortest
-    /// first, as in [`Settings::sizes`]).
+    /// first, as in [`Settings::sizes`]). The shortest walks on all of it,
+    /// but for floor under water only a taller one can wade.
     #[must_use]
-    pub fn split(&self, sizes: [f32; 3]) -> SizedMeshes {
-        let short = Arc::new(self.for_size(0));
+    pub fn split(self, sizes: [f32; 3]) -> SizedMeshes {
         // Sizes of one height share a mesh: a plain build tags every
-        // polygon for all three.
-        let medium = if sizes[1] > sizes[0] {
-            Arc::new(self.for_size(1))
-        } else {
-            Arc::clone(&short)
-        };
-        let tall = if sizes[2] > sizes[1] {
-            Arc::new(self.for_size(2))
-        } else {
-            Arc::clone(&medium)
-        };
+        // polygon for all three. A large zone's takes seconds to sort out, so
+        // each has its own thread.
+        let (short, medium, tall) = std::thread::scope(|scope| {
+            let this = &self;
+            let kept_for = |size: u8| {
+                (sizes[usize::from(size)] > sizes[usize::from(size) - 1])
+                    .then(|| Arc::new(this.for_size(size)))
+            };
+            let deep = self.polygons.iter().any(|polygon| !polygon.fits.has(0));
+            let short = scope.spawn(move || deep.then(|| Arc::new(this.for_size(0))));
+            let tall = scope.spawn(move || kept_for(2));
+            let medium = kept_for(1);
+            let done = |thread: std::thread::ScopedJoinHandle<'_, _>| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            };
+            (done(short), medium, done(tall))
+        });
+        let short = short.unwrap_or_else(|| Arc::new(self));
+        let medium = medium.unwrap_or_else(|| Arc::clone(&short));
+        let tall = tall.unwrap_or_else(|| Arc::clone(&medium));
         SizedMeshes {
             sizes,
             meshes: [short, medium, tall],
@@ -887,21 +997,33 @@ impl SizedMeshes {
     }
 }
 
-fn islands(polygons: &[Polygon]) -> (Vec<u32>, usize) {
+/// Each polygon's island, and how many there are: polygons an edge or a seam
+/// joins are on one.
+fn islands(polygons: &[Polygon], seams: &[Seam]) -> (Vec<u32>, usize) {
     const NONE: u32 = u32::MAX;
+    let mut beyond: HashMap<u32, Vec<u32>> = HashMap::new();
+    for seam in seams {
+        beyond.entry(seam.from).or_default().push(seam.to);
+    }
     let mut island = vec![NONE; polygons.len()];
     let mut count = 0;
-    for seed in 0..polygons.len() {
-        if island[seed] != NONE {
+    for (seed, _) in (0..).zip(polygons) {
+        if island[seed as usize] != NONE {
             continue;
         }
-        island[seed] = count;
+        island[seed as usize] = count;
         let mut stack = vec![seed];
         while let Some(at) = stack.pop() {
-            for link in &polygons[at].links {
-                if island[link.to as usize] == NONE {
-                    island[link.to as usize] = count;
-                    stack.push(link.to as usize);
+            let over = beyond.get(&at).into_iter().flatten().copied();
+            for to in polygons[at as usize]
+                .links
+                .iter()
+                .map(|link| link.to)
+                .chain(over)
+            {
+                if island[to as usize] == NONE {
+                    island[to as usize] = count;
+                    stack.push(to);
                 }
             }
         }

@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Walks no longer plan a way through water too deep for your character to wade, only to stop at its edge."

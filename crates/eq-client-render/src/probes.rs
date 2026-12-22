@@ -2139,6 +2139,7 @@ fn inspect_mesh_routes() {
                     clear,
                     drops,
                     repaired,
+                    again,
                     fallback,
                     refused,
                     longest_check,
@@ -2149,7 +2150,7 @@ fn inspect_mesh_routes() {
                         .collect();
                     format!(
                         " legs={legs} cut={cut} pieces={pieces} loose_pieces={loose} clear={clear} walk_only={} \
-                         drops={drops} repaired={} repaired_eq=[{}] fallback={fallback:?} \
+                         drops={drops} repaired={} repaired_eq=[{}] again={again} fallback={fallback:?} \
                          refused_walk={} refused_height={} refused_door={} longest_check_ms={:.2}",
                         pieces.saturating_sub(clear + drops + repaired.len()),
                         repaired.len(),
@@ -2456,6 +2457,7 @@ fn inspect_mesh_sizes() {
     };
     let (tagged, tagged_seconds) = build("tagged", &Settings::sized(sizes));
     let meshes = tagged.split(sizes);
+    let tagged = meshes.for_height(sizes[0]).unwrap();
     let route_view = probe_route_world(&world);
     let route = |mesh: &Arc<NavMesh>, start: Vec3, goal: Vec3, height: f32| {
         let searching = Instant::now();
@@ -2723,11 +2725,12 @@ fn inspect_mesh_leg() {
     };
     let tagged = build("tagged", &Settings::sized(sizes));
     let meshes = tagged.split(sizes);
+    let tagged = meshes.for_height(sizes[0]).unwrap();
     for (size, &height) in sizes.iter().enumerate().take(2) {
         look(
             &format!("tagged{size}"),
             &meshes.for_height(height).unwrap(),
-            Some(&tagged),
+            Some(&*tagged),
             height,
         );
         let plain = Arc::new(build(&format!("plain{size}"), &Settings::walker(height)));

@@ -1,0 +1,3 @@
+---
+fixes:
+  - "A large zone's saved navmesh loads about a third faster."

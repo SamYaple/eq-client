@@ -3,13 +3,14 @@
 //!
 //! A file is `navmesh/<zone>-<key>.bin` under the settings directory. The
 //! key hashes the input triangles, static collision and liquid data, build settings, the limits
-//! the ledges' drops are found with, the rerecast version and this format's
+//! the seams and drops are found with, the rerecast version and this format's
 //! version, so a changed install or setting gives a new key. The header repeats the key, the settings and the triangle
 //! count, and a read checks them, so a hash collision or a damaged file is
 //! rebuilt rather than trusted.
 
 use super::drops::{DROP_SPACING, THINNING};
-use super::{BuildReport, DropLink, Link, NavMesh, Polygon, Settings};
+use super::seams::REACH;
+use super::{BuildReport, DropLink, Fits, Link, NavMesh, Polygon, Seam, Settings};
 use crate::movement::CollisionWorld;
 use crate::movement::path::{CELL, MAX_DROP};
 use glam::Vec3;
@@ -21,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The rerecast version the mesh is built with, as pinned in Cargo.toml.
 const RERECAST: &str = "1.0.0";
 /// This format's version; raised whenever the bytes or the build change.
-const FORMAT: u32 = 12;
+const FORMAT: u32 = 13;
 const MAGIC: &[u8; 4] = b"EQNM";
 
 /// Where a mesh came from.
@@ -115,7 +116,7 @@ pub fn key(
     let mut hash = Fnv::default();
     hash.write(RERECAST.as_bytes());
     hash.write(&FORMAT.to_le_bytes());
-    for value in settings_values(settings).into_iter().chain(drop_values()) {
+    for value in settings_values(settings).into_iter().chain(link_values()) {
         hash.write(&value.to_le_bytes());
     }
     hash.write(&(triangles.len() as u64).to_le_bytes());
@@ -273,7 +274,7 @@ pub fn store(
 }
 
 /// The fields of `settings` that change a build.
-fn settings_values(settings: &Settings) -> [f32; 14] {
+fn settings_values(settings: &Settings) -> [f32; 15] {
     [
         settings.cell_size,
         settings.cell_height,
@@ -287,14 +288,15 @@ fn settings_values(settings: &Settings) -> [f32; 14] {
         settings.standing_room[0],
         settings.standing_room[1],
         settings.standing_room[2],
+        settings.steps_over,
         settings.climb,
         settings.floor_normal_y,
     ]
 }
 
-/// The limits the drops are found with.
-const fn drop_values() -> [f32; 4] {
-    [MAX_DROP, DROP_SPACING, THINNING, CELL]
+/// The limits the seams and drops are found with.
+const fn link_values() -> [f32; 5] {
+    [MAX_DROP, DROP_SPACING, THINNING, CELL, REACH]
 }
 
 fn header(key: u64, triangles: usize, settings: &Settings) -> Vec<u8> {
@@ -325,13 +327,20 @@ fn encode(mesh: &NavMesh, out: &mut Vec<u8>) {
         for &v in &polygon.vertices {
             point(out, v);
         }
-        out.extend_from_slice(&u32::from(polygon.size).to_le_bytes());
+        out.extend_from_slice(&u32::from(polygon.fits.0).to_le_bytes());
         count(out, polygon.links.len());
         for link in &polygon.links {
             out.extend_from_slice(&link.to.to_le_bytes());
             point(out, link.a);
             point(out, link.b);
         }
+    }
+    count(out, mesh.seams.len());
+    for seam in &mesh.seams {
+        out.extend_from_slice(&seam.from.to_le_bytes());
+        out.extend_from_slice(&seam.to.to_le_bytes());
+        point(out, seam.start);
+        point(out, seam.end);
     }
     count(out, mesh.drops.len());
     for link in &mesh.drops {
@@ -357,7 +366,7 @@ fn decode(bytes: &[u8], header: &[u8]) -> Option<NavMesh> {
         let vertices = (0..reader.u32()?)
             .map(|_| reader.point())
             .collect::<Option<_>>()?;
-        let size = u8::try_from(reader.u32()?).ok().filter(|&size| size < 3)?;
+        let fits = u8::try_from(reader.u32()?).ok().and_then(Fits::read)?;
         let links = (0..reader.u32()?)
             .map(|_| {
                 let to = reader.u32()?;
@@ -372,23 +381,38 @@ fn decode(bytes: &[u8], header: &[u8]) -> Option<NavMesh> {
         polygons.push(Polygon {
             vertices,
             links,
-            size,
+            fits,
         });
     }
-    let drops = (0..reader.u32()?)
-        .map(|_| {
-            let (from, to) = (reader.u32()?, reader.u32()?);
-            (from < count && to < count).then_some(())?;
-            Some(DropLink {
-                from,
-                to,
-                top: reader.point()?,
-                landing: reader.point()?,
+    let mut ways = || {
+        (0..reader.u32()?)
+            .map(|_| {
+                let (from, to) = (reader.u32()?, reader.u32()?);
+                (from < count && to < count).then_some(())?;
+                Some((from, to, reader.point()?, reader.point()?))
             })
+            .collect::<Option<Vec<_>>>()
+    };
+    let seams = ways()?
+        .into_iter()
+        .map(|(from, to, start, end)| Seam {
+            from,
+            to,
+            start,
+            end,
         })
-        .collect::<Option<_>>()?;
+        .collect();
+    let drops = ways()?
+        .into_iter()
+        .map(|(from, to, top, landing)| DropLink {
+            from,
+            to,
+            top,
+            landing,
+        })
+        .collect();
     reader.0.is_empty().then(|| {
-        let mut mesh = NavMesh::from_parts(polygons, drops);
+        let mut mesh = NavMesh::from_parts(polygons, seams, drops);
         mesh.incomplete = incomplete;
         mesh
     })

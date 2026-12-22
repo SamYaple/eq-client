@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Walks no longer refuse to leave Kelethin by its walkways. Floors that meet at a corner or across a narrow gap now count as one, so walks cross them. Each zone's navmesh is rebuilt once."
