@@ -1,6 +1,6 @@
 //! Pet window snapshots carry a spawn ID. The zone's spawn table supplies
 //! ownership and the events that invalidate a binding to that ID.
-use super::{ClientWorld, Spawn};
+use super::{Changes, ClientWorld, Ignored, Spawn};
 use crate::{SpawnKind, pets::PetBuffs};
 use std::{
     collections::BTreeSet,
@@ -110,11 +110,15 @@ fn can_belong(spawn: &Spawn, owner: u16) -> bool {
 }
 
 impl ClientWorld {
-    pub(super) fn receive_pet_buffs(&mut self, buffs: &PetBuffs, now: Instant) {
+    pub(super) fn receive_pet_buffs(&mut self, buffs: &PetBuffs, now: Instant, news: &mut Changes) {
         let Some(owner) = self.player.as_ref().map(|player| player.spawn_id) else {
+            news.ignore(Ignored::NotAdmitted);
             return;
         };
-        if !self.in_world() && !self.zone.pet_buffs.accepts_staged_entry {
+        if let Some(why) = self.out_of_phase()
+            && !self.zone.pet_buffs.accepts_staged_entry
+        {
+            news.ignore(why);
             return;
         }
         let pet = self.pet_of(owner).map(|spawn| spawn.state.spawn_id);

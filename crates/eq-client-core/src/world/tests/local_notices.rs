@@ -29,6 +29,7 @@ fn bind_refusal_checks_the_admission_and_preserves_both_string_ids_and_color() {
             game(&mut world, stale),
             Changes {
                 ignored: true,
+                ignored_why: Some(Ignored::Earlier),
                 ..Changes::default()
             }
         );
@@ -107,6 +108,7 @@ fn bind_and_gm_notice_rules_are_scoped_to_titanium_and_the_current_session() {
             game(&mut world, event),
             Changes {
                 ignored: true,
+                ignored_why: Some(Ignored::NotConnected),
                 ..Changes::default()
             }
         );

@@ -308,6 +308,8 @@ impl SessionWorker {
                         }
                         ClientEvent::Record(record) => match record.event {
                             RecordEvent::Chat(event) => chat_update(event),
+                            // A line that couldn't be read comes as a gap
+                            // too, which is what counts it.
                             _ => None,
                         },
                         // What the session dropped or could not read goes to

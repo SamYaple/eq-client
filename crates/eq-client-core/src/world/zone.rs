@@ -2,7 +2,7 @@
 //! them, its doors and ground objects, and the corpse or merchant the player
 //! is dealing with. All of it is the zone's, so leaving the zone forgets it
 //! in one step.
-use super::{Notice, Spawn, trade::Trade};
+use super::{Ignored, Notice, Spawn, trade::Trade};
 use crate::{
     PostureState, SpawnKind, SpawnState, WorldPosition,
     combat::ConColor,
@@ -458,10 +458,10 @@ impl super::ClientWorld {
                 if let Some(notice) = self.bystander_damage(damage, player.spawn_id, now) {
                     changes.notices.push(notice);
                 } else {
-                    changes.ignored = true;
+                    changes.ignore(Ignored::ByDesign);
                 }
             }
-            _ => changes.ignored = true,
+            _ => changes.ignore(Ignored::ByDesign),
         }
     }
 
@@ -567,7 +567,7 @@ impl super::ClientWorld {
         changes: &mut super::Changes,
     ) {
         if !prints_hazard_lines(self.generation) {
-            changes.ignored = true;
+            changes.ignore(Ignored::ByDesign);
             return;
         }
         // The native reporter sends first and subtracts locally afterward
@@ -608,10 +608,12 @@ impl super::ClientWorld {
         server_selected: bool,
         changes: &mut super::Changes,
     ) {
-        if !self.target.accepts_updates
-            || self.is_dead()
-            || self.transfers.pending()
-            || request_id > self.target_sequence
+        if !self.target.accepts_updates || self.is_dead() || self.transfers.pending() {
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::NotAdmitted));
+            return;
+        }
+        // Overtaken by a newer choice or a newer word.
+        if request_id > self.target_sequence
             || request_id < self.target.reported_request
             || self.target.authority.is_some_and(|old| {
                 state.revision < old.revision
@@ -619,7 +621,7 @@ impl super::ClientWorld {
                         && request_id == self.target.reported_request)
             })
         {
-            changes.ignored = true;
+            changes.ignore(Ignored::ByDesign);
             return;
         }
         let stale_local_choice = !server_selected
@@ -671,14 +673,16 @@ impl super::ClientWorld {
         reason: &str,
         changes: &mut super::Changes,
     ) {
-        if !self.connected
-            || self.is_dead()
-            || self.transfers.pending()
-            || self.target.request_id != request_id
+        if !self.connected || self.is_dead() || self.transfers.pending() {
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::NotConnected));
+            return;
+        }
+        // A newer choice took this one's place.
+        if self.target.request_id != request_id
             || self.target.selected != spawn_id
             || self.target.sent
         {
-            changes.ignored = true;
+            changes.ignore(Ignored::ByDesign);
             return;
         }
         if let Some(state) = state {
@@ -808,7 +812,7 @@ impl super::ClientWorld {
                 string_id,
             });
         } else {
-            changes.ignored = true;
+            changes.ignore(self.unlinked().unwrap_or(Ignored::Unexpected));
         }
     }
 
@@ -1014,7 +1018,7 @@ impl super::ClientWorld {
                 }
                 changes.notices.push(Notice::GroundRefused(error.clone()));
             }
-            _ => changes.ignored = true,
+            _ => changes.ignore(self.unlinked().unwrap_or(Ignored::ByDesign)),
         }
     }
 }

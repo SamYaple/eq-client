@@ -1,7 +1,7 @@
 //! News about the session's course: the worlds and characters on offer,
 //! admissions, the motion the session allows, transfers between zones, and
 //! camping.
-use super::{Changes, ClientWorld, MotionGrant, Moved, Notice, Reset, Vitals};
+use super::{Changes, ClientWorld, Ignored, MotionGrant, Moved, Notice, Reset, Vitals};
 use crate::{
     CampStatus, Capability, CharacterChoice, PlayerState, WorldPosition, ZoneOffer, ZoneRejection,
     servers::{ServerChoice, ServerRefusal},
@@ -32,7 +32,7 @@ impl ClientWorld {
         if self.login.server_refused(selection_id, refusal) {
             changes.servers = true;
         } else {
-            changes.ignored = true;
+            changes.ignore(Ignored::Earlier);
         }
     }
 
@@ -49,7 +49,7 @@ impl ClientWorld {
         changes: &mut Changes,
     ) {
         if !self.login.characters_offered(offer, characters, rules) {
-            changes.ignored = true;
+            changes.ignore(Ignored::Earlier);
             return;
         }
         // A character list is a fresh character-selection boundary, including
@@ -162,7 +162,7 @@ impl ClientWorld {
                     refused: refused.cloned(),
                 });
             }
-            _ => changes.ignored = true,
+            _ => changes.ignore(self.out_of_phase().unwrap_or(Ignored::NotAdmitted)),
         }
     }
 
@@ -194,7 +194,10 @@ impl ClientWorld {
             || !self.in_world()
             || !self.is_player(relocation.spawn_id)
         {
-            changes.ignored = true;
+            changes.ignore(
+                self.out_of_admission(relocation.session_id)
+                    .unwrap_or(Ignored::AboutAnother),
+            );
             return;
         }
         self.position(
@@ -220,7 +223,7 @@ impl ClientWorld {
         changes: &mut Changes,
     ) {
         if !self.in_world() {
-            changes.ignored = true;
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
             return;
         }
         let Some(player) = self
@@ -228,7 +231,7 @@ impl ClientWorld {
             .as_mut()
             .filter(|player| player.spawn_id == spawn_id && player.position == from)
         else {
-            changes.ignored = true;
+            changes.ignore(Ignored::Unexpected);
             return;
         };
         player.position = landing;
@@ -257,17 +260,20 @@ impl ClientWorld {
         changes: &mut Changes,
     ) {
         if self.session_id != Some(crossing.session_id) || !self.in_world() {
-            changes.ignored = true;
+            changes.ignore(
+                self.out_of_admission(crossing.session_id)
+                    .unwrap_or(Ignored::Unexpected),
+            );
             return;
         }
         if self.transfers.pad_is_stale(crossing) {
-            changes.ignored = true;
+            changes.ignore(Ignored::ByDesign);
             return;
         }
         let Some(player) = self.player.as_mut().filter(|player| {
             player.spawn_id == crossing.spawn_id && player.position == crossing.entry
         }) else {
-            changes.ignored = true;
+            changes.ignore(Ignored::Unexpected);
             return;
         };
         player.position = crossing.landing;
@@ -289,13 +295,16 @@ impl ClientWorld {
             || !self.in_world()
             || !self.transfers.pad_awaits(crossing)
         {
-            changes.ignored = true;
+            changes.ignore(
+                self.out_of_admission(crossing.session_id)
+                    .unwrap_or(Ignored::Unexpected),
+            );
             return;
         }
         let Some(player) = self.player.as_mut().filter(|player| {
             player.spawn_id == crossing.spawn_id && player.position == crossing.landing
         }) else {
-            changes.ignored = true;
+            changes.ignore(Ignored::Unexpected);
             return;
         };
         player.position = completed.position;

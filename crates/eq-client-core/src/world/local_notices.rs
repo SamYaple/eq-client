@@ -1,5 +1,5 @@
 //! Localized notices for a refused bind and for GM actions directed at this player.
-use super::{Changes, ClientWorld, Notice};
+use super::{Changes, ClientWorld, Ignored, Notice};
 use eq_network_game::{
     binding::{BindAnswer, LINE_COLOUR},
     stamp::Admitted,
@@ -18,7 +18,10 @@ impl ClientWorld {
 
     pub(super) fn bind_line(&self, answer: &Admitted<BindAnswer>, news: &mut Changes) {
         if !self.in_world() || self.session_id != Some(answer.session_id) {
-            news.ignored = true;
+            news.ignore(
+                self.out_of_admission(answer.session_id)
+                    .unwrap_or(Ignored::Unexpected),
+            );
             return;
         }
         // The session resolved the landing. Both native refusal IDs use the
@@ -35,7 +38,7 @@ impl ClientWorld {
         // These records can be broadcast to the zone. Both Titanium handlers
         // compare the received target with the player's own name (0x45ed1a, 0x45ee37).
         if !self.connected || self.session_id.is_none() || self.transfers.pending() {
-            news.ignored = true;
+            news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
             return;
         }
         if target.is_empty()

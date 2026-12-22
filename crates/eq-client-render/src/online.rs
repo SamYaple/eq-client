@@ -841,9 +841,9 @@ fn apply(
     let event_before = event_log::before(world, update);
     let changes = world.apply(update, now, spells);
     event_log::applied(world, update, &changes, &event_before);
-    // News the world does not show yet still counts in the session's gaps.
-    if let Some(kind) = changes.unshown {
-        eq_client_core::gaps::unshown(kind);
+    // News the world dropped or does not show yet counts in the session's gaps.
+    if let Some((name, kind)) = world.left(update, &changes) {
+        eq_client_core::gaps::client(name, kind);
     }
     if let Some(outbox) = outbox
         && !changes.ignored

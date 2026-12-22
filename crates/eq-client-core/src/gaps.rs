@@ -6,8 +6,9 @@
 //! kind at once and repeats in counted batches; [`GapLog`] adds them up by
 //! server type, generation, stage, zone, opcode and kind, with when each
 //! was first and last seen and up to [`MAX_SAMPLES`] body samples. The
-//! world counts the news it leaves unshown by its kind's name alone
-//! ([`variant_name`]), never by what it holds.
+//! news the world leaves unshown or drops
+//! ([`ClientWorld::left`](crate::world::ClientWorld::left)) is counted by its
+//! kind's name alone ([`variant_name`]), never by what it holds.
 //!
 //! The files live in the per-user settings directory, never in a
 //! repository: a zone sample may hold what other players said or their
@@ -32,7 +33,7 @@ pub const MAX_SAMPLE_CHARS: usize = 512;
 pub const KEEP_SESSIONS: usize = 50;
 /// The least time between two writes of a session's file.
 pub const WRITE_EVERY: Duration = Duration::from_secs(10);
-/// The stage the client's own unshown news is counted under.
+/// The stage the news the client itself left unused is counted under.
 pub const CLIENT_STAGE: &str = "client";
 /// The kind of the client's own unshown news.
 pub const UNSHOWN: &str = "unshown";
@@ -70,7 +71,8 @@ pub struct NetworkGap {
 }
 
 /// What was left unread, and why, as the network library's `GapKind`
-/// serializes it, and the client's own [`Kind::Unshown`].
+/// serializes it, and the client's own [`Kind::Unshown`]. The client's own
+/// news is [`Kind::Dropped`] too when the world drops it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
@@ -105,6 +107,11 @@ pub enum Kind {
         /// Why.
         error: String,
     },
+    /// The part that reads it dropped it, or nothing took it.
+    Dropped {
+        /// Why, in fixed words.
+        reason: String,
+    },
     /// News the client heard but does not show yet.
     Unshown,
     /// Arrivals past the session's [`MAX_ENTRIES`], counted together.
@@ -127,6 +134,7 @@ impl Kind {
             Self::PartlyRead { .. } => "partly_read".to_owned(),
             Self::UnknownKind { kind } => format!("unknown_kind:{kind}"),
             Self::Unreadable { part, .. } => format!("unreadable:{part}"),
+            Self::Dropped { reason } => format!("dropped:{reason}"),
             Self::Unshown => UNSHOWN.to_owned(),
             Self::Overflow => OVERFLOW.to_owned(),
             Self::Other => "other".to_owned(),
@@ -144,6 +152,7 @@ impl Kind {
             | Self::PartlyRead { .. }
             | Self::UnknownKind { .. }
             | Self::Unreadable { .. }
+            | Self::Dropped { .. }
             | Self::Unshown
             | Self::Overflow
             | Self::Other => true,
@@ -154,7 +163,9 @@ impl Kind {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Unread { reason } | Self::Skipped { reason } => reason.clone(),
+            Self::Unread { reason } | Self::Skipped { reason } | Self::Dropped { reason } => {
+                reason.clone()
+            }
             Self::PartlyRead { parts } => parts.join("; "),
             Self::Unreadable { error, .. } => error.clone(),
             Self::UnknownKind { kind } => format!("kind {kind}"),
@@ -168,7 +179,7 @@ impl Kind {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Entry {
     /// The stage that received it: login, world or zone, or [`CLIENT_STAGE`]
-    /// for news this client hears but does not show.
+    /// for news this client hears but does not show, or drops.
     pub stage: String,
     /// The client generation the server speaks.
     pub dialect: String,
@@ -261,7 +272,7 @@ pub struct GapLog {
     started: String,
     entries: BTreeMap<Key, Entry>,
     /// The server and generation of the last network gap, which the
-    /// client's own unshown news is counted under.
+    /// client's own news is counted under.
     server: Option<(String, String)>,
 }
 
@@ -304,9 +315,9 @@ impl GapLog {
         self.add(entry);
     }
 
-    /// Counts one piece of news of kind `name` the client heard at `at` but
-    /// does not show yet.
-    pub fn unshown(&mut self, name: &str, at: jiff::Timestamp) {
+    /// Counts one piece of news of kind `name` the client itself left unused
+    /// at `at`, as `kind` says.
+    pub fn client(&mut self, name: &str, kind: Kind, at: jiff::Timestamp) {
         let (server, dialect) = self.server.clone().unwrap_or_default();
         self.add(Entry {
             stage: CLIENT_STAGE.to_owned(),
@@ -315,9 +326,9 @@ impl GapLog {
             zone: String::new(),
             opcode: None,
             name: Some(name.to_owned()),
-            kind: UNSHOWN.to_owned(),
-            detail: Kind::Unshown,
-            is_gap: true,
+            kind: kind.key(),
+            is_gap: kind.is_gap(),
+            detail: kind,
             count: 1,
             first_seen: at.to_string(),
             last_seen: at.to_string(),
@@ -542,12 +553,13 @@ impl serde::Serializer for NameOnly {
 struct Recorder {
     log: GapLog,
     path: PathBuf,
+    /// When the last write began.
     written: Option<Instant>,
     changed: bool,
 }
 
 /// The running session's recorder: the session's thread tells it the
-/// network's gaps, the world's the news it leaves unshown.
+/// network's gaps, the world's the news it leaves unshown or drops.
 ///
 /// It is process-wide, for one session per process, as the client runs
 /// one: [`begin`] replaces a recorder already running, whose counts are
@@ -591,8 +603,14 @@ pub fn network(gap: NetworkGap) {
 /// Counts news of kind `name` the world heard but does not show, when a
 /// session runs.
 pub fn unshown(name: &str) {
+    client(name, Kind::Unshown);
+}
+
+/// Counts news of kind `name` the client itself left unused, as `kind`
+/// says, when a session runs.
+pub fn client(name: &str, kind: Kind) {
     with_recorder(|recorder| {
-        recorder.log.unshown(name, jiff::Timestamp::now());
+        recorder.log.client(name, kind, jiff::Timestamp::now());
         recorder.changed = true;
     });
 }
@@ -607,17 +625,26 @@ pub type Writer<'a> = &'a dyn Fn(&GapFile) -> io::Result<String>;
 /// # Errors
 /// Returns an error when the file cannot be written.
 pub fn write_when_due(text: Writer<'_>) -> io::Result<()> {
-    let mut result = Ok(());
+    let mut due = None;
     with_recorder(|recorder| {
         if recorder.changed
             && recorder
                 .written
                 .is_none_or(|written| written.elapsed() >= WRITE_EVERY)
         {
-            result = write(recorder, text);
+            recorder.written = Some(Instant::now());
+            recorder.changed = false;
+            due = Some((recorder.log.file(), recorder.path.clone()));
         }
     });
-    result
+    let Some((file, path)) = due else {
+        return Ok(());
+    };
+    // Written with the recorder free, so that whoever counts news, the
+    // drawing thread among them, never waits for the disk.
+    write(&file, &path, text).inspect_err(|_| {
+        with_recorder(|recorder| recorder.changed |= recorder.path == path);
+    })
 }
 
 /// Writes the running session's file, if anything was counted, and ends
@@ -628,7 +655,7 @@ pub fn write_when_due(text: Writer<'_>) -> io::Result<()> {
 pub fn end(text: Writer<'_>) -> io::Result<()> {
     let recorder = crate::locks::lock(&RECORDER).take();
     match recorder {
-        Some(mut recorder) if recorder.changed => write(&mut recorder, text),
+        Some(recorder) if recorder.changed => write(&recorder.log.file(), &recorder.path, text),
         _ => Ok(()),
     }
 }
@@ -640,14 +667,11 @@ fn with_recorder(run: impl FnOnce(&mut Recorder)) {
 }
 
 /// Writes the file whole, through a temporary one beside it.
-fn write(recorder: &mut Recorder, text: Writer<'_>) -> io::Result<()> {
-    let text = text(&recorder.log.file())?;
-    let temporary = recorder.path.with_extension("json.part");
+fn write(file: &GapFile, path: &Path, text: Writer<'_>) -> io::Result<()> {
+    let text = text(file)?;
+    let temporary = path.with_extension("json.part");
     fs::write(&temporary, text)?;
-    fs::rename(&temporary, &recorder.path)?;
-    recorder.written = Some(Instant::now());
-    recorder.changed = false;
-    Ok(())
+    fs::rename(&temporary, path)
 }
 
 /// The session files in `directory`, oldest first.

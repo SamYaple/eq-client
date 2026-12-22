@@ -1,5 +1,5 @@
 //! One owner of queued inventory projections over the ordered worker replica.
-use super::{Changes, ClientWorld, Reply};
+use super::{Changes, ClientWorld, Ignored, Reply};
 use crate::inventory::{
     Inventory, InventoryActor, InventoryMove, InventoryUpdate, MoveRules, MoveSequence,
 };
@@ -276,7 +276,7 @@ impl ClientWorld {
             || (sequence.is_none() && !drop_submission && !self.connected)
             || error.is_some() == update.is_some()
         {
-            changes.ignored = true;
+            changes.ignore(self.unlinked().unwrap_or(Ignored::Unexpected));
             return;
         }
         if let Some(
@@ -285,7 +285,7 @@ impl ClientWorld {
         ) = update
             && projection.revision != revision
         {
-            changes.ignored = true;
+            changes.ignore(Ignored::Unexpected);
             return;
         }
         let before = self.offering();
@@ -298,11 +298,11 @@ impl ClientWorld {
         }
         if let Some(sequence) = sequence {
             let Some(pending) = self.inventory_moves.pending.front() else {
-                changes.ignored = true;
+                changes.ignore(Ignored::Unexpected);
                 return;
             };
             if pending.sequence != sequence || pending.revision != revision {
-                changes.ignored = true;
+                changes.ignore(Ignored::Unexpected);
                 return;
             }
             let matches = error.is_none()

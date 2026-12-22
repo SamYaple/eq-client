@@ -1,7 +1,7 @@
 //! The player's own control as the world keeps it: the session's
 //! interpreted stun, and the posture owner's unconsciousness with the HP
 //! basis it accepted. [`Control`] owns both.
-use super::{Changes, Notice};
+use super::{Changes, Ignored, Notice};
 use crate::control::{HitPointBasis, StunState};
 
 /// The posture owner's interpreted control and its optional accepted HP
@@ -81,7 +81,7 @@ impl Control {
                     || revision == control.revision && control.unconscious != unconscious
             })
         {
-            news.ignored = true;
+            news.ignore(Ignored::ByDesign);
             return;
         }
         let previous = self.unconscious();
@@ -103,7 +103,7 @@ impl Control {
     /// deliberately not a second client-side timer or control authority.
     pub(super) fn project_stun(&mut self, revision: u64, state: StunState, news: &mut Changes) {
         if self.stun.is_some_and(|(current, _)| revision <= current) {
-            news.ignored = true;
+            news.ignore(Ignored::ByDesign);
             return;
         }
         let previous = self.stun_state();

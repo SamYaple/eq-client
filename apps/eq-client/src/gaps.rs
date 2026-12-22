@@ -128,6 +128,14 @@ mod tests {
         assert_eq!(gap.opcode, 0x497c);
         assert_eq!(gap.kind, gaps::Kind::UnknownKind { kind: 8 });
         assert_eq!(gap.sample.as_deref(), Some("00ff"));
+        let mut dropped = library_record();
+        dropped["kind"] = serde_json::json!({"type": "dropped", "reason": "a repeat"});
+        assert_eq!(
+            network_gap(&dropped).unwrap().kind,
+            gaps::Kind::Dropped {
+                reason: "a repeat".into()
+            }
+        );
         let mut newer = library_record();
         newer["kind"] = serde_json::json!({"type": "something_new", "x": 1});
         assert_eq!(network_gap(&newer).unwrap().kind, gaps::Kind::Other);

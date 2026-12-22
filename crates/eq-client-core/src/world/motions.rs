@@ -3,7 +3,7 @@
 //! latest cast each one completed, the player's own included. The casts
 //! under way are kept only to tell a completion from a stray landing. All
 //! are the zone's, so they go with a spawn that leaves and with the zone.
-use super::{CastNews, Changes, ClientWorld};
+use super::{CastNews, Changes, ClientWorld, Ignored};
 use crate::{SpellUpdate, combat::Animation};
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,7 @@ impl ClientWorld {
     /// the player.
     pub(super) fn motion_news(&mut self, animation: Animation, changes: &mut Changes) {
         if !self.in_view(animation.spawn_id) {
-            changes.ignored = true;
+            changes.ignore(Ignored::ByDesign);
             return;
         }
         self.motion_count = self.motion_count.wrapping_add(1);

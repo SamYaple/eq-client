@@ -113,12 +113,12 @@ The date of the last report is kept in the client's settings directory, so the
 weekly wait carries over between runs.
 
 Every session also counts, in `gaps/` in the settings directory, each server
-message it dropped or could not read and each kind of world news it does not
-show yet. These are the gaps between this client and the original;
-`--gap-report` lists them. Only the newest 50 files are kept. They stay on
-your machine: a sample from a zone may hold what other players said or their
-names, so the report leaves samples out unless `--samples` asks for them.
-Never commit the files to a repository.
+message it dropped or could not read, and each kind of world news it dropped,
+with the reason, or does not show yet. These are the gaps between this client
+and the original; `--gap-report` lists them. Only the newest 50 files are kept.
+They stay on your machine: a sample from a zone may hold what other players
+said or their names, so the report leaves samples out unless `--samples` asks
+for them. Never commit the files to a repository.
 
 ## Settings and quality of life
 

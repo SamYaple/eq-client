@@ -1,6 +1,8 @@
 //! News about the player's spells: gems and the book, casts, buffs and
 //! lasting effects, and spellbook changes.
-use super::{CastNews, Changes, ClientWorld, InterruptPrint, Notice, OtherCaster, SpellCatalog};
+use super::{
+    CastNews, Changes, ClientWorld, Ignored, InterruptPrint, Notice, OtherCaster, SpellCatalog,
+};
 use crate::{BookActionStatus, Buff, BuffUpdate, SpellEffect, SpellUpdate, buffs::Landing};
 use std::time::Instant;
 
@@ -143,7 +145,7 @@ impl ClientWorld {
             }
             self.casting.pend(spell_id);
         } else {
-            changes.ignored = true;
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
         }
     }
 
@@ -152,7 +154,7 @@ impl ClientWorld {
         if self.connected && !self.dying.dead() && self.casting.pending == Some(spell_id) {
             self.casting.pending = None;
         } else {
-            changes.ignored = true;
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
         }
     }
 
@@ -161,7 +163,7 @@ impl ClientWorld {
         if self.connected && !self.dying.dead() && self.casting.pending.is_none() {
             self.casting.late_begin(requested_spell);
         } else {
-            changes.ignored = true;
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
         }
     }
 
@@ -195,7 +197,7 @@ impl ClientWorld {
                 released_cast: spell_id.is_some(),
             });
         } else {
-            changes.ignored = true;
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
         }
     }
 
@@ -213,7 +215,7 @@ impl ClientWorld {
                 string_id,
             });
         } else {
-            changes.ignored = true;
+            changes.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
         }
     }
 
@@ -259,7 +261,7 @@ impl ClientWorld {
             }
             self.buff_disagreements(changes);
         } else {
-            changes.ignored = true;
+            changes.ignore(self.about_another());
         }
     }
 
@@ -290,7 +292,7 @@ impl ClientWorld {
                 self.buffs.end_receive_frame();
             }
         } else {
-            changes.ignored = true;
+            changes.ignore(Ignored::ByDesign);
         }
     }
 

@@ -104,6 +104,57 @@ pub enum Reply {
     UnderworldRefused,
 }
 
+/// Why the world ignored an update, as the place that ignored it says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ignored {
+    /// Nothing is lost: the original client leaves it unsaid too, a newer
+    /// word overtook it, or what it ends is over already. Not a gap.
+    ByDesign,
+    /// It came during a zone change.
+    ZoneChange,
+    /// It came while not connected.
+    NotConnected,
+    /// It came before the zone let the player in.
+    NotAdmitted,
+    /// It came while the player was dead.
+    Dead,
+    /// It was for an earlier zone entry, connection or list.
+    Earlier,
+    /// Nothing waited for it, or it does not fit what the world holds.
+    Unexpected,
+    /// It was about another spawn, whose state of this kind is not kept.
+    AboutAnother,
+    /// This client or server type has no use for it.
+    Unsupported,
+}
+
+impl Ignored {
+    /// Why the news was lost, in the gap file's fixed words; none when
+    /// nothing is lost.
+    #[must_use]
+    pub const fn lost(self) -> Option<&'static str> {
+        Some(match self {
+            Self::ByDesign => return None,
+            Self::ZoneChange => "it came during a zone change",
+            Self::NotConnected => "it came while not connected",
+            Self::NotAdmitted => "it came before the zone let the player in",
+            Self::Dead => "it came while the player was dead",
+            Self::Earlier => "it was for an earlier zone entry, connection or list",
+            Self::Unexpected => "nothing waited for it",
+            Self::AboutAnother => "it was about another spawn",
+            Self::Unsupported => "this client or server type has no use for it",
+        })
+    }
+}
+
+impl Changes {
+    /// Marks the update as ignored, and why.
+    pub(super) const fn ignore(&mut self, why: Ignored) {
+        self.ignored = true;
+        self.ignored_why = Some(why);
+    }
+}
+
 /// What an update changed that a front end must redo.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[allow(
@@ -179,10 +230,13 @@ pub struct Changes {
     pub spawn_effect: Option<crate::effects::Effect>,
     /// Answers to the front end's own requests.
     pub replies: Vec<Reply>,
-    /// The update was for an earlier admission, or came when the world takes
-    /// no such news, so nothing changed.
+    /// The update changed nothing of what it is about. Set by
+    /// `Changes::ignore`, which says why.
     pub ignored: bool,
+    /// Why it was ignored, for the session's gap file
+    /// ([`ClientWorld::left`](super::ClientWorld::left)).
+    pub ignored_why: Option<Ignored>,
     /// The kind of news the world heard but does not show yet, by its name
-    /// alone, for the session's gap file ([`crate::gaps`]).
+    /// alone, for the session's gap file ([`ClientWorld::left`](super::ClientWorld::left)).
     pub unshown: Option<&'static str>,
 }

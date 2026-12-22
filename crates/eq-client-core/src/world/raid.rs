@@ -15,7 +15,7 @@
 //! enter, and the leader's own answer follows their request. [`Raids`] owns
 //! what the world keeps of raids and follows their news itself.
 use super::{
-    Changes, ClientWorld, Notice, Party,
+    Changes, ClientWorld, Ignored, Notice, Party,
     group::{named, party},
 };
 use crate::PlayerState;
@@ -302,7 +302,10 @@ impl ClientWorld {
                 arguments: arguments.clone(),
             });
         } else {
-            news.ignored = true;
+            news.ignore(
+                self.out_of_admission(refused.session_id)
+                    .unwrap_or(Ignored::Unexpected),
+            );
         }
     }
 }

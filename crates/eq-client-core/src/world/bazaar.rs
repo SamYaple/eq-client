@@ -1,5 +1,5 @@
 //! Read-only search intentions and received facts for one admission.
-use super::{Changes, ClientWorld};
+use super::{Changes, ClientWorld, Ignored};
 use crate::{Capability, ClientCommand, SpawnKind, bazaar, stamp::Stamp};
 use bazaar::{BazaarAnswer, BazaarCommand, BazaarCriteria, BazaarEvent, BazaarListing};
 use std::{
@@ -292,7 +292,7 @@ impl ClientWorld {
     pub(super) fn bazaar_event(&mut self, event: &BazaarEvent, now: Instant, news: &mut Changes) {
         if !self.in_world() || !self.bazaar_ui_supported() || !self.can(Capability::BazaarSearching)
         {
-            news.ignored = true;
+            news.ignore(self.out_of_phase().unwrap_or(Ignored::Unsupported));
             return;
         }
         let identities = match event {
@@ -322,7 +322,7 @@ impl ClientWorld {
                 self.bazaar.revision = self.bazaar.revision.wrapping_add(1);
             }
             _ if self.bazaar.receive(event, now, &identities) => {}
-            _ => news.ignored = true,
+            _ => news.ignore(Ignored::Unexpected),
         }
     }
 
@@ -332,7 +332,10 @@ impl ClientWorld {
         news: &mut Changes,
     ) {
         if !self.accepts_reply(answer.session_id) || self.bazaar.status != BazaarStatus::Waiting {
-            news.ignored = true;
+            news.ignore(
+                self.out_of_reply(answer.session_id)
+                    .unwrap_or(Ignored::Unexpected),
+            );
             return;
         }
         let BazaarAnswer::Refused { reason } = &answer.event;

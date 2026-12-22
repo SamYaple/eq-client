@@ -39,6 +39,7 @@ mod moving;
 mod notice;
 mod p99_gems;
 mod pet_buffs;
+mod phase;
 mod place;
 mod popup;
 mod raid;
@@ -58,7 +59,7 @@ mod zone;
 pub use bazaar::{BazaarRequest, BazaarSearch, BazaarStatus};
 pub use cast_begin::{BeginSpell, OtherCastBegin};
 pub use casting::{CastNews, Casting, Cooldowns, NoSpells, SpellCatalog, SpellTiming};
-pub use changes::{Changes, Moved, Reply, Reset};
+pub use changes::{Changes, Ignored, Moved, Reply, Reset};
 pub use group::{Group, GroupNotice};
 pub use guild::GuildInvitation;
 pub use held_models::HeldModelEstimate;
@@ -788,7 +789,7 @@ impl ClientWorld {
                     self.zone.weather = Some(*weather);
                     self.zone.weather_revision=self.zone.weather_revision.wrapping_add(1);
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::ZoneDescription(description) => self.described(description),
@@ -831,7 +832,7 @@ impl ClientWorld {
                     && self.session_id == Some(accepted.session_id)
                     && self.moving.speed_inputs_accepted(*accepted))
                 {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(accepted.session_id).unwrap_or(Ignored::ByDesign));
                 }
             }
             WorldEvent::ControlAnswer(answer) => self.control_answer(answer, news),
@@ -862,7 +863,7 @@ impl ClientWorld {
                 } else if self.in_world() {
                     news.camera_shake = Some((*duration, *intensity));
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
 
@@ -871,14 +872,14 @@ impl ClientWorld {
                 if self.in_world() {
                     news.marquee = Some(marquee.clone());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::PopupOpened(offer) => {
                 if self.in_world() && self.accepts_reply(offer.session_id) && self.popup.is_new(offer) {
                     self.popup.offer(offer);
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(offer.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::PopupAnswer(answer) => self.popup_answer(answer, news),
@@ -895,7 +896,7 @@ impl ClientWorld {
                 if self.in_world() && self.accepts_reply(view.session_id) && self.is_player(view.report.recipient_id) && target_matches {
                     self.player_inspection = Some(view.clone());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(view.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
 
@@ -904,7 +905,7 @@ impl ClientWorld {
                 if self.in_world() {
                     news.projectile = Some(flight.clone());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
 
@@ -914,7 +915,7 @@ impl ClientWorld {
                 } else if self.session_id.is_some() && self.accepts_zone_entry_news() && !self.transfers.pending() {
                     news.spawn_effect = Some(effect.clone());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
 
@@ -1013,7 +1014,8 @@ impl ClientWorld {
             }
             // The zone and what is in it.
             WorldEvent::BoatControl(packet) => {
-                if self.in_world() { self.zone.boat_notice = Some(*packet); }
+                if let Some(why) = self.out_of_phase() { news.ignore(why); }
+                else { self.zone.boat_notice = Some(*packet); }
             }
             WorldEvent::BoatAnswer(answer) => self.boat_answer(answer, news),
             WorldEvent::Carriers(updates) => { for update in updates { self.zone.carriers.apply(*update); } },
@@ -1107,7 +1109,7 @@ impl ClientWorld {
                 if self.connected && self.session_id.is_some() && !self.transfers.pending() {
                     self.guild.apply(update, self.player.as_ref());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::LastName { name, last_name } => self.last_name(name, last_name),
@@ -1123,7 +1125,7 @@ impl ClientWorld {
                         last_name: last_name.clone(),
                     });
                 }
-                _ => news.ignored = true,
+                _ => news.ignore(self.out_of_phase().unwrap_or(Ignored::NotAdmitted)),
             },
             // The titles the player may choose: kept, the latest replacing
             // the one before, only where the session offers them, until the
@@ -1132,7 +1134,7 @@ impl ClientWorld {
                 if self.in_world() && self.can(crate::Capability::Titling) {
                     self.zone.titles = Some(titles.clone());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unsupported));
                 }
             }
             WorldEvent::Posture { spawn_id, posture } => {
@@ -1285,7 +1287,7 @@ impl ClientWorld {
                 if self.accepts_reply(geometry.session_id) {
                     news.find_geometry = Some(geometry.clone());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_reply(geometry.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::RaidRefused(refused) => self.raid_refused(refused, news),
@@ -1335,7 +1337,7 @@ impl ClientWorld {
                 self.reconcile_pet_buffs();
             }
             WorldEvent::PetAnswer(answer) => self.pet_answer(answer, news),
-            WorldEvent::PetBuffs(buffs) => self.receive_pet_buffs(buffs, now),
+            WorldEvent::PetBuffs(buffs) => self.receive_pet_buffs(buffs, now, news),
             WorldEvent::FoodAnswer(answer) => self.food_answer(answer, news),
             WorldEvent::PoisoningAnswer(answer) => self.poisoning_answer(answer, news),
             // The server's own inventory record takes the poison out.
@@ -1345,7 +1347,7 @@ impl ClientWorld {
                         applied: answer.applied,
                     });
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
             // A book or note to read, and a request the session would not send.
@@ -1353,7 +1355,7 @@ impl ClientWorld {
                 if self.in_world() && text.window(self.generation).is_some() {
                     self.reading = Some(text.clone());
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unsupported));
                 }
             }
             WorldEvent::ReadAnswer(answer) => self.read_answer(answer, news),
@@ -1376,19 +1378,20 @@ impl ClientWorld {
                 if self.in_world() && self.session_id == Some(offer.id.session_id) {
                     self.consents.offer_resurrection(offer);
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(offer.id.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::TranslocateOffer(offer) => {
                 if self.in_world() && self.session_id == Some(offer.id.session_id) {
                     self.consents.offer_translocate(offer);
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(offer.id.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
-            // Raw decoder observations never authorize a prompt (including
+            // Nothing is lost: the session's own question follows where it
+            // asks one. Raw decoder observations never authorize a prompt (including
             // protocols whose session policy holds Sacrifice).
-            WorldEvent::SacrificeOffer(_) => news.ignored = true,
+            WorldEvent::SacrificeOffer(_) => news.ignore(Ignored::ByDesign),
             WorldEvent::SacrificeQuestion(offer) => {
                 if self.in_world() && self.session_id == Some(offer.id.session_id)
                     && offer.id.kind == ConsentKind::Sacrifice
@@ -1396,14 +1399,14 @@ impl ClientWorld {
                     let caster = self.spawn(offer.offer.caster_id).map(|spawn| spawn.state.name.clone());
                     self.consents.offer_sacrifice(offer, caster);
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(offer.id.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::DuelOffer(question) => {
                 if self.in_world() && self.session_id == Some(question.id.session_id) {
                     self.consents.challenge(*question);
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(question.id.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
             WorldEvent::OfferAnswer(answer) => {
@@ -1420,7 +1423,7 @@ impl ClientWorld {
                         let bearing = self.yell_bearing(*spawn_id);
                         news.notices.push(Notice::YellForHelp { name, bearing });
                     }
-                    _ => news.ignored = true,
+                    _ => news.ignore(self.out_of_phase().unwrap_or(Ignored::ByDesign)),
                 }
             }
             // The program adds the player's own rise to the base stat with
@@ -1434,7 +1437,7 @@ impl ClientWorld {
                     });
                 }
                 Ok(id) if self.in_world() && self.is_player(id) => {}
-                _ => news.ignored = true,
+                _ => news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected)),
             },
             // The Titanium program says each coin with the giver's name and
             // always plays sound 0x8d (read R49-6g); elsewhere only the coins
@@ -1458,14 +1461,18 @@ impl ClientWorld {
             }
             WorldEvent::Reward(reward) => {
                 let coins = reward.coins;
-                if self.in_world() && coins != crate::Coins::default() {
+                if let Some(why) = self.out_of_phase() {
+                    news.ignore(why);
+                } else if coins != crate::Coins::default() {
                     news.notices.push(Notice::Reward(coins));
                 }
             }
             // `EQEmu`'s fixed sound record is a quest reward of nothing to the
             // Titanium program, which plays its sound (read R49-6g).
             WorldEvent::Ding => {
-                if self.in_world() && prints_r49_6_lines(self.generation) {
+                if let Some(why) = self.out_of_phase() {
+                    news.ignore(why);
+                } else if prints_r49_6_lines(self.generation) {
                     news.sounds.push(crate::effects::Cue::Number(QUEST_REWARD_SOUND));
                 }
             }
@@ -1482,7 +1489,7 @@ impl ClientWorld {
                         news.notices.push(Notice::ConsentExpired(id.kind));
                     }
                 } else {
-                    news.ignored = true;
+                    news.ignore(self.out_of_admission(id.session_id).unwrap_or(Ignored::Unexpected));
                 }
             }
             // Training at a guildmaster, and the practice points it spends.
@@ -1493,6 +1500,8 @@ impl ClientWorld {
                     player.practice_points = Some(*points);
                     self.zone.training_points_uncertain = false;
                     news.trade = true;
+                } else {
+                    news.ignore(Ignored::NotAdmitted);
                 }
             }
 
@@ -1516,7 +1525,7 @@ impl ClientWorld {
                 if self.accepts_reply(update.session_id) && !self.dying.dead() {
                     self.buffs.cancellation_news(update.clone());
                     news.notices.push(Notice::BuffCancellation(update.clone()));
-                } else { news.ignored = true; }
+                } else { news.ignore(self.out_of_admission(update.session_id).unwrap_or(Ignored::Unexpected)); }
             }
             WorldEvent::SpellEffect(effect) => self.spell_effect(effect, (now, spells), news),
             WorldEvent::SpellBook(book) => self.spellbook.received(book),
@@ -1604,7 +1613,7 @@ impl ClientWorld {
     fn duel_news(&mut self, update: crate::socials::DuelUpdate, news: &mut Changes) {
         use crate::socials::DuelUpdate;
         if !self.in_world() {
-            news.ignored = true;
+            news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
             return;
         }
         let name = |world: &Self, id: u16| match world.party(u32::from(id)) {
@@ -1636,7 +1645,7 @@ impl ClientWorld {
                 } else if own(self, accepter) && !own(self, challenger) {
                     DuelNotice::Begun(name(self, challenger))
                 } else {
-                    news.ignored = true;
+                    news.ignore(Ignored::ByDesign);
                     return;
                 }
             }
@@ -1653,7 +1662,7 @@ impl ClientWorld {
     fn duel_told(&self, told: crate::socials::DuelNews, news: &mut Changes) {
         use crate::socials::DuelNews;
         if !self.in_world() {
-            news.ignored = true;
+            news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
             return;
         }
         let name = |id: u16| match self.party(u32::from(id)) {
