@@ -515,7 +515,7 @@ fn the_top_down_view_keeps_its_own_pitch_and_zoom() {
     clippy::too_many_lines,
     reason = "Keep the ordered integration scenario and its assertions together"
 )]
-fn camera_input_is_consumed_over_panels_and_while_unfocused() {
+fn camera_input_is_consumed_over_panels() {
     use super::*;
     use bevy::input::mouse::MouseWheel;
     let mut app = App::new();
@@ -627,13 +627,14 @@ fn camera_input_is_consumed_over_panels_and_while_unfocused() {
     app.update();
     let state = app.world().get::<OrbitCamera>(camera).unwrap();
     assert_eq!((state.yaw, state.pitch, state.radius), previous);
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    // Losing the window lets go of the look; the wheel still zooms.
+    keys::testing::lose_window(&mut app);
     send_input(&mut app);
     app.update();
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
-    app.update();
     let state = app.world().get::<OrbitCamera>(camera).unwrap();
-    assert_eq!((state.yaw, state.pitch, state.radius), previous);
+    assert_eq!((state.yaw, state.pitch), (previous.0, previous.1));
+    assert!(state.radius < previous.2);
+    let previous = (state.yaw, state.pitch, state.radius);
     // The Mouse page's options: moving up looks the other way, and the
     // wheel no longer zooms.
     {

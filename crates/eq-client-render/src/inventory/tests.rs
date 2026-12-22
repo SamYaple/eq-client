@@ -103,7 +103,7 @@ fn merchant_selection_highlights_plain_and_skinned_slots_after_pointer_release()
 }
 
 #[test]
-fn chat_typing_and_unfocused_keys_do_not_toggle_inventory() {
+fn only_typing_keeps_the_inventory_key_from_the_game() {
     let mut app = app();
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
@@ -125,10 +125,41 @@ fn chat_typing_and_unfocused_keys_do_not_toggle_inventory() {
     windows.single_mut(world).unwrap().focused = false;
     app.update();
     assert!(
-        !app.world()
+        app.world()
             .resource::<crate::windows::Shown>()
             .is_open(crate::windows::WindowId::Inventory)
     );
+}
+
+#[test]
+fn putting_the_cursor_item_away_goes_on_while_another_window_is_in_front() {
+    use crate::online::{OnlineState, testing};
+    use eq_client_core::{ClientCommand, inventory::InventoryCommand, stamp::Stamped};
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 7, testing::player(9));
+    let mut held = crate::preview::items().remove(4);
+    held.slot = InventorySlot::CURSOR;
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![held]));
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    let mut app = app();
+    app.insert_resource(online)
+        .insert_resource(crate::outbox::Outbox::new(Some(tx)));
+    app.world_mut()
+        .resource_mut::<crate::windows::Shown>()
+        .open(crate::windows::WindowId::Inventory);
+    app.world_mut()
+        .resource_mut::<InventoryState>()
+        .actions
+        .auto_store = true;
+    crate::keys::testing::lose_window(&mut app);
+    app.update();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Move(_),
+            ..
+        }))
+    ));
 }
 
 #[test]

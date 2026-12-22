@@ -18,7 +18,7 @@ use eq_client_core::world::ClientWorld;
 /// once into [`InputReads`] before its first phase, and no phase sees it.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct InputParams<'w, 's> {
-    keys: crate::keys::Keys<'w, 's>,
+    keys: crate::keys::Keys<'w>,
     time: Option<Res<'w, Time>>,
     navigation: Res<'w, crate::navigation::NavigationKeys>,
     online: Res<'w, online::OnlineState>,
@@ -105,8 +105,8 @@ fn key_facts(keys: &crate::keys::Keys, navigation: &crate::navigation::Navigatio
         }),
         scripted: movement::commands(keys.scripted()),
         pressed,
-        focused: keys.focused(),
-        automatic: keys.automatic_input_available(),
+        focused: keys.has_keyboard(),
+        automatic: keys.has_keyboard(),
         script_walk: keys.script_walk_available(),
         script_routing: keys.script_routing(),
         script_active: keys.script_active(),

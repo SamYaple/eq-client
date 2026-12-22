@@ -2,7 +2,7 @@
 use super::{Act, Chord, KeyMap, Typing, key_name, scan_key};
 use crate::keys::Holder;
 use crate::profile_files::{CharacterProfile, Store};
-use bevy::{input::keyboard::KeyboardInput, prelude::*, window::PrimaryWindow};
+use bevy::{input::keyboard::KeyboardInput, prelude::*};
 use std::{collections::BTreeMap, fmt::Write as _};
 
 /// A primary or alternate key cell in the Keyboard page.
@@ -242,7 +242,7 @@ pub(crate) fn persist(
 }
 
 /// Captures before chat and gameplay, so the assigned key cannot also act.
-/// Escape cancels, Delete clears, and losing focus or closing Options cancels.
+/// Escape cancels, Delete clears, and closing Options cancels.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn capture(
     clicks: crate::clicks::Clicks<Assignment>,
@@ -252,7 +252,6 @@ pub(crate) fn capture(
     mut input: ResMut<ButtonInput<KeyCode>>,
     presses: Res<super::presses::Presses>,
     mut events: Option<ResMut<Messages<KeyboardInput>>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     shown: Res<crate::windows::Shown>,
     mut navigation: Option<ResMut<crate::navigation::NavigationKeys>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -271,10 +270,8 @@ pub(crate) fn capture(
     if let Some(events) = &mut events {
         events.clear();
     }
-    let focused = windows.single().is_ok_and(|window| window.focused);
     let open = shown.displayed(crate::windows::WindowId::Options);
-    if !focused
-        || !open
+    if !open
         || input.just_pressed(KeyCode::Escape)
         || (clicked.is_none() && mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]))
     {
@@ -371,17 +368,6 @@ mod tests {
         app.world_mut()
             .resource_mut::<Typing>()
             .set(Holder::Quantity, false);
-        let window = {
-            let world = app.world_mut();
-            world
-                .query_filtered::<Entity, With<PrimaryWindow>>()
-                .single(world)
-                .unwrap()
-        };
-        app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-        press(&mut app);
-        assert!(on(&app));
-        app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
         press(&mut app);
         assert!(!on(&app));
     }

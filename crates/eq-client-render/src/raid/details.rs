@@ -199,7 +199,6 @@ fn follow(
 type EditorInput<'w> = (
     Res<'w, ButtonInput<MouseButton>>,
     Res<'w, ButtonInput<KeyCode>>,
-    Option<Res<'w, crate::script::Script>>,
 );
 
 fn focus(
@@ -207,15 +206,13 @@ fn focus(
     mut focus: ResMut<InputFocus>,
     fields: Query<(Entity, &Field, &Identity, &Interaction)>,
     (online, choice, shown): (Res<OnlineState>, Res<RaidChoice>, Res<Shown>),
-    (mouse, keys, script): EditorInput,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    (mouse, keys): EditorInput,
     frames: Query<(&WindowId, &crate::windows::Frame)>,
 ) {
     let world = online.world();
-    let allowed = crate::keys::window_owns_input(&windows, script.as_deref())
-        && frames
-            .iter()
-            .any(|(id, f)| *id == WindowId::Raid && !f.minimized())
+    let allowed = frames
+        .iter()
+        .any(|(id, f)| *id == WindowId::Raid && !f.minimized())
         && !typing.has(Holder::Rebinding)
         && !typing.has(Holder::Login)
         && !typing.has(Holder::CharacterCreate)

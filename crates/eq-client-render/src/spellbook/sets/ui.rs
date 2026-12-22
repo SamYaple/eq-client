@@ -372,8 +372,7 @@ pub(crate) fn input(
         Query<(&WindowId, &Frame)>,
         Option<Res<crate::hud::messages::Messages>>,
     ),
-    (keys, clicks, closes): (
-        crate::keys::Keys,
+    (clicks, closes): (
         crate::clicks::Clicks<Action>,
         crate::clicks::Clicks<crate::skinned::Closes>,
     ),
@@ -386,7 +385,7 @@ pub(crate) fn input(
         && frames
             .iter()
             .any(|(id, frame)| *id == WindowId::Spellbook && !frame.minimized());
-    let clicked = (open && keys.window_focused())
+    let clicked = open
         .then(|| clicks.iter().copied().find(|action| action.enabled(&sets)))
         .flatten();
     // A set already being applied is the program's busy state, where

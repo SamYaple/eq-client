@@ -3,7 +3,7 @@
 use super::management::{self, Selection};
 use crate::keys::Holder;
 use crate::{
-    keys::{Typing, search, window_owns_input},
+    keys::{Typing, search},
     online::OnlineState,
     outbox::Outbox,
     profile_files::{self, Store},
@@ -14,7 +14,6 @@ use bevy::{
     clipboard::{Clipboard, ClipboardRead},
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
-    window::PrimaryWindow,
 };
 use eq_client_core::{ClientCommand, guild::GuildCommand, stamp::Stamp, world::ClientWorld};
 use std::{collections::BTreeMap, time::Instant};
@@ -247,10 +246,6 @@ pub(crate) fn focus(
     mut state: Option<ResMut<State>>,
     mut typing: ResMut<Typing>,
     (shown, mouse): (Res<Shown>, Res<ButtonInput<MouseButton>>),
-    (windows, script): (
-        Query<&Window, With<PrimaryWindow>>,
-        Option<Res<crate::script::Script>>,
-    ),
     frames: Query<(&WindowId, &Frame)>,
     fields: Query<(&Field, &Interaction)>,
     online: Option<Res<OnlineState>>,
@@ -261,7 +256,6 @@ pub(crate) fn focus(
         return;
     };
     let available = shown.displayed(WindowId::Guild)
-        && window_owns_input(&windows, script.as_deref())
         && frames
             .iter()
             .any(|(id, f)| *id == WindowId::Guild && !f.minimized())

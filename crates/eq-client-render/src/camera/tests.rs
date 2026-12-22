@@ -221,7 +221,7 @@ fn free_camera_crosses_walls_and_floor_and_returns_to_the_current_player() {
 }
 
 #[test]
-fn free_camera_respects_typing_focus_and_vertical_keys() {
+fn free_camera_respects_typing_and_vertical_keys() {
     let (mut app, camera, _) = free_app();
     // A text field other than the chat line keeps even the F-keys.
     app.world_mut()
@@ -248,23 +248,6 @@ fn free_camera_respects_typing_focus_and_vertical_keys() {
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
         .set(Holder::Quantity, false);
-    let window = app
-        .world_mut()
-        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
-        .single(app.world())
-        .unwrap();
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    press(&mut app, KeyCode::F9);
-    assert!(app.world().get::<FreeCamera>(camera).is_some());
-    press(&mut app, KeyCode::KeyW);
-    assert!(
-        app.world()
-            .get::<Transform>(camera)
-            .unwrap()
-            .translation
-            .abs_diff_eq(before, 1e-5)
-    );
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
     press(&mut app, KeyCode::PageUp);
     let up = app.world().get::<Transform>(camera).unwrap().translation;
     assert!(up.y > before.y && (up.z - before.z).abs() < 1e-5);
@@ -609,7 +592,7 @@ fn losing_the_focus_ends_the_look() {
         .unwrap();
     // Even a focus round trip in one frame ends the native hold.
     for focused in [false, true] {
-        world.write_message(WindowFocused { window, focused });
+        world.write_message(bevy::window::WindowFocused { window, focused });
     }
     for _ in 0..2 {
         app.update();

@@ -36,7 +36,7 @@ fn input(
     (reset, dismiss): (Clicks<ResetPosition>, Clicks<Dismiss>),
     mut menu: ResMut<ContextMenu>,
 ) {
-    let window = windows.single().ok().filter(|w| w.focused);
+    let window = windows.single().ok();
     if let Some((panel, frame)) = menu.0 {
         let visible = frames
             .get(frame)

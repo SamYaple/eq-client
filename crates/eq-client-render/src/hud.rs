@@ -639,7 +639,7 @@ pub(super) fn actions(
     real: crate::real_clock::RealClock,
 ) {
     use super::keys::Act;
-    if !online.world().connected() || online.world().is_dead() || !keys.focused() {
+    if !online.world().connected() || online.world().is_dead() || !keys.has_keyboard() {
         right_click.pressed.cancel();
         return;
     }

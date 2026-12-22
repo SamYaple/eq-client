@@ -414,6 +414,17 @@ fn ordinary_destroy_button_and_dialog_yes_no_share_the_confirmation_owner() {
     );
     assert!(rx.try_recv().is_err());
     crate::clicks::testing::click(&mut app, select);
+    // The question waits while another window is in front.
+    crate::keys::testing::lose_window(&mut app);
+    app.update();
+    app.update();
+    assert!(
+        app.world()
+            .resource::<InventoryState>()
+            .destruction
+            .selecting()
+    );
+    assert!(rx.try_recv().is_err());
     crate::clicks::testing::click(&mut app, yes);
     app.update();
     assert!(matches!(

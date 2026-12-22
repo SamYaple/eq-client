@@ -12,7 +12,6 @@ use bevy::{
     clipboard::{Clipboard, ClipboardRead},
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
-    window::PrimaryWindow,
 };
 
 #[derive(Component)]
@@ -42,20 +41,16 @@ pub(crate) enum SearchBox {
 #[derive(Component)]
 pub(crate) struct WatchList;
 
-/// Claim text input before chat sees the same frame's keys. Clicking elsewhere,
-/// closing the map or losing desktop focus releases it.
+/// Claim text input before chat sees the same frame's keys. Clicking elsewhere
+/// or closing the map releases it.
 pub(crate) fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     shown: Res<Shown>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     boxes: Query<(&Interaction, &SearchBox)>,
     mut view: ResMut<MapView>,
     mut typing: ResMut<Typing>,
 ) {
-    if !shown.displayed(WindowId::Map)
-        || !windows.single().is_ok_and(|window| window.focused)
-        || boxes.is_empty()
-    {
+    if !shown.displayed(WindowId::Map) || boxes.is_empty() {
         typing.set(Holder::MapSearch, false);
         return;
     }

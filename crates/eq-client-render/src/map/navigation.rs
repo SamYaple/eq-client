@@ -35,11 +35,6 @@ impl Gesture {
                 {
                     pressed = self.cursor;
                 }
-                WindowEvent::WindowFocused(event) if event.window == window && !event.focused => {
-                    self.cursor = None;
-                    self.drag = None;
-                    pressed = None;
-                }
                 _ => (),
             }
         }
@@ -124,12 +119,7 @@ pub(crate) fn input(
         .and_then(|(input, pointer)| input.left_at(canvas?.0, *pointer))
         .map(|at| at * window.scale_factor());
     let context = scripted
-        .or_else(|| {
-            window
-                .focused
-                .then(|| window.physical_cursor_position())
-                .flatten()
-        })
+        .or_else(|| window.physical_cursor_position())
         .zip(canvas);
     let Some((cursor, (canvas, node, transform))) =
         context.filter(|_| shown.displayed(WindowId::Map))
@@ -170,6 +160,7 @@ pub(crate) fn input(
         // Labels are selected only while the toolbar is open, as the
         // program selects them (0x5332f1).
         if let Some(drag) = gesture.drag.take()
+            && mouse.just_released(MouseButton::Left)
             && drag.bare
             && shown.displayed(WindowId::MapToolbar)
             && drag.canvas == canvas

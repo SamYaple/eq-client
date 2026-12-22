@@ -589,10 +589,6 @@ pub(super) fn input(
         drag.active = None;
         return;
     };
-    if !crate::keys::window_owns_input(&windows, script.as_deref()) {
-        drag.active = None;
-        return;
-    }
     for Minimize(frame) in minimizes.iter() {
         let Ok((mut node, _, _, mut state)) = frames.get_mut(*frame) else {
             continue;
@@ -658,11 +654,8 @@ pub(super) fn input(
             return;
         }
         Some(sample.at)
-    } else if window.focused {
-        window.physical_cursor_position()
     } else {
-        drag.active = None;
-        return;
+        window.physical_cursor_position()
     };
     if mouse.just_released(MouseButton::Left) || !mouse.pressed(MouseButton::Left) {
         drag.active = None;

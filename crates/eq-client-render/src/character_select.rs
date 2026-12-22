@@ -63,7 +63,7 @@ pub(super) fn update(
         Res<crate::ViewerSettings>,
     ),
 ) {
-    let focused = keys.focused();
+    let focused = keys.has_keyboard();
     let keys = navigation.sample(&keys.input);
     // The world's characters, or the preview's, until a character is in.
     let visible = front.screen(&online) == crate::login::Screen::Characters && !editor.active();

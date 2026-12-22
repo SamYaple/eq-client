@@ -100,7 +100,7 @@ pub(super) fn platform(
     else {
         return;
     };
-    if state.focused
+    if state.editing
         && let Some(ime) = output.platform_output.ime
     {
         let point = node.content_box().min

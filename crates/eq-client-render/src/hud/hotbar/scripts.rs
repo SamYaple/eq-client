@@ -301,10 +301,7 @@ pub(crate) fn input(
     mut commands: Commands,
     keys: crate::keys::Keys,
     clicks: crate::clicks::Clicks<Slot>,
-    (mouse, windows): (
-        Res<ButtonInput<MouseButton>>,
-        Query<&Window, With<bevy::window::PrimaryWindow>>,
-    ),
+    mouse: Res<ButtonInput<MouseButton>>,
     slots: Query<(&Slot, &Interaction)>,
     (bindings, profile): (Res<Bindings>, Res<Profile>),
     (online, settings): (Res<crate::online::OnlineState>, Res<crate::ViewerSettings>),
@@ -335,9 +332,6 @@ pub(crate) fn input(
         script.is_some(),
         &mut chat,
     ) {
-        return;
-    }
-    if !windows.single().is_ok_and(|window| window.focused) {
         return;
     }
     let right = mouse.just_pressed(MouseButton::Right)

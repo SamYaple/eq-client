@@ -257,7 +257,7 @@ pub(super) fn update(
     });
     let world = super::online::world(online.as_deref());
     selection.receive_reply(world.book_action_revision());
-    let accepts_input = keys.focused();
+    let accepts_input = keys.has_keyboard();
     let open = shown.is_open(super::windows::WindowId::Spellbook);
     for mut node in &mut frames {
         node.display = if open { Display::Flex } else { Display::None };

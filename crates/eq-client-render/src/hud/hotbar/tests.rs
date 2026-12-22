@@ -414,7 +414,7 @@ fn choose_editing_keys(app: &mut App) {
 }
 
 #[test]
-fn binding_and_clearing_requires_focused_non_chat_input() {
+fn binding_and_clearing_requires_non_chat_input() {
     let mut app = App::new();
     crate::keys::testing::install(&mut app);
     choose_editing_keys(&mut app);
@@ -434,16 +434,8 @@ fn binding_and_clearing_requires_focused_non_chat_input() {
         .init_resource::<crate::chat::ChatState>()
         .insert_resource(online)
         .add_systems(Update, update);
-    let window = app
-        .world_mut()
-        .spawn((
-            Window {
-                focused: true,
-                ..default()
-            },
-            bevy::window::PrimaryWindow,
-        ))
-        .id();
+    app.world_mut()
+        .spawn((Window::default(), bevy::window::PrimaryWindow));
     let gem = app
         .world_mut()
         .spawn((Interaction::Hovered, Pickable(Source::Gem(4))))
@@ -507,13 +499,6 @@ fn binding_and_clearing_requires_focused_non_chat_input() {
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
         .composing = false;
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    app.update();
-    assert_eq!(
-        app.world().resource::<Bindings>().0[0],
-        Some(Action::Gem(4))
-    );
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
     app.update();
     assert_eq!(app.world().resource::<Bindings>().0[0], None);
 }

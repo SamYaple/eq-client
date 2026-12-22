@@ -4,7 +4,7 @@ use crate::{OrbitCamera, camera, options, windows};
 use bevy::{
     input::mouse::{MouseButtonInput, MouseMotion},
     prelude::*,
-    window::{PrimaryWindow, WindowFocused},
+    window::PrimaryWindow,
 };
 
 #[derive(Default)]
@@ -21,7 +21,6 @@ pub(crate) fn orbit_input(
     mut drag: Local<Drag>,
     mut buttons: MessageReader<MouseButtonInput>,
     mut motion: MessageReader<MouseMotion>,
-    mut focus: MessageReader<WindowFocused>,
     keyboard: Res<ButtonInput<KeyCode>>,
     held: Res<ButtonInput<MouseButton>>,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
@@ -34,14 +33,8 @@ pub(crate) fn orbit_input(
 ) {
     let window = windows.single().ok();
     let primary = window.map(|(entity, _)| entity);
-    let lost_focus = focus
-        .read()
-        .any(|event| Some(event.window) == primary && !event.focused);
     let listed = preview.showing().then_some(preview.shown).flatten();
-    let available = listed.is_some()
-        && window.is_some_and(|(_, window)| window.focused)
-        && !lost_focus
-        && !keyboard.just_pressed(KeyCode::Escape);
+    let available = listed.is_some() && !keyboard.just_pressed(KeyCode::Escape);
     if !available || drag.listed != listed || !held.pressed(MouseButton::Right) {
         drag.held = false;
     }
@@ -49,6 +42,7 @@ pub(crate) fn orbit_input(
     for event in buttons.read().filter(|event| Some(event.window) == primary) {
         if event.button == MouseButton::Right {
             drag.held = event.state.is_pressed()
+                && held.pressed(MouseButton::Right)
                 && available
                 && window
                     .and_then(|(_, window)| window.physical_cursor_position())

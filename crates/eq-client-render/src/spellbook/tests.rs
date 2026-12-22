@@ -393,16 +393,7 @@ fn deletion_buttons_require_confirmation_and_keep_queued_state_when_closed() {
         })
         .add_systems(Startup, |mut commands: Commands| spawn(&mut commands))
         .add_systems(Update, update);
-    let window = app
-        .world_mut()
-        .spawn((
-            Window {
-                focused: true,
-                ..default()
-            },
-            PrimaryWindow,
-        ))
-        .id();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
     app.update();
     let world = app.world_mut();
     let row = world
@@ -460,12 +451,11 @@ fn deletion_buttons_require_confirmation_and_keep_queued_state_when_closed() {
     click(&mut app, button(Action::Confirm));
     assert!(receiver.try_recv().is_err());
     click(&mut app, button(Action::Select));
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    // The question waits while another window is in front.
+    crate::keys::testing::lose_window(&mut app);
     app.update();
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
-    click(&mut app, button(Action::Confirm));
+    app.update();
     assert!(receiver.try_recv().is_err());
-    click(&mut app, button(Action::Select));
     click(&mut app, button(Action::Confirm));
     assert!(matches!(
         receiver.try_recv().unwrap(),
@@ -702,18 +692,7 @@ fn opening_book_shows_server_slots_and_chat_typing_does_not_toggle_it() {
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
         .composing = false;
-    let window = app
-        .world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())
-        .unwrap();
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    *app.world_mut().get_mut::<Interaction>(gem).unwrap() = Interaction::None;
-    app.update();
-    crate::clicks::testing::click(&mut app, gem);
-    assert!(rx.try_recv().is_err());
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
-    // Returning focus does not replay a previously held click.
+    // Closing the text entry does not replay the earlier click.
     app.update();
     assert!(rx.try_recv().is_err());
     *app.world_mut().get_mut::<Interaction>(gem).unwrap() = Interaction::None;

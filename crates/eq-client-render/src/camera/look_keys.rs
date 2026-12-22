@@ -123,7 +123,7 @@ pub(crate) fn look_keys(
     mut cameras: Query<&mut OrbitCamera, Without<FreeCamera>>,
     players: Query<&Transform, (With<Player>, Without<OrbitCamera>)>,
 ) {
-    let focused = keys.focused();
+    let focused = keys.has_keyboard();
     let input = navigation.sample(&keys.input);
     let look_key = |act| focused && keys.map.held_exactly(&input, act);
     hold.follow(look_key(Act::LookUp), look_key(Act::LookDown));

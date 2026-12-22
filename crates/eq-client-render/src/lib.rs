@@ -1306,7 +1306,7 @@ fn move_player(
     let Ok((mut camera, free)) = cameras.single_mut() else {
         return;
     };
-    let accepts_input = keys.focused() && !free;
+    let accepts_input = keys.has_keyboard() && !free;
     let (horizontal, vertical) = if accepts_input {
         (
             keys.map

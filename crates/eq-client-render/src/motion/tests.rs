@@ -1865,12 +1865,6 @@ fn follow_kind_to(app: &mut App, origin: Vec3, distance: f32, kind: eq_client_co
         .follow_asked = Some(FollowAsked);
 }
 
-fn unfocus(app: &mut App) {
-    let world = app.world_mut();
-    let mut windows = world.query::<&mut Window>();
-    windows.single_mut(world).unwrap().focused = false;
-}
-
 #[test]
 fn level_swimming_and_follow_reenter_water_after_a_surface_exit() {
     use eq_client_assets::regions::{Liquid as AssetLiquid, ZoneRegions};
@@ -1889,7 +1883,7 @@ fn level_swimming_and_follow_reenter_water_after_a_surface_exit() {
         let origin = Vec3::new(0.0, -0.001, 0.0);
         if following {
             follow_to(&mut app, origin, 60.0);
-            unfocus(&mut app);
+            crate::keys::testing::lose_window(&mut app);
         } else {
             online::testing::place(
                 &mut app.world_mut().resource_mut::<online::OnlineState>(),
@@ -2636,52 +2630,41 @@ fn right_press_with_held_w_moves_along_the_existing_camera_and_repress_recapture
 }
 
 #[test]
-fn idle_right_press_over_ui_or_without_focus_owns_no_facing() {
-    for over_ui in [true, false] {
-        let (mut app, receiver, camera, player) = mouse_look_app();
-        app.world_mut().get_mut::<OrbitCamera>(camera).unwrap().yaw = 0.83;
-        if over_ui {
-            app.world_mut()
-                .resource_mut::<crate::chat::ChatState>()
-                .hovered = true;
-        } else {
-            let world = app.world_mut();
-            world
-                .query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>()
-                .single_mut(world)
-                .unwrap()
-                .focused = false;
-        }
-        app.update();
-        let before = app.world().get::<Transform>(camera).unwrap().rotation;
-        crate::camera::testing::button(&mut app, MouseButton::Right, true);
-        app.update();
-        assert!(app.world().resource::<MouseAim>().heading.is_none());
-        assert!(
-            app.world()
-                .resource::<Controls>()
-                .turn
-                .mouse_heading
-                .is_none()
-        );
-        assert!(
-            app.world()
-                .get::<Transform>(player)
-                .unwrap()
-                .rotation
-                .angle_between(turned_to(0.0))
-                < 0.001
-        );
-        assert!(
-            app.world()
-                .get::<Transform>(camera)
-                .unwrap()
-                .rotation
-                .angle_between(before)
-                < 0.001
-        );
-        assert!(receiver.try_recv().is_err());
-    }
+fn idle_right_press_over_ui_owns_no_facing() {
+    let (mut app, receiver, camera, player) = mouse_look_app();
+    app.world_mut().get_mut::<OrbitCamera>(camera).unwrap().yaw = 0.83;
+    app.world_mut()
+        .resource_mut::<crate::chat::ChatState>()
+        .hovered = true;
+    app.update();
+    let before = app.world().get::<Transform>(camera).unwrap().rotation;
+    crate::camera::testing::button(&mut app, MouseButton::Right, true);
+    app.update();
+    assert!(app.world().resource::<MouseAim>().heading.is_none());
+    assert!(
+        app.world()
+            .resource::<Controls>()
+            .turn
+            .mouse_heading
+            .is_none()
+    );
+    assert!(
+        app.world()
+            .get::<Transform>(player)
+            .unwrap()
+            .rotation
+            .angle_between(turned_to(0.0))
+            < 0.001
+    );
+    assert!(
+        app.world()
+            .get::<Transform>(camera)
+            .unwrap()
+            .rotation
+            .angle_between(before)
+            < 0.001
+    );
+    assert!(receiver.try_recv().is_err());
 }
 
 #[test]
@@ -2911,50 +2894,66 @@ fn a_rapid_mouse_reversal_during_forward_ignores_older_playback_yaw() {
     assert!((displacement.length() - 6.0 * span).abs() < 0.001);
 }
 
+/// A turn drawn from the mouse while the last sample is too recent to send it.
+fn unsent_mouse_turn() -> (App, mpsc::Receiver<ClientCommand>, Entity, Entity) {
+    let (mut app, receiver, camera, player) = mouse_look_app();
+    crate::camera::testing::button(&mut app, MouseButton::Right, true);
+    accepted(&mut app, Duration::ZERO);
+    mouse_drag(&mut app, 80.0, 0.0);
+    app.update();
+    assert!(receiver.try_recv().is_err());
+    let shown = app.world().get::<Transform>(player).unwrap().rotation;
+    assert!(shown.angle_between(turned_to(0.0)) > 0.1);
+    (app, receiver, camera, player)
+}
+
 #[test]
-fn blur_and_authoritative_placement_drop_unsent_mouse_heading() {
-    for corrected in [false, true] {
-        let (mut app, receiver, camera, player) = mouse_look_app();
-        crate::camera::testing::button(&mut app, MouseButton::Right, true);
-        app.world_mut()
-            .resource_mut::<Controls>()
-            .sample
-            .last_accepted = Instant::now();
-        mouse_drag(&mut app, 80.0, 0.0);
-        app.update();
-        assert!(receiver.try_recv().is_err());
+fn authoritative_placement_drops_unsent_mouse_heading() {
+    let (mut app, receiver, camera, player) = unsent_mouse_turn();
+    let world = app.world_mut();
+    crate::online::testing::place(
+        &mut world.resource_mut::<online::OnlineState>(),
+        world_position([0.0, 3.0, 0.0], 64.0),
+    );
+    world.resource_mut::<Controls>().reset(None);
+    app.update();
+    assert!(receiver.try_recv().is_err());
+    assert_attached_heading(&app, camera, player, 64.0);
+    app.world_mut().resource_mut::<Controls>().granted.speed = Some(6.0);
+    app.update();
+    assert!(
+        receiver.try_recv().is_err(),
+        "restoring a grant cannot revive the old press"
+    );
+    assert_attached_heading(&app, camera, player, 64.0);
+}
+
+#[test]
+fn losing_the_window_keeps_an_unsent_mouse_turn_as_letting_go_does() {
+    let sent = [false, true].map(|lost| {
+        let (mut app, receiver, _, player) = unsent_mouse_turn();
         let shown = app.world().get::<Transform>(player).unwrap().rotation;
-        assert!(shown.angle_between(turned_to(0.0)) > 0.1);
-        let expected = if corrected {
-            let world = app.world_mut();
-            crate::online::testing::place(
-                &mut world.resource_mut::<online::OnlineState>(),
-                world_position([0.0, 3.0, 0.0], 64.0),
-            );
-            world.resource_mut::<Controls>().reset(None);
-            64.0
+        if lost {
+            crate::keys::testing::lose_window(&mut app);
         } else {
-            let world = app.world_mut();
-            world
-                .query::<&mut Window>()
-                .single_mut(world)
-                .unwrap()
-                .focused = false;
-            0.0
-        };
-        app.update();
-        assert!(receiver.try_recv().is_err());
-        assert_attached_heading(&app, camera, player, expected);
-        if corrected {
-            app.world_mut().resource_mut::<Controls>().granted.speed = Some(6.0);
-            app.update();
-            assert!(
-                receiver.try_recv().is_err(),
-                "restoring a grant cannot revive the old press"
-            );
-            assert_attached_heading(&app, camera, player, expected);
+            crate::camera::testing::button(&mut app, MouseButton::Right, false);
         }
-    }
+        app.update();
+        assert!(!app.world().resource::<MouseLook>().held);
+        let kept = app.world().get::<Transform>(player).unwrap().rotation;
+        assert!(kept.angle_between(shown) < 0.001, "lost {lost}");
+        accepted(&mut app, Duration::from_secs(1));
+        app.update();
+        let ClientCommand::Step(Stamped {
+            command: StepCommand::Move(turn),
+            ..
+        }) = receiver.try_recv().unwrap()
+        else {
+            panic!("expected the turn");
+        };
+        turn.position.heading
+    });
+    assert!((sent[0] - sent[1]).abs() < 0.001, "{sent:?}");
 }
 
 #[test]
@@ -2994,15 +2993,10 @@ fn physically_held_mouse_forward_moves_each_sample_and_stops_on_either_release_o
             position = request.command.position;
             accept(&mut app, &request);
         }
-        let window = app
-            .world_mut()
-            .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
-            .single(app.world())
-            .unwrap();
         if let Some(button) = release {
             crate::camera::testing::button(&mut app, button, false);
         } else {
-            app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+            crate::keys::testing::lose_window(&mut app);
         }
         app.update();
         assert_attached_heading(&app, camera, player, position.heading);
@@ -3016,7 +3010,6 @@ fn physically_held_mouse_forward_moves_each_sample_and_stops_on_either_release_o
         let stop = stamp.on(stop);
         assert_eq!(stop.command.position, position);
         accept(&mut app, &stop);
-        app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
         app.update();
         assert!(receiver.try_recv().is_err());
     }
@@ -3537,9 +3530,7 @@ fn sample_clock(app: &mut App, now: Instant) {
 fn loss_of_focus_sends_stop_without_displacing_the_character() {
     let (mut app, receiver) = app();
     app.world_mut().resource_mut::<Controls>().sample.moving = true;
-    let world = app.world_mut();
-    let mut windows = world.query::<&mut Window>();
-    windows.single_mut(world).unwrap().focused = false;
+    crate::keys::testing::lose_window(&mut app);
     app.update();
     let ClientCommand::Step(Stamped {
         command: StepCommand::Move(request),

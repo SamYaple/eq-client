@@ -219,12 +219,10 @@ pub(crate) fn input(
         };
     }
     let open = shown.is_open(crate::windows::WindowId::Inventory)
-        && keys.window_focused()
         && *escape != crate::escape::Escape::Inventory;
     if let Some(selected) = state.ground_drop.selected.as_ref() {
         let prompt = selected.question;
-        if !keys.window_focused()
-            || !online.enabled
+        if !online.enabled
             || on_carrier
             || !selected.from_world && !open
             || now >= selected.deadline

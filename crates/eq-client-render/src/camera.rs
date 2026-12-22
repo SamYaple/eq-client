@@ -9,7 +9,7 @@ use crate::{
 };
 use bevy::input::mouse::{MouseButtonInput, MouseMotion};
 use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowFocused};
+use bevy::window::PrimaryWindow;
 use eq_client_core::movement::CollisionWorld;
 pub(crate) use look_keys::look_keys;
 /// A detached view. Its transform is the camera's alone; the orbit keeps
@@ -103,14 +103,14 @@ pub(crate) fn fly_camera(
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     use crate::keys::Act;
-    let drag = if look.held && keys.focused() {
+    let drag = if look.held && keys.has_keyboard() {
         motion.read().map(|event| event.delta).sum::<Vec2>()
     } else {
         motion.clear();
         Vec2::ZERO
     };
     let (mut movement, mut turning) = (Vec3::ZERO, 0.0);
-    if keys.focused() {
+    if keys.has_keyboard() {
         let input = navigation.sample(&keys.input);
         let held = |a, b| keys.map.held(&input, a) || keys.map.held(&input, b);
         movement.x = f32::from(held(Act::StrafeRight, Act::CameraRight))
@@ -174,16 +174,13 @@ pub(crate) struct MouseAim {
     /// Completed facing along the camera's horizontal sightline on acquisition
     /// or drag. Retained yaw defines it even at vertical pitch.
     pub(crate) heading: Option<f32>,
-    /// Focus, admission or exclusive input ownership changed.
+    /// Admission or exclusive input ownership changed.
     pub(crate) interrupted: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct LookOwnership {
     admission: Option<u64>,
-    /// A captured left press stays hidden from UI and world clicks through
-    /// release, even if the right button ends the look first.
-    left: bool,
 }
 
 /// Reads native button edges before UI focus. The button resource can then
@@ -195,7 +192,6 @@ pub(crate) fn look(
     mut buttons: ResMut<ButtonInput<MouseButton>>,
     mut ownership: Local<LookOwnership>,
     mut events: MessageReader<MouseButtonInput>,
-    mut focus: MessageReader<WindowFocused>,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     ui: windows::pointer::PointerUi,
     online: Res<online::OnlineState>,
@@ -208,17 +204,13 @@ pub(crate) fn look(
 ) {
     let window = windows.single().ok();
     let primary = window.map(|(entity, _)| entity);
-    let mut focused = window.is_some_and(|(_, window)| window.focused);
-    for event in focus.read() {
-        focused &= Some(event.window) != primary || event.focused;
-    }
     let admission = online.world().session_id();
     let playing = online.selection.is_none()
         && !online.world().is_dead()
         && !online.world().is_unconscious()
         && (!online.enabled || online.world().connected());
     let available =
-        focused && playing && !script.is_some_and(|script| script.background_owns_input());
+        window.is_some() && playing && !script.is_some_and(|script| script.background_owns_input());
     aim.acquired = false;
     aim.interrupted = !available || ownership.admission != admission;
     if aim.interrupted {
@@ -229,29 +221,28 @@ pub(crate) fn look(
         .and_then(|(_, window)| window.physical_cursor_position())
         .is_some_and(|cursor| ui.contains(cursor));
     let free = !over_ui && !chat.hovered && !items.hovered && !inventory.hovered;
-    let mut mask_left = ownership.left;
+    // A captured left press is hidden from UI and world clicks. Once taken
+    // from the buttons, its release does not show either.
+    let mut mask_left = false;
     for event in events.read().filter(|event| Some(event.window) == primary) {
         match (event.button, event.state.is_pressed()) {
             (MouseButton::Right, down) => {
-                look.right(down, available, free);
+                // A press let go of since, as the window went behind another
+                // in the same frame, takes no hold.
+                let held = buttons.pressed(MouseButton::Right)
+                    || buttons.just_released(MouseButton::Right);
+                look.right(down && held, available, free);
                 if down && look.held {
                     aim.acquired = true;
                 }
             }
             (MouseButton::Left, true) => {
                 look.left = look.held;
-                ownership.left = look.left;
-                mask_left = ownership.left;
+                mask_left = look.left;
             }
-            (MouseButton::Left, false) => {
-                look.left = false;
-                ownership.left = false;
-            }
+            (MouseButton::Left, false) => look.left = false,
             _ => {}
         }
-    }
-    if !focused {
-        ownership.left = false;
     }
     if mask_left {
         buttons.reset(MouseButton::Left);
@@ -433,10 +424,9 @@ pub(super) fn orbit_camera(
         && (!online.enabled || online.world().connected());
     let accepts_input = scripted.as_ref().is_some_and(|input| input.active)
         || windows.single().is_ok_and(|window| {
-            window.focused
-                && !window
-                    .physical_cursor_position()
-                    .is_some_and(|cursor| ui.contains(cursor))
+            !window
+                .physical_cursor_position()
+                .is_some_and(|cursor| ui.contains(cursor))
         });
     // The drag is the look's ([`look`]): once begun over the world it goes
     // on over the windows until the button is let go.
@@ -584,8 +574,17 @@ pub(super) mod testing {
             .init_resource::<ButtonInput<MouseButton>>()
             .add_message::<MouseButtonInput>()
             .add_message::<MouseMotion>()
-            .add_message::<WindowFocused>()
-            .add_systems(PreUpdate, (mouse_button_input_system, look).chain());
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<bevy::window::WindowFocused>()
+            .add_systems(
+                PreUpdate,
+                (
+                    mouse_button_input_system,
+                    crate::keys::release_on_focus_loss,
+                    look,
+                )
+                    .chain(),
+            );
     }
 
     pub(crate) fn button(app: &mut App, button: MouseButton, pressed: bool) {

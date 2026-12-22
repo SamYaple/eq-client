@@ -189,7 +189,7 @@ pub(crate) fn clicks(
     };
     let old_page = *page;
     *page = (*page).min(spreads - 1);
-    if !keys.focused()
+    if !keys.has_keyboard()
         || view.search.changed
         || inspection
             .as_deref()

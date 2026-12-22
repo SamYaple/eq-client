@@ -601,14 +601,6 @@ fn keyboard_cycles_only_rendered_entities_and_keeps_targets_until_they_are_gone(
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
         .release_escape();
-    let window = app
-        .world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())
-        .unwrap();
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    assert_eq!(press(&mut app, KeyCode::Tab, false), Some(2));
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
     assert_eq!(press(&mut app, KeyCode::Tab, false), Some(3));
     assert_eq!(press(&mut app, KeyCode::Tab, false), Some(2));
     assert_eq!(press(&mut app, KeyCode::Tab, true), Some(3));
@@ -3500,10 +3492,10 @@ fn common_escape_held_and_release_do_not_clear_a_reselected_target() {
 }
 
 #[test]
-fn common_escape_text_claim_and_lost_focus_preserve_window_and_target() {
+fn common_escape_text_claim_preserves_window_and_target() {
     use crate::windows::WindowId;
     for id in [WindowId::Inventory, WindowId::Bag(22)] {
-        for owner in 0..3 {
+        for owner in 0..2 {
             let (mut app, received) = common_escape_app(Some(id));
             match owner {
                 0 => {
@@ -3511,15 +3503,10 @@ fn common_escape_text_claim_and_lost_focus_preserve_window_and_target() {
                         .resource_mut::<crate::keys::Typing>()
                         .composing = true;
                 }
-                1 => app
+                _ => app
                     .world_mut()
                     .resource_mut::<crate::keys::Typing>()
                     .take_escape(),
-                _ => {
-                    let world = app.world_mut();
-                    let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
-                    windows.single_mut(world).unwrap().focused = false;
-                }
             }
             common_escape_key(&mut app, KeyCode::Escape, true);
             assert!(common_escape_visible(&mut app, id), "{id:?}, owner {owner}");

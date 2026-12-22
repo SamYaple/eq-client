@@ -66,7 +66,7 @@ fn pointer(
     contexts: Query<Entity, With<EditorCamera>>,
     mut events: MessageReader<WindowEvent>,
     mut output: MessageWriter<EguiInputEvent>,
-    keys: Res<ButtonInput<Key>>,
+    (keys, mouse): (Res<ButtonInput<Key>>, Res<ButtonInput<MouseButton>>),
     mut state: ResMut<State>,
     workbench: Res<Workbench>,
     shown: Res<Shown>,
@@ -86,7 +86,6 @@ fn pointer(
     // source takes the pointer and keys, read-only, for its caret and dots.
     let enabled = state.visible
         && !workbench.busy()
-        && window.focused
         && script.is_none_or(|script| script.status().phase() == crate::script::Phase::Paused);
     let modifiers = modifiers([
         keys.pressed(Key::Control),
@@ -128,7 +127,7 @@ fn pointer(
                 },
             );
         }
-        state.focused = false;
+        state.editing = false;
         state.pointer.captured = false;
         if native_focus.get() == Some(host) {
             native_focus.clear();
@@ -152,7 +151,7 @@ fn pointer(
                 let pressed = event.state.is_pressed();
                 let inside = point.is_some_and(hit);
                 if pressed && event.button == MouseButton::Left {
-                    state.focused = inside;
+                    state.editing = inside;
                     state.pointer.captured = inside;
                     if inside {
                         native_focus.set(host, FocusCause::Pressed);
@@ -203,13 +202,29 @@ fn pointer(
             _ => (),
         }
     }
+    // The button can also go up without a release, as when another window
+    // comes to the front with it held.
+    if state.pointer.captured && !mouse.pressed(MouseButton::Left) {
+        send(
+            &mut output,
+            egui::Event::PointerButton {
+                pos: point
+                    .and_then(local)
+                    .map_or(egui::Pos2::ZERO, |point| egui::pos2(point.x, point.y)),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers,
+            },
+        );
+        state.pointer.captured = false;
+    }
     state.pointer.position = point;
     let hovered = point.is_some_and(hit);
     if state.pointer.hovered && !hovered && !state.pointer.captured {
         send(&mut output, egui::Event::PointerGone);
     }
     state.pointer.hovered = hovered;
-    if state.focused {
+    if state.editing {
         commands.insert_resource(FocusedNonWindowEguiContext(context));
     } else {
         commands.remove_resource::<FocusedNonWindowEguiContext>();
@@ -246,7 +261,7 @@ fn keyboard(
     let Ok(context) = contexts.single() else {
         return;
     };
-    if !state.focused {
+    if !state.editing {
         return;
     }
     for (event, held) in events.iter().zip(snapshots(&events, &keys)) {
@@ -297,8 +312,8 @@ fn focus(
     mut contexts: Query<(&mut EguiContext, &mut EguiInput), With<EditorCamera>>,
 ) {
     for (mut context, mut input) in &mut contexts {
-        input.focused = state.focused;
-        if !state.focused {
+        input.focused = state.editing;
+        if !state.editing {
             context.get_mut().memory_mut(|memory| {
                 if let Some(id) = memory.focused() {
                     memory.surrender_focus(id);
@@ -332,16 +347,11 @@ mod tests {
             .init_resource::<Shown>()
             .init_resource::<InputFocus>()
             .init_resource::<ButtonInput<Key>>()
+            .init_resource::<ButtonInput<MouseButton>>()
             .add_message::<WindowEvent>()
             .add_message::<EguiInputEvent>()
             .add_systems(Update, pointer);
-        app.world_mut().spawn((
-            Window {
-                focused: true,
-                ..default()
-            },
-            PrimaryWindow,
-        ));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.world_mut().spawn(EditorCamera);
         let host = app
             .world_mut()
@@ -360,14 +370,17 @@ mod tests {
             .set(host, FocusCause::Pressed);
         {
             let mut state = app.world_mut().resource_mut::<State>();
-            state.focused = true;
+            state.editing = true;
             state.pointer.captured = true;
             state.pointer.hovered = true;
             state.pointer.position = Some(Vec2::ZERO);
         }
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
         app.update();
         let state = app.world().resource::<State>();
-        assert!(!state.focused && !state.pointer.captured && !state.pointer.hovered);
+        assert!(!state.editing && !state.pointer.captured && !state.pointer.hovered);
         assert!(app.world().resource::<InputFocus>().get().is_none());
         let mut cursor = MessageCursor::<EguiInputEvent>::default();
         let events: Vec<_> = cursor
@@ -387,6 +400,60 @@ mod tests {
     }
 
     #[test]
+    fn losing_the_window_ends_a_captured_drag_and_the_editor_keeps_the_keys() {
+        let mut app = App::new();
+        app.init_resource::<State>()
+            .init_resource::<Workbench>()
+            .init_resource::<Shown>()
+            .init_resource::<InputFocus>()
+            .init_resource::<ButtonInput<Key>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<WindowEvent>()
+            .add_message::<EguiInputEvent>()
+            .add_systems(Update, pointer);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn(EditorCamera);
+        app.world_mut().spawn((
+            Surface,
+            Node::default(),
+            ComputedNode {
+                size: Vec2::splat(100.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+        ));
+        app.world_mut()
+            .resource_mut::<Shown>()
+            .open(WindowId::Scripts);
+        app.world_mut().resource_mut::<Workbench>().tab = Tab::Editor;
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        {
+            let mut state = app.world_mut().resource_mut::<State>();
+            state.editing = true;
+            state.pointer.captured = true;
+        }
+        app.update();
+        assert!(app.world().resource::<State>().pointer.captured);
+        crate::keys::testing::lose_window(&mut app);
+        app.update();
+        let state = app.world().resource::<State>();
+        assert!(state.editing && !state.pointer.captured);
+        let mut cursor = MessageCursor::<EguiInputEvent>::default();
+        let releases = cursor
+            .read(app.world().resource::<Messages<EguiInputEvent>>())
+            .filter(|event| {
+                matches!(
+                    event.event,
+                    egui::Event::PointerButton { pressed: false, .. }
+                )
+            })
+            .count();
+        assert_eq!(releases, 1);
+    }
+
+    #[test]
     fn rapid_shortcuts_keep_modifiers_and_unfocused_input_is_ignored() {
         let mut app = App::new();
         app.init_resource::<State>()
@@ -396,7 +463,7 @@ mod tests {
             .add_message::<EguiInputEvent>()
             .add_systems(Update, keyboard);
         app.world_mut().spawn(EditorCamera);
-        app.world_mut().resource_mut::<State>().focused = true;
+        app.world_mut().resource_mut::<State>().editing = true;
         for event in [
             event(Key::Control, ButtonState::Pressed, None),
             event(Key::Character("a".into()), ButtonState::Pressed, Some("a")),
@@ -422,7 +489,7 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, egui::Event::Text(text) if text == "w"))
         );
-        app.world_mut().resource_mut::<State>().focused = false;
+        app.world_mut().resource_mut::<State>().editing = false;
         app.world_mut().write_message(event(
             Key::Character("x".into()),
             ButtonState::Pressed,
@@ -446,17 +513,12 @@ mod tests {
             .init_resource::<InputFocus>()
             .init_resource::<EguiClipboard>()
             .init_resource::<ButtonInput<Key>>()
+            .init_resource::<ButtonInput<MouseButton>>()
             .add_message::<WindowEvent>()
             .add_message::<KeyboardInput>()
             .add_message::<EguiInputEvent>()
             .add_systems(Update, (pointer, keyboard).chain());
-        app.world_mut().spawn((
-            Window {
-                focused: true,
-                ..default()
-            },
-            PrimaryWindow,
-        ));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.world_mut().spawn(EditorCamera);
         let host = app
             .world_mut()
@@ -478,7 +540,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<InputFocus>()
             .set(host, FocusCause::Pressed);
-        app.world_mut().resource_mut::<State>().focused = true;
+        app.world_mut().resource_mut::<State>().editing = true;
         let source = "press(\"F9\")\n";
         let script = crate::script::Script::from_program(
             crate::script::Program::parse(source, std::path::Path::new(".")).unwrap(),
@@ -491,7 +553,7 @@ mod tests {
         });
         app.update();
         let state = app.world().resource::<State>();
-        assert!(state.visible && !state.focused);
+        assert!(state.visible && !state.editing);
         assert!(app.world().resource::<InputFocus>().get().is_none());
         let mut cursor = MessageCursor::<EguiInputEvent>::default();
         assert!(

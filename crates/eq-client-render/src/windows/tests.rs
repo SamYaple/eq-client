@@ -236,14 +236,13 @@ fn scaled_drag_preserves_offset_clamps_to_viewport_and_cancels_on_focus_loss() {
     app.update();
     let node = app.world().get::<Node>(frame).unwrap();
     assert_eq!((node.left, node.top), (px(300.0), px(250.0)));
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    crate::keys::testing::lose_window(&mut app);
     app.update();
     assert!(app.world().resource::<DragState>().active.is_none());
-    {
-        let mut window = app.world_mut().get_mut::<Window>(window).unwrap();
-        window.focused = true;
-        window.set_physical_cursor_position(Some(bevy::math::DVec2::new(100.0, 100.0)));
-    }
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_physical_cursor_position(Some(bevy::math::DVec2::new(100.0, 100.0)));
     app.update();
     let node = app.world().get::<Node>(frame).unwrap();
     assert_eq!((node.left, node.top), (px(300.0), px(250.0)));

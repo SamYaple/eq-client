@@ -35,9 +35,9 @@ fn app(detached: bool, draft: &str) -> (App, std::sync::mpsc::Receiver<ClientCom
             Update,
             (|keys: Keys, mut observed: ResMut<GameInput>| {
                 *observed = GameInput {
-                    focused: keys.focused(),
+                    focused: keys.has_keyboard(),
                     slot: keys.pressed(Act::Slot(0)),
-                    forward: keys.focused()
+                    forward: keys.has_keyboard()
                         && keys.map.holding(&keys.input, &[]).held(Act::Forward),
                 };
             })

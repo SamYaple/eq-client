@@ -172,7 +172,7 @@ fn aa_key_menu_and_typed_toggle_share_current_profile_evidence() {
 }
 
 #[test]
-fn aa_opening_respects_focus_and_replaces_profile_evidence_without_carryover() {
+fn aa_opening_respects_typing_and_replaces_profile_evidence_without_carryover() {
     let aa = WindowId::AlternateAdvancement;
     let (mut app, receiver, _) = aa_window_fixture(Some(4), Some(false), false);
     app.world_mut()
@@ -183,15 +183,6 @@ fn aa_opening_respects_focus_and_replaces_profile_evidence_without_carryover() {
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
         .composing = false;
-    let world = app.world_mut();
-    let window = world
-        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
-        .single(world)
-        .unwrap();
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    aa_key(&mut app, KeyCode::KeyV);
-    assert!(!app.world().resource::<Shown>().is_open(aa));
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
     aa_key(&mut app, KeyCode::KeyV);
     assert!(app.world().resource::<Shown>().displayed(aa));
     for (session, mask) in [(8, Some(0)), (9, None)] {

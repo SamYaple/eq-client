@@ -134,9 +134,10 @@ pub(crate) fn drag_tabs(
     let Some((window, cursor)) = windows
         .single()
         .ok()
-        .filter(|window| window.focused)
         .and_then(|window| Some((window, window.physical_cursor_position()?)))
         .filter(|_| !script.as_ref().is_some_and(|script| script.pointer_owned()))
+        // A button let go of without a release ends the drag where it began.
+        .filter(|_| mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left))
     else {
         if let Some(press) = drag.press.take() {
             button.claim(press.entity);
@@ -432,12 +433,9 @@ mod tests {
         point(&mut app, 180.0, 100.0);
         app.update();
         assert!(app.world().resource::<TabDrag>().dragging());
-        let world = app.world_mut();
-        world
-            .query::<&mut Window>()
-            .single_mut(world)
-            .unwrap()
-            .focused = false;
+        crate::keys::testing::lose_window(&mut app);
+        app.update();
+        assert!(!app.world().resource::<TabDrag>().dragging());
         release(&mut app, Some(say));
         assert_eq!(groups(&app), &crate::chat::Groups::default());
         assert!(!app.world().resource::<TabDrag>().dragging());

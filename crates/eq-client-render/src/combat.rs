@@ -427,7 +427,7 @@ pub(super) fn input(
             }
         }
     }
-    if !live || !keys.focused() {
+    if !live || !keys.has_keyboard() {
         return;
     }
     // The outbox shows why a request did not leave.

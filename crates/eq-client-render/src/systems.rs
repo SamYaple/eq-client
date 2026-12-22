@@ -687,7 +687,7 @@ pub(super) fn install_overlays(app: &mut App) {
             .chain()
             .after(bevy::ui::UiSystems::Focus),
     );
-    app.add_systems(
+    app.init_resource::<crate::mouse::Handedness>().add_systems(
         PreUpdate,
         crate::mouse::handedness.before(bevy::input::InputSystems),
     );

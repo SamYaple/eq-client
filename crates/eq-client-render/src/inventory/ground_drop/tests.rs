@@ -492,7 +492,7 @@ fn world_question_expires_and_a_late_yes_cannot_answer_a_fresh_attempt() {
 
 #[test]
 fn world_question_rechecks_escape_custody_coins_and_admission_before_yes() {
-    for case in 0..5 {
+    for case in 0..4 {
         let mut online = OnlineState::new(true);
         testing::admit(&mut online, 7, testing::player(9));
         testing::empty_carried_coins(&mut online);
@@ -528,20 +528,12 @@ fn world_question_rechecks_escape_custody_coins_and_admission_before_yes() {
                     })],
                 );
             }
-            3 => {
+            _ => {
                 testing::admit(
                     &mut app.world_mut().resource_mut::<OnlineState>(),
                     8,
                     testing::player(9),
                 );
-            }
-            _ => {
-                let window = app
-                    .world_mut()
-                    .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
-                    .single(app.world())
-                    .unwrap();
-                app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
             }
         }
         app.world_mut().resource_mut::<Asked>().give(true);
@@ -549,6 +541,40 @@ fn world_question_rechecks_escape_custody_coins_and_admission_before_yes() {
         assert!(rx.try_recv().is_err(), "case {case}");
         assert!(app.world().resource::<Asked>().question().is_none());
     }
+}
+
+#[test]
+fn world_question_waits_for_its_answer_while_another_window_is_in_front() {
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 7, testing::player(9));
+    testing::empty_carried_coins(&mut online);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![cursor(17)]));
+    let request = online.world().prepare_cursor_drop().unwrap();
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut app = crate::testing::app();
+    app.insert_resource(online)
+        .insert_resource(Outbox::new(Some(tx)))
+        .add_systems(Update, input);
+    app.world_mut()
+        .resource_mut::<InventoryState>()
+        .request_world_drop(request);
+    app.update();
+    let asked = app.world().resource::<Asked>().question();
+    assert!(asked.is_some());
+    crate::keys::testing::lose_window(&mut app);
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<Asked>().question(), asked);
+    assert!(rx.try_recv().is_err());
+    app.world_mut().resource_mut::<Asked>().give(true);
+    app.update();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Drop(_),
+            ..
+        }))
+    ));
 }
 
 #[test]

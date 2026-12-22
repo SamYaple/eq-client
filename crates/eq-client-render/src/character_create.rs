@@ -280,7 +280,7 @@ pub(super) fn input(
     let Some(form) = editor.form.as_mut() else {
         return;
     };
-    if !keys.window_focused() || keys.editing_script() || form.pending.is_some() {
+    if keys.editing_script() || form.pending.is_some() {
         form.paste = None;
         return;
     }

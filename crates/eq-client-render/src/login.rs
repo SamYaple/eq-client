@@ -667,8 +667,7 @@ pub(super) fn quit(
         .any(|action| matches!(action, super::character_select::Action::Quit))
         || *escape == super::escape::Escape::Back;
     if !pressed
-        || !(keys.focused()
-            || editor.is_some_and(|editor| editor.active()) && keys.window_focused())
+        || !(keys.has_keyboard() || editor.is_some_and(|editor| editor.active()))
         || front.screen(&online) != Screen::Characters
     {
         return;

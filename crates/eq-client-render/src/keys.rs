@@ -1175,56 +1175,39 @@ impl Typing {
     }
 }
 
-/// Whether the primary window is focused or the current script can use input
-/// without native focus. Background runs must hold their per-frame guard.
-pub(crate) fn window_owns_input(
-    windows: &Query<&Window, With<PrimaryWindow>>,
-    script: Option<&crate::script::Script>,
-) -> bool {
-    windows.single().is_ok_and(|window| window.focused)
-        || script.is_some_and(crate::script::Script::unattended)
-}
-
 /// The keyboard as the game sees it: the bindings, and whether the game has
-/// the keyboard at all (the window has focus, the chat is not being typed
-/// in and no login screen is up). Systems that take keys read them through
-/// this.
+/// the keyboard at all (the chat is not being typed in and no login screen is
+/// up). Systems that take keys read them through this.
+///
+/// Whether the window is in front plays no part. A window behind another gets
+/// no keys, and [`release_on_focus_loss`] lets go of the held ones, so nothing
+/// else in the client asks.
 #[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct Keys<'w, 's> {
+pub(crate) struct Keys<'w> {
     /// The raw keyboard, for keys outside the map such as Escape and stack modifiers.
     pub(crate) input: Res<'w, ButtonInput<KeyCode>>,
     pub(crate) map: Res<'w, KeyMap>,
     pub(crate) presses: Res<'w, presses::Presses>,
     typing: Res<'w, Typing>,
-    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     script: Option<Res<'w, crate::script::Script>>,
     safe_lock: Option<Res<'w, crate::safe_lock::SafeLocked>>,
 }
 
-impl Keys<'_, '_> {
+impl Keys<'_> {
     /// Whether `/safelock` holds ([`crate::safe_lock`]).
     pub(crate) fn safe_locked(&self) -> bool {
         self.safe_lock.as_ref().is_some_and(|locked| locked.0)
     }
 
-    /// Whether native focus or the script's input policy owns the window.
-    pub(crate) fn window_focused(&self) -> bool {
-        window_owns_input(&self.windows, self.script.as_deref())
-    }
-
-    /// Whether the game has the keyboard.
-    pub(crate) fn focused(&self) -> bool {
-        self.automatic_input_available() && self.window_focused()
-    }
-
-    /// Text entry still owns input when automatic positioning runs unfocused.
-    pub(crate) fn automatic_input_available(&self) -> bool {
+    /// Whether the game has the keyboard: no text box and no login screen
+    /// holds it.
+    pub(crate) fn has_keyboard(&self) -> bool {
         self.typing.gameplay_available()
     }
 
     /// A routed walk keeps its own acts while a text field owns native keys.
     pub(crate) fn script_walk_available(&self) -> bool {
-        self.window_focused() && self.script.as_ref().is_some_and(|script| script.walking())
+        self.script.as_ref().is_some_and(|script| script.walking())
     }
 
     /// The movement acts a running script holds itself.
@@ -1281,7 +1264,7 @@ impl Keys<'_, '_> {
 
     /// Whether this frame's Escape belongs to the game, not to closing the chat.
     pub(crate) fn escape_free(&self) -> bool {
-        self.focused() && !self.typing.escape_taken()
+        self.has_keyboard() && !self.typing.escape_taken()
     }
 
     /// A separate text editor owns keys, including on the login screens.
@@ -1301,11 +1284,10 @@ impl Keys<'_, '_> {
         if self.safe_locked() && needs_to_act(act) {
             return false;
         }
-        if self.focused() {
+        if self.has_keyboard() {
             return self.map.just_pressed(&self.input, act, &self.presses);
         }
-        self.window_focused()
-            && self.typing.only_chat_line()
+        self.typing.only_chat_line()
             && !held_back_while_typing(act)
             && self.map.bound(act).any(|chord| {
                 // What the line typed it claimed, and its key is no longer
@@ -1324,7 +1306,7 @@ impl Keys<'_, '_> {
     ) -> (Vec<KeyCode>, bool) {
         let mut claimed = Vec::new();
         let mut fresh = false;
-        if self.window_focused() && !self.typing.has(Holder::Rebinding) {
+        if !self.typing.has(Holder::Rebinding) {
             for chord in self.map.bound(act) {
                 let plain_text = !chord.ctrl
                     && !chord.alt
@@ -1334,7 +1316,8 @@ impl Keys<'_, '_> {
                                 text.chars().any(|character| !character.is_control())
                             })
                     });
-                if (!self.focused() && plain_text) || !self.presses.matches(chord, &self.input) {
+                if (!self.has_keyboard() && plain_text) || !self.presses.matches(chord, &self.input)
+                {
                     continue;
                 }
                 let relevant = |event: &&KeyboardInput| {
@@ -1356,14 +1339,21 @@ impl Keys<'_, '_> {
     }
 }
 
-/// Native holds end at focus loss. A script may reassert its authored holds
-/// afterwards through its usual focus/background policy.
+/// Lets go of what the player holds as another window comes to the front: the
+/// keys, the mouse buttons and the mouse look. Nothing tells a window behind
+/// others of a button going up, so a held one would stick. Bevy lets go of the
+/// keys itself, but a frame later.
+///
+/// This is all that losing the window does. Dialogs, scripts, movement and
+/// everything else carry on as they were, and a script may hold its own keys
+/// again afterwards. `focus_reads` keeps other code from asking.
 pub(crate) fn release_on_focus_loss(
     mut focus: MessageReader<bevy::window::WindowFocused>,
     windows: Query<Entity, With<PrimaryWindow>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut buttons: ResMut<ButtonInput<MouseButton>>,
     look: Option<ResMut<crate::camera::MouseLook>>,
+    handedness: Option<ResMut<crate::mouse::Handedness>>,
 ) {
     if focus
         .read()
@@ -1373,6 +1363,9 @@ pub(crate) fn release_on_focus_loss(
         buttons.reset_all();
         if let Some(mut look) = look {
             *look = crate::camera::MouseLook::default();
+        }
+        if let Some(mut handedness) = handedness {
+            handedness.let_go();
         }
     }
 }
@@ -1396,6 +1389,28 @@ pub(crate) mod testing {
         }
         app.init_resource::<super::presses::Presses>()
             .init_resource::<super::Typing>();
+    }
+
+    /// Another window comes to the front, with all that the client does then
+    /// ([`super::release_on_focus_loss`]).
+    pub(crate) fn lose_window(app: &mut App) {
+        use bevy::ecs::system::RunSystemOnce as _;
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<bevy::window::WindowFocused>();
+        let world = app.world_mut();
+        let window = world
+            .query_filtered::<Entity, With<super::PrimaryWindow>>()
+            .single(world)
+            .unwrap();
+        if let Some(mut window) = world.get_mut::<Window>(window) {
+            window.focused = false;
+        }
+        world.write_message(bevy::window::WindowFocused {
+            window,
+            focused: false,
+        });
+        world.run_system_once(super::release_on_focus_loss).unwrap();
     }
 
     /// A test's explicit user assignment, with the same single-owner rule.

@@ -88,7 +88,7 @@ fn authored_side_keys_resume_orbit_after_background_radius_recovery() {
 }
 
 #[test]
-fn a_background_script_holding_forward_and_turn_keeps_the_input_handoff() {
+fn a_scripts_forward_and_turn_move_the_character_from_the_lock_in_a_window_behind_others() {
     let mut scene = scene(true, 0);
     focus(&mut scene, false);
     scene.step(false);
@@ -99,11 +99,14 @@ fn a_background_script_holding_forward_and_turn_keeps_the_input_handoff() {
     crate::script::Script::press_keys_for_test(&mut scene.app, &keys);
     let start = scene.owner.position();
     for _ in 0..90 {
-        scene.step(false);
+        // Held stays true, or the step would let go of the script's Forward.
+        scene.step(true);
     }
     let (state, reason, _) = scene.app.world().resource::<Controls>().melee_status();
-    assert_eq!((state, reason), ("suspended", "input_owner"));
-    assert_eq!(start, scene.owner.position());
+    assert_eq!((state, reason), ("released", "forward_or_back"));
+    let end = scene.owner.position();
+    assert_ne!(start.heading, end.heading);
+    assert!((end.x - start.x).hypot(end.y - start.y) > 1.);
 }
 
 #[test]

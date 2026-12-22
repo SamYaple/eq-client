@@ -78,7 +78,7 @@ pub(super) fn route(
         return;
     }
     *escape = match screen {
-        _ if !key || keys.escape_claimed() || !keys.window_focused() => Escape::Unused,
+        _ if !key || keys.escape_claimed() => Escape::Unused,
         Screen::World
             if keys.escape_free()
                 && (carry.as_ref().is_some_and(|carry| carry.hotkey().is_some())
@@ -100,9 +100,7 @@ pub(super) fn route(
         {
             Escape::Close(WindowId::Scripts)
         }
-        Screen::Login | Screen::Servers if !front.has_login() || !keys.window_focused() => {
-            Escape::Unused
-        }
+        Screen::Login | Screen::Servers if !front.has_login() => Escape::Unused,
         // A login under way stops; with none, an open window closes, and
         // with none of those Escape quits.
         Screen::Login if front.running() => Escape::Back,

@@ -237,9 +237,7 @@ fn release(app: &mut App, key_code: KeyCode, logical_key: Key) {
 }
 
 #[test]
-fn an_unfocused_spellbook_accepts_input_from_an_attended_local_script() {
-    use crate::script::{InputMode, Script};
-
+fn a_search_box_works_and_keeps_the_keyboard_in_a_window_behind_others() {
     let (mut app, _) = app();
     app.add_systems(Startup, |mut commands: Commands| {
         crate::spellbook::spawn(&mut commands);
@@ -247,7 +245,7 @@ fn an_unfocused_spellbook_accepts_input_from_an_attended_local_script() {
     .add_systems(Update, focus);
     let world = app.world_mut();
     world
-        .query_filtered::<&mut Window, With<PrimaryWindow>>()
+        .query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>()
         .single_mut(world)
         .unwrap()
         .focused = false;
@@ -258,13 +256,8 @@ fn an_unfocused_spellbook_accepts_input_from_an_attended_local_script() {
         .single(world)
         .unwrap();
     clicks::click(&mut app, field);
-    assert!(!app.world().resource::<Typing>().has(Holder::SpellSearch));
-    app.insert_resource(
-        Script::new(Vec::new())
-            .local_session(true)
-            .input_mode(InputMode::Attended),
-    );
-    clicks::click(&mut app, field);
+    assert!(app.world().resource::<Typing>().has(Holder::SpellSearch));
+    app.update();
     assert!(app.world().resource::<Typing>().has(Holder::SpellSearch));
 }
 

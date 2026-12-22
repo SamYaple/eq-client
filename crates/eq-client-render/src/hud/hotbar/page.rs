@@ -69,7 +69,7 @@ pub(crate) fn input(
     mut bindings: ResMut<Bindings>,
     buttons: crate::clicks::Clicks<Button>,
 ) {
-    if !keys.window_focused() || !online.world().connected() || online.world().player().is_none() {
+    if !online.world().connected() || online.world().player().is_none() {
         return;
     }
     if let Some(page) = (0_u8..10).find(|page| keys.pressed(crate::keys::Act::HotbarPage(*page))) {
@@ -248,16 +248,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_unfocused_window_cannot_select_a_page_by_key() {
+    fn a_window_behind_others_still_selects_a_page_by_key() {
         let mut fixture = pointer_tests::ordinary();
-        let world = fixture.app.world_mut();
-        world
-            .query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>()
-            .single_mut(world)
-            .unwrap()
-            .focused = false;
+        crate::keys::testing::lose_window(&mut fixture.app);
         chord(&mut fixture, &[KeyCode::ShiftLeft], KeyCode::Digit0);
-        assert_eq!(fixture.app.world().resource::<Bindings>().page(), 0);
+        assert_eq!(fixture.app.world().resource::<Bindings>().page(), 9);
         assert_eq!(fixture.requests(), []);
     }
 

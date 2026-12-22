@@ -251,7 +251,6 @@ pub(crate) fn raise(
     let Some(cursor) = windows
         .single()
         .ok()
-        .filter(|window| window.focused)
         .and_then(Window::physical_cursor_position)
     else {
         return;

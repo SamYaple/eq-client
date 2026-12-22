@@ -257,7 +257,6 @@ pub(super) fn input(
             && scene.in_view(*cursor)
             && online.enabled
             && online.in_world()
-            && keys.window_focused()
             && !keys.input.just_pressed(KeyCode::Escape)
             && !mouse.pressed(MouseButton::Right)
             && !mouse.just_released(MouseButton::Right)

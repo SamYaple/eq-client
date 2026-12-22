@@ -955,10 +955,12 @@ fn button_trace_distinguishes_passive_wait_from_authored_and_backend_edges() {
     assert_eq!(button_trace::take(&app), [Row::Owner(false)]);
     let (mut app, window, give, _) = fixture(vec![Step::Click(ClickTarget::Give)]);
     button_trace::test_observer(&mut app);
-    app.add_message::<bevy::window::WindowEvent>().add_systems(
-        PreUpdate,
-        crate::mouse::handedness.before(bevy::input::InputSystems),
-    );
+    app.init_resource::<crate::mouse::Handedness>()
+        .add_message::<bevy::window::WindowEvent>()
+        .add_systems(
+            PreUpdate,
+            crate::mouse::handedness.before(bevy::input::InputSystems),
+        );
     for ms in [0, 10, 260, 270, 300] {
         frame_at(&mut app, ms);
     }

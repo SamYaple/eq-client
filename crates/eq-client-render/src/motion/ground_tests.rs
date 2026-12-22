@@ -1955,7 +1955,7 @@ fn observe_script_speed(
     let intent = controls.intent(
         &keyboard,
         crate::keys::movement::commands(keys.scripted()),
-        keys.focused(),
+        keys.has_keyboard(),
         (0., 0.),
         None,
     );
@@ -2470,6 +2470,41 @@ fn native_ground_a_grant_hands_ordinary_motion_only_the_unspent_accepted_interva
         script_speed_frame(&mut scene, false);
     }
     assert_eq!(scene.refusals, 0);
+}
+
+/// A held key ends with the window. What the player set going does not.
+#[test]
+fn losing_the_window_ends_a_held_walk_but_not_autorun() {
+    let apart = |a: eq_client_core::WorldPosition, b: eq_client_core::WorldPosition| {
+        (a.x - b.x).hypot(a.y - b.y)
+    };
+    for autorun in [false, true] {
+        let mut scene = Scene::new(0, true);
+        for _ in 0..60 {
+            scene.step(true);
+        }
+        assert!(apart(scene.origin, scene.owner.position()) > 1.);
+        if autorun {
+            scene
+                .app
+                .world_mut()
+                .resource_mut::<Controls>()
+                .choices
+                .autorun = true;
+        }
+        crate::keys::testing::lose_window(&mut scene.app);
+        // The last steps before the stop reaches the server.
+        for _ in 0..30 {
+            scene.step(false);
+        }
+        let from = scene.owner.position();
+        for _ in 0..60 {
+            scene.step(false);
+        }
+        let moved = apart(from, scene.owner.position());
+        assert_eq!(moved > 1., autorun, "moved {moved}");
+        assert!(autorun || moved < 0.001, "moved {moved}");
+    }
 }
 
 #[test]

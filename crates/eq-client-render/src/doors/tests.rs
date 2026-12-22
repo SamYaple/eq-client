@@ -90,16 +90,8 @@ fn nearby_doors_reuse_meshes_and_disappear_on_disconnect_or_model_change() {
         .qol
         .set(eq_client_core::qol::Fix::UsePicksNearest, true);
     app.insert_resource(options);
-    let window = app
-        .world_mut()
-        .spawn((
-            Window {
-                focused: false,
-                ..default()
-            },
-            bevy::window::PrimaryWindow,
-        ))
-        .id();
+    app.world_mut()
+        .spawn((Window::default(), bevy::window::PrimaryWindow));
     app.insert_resource(state)
         .insert_resource(models)
         .init_resource::<Hinges>()
@@ -140,9 +132,6 @@ fn nearby_doors_reuse_meshes_and_disappear_on_disconnect_or_model_change() {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::KeyU);
-    app.update();
-    assert!(receiver.try_recv().is_err());
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
         .composing = true;

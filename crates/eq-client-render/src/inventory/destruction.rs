@@ -392,7 +392,6 @@ pub(crate) fn input(
     mut asked: ResMut<Asked>,
     shown: Res<crate::windows::Shown>,
     escape: Res<crate::escape::Escape>,
-    keys: crate::keys::Keys,
     options: Option<Res<crate::options::OptionsState>>,
     clicks: crate::clicks::Clicks<Action>,
     mut buttons: Query<(&Action, &mut Node)>,
@@ -416,7 +415,6 @@ pub(crate) fn input(
             .coins
             .is_some_and(|coins| !coins.current(online.world()))
         || !shown.is_open(crate::windows::WindowId::Inventory)
-        || !keys.window_focused()
         || *escape == crate::escape::Escape::Inventory;
     if invalid && state.destruction.selecting() {
         state.cancel_destruction(&mut asked);

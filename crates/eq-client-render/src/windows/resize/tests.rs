@@ -189,14 +189,7 @@ fn resize_capture_cancels_on_lifecycle_and_never_restarts_a_held_press() {
         press(&mut app, entity, Vec2::new(500.0, 200.0), 1.0);
         assert!(app.world().resource::<DragState>().active.is_some());
         match change {
-            0 => {
-                let world = app.world_mut();
-                world
-                    .query::<&mut Window>()
-                    .single_mut(world)
-                    .unwrap()
-                    .focused = false;
-            }
+            0 => crate::keys::testing::lose_window(&mut app),
             1 => {
                 app.world_mut().entity_mut(entity).insert(PositionLocked);
             }

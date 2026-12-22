@@ -75,7 +75,7 @@ pub(crate) fn form(
     if skip_input {
         front.skip_form_input = false;
     }
-    if visible && !skip_input && keys.window_focused() && !keys.editing_script() {
+    if visible && !skip_input && !keys.editing_script() {
         let pressed = buttons.iter().copied().collect::<Vec<_>>();
         let cancel = pressed.contains(&Action::Cancel);
         // Escape on the idle screen quits as Cancel does there (6.601).

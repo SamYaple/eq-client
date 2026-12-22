@@ -118,7 +118,6 @@ fn visible(mut entity: Entity, nodes: &Query<(Option<&Node>, Option<&ChildOf>)>)
 
 /// Runs before engine focused dispatch as well as after `Stage::Receive`. Acquiring a
 /// visible Bazaar field retires the old editor focus, never targets our child.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn focus(
     shown: Res<Shown>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -127,13 +126,9 @@ pub(super) fn focus(
     mut form: ResMut<Form>,
     mut typing: ResMut<Typing>,
     mut focus: Option<ResMut<InputFocus>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    script: Option<Res<crate::script::Script>>,
 ) {
     form.input.suppress_edges = false;
-    if !shown.displayed(WindowId::BazaarSearch)
-        || !crate::keys::window_owns_input(&windows, script.as_deref())
-    {
+    if !shown.displayed(WindowId::BazaarSearch) {
         form.editing = None;
         form.submit = false;
     } else if mouse.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
@@ -157,7 +152,6 @@ pub(super) fn focus(
 
 /// Native clicks must hand off before the workbench forwards Note input.
 /// Script clicks are rechecked by `focus` after `Stage::Receive` and `guard_scope`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn native_focus(
     shown: Res<Shown>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -166,20 +160,8 @@ pub(crate) fn native_focus(
     form: ResMut<Form>,
     typing: ResMut<Typing>,
     input_focus: Option<ResMut<InputFocus>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    script: Option<Res<crate::script::Script>>,
 ) {
-    focus(
-        shown,
-        mouse,
-        fields,
-        nodes,
-        form,
-        typing,
-        input_focus,
-        windows,
-        script,
-    );
+    focus(shown, mouse, fields, nodes, form, typing, input_focus);
 }
 
 /// Translate snapshots, not final modifier state: scripted chords can arrive
@@ -266,7 +248,7 @@ pub(super) fn edit(
     mut lines: Query<(Entity, &mut Line, &mut EditableText)>,
     (fonts, layout, clipboard): Shape,
 ) {
-    // Retire the previous frame even when hidden, unfocused or without a
+    // Retire the previous frame even when hidden or without a
     // usable editor. Chat consumes a new claim exactly once after this system.
     typing.retire_early_escape();
     let events: Vec<_> = messages.read().cloned().collect();

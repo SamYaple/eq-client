@@ -209,7 +209,7 @@ fn script_frame(app: &mut App, ms: u64) {
 }
 
 #[test]
-fn background_script_types_in_both_book_fields_until_native_input_reclaims_ownership() {
+fn background_script_types_in_both_book_fields_and_the_player_goes_on_in_the_open_one() {
     use crate::script::{Phase, RunStatus};
     use crate::spellbook::SpellNames;
     use bevy::input::keyboard::KeyboardFocusLost;
@@ -271,9 +271,9 @@ fn background_script_types_in_both_book_fields_until_native_input_reclaims_owner
     // Let the last click release before the script waits for its next action.
     script_frame(&mut app, next_frame);
     script_frame(&mut app, next_frame + 20);
-    // Native input takes ownership while the window is unfocused. Neither
-    // that first repeat nor the next one belongs to the editor or gameplay.
-    for ms in [next_frame + 40, next_frame + 60] {
+    // Native input takes ownership from the script. The open text box keeps
+    // the keyboard, whether or not the window is in front.
+    for (ms, typed) in [(next_frame + 40, "ww|"), (next_frame + 60, "www|")] {
         app.world_mut().write_message(KeyboardInput {
             key_code: KeyCode::KeyW,
             logical_key: Key::Character("w".into()),
@@ -287,17 +287,13 @@ fn background_script_types_in_both_book_fields_until_native_input_reclaims_owner
         assert_eq!(world.resource::<RunStatus>().phase(), Phase::Running);
         assert!(!world.resource::<crate::script::Script>().pointer_owned());
         let typing = world.resource::<Typing>();
-        assert!(
-            !typing.has(Holder::SpellSearch)
-                && !typing.has(Holder::SpellSetName)
-                && !typing.composing
-        );
+        assert!(typing.has(Holder::SpellSearch) && !typing.has(Holder::SpellSetName));
         assert!(
             !world
                 .resource::<ButtonInput<KeyCode>>()
                 .pressed(KeyCode::KeyW)
         );
-        assert_eq!(world.get::<Text>(search).unwrap().0, "w");
+        assert_eq!(world.get::<Text>(search).unwrap().0, typed);
         assert_eq!(world.resource::<ChatState>().draft(), "");
     }
     assert!(matches!(sent.try_recv(), Err(mpsc::TryRecvError::Empty)));

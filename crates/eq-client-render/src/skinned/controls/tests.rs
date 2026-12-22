@@ -468,7 +468,7 @@ fn the_number_box_has_the_keyboard_as_the_window_opens() {
     assert!(counting(&app));
     assert!(!app.world().resource::<Typing>().composing);
     let mut keys = bevy::ecs::system::SystemState::<crate::keys::Keys>::new(app.world_mut());
-    assert!(!keys.get(app.world()).unwrap().focused());
+    assert!(!keys.get(app.world()).unwrap().has_keyboard());
     assert_eq!(shown(&app), "40");
     assert!(highlighted(&app));
     // The first digit replaces it; typing goes on from its end, and a

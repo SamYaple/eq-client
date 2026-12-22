@@ -2,7 +2,7 @@
 use super::{BookView, SpellNames, known_entries, sets};
 use crate::keys::Holder;
 use crate::{
-    keys::{Typing, search, window_owns_input},
+    keys::{Typing, search},
     skinned::SkinId,
     theme::{self, Size},
     tooltip::Tooltip,
@@ -13,7 +13,6 @@ use bevy::{
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
     text::LineBreak,
-    window::PrimaryWindow,
 };
 use eq_client_core::SpellBook;
 use std::collections::HashSet;
@@ -123,8 +122,6 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands, node: Node) {
 pub(crate) fn focus(
     mouse: Res<ButtonInput<MouseButton>>,
     shown: Res<Shown>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    script: Option<Res<crate::script::Script>>,
     frames: Query<(&WindowId, &Frame)>,
     fields: Query<&Interaction, With<Field>>,
     clears: Query<&Interaction, With<Clear>>,
@@ -137,7 +134,6 @@ pub(crate) fn focus(
 ) {
     let was_focused = typing.has(Holder::SpellSearch) || typing.has(Holder::SpellSetName);
     let available = shown.displayed(WindowId::Spellbook)
-        && window_owns_input(&windows, script.as_deref())
         && frames
             .iter()
             .any(|(id, frame)| *id == WindowId::Spellbook && !frame.minimized())

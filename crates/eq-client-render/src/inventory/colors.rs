@@ -1,7 +1,7 @@
 //! Per-storage-slot bag tints; presentation choices never send inventory commands.
 use super::InventoryState;
 use crate::theme::{self, Size};
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 use eq_client_core::inventory::InventorySlot;
 use std::collections::BTreeMap;
 
@@ -107,11 +107,8 @@ pub(crate) fn input(
     mut state: ResMut<InventoryState>,
     shown: Res<crate::windows::Shown>,
     actions: crate::clicks::Clicks<Action>,
-    windows: Query<&Window, With<PrimaryWindow>>,
 ) {
-    if !shown.is_open(crate::windows::WindowId::Inventory)
-        || !windows.single().is_ok_and(|window| window.focused)
-    {
+    if !shown.is_open(crate::windows::WindowId::Inventory) {
         return;
     }
     // Resolve a swatch before its parent toggle if both report a click.
@@ -154,7 +151,7 @@ mod tests {
                 focused: true,
                 ..default()
             },
-            PrimaryWindow,
+            bevy::window::PrimaryWindow,
         ));
         let slot = InventorySlot(22);
         let toggle = app

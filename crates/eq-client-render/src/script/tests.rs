@@ -2154,10 +2154,12 @@ fn run_drop_answer(
     );
     assert_eq!(checked_piece, expected == DropAnswer::WrongName);
     assert!(!app.world().contains_resource::<Script>());
+    // Only the question no step answered still waits, for the player.
+    let waits = expected == DropAnswer::WrongName;
     let owner = app.world().resource::<Asked>();
-    assert!(owner.question().is_none());
+    assert_eq!(owner.question(), waits.then_some(prompt));
     assert!(!owner.has_pending_answer());
-    assert!(!showing(app));
+    assert_eq!(showing(app), waits);
 }
 
 fn check_drop_outcome(
@@ -2203,7 +2205,7 @@ fn check_drop_outcome(
 }
 
 /// On the XML-name attempt, check the actual lookup immediately before the driver
-/// runs and the ordinary focus cleanup in the same frame.
+/// runs.
 fn drop_answer_frame(app: &mut App, at: u64, prompt: crate::confirm::Question) -> bool {
     use crate::{
         confirm::Asked,
@@ -2233,23 +2235,21 @@ fn drop_answer_frame(app: &mut App, at: u64, prompt: crate::confirm::Question) -
         );
     let (buttons, layout, keys, windows) = state.get_mut(app.world_mut()).unwrap();
     assert!(!windows.single().unwrap().focused);
-    assert!(keys.window_focused());
+    assert!(keys.has_keyboard());
     let no = find(ClickTarget::Answer(false), &buttons, &layout).unwrap();
     let named = ClickTarget::Button("confirmation", "No_Button");
     assert_eq!(find(named, &buttons, &layout), Some(no));
     assert_eq!(find(piece, &buttons, &layout), None);
 
     frame_at(app, at);
-    // The failed background script relinquishes input before the ground-drop
-    // owner runs. The unfocused window then loses the unanswered question.
+    // The failed background script relinquishes input. The question it left
+    // unanswered stays, though the window is behind others.
     let script = app.world().resource::<Script>();
     assert_eq!(script.status().phase(), Phase::Failed);
     assert!(!script.unattended());
-    let (_, _, keys, _) = state.get_mut(app.world_mut()).unwrap();
-    assert!(!keys.window_focused());
-    assert!(app.world().resource::<Asked>().question().is_none());
+    assert_eq!(app.world().resource::<Asked>().question(), Some(prompt));
     assert!(
-        !app.world()
+        app.world()
             .resource::<Shown>()
             .is_open(WindowId::Confirmation)
     );
@@ -2765,7 +2765,7 @@ fn background_runs_use_public_permissions_and_do_not_repeat_held_input() {
     assert!(app.world().resource::<Script>().pointer_owned());
     assert!(
         app.world_mut()
-            .run_system_once(|keys: crate::keys::Keys| keys.focused())
+            .run_system_once(|keys: crate::keys::Keys| keys.has_keyboard())
             .unwrap()
     );
     app.world_mut()

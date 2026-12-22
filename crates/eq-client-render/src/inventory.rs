@@ -434,11 +434,6 @@ pub(super) fn input(
     state.refresh_bank_access(&online);
     let (alt, ctrl, shift, focused) = {
         let keys = keys.p0();
-        if !keys.window_focused() {
-            state.right_button = right_button::Press::default();
-            state.actions.auto_store = false;
-            return;
-        }
         (
             keys.input
                 .any_pressed([KeyCode::AltLeft, KeyCode::AltRight]),
@@ -446,7 +441,7 @@ pub(super) fn input(
                 .any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]),
             keys.input
                 .any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
-            keys.focused(),
+            keys.has_keyboard(),
         )
     };
     if *escape == super::escape::Escape::Inventory {

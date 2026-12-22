@@ -158,7 +158,7 @@ pub(crate) fn manage(
     mut typing: ResMut<crate::keys::Typing>,
     mut panels: Query<(&mut Node, &ComputedNode, &UiGlobalTransform), Without<Swatch>>,
 ) {
-    let window = input.windows.single().ok().filter(|w| w.focused);
+    let window = input.windows.single().ok();
     let left = input.mouse.just_pressed(MouseButton::Left);
     let clicked = left || input.mouse.just_pressed(MouseButton::Right);
     let trigger = window.and_then(|_| {

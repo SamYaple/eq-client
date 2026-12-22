@@ -382,14 +382,7 @@ fn focus_input_reset_rebuild_and_layout_replacement_cancel_the_pending_press() {
         let mut fixture = ordinary();
         fixture.press(0);
         match cause {
-            0 => {
-                let world = fixture.app.world_mut();
-                world
-                    .query_filtered::<&mut Window, With<PrimaryWindow>>()
-                    .single_mut(world)
-                    .unwrap()
-                    .focused = false;
-            }
+            0 => crate::keys::testing::lose_window(&mut fixture.app),
             1 => fixture
                 .app
                 .world_mut()

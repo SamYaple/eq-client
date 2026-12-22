@@ -86,16 +86,8 @@ fn item_binding_uses_current_inventory_and_never_activates_replacement_items() {
         .insert_resource(online)
         .insert_resource(crate::outbox::Outbox::new(Some(tx)))
         .add_systems(Update, (update, item_actions).chain());
-    let window = app
-        .world_mut()
-        .spawn((
-            Window {
-                focused: true,
-                ..default()
-            },
-            bevy::window::PrimaryWindow,
-        ))
-        .id();
+    app.world_mut()
+        .spawn((Window::default(), bevy::window::PrimaryWindow));
     app.world_mut().spawn((
         crate::inventory::SlotButton(InventorySlot(13)),
         Pickable(Source::Item(InventorySlot(13))),
@@ -126,10 +118,6 @@ fn item_binding_uses_current_inventory_and_never_activates_replacement_items() {
     app.world_mut()
         .resource_mut::<crate::keys::Typing>()
         .composing = false;
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    app.update();
-    assert!(rx.try_recv().is_err());
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
     app.update();
     let ClientCommand::Inventory(Stamped {
         stamp,

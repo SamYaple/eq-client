@@ -383,7 +383,7 @@ pub(crate) fn update(
 ) {
     // This client's own bind and clear keys wait for the chat line to
     // close, though the line passes other chords on to the key map.
-    if !keys.focused() {
+    if !keys.has_keyboard() {
         return;
     }
     if let Some(index) = slot_pressed(&keys, crate::keys::Act::ClearSlot) {
@@ -843,7 +843,7 @@ pub(crate) fn item_actions(
         Res<crate::ViewerSettings>,
     ),
 ) {
-    if !keys.focused() {
+    if !keys.has_keyboard() {
         return;
     }
     let Some(Action::Item { slot, id }) = requested(online.world(), &keys, &bindings, &clicks)

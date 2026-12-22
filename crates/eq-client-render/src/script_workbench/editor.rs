@@ -26,7 +26,8 @@ struct CodePass;
 struct State {
     image: Handle<Image>,
     visible: bool,
-    focused: bool,
+    /// Whether the code editor has the keyboard.
+    editing: bool,
     pointer: Pointer,
     ime_owned: bool,
     revision: Option<u64>,
@@ -160,12 +161,12 @@ fn draw(
             // Escape releases the native keyboard gate along with egui's caret,
             // including a host click that focused only the gutter or scrollbar.
             // Choosing a problem moves the caret instead, keeping the keyboard.
-            if state.focused
+            if state.editing
                 && !shown.chose
                 && (shown.output.response.lost_focus()
                     || ctx.input(|input| input.key_pressed(egui::Key::Escape)))
             {
-                state.focused = false;
+                state.editing = false;
                 if focus.get().is_some_and(|entity| surfaces.contains(entity)) {
                     focus.clear();
                 }
@@ -237,7 +238,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(State {
             visible: true,
-            focused: true,
+            editing: true,
             ..default()
         })
         .init_resource::<Workbench>()
@@ -286,7 +287,7 @@ mod tests {
             }],
         );
         assert_ne!(output.shapes.len(), 0);
-        assert!(!app.world().resource::<State>().focused);
+        assert!(!app.world().resource::<State>().editing);
         assert!(
             app.world()
                 .resource::<bevy::input_focus::InputFocus>()

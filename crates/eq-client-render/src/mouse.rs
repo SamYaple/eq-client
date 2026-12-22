@@ -3,15 +3,23 @@ use crate::options;
 use bevy::ecs::message::MessageCursor;
 use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowEvent, WindowFocused};
+use bevy::window::{PrimaryWindow, WindowEvent};
 
 /// A gesture keeps its logical button identity until both buttons are up.
-#[derive(Default)]
-pub(super) struct Handedness {
+#[derive(Resource, Default)]
+pub(crate) struct Handedness {
     physical: [bool; 2],
     swapped: bool,
     cursor: MessageCursor<MouseButtonInput>,
     window_cursor: MessageCursor<WindowEvent>,
+}
+
+impl Handedness {
+    /// Forgets the buttons held, as [`crate::keys::release_on_focus_loss`]
+    /// lets go of them.
+    pub(crate) const fn let_go(&mut self) {
+        self.physical = [false; 2];
+    }
 }
 
 /// Translate once, before Bevy derives per-frame button state and UI input
@@ -20,17 +28,13 @@ pub(super) fn handedness(
     options: Res<options::OptionsState>,
     trace: Option<Res<crate::button_trace::Frame>>,
     window: Query<Entity, With<PrimaryWindow>>,
-    mut focus: MessageReader<WindowFocused>,
     mut messages: ResMut<Messages<MouseButtonInput>>,
     mut window_messages: ResMut<Messages<WindowEvent>>,
-    mut state: Local<Handedness>,
+    mut state: ResMut<Handedness>,
 ) {
     let Ok(window) = window.single() else {
         return;
     };
-    let lost_focus = focus
-        .read()
-        .any(|event| event.window == window && !event.focused);
     let Handedness {
         physical,
         swapped,
@@ -79,9 +83,6 @@ pub(super) fn handedness(
             button.button = role;
         }
     }
-    if lost_focus {
-        *physical = [false; 2];
-    }
 }
 
 #[cfg(test)]
@@ -92,7 +93,7 @@ mod tests {
     fn fixture(right_handed: bool) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins(InputPlugin)
-            .add_message::<WindowFocused>()
+            .init_resource::<Handedness>()
             .add_message::<WindowEvent>()
             .init_resource::<options::OptionsState>()
             .add_systems(PreUpdate, handedness.before(bevy::input::InputSystems));
@@ -172,12 +173,29 @@ mod tests {
     }
 
     #[test]
+    fn losing_the_window_forgets_the_buttons_held() {
+        let (mut app, primary) = fixture(false);
+        send(&mut app, primary, MouseButton::Left, ButtonState::Pressed);
+        app.update();
+        assert!(buttons(&app).pressed(MouseButton::Right));
+        crate::keys::testing::lose_window(&mut app);
+        assert_eq!(buttons(&app).get_pressed().count(), 0);
+        // The next press is a new gesture and takes the option as it is now.
+        choose(&mut app, true);
+        send(&mut app, primary, MouseButton::Left, ButtonState::Pressed);
+        app.update();
+        assert!(buttons(&app).just_pressed(MouseButton::Left));
+        assert!(!buttons(&app).pressed(MouseButton::Right));
+    }
+
+    #[test]
     fn swapped_secondary_keeps_the_ordinary_world_look_and_its_release() {
         use crate::camera::{self, MouseLook};
         use bevy::input::mouse::mouse_button_input_system;
         let mut app = crate::testing::app();
         camera::testing::install_look(&mut app);
-        app.add_message::<WindowEvent>()
+        app.init_resource::<Handedness>()
+            .add_message::<WindowEvent>()
             .add_systems(PreUpdate, handedness.before(mouse_button_input_system));
         choose(&mut app, false);
         camera::testing::button(&mut app, MouseButton::Right, true);

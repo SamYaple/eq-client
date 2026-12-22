@@ -265,7 +265,7 @@ fn offline_fallback_and_test_apps_use_the_same_generation_builder() {
 }
 
 #[test]
-fn an_unattended_script_drives_a_window_without_the_focus() {
+fn a_window_behind_others_keeps_the_keyboard_the_text_boxes_leave_free() {
     #[derive(Resource, Default)]
     struct Seen(Option<bool>);
     let mut app = App::new();
@@ -273,7 +273,7 @@ fn an_unattended_script_drives_a_window_without_the_focus() {
     app.init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<Seen>()
         .add_systems(Update, |keys: Keys, mut seen: ResMut<Seen>| {
-            seen.0 = Some(keys.window_focused());
+            seen.0 = Some(keys.has_keyboard());
         });
     app.world_mut().spawn((
         Window {
@@ -283,15 +283,10 @@ fn an_unattended_script_drives_a_window_without_the_focus() {
         PrimaryWindow,
     ));
     app.update();
-    assert_eq!(app.world().resource::<Seen>().0, Some(false));
-    // A script watched over, as on P99, still waits for the focus.
-    app.insert_resource(crate::script::Script::new(Vec::new()));
-    app.update();
-    assert_eq!(app.world().resource::<Seen>().0, Some(false));
-    // One on a local server runs unattended, focus or not.
-    app.insert_resource(crate::script::Script::new(Vec::new()).local_session(true));
-    app.update();
     assert_eq!(app.world().resource::<Seen>().0, Some(true));
+    app.world_mut().resource_mut::<Typing>().composing = true;
+    app.update();
+    assert_eq!(app.world().resource::<Seen>().0, Some(false));
 }
 
 fn keys(held: &[KeyCode], pressed: KeyCode) -> ButtonInput<KeyCode> {

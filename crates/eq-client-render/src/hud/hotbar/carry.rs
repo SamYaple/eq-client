@@ -374,14 +374,9 @@ pub(crate) fn route(
         .editing
         .as_ref()
         .is_some_and(|editing| !editing.matches(world, &profile, &bindings));
-    let focused = keys.window_focused();
     let can_edit = world.connected() && world.player().is_some();
-    let unavailable = !focused || !can_edit;
-    if active && (busy || replaced || unavailable || *escape == crate::escape::Escape::Hotbar) {
+    if active && (busy || replaced || !can_edit || *escape == crate::escape::Escape::Hotbar) {
         presses.cancel(&mut carry, &mut button);
-        return;
-    }
-    if !focused {
         return;
     }
     if mouse.just_pressed(MouseButton::Left) {

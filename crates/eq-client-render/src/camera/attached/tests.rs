@@ -561,7 +561,7 @@ fn zoom_out_restores_the_existing_body_and_gear_on_the_first_frame() {
 }
 
 #[test]
-fn ui_owned_wheel_and_disabled_or_unfocused_zoom_do_not_change_modes() {
+fn ui_owned_wheel_and_disabled_zoom_do_not_change_modes() {
     let (mut app, camera, _, window) = app();
     let surface = app
         .world_mut()
@@ -599,13 +599,8 @@ fn ui_owned_wheel_and_disabled_or_unfocused_zoom_do_not_change_modes() {
         .resource_mut::<options::OptionsState>()
         .options
         .wheel_zoom = true;
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    wheel(&mut app, window, 100.0);
-    assert!(matches!(
-        app.world().get::<OrbitCamera>(camera).unwrap().view,
-        View::Chase
-    ));
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+    // The wheel over a window behind others still zooms.
+    crate::keys::testing::lose_window(&mut app);
     wheel(&mut app, window, 100.0);
     assert!(matches!(
         app.world().get::<OrbitCamera>(camera).unwrap().view,

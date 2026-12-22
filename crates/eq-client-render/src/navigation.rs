@@ -5,7 +5,6 @@ use bevy::{
         keyboard::{Key, KeyboardInput},
     },
     prelude::*,
-    window::PrimaryWindow,
 };
 use std::collections::HashMap;
 
@@ -58,14 +57,12 @@ impl NavigationKeys {
 /// Tracks releases by physical source even if Num Lock changes the release's meaning.
 pub(super) fn update(
     mut events: MessageReader<KeyboardInput>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     typing: Option<Res<crate::keys::Typing>>,
     mut navigation: ResMut<NavigationKeys>,
 ) {
     navigation.keys.clear();
-    let focused = windows.single().is_ok_and(|window| window.focused);
     let typing = typing.map(Res::into_inner);
-    let available = focused && typing.is_none_or(crate::keys::Typing::gameplay_available);
+    let available = typing.is_none_or(crate::keys::Typing::gameplay_available);
     if !available || typing.is_some_and(|typing| typing.spell_search_claimed) {
         *navigation = NavigationKeys::default();
     }

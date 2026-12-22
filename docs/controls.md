@@ -70,10 +70,15 @@ defaults for unrelated extensions. Detached-camera controls and keyboard hotbar
 editing remain assignable in Options, with no starting keys. An explicit saved
 assignment can reuse a native chord.
 
-A binding does not grant an unavailable server action. Text entry and focus
+A binding does not grant an unavailable server action. Text entry
 guards prevent gameplay keys from firing while composing chat, searching the
 map, editing a script or changing a binding. Scripts using `press` use these
 same assignments; their semantic `move` command is independent of the key map.
+
+Switching to another application changes nothing in the client except the keys
+and mouse buttons you hold down, which are let go. A walk on a held key ends and
+a window you are dragging stays where it is. Autorun, `/follow`, scripts, open
+questions, text you are typing and a hotbar button you carry go on.
 
 Type `/find <name>` to draw a route on your map to a visible character the
 client already knows about in the current zone. If several characters share

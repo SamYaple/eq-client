@@ -251,12 +251,7 @@ pub(crate) fn inspect_theirs(
     mut items: ResMut<crate::items::ItemState>,
     mut press: Local<crate::inventory::right_button::Press<OtherItem>>,
     clock: crate::real_clock::RealClock,
-    keys: crate::keys::Keys,
 ) {
-    if !keys.window_focused() {
-        press.cancel_if(|_| true);
-        return;
-    }
     let world = online.world();
     let over = slots
         .iter()
