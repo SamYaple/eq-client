@@ -255,6 +255,7 @@ pub(super) fn show(
                 directory: &directory,
                 packs: &packs,
                 layout,
+                archives: &eq_client_assets::characters::CharacterArchives::default(),
             };
             super::zone::Entry::preview(&zone, (look.race, look.gender), source).map(|entry| {
                 let appearance = Look {

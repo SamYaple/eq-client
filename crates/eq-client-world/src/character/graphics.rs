@@ -183,7 +183,7 @@ impl CharacterTextures {
             }
             // A pending read still belongs to the previous pack contents,
             // even if the ordered names are identical.
-            nearby.loading = None;
+            nearby.loading.clear();
             packs.clone_into(&mut nearby.graphics_packs);
         }
     }

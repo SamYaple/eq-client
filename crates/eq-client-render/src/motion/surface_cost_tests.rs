@@ -81,7 +81,7 @@ fn installed_surface_owner_query_cost() {
         Path::new(&directory),
         &zone_name,
         "HUM",
-        &eq_client_assets::characters::DonorArchives::default(),
+        &eq_client_assets::characters::CharacterArchives::default(),
     )
     .unwrap();
     let height = character.height();

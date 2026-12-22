@@ -106,6 +106,14 @@ impl Scene<'_, '_> {
         Stages::of(&self.images, &self.meshes, &self.materials, &self.bindposes).stage()
     }
 
+    /// The archives the spawns' models are read from, which the player's own
+    /// model shares.
+    pub(super) fn archives(&self) -> eq_client_assets::characters::CharacterArchives {
+        self.nearby
+            .as_ref()
+            .map_or_else(Default::default, |nearby| nearby.archives.clone())
+    }
+
     /// Shows a zone with the player in it, the camera on them, and returns
     /// the player, who exists once the commands apply.
     pub(super) fn enter(

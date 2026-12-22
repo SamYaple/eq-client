@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 
 /// How long a frame may spend drawing spawns while the loading screen hides
 /// them coming in. Out in the open, one is drawn every tenth of a second.
-/// Either way a model is read from disk in the background, so a frame only
+/// Either way models are read from disk in the background, so a frame only
 /// puts the ones already read in place.
 const HURRIED: std::time::Duration = std::time::Duration::from_millis(40);
 
@@ -69,7 +69,8 @@ type Stores<'a> = (&'a mut Assets<Mesh>, &'a mut Assets<StandardMaterial>);
 
 /// Maintains a bounded nearby set. Out in the open, at most one new model is
 /// instantiated every tenth of a second; behind the loading screen, as many
-/// as fit in [`HURRIED`] a frame.
+/// as fit in [`HURRIED`] a frame. Their models are read ahead while the
+/// zone's scene loads, so that most are there once it is drawn.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn reconcile(
     mut commands: Commands,
@@ -92,32 +93,31 @@ pub(super) fn reconcile(
     cameras: Query<(&Transform, &Projection), With<crate::OrbitCamera>>,
 ) {
     if !state.world().connected() {
-        nearby_state.loading = None;
+        nearby_state.loading.clear();
         return;
     }
     // The spawns come once the zone has loaded, or failed to: one whose
     // files are missing still shows its spawns.
-    if state.scene_loading() {
-        return;
-    }
+    let arrived = !state.scene_loading();
     let Some(player) = state.world().player() else {
         return;
     };
     let Some(directory) = &settings.0.eq_directory else {
         // With no installation nothing is drawn, so nothing is still to come.
-        nearby_state.settled = true;
+        nearby_state.settled = arrived;
         return;
     };
     nearby_state.select_graphics(&mut commands, &settings.0.graphics_packs);
     let hurried = loading.is_some_and(|loading| loading.covered());
-    if let Some((key, job)) = &mut nearby_state.loading
-        && let Some(Loaded {
+    while let Some((key, loaded)) = nearby_state.loading.poll() {
+        let Some(Loaded {
             model,
             staged,
             luclin_missing,
-        }) = job.poll(state.world().session_id())
-    {
-        let key = *key;
+        }) = loaded
+        else {
+            continue;
+        };
         if let Some(error) = luclin_missing
             && nearby_state.luclin_missing.insert(key.0)
         {
@@ -129,7 +129,10 @@ pub(super) fn reconcile(
         }
         staged.install((&mut images, &mut meshes, &mut materials, &mut bindposes));
         nearby_state.models.insert(key, model);
-        nearby_state.loading = None;
+        // Out in the open, one a frame.
+        if !hurried {
+            break;
+        }
     }
     nearby_state.elapsed += time.delta_secs();
     if !hurried && nearby_state.elapsed < 0.1 {
@@ -137,9 +140,10 @@ pub(super) fn reconcile(
     }
     nearby_state.elapsed = 0.0;
     // A zone header that changes how models are scaled draws every spawn
-    // again, as the program scales each one again.
+    // again, as the program scales each one again. One that comes while the
+    // scene loads waits for the player the scene brings.
     let flag = state.world().classic_model_scale_flag();
-    let rescaled = std::mem::replace(&mut nearby_state.scaled_by, flag) != flag;
+    let rescaled = arrived && std::mem::replace(&mut nearby_state.scaled_by, flag) != flag;
     let replaced: Vec<_> = nearby_state
         .rendered
         .keys()
@@ -171,7 +175,8 @@ pub(super) fn reconcile(
             .unwrap_or(eq_client_assets::camera::FarPlane::UNCLIPPED);
         let reach = loading_reach(
             clip,
-            cameras.single().ok(),
+            // Until the scene is drawn, the view is still the last zone's.
+            cameras.single().ok().filter(|_| arrived),
             Vec3::from_array(render_position(player.position)),
         );
         settings
@@ -180,11 +185,12 @@ pub(super) fn reconcile(
             .map_or(reach, |distance| distance.min(reach))
     };
     let world = state.world();
+    // The character's own options, which follow an admission in the frame.
     let luclin = *nearby_state
         .luclin
-        .get_or_insert(options.options.luclin_models);
+        .get_or_insert_with(|| crate::online::own_luclin_models(world, Some(&options)));
     let stages = Stages::of(&images, &meshes, &materials, &bindposes);
-    if let Ok(body) = own.single() {
+    if arrived && let Ok(body) = own.single() {
         appearance::refresh(
             &mut commands,
             state.world(),
@@ -241,6 +247,23 @@ pub(super) fn reconcile(
         .into_iter()
         .filter(|id| !nearby_state.rendered.contains_key(id))
         .collect();
+    if !arrived {
+        for id in missing {
+            let spawn = &state.world().spawns()[&id].state;
+            // Asked for its model alone; the spawn is drawn once there is a
+            // zone to stand in.
+            let _ = nearby_state.resolve(
+                state.world(),
+                directory,
+                (spawn.race, spawn.gender, spawn.kind),
+                luclin,
+                state.world().carriers().latest(id).is_some(),
+                &stages,
+            );
+        }
+        nearby_state.settled = false;
+        return;
+    }
     let started = std::time::Instant::now();
     let mut drawn = 0;
     for &id in &missing {
@@ -259,6 +282,11 @@ pub(super) fn reconcile(
         }
     }
     nearby_state.settled = drawn == missing.len();
+    if nearby_state.settled {
+        // Parsed archives are large and rarely wanted again: a race that
+        // comes later is read afresh, in the background.
+        nearby_state.archives.clear();
+    }
 }
 
 pub(crate) struct ResolvedModel {
@@ -321,39 +349,38 @@ impl Resolve for NearbyEntities {
         if let Some(code) = model
             && !self.models.contains_key(&(code, generation))
         {
-            if self.loading.is_none() {
+            if !self.loading.pending(&(code, generation)) {
                 let directory = directory.to_path_buf();
                 let zone = world.zone().to_owned();
                 let packs = self.graphics_packs.clone();
-                let donors = self.donors.clone();
+                let archives = self.archives.clone();
                 let mut made = stages.stage();
-                let mut job = super::background::Background::default();
-                job.start(world.session_id().unwrap_or_default(), move || {
+                self.loading.request((code, generation), move || {
                     let source = eq_client_world::zone::SceneSource {
                         directory: &directory,
                         packs: &packs,
                         // Only characters are read here.
                         layout: eq_client_assets::ZoneLayout::default(),
+                        archives: &archives,
                     };
                     let (asset, luclin_missing) = load_model(
                         generation,
-                        || load_luclin_character(&directory, code, (race, gender), &donors),
+                        || load_luclin_character(&directory, code, (race, gender), &archives),
                         || {
                             // Read once per model and zone: a failure draws the
                             // Human stand-in for the rest of the zone, so it is
                             // said once.
-                            source.character(&zone, code, &donors).inspect_err(|error| {
+                            source.character(&zone, code).inspect_err(|error| {
                                 warn!("Model {code} unavailable in {zone}: {error}");
                             })
                         },
                     );
-                    Loaded {
+                    Some(Loaded {
                         model: asset.and_then(|asset| character::prepare(asset, &mut made)),
                         staged: made,
                         luclin_missing,
-                    }
+                    })
                 });
-                self.loading = Some(((code, generation), job));
             }
             return None;
         }

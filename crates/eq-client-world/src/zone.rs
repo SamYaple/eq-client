@@ -164,6 +164,9 @@ pub struct SceneSource<'a> {
     pub packs: &'a [String],
     /// Which archive the zone itself is read from.
     pub layout: eq_client_assets::ZoneLayout,
+    /// The character archives models are read through, shared with the other
+    /// models read for the same zone.
+    pub archives: &'a eq_client_assets::characters::CharacterArchives,
 }
 
 impl SceneSource<'_> {
@@ -182,14 +185,13 @@ impl SceneSource<'_> {
         self,
         zone: &str,
         model: &str,
-        donors: &eq_client_assets::characters::DonorArchives,
     ) -> Result<CharacterAsset, eq_client_assets::LoadError> {
         read_textures(self.packs, |ids| {
             eq_client_assets::characters::load_installed_character_with_graphics(
                 self.directory,
                 Some(zone),
                 model,
-                donors,
+                self.archives,
                 ids,
             )
         })
@@ -220,19 +222,11 @@ impl Entry {
         let zone = source.zone(zone_name)?;
         let directory = source.directory;
         let model = eq_client_core::races::model(player.race, player.gender);
-        let character = model.and_then(|model| {
-            // The player's own model is a single load, so its donor
-            // archives need not outlive it.
-            match source.character(
-                zone_name,
-                model,
-                &eq_client_assets::characters::DonorArchives::default(),
-            ) {
-                Ok(asset) => Some(asset),
-                Err(error) => {
-                    warn!("Character model: {error}");
-                    None
-                }
+        let character = model.and_then(|model| match source.character(zone_name, model) {
+            Ok(asset) => Some(asset),
+            Err(error) => {
+                warn!("Character model: {error}");
+                None
             }
         });
         let native_head = if eq_client_movement::water_read(client) && character.is_some() {
@@ -247,7 +241,7 @@ impl Entry {
                     directory,
                     model,
                     (player.race, player.gender),
-                    &eq_client_assets::characters::DonorArchives::default(),
+                    source.archives,
                 )
                 .inspect_err(|error| {
                     if first_miss(model) {
@@ -315,11 +309,7 @@ impl Entry {
             .ok_or_else(|| format!("No model for race {race}"))
             .and_then(|model| {
                 source
-                    .character(
-                        zone_name,
-                        model,
-                        &eq_client_assets::characters::DonorArchives::default(),
-                    )
+                    .character(zone_name, model)
                     .map_err(|error| format!("Character model: {error}"))
             })?;
         let height = character.height();

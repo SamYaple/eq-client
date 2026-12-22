@@ -747,7 +747,7 @@ pub(super) fn receive(
                     &mut state,
                     (&settings.0, own),
                     directory,
-                    scene.stage(),
+                    (scene.stage(), scene.archives()),
                     &mut chat,
                 );
             }
@@ -965,7 +965,10 @@ fn start_entry(
     state: &mut OnlineState,
     (settings, own): (&crate::ViewerConfig, eq_client_core::options::Options),
     directory: &std::path::Path,
-    staged: eq_client_world::staged::Staged,
+    (staged, archives): (
+        eq_client_world::staged::Staged,
+        eq_client_assets::characters::CharacterArchives,
+    ),
     chat: &mut super::chat::ChatState,
 ) {
     if let (Some(id), Some(player)) = (state.world.session_id(), state.world.player().cloned()) {
@@ -1018,6 +1021,7 @@ fn start_entry(
                 directory: &directory,
                 packs: &packs,
                 layout,
+                archives: &archives,
             };
             let entry =
                 super::zone::Entry::admission(&zone, &player, drawn_by, source, generation, id)

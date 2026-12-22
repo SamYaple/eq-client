@@ -403,7 +403,7 @@ mod tests {
                 &directory,
                 "qeynos",
                 code,
-                &crate::characters::DonorArchives::default(),
+                &crate::characters::CharacterArchives::default(),
             )
             .unwrap();
             assert_eq!(asset.bone_count(), bones);

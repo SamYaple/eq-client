@@ -181,7 +181,7 @@ fn docked_carrier(native: bool, installed: bool) -> CarrierFixture {
             directory,
             "qeynos",
             "HUM",
-            &eq_client_assets::characters::DonorArchives::default(),
+            &eq_client_assets::characters::CharacterArchives::default(),
         )
         .unwrap();
         height = human.height();

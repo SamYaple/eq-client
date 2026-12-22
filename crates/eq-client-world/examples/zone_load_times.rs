@@ -9,9 +9,10 @@
 //! Every zone is loaded `repeats` times over, the whole list in turn each
 //! time, as a player walking a circuit would meet them. The output is one JSON
 //! line for each zone and pass, in milliseconds, with the sizes that explain
-//! them. The models named after a zone are read one after another as the
-//! renderer reads its nearby spawns, sharing one zone's donor archives. Each
-//! pass ends with a line for a sample of the installed item models.
+//! them. The models named after a zone are read one after another, sharing the
+//! zone's archives, for what each costs, and then all again side by side, as
+//! the renderer reads its nearby spawns. Each pass ends with a line for a
+//! sample of the installed item models.
 //!
 //! Steps marked `frame_` run on the frame thread in the client, so they are a
 //! freeze; the others run behind the loading screen. `scene_steps` are parts
@@ -22,9 +23,11 @@ use bevy::{
     mesh::skinning::SkinnedMeshInverseBindposes,
     prelude::*,
 };
-use eq_client_assets::{ZoneAsset, characters::DonorArchives, items::ItemModels};
+use eq_client_assets::{ZoneAsset, characters::CharacterArchives, items::ItemModels};
 use eq_client_movement::PlayerBody;
 use eq_client_world::{
+    asset_loads::Loads,
+    entities::MODELS_AT_ONCE,
     gpu_assets,
     staged::{Staged, Stages},
     water,
@@ -181,14 +184,12 @@ fn scene_steps(mut zone: ZoneAsset, mut staged: Staged) -> Value {
     })
 }
 
-/// Reads and prepares each model as the renderer does the spawns near the
-/// player.
+/// Reads and prepares each model in turn.
 fn spawns(source: SceneSource<'_>, zone: &str, models: &[String], stores: &mut Stores) -> Value {
-    let donors = DonorArchives::default();
     let rows: Vec<_> = models
         .iter()
         .map(|model| {
-            let (asset, read_ms) = timed(|| source.character(zone, model, &donors));
+            let (asset, read_ms) = timed(|| source.character(zone, model));
             match asset {
                 Ok(asset) => {
                     let textures = asset.textures.len();
@@ -213,6 +214,42 @@ fn spawns(source: SceneSource<'_>, zone: &str, models: &[String], stores: &mut S
         })
         .collect();
     Value::Array(rows)
+}
+
+/// Reads and prepares the models side by side, as the renderer does those of
+/// the spawns near the player, with no archive parsed yet: how long until the
+/// last can be drawn, without the frames between.
+fn spawns_together(directory: &Path, zone: &str, models: &[String], stores: &mut Stores) -> f64 {
+    let ((), ms) = timed(|| {
+        let archives = CharacterArchives::default();
+        let mut loads = Loads::<_, _, MODELS_AT_ONCE>::default();
+        for model in models {
+            let (directory, zone, archives) =
+                (directory.to_owned(), zone.to_owned(), archives.clone());
+            let (name, mut staged) = (model.clone(), stores.stage());
+            loads.request(model.clone(), move || {
+                let source = SceneSource {
+                    directory: &directory,
+                    packs: &[],
+                    layout: eq_client_assets::ZoneLayout::default(),
+                    archives: &archives,
+                };
+                let asset = source.character(&zone, &name).ok()?;
+                let _model = eq_client_world::character::prepare(asset, &mut staged);
+                Some(staged)
+            });
+        }
+        while models.iter().any(|model| loads.pending(model)) {
+            if let Some((_, staged)) = loads.poll() {
+                if let Some(staged) = staged {
+                    stores.install(staged);
+                }
+            } else {
+                std::thread::sleep(std::time::Duration::from_micros(100));
+            }
+        }
+    });
+    ms
 }
 
 /// Building the pictures of held items, spread over the installed ones, which
@@ -248,10 +285,12 @@ fn measure(
     directory: &Path,
     (zone, models): (&str, &[String]),
 ) -> Result<serde_json::Map<String, Value>, Box<dyn Error>> {
+    let archives = CharacterArchives::default();
     let source = SceneSource {
         directory,
         packs: &[],
         layout: eq_client_assets::ZoneLayout::default(),
+        archives: &archives,
     };
     // Whatever the installation, the zone itself is read first, so the first
     // pass is the one that finds the files outside the system's cache.
@@ -259,8 +298,7 @@ fn measure(
     let asset = asset?;
     let (solids, solids_ms) = timed(|| eq_client_assets::load_zone_collision(directory, zone));
     drop(solids?);
-    let (character, character_ms) =
-        timed(|| source.character(zone, PLAYER, &DonorArchives::default()));
+    let (character, character_ms) = timed(|| source.character(zone, PLAYER));
     let character = character?;
 
     let decoded: usize = asset
@@ -309,7 +347,9 @@ fn measure(
         prepared.scene.spawn(&mut world.commands());
         world.flush();
     });
+    archives.clear();
     let spawns = spawns(source, zone, models, &mut stores);
+    let together_ms = spawns_together(directory, zone, models, &mut stores);
 
     let mut archives = serde_json::Map::new();
     for stem in [
@@ -337,6 +377,7 @@ fn measure(
     row.insert("frame_store_ms".into(), json!(store_ms));
     row.insert("frame_spawn_ms".into(), json!(spawn_ms));
     row.insert("spawn_models".into(), spawns);
+    row.insert("spawn_models_together_ms".into(), json!(together_ms));
     row.insert("sizes".into(), sizes);
     row.insert("archives".into(), Value::Object(archives));
     Ok(row)

@@ -1723,7 +1723,7 @@ fn inspect_clip_soles() {
              10:0,10:1,11:0,11:1,12:0,12:1,128:0,128:1,183:0,183:1"
             .into()
     });
-    let donors = eq_client_assets::characters::DonorArchives::default();
+    let donors = eq_client_assets::characters::CharacterArchives::default();
     for pair in races.split(',') {
         let (race, gender) = pair.trim().split_once(':').unwrap();
         let (race, gender): (u32, u32) = (race.parse().unwrap(), gender.parse().unwrap());
@@ -1796,7 +1796,7 @@ fn inspect_model_heights() {
          147:0,158:0,175:0,187:0,190:0,216:0"
             .into()
     });
-    let donors = eq_client_assets::characters::DonorArchives::default();
+    let donors = eq_client_assets::characters::CharacterArchives::default();
     for pair in races.split(',') {
         let (race, gender) = pair.trim().split_once(':').unwrap();
         let (race, gender): (u32, u32) = (race.parse().unwrap(), gender.parse().unwrap());

@@ -15,40 +15,60 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+use libeq::wld::Wld;
 use libeq::wld::parser::{DmSprite, FragmentRef, FragmentType, HierarchicalSpriteDef, WldDoc};
 
 use crate::LoadError;
 
-/// The character archives parsed for the movements models borrow, each read
-/// once however many models borrow from it (Coldain, male, female and king,
-/// all from `global_chr.s3d`). Clones share the archives; a fresh handle starts
-/// empty, so its holder decides how long they stay in memory (the render keeps
-/// one per zone).
-#[derive(Clone, Debug, Default)]
-pub struct DonorArchives(Arc<Mutex<HashMap<PathBuf, Option<WldDoc>>>>);
+/// The character archives parsed for the models read from them, each parsed
+/// once however many models it holds or lends movements to: most of a zone's
+/// spawns come from the same two or three. Clones share the archives, so
+/// models can be read side by side; a fresh handle starts empty.
+#[derive(Clone, Default)]
+pub struct CharacterArchives(Arc<Mutex<HashMap<PathBuf, Parsed>>>);
 
-impl DonorArchives {
-    /// Runs `read` on the archive's parsed WLD, parsing it on first use, or
-    /// returns None for an archive that cannot be read (remembered too).
-    fn with<R>(&self, path: &Path, read: impl FnOnce(&WldDoc) -> R) -> Option<R> {
-        let mut archives = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        archives
-            .entry(path.to_owned())
-            .or_insert_with(|| model::read_world(path).ok())
-            .as_ref()
-            .map(read)
+/// One archive's WLD, once parsed. Its own lock is held while it is read, so
+/// the readers of other archives go on meanwhile.
+type Parsed = Arc<Mutex<Option<Arc<Wld>>>>;
+
+impl CharacterArchives {
+    /// The archive's parsed WLD, read by the first to ask while the others
+    /// who want it wait. A failure is not kept: the next to ask tries again.
+    fn read(&self, path: &Path) -> Result<Arc<Wld>, LoadError> {
+        let entry = {
+            let mut archives = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(archives.entry(path.to_owned()).or_default())
+        };
+        let mut parsed = entry.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(world) = &*parsed {
+            return Ok(Arc::clone(world));
+        }
+        let world = Arc::new(model::read_world(path)?);
+        *parsed = Some(Arc::clone(&world));
+        Ok(world)
     }
 
-    /// How many archives were tried, readable or not.
+    /// Forgets the archives, once no more models are to be read from them for
+    /// now. Reads still running keep theirs.
+    pub fn clear(&self) {
+        let mut archives = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        archives.clear();
+    }
+
+    /// The archives parsed and still held.
     #[cfg(test)]
-    fn tried(&self) -> usize {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+    fn held(&self) -> usize {
+        let archives = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        archives
+            .values()
+            .filter(|entry| entry.lock().is_ok_and(|parsed| parsed.is_some()))
+            .count()
     }
 }
 
 /// Finds a classic model in the zone archive or the installation's global
 /// archives, with the movements it borrows from another model in any of them,
-/// parsed through `donors`.
+/// all read through `parsed`.
 ///
 /// # Errors
 /// Returns [`LoadError::InvalidZoneName`] for a zone name that could leave the
@@ -58,12 +78,12 @@ pub fn load_installed_character(
     directory: &Path,
     zone: &str,
     model: &str,
-    donors: &DonorArchives,
+    parsed: &CharacterArchives,
 ) -> Result<CharacterAsset, LoadError> {
     let zone = crate::zone_name(zone)?;
     let mut archives = vec![crate::archives::zone_characters(zone)];
     archives.extend(crate::archives::global_characters());
-    load_from(directory, archives, model, donors)
+    load_from(directory, archives, model, parsed)
         .or_else(|classic| model::load_eqg(directory, Some(zone), model).ok_or(classic))
 }
 
@@ -113,13 +133,13 @@ pub fn load_installed_character_with_graphics(
     directory: &Path,
     zone: Option<&str>,
     model: &str,
-    donors: &DonorArchives,
+    parsed: &CharacterArchives,
     ids: &[String],
 ) -> Result<CharacterAsset, LoadError> {
     let packs = crate::GraphicsPacks::open(directory, ids).map_err(LoadError::GraphicsPack)?;
     let asset = match zone {
-        Some(zone) => load_installed_character(directory, zone, model, donors)?,
-        None => load_global_character(directory, model, donors)?,
+        Some(zone) => load_installed_character(directory, zone, model, parsed)?,
+        None => load_global_character(directory, model, parsed)?,
     };
     asset.with_graphics(&packs)
 }
@@ -133,13 +153,13 @@ pub fn load_installed_character_with_graphics(
 pub fn load_global_character(
     directory: &Path,
     model: &str,
-    donors: &DonorArchives,
+    parsed: &CharacterArchives,
 ) -> Result<CharacterAsset, LoadError> {
     load_from(
         directory,
         crate::archives::global_characters().collect(),
         model,
-        donors,
+        parsed,
     )
     .or_else(|classic| model::load_eqg(directory, None, model).ok_or(classic))
 }
@@ -150,7 +170,7 @@ fn load_from(
     directory: &Path,
     archives: Vec<String>,
     model: &str,
-    donors: &DonorArchives,
+    parsed: &CharacterArchives,
 ) -> Result<CharacterAsset, LoadError> {
     let archives: Vec<_> = archives
         .into_iter()
@@ -165,7 +185,7 @@ fn load_from(
             .filter(|(other, _)| *other != index)
             .map(|(_, path)| path.clone())
             .collect();
-        match model::load_with_donors(archive, model, &others, donors) {
+        match model::load_with_donors(archive, model, &others, parsed) {
             Ok(asset) => return Ok(asset),
             Err(error) => last_error = Some(error),
         }
@@ -278,7 +298,7 @@ mod tests {
                 std::path::Path::new("unused"),
                 "../secrets",
                 "HUM",
-                &super::DonorArchives::default(),
+                &super::CharacterArchives::default(),
             ),
             Err(crate::LoadError::InvalidZoneName(_))
         ));
@@ -296,7 +316,7 @@ mod tests {
     fn installed_models_name_their_materials_and_find_other_looks() {
         let install = std::env::var("EQ_PROBE_INSTALL").unwrap();
         let install = std::path::Path::new(&install);
-        let donors = super::DonorArchives::default();
+        let donors = super::CharacterArchives::default();
         let human = super::load_installed_character(install, "qeynos2", "HUM", &donors).unwrap();
         let materials: Vec<_> = human.materials.iter().flatten().collect();
         println!("HUM materials: {materials:?}");
@@ -366,7 +386,7 @@ mod tests {
     fn a_zone_model_borrows_movements_kept_in_a_global_archive() {
         let install = std::env::var("EQ_PROBE_INSTALL").unwrap();
         let install = std::path::Path::new(&install);
-        let donors = super::DonorArchives::default();
+        let donors = super::CharacterArchives::default();
         for model in ["COM", "COF"] {
             let coldain =
                 super::load_installed_character(install, "thurgadina", model, &donors).unwrap();
@@ -377,14 +397,15 @@ mod tests {
             let alone = super::load_character(&install.join("thurgadina_chr.s3d"), model).unwrap();
             assert_eq!(alone.animation_codes(), [] as [&str; 0]);
         }
-        // Both Coldain borrowed from global_chr, read once.
-        assert_eq!(donors.tried(), 1);
-        let donors = super::DonorArchives::default();
+        // Both came from the zone's archive and borrowed from global_chr.
+        assert_eq!(donors.held(), 2);
+        let donors = super::CharacterArchives::default();
         let human = super::load_installed_character(install, "qeynos2", "HUM", &donors).unwrap();
         let alone = super::load_character(&install.join("global_chr.s3d"), "HUM").unwrap();
         assert_eq!(human.animation_codes(), alone.animation_codes());
-        // The human's own archive holds its donor, so nothing else is read.
-        assert_eq!(donors.tried(), 0);
+        // The human's own archive holds its donor, so past the zone's, which
+        // lacks it, nothing else is read.
+        assert_eq!(donors.held(), 2);
     }
 
     /// Prints, for each model a zone shows, what the client would draw: the
@@ -400,7 +421,7 @@ mod tests {
         let zone = std::env::var("EQ_PROBE_ZONE").unwrap_or_else(|_| "akanon".into());
         let models = std::env::var("EQ_PROBE_MODELS")
             .unwrap_or_else(|_| "CLM,CLF,GNM,GNF,RAT,SPI,BET,SNA,BIX,DWM,DWF".into());
-        let donors = super::DonorArchives::default();
+        let donors = super::CharacterArchives::default();
         for model in models.split(',').map(str::trim).filter(|m| !m.is_empty()) {
             let asset = match super::load_installed_character(install, &zone, model, &donors) {
                 Ok(asset) => asset,
@@ -527,7 +548,7 @@ mod tests {
             .collect();
         models.sort();
         models.dedup();
-        let donors = super::DonorArchives::default();
+        let donors = super::CharacterArchives::default();
         for model in models {
             match super::load_installed_character(install, &zone, &model, &donors) {
                 Ok(asset) => {
@@ -553,13 +574,68 @@ mod tests {
         }
     }
 
+    /// Writes an archive of one material into a scratch folder of its own.
+    fn scratch(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        use crate::test_world::{OLD_FORMAT, WorldFile, material, write_archive};
+        let folder =
+            std::env::temp_dir().join(format!("eq-characters-{label}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut world = WorldFile::new(OLD_FORMAT);
+        let name = world.name("HUMCH0001_MDF");
+        world.fragment(0x30, material(name, 0x8000_0001));
+        write_archive(&folder, "a_chr.s3d", &[("a_chr.wld", world.bytes())]);
+        let archive = folder.join("a_chr.s3d");
+        (folder, archive)
+    }
+
     #[test]
-    fn an_unreadable_donor_archive_is_tried_once() {
-        let donors = super::DonorArchives::default();
-        let missing = std::path::Path::new("no-such-dir/global_chr.s3d");
-        for _ in 0..2 {
-            assert_eq!(donors.clone().with(missing, |_| unreachable!()), None::<()>);
+    fn models_read_side_by_side_share_one_parse_of_an_archive() {
+        let (folder, archive) = scratch("shared");
+        let archives = super::CharacterArchives::default();
+        let worlds: Vec<_> = std::thread::scope(|scope| {
+            let readers: Vec<_> = (0..4)
+                .map(|_| scope.spawn(|| archives.clone().read(&archive).unwrap()))
+                .collect();
+            readers
+                .into_iter()
+                .map(|reader| reader.join().unwrap())
+                .collect()
+        });
+        assert_eq!(archives.held(), 1);
+        assert_eq!(worlds[0].materials().count(), 1);
+        for world in &worlds {
+            assert!(std::sync::Arc::ptr_eq(world, &worlds[0]));
         }
-        assert_eq!(donors.tried(), 1);
+        // Once let go it is read again.
+        archives.clear();
+        assert_eq!(archives.held(), 0);
+        let again = archives.read(&archive).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&again, &worlds[0]));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn an_archive_being_read_or_missing_keeps_no_other_from_being_read() {
+        let (folder, archive) = scratch("apart");
+        let archives = super::CharacterArchives::default();
+        let slow = super::Parsed::default();
+        archives
+            .0
+            .lock()
+            .unwrap()
+            .insert("slow_chr.s3d".into(), slow.clone());
+        let reading = slow.lock().unwrap();
+        let later = folder.join("b_chr.s3d");
+        assert!(archives.read(&later).is_err());
+        assert!(archives.read(&archive).is_ok());
+        drop(reading);
+        // The failure was not kept.
+        let world = std::fs::read(&archive).unwrap();
+        std::fs::write(&later, world).unwrap();
+        assert!(matches!(
+            archives.read(&later),
+            Err(crate::LoadError::MissingWorld(name)) if name == "b_chr.wld"
+        ));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

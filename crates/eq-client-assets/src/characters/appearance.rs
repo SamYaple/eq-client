@@ -1,6 +1,6 @@
 //! Creation looks decoded from the user's installed models and color palette.
 use super::{CharacterAsset, Piece, invalid};
-use crate::{LoadError, ZoneTexture, characters::DonorArchives, skeleton::Skin};
+use crate::{Archive, LoadError, ZoneTexture, characters::CharacterArchives, skeleton::Skin};
 use std::{collections::HashMap, fs, path::Path};
 
 /// A creation look, independent of a network server or rendering engine.
@@ -124,17 +124,20 @@ pub fn load_creation_character(
     look: CreationAppearance,
 ) -> Result<CharacterAsset, LoadError> {
     if look.classic {
-        let mut asset =
-            crate::characters::load_global_character(directory, model, &DonorArchives::default())?;
+        let mut asset = crate::characters::load_global_character(
+            directory,
+            model,
+            &CharacterArchives::default(),
+        )?;
         asset.dress_materials(|name| look.material(model, name))?;
         return Ok(asset);
     }
-    load_luclin(directory, model, look, &DonorArchives::default())
+    load_luclin(directory, model, look, &CharacterArchives::default())
 }
 
 /// Loads a player race's Luclin model for the world, in its base look: the
-/// first face, hair and beard, and the first eye colours. The movements it
-/// borrows are read through `donors`. A spawn's own face, hair and eyes,
+/// first face, hair and beard, and the first eye colours. Its archives are
+/// read through `parsed`. A spawn's own face, hair and eyes,
 /// and its worn gear, are not applied (checklist 6.554).
 ///
 /// # Errors
@@ -144,21 +147,21 @@ pub fn load_luclin_character(
     directory: &Path,
     model: &str,
     (race, gender): (u32, u32),
-    donors: &DonorArchives,
+    parsed: &CharacterArchives,
 ) -> Result<CharacterAsset, LoadError> {
     let look = CreationAppearance {
         race,
         gender,
         ..CreationAppearance::default()
     };
-    load_luclin(directory, model, look, donors)
+    load_luclin(directory, model, look, parsed)
 }
 
 fn load_luclin(
     directory: &Path,
     model: &str,
     look: CreationAppearance,
-    parsed: &DonorArchives,
+    parsed: &CharacterArchives,
 ) -> Result<CharacterAsset, LoadError> {
     let (stem, donors, borrows) = luclin_source(model, look.race);
     let donors = donors.map(|stem| crate::archives::path(directory, stem));
@@ -170,9 +173,9 @@ fn load_luclin(
         borrows,
     )?;
     asset.dress_materials(|name| look.material(model, name))?;
-    apply_layers(&mut asset, directory, look)?;
-    apply_eyes(&mut asset, directory, look)?;
-    apply_attachments(&mut asset, directory, look)?;
+    apply_layers(&mut asset, directory, look, parsed)?;
+    apply_eyes(&mut asset, directory, look, parsed)?;
+    apply_attachments(&mut asset, directory, look, parsed)?;
     // Luclin's DDS textures come out of `load_texture` already turned the
     // right way up for WLD coordinates, layers included.
     asset.set_luclin(true);
@@ -186,9 +189,10 @@ fn apply_layers(
     asset: &mut CharacterAsset,
     directory: &Path,
     look: CreationAppearance,
+    parsed: &CharacterArchives,
 ) -> Result<(), LoadError> {
-    let (mut archive, bytes) = super::open_world(asset.source())?;
-    let world = crate::parse_wld(&bytes, &asset.name)?;
+    let world = parsed.read(asset.source())?;
+    let mut archive = Archive::open(asset.source())?;
     let layers: HashMap<_, Vec<_>> = world
         .materials()
         .filter_map(|material| {
@@ -279,6 +283,7 @@ fn apply_eyes(
     asset: &mut CharacterAsset,
     directory: &Path,
     look: CreationAppearance,
+    parsed: &CharacterArchives,
 ) -> Result<(), LoadError> {
     split_shared_eyes(asset);
     let stem = if look.race == 330 {
@@ -287,8 +292,8 @@ fn apply_eyes(
         "lgequip"
     };
     let path = crate::archives::path(directory, stem);
-    let (mut archive, bytes) = super::open_world(&path)?;
-    let world = crate::parse_wld(&bytes, stem)?;
+    let world = parsed.read(&path)?;
+    let mut archive = Archive::open(&path)?;
     let replacements: Vec<_> = world
         .materials()
         .filter_map(|m| {
@@ -381,6 +386,7 @@ fn apply_attachments(
     asset: &mut CharacterAsset,
     directory: &Path,
     look: CreationAppearance,
+    parsed: &CharacterArchives,
 ) -> Result<(), LoadError> {
     let Some((_, base)) = ITEM_BASE.iter().find(|(race, _)| *race == look.race) else {
         return Ok(());
@@ -408,8 +414,8 @@ fn apply_attachments(
         let item_name = format!("IT{id}");
         let [first, second] =
             crate::archives::EQUIPMENT.map(|stem| crate::archives::path(directory, stem));
-        let mut item = super::load_character(&first, &item_name)
-            .or_else(|_| super::load_character(&second, &item_name))?;
+        let mut item = super::load_with_donors(&first, &item_name, &[], parsed)
+            .or_else(|_| super::load_with_donors(&second, &item_name, &[], parsed))?;
         if look.race != 130 {
             let colors = if let Some(colors) = palette {
                 colors
@@ -512,7 +518,9 @@ mod tests {
     fn a_missing_luclin_archive_is_an_error_to_draw_the_classic_model_by() {
         let empty = std::env::temp_dir().join(format!("luclin-none-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&empty);
-        assert!(load_luclin_character(&empty, "HUM", (1, 0), &DonorArchives::default()).is_err());
+        assert!(
+            load_luclin_character(&empty, "HUM", (1, 0), &CharacterArchives::default()).is_err()
+        );
         let _ = std::fs::remove_dir(&empty);
     }
 

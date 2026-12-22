@@ -11,7 +11,7 @@ fn south_kaladim_flight_can_back_away_after_climbing_into_low_headroom() {
         directory,
         "kaladima",
         "HUM",
-        &eq_client_assets::characters::DonorArchives::default(),
+        &eq_client_assets::characters::CharacterArchives::default(),
     )
     .unwrap();
     let height = human.height();

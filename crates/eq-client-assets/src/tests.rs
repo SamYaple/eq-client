@@ -1067,7 +1067,7 @@ fn installed_triangles_wind_counter_clockwise_around_their_normals() {
         Path::new(&install),
         "qeynos2",
         "HUM",
-        &crate::characters::DonorArchives::default(),
+        &crate::characters::CharacterArchives::default(),
     )
     .unwrap();
     let (terrain, character) = (
