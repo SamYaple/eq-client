@@ -44,8 +44,10 @@ fn received_titanium_loot_close_clears_the_target_only_while_a_loot_lease_exists
         assert_eq!(world.target().selected, Some(6));
     }
 }
+use crate::inventory::{InventoryItem, InventorySlot, InventoryUpdate};
 use crate::loot::{LootRequest, LootRequestStatus, LootResponse, LootUpdate};
 use eq_network_game::stamp::Stamp;
+use std::time::Duration;
 
 const TAKE: LootRequest = LootRequest::Item {
     corpse_id: 9,
@@ -276,4 +278,106 @@ fn local_loot_results_from_an_earlier_admission_or_disconnected_session_are_igno
             assert_eq!(world.loot(), loot.as_ref());
         }
     }
+}
+
+/// An item of this kind, and how many are in it.
+fn stack(slot: InventorySlot, id: u32, count: Option<u32>) -> InventoryItem {
+    let mut item = chest();
+    item.slot = slot;
+    item.details.id = id;
+    item.stack_count = count;
+    item
+}
+
+/// A world that asked for the only item on corpse 9, with this inventory.
+fn asked_for(looted: InventoryItem, held: Vec<InventoryItem>) -> ClientWorld {
+    let mut world = admitted();
+    inventory(&mut world, InventoryUpdate::Snapshot(held));
+    world.open_loot(9);
+    game(
+        &mut world,
+        WorldEvent::Loot(LootUpdate::Item {
+            place: 0,
+            item: Box::new(looted),
+        }),
+    );
+    world.asked(
+        Stamp::now(1),
+        Request::TakeLoot {
+            corpse_id: 9,
+            own_id: 7,
+            place: 0,
+            auto: true,
+        },
+    );
+    world
+}
+
+fn inventory(world: &mut ClientWorld, update: InventoryUpdate) {
+    game(world, WorldEvent::Inventory(update));
+}
+
+fn grant(world: &mut ClientWorld) {
+    game(
+        world,
+        WorldEvent::Loot(LootUpdate::Taken {
+            place: 0,
+            accepted: true,
+        }),
+    );
+}
+
+const PACK: InventorySlot = InventorySlot(22);
+const ARRIVING: [(Asked, Stage); 1] = [(Asked::Loot, Stage::Arriving)];
+
+#[test]
+fn a_granted_item_is_on_its_way_until_the_inventory_holds_it() {
+    for slot in [InventorySlot::CURSOR, PACK] {
+        let mut world = asked_for(stack(PACK, 50, None), Vec::new());
+        grant(&mut world);
+        assert!(world.loot().unwrap().items.is_empty());
+        assert_eq!(waiting(&world), ARRIVING);
+        // Something else that arrives is not it.
+        let other = stack(InventorySlot(23), 51, None);
+        inventory(&mut world, InventoryUpdate::Set(vec![other]));
+        assert_eq!(waiting(&world), ARRIVING);
+        let item = stack(slot, 50, None);
+        inventory(&mut world, InventoryUpdate::Set(vec![item]));
+        assert_eq!(waiting(&world), []);
+    }
+}
+
+#[test]
+fn an_item_that_arrives_before_its_grant_is_not_waited_for_again() {
+    let mut world = asked_for(stack(PACK, 50, None), Vec::new());
+    let item = stack(PACK, 50, None);
+    inventory(&mut world, InventoryUpdate::Set(vec![item]));
+    assert_eq!(waiting(&world), [(Asked::Loot, Stage::Queued)]);
+    grant(&mut world);
+    assert_eq!(waiting(&world), []);
+}
+
+/// The server fills the stack in the pack, then puts the rest on the cursor.
+#[test]
+fn a_stack_put_in_two_places_has_arrived_with_its_last_unit() {
+    let held = stack(PACK, 50, Some(18));
+    let mut world = asked_for(stack(PACK, 50, Some(5)), vec![held]);
+    grant(&mut world);
+    let filled = stack(PACK, 50, Some(20));
+    inventory(&mut world, InventoryUpdate::Set(vec![filled]));
+    assert_eq!(waiting(&world), ARRIVING);
+    let rest = stack(InventorySlot::CURSOR, 50, Some(3));
+    inventory(&mut world, InventoryUpdate::Set(vec![rest]));
+    assert_eq!(waiting(&world), []);
+}
+
+#[test]
+fn an_item_that_never_arrives_is_waited_for_only_so_long() {
+    let mut world = asked_for(stack(PACK, 50, None), Vec::new());
+    grant(&mut world);
+    let granted = Instant::now();
+    world.tick(granted + Duration::from_secs(1), &NoSpells);
+    assert_eq!(waiting(&world), ARRIVING);
+    world.tick(granted + Duration::from_secs(3), &NoSpells);
+    assert_eq!(waiting(&world), []);
 }

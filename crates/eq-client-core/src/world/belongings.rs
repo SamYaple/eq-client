@@ -6,6 +6,7 @@ use crate::{
     exchange::ExchangeUpdate, inventory::InventoryUpdate, loot::LootUpdate,
     merchant::MerchantUpdate,
 };
+use std::time::Instant;
 
 /// What the player has put in an open give or trade window.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -93,7 +94,7 @@ impl ClientWorld {
     }
 
     /// News of the corpse being looted.
-    pub(super) fn loot_news(&mut self, update: &LootUpdate, changes: &mut Changes) {
+    pub(super) fn loot_news(&mut self, update: &LootUpdate, now: Instant, changes: &mut Changes) {
         if self.zone.trade.loot(update) {
             // The native server-reply handler clears the loot target,
             // never the earlier local request (0x52b026, read6.698).
@@ -108,10 +109,18 @@ impl ClientWorld {
             if let LootUpdate::Opened { .. } = update {
                 self.requests.end(Asked::Corpse);
             }
-            // Either answers the request for that place. A receipt says
-            // nothing of delivery and asks for no other item.
-            if let LootUpdate::Taken { place, .. } | LootUpdate::Acknowledged { place } = update {
-                self.requests.loot_answered(*place);
+            // Each answers the request for that place. A receipt says
+            // nothing of delivery and asks for no other item; a granted
+            // item is still on its way.
+            match update {
+                LootUpdate::Taken {
+                    place,
+                    accepted: true,
+                } => self.requests.loot_granted(*place, now),
+                LootUpdate::Taken { place, .. } | LootUpdate::Acknowledged { place } => {
+                    self.requests.loot_answered(*place);
+                }
+                _ => (),
             }
             if let LootUpdate::Taken { place, accepted } = update {
                 changes.replies.push(Reply::LootTaken {

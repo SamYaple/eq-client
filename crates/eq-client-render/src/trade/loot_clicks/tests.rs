@@ -742,6 +742,51 @@ fn loot_all_says_once_that_an_item_on_the_cursor_holds_it() {
     assert_eq!(said(&app), 2);
 }
 
+/// The server grants an item before it sends it. With full packs it lands on
+/// the cursor, and asking for the next one meanwhile ends the looting.
+#[test]
+fn loot_all_waits_for_each_item_to_arrive_before_the_next() {
+    use crate::online::{OnlineState, testing};
+    let (mut app, rx, _) = fixture(false, false);
+    let hear = |app: &mut App, event| {
+        testing::news(&mut app.world_mut().resource_mut::<OnlineState>(), [event]);
+        app.update();
+    };
+    let all = app
+        .world_mut()
+        .spawn((Button, Action::TakeAll, Interaction::None))
+        .id();
+    crate::clicks::testing::click(&mut app, all);
+    request(&app, &rx, true);
+    let mut item = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .loot()
+        .unwrap()
+        .items[&0]
+        .clone();
+    hear(
+        &mut app,
+        WorldEvent::Loot(LootUpdate::Taken {
+            place: 0,
+            accepted: true,
+        }),
+    );
+    assert!(rx.try_recv().is_err(), "the item is still on its way");
+    item.slot = InventorySlot::CURSOR;
+    hear(
+        &mut app,
+        WorldEvent::Inventory(InventoryUpdate::Set(vec![item])),
+    );
+    assert!(rx.try_recv().is_err(), "the cursor holds it");
+    hear(
+        &mut app,
+        WorldEvent::Inventory(InventoryUpdate::Remove(InventorySlot::CURSOR)),
+    );
+    request_at(&app, &rx, 1, true);
+}
+
 #[test]
 fn loot_casting_refused_take_never_asks_no_drop_after_the_hold_clears() {
     use crate::online::{OnlineState, testing};

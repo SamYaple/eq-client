@@ -1,0 +1,2 @@
+fixes:
+  - "Loot All and Loot Corpses Automatically no longer leave the rest of a corpse behind when your packs are full. They wait for each item to arrive before asking for the next."

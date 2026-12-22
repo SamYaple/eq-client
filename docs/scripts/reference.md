@@ -379,7 +379,8 @@ or occluded. The counters are independent of damage and inventory.
   refused while a shop asked for has not answered or the bank window is open.
   `requests` lists
   what still waits for an answer, in the order asked: `asked` is `corpse`,
-  `loot`, `shop`, `trade` or `purchase`, and `stage` is `queued`, `submitted` or
+  `loot`, `shop`, `trade` or `purchase`, and `stage` is `queued`, `submitted`,
+  `arriving` (an item the server granted that is not in the inventory yet) or
   `unanswered`. An unanswered trade may still have happened.
   Total row counts reveal truncation. The report also shows the coins offered
   on each side of an open exchange. Check the ordinary report's item and

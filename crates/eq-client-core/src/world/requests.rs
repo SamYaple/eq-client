@@ -14,7 +14,12 @@ use crate::{
     stamp::{Admitted, Stamp},
 };
 use eq_network_game::waits::{WaitState, WaitedRequest};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long an item the server granted may take to reach the inventory
+/// before the next one is asked for all the same. Servers send it right
+/// after the grant, so this only runs out for one that never comes.
+const ITEM_ARRIVES_WITHIN: Duration = Duration::from_secs(2);
 
 /// Something the player asked for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,6 +121,11 @@ pub enum Stage {
     Queued,
     /// The session sent it: only the server's word ends it now.
     Submitted,
+    /// The server granted the item asked for, which is not in the inventory
+    /// yet. `EQEmu` answers first and only then finds the item its place,
+    /// on the cursor when the packs are full, and it closes the corpse on
+    /// a player who asks for the next item with one there.
+    Arriving,
     /// The session gave up waiting. What became of it is unknown, and an
     /// answer can still come.
     Unanswered,
@@ -146,27 +156,44 @@ pub struct Waiting {
     pub stage: Stage,
 }
 
+/// What the inventory holds once the item asked for on a corpse is in it,
+/// wherever the server puts it and on however many stacks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Arrival {
+    item_id: u32,
+    units: u64,
+    /// When it is waited for no more, once granted.
+    until: Option<Instant>,
+}
+
 /// Every request that waits, at most one of a kind.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Requests(Vec<Waiting>);
+pub struct Requests {
+    waiting: Vec<Waiting>,
+    /// The arrival that ends the [`Request::TakeLoot`] that waits, when the
+    /// corpse listed the item it asks for.
+    arrival: Option<Arrival>,
+}
 
 impl Requests {
     /// The request of this kind that waits.
     #[must_use]
     pub fn get(&self, kind: Asked) -> Option<&Waiting> {
-        self.0.iter().find(|waiting| waiting.request.kind() == kind)
+        self.waiting
+            .iter()
+            .find(|waiting| waiting.request.kind() == kind)
     }
 
     /// Every request that waits, in the order asked.
     pub fn iter(&self) -> impl Iterator<Item = &Waiting> {
-        self.0.iter()
+        self.waiting.iter()
     }
 
     /// Records a request that left; one of its kind that still waited gives
     /// way to it.
     fn ask(&mut self, request: Request, stamp: Stamp) {
         self.end(request.kind());
-        self.0.push(Waiting {
+        self.waiting.push(Waiting {
             request,
             stamp,
             stage: Stage::Queued,
@@ -175,18 +202,43 @@ impl Requests {
 
     /// The request of this kind is over.
     pub(super) fn end(&mut self, kind: Asked) {
-        self.0.retain(|waiting| waiting.request.kind() != kind);
+        self.waiting
+            .retain(|waiting| waiting.request.kind() != kind);
     }
 
-    /// The item on its way from this place on the corpse is over.
+    /// The item asked for from this place on the corpse is refused, or is
+    /// all the server will say of it.
     pub(super) fn loot_answered(&mut self, place: u16) {
-        self.0.retain(
+        self.waiting.retain(
             |waiting| !matches!(waiting.request, Request::TakeLoot { place: asked, .. } if asked == place),
         );
     }
 
+    /// The server granted the item asked for from this place on the corpse.
+    /// It is over once the item arrives, and now if nobody knows what to
+    /// look for.
+    pub(super) fn loot_granted(&mut self, place: u16, now: Instant) {
+        let Some(arrival) = self.arrival.as_mut() else {
+            self.loot_answered(place);
+            return;
+        };
+        if let Some(waiting) = self.waiting.iter_mut().find(|waiting| {
+            matches!(waiting.request, Request::TakeLoot { place: asked, .. } if asked == place)
+        }) {
+            waiting.stage = Stage::Arriving;
+            arrival.until = Some(now + ITEM_ARRIVES_WITHIN);
+        }
+    }
+
+    /// The arrival a granted item waits for.
+    fn arriving(&self) -> Option<Arrival> {
+        self.get(Asked::Loot)
+            .filter(|waiting| waiting.stage == Stage::Arriving)
+            .and(self.arrival)
+    }
+
     fn waiting_mut(&mut self, kind: Asked) -> Option<&mut Waiting> {
-        self.0
+        self.waiting
             .iter_mut()
             .find(|waiting| waiting.request.kind() == kind)
     }
@@ -200,13 +252,18 @@ impl Requests {
         session_id: u64,
         created: Option<Instant>,
     ) -> Option<&mut Waiting> {
-        self.0.iter_mut().find(|waiting| {
+        self.waiting.iter_mut().find(|waiting| {
             waiting.stage == Stage::Queued
                 && waiting.request == request
                 && waiting.stamp.session_id == session_id
                 && Some(waiting.stamp.created) == created
         })
     }
+}
+
+/// How many units an item counts for: a stack each of its own.
+fn units(item: &crate::inventory::InventoryItem) -> u64 {
+    u64::from(item.stack_count.unwrap_or(1).max(1))
 }
 
 impl ClientWorld {
@@ -222,7 +279,45 @@ impl ClientWorld {
         if let Request::OpenCorpse { corpse_id } = request {
             self.open_loot(corpse_id);
         }
+        if let Request::TakeLoot { place, .. } = request {
+            self.requests.arrival =
+                self.loot()
+                    .and_then(|loot| loot.items.get(&place))
+                    .map(|item| Arrival {
+                        item_id: item.details.id,
+                        units: self.units_held(item.details.id) + units(item),
+                        until: None,
+                    });
+        }
         self.requests.ask(request, stamp);
+    }
+
+    /// How many of an item the inventory holds, over all its stacks.
+    fn units_held(&self, item_id: u32) -> u64 {
+        self.inventory()
+            .items()
+            .values()
+            .filter(|item| item.details.id == item_id)
+            .map(units)
+            .sum()
+    }
+
+    /// Ends the wait for a looted item that is in the inventory now.
+    pub(super) fn looted_item_arrived(&mut self) {
+        if let Some(arrival) = self.requests.arriving()
+            && self.units_held(arrival.item_id) >= arrival.units
+        {
+            self.requests.end(Asked::Loot);
+        }
+    }
+
+    /// Ends the wait for a looted item that has not come in time.
+    pub(super) fn looted_item_overdue(&mut self, now: Instant) {
+        if let Some(arrival) = self.requests.arriving()
+            && arrival.until.is_some_and(|until| until <= now)
+        {
+            self.requests.end(Asked::Loot);
+        }
     }
 
     /// Whether a purchase or sale holds the next one back. One the session
@@ -270,7 +365,7 @@ impl ClientWorld {
         let corpse = self.zone.trade.loot.as_ref().map(|loot| loot.corpse_id);
         let shop = self.merchant().map(|open| open.merchant_id);
         let (session, in_world, ended) = (self.session_id, self.in_world(), self.ended);
-        self.requests.0.retain(|waiting| {
+        self.requests.waiting.retain(|waiting| {
             let admitted = session == Some(waiting.stamp.session_id);
             match waiting.request {
                 Request::OpenCorpse { corpse_id } | Request::TakeLoot { corpse_id, .. } => {

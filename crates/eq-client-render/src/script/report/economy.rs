@@ -23,6 +23,7 @@ fn requests(world: &ClientWorld) -> Vec<Value> {
                 "stage": match waiting.stage {
                     Stage::Queued => "queued",
                     Stage::Submitted => "submitted",
+                    Stage::Arriving => "arriving",
                     Stage::Unanswered => "unanswered",
                 },
             })
