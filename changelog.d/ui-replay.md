@@ -1,1 +1,0 @@
-- Record which frame each press, release and server update falls in with `EQ_UI_RECORD`, without names, chat or typed text, and replay it offline in tests (`docs/ui-replay.md`).

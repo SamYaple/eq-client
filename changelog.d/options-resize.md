@@ -1,1 +1,0 @@
-- Resize the Options window in skins that allow it. The tabs wrap to fit the new width.

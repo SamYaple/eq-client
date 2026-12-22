@@ -21,6 +21,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt
+      - name: Check for old changelog entries
+        shell: pwsh
+        run: |
+          if (git ls-files -- 'changelog.d/*.md') {
+            throw 'Move the Markdown entry to a Reno note as described in releasenotes/README.md.'
+          }
       - run: cargo fmt --all --check
 
   docs:
@@ -32,7 +38,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: eq-p99-tools/release-workflows/actions/rust-ci@9fcf8eec392f8eac216467157c7f96d144c7dd6b
+      - uses: eq-p99-tools/release-workflows/actions/rust-ci@v1
         with:
           toolchain: '1.99.0'
           shared-key: windows

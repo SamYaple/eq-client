@@ -1,1 +1,0 @@
-- `EQ_COUNTERS` lines split GPU memory by what it holds, such as zone, character and item textures, and say how long each line took to gather. The file stops at 256 MiB.

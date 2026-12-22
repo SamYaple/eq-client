@@ -236,10 +236,10 @@ read the focus, such as the flash on tells, and fails when new code does.
 
 ## Changelog
 
-Record a change's changelog entry as a new file in `changelog.d/`, not as an
-edit to `CHANGELOG.md`, so that pull requests never conflict over the
-changelog; [changelog.d/README.md](../changelog.d/README.md) has the details.
-Maintainers fold the fragments in with `python3 contrib/fold-changelog.py`.
+Add a [Reno note](../releasenotes/README.md) alongside each user-facing
+change. The Release notes check previews it on the pull request.
+Maintainers use `python3 contrib/fold-changelog.py` to update
+`CHANGELOG.md` and archive the notes for release builds.
 
 ## Dependency changes
 

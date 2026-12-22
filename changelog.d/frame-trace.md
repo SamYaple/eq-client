@@ -1,1 +1,0 @@
-- Capture a rolling trace of frame times and renderer stages on demand or when a frame exceeds a chosen threshold.

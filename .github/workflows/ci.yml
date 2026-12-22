@@ -42,7 +42,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y pkg-config libasound2-dev
-      - uses: eq-p99-tools/release-workflows/actions/rust-ci@9fcf8eec392f8eac216467157c7f96d144c7dd6b
+      - uses: eq-p99-tools/release-workflows/actions/rust-ci@v1
         with:
           toolchain: ${{ inputs.toolchain || '1.99.0' }}
           components: clippy
@@ -59,7 +59,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: eq-p99-tools/release-workflows/actions/rust-ci@9fcf8eec392f8eac216467157c7f96d144c7dd6b
+      - uses: eq-p99-tools/release-workflows/actions/rust-ci@v1
         with:
           toolchain: ${{ inputs.toolchain || '1.99.0' }}
           components: clippy

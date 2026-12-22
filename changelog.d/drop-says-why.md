@@ -1,3 +1,0 @@
-- A click on the ground that can't drop the item on your cursor now says why.
-- An item that reaches your cursor after you destroyed another can be dropped.
-- A Bard's item that casts no song no longer says "Your song ends."

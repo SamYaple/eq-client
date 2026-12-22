@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Fold changelog fragments from changelog.d/ into CHANGELOG.md.
+"""Fold Reno notes from releasenotes/notes/ into CHANGELOG.md.
 
-Each pull request adds one fragment, changelog.d/<name>.md, holding the
-bullet(s) it would have put under the Unreleased heading. Pull requests never
-edit CHANGELOG.md, so two of them never conflict there.
-
-This script moves every fragment into CHANGELOG.md, newest first (by the
-commit that added it), right under the Unreleased heading, then deletes the
-fragments with `git rm`. Run it from the repository root on an up-to-date
-main branch, in a pull request of its own:
+Add a YAML note in the same pull request as the change. This script places
+the pending entries under Unreleased, newest first, and archives the files
+without changing their Reno identifiers. Run on an up-to-date main branch
+in a pull request of its own. Requires PyYAML (installed with Reno).
 
     python3 contrib/fold-changelog.py          # fold and stage
     python3 contrib/fold-changelog.py --check  # list fragments, change nothing
 """
 
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
-FRAGMENTS = ROOT / "changelog.d"
+FRAGMENTS = ROOT / "releasenotes" / "notes"
+ARCHIVE = FRAGMENTS / "archive"
 CHANGELOG = ROOT / "CHANGELOG.md"
 HEADING = re.compile(r"^## \[?Unreleased\]?[ \t]*$", re.MULTILINE)
 
@@ -38,9 +38,57 @@ def added_at(path: Path) -> int:
 
 
 def fragments() -> list[Path]:
-    found = [p for p in FRAGMENTS.glob("*.md") if p.name != "README.md"]
+    if any(p.name != "README.md" for p in (ROOT / "changelog.d").glob("*.md")):
+        sys.exit("Convert pending changelog.d Markdown to YAML. See releasenotes/README.md.")
+    found = list(FRAGMENTS.glob("*.yaml"))
     # Newest first, matching the order entries were added to CHANGELOG.md.
     return sorted(found, key=lambda p: (added_at(p), p.name), reverse=True)
+
+
+def check_archive(found: list[Path]) -> None:
+    for directory in (FRAGMENTS, ARCHIVE):
+        if os.path.lexists(directory) and (
+            not directory.is_dir() or directory.resolve() != directory
+        ):
+            sys.exit(f"Expected a regular directory at {directory.relative_to(ROOT)}")
+    seen = {p.stem[-16:] for p in ARCHIVE.glob("*.yaml")}
+    for path in found:
+        uid = path.stem[-16:]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]{16}\.yaml", path.name):
+            sys.exit(f"Expected a Reno filename with a 16-digit hex ID: {path.name}")
+        if uid in seen or os.path.lexists(ARCHIVE / path.name):
+            sys.exit(f"Duplicate Reno ID in {path.name}")
+        seen.add(uid)
+    # Unlike git rm, git mv accepts local edits. Never stage someone else's
+    # work or fold bytes that differ from the committed fragment.
+    files = [CHANGELOG, *found]
+    if any(path.is_symlink() or not path.is_file() for path in files):
+        sys.exit("Expected regular changelog files")
+    changes = subprocess.run(
+        ["git", "--literal-pathspecs", "status", "--porcelain", "--",
+         *[p.relative_to(ROOT).as_posix() for p in files]],
+        cwd=ROOT, capture_output=True, check=True,
+    ).stdout
+    if changes:
+        sys.exit("Commit changelog changes before folding (nothing was changed)")
+
+
+def bullets(path: Path) -> list[str]:
+    try:
+        note = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        sys.exit(f"Invalid YAML in {path.name}: {error}")
+    if not isinstance(note, dict) or not note or note.keys() - {"features", "fixes", "other"}:
+        sys.exit(f"Expected features, fixes or other in {path.name}")
+    result = []
+    for items in note.values():
+        if not isinstance(items, list) or not items:
+            sys.exit(f"Expected a list of entries in {path.name}")
+        for item in items:
+            if not isinstance(item, str) or not item.strip():
+                sys.exit(f"Expected a nonempty Markdown string in {path.name}")
+            result.append("- " + item.strip().replace("\n", "\n  "))
+    return result
 
 
 def main() -> int:
@@ -64,26 +112,25 @@ def main() -> int:
     if untracked:
         names = ", ".join(str(path) for path in untracked)
         sys.exit(f"Commit these fragments before folding (nothing was changed): {names}")
+    check_archive(found)
     text = CHANGELOG.read_text(encoding="utf-8")
     heading = HEADING.search(text)
     if heading is None:
         sys.exit("CHANGELOG.md has no Unreleased heading")
-    entries = []
-    for path in found:
-        body = path.read_text(encoding="utf-8").strip("\n")
-        if not body.strip():
-            sys.exit(f"{path.relative_to(ROOT)} is empty")
-        entries.append(body)
+    entries = [line for path in found for line in bullets(path)]
     insert_at = heading.end()
     rest = text[insert_at:].lstrip("\n")
     joined = "\n".join(entries) + "\n"
     if rest.startswith("#"):
         joined += "\n"  # keep a blank line before the next heading
     folded = text[:insert_at] + "\n\n" + joined + rest
-    CHANGELOG.write_text(folded, encoding="utf-8")
+    ARCHIVE.mkdir(exist_ok=True)
     subprocess.run(
-        ["git", "rm", "-q", "--", *[str(p) for p in found]], cwd=ROOT, check=True
+        ["git", "mv", "--", *[p.relative_to(ROOT).as_posix() for p in found],
+         ARCHIVE.relative_to(ROOT).as_posix()],
+        cwd=ROOT, check=True,
     )
+    CHANGELOG.write_text(folded, encoding="utf-8")
     subprocess.run(["git", "add", "--", str(CHANGELOG)], cwd=ROOT, check=True)
     print(f"Folded {len(found)} fragment(s) into CHANGELOG.md.")
     return 0

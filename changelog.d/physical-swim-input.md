@@ -1,1 +1,0 @@
-- Keep floor swimming in sync with movement replay when turning and strafing on Apple Silicon.

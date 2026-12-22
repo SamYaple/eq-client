@@ -1,1 +1,0 @@
-- The Alternate Advancement window no longer draws Load and Save under the "Exp to AA" buttons, and "Points Spent" follows a purchase at once.
