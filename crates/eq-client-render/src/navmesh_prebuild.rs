@@ -586,6 +586,22 @@ mod tests {
                 given: Mutex::default(),
             })
         }
+
+        /// Keeps every build under way until the hold is dropped.
+        fn hold(&self) -> Hold<'_> {
+            *self.held.lock().unwrap() = true;
+            Hold(self)
+        }
+    }
+
+    /// Lets the builds go when it is dropped, so a test that fails doesn't
+    /// leave one that never ends on the pool every test shares.
+    struct Hold<'a>(&'a Fake);
+
+    impl Drop for Hold<'_> {
+        fn drop(&mut self) {
+            *eq_client_core::locks::lock(&self.0.held) = false;
+        }
     }
 
     impl Zones for Fake {
@@ -692,10 +708,10 @@ mod tests {
             (prebuild.label(), prebuild.usable()),
             ("Build navmeshes", true)
         );
-        *zones.held.lock().unwrap() = true;
+        let hold = zones.hold();
         press(&mut app);
         assert_eq!(app.world().resource::<NavmeshPrebuild>().label(), "Stop");
-        *zones.held.lock().unwrap() = false;
+        drop(hold);
         until(&mut app, idle);
         assert_eq!(line(&app), "Navmeshes: 3 / 3 zones");
         // Only the missing zones were built, and none is left to press for.
@@ -755,7 +771,7 @@ mod tests {
         let zones = Fake::new(&["a", "b", "c"], &[], &[]);
         let mut app = app(Arc::clone(&zones));
         until(&mut app, idle);
-        *zones.held.lock().unwrap() = true;
+        let hold = zones.hold();
         press(&mut app);
         until(&mut app, |prebuild| {
             prebuild.line().contains("(building a)")
@@ -766,7 +782,7 @@ mod tests {
         // Stopped mid-zone, it kept nothing of it and tried no other.
         assert_eq!(line(&app), "Navmeshes: 0 / 3 zones");
         assert_eq!(zones.tried.load(Ordering::Relaxed), 1);
-        *zones.held.lock().unwrap() = false;
+        drop(hold);
         press(&mut app);
         until(&mut app, idle);
         assert_eq!(line(&app), "Navmeshes: 3 / 3 zones");
@@ -780,17 +796,18 @@ mod tests {
         });
         let mut app = app(Arc::clone(&zones));
         until(&mut app, idle);
-        *zones.held.lock().unwrap() = true;
+        let hold = zones.hold();
         press(&mut app);
+        // A zone is named just before its build begins.
         until(&mut app, |prebuild| {
-            prebuild.line().ends_with(" and 1 more)")
+            prebuild.line().ends_with(" and 1 more)") && zones.given.lock().unwrap().len() == 2
         });
         assert_eq!(zones.given.lock().unwrap()[..], [6, 6]);
         press(&mut app);
         until(&mut app, idle);
         assert_eq!(line(&app), "Navmeshes: 0 / 3 zones");
         assert_eq!(zones.tried.load(Ordering::Relaxed), 2);
-        *zones.held.lock().unwrap() = false;
+        drop(hold);
         press(&mut app);
         until(&mut app, idle);
         assert_eq!(line(&app), "Navmeshes: 3 / 3 zones");
@@ -802,7 +819,7 @@ mod tests {
         let zones = Fake::new(&["a", "b"], &[], &[]);
         let mut app = app(Arc::clone(&zones));
         until(&mut app, idle);
-        *zones.held.lock().unwrap() = true;
+        let _hold = zones.hold();
         press(&mut app);
         until(&mut app, |prebuild| prebuild.line().contains("building"));
         // The offline viewer stands for a zone being shown.
