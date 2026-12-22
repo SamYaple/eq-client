@@ -11,11 +11,12 @@
 //! The keyboard here holds commands, not keys. Which key gives which command,
 //! remapped or throttled, is the renderer's key table, and the motion tests
 //! that stay in the renderer press real keys through it.
+use crate::body_model::{Identity, NativeBody, Observation};
 use crate::{
     Attack, Controls, Drawn, FollowAsked, InputReads, KeyFacts, Look, PlayerBody, Pointer,
     StepOutput, StepState, Viewing, melee, step,
 };
-use eq_client_assets::ui::InstalledClient;
+use eq_client_assets::{regions::RegionKind, ui::InstalledClient};
 use eq_client_core::{
     ClientCommand, MovementRequest, PlayerState, Posture, StepCommand, WorldEvent, WorldPosition,
     WorldUpdate,
@@ -136,6 +137,15 @@ pub(crate) fn player(spawn_id: u16, position: WorldPosition) -> PlayerState {
     }
 }
 
+/// The admission and form a model is read for.
+pub(crate) fn model_identity(world: &ClientWorld) -> Option<Identity> {
+    Some(Identity {
+        session: world.session_id()?,
+        class: world.player()?.class?,
+        form: world.player_form()?,
+    })
+}
+
 /// Two triangles of level floor at this height, 2,000 units on a side.
 pub(crate) fn floor(height: f32) -> [[[f32; 3]; 3]; 2] {
     let e = 1000.0;
@@ -199,8 +209,13 @@ pub(crate) struct Bench {
     pub controls: Controls,
     /// The movement keys.
     pub keys: Keyboard,
-    /// The player's body.
+    /// The player's body, as it was admitted.
     pub body: PlayerBody,
+    /// The installed model the player walks as, where a test gives one: each
+    /// frame takes its height, and its shape for the posture the session last
+    /// told, as the renderer does. Without it the body above stands on the
+    /// bare collision.
+    pub model: Option<NativeBody>,
     /// Where the player is drawn.
     pub drawn: Drawn,
     /// The camera.
@@ -261,6 +276,7 @@ impl Bench {
                 height: 6.0,
                 size: 6.0,
             },
+            model: None,
             drawn: Drawn {
                 translation: origin,
                 rotation: Quat::from_rotation_y(eq_client_core::render_heading(heading)),
@@ -415,6 +431,13 @@ impl Bench {
         for acts in self.keys.fresh(ActSet::of(&Act::ALL)) {
             pressed = pressed.with(acts);
         }
+        let query = self.model.and_then(|model| model.query(self.observed()?));
+        let shaped = query.map(|query| query.world(&self.collision));
+        let body = query.map_or(self.body, |query| PlayerBody {
+            feet_offset: query.scaled.origin_height,
+            height: 2.0 * query.scaled.origin_height,
+            ..self.body
+        });
         let inputs = InputReads {
             keys: KeyFacts {
                 board: self.keys.clone(),
@@ -435,7 +458,7 @@ impl Bench {
             },
             delta,
             online: self.online.view(),
-            collision: Some(&self.collision),
+            collision: Some(shaped.as_ref().unwrap_or(&self.collision)),
             qol: &self.qol,
             auto_duck: self.auto.duck,
             auto_stand: self.auto.stand,
@@ -446,7 +469,7 @@ impl Bench {
             lifts: self.lifts.as_ref(),
             attack: self.attack,
             question: false,
-            spawned: Some((self.body, self.drawn)),
+            spawned: Some((body, self.drawn)),
             viewing: Some(self.viewing),
             client: self.client,
             resources: self.resources,
@@ -467,6 +490,20 @@ impl Bench {
             &self.sent,
         );
         self.said.extend(said);
+    }
+
+    /// What the installed model's shape depends on, on dry ground in a zone
+    /// of the ordinary scale.
+    fn observed(&self) -> Option<Observation> {
+        let world = &self.online.world;
+        Some(Observation {
+            identity: model_identity(world)?,
+            client: self.client,
+            zone_scale: Some(0),
+            region: Some(RegionKind::DRY),
+            posture: world.posture(world.player()?.spawn_id),
+            zone: Some(2),
+        })
     }
 
     /// Runs frames of `span` until one sends a movement request, and hands

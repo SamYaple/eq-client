@@ -311,12 +311,22 @@ fn every_case_that_walks_as_the_capsule_says_why() {
         PostureState::Sitting,
         PostureState::Lying,
         PostureState::Looting,
+        PostureState::Bandaging,
         PostureState::Frozen,
     ] {
         let mut seen = observed(5.0);
         seen.posture = Some(posture);
-        assert_eq!(model(5.0).body(seen).err(), Some(Capsule::Posture(posture)));
+        let (body, standing) = (
+            model(5.0).body(seen).unwrap(),
+            model(5.0).body(observed(5.0)).unwrap(),
+        );
+        assert_eq!(body.sphere, standing.sphere, "{posture:?}");
+        assert_eq!(body.need.to_bits(), standing.need.to_bits(), "{posture:?}");
     }
+    assert_eq!(
+        reason(|seen| seen.posture = Some(PostureState::Unknown(7))),
+        Some(Capsule::Posture(PostureState::Unknown(7)))
+    );
     assert_eq!(
         reason(|seen| seen.client = InstalledClient::EqMac),
         Some(Capsule::Generation(InstalledClient::EqMac))

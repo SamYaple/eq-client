@@ -2,12 +2,17 @@
 //! finds, and from then on the client says nothing.
 
 use super::{Bench, floor, stepped};
+use crate::body_model::NativeBody;
 use crate::{Act, Vec3};
+use eq_client_assets::body::DefinitionRadius;
 use eq_client_core::movement::{
-    AirborneController, BodySphere, CollisionInstance, CollisionMesh, CollisionWorld, HeadroomProbe,
+    AirborneController, BodySphere, CollisionInstance, CollisionMesh, CollisionWorld,
+    HeadroomProbe, Liquid, Liquids,
 };
 use eq_client_core::{ClientCommand, PostureState, SpawnKind, StepCommand};
+use eq_network_game::appearance::{AppearanceChange, Features, Illusion};
 use eq_network_game::world::WorldEvent;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -76,14 +81,14 @@ fn wait(bench: &mut Bench, frames: usize) -> Vec<ClientCommand> {
                 continue;
             };
             match step.command {
-                StepCommand::Move(request) => {
+                StepCommand::Move(request) | StepCommand::Ground { request, .. } => {
                     bench.accept(&eq_client_core::stamp::Stamped {
                         stamp: step.stamp,
                         command: request,
                     });
                 }
                 StepCommand::Turn { heading, .. } => bench.accept_turn(step.stamp, heading),
-                _ => {}
+                StepCommand::Swim { .. } => panic!("no water here"),
             }
         }
     }
@@ -232,4 +237,160 @@ fn a_still_body_falls_when_the_deck_it_walked_onto_goes_away() {
             assert!((down + 30.0).abs() < 0.06, "{body} on {over}: at {down}");
         }
     }
+}
+
+/// A zone's regions over dry land.
+struct Dry;
+
+impl Liquids for Dry {
+    fn body_region(&self, _: Vec3) -> Option<u8> {
+        Some(0)
+    }
+    fn liquid_at(&self, _: Vec3) -> Option<Liquid> {
+        None
+    }
+    fn passes_through(&self, _: Vec3, _: Vec3, _: Liquid) -> bool {
+        false
+    }
+    fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+        true
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn Liquids>> {
+        Some(Box::new(Self))
+    }
+}
+
+/// What a player's shape is taken from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shape {
+    /// The installed Titanium model of a human.
+    Human,
+    /// A human under a dark elf's illusion, whose origin stands lower: 3.125
+    /// over the soles for 3.75.
+    DarkElf,
+    /// No model, as in every other client.
+    Bare,
+}
+
+/// A standing player of this shape, `over` the floor of `ground` at
+/// `floor`.
+fn walker(ground: CollisionWorld, floor: Vec3, shape: Shape, over: f32) -> Bench {
+    let stand = match shape {
+        Shape::Human => 3.75,
+        Shape::DarkElf => 3.125,
+        Shape::Bare => 3.0,
+    };
+    let mut bench = Bench::new(ground, floor + Vec3::Y * (stand + over), 0.0);
+    bench.controls.vertical.airborne = Some(AirborneController::default());
+    if shape != Shape::Bare {
+        let read = |bench: &Bench| {
+            let identity = super::model_identity(&bench.online.world).unwrap();
+            let key = eq_client_core::races::model(identity.form.0, identity.form.1).unwrap();
+            NativeBody::read(DefinitionRadius::for_testing(3.0), "", key, identity).unwrap()
+        };
+        bench.body = read(&bench).dimensions(Some(0)).unwrap();
+        if shape == Shape::DarkElf {
+            bench.news([WorldEvent::Appearance {
+                spawn_id: super::PLAYER,
+                change: AppearanceChange::Illusion(Illusion {
+                    race: 6,
+                    gender: 0,
+                    texture: None,
+                    helm_texture: None,
+                    size: 5.0,
+                    features: Features::default(),
+                }),
+            }]);
+        }
+        bench.model = Some(read(&bench));
+    }
+    take(&mut bench, PostureState::Standing);
+    bench
+}
+
+/// The session says the player took this posture.
+fn take(bench: &mut Bench, posture: PostureState) {
+    bench.news([WorldEvent::Posture {
+        spawn_id: super::PLAYER,
+        posture,
+    }]);
+}
+
+/// The steps these frames sent: what the session hears of the body's climb
+/// moves nobody.
+fn steps(bench: &mut Bench, frames: usize) -> Vec<StepCommand> {
+    wait(bench, frames)
+        .into_iter()
+        .filter_map(stepped)
+        .map(|step| step.command)
+        .collect()
+}
+
+#[test]
+fn a_change_of_posture_moves_nobody() {
+    // Ground frames run only in a zone that marks its water, which most do;
+    // in the others the ordinary step moves a standing player too.
+    let mut physics = BTreeSet::new();
+    for (shape, marked) in [Shape::Human, Shape::DarkElf, Shape::Bare]
+        .into_iter()
+        .flat_map(|shape| [true, false].map(|marked| (shape, marked)))
+    {
+        for (degrees, toward) in [0u8, 6, 12, 25, 40]
+            .into_iter()
+            .flat_map(|degrees| [0u16, 40, 130, 250].map(|toward| (degrees, toward)))
+        {
+            let on = format!("{degrees} toward {toward}, {shape:?}, marked {marked}");
+            let ground = slope(f32::from(degrees), f32::from(toward));
+            let ground = CollisionWorld::new(ground).unwrap();
+            let ground = if marked {
+                ground.with_liquids(Dry).with_swim_origin(3.0)
+            } else {
+                ground.with_body_region_source(Dry)
+            };
+            let (sin, cos) = f32::from(toward).to_radians().sin_cos();
+            let floor = f32::from(degrees).to_radians().tan() * (3.0 * cos + sin);
+            let floor = Vec3::new(3.0, floor, 1.0);
+            let mut settled = walker(ground.clone(), floor, shape, 0.3);
+            let start = settled.origin();
+            wait(&mut settled, 120);
+            let over = settled.origin().y - start.y + 0.3;
+            assert!(
+                (-0.1..0.4).contains(&over),
+                "{on}: rests {over} over its floor"
+            );
+            // A fresh admission there has nothing left to draw or to stop.
+            let mut bench = walker(ground, floor, shape, over);
+            wait(&mut bench, 240);
+            let held = bench.origin();
+            for posture in [
+                PostureState::Standing,
+                PostureState::Sitting,
+                PostureState::Standing,
+                PostureState::Ducking,
+                PostureState::Standing,
+                PostureState::Looting,
+                PostureState::Standing,
+                PostureState::Lying,
+                PostureState::Sitting,
+            ] {
+                if posture == PostureState::Sitting {
+                    // As the renderer does once the seat is asked for, before
+                    // the session has said the player sits.
+                    bench.controls.take_seat();
+                    let sent = steps(&mut bench, 3);
+                    assert!(sent.is_empty(), "{on}: asked to sit, {sent:?}");
+                }
+                take(&mut bench, posture);
+                let sent = steps(&mut bench, 60);
+                assert!(sent.is_empty(), "{on}: {posture:?} sent {sent:?}");
+                assert_eq!(bench.origin(), held, "{on}: {posture:?}");
+                physics.extend(bench.controls.physics.last().map(|choice| {
+                    let standing = posture == PostureState::Standing;
+                    (standing, format!("{:?}", choice.physics))
+                }));
+            }
+        }
+    }
+    let run = |standing, name: &str| physics.contains(&(standing, name.to_owned()));
+    assert!(run(true, "Ground") && run(true, "Ordinary") && run(false, "Ordinary"));
 }

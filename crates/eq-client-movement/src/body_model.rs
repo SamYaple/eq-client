@@ -112,9 +112,7 @@ pub enum Capsule {
     Unobserved,
     /// The model's parameters give no body at this scale.
     NoDimensions,
-    /// No moving adapter is read for this posture: a seated, lying,
-    /// looting or frozen body is not walked, and a seated body's turn
-    /// takes no floor step at all.
+    /// The server sent a posture this client has no name for.
     Posture(PostureState),
 }
 
@@ -209,16 +207,20 @@ impl NativeBody {
                 }),
             )
             .ok_or(Capsule::NoDimensions)?;
+        // Every posture is the same body, which the program steps each tick
+        // whatever the player does: the radius never reads the posture, the
+        // lift is withheld only while ducking or in 0x78 (0x489a32), and
+        // only ducking needs less room (0x48bb83). A second shape for one of
+        // them would rest at another height on a slope, and sitting down
+        // would itself be a move.
         let posture = match observed.posture.ok_or(Capsule::Unobserved)? {
             PostureState::Standing => 0x64,
+            PostureState::Frozen => 0x66,
+            PostureState::Looting | PostureState::Bandaging => 0x69,
+            PostureState::Sitting => 0x6e,
             PostureState::Ducking => 0x6f,
-            // [I] No moving adapter for other postures is established here.
-            posture @ (PostureState::Frozen
-            | PostureState::Looting
-            | PostureState::Bandaging
-            | PostureState::Sitting
-            | PostureState::Lying
-            | PostureState::Unknown(_)) => return Err(Capsule::Posture(posture)),
+            PostureState::Lying => 0x73,
+            posture @ PostureState::Unknown(_) => return Err(Capsule::Posture(posture)),
         };
         // eqgame.exe 0x489b0a-0x489b87, 0x43a292-0x43a2cb,
         // 0x47cae6-0x47cb02: origin region -> actor state byte.
