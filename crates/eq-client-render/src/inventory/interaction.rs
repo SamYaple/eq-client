@@ -69,9 +69,6 @@ pub(crate) enum SplitAction {
     Cancel,
 }
 
-/// The Bard's class number.
-const BARD: u32 = 8;
-
 /// The most of one coin kind `/autoinventory` puts in the purse: a move
 /// that would pass it says nothing and sends nothing (0x475ce4, read R49-8 c).
 const PURSE_LIMIT: u64 = 1_000_000_000;
@@ -174,8 +171,9 @@ impl InventoryState {
     }
 
     /// An item used while a cast or a Bard's song holds it back goes
-    /// nowhere. The Titanium program says so only to a Bard (0x51a306); for
-    /// any other class it returns with no line (0x51a316).
+    /// nowhere. The Titanium program says so only when the song alone holds
+    /// it (0x51a306); during any other cast it returns with no line, for a
+    /// Bard too (0x51a3a0).
     fn refuse_during_cast(
         &mut self,
         world: &eq_client_core::world::ClientWorld,
@@ -185,10 +183,7 @@ impl InventoryState {
             "Item use in slot {} not sent: a cast or song is under way",
             slot.0
         );
-        if world
-            .player()
-            .is_some_and(|player| player.class == Some(BARD))
-        {
+        if !world.casting().holds_actions() {
             self.refused_line = Some(super::STOP_SINGING);
         }
     }

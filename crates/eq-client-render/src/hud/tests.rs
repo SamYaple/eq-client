@@ -2164,7 +2164,7 @@ fn usable_hotbuttons_keep_gem_and_item_cast_refusals_and_never_replay_them() {
 }
 
 #[test]
-fn a_bards_item_hotbutton_during_a_cast_or_a_song_says_to_stop_singing() {
+fn a_bards_item_hotbutton_says_to_stop_singing_during_a_song_only() {
     for (mouse, song) in [(false, false), (false, true), (true, false), (true, true)] {
         let (mut app, receiver, cell) = casting_hotbar_fixture(false, false);
         let mut bard = caster();
@@ -2204,9 +2204,12 @@ fn a_bards_item_hotbutton_during_a_cast_or_a_song_says_to_stop_singing() {
         assert!(receiver.try_recv().is_err());
         let chat = app.world().resource::<ChatState>();
         let lines = chat.history.lines(eq_client_core::chat::ChatTab::All);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].1.message.text, "Synthetic song line");
-        assert_eq!(lines[0].1.message_type, Some(264));
+        // During any other cast the program returns with no line (0x51a3a0).
+        assert_eq!(lines.len(), usize::from(song));
+        if song {
+            assert_eq!(lines[0].1.message.text, "Synthetic song line");
+            assert_eq!(lines[0].1.message_type, Some(264));
+        }
     }
 }
 
