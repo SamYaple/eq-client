@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     online::OnlineState,
-    theme::{self, Size},
+    theme,
     windows::{self, Shown, WindowId},
 };
 use bevy::prelude::*;
@@ -194,14 +194,7 @@ pub(crate) fn fill(
                 ),
             ] {
                 commands.spawn((
-                    theme::text(words, Size::Small, theme::INK),
-                    TextLayout::new(Justify::Left, LineBreak::NoWrap),
-                    Node {
-                        width: px(width),
-                        flex_shrink: 0.0,
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
+                    crate::list_cells::cell(words, theme::INK, width, ()),
                     ChildOf(line),
                 ));
             }

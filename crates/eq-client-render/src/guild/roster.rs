@@ -278,15 +278,8 @@ pub(crate) fn window(
 
 fn cell(parent: &mut ChildSpawnerCommands, words: &str, width: f32, ink: Color) {
     parent.spawn((
-        theme::text(words, Size::Small, ink),
+        crate::list_cells::cell(words, ink, width, ()),
         crate::tooltip::Tooltip(words.to_owned()),
-        TextLayout::new(Justify::Left, LineBreak::NoWrap),
-        Node {
-            width: px(width),
-            flex_shrink: 0.0,
-            overflow: Overflow::clip(),
-            ..default()
-        },
     ));
 }
 

@@ -374,6 +374,8 @@ fn step_lines(entry: &TaskEntry, messages: &Messages, spells: Option<&SpellNames
     lines
 }
 
+/// The finished quests. Each is marked Q as the original marks it (0x55f508),
+/// a task too: the server's list gives only its id, title and time.
 fn finished_lines(journal: &TaskJournal, finished: Option<u32>) -> Vec<Line> {
     let zone = jiff::tz::TimeZone::system();
     (0..)
@@ -736,19 +738,14 @@ pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
     fn tabs(&self) -> Option<crate::skinned::TabRules> {
-        Some(crate::skinned::TabRules::default())
-    }
-
-    fn stretches_pages(&self) -> bool {
-        true
+        Some(crate::skinned::TabRules {
+            wraps: true,
+            ..default()
+        })
     }
 
     fn resizing(&self) -> Option<crate::skinned::Resizing> {
         Some(crate::skinned::Resizing::Declared)
-    }
-
-    fn resizes_lists(&self) -> bool {
-        true
     }
 
     fn list(&self, id: &str, _owner: WindowId) -> Option<Listing> {

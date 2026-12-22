@@ -397,6 +397,110 @@ fn a_wrapped_tab_row_shortens_the_list_and_never_scrolls_the_page() {
     }
 }
 
+/// The Quest Journal as skins shape it: a tab box that follows the window, and
+/// on each page a stack of lists, the words under them on the first, over a
+/// button kept to the page's bottom.
+const JOURNAL: &str = r#"<XML>
+<Listbox item="Held"><ScreenID>TASK_TaskList</ScreenID><AutoStretch>true</AutoStretch><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><Columns><Width>25</Width></Columns><Columns><Width>200</Width></Columns></Listbox>
+<Screen item="Top"><Size><CX>300</CX><CY>40</CY></Size><Pieces>Held</Pieces></Screen>
+<Listbox item="Steps"><ScreenID>TASK_TaskElementList</ScreenID><AutoStretch>true</AutoStretch><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><Columns><Width>180</Width></Columns></Listbox>
+<Screen item="Middle"><Size><CX>300</CX><CY>40</CY></Size><Pieces>Steps</Pieces></Screen>
+<STMLbox item="Words"><ScreenID>TASK_Description</ScreenID><Size><CX>300</CX><CY>50</CY></Size></STMLbox>
+<VerticalLayoutBox item="Stack"><AutoStretch>true</AutoStretch><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><BottomAnchorOffset>26</BottomAnchorOffset><Spacing>4</Spacing><Pieces>Top</Pieces><Pieces>Middle</Pieces><Pieces>Words</Pieces></VerticalLayoutBox>
+<Button item="Remove"><ScreenID>TASK_AbandonButton</ScreenID><AutoStretch>true</AutoStretch><LeftAnchorOffset>4</LeftAnchorOffset><RightAnchorOffset>84</RightAnchorOffset><TopAnchorToTop>false</TopAnchorToTop><TopAnchorOffset>22</TopAnchorOffset><BottomAnchorToTop>false</BottomAnchorToTop><BottomAnchorOffset>2</BottomAnchorOffset></Button>
+<Page item="Now"><TabText>Now</TabText><Pieces>Stack</Pieces><Pieces>Remove</Pieces></Page>
+<Listbox item="Finished"><ScreenID>QUEST_TaskList</ScreenID><AutoStretch>true</AutoStretch><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><Columns><Width>25</Width></Columns><Columns><Width>200</Width></Columns></Listbox>
+<Screen item="Old"><Size><CX>300</CX><CY>60</CY></Size><Pieces>Finished</Pieces></Screen>
+<Listbox item="Done"><ScreenID>QUEST_TaskElementList</ScreenID><AutoStretch>true</AutoStretch><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><Columns><Width>180</Width></Columns></Listbox>
+<Screen item="OldSteps"><Size><CX>300</CX><CY>60</CY></Size><Pieces>Done</Pieces></Screen>
+<VerticalLayoutBox item="OldStack"><AutoStretch>true</AutoStretch><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><Spacing>4</Spacing><Pieces>Old</Pieces><Pieces>OldSteps</Pieces></VerticalLayoutBox>
+<Page item="Before"><TabText>Before</TabText><Pieces>OldStack</Pieces></Page>
+<TabBox item="Tabs"><AutoStretch>true</AutoStretch><RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop><Pages>Now</Pages><Pages>Before</Pages></TabBox>
+<Screen item="TaskWnd"><Style_Sizable>true</Style_Sizable><Size><CX>320</CX><CY>230</CY></Size><Pieces>Tabs</Pieces></Screen>
+</XML>"#;
+
+/// The journal's own report: its frame grew and everything on its pages kept
+/// the size the skin was drawn at.
+#[test]
+fn the_quest_journals_pages_follow_its_window() {
+    use crate::task_journal::{Details, RemoveButton, Rows};
+    let screen = Library::parse("<XML/>", "<XML/>")
+        .unwrap()
+        .screen(JOURNAL, "TaskWnd")
+        .unwrap();
+    let mut app = app(1.0, fixture().1);
+    crate::clicks::testing::install(&mut app);
+    app.init_resource::<Tabs>().add_systems(Update, tabs);
+    let root = spawn_window(&mut app, WindowId::TaskJournal, screen);
+    let controls: BTreeMap<_, _> = app
+        .world_mut()
+        .query::<(&SkinTab, Entity)>()
+        .iter(app.world())
+        .map(|(tab, entity)| (tab.index, entity))
+        .collect();
+    // What the shown page holds, from its top: the lists, the words, Remove.
+    let shown = |app: &mut App| {
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let mut found: Vec<_> = world
+            .query_filtered::<Entity, Or<(With<Rows>, With<Details>, With<RemoveButton>)>>()
+            .iter(world)
+            .collect();
+        for entity in &mut found {
+            // The words are as tall as they are long: their box follows.
+            if world.get::<Details>(*entity).is_some() {
+                *entity = world.get::<ChildOf>(*entity).unwrap().parent();
+            }
+        }
+        let mut found: Vec<_> = found
+            .into_iter()
+            .map(|entity| bounds(world, entity))
+            .filter(|bounds| !bounds.is_empty())
+            .collect();
+        found.sort_by(|left, right| left.min.y.total_cmp(&right.min.y));
+        found
+    };
+    let grow = |app: &mut App, more: Vec2| {
+        let mut node = app.world_mut().get_mut::<Node>(root).unwrap();
+        node.width = px(320.0 + more.x);
+        node.height = px(230.0 + more.y);
+    };
+    let more = Vec2::new(150.0, 20.0);
+
+    let before = shown(&mut app);
+    grow(&mut app, more);
+    let after = shown(&mut app);
+    let [held, steps, words, remove] = before[..] else {
+        panic!("two lists, the words and Remove: {before:?}");
+    };
+    let [held_after, steps_after, words_after, remove_after] = after[..] else {
+        panic!("the same after the resize: {after:?}");
+    };
+    // The last of a stack takes the height, and the rest only the width.
+    for (before, after, more) in [
+        (held, held_after, more.with_y(0.0)),
+        (steps, steps_after, more.with_y(0.0)),
+        (words, words_after, more),
+    ] {
+        assert_eq!(after.min, before.min);
+        assert_eq!(after.size() - before.size(), more);
+    }
+    assert_eq!(remove_after.size(), remove.size());
+    assert_eq!(remove_after.min - remove.min, more.with_x(0.0));
+
+    // The other page follows too, back to where it began.
+    crate::clicks::testing::click(&mut app, controls[&1]);
+    let large = shown(&mut app);
+    grow(&mut app, Vec2::ZERO);
+    let small = shown(&mut app);
+    let ([finished, done], [finished_small, done_small]) = (&large[..], &small[..]) else {
+        panic!("two lists: {large:?} and {small:?}");
+    };
+    assert_eq!(finished.size() - finished_small.size(), more.with_y(0.0));
+    assert_eq!(done.size() - done_small.size(), more);
+}
+
 /// A script that scrolls a window presses that window's arrows, so a page's
 /// scrollbar must name the window it is drawn in.
 #[test]
@@ -1028,7 +1132,8 @@ fn show_options_page(app: &mut App, page: Entity, names: &OptionsPageNames) {
     }
 }
 
-fn spawn_installed_options(app: &mut App, screen: eq_client_assets::sidl::Screen) -> Entity {
+/// Draws a whole window, each of its tabs as wide as shaped words would be.
+fn spawn_window(app: &mut App, id: WindowId, screen: eq_client_assets::sidl::Screen) -> Entity {
     let size = Vec2::new(screen.area.width, screen.area.height);
     let root = app
         .world_mut()
@@ -1044,7 +1149,7 @@ fn spawn_installed_options(app: &mut App, screen: eq_client_assets::sidl::Screen
                         &screen,
                         &mut art,
                         &Context {
-                            id: WindowId::Options,
+                            id,
                             paperdoll: None,
                             depth: 0,
                             tab_frame: None,
@@ -1199,7 +1304,7 @@ fn measure_options_scale(
         .init_resource::<Wheel>()
         .add_systems(Update, (tabs, crate::windows::pointer::scroll).chain());
     let root = if let Some(screen) = screen {
-        spawn_installed_options(&mut app, screen.clone())
+        spawn_window(&mut app, WindowId::Options, screen.clone())
     } else {
         spawn_tab_box(&mut app, WindowId::Options, source.clone(), size).0
     };

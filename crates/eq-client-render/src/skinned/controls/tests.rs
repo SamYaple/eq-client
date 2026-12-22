@@ -279,12 +279,12 @@ fn camera_key_rows_offer_editable_bindings_and_show_the_captured_key() {
     // Free Camera and its movement, the look keys, zoom and the attached views.
     assert_eq!(app.world().get::<Children>(list).unwrap().len(), 11);
     let world = app.world_mut();
-    let mut cells = world.query::<(Entity, &bindings::Assignment, &Text)>();
-    let (button, _, text) = cells
+    let mut cells = world.query::<(Entity, &bindings::Assignment)>();
+    let (button, _) = cells
         .iter(world)
-        .find(|(_, cell, _)| cell.act == Act::FreeCamera && cell.slot == 0)
+        .find(|(_, cell)| cell.act == Act::FreeCamera && cell.slot == 0)
         .unwrap();
-    assert_eq!(text.0, "");
+    assert_eq!(crate::list_cells::words(world, button), "");
     crate::clicks::testing::click(&mut app, button);
     let world = app.world_mut();
     assert!(
@@ -300,9 +300,11 @@ fn camera_key_rows_offer_editable_bindings_and_show_the_captured_key() {
     let world = app.world_mut();
     assert!(
         world
-            .query::<(&bindings::Assignment, &Text)>()
+            .query::<(Entity, &bindings::Assignment)>()
             .iter(world)
-            .any(|(cell, text)| cell.act == Act::FreeCamera && cell.slot == 0 && text.0 == "F8")
+            .any(|(entity, cell)| cell.act == Act::FreeCamera
+                && cell.slot == 0
+                && crate::list_cells::words(world, entity) == "F8")
     );
 }
 

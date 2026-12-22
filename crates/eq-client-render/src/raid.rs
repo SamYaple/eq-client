@@ -20,7 +20,7 @@ use super::{
     hud::messages::Messages,
     online::OnlineState,
     outbox::Outbox,
-    theme::{self, Size},
+    theme,
     windows::{Shown, WindowId},
 };
 use bevy::prelude::*;
@@ -398,21 +398,21 @@ pub(crate) fn fill(
                 ))
                 .id();
             for (column, (words, width)) in wanted.row.iter().zip(&list.columns).enumerate() {
-                let mut cell = commands.spawn((
-                    theme::text(words.as_str(), Size::Small, theme::INK_BRIGHT),
-                    TextLayout::new(Justify::Left, LineBreak::NoWrap),
-                    Node {
-                        width: px(*width),
-                        flex_shrink: 0.0,
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                    ChildOf(line),
-                ));
-                if column == 3
-                    && let Some(class) = wanted.class
-                {
-                    cell.insert(colors::ClassText(class));
+                let ink = theme::INK_BRIGHT;
+                match wanted.class.filter(|_| column == 3) {
+                    Some(class) => {
+                        let class = colors::ClassText(class);
+                        commands.spawn((
+                            crate::list_cells::cell(words, ink, *width, class),
+                            ChildOf(line),
+                        ));
+                    }
+                    None => {
+                        commands.spawn((
+                            crate::list_cells::cell(words, ink, *width, ()),
+                            ChildOf(line),
+                        ));
+                    }
                 }
             }
         }

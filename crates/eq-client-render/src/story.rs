@@ -437,15 +437,7 @@ fn fill(
                 .zip(widths)
             {
                 commands.spawn((
-                    crate::theme::text(words, crate::theme::Size::Small, crate::theme::INK_BRIGHT),
-                    TextLayout::new(Justify::Left, LineBreak::NoWrap),
-                    Node {
-                        width: px(width),
-                        flex_shrink: 0.0,
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                    bevy::ui::FocusPolicy::Pass,
+                    crate::list_cells::cell(words, crate::theme::INK_BRIGHT, width, ()),
                     ChildOf(line),
                 ));
             }

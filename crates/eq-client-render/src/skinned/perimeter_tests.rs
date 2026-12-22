@@ -755,6 +755,37 @@ fn perimeter_zero_size_caps_preserve_the_corner_anchor_without_drawing() {
     }
 }
 
+/// A long step's words lay over the next columns: they are cut where their
+/// own column ends.
+#[test]
+fn a_lists_words_are_cut_at_their_column() {
+    let mut app = app(1.0, fixture().1);
+    let row = app
+        .world_mut()
+        .run_system_once(|mut commands: Commands| {
+            let row = commands.spawn(at(10.0, 10.0, 200.0, 20.0)).id();
+            let cells = ["A long step".to_owned(), "1/3".to_owned()];
+            crate::list_cells::text(&mut commands, row, cells, [60.0, 40.0]);
+            row
+        })
+        .unwrap();
+    app.update();
+    app.update();
+    let world = app.world();
+    let cuts: Vec<_> = world
+        .get::<Children>(row)
+        .unwrap()
+        .iter()
+        .map(|cell| {
+            let words = world.get::<Children>(cell).unwrap()[0];
+            assert!(world.get::<Text>(words).is_some());
+            let clip = world.get::<CalculatedClip>(words).unwrap().clip;
+            (clip.min.x, clip.max.x)
+        })
+        .collect();
+    assert_eq!(cuts, [(10.0, 70.0), (70.0, 110.0)]);
+}
+
 // MapPage and its canvas use fixed rectangles in Titanium default and Velious.
 // Exercise those retained widgets through normal layout after changing the frame.
 fn check_map_reflow(screen: Screen) {

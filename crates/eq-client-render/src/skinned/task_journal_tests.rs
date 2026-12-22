@@ -159,7 +159,7 @@ fn rows(app: &mut App, list: usize) -> Vec<(Entity, Vec<String>)> {
                 .unwrap_or_default();
             let words = cells
                 .into_iter()
-                .map(|cell| world.get::<Text>(cell).unwrap().0.clone())
+                .map(|cell| crate::list_cells::words(world, cell))
                 .collect();
             (*row, words)
         })

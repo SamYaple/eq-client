@@ -225,7 +225,7 @@ fn cells(app: &mut App, list: RaidList, index: usize, words: &[&str], widths: &[
     assert_eq!(children.len(), words.len());
     let mut x: Option<f32> = None;
     for ((child, expected), width) in children.iter().zip(words).zip(widths) {
-        assert_eq!(app.world().get::<Text>(child).unwrap().0, *expected);
+        assert_eq!(crate::list_cells::words(app.world(), child), *expected);
         assert_eq!(app.world().get::<Node>(child).unwrap().width, px(*width));
         let measured = app.world().get::<ComputedNode>(child).unwrap().size().x;
         assert!((measured - width).abs() < 0.01);

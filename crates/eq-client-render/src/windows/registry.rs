@@ -1299,6 +1299,19 @@ impl WindowId {
 mod tests {
     use super::*;
 
+    /// Only the pages of tabs that wrap follow their window: the others keep
+    /// the size they were drawn at.
+    #[test]
+    fn a_window_the_player_resizes_has_pages_that_follow_it() {
+        for id in WindowId::ALL {
+            let skin = id.skin();
+            assert!(
+                skin.resizing().is_none() || skin.tabs().is_none_or(|tabs| tabs.wraps),
+                "{id:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_script_names_every_window_by_the_registrys_key() {
         let keys: Vec<_> = WindowId::ALL.into_iter().map(WindowId::key).collect();

@@ -48,7 +48,7 @@ A fact not yet received is `null`. Each list is `{count, listed}`, with at most 
 - `remove_task(task_id)`: removes this task from the Quest Journal at once, without the window's question. Its progress is lost.
 - `task_history(task_id)`: chooses this finished task in the Quest Journal, which asks the server for its steps, as a click on its row does. The server is asked once every 1.5 seconds, and only for the one chosen last, so leave that long between two. Where the task was finished more than once, it chooses the last in the list.
 
-Each step acts on the offer or the journal as it stands when the step runs, as the windows' own controls do, and never waits for the server. The script stops when the offer, the journal or the finished list doesn't have that id, or when the session takes no task requests. Only a local EQEmu session takes them for now.
+Each step acts on the offer or the journal as it stands when the step runs, as the windows' own controls do, and never waits for the server. The script stops when the offer, the journal or the finished list doesn't have that id, or when the session takes no task requests. Only an EQEmu session takes them.
 
 ## Your current session
 

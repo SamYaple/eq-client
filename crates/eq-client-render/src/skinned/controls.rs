@@ -1656,14 +1656,7 @@ pub(crate) fn fill_lists(
                     "Press key...".clone_into(&mut words);
                 }
                 let mut cell = commands.spawn((
-                    theme::text(words, Size::Small, theme::INK_BRIGHT),
-                    TextLayout::new(Justify::Left, LineBreak::NoWrap),
-                    Node {
-                        width: px(*width),
-                        flex_shrink: 0.0,
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
+                    crate::list_cells::cell(words, theme::INK_BRIGHT, *width, ()),
                     ChildOf(row),
                 ));
                 if column > 0 {

@@ -298,16 +298,7 @@ fn fallback_list(window: &mut ChildSpawnerCommands, height: f32) {
 }
 
 fn cell(parent: &mut ChildSpawnerCommands, words: &str, width: f32) {
-    parent.spawn((
-        theme::text(words, Size::Small, theme::INK_BRIGHT),
-        TextLayout::new(Justify::Left, LineBreak::NoWrap),
-        Node {
-            width: px(width),
-            flex_shrink: 0.0,
-            overflow: Overflow::clip(),
-            ..default()
-        },
-    ));
+    parent.spawn(crate::list_cells::cell(words, theme::INK_BRIGHT, width, ()));
 }
 
 #[allow(clippy::type_complexity)]

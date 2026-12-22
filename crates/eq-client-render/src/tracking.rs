@@ -435,14 +435,7 @@ pub(crate) fn fill(
                 ))
                 .id();
             commands.spawn((
-                theme::text(row.name.clone(), Size::Small, theme::con(row.color)),
-                TextLayout::new(Justify::Left, LineBreak::NoWrap),
-                Node {
-                    width: px(width),
-                    flex_shrink: 0.0,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                crate::list_cells::cell(row.name.clone(), theme::con(row.color), width, ()),
                 ChildOf(line),
             ));
         }
