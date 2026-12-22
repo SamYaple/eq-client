@@ -17,9 +17,7 @@ pub fn active(
     world: &ClientWorld,
     spells: Option<&dyn SpellCatalog>,
 ) -> bool {
-    if !(crate::generations::installed(client).levitation_read
-        && crate::generations::dialect(world.generation()).levitation_read)
-    {
+    if !crate::generations::installed(client).levitation_read {
         return false;
     }
     world.player().is_some_and(|player| {

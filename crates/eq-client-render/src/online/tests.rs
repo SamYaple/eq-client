@@ -283,9 +283,6 @@ fn news_closed_by_its_own_session_is_not_taken_for_a_vanished_one() {
         }),
         Some(Session {
             location_scope: None,
-            classic_npc_consider: false,
-            chat_link_expansion: Some(eq_client_core::chat::LinkExpansion::EQEMU_TITANIUM),
-            inventory_move_rules: Some(eq_client_core::inventory::MoveRules::EqEmu),
             spell_provider: eq_client_core::spell_tables::Binding::new(
                 eq_client_core::spell_tables::Policy::Installed,
             ),
@@ -405,7 +402,7 @@ fn an_admission_or_a_zoning_ends_autorun() {
             zone: "example".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 2,
         }))
         .unwrap();
@@ -585,7 +582,7 @@ fn a_zone_entry_batch_keeps_doors_postures_and_the_new_session() {
             zone: "example".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         },
         WorldEvent::Spawns(vec![spawn]),
@@ -654,7 +651,7 @@ fn a_zone_that_fails_to_load_leaves_nothing_of_the_last_one() {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }))
         .unwrap();
@@ -789,7 +786,7 @@ fn a_new_admission_waits_while_the_players_casting_gesture_plays() {
             zone: "example".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }))
         .unwrap();
@@ -858,7 +855,7 @@ fn a_session_that_stops_during_a_held_admission_ends_once_after_it() {
             zone: "example".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }))
         .unwrap();
@@ -944,7 +941,7 @@ fn held_entry(session_id: u64) -> WorldUpdate {
         zone: "synthetic".into(),
         player: Box::new(testing::player(7)),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_client_core::server_rules::Server::EqEmu,
         zone_id: 0,
     })
 }
@@ -1140,7 +1137,7 @@ fn a_new_admission_starts_the_windows_over() {
             zone: "qeynos2".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }))
         .unwrap();
@@ -1213,7 +1210,7 @@ fn only_own_death_disables_targeting_and_zone_entry_clears_death() {
             zone: "qeytoqrg".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }),
         WorldUpdate::Connection(eq_client_core::world::Link::Connected),
@@ -1307,7 +1304,7 @@ fn only_own_death_disables_targeting_and_zone_entry_clears_death() {
                     zone: "qeytoqrg".into(),
                     player: Box::new(timed_player),
                     far_clip: None,
-                    spell_landing_flag: None,
+                    server: eq_client_core::server_rules::Server::EqEmu,
                     zone_id: 0,
                 },
                 WorldEvent::SpellBook(book),
@@ -1623,7 +1620,7 @@ fn only_own_death_disables_targeting_and_zone_entry_clears_death() {
             zone: "freportw".into(),
             player: Box::new(player),
             far_clip: Some(450.0),
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }))
         .unwrap();

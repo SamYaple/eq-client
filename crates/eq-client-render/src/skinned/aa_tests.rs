@@ -86,7 +86,7 @@ fn fixture(
             zone: "test".into(),
             player: Box::new(own),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::stand_in_server(generation),
             zone_id: 0,
         }],
     );

@@ -103,7 +103,7 @@ fn carried_combines_do_not_offer_a_station_ahead_of_a_ground_item() {
             zone: "qeytoqrg".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -143,7 +143,7 @@ fn a_policy_without_door_use_offers_no_door() {
             zone: "qeytoqrg".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

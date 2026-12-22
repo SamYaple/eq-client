@@ -243,7 +243,7 @@ fn the_map_opens_without_a_server_capability() {
             zone: "qeytoqrg".into(),
             player: Box::new(crate::online::testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

@@ -24,6 +24,20 @@ pub fn generation<S: Send + Sync + 'static>(
     state.world.carry_as(generation);
 }
 
+/// Plays on by the world's rules with one of them changed.
+///
+/// # Panics
+///
+/// Before a player is admitted, when there are no rules to change.
+pub fn change_rules<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    change: impl FnOnce(&mut eq_client_core::server_rules::ServerRules),
+) {
+    let mut rules = state.world.rules().expect("an admitted player").clone();
+    change(&mut rules);
+    state.world.play_by(Box::leak(Box::new(rules)));
+}
+
 /// Empties the carried and elsewhere coins.
 pub fn empty_carried_coins<S: Send + Sync + 'static>(state: &mut OnlineState<S>) {
     use eq_client_core::Coins;
@@ -182,18 +196,16 @@ pub fn enter<S: Send + Sync + 'static>(
     );
 }
 
-/// Admits this player in this session, connected, with this spell data, as
-/// the receiver does with the loaded spell file.
-pub fn admit_with<S: Send + Sync + 'static>(
+/// Admits this player in this session on this server, connected.
+pub fn admit_on<S: Send + Sync + 'static>(
     state: &mut OnlineState<S>,
+    server: eq_client_core::server_rules::Server,
     session_id: u64,
     player: PlayerState,
-    spells: &dyn eq_client_core::world::SpellCatalog,
 ) {
-    state.plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
     let capabilities = eq_client_core::Capability::ALL.to_vec();
-    let entered = entered(session_id, player, None, capabilities);
-    news_with(state, [entered], spells);
+    let entered = entered(server, (session_id, player), None, capabilities);
+    news(state, [entered]);
     connect(state, true);
 }
 
@@ -206,14 +218,15 @@ pub fn enter_with<S: Send + Sync + 'static>(
     far_clip: Option<f32>,
     capabilities: Vec<eq_client_core::Capability>,
 ) {
-    state.plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
-    news(state, [entered(session_id, player, far_clip, capabilities)]);
+    let server = eq_client_core::stand_in_server(state.world.generation());
+    let entered = entered(server, (session_id, player), far_clip, capabilities);
+    news(state, [entered]);
     connect(state, true);
 }
 
 fn entered(
-    session_id: u64,
-    player: PlayerState,
+    server: eq_client_core::server_rules::Server,
+    (session_id, player): (u64, PlayerState),
     far_clip: Option<f32>,
     capabilities: Vec<eq_client_core::Capability>,
 ) -> WorldEvent {
@@ -224,7 +237,7 @@ fn entered(
         zone: "qeytoqrg".into(),
         player: Box::new(player),
         far_clip,
-        spell_landing_flag: None,
+        server,
         zone_id: 0,
     }
 }

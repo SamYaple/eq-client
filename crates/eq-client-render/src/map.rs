@@ -1126,7 +1126,7 @@ mod tests {
                 zone: "gfaydark".into(),
                 player: Box::new(session::player(1)),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id: 54,
             }],
         );

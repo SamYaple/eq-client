@@ -26,7 +26,7 @@ fn admitted_with(capabilities: Vec<Capability>, choices: Vec<Capability>) -> Cli
                 [None; 8],
             )),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }),
         WorldUpdate::Connection(eq_client_core::world::Link::Connected),

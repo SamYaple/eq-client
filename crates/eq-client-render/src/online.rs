@@ -531,10 +531,10 @@ fn vanished(front: Option<&super::login::FrontEnd>) -> bool {
     !front.is_some_and(super::login::FrontEnd::session_closed)
 }
 
-/// Tells the world which generation's program carries spawns on between
-/// reports: the installed client's.
+/// Tells the world which generation's program is played while no server has
+/// said its own: the installed client's.
 pub(super) fn carry_as(settings: Res<ViewerSettings>, mut state: ResMut<OnlineState>) {
-    if settings.is_changed() || state.is_added() {
+    if (settings.is_changed() || state.is_added()) && state.world.rules().is_none() {
         state
             .world
             .carry_as(crate::generations::speaks(settings.0.installed_client));
@@ -984,7 +984,7 @@ fn start_entry(
             own.luclin_models,
             eq_client_core::player_models::offered(state.world.expansions()),
         );
-        let titanium_swimming = crate::generations::installed(drawn_by.0).water_read
+        let titanium_swimming = eq_client_movement::water_read(drawn_by.0)
             && state.world.can(eq_client_core::Capability::Swimming);
         let packs = settings.graphics_packs.clone();
         let asked = super::zone::layout(&own.qol);

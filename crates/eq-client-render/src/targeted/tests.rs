@@ -17,7 +17,7 @@ fn zone(generation: GameDialect) -> OnlineState {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::stand_in_server(generation),
             zone_id: 0,
         }],
     );

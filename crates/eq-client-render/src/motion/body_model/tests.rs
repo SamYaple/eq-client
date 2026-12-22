@@ -430,9 +430,9 @@ fn water_and_a_lift_decline_the_dry_body_and_a_boat_keeps_it() {
 }
 
 #[test]
-fn missing_mount_proxy_and_non_titanium_dialect_never_establish_supported_geometry() {
-    use eq_client_core::{GameDialect, movement::MovementOptions};
-    let mut state = state(Some(0));
+fn missing_mount_proxy_and_non_titanium_client_never_establish_supported_geometry() {
+    use eq_client_core::movement::MovementOptions;
+    let state = state(Some(0));
     let source = selected(&state);
     let controls = eq_client_movement::Controls::default();
     assert_eq!(
@@ -477,23 +477,17 @@ fn missing_mount_proxy_and_non_titanium_dialect_never_establish_supported_geomet
         None,
         "unresolved held spell is not evidence of no mount"
     );
-    for dialect in [GameDialect::EqMac, GameDialect::Rof2] {
-        testing::generation(&mut state, dialect);
+    for client in [InstalledClient::EqMac, InstalledClient::Rof2] {
         assert!(
             source
                 .frame(
                     online(&state),
                     &controls,
-                    (
-                        InstalledClient::Titanium,
-                        Some(MovementOptions::default()),
-                        Some(false)
-                    )
+                    (client, Some(MovementOptions::default()), Some(false))
                 )
                 .is_none()
         );
     }
-    testing::generation(&mut state, GameDialect::Titanium);
     assert!(
         source
             .frame(

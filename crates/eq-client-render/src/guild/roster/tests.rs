@@ -135,7 +135,7 @@ fn received_empty_unavailable_and_disconnected_rosters_are_different() {
             zone_id: 1,
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
         }],
     );
     testing::connect(&mut online, true);

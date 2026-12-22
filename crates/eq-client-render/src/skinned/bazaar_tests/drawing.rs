@@ -146,7 +146,7 @@ fn outside_then_inside(app: &mut App, received: &mpsc::Receiver<ClientCommand>) 
             zone_id: 1,
             player: Box::new(crate::online::testing::player(12)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
         }],
     );
     app.insert_resource(outside);

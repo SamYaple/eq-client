@@ -2,7 +2,7 @@ use super::*;
 use crate::rules::{SpellScribeSelector, WorldRules};
 
 fn enter(world: &mut ClientWorld, id: u64, profile_type: Option<u32>) {
-    let mut event = entered(id);
+    let mut event = entered_on(world.generation(), id);
     if let WorldEvent::Entered { player, .. } = &mut event {
         player.titanium_profile_type = profile_type;
     }

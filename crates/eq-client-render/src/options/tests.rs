@@ -384,7 +384,7 @@ fn meal_admission(app: &mut App, session_id: u64, meals: bool) {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -646,7 +646,7 @@ fn the_filters_note_says_when_a_change_reaches_this_server() {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -759,7 +759,7 @@ fn a_setting_for_what_the_session_does_not_offer_stays_as_it_is() {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

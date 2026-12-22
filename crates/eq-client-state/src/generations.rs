@@ -88,8 +88,6 @@ pub struct Dialect {
     pub aa_purchases: bool,
     /// An arrival on a boat sweeps down by the read depth; elsewhere by the old fixed drop.
     pub boat_sweep_depth_read: bool,
-    /// The body walks as the program's sphere; elsewhere as the capsule.
-    pub body_sphere: bool,
     /// Spellbook taps and holds are handled as the program's gestures.
     pub book_gestures: bool,
     /// An open spellbook keeps the seat on the program's cadence.
@@ -201,7 +199,6 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     aa_profile_window: true,
     aa_purchases: true,
     boat_sweep_depth_read: true,
-    body_sphere: true,
     book_gestures: true,
     book_seat_cadence: true,
     book_takes_any_cursor_item: true,
@@ -257,7 +254,6 @@ const DIALECT_EQMAC: Dialect = Dialect {
     aa_profile_window: false,
     aa_purchases: false,
     boat_sweep_depth_read: false,
-    body_sphere: false,
     book_gestures: false,
     book_seat_cadence: false,
     book_takes_any_cursor_item: false,
@@ -313,7 +309,6 @@ const DIALECT_ROF2: Dialect = Dialect {
     aa_profile_window: false,
     aa_purchases: false,
     boat_sweep_depth_read: false,
-    body_sphere: false,
     book_gestures: false,
     book_seat_cadence: false,
     book_takes_any_cursor_item: true,
@@ -430,8 +425,6 @@ pub struct Installed {
     pub self_key_cycles_pet: bool,
     /// Sitting is tested as standing is; elsewhere only standing.
     pub tests_sitting: bool,
-    /// Water, swimming and breath follow the program as read.
-    pub water_read: bool,
 }
 
 /// Titanium's column.
@@ -465,7 +458,6 @@ const INSTALLED_TITANIUM: Installed = Installed {
     seeds_wasd: true,
     self_key_cycles_pet: true,
     tests_sitting: true,
-    water_read: true,
 };
 
 /// The Mac-era client's column.
@@ -499,7 +491,6 @@ const INSTALLED_EQMAC: Installed = Installed {
     seeds_wasd: false,
     self_key_cycles_pet: false,
     tests_sitting: false,
-    water_read: false,
 };
 
 /// `RoF2`'s column.
@@ -533,5 +524,4 @@ const INSTALLED_ROF2: Installed = Installed {
     seeds_wasd: false,
     self_key_cycles_pet: false,
     tests_sitting: true,
-    water_read: false,
 };

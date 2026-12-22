@@ -72,7 +72,7 @@ fn spell_provider_failure_notice_bypasses_held_admission_without_spam() {
             zone: "example".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }))
         .unwrap();

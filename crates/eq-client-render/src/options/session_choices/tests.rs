@@ -388,7 +388,7 @@ fn ordinary_movement_needs_no_option_receipt_after_a_refused_transfer() {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

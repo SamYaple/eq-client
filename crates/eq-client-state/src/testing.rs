@@ -70,7 +70,6 @@ pub fn pet(spawn_id: u16, owner: u16) -> SpawnState {
 /// Admits `player` in admission `session_id` to `world`, connected, in a
 /// zone that offers every capability.
 pub fn enter(world: &mut ClientWorld, session_id: u64, player: PlayerState) {
-    world.plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
     for update in [
         WorldUpdate::Game(WorldEvent::Entered {
             capabilities: eq_client_core::Capability::ALL.to_vec(),
@@ -79,7 +78,7 @@ pub fn enter(world: &mut ClientWorld, session_id: u64, player: PlayerState) {
             zone: "qeytoqrg".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::stand_in_server(world.generation()),
             zone_id: 0,
         }),
         WorldUpdate::Connection(eq_client_core::world::Link::Connected),

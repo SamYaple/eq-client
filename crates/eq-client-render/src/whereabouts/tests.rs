@@ -561,7 +561,7 @@ fn the_mac_client_names_the_wire_hour_and_two_zones_are_timeless() {
             zone: "potimea".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

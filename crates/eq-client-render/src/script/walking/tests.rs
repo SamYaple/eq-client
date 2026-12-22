@@ -856,7 +856,7 @@ fn crossing_589_drops_an_active_exit_walk_at_transfer_and_never_replays_it() {
             zone: "otherzone".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 12,
         }],
     );

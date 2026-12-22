@@ -22,10 +22,6 @@ impl eq_client_core::world::SpellCatalog for SpellNames {
         })
     }
 
-    fn p99_gem_start(&self) -> bool {
-        self.0.p99_gem_start()
-    }
-
     fn cast_duration(&self, spell: u32) -> Option<std::time::Duration> {
         self.spell(spell)?
             .cast_ms

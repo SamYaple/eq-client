@@ -205,7 +205,7 @@ fn arrive(world: &mut ClientWorld, player: PlayerState, zone_id: u16) {
             zone_id,
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
         },
     );
     connection(world, true, false);

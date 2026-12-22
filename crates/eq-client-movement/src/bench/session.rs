@@ -93,8 +93,6 @@ impl Session {
     /// Admits this player in this session, connected, in a zone that offers
     /// every capability.
     pub(crate) fn admit(&mut self, session_id: u64, player: PlayerState) {
-        self.world
-            .plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
         self.news([WorldEvent::Entered {
             capabilities: eq_client_core::Capability::ALL.to_vec(),
             choices: Vec::new(),
@@ -102,7 +100,7 @@ impl Session {
             zone: "qeytoqrg".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::stand_in_server(self.world.generation()),
             zone_id: 0,
         }]);
         self.connect(true);

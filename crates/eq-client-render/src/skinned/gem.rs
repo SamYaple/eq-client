@@ -115,7 +115,7 @@ fn refresh_at(
             .flatten();
         let blocked = spell.is_some_and(|spell| blocked(world, names, *gem, spell, now));
         refresh.poll(spell.map(|spell| (world.session_id(), spell)), blocked);
-        if world.casting().p99_gem_start() && !blocked {
+        if world.casting().early_gem_press() && !blocked {
             // Eligible means visibly eligible now. Stock Titanium's restore
             // tail must not suggest that an admitted P99 press should wait.
             refresh.fade = Fade::default();

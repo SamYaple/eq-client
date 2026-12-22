@@ -17,12 +17,11 @@ fn online() -> OnlineState {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(9)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
     testing::connect(&mut online, true);
-    online.plan_inventory_as(Some(MoveRules::EqEmu));
     let mut item = crate::preview::items().into_iter().next().unwrap();
     item.slot = InventorySlot::CURSOR;
     item.bag_slots = 0;
@@ -50,7 +49,7 @@ fn with_cursor_coins(cursor: eq_client_core::Coins, offered: bool) -> OnlineStat
                 zone: "qeytoqrg".into(),
                 player: Box::new(testing::player(9)),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id: 0,
             },
             WorldEvent::Coins(eq_client_core::Coins::default()),
@@ -63,7 +62,6 @@ fn with_cursor_coins(cursor: eq_client_core::Coins, offered: bool) -> OnlineStat
         ],
     );
     testing::connect(&mut online, true);
-    online.plan_inventory_as(Some(MoveRules::EqEmu));
     testing::inventory(&mut online, InventoryUpdate::Snapshot(Vec::new()));
     online
 }
@@ -659,7 +657,9 @@ fn unsupported_provider_and_populated_containers_never_open_confirmation() {
     for unsupported_provider in [true, false] {
         let mut online = online();
         if unsupported_provider {
-            online.plan_inventory_as(Some(MoveRules::Quarm));
+            testing::change_rules(&mut online, |rules| {
+                rules.inventory_moves.value = Some(MoveRules::Quarm);
+            });
         } else {
             let mut bag = online.world().inventory().items()[&InventorySlot::CURSOR].clone();
             bag.bag_slots = 4;

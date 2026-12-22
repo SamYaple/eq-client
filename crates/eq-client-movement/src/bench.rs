@@ -296,7 +296,7 @@ impl Bench {
             zone: "qeytoqrg".into(),
             player: Box::new(player(PLAYER, position)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }]);
         bench

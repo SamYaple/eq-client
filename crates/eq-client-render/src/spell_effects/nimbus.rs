@@ -339,7 +339,7 @@ mod tests {
                 zone_id: 1,
                 player: Box::new(testing::player(7)),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
             }],
         );
         let mut running = HashMap::new();

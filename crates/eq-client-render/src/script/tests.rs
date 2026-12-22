@@ -78,7 +78,7 @@ fn a_read_only_aa_window_never_grants_script_train_activate_or_split() {
                 zone: "fixture".into(),
                 player: Box::new(own),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id: 0,
             }],
         );
@@ -116,7 +116,7 @@ fn station_steps_require_the_station_offer_even_when_carried_combines_are_offere
             zone: "qeytoqrg".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -2628,7 +2628,7 @@ fn scripted_drop_click_cannot_open_confirmation_when_capability_is_withheld() {
             zone: "fixture".into(),
             player: Box::new(testing::player(9)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -4042,7 +4042,7 @@ fn a_script_stops_before_pressing_an_unavailable_run_speed_slider() {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -4195,7 +4195,7 @@ fn scale_script(line: &str, start: u16) -> (Vec<u16>, Phase) {
             zone: "qeytoqrg".into(),
             player: Box::new(crate::online::testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -4260,7 +4260,7 @@ fn a_scripts_click_reaches_both_ends_of_a_slider() {
                     zone: "qeytoqrg".into(),
                     player: Box::new(testing::player(7)),
                     far_clip: None,
-                    spell_landing_flag: None,
+                    server: eq_client_core::stand_in_server(eq_client_core::GameDialect::default()),
                     zone_id: 0,
                 }],
             );

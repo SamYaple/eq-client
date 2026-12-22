@@ -21,11 +21,13 @@ pub struct Landing {
 
 impl ClientWorld {
     /// A spell action on a spawn in view or the player is a landing when its
-    /// flag is the one the admission names for the server type; with none
-    /// named, no action is.
+    /// flag is the one the server's rules name; with none named, no action is.
     pub(super) fn landed_on(&mut self, effect: &SpellEffect) {
         let target = effect.target_id;
-        if self.spell_landing_flag != Some(effect.effect_flag)
+        if self
+            .rules()
+            .and_then(|rules| rules.spell_landing_flag.value)
+            != Some(effect.effect_flag)
             || !(self.is_player(target) || self.zone.spawns.contains_key(&target))
         {
             return;

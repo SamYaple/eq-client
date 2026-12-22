@@ -411,19 +411,13 @@ pub fn run(
         Source::Online { logins, .. } => logins.installed_spell_definitions(),
         Source::Offline(_) => None,
     };
-    let (spell_binding, inventory_move_rules, classic_npc_consider, chat_link_expansion) =
-        match &source {
-            Source::Online {
-                session: Some(session),
-                ..
-            } => (
-                Some(session.spell_provider),
-                session.inventory_move_rules,
-                session.classic_npc_consider,
-                session.chat_link_expansion,
-            ),
-            _ => (None, None, false, None),
-        };
+    let spell_binding = match &source {
+        Source::Online {
+            session: Some(session),
+            ..
+        } => Some(session.spell_provider),
+        _ => None,
+    };
     let (front, updates, commands) = match source {
         Source::Online { logins, session } => login::FrontEnd::launched(logins, session),
         Source::Offline(preview) => (
@@ -442,10 +436,7 @@ pub fn run(
         spells.bind(binding);
     }
     let outbox = outbox::Outbox::new(commands);
-    let mut online_state = online::OnlineState::new(online);
-    online_state.consider_npcs_by_level(classic_npc_consider);
-    online_state.chat_link_expansion = chat_link_expansion;
-    online_state.plan_inventory_as(inventory_move_rules);
+    let online_state = online::OnlineState::new(online);
     outbox.set_spell_ready(spells.ready());
     app.insert_resource(spells);
     app.insert_resource(purchases::Titles::load(

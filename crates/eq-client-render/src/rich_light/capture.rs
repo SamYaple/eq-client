@@ -82,7 +82,7 @@ fn capture() {
             zone: name.clone(),
             player: Box::new(own),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::stand_in_server(eq_client_core::GameDialect::default()),
             zone_id: 0,
         }],
         now,

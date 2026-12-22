@@ -73,7 +73,7 @@ fn admitted(world: &mut ClientWorld, name: &str, zone: &str) {
             zone: zone.into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::stand_in_server(world.generation()),
             zone_id: 0,
         }),
     );

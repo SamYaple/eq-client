@@ -8,7 +8,7 @@
 //!
 //! `RoF2` is a placeholder: each of its answers without a read of its
 //! program is absent or Titanium's, inferred (recording checklist 6.489).
-use crate::GameDialect;
+use crate::{GameDialect, server_rules::Server};
 
 /// The rules for a server's dialect.
 pub(crate) const fn dialect(dialect: GameDialect) -> &'static Dialect {
@@ -16,6 +16,17 @@ pub(crate) const fn dialect(dialect: GameDialect) -> &'static Dialect {
         GameDialect::Titanium => &DIALECT_TITANIUM,
         GameDialect::EqMac => &DIALECT_EQMAC,
         GameDialect::Rof2 => &DIALECT_ROF2,
+    }
+}
+
+/// The server whose rules a world without one is played by, as the offline
+/// viewer's is: the emulator of the client program played.
+#[must_use]
+pub const fn stand_in(dialect: GameDialect) -> Server {
+    match dialect {
+        GameDialect::Titanium => Server::EqEmu,
+        GameDialect::EqMac => Server::Takp,
+        GameDialect::Rof2 => Server::EqEmuRof2,
     }
 }
 

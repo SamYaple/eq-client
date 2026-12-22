@@ -1,9 +1,7 @@
 //! News about the session's course: the worlds and characters on offer,
 //! admissions, the motion the session allows, transfers between zones, and
 //! camping.
-use super::{
-    Changes, ClientWorld, Ignored, MotionGrant, Moved, Notice, Reset, SpellCatalog, Vitals,
-};
+use super::{Changes, ClientWorld, Ignored, MotionGrant, Moved, Notice, Reset, Vitals};
 use crate::{
     CampStatus, Capability, CharacterChoice, PlayerState, WorldPosition, ZoneOffer, ZoneRejection,
     servers::{ServerChoice, ServerRefusal},
@@ -87,9 +85,9 @@ impl ClientWorld {
     pub(super) fn entered(
         &mut self,
         (capabilities, choices, session_id): (&[Capability], &[Capability], u64),
-        (zone, zone_id, far_clip, spell_landing_flag): (&str, u16, Option<f32>, Option<u8>),
+        (zone, zone_id, far_clip): (&str, u16, Option<f32>),
         player: &PlayerState,
-        (now, spells): (Instant, &dyn SpellCatalog),
+        now: Instant,
     ) -> Changes {
         let roster = if self.guild_follows_transfer(player, zone_id, session_id) {
             self.guild.take_roster()
@@ -112,17 +110,19 @@ impl ClientWorld {
         changes
             .notices
             .push(Notice::Arrived(self.zone_long_name().to_owned()));
-        self.spell_landing_flag = spell_landing_flag;
         self.vitals = Vitals {
             mana: Some(player.mana),
             endurance: player.endurance,
             ..Vitals::default()
         };
         let titanium = crate::generations::dialect(self.generation).keeps_gem_clocks;
-        let rule = match (titanium, spells.p99_gem_start()) {
-            (true, true) => super::gems::Rule::EarlyStart,
-            (true, false) => super::gems::Rule::Program,
-            (false, _) => super::gems::Rule::Spell,
+        let early = self
+            .server_rules
+            .is_some_and(|rules| rules.gem_press.value.within_cast_time());
+        let rule = match (early, titanium) {
+            (true, _) => super::gems::Rule::EarlyStart,
+            (false, true) => super::gems::Rule::Program,
+            (false, false) => super::gems::Rule::Spell,
         };
         self.casting.gems = super::gems::Gems::restore(
             rule,

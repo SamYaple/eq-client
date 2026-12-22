@@ -442,7 +442,7 @@ fn melee_received_target_loss_both_deaths_zone_and_off_stop_new_samples() {
                     zone: "qeytoqrg".into(),
                     player: Box::new(player),
                     far_clip: None,
-                    spell_landing_flag: None,
+                    server: eq_client_core::server_rules::Server::EqEmu,
                     zone_id: 1,
                 }))
                 .unwrap();

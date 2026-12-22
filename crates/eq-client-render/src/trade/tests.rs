@@ -9,6 +9,7 @@ mod loot_requests;
 fn eqmac_loot_world() -> super::super::online::OnlineState {
     use eq_client_core::{WorldEvent, WorldUpdate, world::NoSpells};
     let mut online = super::super::online::OnlineState::new(false);
+    super::super::online::testing::generation(&mut online, eq_client_core::GameDialect::EqMac);
     super::super::online::testing::admit(&mut online, 5, super::super::online::testing::player(7));
     online.open_loot(9);
     let item = crate::preview::items().remove(0);

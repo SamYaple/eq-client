@@ -30,7 +30,7 @@ fn actual_script_slash_steps_follow_the_same_spellscribe_guards() {
                     zone: "qeytoqrg".into(),
                     player: Box::new(player),
                     far_clip: None,
-                    spell_landing_flag: None,
+                    server: eq_client_core::server_rules::Server::EqEmu,
                     zone_id: 0,
                 },
             ],

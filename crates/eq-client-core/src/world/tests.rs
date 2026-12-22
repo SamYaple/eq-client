@@ -497,6 +497,11 @@ fn connection(world: &mut ClientWorld, connected: bool, terminal: bool) -> Chang
 }
 
 pub(super) fn entered(session_id: u64) -> WorldEvent {
+    entered_on(crate::GameDialect::Titanium, session_id)
+}
+
+/// Player 9's entry to a world of this generation.
+fn entered_on(generation: crate::GameDialect, session_id: u64) -> WorldEvent {
     WorldEvent::Entered {
         capabilities: Vec::new(),
         choices: Vec::new(),
@@ -504,7 +509,7 @@ pub(super) fn entered(session_id: u64) -> WorldEvent {
         zone: "qeytoqrg".into(),
         player: Box::new(player(9)),
         far_clip: None,
-        spell_landing_flag: Some(4),
+        server: crate::generations::stand_in(generation),
         zone_id: 0,
     }
 }
@@ -513,7 +518,6 @@ pub(super) fn entered(session_id: u64) -> WorldEvent {
 /// item in the zone.
 pub(super) fn admitted() -> ClientWorld {
     let mut world = ClientWorld::default();
-    world.plan_inventory_as(Some(crate::inventory::MoveRules::EqEmu));
     game(&mut world, entered(1));
     connection(&mut world, true, false);
     game(&mut world, WorldEvent::Spawns(vec![spawn(5)]));
@@ -931,9 +935,9 @@ fn death_bind_has_no_packet_or_corpse_details_and_clears_on_admission() {
         let player = world.player().unwrap().clone();
         world.entered(
             (&[], &[], session_id + 1),
-            ("synthetic", 0, None, None),
+            ("synthetic", 0, None),
             &player,
-            (Instant::now(), &NoSpells),
+            Instant::now(),
         );
         assert!(!world.is_dead());
         assert!(world.death().is_none());
@@ -1676,7 +1680,7 @@ fn a_song_stop_for_this_admission_resets_the_gems_with_no_recast() {
             zone: "qeytoqrg".into(),
             player: Box::new(bard),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         }),
         now,
@@ -1707,7 +1711,6 @@ fn a_song_stop_for_this_admission_resets_the_gems_with_no_recast() {
 fn titanium_bards_use_native_recovery_while_other_dialects_keep_capability_policy() {
     let refreshed = |dialect, class, capabilities: Vec<crate::Capability>| {
         let mut world = ClientWorld::default();
-        world.carry_as(dialect);
         let mut caster = player(9);
         caster.class = Some(class);
         caster.memorized_spells[0] = Some(42);
@@ -1720,7 +1723,7 @@ fn titanium_bards_use_native_recovery_while_other_dialects_keep_capability_polic
                 zone: "qeytoqrg".into(),
                 player: Box::new(caster),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: crate::generations::stand_in(dialect),
                 zone_id: 0,
             }),
             now,
@@ -1921,7 +1924,6 @@ fn the_titanium_program_prints_interruptions_in_its_colour_and_a_bards_behind_it
     // filter 9.
     let interruption = |dialect, class| {
         let mut world = ClientWorld::default();
-        world.carry_as(dialect);
         let mut caster = player(9);
         caster.class = class;
         game(
@@ -1933,7 +1935,7 @@ fn the_titanium_program_prints_interruptions_in_its_colour_and_a_bards_behind_it
                 zone: "qeytoqrg".into(),
                 player: Box::new(caster),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: crate::generations::stand_in(dialect),
                 zone_id: 0,
             },
         );
@@ -2346,7 +2348,7 @@ fn the_players_own_cast_ends_where_their_cast_bar_does() {
             zone: "qeytoqrg".into(),
             player: Box::new(caster),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         },
     );
@@ -2405,7 +2407,7 @@ fn the_profile_restores_gem_timers_and_vitals_at_admission() {
             zone: "qeytoqrg".into(),
             player: Box::new(caster),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         }),
         now,
@@ -2662,7 +2664,7 @@ fn bleeding(capabilities: Vec<crate::Capability>) -> ClientWorld {
             zone: "qeytoqrg".into(),
             player: Box::new(player(9)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         },
     );
@@ -2744,7 +2746,7 @@ fn the_dead_bleed_out_no_more_and_an_admission_forgets_the_threshold() {
             zone: "qeynos".into(),
             player: Box::new(player(9)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         },
     );
@@ -3169,7 +3171,7 @@ fn consider_colors_last_while_the_spawn_does() {
 #[test]
 fn classic_npc_consider_uses_current_levels_without_overwriting_the_reply() {
     let mut world = admitted();
-    world.consider_npcs_by_level(true);
+    change_rules(&mut world, |rules| rules.considers_by_level.value = true);
     let guard = SpawnState {
         body_type: None,
         name: "a_guard".into(),
@@ -3207,14 +3209,15 @@ fn classic_npc_consider_uses_current_levels_without_overwriting_the_reply() {
     assert_eq!(world.consider_color(5), Some(ConColor::White));
     assert_eq!(world.considered(5), Some(ConColor::Other(77)));
 
-    // The same connection's next zone keeps the policy and clears the old reply.
+    // The next zone clears the old reply.
     game(&mut world, entered(2));
+    change_rules(&mut world, |rules| rules.considers_by_level.value = true);
     game(&mut world, WorldEvent::Spawns(vec![guard.clone()]));
     assert_eq!(world.considered(5), None);
     game(&mut world, WorldEvent::Consideration(reply));
     assert_eq!(world.consider_color(5), Some(ConColor::Red));
 
-    // A new connection starts with the default policy.
+    // A server without the rule shows its reply.
     world.restart();
     game(&mut world, entered(3));
     game(&mut world, WorldEvent::Spawns(vec![guard]));
@@ -3232,7 +3235,7 @@ fn classic_npc_consider_uses_current_levels_without_overwriting_the_reply() {
 fn classic_consider_uses_the_reply_when_either_level_is_unavailable() {
     for (own_level, target_level) in [(1, None), (1, Some(0)), (0, Some(20))] {
         let mut world = admitted();
-        world.consider_npcs_by_level(true);
+        change_rules(&mut world, |rules| rules.considers_by_level.value = true);
         game(
             &mut world,
             WorldEvent::Level {
@@ -3746,7 +3749,7 @@ fn abilities_are_the_skills_the_player_has_and_wait_on_the_sessions_timers() {
             zone: "qeytoqrg".into(),
             player: Box::new(warrior),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         }),
         Instant::now(),
@@ -3887,11 +3890,10 @@ fn eqmac_profile_skills_reach_admission_and_follow_wire_updates() {
         zone: "SyntheticZone".into(),
         player: Box::new(profile),
         far_clip: None,
-        spell_landing_flag: None,
+        server: crate::server_rules::Server::Takp,
         zone_id: 0,
     };
     let mut world = ClientWorld::default();
-    world.carry_as(crate::GameDialect::EqMac);
     let before = world.skills_revision();
     game(&mut world, entry(1, profile.clone()));
     connection(&mut world, true, false);
@@ -4800,7 +4802,7 @@ fn gems_read_the_admitted_players_memorized_spells() {
             zone: "qeytoqrg".into(),
             player: Box::new(caster),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         },
     );
@@ -5212,7 +5214,7 @@ fn trainee_with_skills_and_languages() -> ClientWorld {
             zone: "qeynos".into(),
             player: Box::new(trainee),
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::server_rules::Server::EqEmu,
             zone_id: 0,
         },
     );
@@ -6798,14 +6800,7 @@ fn a_landing_is_the_action_with_the_servers_landing_flag() {
     game(&mut world, entered(2));
     assert_eq!(world.landing_on(9), None);
     // A server type with no landing flag named records none.
-    let mut unchecked = entered(3);
-    if let WorldEvent::Entered {
-        spell_landing_flag, ..
-    } = &mut unchecked
-    {
-        *spell_landing_flag = None;
-    }
-    game(&mut world, unchecked);
+    change_rules(&mut world, |rules| rules.spell_landing_flag.value = None);
     land(&mut world, 9, 42, 4);
     assert_eq!(world.landing_on(9), None);
 }
@@ -8648,6 +8643,16 @@ fn chat_channel_names_print_without_control_characters_or_link_markers() {
     );
 }
 
+/// Plays on by the world's rules with one of them changed.
+fn change_rules(
+    world: &mut ClientWorld,
+    change: impl FnOnce(&mut crate::server_rules::ServerRules),
+) {
+    let mut rules = world.rules().unwrap().clone();
+    change(&mut rules);
+    world.play_by(Box::leak(Box::new(rules)));
+}
+
 /// An admission whose session offers one capability.
 fn offering(session_id: u64, capability: crate::Capability) -> WorldEvent {
     let WorldEvent::Entered {
@@ -8655,7 +8660,7 @@ fn offering(session_id: u64, capability: crate::Capability) -> WorldEvent {
         zone,
         player,
         far_clip,
-        spell_landing_flag,
+        server,
         zone_id,
         ..
     } = entered(session_id)
@@ -8669,7 +8674,7 @@ fn offering(session_id: u64, capability: crate::Capability) -> WorldEvent {
         zone,
         player,
         far_clip,
-        spell_landing_flag,
+        server,
         zone_id,
     }
 }
@@ -9059,7 +9064,7 @@ fn a_melody_sees_the_local_song_stop_as_it_sees_a_server_stop() {
                 zone: "qeytoqrg".into(),
                 player: Box::new(bard),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: crate::server_rules::Server::EqEmu,
                 zone_id: 0,
             }),
             now,
@@ -9361,7 +9366,7 @@ fn manual_meal_feedback_is_current_admission_titanium_news_without_inventory_cha
             };
             assert_eq!(news.notices, expected);
             assert_eq!(world.inventory().items(), &before);
-            game(&mut world, entered(2));
+            game(&mut world, entered_on(generation, 2));
             let stale = game(&mut world, event(1));
             assert!(stale.ignored());
             assert_eq!(stale.notices, []);

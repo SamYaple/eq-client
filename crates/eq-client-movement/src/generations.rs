@@ -30,6 +30,13 @@ pub(crate) const fn installed(client: InstalledClient) -> &'static Installed {
     }
 }
 
+/// Water, swimming and breath follow this client's program as read, in
+/// drawing as in moving.
+#[must_use]
+pub const fn water_read(client: InstalledClient) -> bool {
+    installed(client).water_read
+}
+
 /// What this crate decides by the server's dialect, one yes or no for each rule.
 #[expect(
     clippy::struct_excessive_bools,
@@ -40,8 +47,6 @@ pub(crate) struct Dialect {
     pub(crate) frame_turns: bool,
     /// Ordinary ground frames follow the read velocity recurrence.
     pub(crate) ground_frames_read: bool,
-    /// Levitation's own movement is read for this generation.
-    pub(crate) levitation_read: bool,
     /// Melee range is the Mac-era program's fixed rule; elsewhere it is the reach of the two
     /// bodies.
     pub(crate) mac_melee_range: bool,
@@ -50,41 +55,33 @@ pub(crate) struct Dialect {
     pub(crate) region_tree_bounds_steps: bool,
     /// Swimming frames follow the read recurrence.
     pub(crate) swim_frames_read: bool,
-    /// The fall below the world is checked before a frame, as the program does.
-    pub(crate) underworld_read: bool,
 }
 
 /// Titanium's column.
 const DIALECT_TITANIUM: Dialect = Dialect {
     frame_turns: true,
     ground_frames_read: true,
-    levitation_read: true,
     mac_melee_range: false,
     region_tree_bounds_steps: true,
     swim_frames_read: true,
-    underworld_read: true,
 };
 
 /// The Mac-era client's column.
 const DIALECT_EQMAC: Dialect = Dialect {
     frame_turns: false,
     ground_frames_read: false,
-    levitation_read: false,
     mac_melee_range: true,
     region_tree_bounds_steps: false,
     swim_frames_read: false,
-    underworld_read: false,
 };
 
 /// `RoF2`'s column.
 const DIALECT_ROF2: Dialect = Dialect {
     frame_turns: false,
     ground_frames_read: false,
-    levitation_read: false,
     mac_melee_range: false,
     region_tree_bounds_steps: false,
     swim_frames_read: false,
-    underworld_read: false,
 };
 
 /// What this crate decides by the installed client, one yes or no for each rule.

@@ -166,7 +166,6 @@ mod cursor_storage {
         }
         {
             let mut online = app.world_mut().resource_mut::<OnlineState>();
-            online.plan_inventory_as(Some(MoveRules::EqEmu));
             session::empty_carried_coins(&mut online);
             let mut item = crate::preview::items().remove(0);
             item.slot = InventorySlot::CURSOR;
@@ -574,7 +573,7 @@ fn enter(online: &mut OnlineState, id: u64, zone: &str) {
             zone: zone.into(),
             player: Box::new(session::player(9)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

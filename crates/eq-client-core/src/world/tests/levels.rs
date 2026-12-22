@@ -3,7 +3,7 @@ use crate::{GameDialect, listing::ListingChange, who::WhoFilter};
 use eq_network_game::{listing::ListingAnswer, stamp::Admitted};
 
 fn profile(world: &mut ClientWorld, session_id: u64, level: u8) {
-    let mut event = entered(session_id);
+    let mut event = entered_on(world.generation(), session_id);
     if let WorldEvent::Entered { player, .. } = &mut event {
         player.level = level;
         player.practice_points = Some(4);

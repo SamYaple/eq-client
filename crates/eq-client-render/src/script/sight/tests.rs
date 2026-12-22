@@ -431,7 +431,7 @@ fn time_fields_read_what_time_tells() {
             zone: "potimea".into(),
             player: Box::new(session::player(PLAYER)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

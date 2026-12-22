@@ -320,6 +320,7 @@ fn admit(
     scene: Res<SceneInfo>,
     players: Query<&Transform, With<Player>>,
     switches: Res<Switches>,
+    settings: Res<crate::ViewerSettings>,
 ) {
     let Ok(standing) = players.single() else {
         return;
@@ -334,7 +335,9 @@ fn admit(
         zone: scene.zone_name.clone(),
         player: Box::new(player(origin, [None; 8])),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_client_core::stand_in_server(crate::generations::speaks(
+            settings.0.installed_client,
+        )),
         zone_id: 0,
     });
     news.tell(WorldUpdate::Connection(

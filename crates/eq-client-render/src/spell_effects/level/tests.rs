@@ -190,7 +190,7 @@ fn level_appearance_is_not_replayed_into_a_replacement_scene_with_the_same_ids()
             zone: "qeynos".into(),
             player: Box::new(testing::player(12)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 1,
         }],
     );
@@ -213,7 +213,7 @@ fn level_appearance_admitted_before_connected_waits_for_the_rig_without_restarti
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(12)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

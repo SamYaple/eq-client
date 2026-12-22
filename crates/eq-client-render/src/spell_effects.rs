@@ -858,7 +858,7 @@ mod tests {
                 zone: "qeytoqrg".into(),
                 player: Box::new(testing::player(7)),
                 far_clip: None,
-                spell_landing_flag: Some(4),
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id: 0,
             }],
         );

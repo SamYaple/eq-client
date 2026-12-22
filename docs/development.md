@@ -114,6 +114,22 @@ for what the window needs, add one with a default answer rather than a
 name or on a feature module it does not already list; its lists are what is
 left to move out, so shorten them and do not add to them.
 
+### Server rules
+
+What one server program does differently from another (which moves its bags
+take, whether a merchant can run out, how long links grow in chat) is
+eq-network's to say, in one file per server
+([server rules](https://github.com/eq-p99-tools/eq-network/blob/main/docs/api/server-rules.md)).
+The rules of the configured server arrive with the character's entry to the
+world and are read as `world.rules()`, which is `None` before the first entry:
+
+`world.rules().is_some_and(|rules| rules.considers_by_level.value)`.
+
+Keep no copy of a rule's value here, and never tell servers apart by the
+generation or the installation folder: Project 1999 and `EQEmu` share both. A
+rule only this client acts on goes in eq-network's list too. A test plays by a
+changed rule with `eq-client-state`'s `online::testing::change_rules`.
+
 ### Generation rules
 
 A generation is a server's dialect (`GameDialect`: Titanium, the Mac era,

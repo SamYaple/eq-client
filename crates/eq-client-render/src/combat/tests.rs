@@ -885,6 +885,13 @@ fn receive_updates(app: &mut App) -> std::sync::mpsc::Sender<eq_client_core::Wor
 }
 
 fn arrival(session_id: u64) -> eq_client_core::WorldUpdate {
+    arrival_on(eq_client_core::GameDialect::Titanium, session_id)
+}
+
+fn arrival_on(
+    generation: eq_client_core::GameDialect,
+    session_id: u64,
+) -> eq_client_core::WorldUpdate {
     eq_client_core::WorldUpdate::Game(eq_client_core::WorldEvent::Entered {
         capabilities: eq_client_core::Capability::ALL.to_vec(),
         choices: Vec::new(),
@@ -892,7 +899,7 @@ fn arrival(session_id: u64) -> eq_client_core::WorldUpdate {
         zone: "example".into(),
         player: Box::new(crate::online::testing::player(12)),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_client_core::stand_in_server(generation),
         zone_id: 0,
     })
 }
@@ -964,7 +971,7 @@ fn receive_does_not_invent_an_off_for_unread_ticks_or_a_last_sent_off() {
             .reset_all();
         for update in [
             WorldUpdate::Connection(Link::Zoning),
-            arrival(8),
+            arrival_on(crate::generations::speaks(client), 8),
             WorldUpdate::Connection(Link::Connected),
         ] {
             updates.send(update).unwrap();

@@ -119,7 +119,9 @@ fn queue_inventory_quantity(
     InventoryUpdate,
 ) {
     use eq_client_core::inventory::{InventoryActor, InventoryMove, MoveRules};
-    state.plan_inventory_as(Some(MoveRules::Quarm));
+    testing::change_rules(state, |rules| {
+        rules.inventory_moves.value = Some(MoveRules::Quarm);
+    });
     let before = state.world().inventory().clone();
     let player = state.world().player().unwrap();
     let actor = InventoryActor {
@@ -2261,7 +2263,7 @@ fn eqmac_fatigue_changes_effective_capacity_without_changing_the_posted_basis() 
             zone: "synthetic".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::Takp,
             zone_id: 0,
         },
         WorldEvent::BuffSnapshot(vec![]),

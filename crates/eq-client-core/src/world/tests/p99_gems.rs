@@ -13,9 +13,6 @@ impl SpellCatalog for Catalog {
     fn cast_duration(&self, _: u32) -> Option<Duration> {
         Some(Duration::from_secs(4))
     }
-    fn p99_gem_start(&self) -> bool {
-        true
-    }
     fn instant_effect(&self, _: u32) -> bool {
         false
     }
@@ -31,7 +28,10 @@ fn tell(world: &mut ClientWorld, event: WorldEvent, now: Instant) {
 
 fn caster(now: Instant, dialect: crate::GameDialect) -> ClientWorld {
     let mut world = ClientWorld::default();
-    world.carry_as(dialect);
+    let server = match dialect {
+        crate::GameDialect::Titanium => crate::server_rules::Server::Project1999,
+        other => crate::generations::stand_in(other),
+    };
     let mut own = player(9);
     own.class = Some(2);
     own.memorized_spells[..3].copy_from_slice(&[Some(42), Some(43), Some(42)]);
@@ -44,7 +44,7 @@ fn caster(now: Instant, dialect: crate::GameDialect) -> ClientWorld {
             capabilities: vec![crate::Capability::Casting],
             choices: vec![],
             far_clip: None,
-            spell_landing_flag: None,
+            server,
             zone_id: 0,
         },
         now,
@@ -213,7 +213,7 @@ fn p99_policy_does_not_change_other_dialects_or_ignore_received_profile_reuse() 
     let now = Instant::now();
     for dialect in [crate::GameDialect::EqMac, crate::GameDialect::Rof2] {
         let world = caster(now, dialect);
-        assert!(!world.casting().p99_gem_start());
+        assert!(!world.casting().early_gem_press());
     }
     let mut state = super::super::gems::Gems::restore(
         super::super::gems::Rule::EarlyStart,
@@ -313,9 +313,6 @@ fn p99_later_table_changes_do_not_redefine_the_established_reuse_deadline() {
                 recast_ms: 20_000,
                 recovery_ms: 9000,
             })
-        }
-        fn p99_gem_start(&self) -> bool {
-            true
         }
         fn cast_duration(&self, _: u32) -> Option<Duration> {
             Some(Duration::from_secs(4))

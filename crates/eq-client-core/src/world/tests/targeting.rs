@@ -17,7 +17,7 @@ fn populate(
     clip: Option<f32>,
     spawns: Vec<SpawnState>,
 ) {
-    let mut event = entered(1);
+    let mut event = super::entered_on(world.generation(), 1);
     if let WorldEvent::Entered {
         capabilities,
         far_clip,

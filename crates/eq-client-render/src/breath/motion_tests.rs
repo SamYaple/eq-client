@@ -8,9 +8,7 @@ use eq_client_core::hazards::HazardCommand;
 use eq_client_core::movement::MotionAnswer;
 use eq_client_core::{
     BaseAttributes, ItemHitPoints, MovementMode, MovementRequest, WorldEvent, WorldUpdate,
-    hazards::TitaniumEnvironment,
-    inventory::{InventoryUpdate, MoveRules},
-    movement::CollisionWorld,
+    hazards::TitaniumEnvironment, inventory::InventoryUpdate, movement::CollisionWorld,
     world_position,
 };
 use eq_client_core::{alternate_advancement::AdvancementAnswer, stamp::Admitted};
@@ -669,7 +667,6 @@ fn prepare_liquid_in(app: &mut App, capabilities: Option<Vec<Capability>>, zone_
         has_alternate_advancement: false,
     });
     if let Some(capabilities) = capabilities {
-        online.plan_inventory_as(Some(MoveRules::EqEmu));
         testing::news(
             &mut online,
             [WorldEvent::Entered {
@@ -679,7 +676,7 @@ fn prepare_liquid_in(app: &mut App, capabilities: Option<Vec<Capability>>, zone_
                 zone: "example".to_owned(),
                 player: Box::new(player),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id,
             }],
         );

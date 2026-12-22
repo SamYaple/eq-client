@@ -16,7 +16,7 @@ fn aa_enter(app: &mut App, session: u64, mask: Option<u32>, gm: Option<bool>, li
             zone: "fixture".into(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

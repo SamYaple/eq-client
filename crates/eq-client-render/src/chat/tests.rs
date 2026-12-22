@@ -794,7 +794,7 @@ fn with_others(name: &str) -> super::super::online::OnlineState {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -905,7 +905,7 @@ fn ordinary_social_slash_commands_use_the_admissions_capabilities() {
                 zone: "qeytoqrg".into(),
                 player: Box::new(testing::player(7)),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id: 0,
             }],
         );
@@ -979,7 +979,7 @@ fn sheathe_aggressive_and_rewind_go_only_where_the_server_takes_them() {
                 zone: "qeytoqrg".into(),
                 player: Box::new(testing::player(7)),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id: 0,
             }],
         );
@@ -1063,9 +1063,6 @@ fn typed_departure_detaches_the_admission_before_login_input_or_exit() {
             }),
             Some(Session {
                 location_scope: None,
-                classic_npc_consider: false,
-                chat_link_expansion: Some(eq_client_core::chat::LinkExpansion::EQEMU_TITANIUM),
-                inventory_move_rules: None,
                 spell_provider: eq_client_core::spell_tables::Binding::new(
                     eq_client_core::spell_tables::Policy::Installed,
                 ),
@@ -1166,9 +1163,6 @@ fn a_session_lost_in_the_world_returns_to_the_login_screen_with_its_reason() {
         }),
         Some(Session {
             location_scope: None,
-            classic_npc_consider: false,
-            chat_link_expansion: Some(eq_client_core::chat::LinkExpansion::EQEMU_TITANIUM),
-            inventory_move_rules: None,
             spell_provider: eq_client_core::spell_tables::Binding::new(
                 eq_client_core::spell_tables::Policy::Installed,
             ),
@@ -1504,7 +1498,7 @@ fn immediate_camp_still_refuses_dead_disconnected_or_unoffered_requests() {
             zone: "qeytoqrg".into(),
             player: Box::new(crate::online::testing::player(12)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -1858,7 +1852,6 @@ fn eqemu_link_expansion_checks_the_routed_body_and_retains_an_oversized_draft() 
     let outbox = crate::outbox::Outbox::new(Some(tx));
     let mut online = crate::online::OnlineState::new(true);
     crate::online::testing::admit(&mut online, 1, crate::online::testing::player(1));
-    online.chat_link_expansion = Some(eq_client_core::chat::LinkExpansion::EQEMU_TITANIUM);
     let mut chat = ChatState::default();
     chat.admit_links(&online);
     let label = "Blade!";
@@ -1904,7 +1897,9 @@ fn eqemu_link_expansion_checks_the_routed_body_and_retains_an_oversized_draft() 
             assert!(rx.try_recv().is_err());
             assert_eq!(chat.draft.text(), before);
             assert!(typing.composing);
-            online.chat_link_expansion = None;
+            crate::online::testing::change_rules(&mut online, |rules| {
+                rules.chat_link_growth.value = None;
+            });
             submit_draft(
                 &mut chat,
                 &mut typing,
@@ -2411,7 +2406,7 @@ fn a_typed_report_the_session_does_not_offer_answers_as_today() {
                 zone: "qeytoqrg".into(),
                 player: Box::new(crate::online::testing::player(1)),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::server_rules::Server::EqEmu,
                 zone_id: 0,
             }],
         );
@@ -3051,9 +3046,10 @@ fn classic_guard_consider_reaches_chat_with_the_level_color() {
         pet_owner: None,
         ..crate::online::testing::pet(9, 7)
     };
-    app.world_mut()
-        .resource_mut::<crate::online::OnlineState>()
-        .consider_npcs_by_level(true);
+    crate::online::testing::change_rules(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        |rules| rules.considers_by_level.value = true,
+    );
     app.insert_resource(crate::hud::messages::Messages::parse(
         "EQST0002\n0 1\n12239 %1 %2 %3\n12220 synthetic standing\n12225 synthetic red.\n",
     ));
@@ -3114,7 +3110,7 @@ fn received_item_link_identity_is_cleared_on_admission_change() {
         zone: "test".into(),
         player: Box::new(crate::online::testing::player(7)),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_client_core::server_rules::Server::EqEmu,
         zone_id: 0,
     }))
     .unwrap();

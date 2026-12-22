@@ -147,7 +147,7 @@ fn an_update_leaves_only_the_names_of_its_variants() {
         zone: "Secret".into(),
         player: Box::new(crate::online::testing::player(7)),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_client_core::stand_in_server(eq_client_core::GameDialect::default()),
         zone_id: 0,
     });
     assert_eq!(kind(&entered), "Game/Entered");

@@ -31,7 +31,7 @@ fn online(reading: bool) -> OnlineState {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(9)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -154,7 +154,6 @@ fn queued_readable_projection_and_stale_inventory_do_not_submit_reads() {
         trade_no_drop: false,
         world_container: false,
     };
-    online.plan_inventory_as(Some(MoveRules::EqEmu));
     online
         .queue_inventory_move(request, actor, &sender)
         .unwrap();
@@ -227,7 +226,7 @@ fn poisoned(offered: bool) -> OnlineState {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(9)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

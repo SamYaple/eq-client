@@ -33,7 +33,7 @@ fn enter_with_player(app: &mut App, admission: u64, zone: &str, player: PlayerSt
             zone: zone.to_owned(),
             player: Box::new(player),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

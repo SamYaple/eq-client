@@ -182,7 +182,7 @@ fn gills_is_inert_where_the_session_withholds_gameplay_departures() {
             zone: "Example".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );
@@ -230,7 +230,7 @@ fn titanium_air_and_gills_work_without_a_liquid_wire_capability() {
             zone: "Example".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

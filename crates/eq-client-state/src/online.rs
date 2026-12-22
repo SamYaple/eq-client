@@ -33,8 +33,6 @@ pub struct OnlineState<Scene: Send + Sync + 'static> {
     pub enabled: bool,
     /// The file check's progress: files checked, files in all, and its admission.
     pub checking_files: Option<(usize, usize, u64)>,
-    /// Established backend policy for the currently attached producer.
-    pub chat_link_expansion: Option<eq_client_core::chat::LinkExpansion>,
     /// Changes when a new worker replaces the current connection.
     pub connection_revision: u64,
     placements: Placements,
@@ -335,23 +333,12 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
         self.ping = eq_client_core::PingTimes::default();
         self.connection_revision = self.connection_revision.wrapping_add(1);
         self.deletion.ended();
-        self.chat_link_expansion = None;
         self.checking_files = None;
         self.world.restart();
         self.selection = None;
         self.loading.clear();
         self.zone_lines = None;
         self.held.clear();
-    }
-
-    /// Bind NPC consider presentation to the selected worker's policy.
-    pub const fn consider_npcs_by_level(&mut self, enabled: bool) {
-        self.world.consider_npcs_by_level(enabled);
-    }
-
-    /// Bind host planning to the selected worker's placement policy.
-    pub fn plan_inventory_as(&mut self, rules: Option<eq_client_core::inventory::MoveRules>) {
-        self.world.plan_inventory_as(rules);
     }
 
     /// The player asked to play on a world of the login server's list.
@@ -510,7 +497,6 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
             regions: eq_client_assets::regions::ZoneRegions::default(),
             enabled,
             checking_files: None,
-            chat_link_expansion: None,
             connection_revision: 0,
             placements: Placements::default(),
             loading: default(),

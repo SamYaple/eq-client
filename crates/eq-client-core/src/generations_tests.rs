@@ -1,4 +1,4 @@
-//! Holds every crate to asking generation rules by name.
+//! Holds every crate to asking generation and server rules by name.
 //!
 //! Feature code names no generation: a decision by server dialect or by
 //! installed client is a named rule in its crate's `generations.rs`. This
@@ -11,9 +11,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The generation enums' own names, each followed by `::` and a variant.
-const ENUMS: [&str; 2] = ["GameDialect", "InstalledClient"];
-const GENERATIONS: [&str; 3] = ["Titanium", "EqMac", "Rof2"];
+/// The enums that name a generation or a server, and their variants. What a
+/// server does is asked of `ClientWorld::rules()`, so neither the server nor
+/// the rules named after one belong in feature code.
+const NAMED: [(&str, &[&str]); 4] = [
+    ("GameDialect", &["Titanium", "EqMac", "Rof2"]),
+    ("InstalledClient", &["Titanium", "EqMac", "Rof2"]),
+    (
+        "Server",
+        &["Project1999", "EqEmu", "Takp", "Quarm", "EqEmuRof2"],
+    ),
+    ("MoveRules", &["EqEmu", "Takp", "Quarm"]),
+];
 
 /// Files that may name a generation outside a rules table, with how many
 /// times and why. A change to a count is a new mention to look at: move a
@@ -208,7 +217,7 @@ fn item_end(code: &[u8], from: usize) -> usize {
 fn mentions(source: &str) -> usize {
     let code = &without_tests(source);
     let mut found = 0;
-    for name in ENUMS {
+    for (name, variants) in NAMED {
         for (at, _) in code.match_indices(name) {
             let before = code[..at].chars().next_back();
             if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
@@ -217,8 +226,8 @@ fn mentions(source: &str) -> usize {
             let Some(rest) = code[at + name.len()..].strip_prefix("::") else {
                 continue;
             };
-            if GENERATIONS.iter().any(|generation| {
-                rest.strip_prefix(generation).is_some_and(|after| {
+            if variants.iter().any(|variant| {
+                rest.strip_prefix(variant).is_some_and(|after| {
                     !after
                         .chars()
                         .next()
@@ -254,6 +263,10 @@ fn the_scanner_counts_generation_names_outside_test_only_items() {
     );
     assert_eq!(
         mentions("a == crate::InstalledClient::EqMac || b == InstalledClient::Rof2"),
+        2
+    );
+    assert_eq!(
+        mentions("rules == MoveRules::Quarm || server == server_rules::Server::Takp"),
         2
     );
     assert_eq!(
@@ -331,7 +344,7 @@ fn feature_code_names_no_generation_outside_the_rules_tables() {
         .collect();
     assert_eq!(
         found, allowed,
-        "a generation is named outside a rules table: ask a named rule in the crate's \
-         generations.rs instead"
+        "a generation or a server is named outside a rules table: ask a named rule in the \
+         crate's generations.rs, or the world's server rules, instead"
     );
 }

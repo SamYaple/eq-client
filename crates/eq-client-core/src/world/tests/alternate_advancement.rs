@@ -295,7 +295,7 @@ fn eqmac_aa_facts_are_kept_and_rof2_sends_none_yet() {
     assert_eq!(facts.mac_points().map(|points| points.aapoints), Some(2));
     assert_eq!(facts.mac_selections().map(<[_]>::len), Some(1));
     // A new admission forgets them.
-    game(&mut world, entered(2));
+    game(&mut world, entered_on(crate::GameDialect::EqMac, 2));
     assert_eq!(world.alternate_advancement().mac_points(), None);
 
     let mut world = admitted();

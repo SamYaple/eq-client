@@ -201,12 +201,11 @@ impl Entry {
                 }
             }
         });
-        let native_head =
-            if eq_client_state::generations::installed(client).water_read && character.is_some() {
-                crate::breath::head::Basis::load(directory, player, model)
-            } else {
-                None
-            };
+        let native_head = if eq_client_movement::water_read(client) && character.is_some() {
+            crate::breath::head::Basis::load(directory, player, model)
+        } else {
+            None
+        };
         let luclin = match generation {
             eq_client_core::player_models::Generation::Classic => None,
             eq_client_core::player_models::Generation::Luclin => model.and_then(|model| {

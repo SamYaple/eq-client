@@ -119,7 +119,7 @@ fn weather_app() -> App {
             zone: "example".into(),
             player: Box::new(preview::player(default(), [None; 8])),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         },
     );

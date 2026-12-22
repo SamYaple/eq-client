@@ -175,11 +175,8 @@ impl SessionWorker {
         let client = client(login, options)?
             .with_wake(wake.clone())
             .with_transport_freshness(receive_clock.observer());
-        let classic_npc_consider = client.consider_npcs_by_level();
-        let chat_link_expansion = client.titanium_chat_link_expansion();
-        let inventory_move_rules = client.inventory_move_rules();
         let spell_provider =
-            eq_client_core::spell_tables::Binding::new(client.spell_table_policy());
+            eq_client_core::spell_tables::Binding::new(client.server_rules().spell_tables.value);
         let install = options.install.clone();
         let settings = options.settings.clone();
         let cancel = CancellationToken::default();
@@ -365,9 +362,6 @@ impl SessionWorker {
         });
         Ok(eq_client_render::Session {
             location_scope,
-            classic_npc_consider,
-            chat_link_expansion,
-            inventory_move_rules,
             spell_provider,
             updates: receiver,
             commands,

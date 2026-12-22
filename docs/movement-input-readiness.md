@@ -174,9 +174,10 @@ compatibility. Stop on unexpected displacement or inventory divergence.
 
 Host move selection/display uses `ClientWorld::inventory()`, the bounded queued
 projection. Movement weight, equipment and food use `worker_inventory()`, the
-ordered submitted replica. Neither view acknowledges server delivery. Bind
-`Session::inventory_move_rules` from the network Client before queuing moves;
-`plan_inventory_as(None)` refuses planning instead of choosing EqEmu rules.
+ordered submitted replica. Neither view acknowledges server delivery. The rules
+a move is planned under come with the character's entry to the world
+(`ClientWorld::rules`); before one, planning is refused instead of choosing
+EqEmu rules.
 
 A same-admission death/transfer/nonterminal-link reset discards the display
 projection while pending results drain. Matching late submissions update the

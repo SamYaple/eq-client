@@ -220,6 +220,10 @@ received it, so do not treat existing duration fields as network timings.
 
 ## Client generations
 
+A server's own rules are neither of the two enums below: they arrive with the
+character's entry to the world as eq-network's `ServerRules` and are read from
+`ClientWorld::rules()` (docs/development.md, "Server rules").
+
 Two enums say which official client a run follows. `GameDialect` (from
 eq-network, re-exported by `eq-client-core`) is the generation whose packets
 and program rules the session follows. `InstalledClient`

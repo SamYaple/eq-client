@@ -260,7 +260,7 @@ impl Stage {
                 zone: "qeytoqrg".into(),
                 player: Box::new(crate::online::testing::player(7)),
                 far_clip: None,
-                spell_landing_flag: None,
+                server: eq_client_core::stand_in_server(eq_client_core::GameDialect::default()),
                 zone_id: 0,
             }),
             WorldUpdate::Connection(Link::Connected),
@@ -512,8 +512,6 @@ const fn state(down: bool) -> ButtonState {
 /// The client as `run` builds it, without what reaches outside the process:
 /// no graphics device, sound, log files, installed game or settings folder.
 fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<ClientCommand>) -> App {
-    let mut online = crate::online::OnlineState::new(true);
-    online.plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
     let mut app = App::new();
     app.init_resource::<crate::ViewerSettings>()
         .init_resource::<crate::spellbook::SpellNames>()
@@ -524,7 +522,7 @@ fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<Client
             zone: Some(empty_zone()),
             character: None,
         })
-        .insert_resource(online)
+        .insert_resource(crate::online::OnlineState::new(true))
         .insert_resource(crate::online::Updates(std::sync::Mutex::new(Some(news))))
         .insert_resource(crate::outbox::Outbox::new(Some(outbox)));
     crate::init_presentation(&mut app);

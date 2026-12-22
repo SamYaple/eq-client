@@ -81,7 +81,6 @@ fn news(app: &mut App, events: impl IntoIterator<Item = WorldEvent>) {
 fn fixture(owner: WindowId) -> (App, Receiver<ClientCommand>) {
     let mut app = crate::testing::app();
     let mut online = OnlineState::new(true);
-    online.plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
     testing::news(
         &mut online,
         [WorldEvent::Entered {
@@ -91,7 +90,7 @@ fn fixture(owner: WindowId) -> (App, Receiver<ClientCommand>) {
             zone: "qeytoqrg".into(),
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

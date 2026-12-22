@@ -124,8 +124,8 @@ impl Selected {
             source: self.source.resized(identity(world)?)?,
         })
     }
-    /// The body query at `origin`, at the zone's scale now, where this
-    /// generation allows it.
+    /// The body query at `origin`, at the zone's scale now, where this client
+    /// allows it.
     #[must_use]
     pub fn query(
         self,
@@ -134,9 +134,6 @@ impl Selected {
         regions: &ZoneRegions,
         origin: Vec3,
     ) -> Option<Query> {
-        if !eq_client_state::generations::dialect(world.generation()).body_sphere {
-            return None;
-        }
         let player = world.player()?;
         let region = regions.kind_at(origin.to_array())?;
         // [I] Existing swimming/flight/mount controllers keep their own shapes;

@@ -20,7 +20,6 @@ impl SpellCatalog for Catalog {
 
 fn caster(dialect: crate::GameDialect, class: u32, now: Instant) -> ClientWorld {
     let mut world = ClientWorld::default();
-    world.carry_as(dialect);
     let mut own = player(9);
     own.class = Some(class);
     own.memorized_spells[0] = Some(42);
@@ -33,7 +32,7 @@ fn caster(dialect: crate::GameDialect, class: u32, now: Instant) -> ClientWorld 
             capabilities: vec![crate::Capability::Casting, crate::Capability::Spellbook],
             choices: vec![],
             far_clip: None,
-            spell_landing_flag: None,
+            server: crate::generations::stand_in(dialect),
             zone_id: 0,
         }),
         WorldUpdate::Connection(Link::Connected),

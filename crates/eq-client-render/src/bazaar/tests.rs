@@ -26,7 +26,7 @@ pub(crate) fn online(at: Instant) -> OnlineState {
             zone_id: eq_client_core::bazaar::ZONE_ID,
             player: Box::new(testing::player(12)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
         }],
         at,
     );

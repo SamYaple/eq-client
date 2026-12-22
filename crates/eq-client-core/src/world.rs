@@ -246,13 +246,6 @@ struct LiquidHazardInputs {
     own_model_changed: bool,
 }
 
-#[derive(Default)]
-enum NpcConsider {
-    #[default]
-    Reported,
-    ClassicLevel,
-}
-
 /// What the server has told the client, kept by one writer. Its fields go
 /// in order of how long they last: the connection's, the admission's, the
 /// character's, and the zone's, which leaving the zone forgets in one step.
@@ -261,8 +254,9 @@ pub struct ClientWorld {
     /// What the player turned on of what a session may leave to them, as
     /// their options say; it outlasts every connection.
     chosen: Vec<crate::Capability>,
-    /// The installed client's generation, whose program carries spawns on
-    /// between reports; it outlasts every connection.
+    /// The generation of the client program played: the installed client's
+    /// offline, and the server's own once the player is in its world. It
+    /// outlasts every connection.
     generation: crate::GameDialect,
     /// How many times the player's reported posture has changed, wrapping;
     /// it outlasts every zone, so a reader sees each change even when
@@ -277,8 +271,9 @@ pub struct ClientWorld {
     connected: bool,
     ended: bool,
     world_name: Option<String>,
-    /// Presentation policy selected by the current connection's worker.
-    npc_consider: NpcConsider,
+    /// The rules of the server the player's character is on, from its first
+    /// admission until the connection ends.
+    server_rules: Option<&'static crate::server_rules::ServerRules>,
     /// The time in Norrath the server last gave, and when it came.
     time: Option<(crate::clock::GameTime, Instant)>,
     /// The world's guilds, and the player's own guild's members and
@@ -325,9 +320,6 @@ pub struct ClientWorld {
     choices: Vec<crate::Capability>,
     /// The admission's zone, and what its header said.
     place: place::Place,
-    /// The spell action flag that says a spell landed on its target, as the
-    /// admission says for its server type; None records no landings.
-    spell_landing_flag: Option<u8>,
     /// What the player asked for that waits for its answer.
     requests: requests::Requests,
     /// The player's own death, the HP at which the server takes them as
@@ -489,27 +481,33 @@ impl ClientWorld {
         self.chosen = chosen;
     }
 
-    /// The installed client's generation, whose program carries spawns on
-    /// between reports.
+    /// The generation of the program played before any server says its own.
     pub const fn carry_as(&mut self, generation: crate::GameDialect) {
         self.generation = generation;
     }
 
-    /// The generation whose program carries spawns on, as
-    /// [`ClientWorld::carry_as`] set it.
+    /// The generation of the client program played.
     #[must_use]
     pub const fn generation(&self) -> crate::GameDialect {
         self.generation
     }
 
-    /// Selects the classic level scale for NPC consider presentation for
-    /// this connection. The received assessment remains available separately.
-    pub const fn consider_npcs_by_level(&mut self, enabled: bool) {
-        self.npc_consider = if enabled {
-            NpcConsider::ClassicLevel
-        } else {
-            NpcConsider::Reported
-        };
+    /// The rules of the server the player's character is on. None before a
+    /// character enters the world, where nothing depends on them.
+    #[must_use]
+    pub const fn rules(&self) -> Option<&'static crate::server_rules::ServerRules> {
+        self.server_rules
+    }
+
+    /// Plays by a server's rules from here on. Inventory moves planned under
+    /// others are forgotten, and their results still drain.
+    pub fn play_by(&mut self, rules: &'static crate::server_rules::ServerRules) {
+        if self.server_rules != Some(rules) {
+            self.inventory_moves.interrupt();
+            self.held_models = held_models::HeldModels::default();
+            self.server_rules = Some(rules);
+        }
+        self.generation = rules.server.dialect();
     }
 
     /// The player asked to play on a world of the login server's list, by
@@ -848,13 +846,14 @@ impl ClientWorld {
                 zone_id,
                 player,
                 far_clip,
-                spell_landing_flag,
+                server,
             } => {
+                self.play_by(server.rules());
                 return self.entered(
                     (capabilities, choices, *session_id),
-                    (zone, *zone_id, *far_clip, *spell_landing_flag),
+                    (zone, *zone_id, *far_clip),
                     player,
-                    (now, spells),
+                    now,
                 );
             }
             WorldEvent::MotionAnswer(answer) => self.motion_answer(answer, news),

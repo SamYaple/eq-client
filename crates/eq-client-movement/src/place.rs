@@ -178,9 +178,7 @@ pub(crate) fn underworld(
     settled: &Ready,
 ) -> bool {
     let world = reads.online.world();
-    let titanium = crate::generations::dialect(world.generation()).underworld_read;
-    let installed = crate::generations::installed(entered.client).underworld_read;
-    if !(titanium && installed) {
+    if !crate::generations::installed(entered.client).underworld_read {
         return false;
     }
     let (Some(heights), Some(player), Some((body, _))) =

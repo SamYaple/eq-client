@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_combine_waits_for_queued_component_moves_without_guessing_delivery() {
-        use eq_client_core::inventory::{InventoryActor, InventoryMove, MoveQuantity, MoveRules};
+        use eq_client_core::inventory::{InventoryActor, InventoryMove, MoveQuantity};
         let kit = bag(16);
         let mut component = bag(0);
         component.bag_slots = 0;
@@ -235,7 +235,6 @@ mod tests {
         let outbox = Outbox::new(Some(sender));
         {
             let mut online = app.world_mut().resource_mut::<OnlineState>();
-            online.plan_inventory_as(Some(MoveRules::EqEmu));
             testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![kit, component]));
             let request = Stamp {
                 session_id: 1,

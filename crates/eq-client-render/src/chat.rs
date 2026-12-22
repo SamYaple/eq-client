@@ -2268,7 +2268,7 @@ fn submit_draft(
                 active,
                 &wire,
                 world.generation(),
-                online.chat_link_expansion,
+                world.rules().and_then(|rules| rules.chat_link_growth.value),
             )?;
             outbox.send(world, ClientCommand::SendChat(message))?;
             return Ok(());

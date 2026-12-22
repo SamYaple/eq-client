@@ -927,7 +927,7 @@ fn a_session_offering_neither_swaps_nor_deletes_chooses_nothing() {
             zone: "qeytoqrg".into(),
             player: Box::new(crate::online::testing::player(1)),
             far_clip: None,
-            spell_landing_flag: None,
+            server: eq_client_core::server_rules::Server::EqEmu,
             zone_id: 0,
         }],
     );

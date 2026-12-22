@@ -11,6 +11,7 @@ pub mod drops;
 pub use drawn::Drawn;
 pub mod enter;
 mod generations;
+pub use generations::water_read;
 pub mod launch;
 pub mod lead;
 pub mod ready;

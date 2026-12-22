@@ -39,12 +39,6 @@ pub trait SpellCatalog {
     /// A spell's recovery and recast times, when known.
     fn timing(&self, spell: u32) -> Option<SpellTiming>;
 
-    /// Whether this producer explicitly selects P99's requested early-start
-    /// input policy. This is not selected from the installed client dialect.
-    fn p99_gem_start(&self) -> bool {
-        false
-    }
-
     /// Applicable cast duration where known. An observed own Begin duration
     /// takes precedence for a subsequent repeat of that spell.
     fn cast_duration(&self, _spell: u32) -> Option<Duration> {
@@ -163,10 +157,11 @@ pub struct Casting {
 }
 
 impl Casting {
-    /// Whether the producer selected the P99 early-start input policy.
+    /// Whether the server's rules let a press go out early by the cast time
+    /// ([`crate::server_rules::GemPress`]).
     /// Eligibility remains a local decision, not guaranteed server acceptance.
     #[must_use]
-    pub const fn p99_gem_start(&self) -> bool {
+    pub const fn early_gem_press(&self) -> bool {
         matches!(self.gems.rule(), Rule::EarlyStart)
     }
     fn unanswered(&self) -> bool {

@@ -154,7 +154,7 @@ fn fixture_for_level(placement: u32, level: u8) -> (World, Entity) {
                     ..testing::player(7)
                 }),
                 far_clip: None,
-                spell_landing_flag: Some(4),
+                server: eq_client_core::stand_in_server(eq_client_core::GameDialect::default()),
             },
             WorldEvent::Spawns(vec![victim]),
         ],
@@ -593,7 +593,7 @@ fn replacing_the_zone_within_one_admission_clears_the_prior_particles() {
             zone_id: 0,
             player: Box::new(testing::player(7)),
             far_clip: None,
-            spell_landing_flag: Some(4),
+            server: eq_client_core::stand_in_server(eq_client_core::GameDialect::default()),
         }],
     );
     tick(&mut world);

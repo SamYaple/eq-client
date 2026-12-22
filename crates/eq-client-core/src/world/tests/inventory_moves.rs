@@ -31,7 +31,6 @@ fn queued_trade_moves_reset_only_after_supported_enqueue() {
     ] {
         let mut world = admitted();
         world.carry_as(crate::GameDialect::Titanium);
-        world.plan_inventory_as(Some(crate::inventory::MoveRules::EqEmu));
         let mut item = chest();
         item.slot = InventorySlot(from);
         let mut contents = vec![item.clone()];
@@ -416,7 +415,6 @@ fn destroy_submission_result_applies_once_and_cannot_remove_a_newer_cursor() {
             &mut world,
             WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![item.clone()])),
         );
-        world.plan_inventory_as(Some(crate::inventory::MoveRules::EqEmu));
         let request = world.prepare_cursor_destruction().unwrap();
         if newer {
             item.details.id += 1;
@@ -764,7 +762,7 @@ fn host_planning_uses_selected_rules_and_never_falls_back_when_policy_is_missing
             &mut world,
             WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![item])),
         );
-        world.plan_inventory_as(rules);
+        change_rules(&mut world, |changed| changed.inventory_moves.value = rules);
         let before = world.inventory().clone();
         let request = request(&world, 30, 0);
         let mut called = false;
@@ -955,7 +953,6 @@ fn a_terminal_connection_end_discards_even_a_matching_late_success() {
 #[test]
 fn ordinary_pickup_results_allow_two_explicit_destroys_before_settlement() {
     let mut world = setup();
-    world.plan_inventory_as(Some(crate::inventory::MoveRules::EqEmu));
     let mut first = world.inventory().items()[&InventorySlot(22)].clone();
     first.bag_slots = 0;
     first.stack_count = None;
@@ -1003,7 +1000,6 @@ fn ordinary_pickup_results_allow_two_explicit_destroys_before_settlement() {
 #[test]
 fn a_removed_unknown_mass_cannot_use_the_lighter_visible_fall_fallback() {
     let mut world = setup();
-    world.plan_inventory_as(Some(crate::inventory::MoveRules::EqEmu));
     let mut item = world.inventory().items()[&InventorySlot(22)].clone();
     item.slot = InventorySlot::CURSOR;
     item.bag_slots = 0;
@@ -1032,7 +1028,6 @@ fn a_removed_unknown_mass_cannot_use_the_lighter_visible_fall_fallback() {
 #[test]
 fn queued_successor_never_makes_an_unresolved_augmented_removal_light_for_falls() {
     let mut world = setup();
-    world.plan_inventory_as(Some(crate::inventory::MoveRules::EqEmu));
     let mut current = world.inventory().items()[&InventorySlot(22)].clone();
     current.slot = InventorySlot::CURSOR;
     current.bag_slots = 0;

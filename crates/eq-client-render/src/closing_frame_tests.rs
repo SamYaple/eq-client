@@ -56,7 +56,7 @@ fn arrival(session_id: u64) -> WorldUpdate {
         zone: "example".into(),
         player: Box::new(testing::player(PLAYER)),
         far_clip: None,
-        spell_landing_flag: None,
+        server: eq_client_core::stand_in_server(eq_client_core::GameDialect::default()),
         zone_id: 0,
     })
 }
