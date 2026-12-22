@@ -860,6 +860,11 @@ impl Script {
         }
     }
 
+    fn cursor_event(&mut self, message: &'static str) {
+        self.progress.event(message);
+        info!(line = ?self.progress.line(), "{message}");
+    }
+
     fn exhausted(&self) -> bool {
         self.steps.is_empty() && self.language.as_ref().is_none_or(language::Run::done)
     }
@@ -1761,7 +1766,7 @@ fn run<'w, 's>(
             script.retire(&mut commands);
             return;
         }
-        script.progress.event("Drop declined and cursor retained");
+        script.cursor_event("Drop declined and cursor retained");
     }
     // Let the first receive and guard pass run before dispatching any command.
     if script.cursor_start.is_some() {
@@ -2058,7 +2063,7 @@ fn run<'w, 's>(
             Ok(false) => return,
             Ok(true) => {
                 script.cursor_storage = None;
-                script.progress.event("Cursor storage settled");
+                script.cursor_event("Cursor storage settled");
             }
             Err(reason) => {
                 script.stop(&mut keys, &mut mouse, reason);

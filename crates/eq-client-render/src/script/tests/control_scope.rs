@@ -306,6 +306,15 @@ mod cursor_storage {
         );
         settle(&mut app);
         frame(&mut app, 60);
+        let status = app.world().resource::<Script>().status();
+        assert_eq!(
+            status
+                .events()
+                .iter()
+                .filter(|e| e.message == "Cursor storage settled")
+                .count(),
+            1
+        );
         let inventory = app
             .world()
             .resource::<OnlineState>()
@@ -321,6 +330,23 @@ mod cursor_storage {
                 .pressed(KeyCode::KeyW)
         );
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn storage_requires_an_executable_start_before_moving_anything() {
+        let (mut app, rx) = setup(true, false);
+        for (id, source) in [(1, "# empty\n"), (2, "def later():\n    press(\"W\")\n")] {
+            let receipt = start(&mut app, id, source);
+            assert_eq!(receipt.code, "invalid_program", "{source}");
+            assert_eq!(receipt.run_id, None);
+            frame(&mut app, id * 10);
+            assert!(!app.world().contains_resource::<Script>());
+            assert!(rx.try_recv().is_err());
+        }
+        let online = app.world().resource::<OnlineState>();
+        let inventory = online.world().worker_inventory();
+        assert_eq!(inventory.queued().count(), 1);
+        assert!(inventory.items().contains_key(&InventorySlot::CURSOR));
     }
 
     #[test]

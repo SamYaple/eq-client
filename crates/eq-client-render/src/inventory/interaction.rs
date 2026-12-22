@@ -72,6 +72,12 @@ pub(crate) enum SplitAction {
 /// that would pass it says nothing and sends nothing (0x475ce4, read R49-8 c).
 const PURSE_LIMIT: u64 = 1_000_000_000;
 
+enum StoreFailure {
+    Actor(anyhow::Error),
+    Destination(anyhow::Error),
+    Move(anyhow::Error),
+}
+
 impl InventoryState {
     pub(crate) fn select_merchant(
         &mut self,
@@ -583,6 +589,17 @@ impl InventoryState {
         self.actions.split = Some(selection);
     }
 
+    fn store_one(&mut self, online: &mut OnlineState, sender: &Outbox) -> Result<(), StoreFailure> {
+        let actor = self.actor(online).map_err(StoreFailure::Actor)?;
+        let slot = online
+            .world()
+            .inventory()
+            .auto_store_destination(actor)
+            .map_err(StoreFailure::Destination)?;
+        self.try_click(slot, None, online, sender)
+            .map_err(StoreFailure::Move)
+    }
+
     /// Prepare one controlled test move into carried storage. Unlike
     /// /autoinventory, this rule never chooses a worn slot or moves coins.
     pub(crate) fn store_test_item(
@@ -593,14 +610,12 @@ impl InventoryState {
         if self.demo || self.actions.coins.is_some() || self.actions.pending_use.is_some() {
             return Err("cursor_unavailable");
         }
-        let actor = self.actor(online).map_err(|_| "cursor_unavailable")?;
-        let slot = online
-            .world()
-            .inventory()
-            .auto_store_destination(actor)
-            .map_err(|_| "cursor_no_room")?;
-        self.try_click(slot, None, online, sender)
-            .map_err(|_| "cursor_move_refused")?;
+        self.store_one(online, sender)
+            .map_err(|error| match error {
+                StoreFailure::Actor(_) => "cursor_unavailable",
+                StoreFailure::Destination(_) => "cursor_no_room",
+                StoreFailure::Move(_) => "cursor_move_refused",
+            })?;
         self.revision = self.revision.wrapping_add(1);
         Ok(())
     }
@@ -615,12 +630,12 @@ impl InventoryState {
             self.actions.auto_store = false;
             return;
         }
-        let destination = self
-            .actor(online)
-            .and_then(|actor| inventory.auto_store_destination(actor));
-        let result =
-            destination.and_then(|destination| self.try_click(destination, None, online, sender));
-        if let Err(error) = result {
+        if let Err(
+            StoreFailure::Actor(error)
+            | StoreFailure::Destination(error)
+            | StoreFailure::Move(error),
+        ) = self.store_one(online, sender)
+        {
             self.actions.auto_store = false;
             self.refuse(crate::outbox::window_line(&error));
         }

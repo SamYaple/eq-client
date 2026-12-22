@@ -675,6 +675,13 @@ fn start_request(
         }
     };
     let mut script = Script::for_viewer(program, settings, online.enabled);
+    // A program containing only function definitions has source statements
+    // but no top-level work. It would finish before storage could run.
+    if storage.is_some() && script.exhausted() {
+        let mut receipt = Receipt::rejected(request_id, "invalid_program");
+        receipt.message = Some("Add a top-level statement before storing cursor items".into());
+        return receipt;
+    }
     script.cursor_storage = storage;
     script.progress.expected_world = expected_world.cloned();
     if require_empty {
