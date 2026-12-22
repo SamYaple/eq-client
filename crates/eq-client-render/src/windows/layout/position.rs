@@ -68,12 +68,19 @@ impl Basis {
         position
     }
 
-    /// The physical corner of a top-left placement.
+    /// The physical top-left corner of a placement from the top left or the
+    /// top right.
     fn corner(self, position: Position) -> Option<Vec2> {
-        let [Val::Px(left), Val::Px(top), Val::Auto, Val::Auto] = position.edges else {
-            return None;
-        };
-        Some(Vec2::new(left, top) / self.inverse)
+        match position.edges {
+            [Val::Px(left), Val::Px(top), Val::Auto, Val::Auto] => {
+                Some(Vec2::new(left, top) / self.inverse)
+            }
+            [Val::Auto, Val::Px(top), Val::Px(right), Val::Auto] => Some(Vec2::new(
+                self.canvas.x - self.size.x - right / self.inverse,
+                top / self.inverse,
+            )),
+            _ => None,
+        }
     }
 }
 
@@ -184,11 +191,16 @@ impl Fit {
         basis.corner(basis.fit(self.intent(node)))
     }
 
+    /// Whether an arrangement put the frame elsewhere than it opened.
+    pub fn moved(&self, node: &Node) -> bool {
+        self.basis
+            .is_some_and(|basis| basis.fit(self.intent(node)) != Position::read(node))
+    }
+
     /// Put the frame back where it opened, to be arranged afresh.
-    pub fn reopen(&mut self, node: &mut Node) {
+    pub fn reopen(&self, node: &mut Node) {
         if let Some(basis) = self.basis {
             basis.fit(self.intent(node)).apply(node);
-            self.clear_arrangement();
         }
     }
 
@@ -248,6 +260,36 @@ mod tests {
         fit.project(&mut node, &measured, Vec2::new(1100.0, 1000.0));
         assert_eq!(node.left, px(876));
         assert_eq!(fit.arranged, None);
+    }
+
+    #[test]
+    fn a_frame_moved_from_either_top_corner_keeps_the_place_where_it_opened() {
+        let measured = ComputedNode {
+            size: Vec2::new(150.0, 90.0),
+            inverse_scale_factor: 1.0 / 1.5,
+            ..default()
+        };
+        for (left, right) in [(px(100), Val::Auto), (Val::Auto, px(100))] {
+            let mut node = Node {
+                position_type: PositionType::Absolute,
+                left,
+                right,
+                top: px(200),
+                ..default()
+            };
+            let mut fit = Fit::new(&node);
+            fit.project(&mut node, &measured, Vec2::new(1000.0, 900.0));
+            assert!(!fit.moved(&node));
+            let x = if right == Val::Auto { 150.0 } else { 700.0 };
+            assert_eq!(fit.opening(&node), Some(Vec2::new(x, 300.0)));
+            let opened = Position::read(&node);
+            node.top = px(20);
+            fit.record(&node);
+            assert!(fit.moved(&node));
+            assert_eq!(fit.opening(&node), Some(Vec2::new(x, 300.0)));
+            fit.reopen(&mut node);
+            assert_eq!(Position::read(&node), opened);
+        }
     }
 
     #[test]

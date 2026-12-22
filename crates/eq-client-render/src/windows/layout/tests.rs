@@ -752,6 +752,75 @@ mod apart {
         assert_eq!(projected(&world, actions, viewport), ACTIONS);
     }
 
+    /// With no room on first open, Effects stays where it opened. It moves when
+    /// another window closes and leaves a gap, and the reopened window, which
+    /// has no reason to move itself, opens on that gap.
+    #[test]
+    fn a_window_moved_into_a_gap_leaves_it_when_the_gap_s_window_reopens() {
+        for (size, effects, reopened, fixed, launcher) in [
+            // Actions is arranged before Effects.
+            (
+                (800, 600),
+                Rect::new(518., 231., 624., 579.),
+                (WindowId::ActionsWindow, Rect::new(63., 126., 260., 340.)),
+                [
+                    (WindowId::Player, Rect::new(483., 17., 737., 114.)),
+                    (WindowId::Group, Rect::new(512., 325., 752., 491.)),
+                    (WindowId::Target, Rect::new(283., 159., 519., 221.)),
+                    (WindowId::Chat, Rect::new(139., 202., 454., 348.)),
+                    (WindowId::Spells, Rect::new(532., 24., 620., 290.)),
+                    (WindowId::Loot, Rect::new(664., 210., 800., 325.)),
+                    (WindowId::Merchant, Rect::new(644., 327., 752., 360.)),
+                ],
+                Rect::new(280., 392., 323., 433.),
+            ),
+            // The compass is arranged after it.
+            (
+                (1024, 768),
+                Rect::new(630., 339., 839., 715.),
+                (WindowId::Compass, Rect::new(252., 539., 357., 570.)),
+                [
+                    (WindowId::Player, Rect::new(3., 391., 206., 457.)),
+                    (WindowId::Group, Rect::new(568., 286., 756., 485.)),
+                    (WindowId::Target, Rect::new(301., 190., 480., 262.)),
+                    (WindowId::Chat, Rect::new(428., 203., 827., 368.)),
+                    (WindowId::Spells, Rect::new(440., 224., 550., 552.)),
+                    (WindowId::Loot, Rect::new(940., 542., 1024., 732.)),
+                    (WindowId::Merchant, Rect::new(182., 58., 360., 244.)),
+                ],
+                Rect::new(387., 231., 429., 274.),
+            ),
+        ] {
+            let viewport = UVec2::from(size).as_vec2();
+            let mut world = scene(size.0, size.1);
+            for (id, rect) in fixed {
+                frame(&mut world, id, rect, 1.);
+            }
+            world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+            let moved = frame(&mut world, WindowId::Effects, effects, 1.);
+            let settle = |world: &mut World, entities: &[Entity]| {
+                for _ in 0..5 {
+                    world.run_system_once(constrain).unwrap();
+                    for &entity in entities {
+                        let result = projected(world, entity, viewport);
+                        *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                            UiGlobalTransform::from_translation(result.center());
+                    }
+                }
+            };
+            for _ in 0..2 {
+                let other = frame(&mut world, reopened.0, reopened.1, 1.);
+                settle(&mut world, &[moved, other]);
+                assert_eq!(projected(&world, moved, viewport), effects);
+                assert_eq!(projected(&world, other, viewport), reopened.1);
+                world.despawn(other);
+                settle(&mut world, &[moved]);
+                let gap = projected(&world, moved, viewport);
+                assert!(overlaps(gap, reopened.1), "{gap:?} {:?}", reopened.0);
+            }
+        }
+    }
+
     /// Songs keeps clear of few windows, and the compass is not one of them.
     /// The compass goes back to where it opened and clears Songs itself.
     #[test]

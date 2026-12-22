@@ -1,6 +1,6 @@
 //! Keep untouched windows apart using their measured physical rectangles.
 use super::super::{Layer, WindowId, menu::Launcher};
-use super::Frames;
+use super::{Frames, position::Position};
 use bevy::prelude::*;
 
 pub(super) type Launchers<'w, 's> = Query<
@@ -148,6 +148,8 @@ struct Seen {
     anchor: Option<Anchor>,
     /// Where an untouched window opened, before the pass moved it.
     opening: Option<Rect>,
+    /// Whether the pass moved it from there.
+    moved: bool,
 }
 
 /// What the pass measured, apart from where the windows lie: a search tries
@@ -354,15 +356,31 @@ fn left_clear(
     Some(clear)
 }
 
-/// Move the first of these turns' windows where it has to move. Whether it
-/// moved: the next measurement comes before the next turn.
-fn take_turn(turns: &[Turn], measured: &Measured, frames: &mut Frames) -> bool {
-    let Some((&(mover, own), later)) = turns.split_first() else {
-        return false;
+/// Whether this turn's window needs a place: it has to leave where it lies, or
+/// it was moved there before another automatic window opened on the same spot.
+/// `None` while something it keeps clear of is not measured.
+fn needs_place(turns: &[Turn], turn: usize, at: &[Rect], measured: &Measured) -> Option<bool> {
+    let (mover, own) = turns[turn];
+    let shares = || {
+        measured.seen[own].moved
+            && turns.iter().any(|&(_, index)| {
+                index != own
+                    && mover.obstacles.includes(&measured.seen[index])
+                    && overlaps(at[own], mover.padded(at[index]))
+            })
     };
+    Some(mover.needed(own, at, measured)? || shares())
+}
+
+/// Move this turn's window where it needs a place, and with it the later ones
+/// that had been moved. Each is planned from where it opened, so the layout
+/// depends on which windows are open, not on the order they were opened in.
+/// Whether any moved: the next measurement comes before the next turn.
+fn take_turn(turns: &[Turn], turn: usize, measured: &Measured, frames: &mut Frames) -> bool {
+    let (mover, own) = turns[turn];
     let mut at: Vec<_> = measured.seen.iter().map(|frame| frame.rect).collect();
     let frame = &measured.seen[own];
-    let Ok((_, mut node, _, mut state, ..)) = frames.get_mut(frame.entity) else {
+    let Ok((_, mut node, _, state, ..)) = frames.get_mut(frame.entity) else {
         return false;
     };
     let remember = mover.remember_scale_origin && measured.launcher.is_some();
@@ -371,7 +389,7 @@ fn take_turn(turns: &[Turn], measured: &Measured, frames: &mut Frames) -> bool {
     } else {
         Vec::new()
     };
-    let needed = mover.needed(own, &at, measured);
+    let needed = needs_place(turns, turn, &at, measured);
     if let Some(corner) = state
         .position_fit
         .as_ref()
@@ -385,18 +403,23 @@ fn take_turn(turns: &[Turn], measured: &Measured, frames: &mut Frames) -> bool {
             return true;
         }
     } else if needed == Some(true) {
-        for &(_, index) in later {
+        for &(_, index) in &turns[turn..] {
             at[index] = measured.seen[index].opening.unwrap_or(at[index]);
         }
-        if let Some(place) = search(turns, &at, measured)
-            && mover.put(&mut node, measured.viewport, place, frame.inverse)
-        {
-            at[own] = place;
-            arrange_again(later, &mut at, measured, frames);
+        if plan(&turns[turn..], &mut at, measured, frames) {
+            for later in turn + 1..turns.len() {
+                // One still at its opening moves in its own turn.
+                if measured.seen[turns[later].1].moved {
+                    plan(&turns[later..], &mut at, measured, frames);
+                }
+            }
             return true;
         }
     }
-    if remember && let Some(fit) = &mut state.position_fit {
+    if remember
+        && let Ok((_, node, _, mut state, ..)) = frames.get_mut(frame.entity)
+        && let Some(fit) = &mut state.position_fit
+    {
         // Wait for fresh measurements before committing a new trigger's
         // settled projection. Canonical intent and Saved stay untouched.
         fit.remember_triggered_arrangement(&node, &triggers);
@@ -404,28 +427,30 @@ fn take_turn(turns: &[Turn], measured: &Measured, frames: &mut Frames) -> bool {
     false
 }
 
-/// A window has moved, so those of the later turns that had been moved before
-/// it are arranged afresh from where they opened. The layout then depends on
-/// which windows are open, not on the order they were opened in.
-fn arrange_again(later: &[Turn], at: &mut [Rect], measured: &Measured, frames: &mut Frames) {
-    for (turn, &(mover, index)) in later.iter().enumerate() {
-        if mover.needed(index, at, measured) == Some(true)
-            && let Some(place) = search(&later[turn..], at, measured)
-        {
-            at[index] = place;
-        }
-        let frame = &measured.seen[index];
-        // One still at its opening moves in its own turn.
-        if frame.opening.is_none_or(|opening| opening == frame.rect) || at[index] == frame.rect {
-            continue;
-        }
-        if let Ok((_, mut node, _, mut state, ..)) = frames.get_mut(frame.entity)
-            && let Some(fit) = &mut state.position_fit
-        {
-            fit.reopen(&mut node);
-            mover.put(&mut node, measured.viewport, at[index], frame.inverse);
-        }
+/// Put the first of these turns' windows where it belongs, starting from its
+/// opening in `at`. Whether that is another place than it has.
+fn plan(turns: &[Turn], at: &mut [Rect], measured: &Measured, frames: &mut Frames) -> bool {
+    let Some(&(mover, own)) = turns.first() else {
+        return false;
+    };
+    let place = (mover.needed(own, at, measured) == Some(true))
+        .then(|| search(turns, at, measured))
+        .flatten();
+    let frame = &measured.seen[own];
+    let Ok((_, mut node, _, state, ..)) = frames.get_mut(frame.entity) else {
+        return false;
+    };
+    let before = Position::read(&node);
+    if frame.moved
+        && let Some(fit) = &state.position_fit
+    {
+        fit.reopen(&mut node);
     }
+    if let Some(place) = place {
+        at[own] = place;
+        mover.put(&mut node, measured.viewport, place, frame.inverse);
+    }
+    Position::read(&node) != before
 }
 
 /// Only the inventory's own visible pack buttons trigger a bag move.
@@ -489,6 +514,7 @@ pub(super) fn arrange(
         let Some(rect) = visible_rect(node, measured, transform, inherited, visibility) else {
             continue;
         };
+        let fit = state.position_fit.as_ref().filter(|_| !state.placed());
         seen.push(Seen {
             id,
             rect,
@@ -497,12 +523,10 @@ pub(super) fn arrange(
             placed: state.placed(),
             minimized: state.minimized(),
             anchor: if drawn { anchor(node) } else { None },
-            opening: state
-                .position_fit
-                .as_ref()
-                .filter(|_| !state.placed())
+            opening: fit
                 .and_then(|fit| fit.opening(node))
                 .map(|corner| Rect::from_corners(corner, corner + rect.size())),
+            moved: fit.is_some_and(|fit| fit.moved(node)),
         });
     }
 
@@ -527,7 +551,7 @@ pub(super) fn arrange(
         packs: &packs,
     };
     // Wait for the next measurement before choosing another gap.
-    let _ = (0..turns.len()).any(|turn| take_turn(&turns[turn..], &measured, frames));
+    let _ = (0..turns.len()).any(|turn| take_turn(&turns, turn, &measured, frames));
 }
 
 fn visible_rect(
