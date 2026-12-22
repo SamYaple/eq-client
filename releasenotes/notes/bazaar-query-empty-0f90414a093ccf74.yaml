@@ -1,0 +1,3 @@
+fixes:
+  - "**Query** in the Bazaar search window now works when the client has seen no trader in the zone. It used to stay grey, so nothing happened."
+  - "Pressing a grey **Query** or **Welcome** in the Bazaar search window now says why in the chat."

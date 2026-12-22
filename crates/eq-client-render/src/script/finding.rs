@@ -222,6 +222,10 @@ pub(super) fn reach(
     // user can do, a script can (Adam, 11-23).
     let entity = find(target, buttons, layout).ok_or(match target {
         ClickTarget::Dialog { .. } => "that server dialog or its button is not showing",
+        ClickTarget::Drop => {
+            "click target is not visible: a skin's Inventory has no drop button; \
+             click the ground with click(\"world\", admission, x, y)"
+        }
         _ => "click target is not visible",
     })?;
     match (target, needs.get(entity)) {

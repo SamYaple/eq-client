@@ -162,13 +162,15 @@ predictions. A sent destruction remains a local prediction until received
 inventory evidence arrives; scripts must not repeat it on an uncertain result.
 Coin destruction has no script action.
 
-`click("drop")` selects an eligible whole cursor item or stack in Inventory
-on P99 and local-only Titanium EQEmu. The saved drop preference applies. The default
+`click("drop")` selects an eligible whole cursor item or stack with the plain
+Inventory's **Drop cursor item** button. An installed skin's Inventory has no
+such button, so there use `click("world", admission, x, y)` on open ground, with
+the coordinates in the 3D view and clear of every window. The saved drop preference applies. The default
 asks for confirmation, `/fastdrop on` submits without a question, and
 `/fastdrop never` refuses drops. `/fastdrop off` restores the question.
 A bag drops with everything in it. A no-drop item, or a bag that holds one,
 stays on the cursor and says so in chat.
-Remote EQEmu and Mac-era providers do not offer ground dropping.
+Mac-era providers do not offer ground dropping.
 
 Check `cursor_queued` in `report()` before `click("drop")`. If the count is
 positive, more items are waiting behind the visible cursor item. The click

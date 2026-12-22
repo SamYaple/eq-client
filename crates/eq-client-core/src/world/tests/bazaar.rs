@@ -83,7 +83,7 @@ fn bazaar_ordinary_requests_send_once_and_query_needs_done_and_three_seconds() {
     let mut world = in_bazaar();
     let at = Instant::now();
     let sent = Cell::new(0);
-    assert!(world.bazaar_ready(BazaarRequest::Search, at));
+    assert!(world.bazaar_blocked(BazaarRequest::Search, at).is_none());
     submit(&mut world, at, search(), &sent).unwrap();
     assert!(submit(&mut world, at, search(), &sent).is_err());
     receive(&mut world, at + Duration::from_millis(500), rows());
@@ -91,15 +91,27 @@ fn bazaar_ordinary_requests_send_once_and_query_needs_done_and_three_seconds() {
         world.bazaar().rows().first().map(|row| row.price),
         Some(1001)
     );
-    assert!(!world.bazaar_ready(BazaarRequest::Search, at + Duration::from_secs(3)));
+    assert!(
+        world
+            .bazaar_blocked(BazaarRequest::Search, at + Duration::from_secs(3))
+            .is_some()
+    );
     receive(
         &mut world,
         at + Duration::from_secs(1),
         BazaarEvent::SearchDone,
     );
     assert_eq!(world.bazaar().status(), BazaarStatus::Received);
-    assert!(!world.bazaar_ready(BazaarRequest::Search, at + Duration::from_millis(2999)));
-    assert!(world.bazaar_ready(BazaarRequest::Search, at + Duration::from_secs(3)));
+    assert!(
+        world
+            .bazaar_blocked(BazaarRequest::Search, at + Duration::from_millis(2999))
+            .is_some()
+    );
+    assert!(
+        world
+            .bazaar_blocked(BazaarRequest::Search, at + Duration::from_secs(3))
+            .is_none()
+    );
     submit(&mut world, at + Duration::from_secs(3), search(), &sent).unwrap();
     assert_eq!(sent.get(), 2);
     assert_eq!(world.bazaar().rows(), &[]);
@@ -156,7 +168,11 @@ fn bazaar_welcome_is_received_counts_only_and_other_kinds_do_not_complete_it() {
     assert_eq!(world.bazaar().counts(), Some((2, 3)));
     assert_eq!(world.bazaar().status(), BazaarStatus::Received);
     assert_eq!(world.bazaar().rows(), &[]);
-    assert!(world.bazaar_ready(BazaarRequest::Welcome, at + Duration::from_secs(2)));
+    assert!(
+        world
+            .bazaar_blocked(BazaarRequest::Welcome, at + Duration::from_secs(2))
+            .is_none()
+    );
 }
 
 #[test]
@@ -196,7 +212,7 @@ fn bazaar_refusal_and_queue_failure_never_claim_delivery_or_a_completed_search()
 }
 
 #[test]
-fn bazaar_unknown_npc_and_reused_trader_ids_do_not_authorize_query() {
+fn bazaar_unknown_npc_and_reused_trader_ids_are_never_a_trader_to_search() {
     let mut world = in_bazaar();
     let at = Instant::now();
     assert_eq!(world.bazaar_traders(), [5]);
@@ -216,8 +232,65 @@ fn bazaar_unknown_npc_and_reused_trader_ids_do_not_authorize_query() {
         },
     );
     assert_eq!(world.bazaar_traders(), []);
-    assert!(!world.bazaar_ready(BazaarRequest::Search, at));
-    assert!(world.bazaar_ready(BazaarRequest::Welcome, at));
+    let sent = Cell::new(0);
+    let one_trader = BazaarCommand::Search {
+        criteria: BazaarCriteria {
+            trader: Some(5),
+            ..BazaarCriteria::default()
+        },
+    };
+    assert!(submit(&mut world, at, one_trader, &sent).is_err());
+    assert_eq!(sent.get(), 0);
+}
+
+#[test]
+fn bazaar_with_no_trader_known_still_searches_and_ends_empty() {
+    let mut world = in_bazaar();
+    let at = Instant::now();
+    let sent = Cell::new(0);
+    receive(
+        &mut world,
+        at,
+        BazaarEvent::TraderSign {
+            spawn: 5,
+            on: false,
+        },
+    );
+    assert_eq!(world.bazaar_traders(), []);
+    submit(&mut world, at, search(), &sent).unwrap();
+    assert_eq!(sent.get(), 1);
+    receive(&mut world, at, BazaarEvent::SearchDone);
+    assert_eq!(world.bazaar().status(), BazaarStatus::Received);
+    assert_eq!(world.bazaar().rows(), &[]);
+}
+
+#[test]
+fn bazaar_says_why_a_search_is_blocked() {
+    let at = Instant::now();
+    let why = |world: &ClientWorld, at| world.bazaar_blocked(BazaarRequest::Search, at);
+    let mut world = in_bazaar();
+    let sent = Cell::new(0);
+    submit(&mut world, at, search(), &sent).unwrap();
+    assert_eq!(why(&world, at), Some("Wait for the last search to finish."));
+    receive(&mut world, at, BazaarEvent::SearchDone);
+    assert_eq!(
+        why(&world, at),
+        Some("Wait a moment before searching again.")
+    );
+    world.capabilities.clear();
+    assert_eq!(
+        why(&world, at),
+        Some("Bazaar search is not offered on this server.")
+    );
+    let mut entry = entered(2);
+    if let WorldEvent::Entered { capabilities, .. } = &mut entry {
+        capabilities.push(crate::Capability::BazaarSearching);
+    }
+    game(&mut world, entry);
+    connection(&mut world, true, false);
+    assert_eq!(why(&world, at), Some("You can search only in the Bazaar."));
+    connection(&mut world, false, true);
+    assert_eq!(why(&world, at), Some("You are not in a zone."));
 }
 
 #[test]

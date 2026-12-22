@@ -9,7 +9,6 @@ use crate::{
 };
 use bevy::prelude::*;
 use eq_client_core::{
-    Capability,
     bazaar::BazaarListing,
     world::{BazaarStatus, ClientWorld},
 };
@@ -89,14 +88,8 @@ fn status(world: &ClientWorld, form: &Form) -> String {
     if let Some(error) = &form.feedback {
         return error.clone();
     }
-    if !world.in_world() {
-        return "Read-only search is unavailable outside an admitted zone.".into();
-    }
-    if !world.bazaar_ui_supported() || !world.can(Capability::BazaarSearching) {
-        return "Read-only search is not offered by this session.".into();
-    }
-    if world.zone() != "bazaar" {
-        return "Search requests are available only in the Bazaar.".into();
+    if let Some(why) = world.bazaar_unavailable() {
+        return why.into();
     }
     let search = world.bazaar();
     match search.status() {
@@ -121,9 +114,6 @@ fn status(world: &ClientWorld, form: &Form) -> String {
                     if limited { " (limited)" } else { "" }
                 )
             }
-        }
-        BazaarStatus::Idle if world.bazaar_traders().is_empty() => {
-            "No known received trader signs; Query is unavailable.".into()
         }
         BazaarStatus::Idle => form.criteria().err().map_or_else(
             || "Choose a criterion, then Query. Opening sends nothing.".into(),

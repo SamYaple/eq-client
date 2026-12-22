@@ -5,7 +5,8 @@
 ## Read-only Bazaar search
 
 `Script Bazaar search report` includes only local request kind/status, received
-row and Welcome counts, receive-limit provenance and lane readiness. It omits
+row and Welcome counts, receive-limit provenance, lane readiness and `search_blocked`, which says why a
+search can't go now or is null. It omits
 criteria, item and seller names, IDs, serials and prices. Lane readiness does not
 validate the current form's criterion. Queued, received end and expiry are
 distinct; none establishes a transport acknowledgement or any transaction.

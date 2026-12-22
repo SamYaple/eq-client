@@ -13,8 +13,10 @@ Use these targets after `click`, `right_click` or `hover`. Each word of a target
 - `bag pack cell`: cell 1 to 10 of the bag in pack slot 1 to 8; `bag 1 5` is `slot 255`. A cell takes a click only while its bag's window is open, as it does for a person: right-click the pack to open it. `click_with("ctrl", "bag", 1, 5)` takes one item off a stack there, and `click("bag", 2, 1)` puts the cursor's item in bag 2's first cell.
 - `store`: auto-store the item on the cursor.
 - `drop`: select the eligible whole cursor item, stack or bag for ground dropping
-  on P99 and local-only Titanium EQEmu. The saved drop preference applies. The default
-  asks for a separate answer, Fast submits without a question, and Never refuses.
+  with the plain Inventory's **Drop cursor item** button. An installed skin's
+  Inventory has no such button, as in the original, so there
+  `click("world", admission, x, y)` on open ground drops it. The saved drop
+  preference applies. The default asks for a separate answer, Fast submits without a question, and Never refuses.
   If `report()` shows `cursor_queued` above zero, the click drops nothing
   and says so in chat. Check the cursor item again after clearing the queue.
 - `destroy` opens Inventory's confirmation to destroy the entire cursor item
@@ -56,7 +58,8 @@ sending a search. The ordinary Bazaar window key toggles it. Use
   `BZR_RaceSlotCombobox`, `BZR_StatSlotCombobox`, `BZR_ItemSlotCombobox`:
   open the ordinary dropdown, then `click("choice", number)` (counted from 1).
 - `BZR_QueryButton` and `BZR_WelcomeButton`: explicitly submit Search or
-  request received counts. Disabled Query cannot send through a script.
+  request received counts. A greyed Query sends nothing
+  through a script either, and says why in the chat.
 - `BZR_Default` resets only local inputs; `BZR_UpdatePlayerButton` refreshes
   local choices from received trader signs. Neither sends a request or clears
   request pacing. Missing custom-skin controls remain missing.
@@ -64,15 +67,16 @@ sending a search. The ordinary Bazaar window key toggles it. Use
 The form defaults to no upper price limit and maximum level 70. No upper limit
 differs from Titanium's stock Reset value. Empty/zero prices mean no bound;
 explicit prices use whole platinum and must fit the SDK's safe copper range.
-Result prices preserve copper. Query requires a criterion and known received
-trader signs, as well as the session's zone, availability and pacing checks.
+Result prices preserve copper. Query requires a criterion, as well as the
+session's zone, availability and pacing checks. It needs no trader in the zone:
+a search that finds nothing ends with no rows.
 Normal repeats need a received search end and at least three seconds. An
 incomplete ten-second wait discards partial rows and permits an explicit retry;
 it does not report success or retry automatically.
 
-This supports no browse, item request, Find Trader or transaction. Existing
-local-only EQEmu staging is opt-in; opening the window does not activate a
-feature the session does not offer. No P99 activation is implied.
+This supports no browse, item request, Find Trader or transaction. Opening
+the window does not activate a feature the session does not offer. Stock EQEmu
+servers offer the search; P99 does not.
 
 ## Loot, merchants and tradeskills
 

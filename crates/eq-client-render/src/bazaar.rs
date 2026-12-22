@@ -116,16 +116,23 @@ impl Action {
         })
     }
 
-    fn enabled(self, form: &Form, world: &ClientWorld, now: Instant) -> bool {
+    /// Why this button does nothing now, in words for the player; none
+    /// when it acts. Painting and pressing share it.
+    fn blocked(self, form: &Form, world: &ClientWorld, now: Instant) -> Option<String> {
         match self {
-            Self::Query => {
-                form.input.ready
-                    && form
-                        .criteria()
-                        .is_ok_and(|criteria| world.bazaar_search_ready(&criteria, now))
-            }
-            Self::Welcome => world.bazaar_ready(BazaarRequest::Welcome, now),
-            Self::Reset | Self::RefreshTraders => world.bazaar_ui_supported(),
+            Self::Query => world
+                .bazaar_blocked(BazaarRequest::Search, now)
+                .map(str::to_owned)
+                .or_else(|| (!form.input.ready).then(|| "Wait for the paste to finish.".to_owned()))
+                .or_else(|| match form.criteria() {
+                    Ok(criteria) => world.bazaar_search_blocked(&criteria, now),
+                    Err(error) => Some(error.to_string()),
+                }),
+            Self::Welcome => world
+                .bazaar_blocked(BazaarRequest::Welcome, now)
+                .map(str::to_owned),
+            // Nothing is sent, and the window is closed without the support.
+            Self::Reset | Self::RefreshTraders => None,
         }
     }
 }
@@ -194,6 +201,7 @@ fn input(
     mut form: ResMut<Form>,
     mut online: ResMut<OnlineState>,
     outbox: ResMut<Outbox>,
+    mut chat: ResMut<ChatState>,
     real: RealClock,
 ) {
     let submitted = std::mem::take(&mut form.submit).then_some(Action::Query);
@@ -201,7 +209,9 @@ fn input(
         return;
     }
     for action in submitted.into_iter().chain(actions.iter().copied()) {
-        if !action.enabled(&form, online.world(), real.now()) {
+        if let Some(why) = action.blocked(&form, online.world(), real.now()) {
+            // The skins show no status line, so the chat says it.
+            chat.refuse(why);
             continue;
         }
         match action {
@@ -220,6 +230,9 @@ fn input(
                         .map_err(anyhow::Error::msg)
                 });
                 form.feedback = result.err().map(|error| error.to_string());
+                if let Some(why) = form.feedback.clone() {
+                    chat.refuse(why);
+                }
             }
         }
     }
@@ -234,7 +247,7 @@ fn availability(
     buttons: Query<(Entity, &Action, Has<Greyed>)>,
 ) {
     for (entity, action, greyed) in &buttons {
-        let enabled = action.enabled(&form, online.world(), real.now());
+        let enabled = action.blocked(&form, online.world(), real.now()).is_none();
         if enabled && greyed {
             commands.entity(entity).remove::<Greyed>();
         }

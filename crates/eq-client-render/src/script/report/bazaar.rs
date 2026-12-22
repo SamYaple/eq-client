@@ -12,8 +12,9 @@ pub(super) fn state(world: &ClientWorld, now: Instant) -> Value {
         "received_rows": search.rows().len(),
         "received_counts": search.counts(),
         "receive_limited": search.limited(),
-        "search_lane_ready": world.bazaar_ready(BazaarRequest::Search, now),
-        "welcome_ready": world.bazaar_ready(BazaarRequest::Welcome, now),
+        "search_lane_ready": world.bazaar_blocked(BazaarRequest::Search, now).is_none(),
+        "search_blocked": world.bazaar_blocked(BazaarRequest::Search, now),
+        "welcome_ready": world.bazaar_blocked(BazaarRequest::Welcome, now).is_none(),
     })
 }
 
@@ -42,6 +43,7 @@ mod tests {
                 "received_counts",
                 "receive_limited",
                 "search_lane_ready",
+                "search_blocked",
                 "welcome_ready"
             ]
             .into_iter()

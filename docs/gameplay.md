@@ -524,7 +524,7 @@ says the cursor holds more than one kind, the others stay shown there, as the
 server still holds them; the program would hide them (checklist 6.512c).
 Scripts use the same control and dialog.
 
-On P99 and local-only Titanium EQEmu, release a short left click on the world view
+On P99 and Titanium EQEmu, release a short left click on the world view
 with an ordinary eligible item on the cursor to ask before dropping it.
 Visible UI and spawns take precedence. The fallback **Drop cursor item**
 button uses the same confirmation. It asks before dropping one
@@ -1328,12 +1328,12 @@ prices keep their exact copper. Clearing level bounds uses 1–100. Reset change
 only the form, and Refresh Traders only rebuilds local choices from received
 trader signs.
 
-Query needs known received traders, an admitted Bazaar visit and a session
-that offers read-only search. Subsequent queries wait for received completion
-and at least three seconds. An incomplete ten-second wait discards partial
-rows and allows an explicit retry. It does not claim success or retry itself.
-The current local-only EQEmu staging route remains opt-in; ordinary/public
-sessions and P99 are not activated by opening this window.
+Query works only while you are in the Bazaar, on a server that offers the
+search, and an empty Bazaar just finds nothing. When Query or Welcome can't be
+sent, it is greyed out and a press says why in the chat. Subsequent queries
+wait for received completion and at least three seconds. An incomplete
+ten-second wait discards partial rows and allows an explicit retry. It does not claim success or retry itself.
+Stock EQEmu servers offer the search; P99 does not.
 
 ## Zone music and ambient sound
 

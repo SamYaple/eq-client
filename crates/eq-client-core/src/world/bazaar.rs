@@ -95,17 +95,20 @@ impl BazaarSearch {
         self.revision
     }
 
-    fn ready(&self, request: BazaarRequest, now: Instant) -> bool {
+    /// Why the pace of requests holds this one back, or none.
+    fn paced(&self, request: BazaarRequest, now: Instant) -> Option<&'static str> {
         let elapsed = self.submitted.map(|at| now.saturating_duration_since(at));
         if self.status == BazaarStatus::Waiting && elapsed.is_none_or(|d| d < WAIT) {
-            return false;
+            return Some("Wait for the last search to finish.");
         }
         let floor = if request == BazaarRequest::Search {
             QUERY_FLOOR
         } else {
             OTHER_FLOOR
         };
-        elapsed.is_none_or(|d| d >= floor)
+        elapsed
+            .is_some_and(|d| d < floor)
+            .then_some("Wait a moment before searching again.")
     }
 
     fn start(&mut self, request: BazaarRequest, now: Instant) {
@@ -215,23 +218,41 @@ impl ClientWorld {
             .collect()
     }
 
-    /// The common presentation gate, using the existing admission capability.
-    /// The session still enforces its own zone, one-flight and pacing rules.
+    /// Why this zone visit takes no Bazaar request, whatever its pace, in
+    /// words for the player; none where it does. An empty Bazaar takes one:
+    /// the server answers a search that finds nothing.
     #[must_use]
-    pub fn bazaar_ready(&self, request: BazaarRequest, now: Instant) -> bool {
-        self.in_world()
-            && self.bazaar_ui_supported()
-            && self.can(Capability::BazaarSearching)
-            && self.zone_number() == Some(bazaar::ZONE_ID)
-            && self.bazaar.ready(request, now)
-            && (request != BazaarRequest::Search || !self.bazaar_traders().is_empty())
+    pub fn bazaar_unavailable(&self) -> Option<&'static str> {
+        if !self.in_world() {
+            Some("You are not in a zone.")
+        } else if !self.bazaar_ui_supported() || !self.can(Capability::BazaarSearching) {
+            Some("Bazaar search is not offered on this server.")
+        } else if self.zone_number() != Some(bazaar::ZONE_ID) {
+            Some("You can search only in the Bazaar.")
+        } else {
+            None
+        }
     }
 
-    /// Query paint and ordinary input use this same criteria and readiness gate.
+    /// Why a request can't go now, or none when it can. The one gate for
+    /// painting, input and submission. The session still enforces its own
+    /// zone, one-flight and pacing rules.
     #[must_use]
-    pub fn bazaar_search_ready(&self, criteria: &BazaarCriteria, now: Instant) -> bool {
-        self.bazaar_ready(BazaarRequest::Search, now)
-            && self.check_bazaar_criteria(criteria).is_ok()
+    pub fn bazaar_blocked(&self, request: BazaarRequest, now: Instant) -> Option<&'static str> {
+        self.bazaar_unavailable()
+            .or_else(|| self.bazaar.paced(request, now))
+    }
+
+    /// Why a search for these criteria can't go now, or none when it can.
+    #[must_use]
+    pub fn bazaar_search_blocked(&self, criteria: &BazaarCriteria, now: Instant) -> Option<String> {
+        self.bazaar_blocked(BazaarRequest::Search, now)
+            .map(str::to_owned)
+            .or_else(|| {
+                self.check_bazaar_criteria(criteria)
+                    .err()
+                    .map(|error| error.to_string())
+            })
     }
 
     /// Submit an explicit read-only action through the normal queue. Local
@@ -259,10 +280,9 @@ impl ClientWorld {
             self.session_id() == Some(stamp.session_id),
             "The zone visit changed"
         );
-        anyhow::ensure!(
-            self.bazaar_ready(kind, stamp.created),
-            "The Bazaar request is not ready"
-        );
+        if let Some(why) = self.bazaar_blocked(kind, stamp.created) {
+            anyhow::bail!(why);
+        }
         send(self, ClientCommand::Bazaar(stamp.on(command)))?;
         self.bazaar.start(kind, stamp.created);
         Ok(())
@@ -278,7 +298,7 @@ impl ClientWorld {
                 || criteria.stat.is_some()
                 || criteria.slot.is_some()
                 || criteria.item_type.is_some(),
-            "Select a search criterion"
+            "Type two or more letters of an item's name, or choose a filter."
         );
         if let Some(trader) = criteria.trader {
             anyhow::ensure!(
