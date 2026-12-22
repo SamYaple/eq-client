@@ -214,6 +214,8 @@ pub(super) struct Frame {
     minimized: bool,
     /// Moved or minimized by the player, so its placement is worth keeping.
     placed: bool,
+    /// The player moved or resized it since this layout was made.
+    dropped: bool,
     restored_display: Vec<(Entity, Display)>,
     restored_height: Option<(Val, Val)>,
     /// How tall a window drawn from the skin is when minimized: the bottom
@@ -337,6 +339,7 @@ impl Frame {
             fit.restore(node);
         }
         self.position_fit = None;
+        self.dropped = false;
         self.title_bottom = title_bottom;
         self.restored_height = None;
         if self.minimized {
@@ -370,6 +373,7 @@ fn put(node: &mut Node, frame: &mut Frame, position: Vec2, room: Vec2) {
     node.bottom = Val::Auto;
     node.margin = UiRect::ZERO;
     frame.placed = true;
+    frame.dropped = true;
     frame.position_fit = None;
 }
 
@@ -792,6 +796,7 @@ pub(super) fn input(
                     dimensions: resized.size(),
                 });
                 frame.placed = true;
+                frame.dropped = true;
                 frame.position_fit = None;
             }
         } else {

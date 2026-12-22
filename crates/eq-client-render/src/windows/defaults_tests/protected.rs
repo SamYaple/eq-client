@@ -9,7 +9,7 @@ use eq_client_core::{
     inventory::{InventorySlot, InventoryUpdate},
 };
 
-fn add(scene: &mut Scene, id: WindowId) -> Entity {
+pub(super) fn add(scene: &mut Scene, id: WindowId) -> Entity {
     scene
         .app
         .world_mut()

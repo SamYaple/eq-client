@@ -40,6 +40,7 @@ pub(crate) struct Around<'w, 's> {
     /// The last measurements that moved nothing: the same ones again would
     /// only repeat the search.
     settled: Local<'s, Option<Measured>>,
+    viewport: Local<'s, Vec2>,
 }
 
 /// One window the pass may move while the player has not placed it.
@@ -47,6 +48,9 @@ struct Mover {
     id: WindowId,
     anchor: Anchor,
     off: &'static [Avoid],
+    /// The windows it leaves even when the player drops them on it. The others
+    /// of a first login only make it leave where a layout is made.
+    dropped: &'static [WindowId],
     obstacles: Obstacles,
     /// Physical pixels reserved around each obstacle.
     gap: f32,
@@ -63,9 +67,9 @@ enum Anchor {
 
 enum Avoid {
     Required(WindowId),
-    IfVisible(WindowId),
+    /// Every other window of [`FIRST_LOGIN`] that shows, and the EQ button.
+    FirstLogin,
     PackSlots,
-    Launcher,
     OffScreen,
 }
 
@@ -81,96 +85,98 @@ enum Obstacles {
     EveryWindow,
 }
 
-// Priority order. Only one move can use the current measured rectangles.
-fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
-    [
-        // On a small screen the official first-run places put the chat over
-        // the hotbar and target windows. With no gap wide enough for the chat,
-        // the target has to make room first.
-        Mover {
-            id: WindowId::Target,
-            anchor: Anchor::LeftTop,
-            off: &[Avoid::IfVisible(WindowId::Chat)],
-            obstacles: Obstacles::EveryWindow,
-            gap: 1.0,
-            while_minimized: false,
-            remember_scale_origin: true,
-        },
-        Mover {
-            id: WindowId::Chat,
-            anchor: Anchor::LeftTop,
-            off: &[
-                Avoid::IfVisible(WindowId::Actions),
-                Avoid::IfVisible(WindowId::Target),
-            ],
-            obstacles: Obstacles::EveryWindow,
-            gap: 1.0,
-            while_minimized: false,
-            remember_scale_origin: true,
-        },
-        Mover {
-            id: WindowId::ShortEffects,
-            anchor: Anchor::RightTop,
-            off: &[Avoid::Required(WindowId::Group), Avoid::OffScreen],
-            obstacles: Obstacles::DefaultNeighbours {
-                always: &[WindowId::Group, WindowId::Effects],
-                extra: &[WindowId::ActionsWindow],
-            },
-            gap: 0.0,
-            while_minimized: true,
-            remember_scale_origin: false,
-        },
-        Mover {
-            id: WindowId::ActionsWindow,
-            anchor: Anchor::LeftTop,
-            off: &[
-                Avoid::Launcher,
-                Avoid::IfVisible(WindowId::Player),
-                Avoid::IfVisible(WindowId::Group),
-            ],
-            obstacles: Obstacles::EveryWindow,
-            // Independently rounded UI edges need one physical pixel.
-            gap: 1.0,
-            while_minimized: false,
-            remember_scale_origin: true,
-        },
-        // First-run positions can put the Effects column over other HUD
-        // windows. Keep the arranged right anchor alone.
-        Mover {
-            id: WindowId::Effects,
-            anchor: Anchor::LeftTop,
-            off: &[
-                Avoid::Launcher,
-                Avoid::IfVisible(WindowId::Group),
-                Avoid::IfVisible(WindowId::Chat),
-                Avoid::IfVisible(WindowId::Target),
-            ],
-            obstacles: Obstacles::EveryWindow,
-            gap: 1.0,
-            while_minimized: false,
-            remember_scale_origin: true,
-        },
-        // Some skins open the compass over the spell bar's first gem.
-        Mover {
-            id: WindowId::Compass,
-            anchor: Anchor::LeftTop,
-            off: &[Avoid::IfVisible(WindowId::Spells)],
-            obstacles: Obstacles::EveryWindow,
-            gap: 1.0,
-            while_minimized: false,
-            remember_scale_origin: false,
-        },
-    ]
-    .into_iter()
-    .chain((22..=29).filter(move |_| protect_packs).map(|slot| Mover {
-        id: WindowId::Bag(slot),
+/// The windows a first login opens. The official first-run places put some of
+/// them over each other, and which ones differs with the skin, the screen and
+/// the installation.
+const FIRST_LOGIN: [WindowId; 9] = [
+    WindowId::Player,
+    WindowId::Actions,
+    WindowId::Group,
+    WindowId::Spells,
+    WindowId::Target,
+    WindowId::Chat,
+    WindowId::ActionsWindow,
+    WindowId::Effects,
+    WindowId::Compass,
+];
+
+/// A window that leaves any other of a first login, and the EQ button.
+const fn leaves_all(
+    id: WindowId,
+    dropped: &'static [WindowId],
+    remember_scale_origin: bool,
+) -> Mover {
+    Mover {
+        id,
         anchor: Anchor::LeftTop,
-        off: &[Avoid::PackSlots],
+        off: &[Avoid::FirstLogin],
+        dropped,
         obstacles: Obstacles::EveryWindow,
+        // Independently rounded UI edges need one physical pixel.
         gap: 1.0,
         while_minimized: false,
+        remember_scale_origin,
+    }
+}
+
+/// The windows that may move, in priority order. Only one move can use the
+/// current measured rectangles. The player window and the first hotbar stay.
+const MOVERS: [Mover; 8] = [
+    leaves_all(WindowId::Group, &[], true),
+    leaves_all(WindowId::Spells, &[], true),
+    // With no gap wide enough for the chat, the target makes room first.
+    leaves_all(WindowId::Target, &[WindowId::Chat], true),
+    leaves_all(WindowId::Chat, &[WindowId::Actions, WindowId::Target], true),
+    Mover {
+        id: WindowId::ShortEffects,
+        anchor: Anchor::RightTop,
+        off: &[Avoid::Required(WindowId::Group), Avoid::OffScreen],
+        dropped: &[WindowId::Group],
+        obstacles: Obstacles::DefaultNeighbours {
+            always: &[WindowId::Group, WindowId::Effects],
+            extra: &[WindowId::ActionsWindow],
+        },
+        gap: 0.0,
+        while_minimized: true,
         remember_scale_origin: false,
-    }))
+    },
+    leaves_all(
+        WindowId::ActionsWindow,
+        &[WindowId::Player, WindowId::Group],
+        true,
+    ),
+    // The client's own arrangement anchors Effects at the right: it stays.
+    leaves_all(
+        WindowId::Effects,
+        &[WindowId::Group, WindowId::Chat, WindowId::Target],
+        true,
+    ),
+    leaves_all(WindowId::Compass, &[WindowId::Spells], false),
+];
+
+fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
+    MOVERS
+        .into_iter()
+        .chain((22..=29).filter(move |_| protect_packs).map(|slot| Mover {
+            id: WindowId::Bag(slot),
+            anchor: Anchor::LeftTop,
+            off: &[Avoid::PackSlots],
+            dropped: &[],
+            obstacles: Obstacles::EveryWindow,
+            gap: 1.0,
+            while_minimized: false,
+            remember_scale_origin: false,
+        }))
+}
+
+/// Who placed a window.
+#[derive(Clone, Copy, PartialEq)]
+enum Placed {
+    ByLayout,
+    /// The player, before this layout was made.
+    Before,
+    /// The player, with this layout showing.
+    ByDrop,
 }
 
 #[derive(PartialEq)]
@@ -179,7 +185,7 @@ struct Seen {
     rect: Rect,
     entity: Entity,
     inverse: f32,
-    placed: bool,
+    place: Placed,
     minimized: bool,
     anchor: Option<Anchor>,
     /// Where an untouched window opened, before the pass moved it.
@@ -221,7 +227,7 @@ impl Obstacles {
             Self::EveryWindow => true,
             Self::DefaultNeighbours { always, extra } => {
                 always.contains(&other.id)
-                    || !other.placed
+                    || other.place == Placed::ByLayout
                         && (extra.contains(&other.id)
                             || other.id.arranged(|_| Vec2::ZERO).is_some())
             }
@@ -229,33 +235,54 @@ impl Obstacles {
     }
 }
 
+/// What a window may move for.
+#[derive(Clone, Copy, PartialEq)]
+enum Why {
+    /// A place is being looked for: everything it would cover.
+    Layout,
+    /// It has a place. One it has to leave for a window the player just
+    /// dropped there would have it run away.
+    Change,
+}
+
 impl Mover {
     // Preserve trigger identity/order and absence. A temporary window may
     // block a destination without becoming a reason to replace its origin.
     fn trigger_rects(&self, seen: &[Seen], launcher: Option<Rect>) -> Vec<Option<Rect>> {
-        self.off
-            .iter()
-            .map(|trigger| match trigger {
-                Avoid::Required(id) | Avoid::IfVisible(id) => seen
-                    .iter()
-                    .rfind(|other| other.id == *id)
-                    .map(|other| other.rect),
-                Avoid::Launcher => launcher,
-                Avoid::PackSlots | Avoid::OffScreen => None,
-            })
-            .collect()
+        let shown = |id| {
+            seen.iter()
+                .rfind(|other| other.id == id && id != self.id)
+                .map(|other| other.rect)
+        };
+        let mut rects = Vec::new();
+        for trigger in self.off {
+            match trigger {
+                Avoid::Required(id) => rects.push(shown(*id)),
+                Avoid::FirstLogin => {
+                    rects.extend(FIRST_LOGIN.map(shown).into_iter().chain([launcher]));
+                }
+                Avoid::PackSlots | Avoid::OffScreen => rects.push(None),
+            }
+        }
+        rects
     }
 
     /// Whether the mover has to leave this place; `None` while something it
-    /// keeps clear of is not measured.
-    fn needed(&self, own: usize, at: &[Rect], measured: &Measured) -> Option<bool> {
+    /// keeps clear of is not measured. `why` tells whether a window the player
+    /// dropped on it is a reason.
+    fn needed(&self, own: usize, at: &[Rect], measured: &Measured, why: Why) -> Option<bool> {
         let rect = at[own];
         let shown = |id| {
             measured
                 .seen
                 .iter()
                 .zip(at)
-                .rfind(move |(other, _)| other.id == id)
+                .rfind(|(other, _)| other.id == id)
+                .filter(|(other, _)| {
+                    why == Why::Layout
+                        || other.place != Placed::ByDrop
+                        || self.dropped.contains(&id)
+                })
                 .map(|(_, rect)| *rect)
         };
         // Off-screen Songs still requires Group. Each visible trigger can
@@ -264,10 +291,17 @@ impl Mover {
         for trigger in self.off {
             needed |= match trigger {
                 Avoid::Required(id) => overlaps(rect, shown(*id)?),
-                Avoid::IfVisible(id) => shown(*id).is_some_and(|other| overlaps(rect, other)),
-                // Any mover avoiding the launcher needs its measured bounds,
-                // even when another visible trigger is the reason to move.
-                Avoid::Launcher => overlaps(rect, measured.launcher?),
+                // The launcher's measured bounds are needed even when a
+                // window is the reason to move.
+                Avoid::FirstLogin => {
+                    let launcher = measured.launcher?;
+                    FIRST_LOGIN
+                        .into_iter()
+                        .filter(|id| *id != self.id)
+                        .filter_map(shown)
+                        .chain([launcher])
+                        .any(|other| overlaps(rect, other))
+                }
                 Avoid::PackSlots => measured.packs.iter().any(|&slot| overlaps(rect, slot)),
                 Avoid::OffScreen => !on_screen(rect, measured.viewport),
             };
@@ -319,45 +353,115 @@ impl Mover {
 
 /// Where the first of these turns should move its window. The windows of the
 /// later turns give way: they are at their openings in `at`, and each will
-/// look for its own place next. So take the nearest place that leaves the most
-/// of them clear, and never one that a later window would be left lying on.
+/// look for its own place next. So take the nearest place that leaves room for
+/// all of them, or else for the most, and never one that a later window would
+/// be left lying on.
 fn search(turns: &[Turn], at: &[Rect], measured: &Measured) -> Option<Rect> {
-    let (&(mover, own), later) = turns.split_first()?;
-    let blocked = mover.obstacles(own, at, measured, later);
-    // A place may also touch a later window that has to stay.
-    let touching: Vec<_> = later
-        .iter()
-        .map(|&(_, index)| mover.padded(at[index]))
-        .collect();
-    let mut best: Option<(usize, Rect)> = None;
-    for place in free_places(measured.viewport, at[own], &blocked, &touching) {
+    let (&turn, later) = turns.split_first()?;
+    let own = turn.1;
+    let places = places(turn, later, at, measured);
+    let trial = |place| {
         let mut trial = at.to_vec();
         trial[own] = place;
-        let Some(clear) = left_clear(mover, own, later, &mut trial, measured) else {
-            continue;
-        };
-        if clear == later.len() {
+        trial
+    };
+    let mut budget = ALL_TRIES;
+    for &place in &places {
+        let tries = budget.min(TRIES);
+        let left = all_clear(turns, &trial(place), measured, Why::Layout, tries);
+        budget -= tries - left.unwrap_or(0);
+        if left.is_some() {
             return Some(place);
         }
-        if best.is_none_or(|(most, _)| clear > most) {
+    }
+    let mut best: Option<(usize, Rect)> = None;
+    for place in places {
+        if let Some(clear) = left_clear(turn, later, &mut trial(place), measured)
+            && best.is_none_or(|(most, _)| clear > most)
+        {
             best = Some((clear, place));
         }
     }
     best.map(|(_, place)| place)
 }
 
-/// How many of the later windows find a clear place around the mover's;
+/// The places for this turn's window, the nearest first. The later windows
+/// don't block one, but it may touch one that has to stay.
+fn places((mover, own): Turn, later: &[Turn], at: &[Rect], measured: &Measured) -> Vec<Rect> {
+    let touching: Vec<_> = later
+        .iter()
+        .map(|&(_, index)| mover.padded(at[index]))
+        .collect();
+    let blocked = mover.obstacles(own, at, measured, later);
+    free_places(measured.viewport, at[own], &blocked, &touching)
+}
+
+/// How many places one look ahead tries, and all those of one search. Most
+/// layouts take a few tries. A crowded screen without room for every window
+/// uses all of them, some milliseconds, once for each change on it.
+const TRIES: usize = 20;
+const ALL_TRIES: usize = 1000;
+
+/// Whether the later windows can all be clear of the first and each other,
+/// with this one where it lies in `at`: the tries left when they can.
+fn all_clear(
+    turns: &[Turn],
+    at: &[Rect],
+    measured: &Measured,
+    why: Why,
+    mut tries: usize,
+) -> Option<usize> {
+    let (_, later) = turns.split_first()?;
+    fit_all(turns, later, &mut at.to_vec(), measured, why, &mut tries).then_some(tries)
+}
+
+/// Find places for the windows still to move, going back on one that leaves a
+/// later window without room.
+fn fit_all(
+    turns: &[Turn],
+    left: &[Turn],
+    at: &mut [Rect],
+    measured: &Measured,
+    why: Why,
+    tries: &mut usize,
+) -> bool {
+    let Some((&(mover, own), later)) = left.split_first() else {
+        return turns.iter().enumerate().all(|(turn, &(mover, own))| {
+            turns[turn + 1..].iter().all(|&(_, index)| {
+                !mover.obstacles.includes(&measured.seen[index])
+                    || !overlaps(at[own], mover.padded(at[index]))
+            })
+        });
+    };
+    if mover.needed(own, at, measured, why) != Some(true) {
+        return fit_all(turns, later, at, measured, why, tries);
+    }
+    let from = at[own];
+    for place in places((mover, own), later, at, measured) {
+        if *tries == 0 {
+            break;
+        }
+        *tries -= 1;
+        at[own] = place;
+        if fit_all(turns, later, at, measured, why, tries) {
+            return true;
+        }
+        at[own] = from;
+    }
+    false
+}
+
+/// How many of the later windows find a clear place around this turn's;
 /// `None` where one would be left under it.
 fn left_clear(
-    mover: &Mover,
-    own: usize,
+    (mover, own): Turn,
     later: &[Turn],
     trial: &mut [Rect],
     measured: &Measured,
 ) -> Option<usize> {
     let mut clear = 0;
     for (turn, &(other, index)) in later.iter().enumerate() {
-        if other.needed(index, trial, measured) == Some(true) {
+        if other.needed(index, trial, measured, Why::Layout) == Some(true) {
             let blocked = other.obstacles(index, trial, measured, &later[turn + 1..]);
             if let Some(corner) = free_position(measured.viewport, trial[index], &blocked) {
                 trial[index] = Rect::from_corners(corner, corner + trial[index].size());
@@ -381,7 +485,7 @@ fn left_clear(
 fn needs_place(turns: &[Turn], turn: usize, at: &[Rect], measured: &Measured) -> Option<bool> {
     let (mover, own) = turns[turn];
     Some(
-        mover.needed(own, at, measured)?
+        mover.needed(own, at, measured, Why::Change)?
             || measured.seen[own].moved && in_the_way(turns, turn, at, measured),
     )
 }
@@ -390,12 +494,11 @@ fn needs_place(turns: &[Turn], turn: usize, at: &[Rect], measured: &Measured) ->
 /// or leaves a later one that has to move without a clear place.
 fn in_the_way(turns: &[Turn], turn: usize, at: &[Rect], measured: &Measured) -> bool {
     let (mover, own) = turns[turn];
-    let later = &turns[turn + 1..];
     turns.iter().any(|&(_, index)| {
         index != own
             && mover.obstacles.includes(&measured.seen[index])
             && overlaps(at[own], mover.padded(at[index]))
-    }) || left_clear(mover, own, later, &mut at.to_vec(), measured) != Some(later.len())
+    }) || all_clear(&turns[turn..], at, measured, Why::Change, TRIES).is_none()
 }
 
 /// The place this turn's window had when its triggers last lay as they do now,
@@ -480,7 +583,7 @@ fn plan(turns: &[Turn], at: &mut [Rect], measured: &Measured, frames: &mut Frame
     let Some(&(mover, own)) = turns.first() else {
         return false;
     };
-    let place = (mover.needed(own, at, measured) == Some(true))
+    let place = (mover.needed(own, at, measured, Why::Layout) == Some(true))
         .then(|| search(turns, at, measured))
         .flatten();
     let frame = &measured.seen[own];
@@ -511,7 +614,7 @@ fn pack_rects(seen: &[Seen], slots: &PackSlots, parents: &Query<&ChildOf>) -> Ve
     };
     if !seen
         .iter()
-        .any(|frame| matches!(frame.id, WindowId::Bag(22..=29)) && !frame.placed)
+        .any(|frame| matches!(frame.id, WindowId::Bag(22..=29)) && frame.place == Placed::ByLayout)
     {
         return Vec::new();
     }
@@ -541,6 +644,11 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
             visible_rect(node, measured, transform, inherited, visibility)
         },
     );
+    if std::mem::replace(&mut *around.viewport, viewport) != viewport {
+        for (_, _, _, mut state, ..) in frames.iter_mut() {
+            state.dropped = false;
+        }
+    }
     let mut seen = Vec::new();
     for (entity, node, measured, state, id, transform, inherited, visibility, drawn) in
         frames.iter()
@@ -560,7 +668,11 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
             rect,
             entity,
             inverse: measured.inverse_scale_factor(),
-            placed: state.placed(),
+            place: match (state.placed(), state.dropped) {
+                (false, _) => Placed::ByLayout,
+                (true, false) => Placed::Before,
+                (true, true) => Placed::ByDrop,
+            },
             minimized: state.minimized(),
             anchor: if drawn { anchor(node) } else { None },
             opening: fit
@@ -587,7 +699,7 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
         .filter_map(|mover| {
             let own = seen.iter().rposition(|frame| {
                 frame.id == mover.id
-                    && !frame.placed
+                    && frame.place == Placed::ByLayout
                     && (mover.while_minimized || !frame.minimized)
                     && frame.anchor == Some(mover.anchor)
             })?;

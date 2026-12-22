@@ -1,0 +1,3 @@
+fixes:
+  - "On your first login at 800×600 with the default skin, the spell bar no longer covers the top of the first hotbar."
+  - "On your first login, the **Group** window no longer covers the player window, the target window or the **EQ** button, and **Actions** no longer covers the target window or the first hotbar."
