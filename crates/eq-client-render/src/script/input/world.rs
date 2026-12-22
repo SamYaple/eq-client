@@ -4,14 +4,18 @@ use std::time::Duration;
 use bevy::prelude::*;
 
 use super::super::{ExpectedWorld, Script};
-use crate::{camera::MouseLook, online::OnlineState, windows::pointer::Wheel};
+use crate::{camera::MouseLook, online::OnlineState};
 
-/// This frame's relative world input, read by the ordinary camera consumers.
+/// What the script does this frame with its pointer apart from its buttons:
+/// the camera's right-button look, and the wheel.
 #[derive(Default, Resource)]
 pub(crate) struct WorldInput {
     pub(crate) active: bool,
     pub(crate) held: bool,
     pub(crate) delta: Vec2,
+    /// Wheel lines the script turns, upward positive. While it has a gesture
+    /// this is set even with no turn, so the player's wheel stays out of it.
+    pub(crate) wheel: Option<f32>,
     /// Selection key and hit-tested logical UI point; never a world gesture.
     pub(crate) preview: Option<(crate::select_preview::Listed, Vec2)>,
 }
@@ -89,9 +93,10 @@ impl WorldGesture {
     }
 }
 
-/// Shares the existing right-press arbitration and wheel surface, after fresh
-/// admission guards and before character/camera input. Script deltas remain
-/// separate from native device messages, avoiding replay and self-takeover.
+/// Shares the existing right-press arbitration, after fresh admission guards
+/// and before the wheel is read and the character and camera move. Script
+/// deltas remain separate from native device messages, avoiding replay and
+/// self-takeover.
 pub(crate) fn apply(
     script: Option<Res<Script>>,
     online: Res<OnlineState>,
@@ -99,10 +104,15 @@ pub(crate) fn apply(
     mut look: ResMut<MouseLook>,
     mut aim: ResMut<crate::camera::MouseAim>,
     mouse: Res<ButtonInput<MouseButton>>,
-    mut wheel: ResMut<Wheel>,
 ) {
     let was_held = input.held;
-    *input = WorldInput::default();
+    *input = WorldInput {
+        wheel: script
+            .as_ref()
+            .filter(|script| script.background_owns_input())
+            .and_then(|script| script.notch),
+        ..default()
+    };
     let gesture = script
         .filter(|script| script.background_owns_input())
         .and_then(|script| {
@@ -123,6 +133,7 @@ pub(crate) fn apply(
         input.active = true;
         input.held = held;
         input.delta = delta;
+        input.wheel = Some(scroll);
         input.preview = preview;
         if preview.is_some() && was_held && !mouse.pressed(MouseButton::Right) {
             look.right(false, false, false);
@@ -137,16 +148,19 @@ pub(crate) fn apply(
             }
             aim.interrupted = false;
         }
-        *wheel = Wheel {
-            pixels: scroll * crate::windows::pointer::LINE_PIXELS,
-            lines: scroll,
-            surface: None,
-        };
     } else if was_held && !mouse.pressed(MouseButton::Right) {
         // A real right press belongs to native look now and survives takeover.
         look.right(false, false, false);
         aim.interrupted = true;
     }
+}
+
+/// What [`apply`] writes, for a hand-built test app that runs it.
+#[cfg(test)]
+pub(crate) fn resources(app: &mut App) {
+    app.init_resource::<WorldInput>()
+        .init_resource::<MouseLook>()
+        .init_resource::<crate::camera::MouseAim>();
 }
 
 #[cfg(test)]

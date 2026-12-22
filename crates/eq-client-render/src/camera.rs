@@ -15,6 +15,7 @@ pub(crate) use look_keys::look_keys;
 /// A detached view. Its transform is the camera's alone; the orbit keeps
 /// following the real player so returning never changes the player's position.
 #[derive(Component)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct FreeCamera {
     yaw: f32,
     pitch: f32,
@@ -98,13 +99,16 @@ pub(crate) fn fly_camera(
     time: Res<Time>,
     look: Res<MouseLook>,
     options: Res<options::OptionsState>,
-    mut motion: MessageReader<MouseMotion>,
+    (mut motion, scripted): (
+        MessageReader<MouseMotion>,
+        Option<Res<crate::script::WorldInput>>,
+    ),
     mut cameras: Query<(&mut FreeCamera, &mut Transform)>,
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     use crate::keys::Act;
     let drag = if look.held && keys.has_keyboard() {
-        motion.read().map(|event| event.delta).sum::<Vec2>()
+        world_motion(&mut motion, scripted.as_deref())
     } else {
         motion.clear();
         Vec2::ZERO

@@ -100,15 +100,17 @@ type WheelSurfaces<'w, 's> = Query<
     With<TakesWheel>,
 >;
 
-/// Reads the wheel once and gives it to the topmost surface under the pointer
+/// Reads the wheel once, the script's turn in a frame it makes one and the
+/// player's otherwise, and gives it to the topmost surface under the pointer
 /// that takes it, so one turn scrolls one thing. One that another window
 /// covers there is not under the pointer: the turn does nothing on a window
 /// with nothing to scroll.
 pub(crate) fn wheel(
     mut events: MessageReader<MouseWheel>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    scripted: Option<Res<crate::script::WorldInput>>,
+    pointer: Pointer,
     surfaces: WheelSurfaces,
-    pointer: PointerUi,
+    ui: PointerUi,
     mut wheel: ResMut<Wheel>,
 ) {
     let (mut pixels, mut lines) = (0.0, 0.0);
@@ -124,21 +126,21 @@ pub(crate) fn wheel(
             }
         }
     }
-    let cursor = windows
-        .single()
-        .ok()
-        .and_then(Window::physical_cursor_position);
+    if let Some(turn) = scripted.and_then(|input| input.wheel) {
+        lines = turn;
+        pixels = turn * LINE_PIXELS;
+    }
     *wheel = Wheel {
         pixels,
         lines,
-        surface: cursor.and_then(|cursor| {
-            let top = (pixels != 0.0).then(|| pointer.top_at(cursor)).flatten();
+        surface: pointer.point().and_then(|Point { at: cursor, .. }| {
+            let top = (pixels != 0.0).then(|| ui.top_at(cursor)).flatten();
             surfaces
                 .iter()
                 .filter(|(entity, transform, node, stack, visibility)| {
                     visibility.is_none_or(|visibility| visibility.get())
                         && super::contains(cursor, transform, node)
-                        && !top.is_some_and(|top| pointer.buries(top, *entity, stack))
+                        && !top.is_some_and(|top| ui.buries(top, *entity, stack))
                 })
                 .max_by_key(|(_, _, _, stack, ..)| stack.0)
                 .map(|(entity, ..)| entity)
@@ -147,16 +149,13 @@ pub(crate) fn wheel(
 }
 
 /// Scrolls after everything that turns the wheel or takes the turn away: the
-/// wheel itself, a scrollbar's press, a script's notch and a script's look,
-/// which keeps the wheel from the windows while it lasts.
+/// wheel itself and a scrollbar's press.
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
         scroll
             .after(wheel)
             .after(crate::skinned::scrollbar::scroll)
-            .after(crate::script::pointer::turn)
-            .after(crate::script::world_input)
             .in_set(crate::Stage::Typing),
     );
 }

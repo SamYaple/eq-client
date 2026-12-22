@@ -25,6 +25,8 @@ pub use eq_client_script::{MAX_MINUTES, RunLength};
 use eq_client_script::{execution, program, source};
 pub(crate) use input::world::WorldInput;
 pub(super) use input::world::apply as world_input;
+#[cfg(test)]
+pub(crate) use input::world::resources as world_input_resources;
 pub(crate) use input::{AuthoredInput, BackgroundInput};
 pub(super) use input::{install as install_input, interrupt_walk};
 mod chase_route;
@@ -226,9 +228,9 @@ pub struct Script {
     /// The wheel turning over a list until the control a click or hover
     /// names shows whole in it, before the glide to the control.
     scrolling: Option<pointer::Scrolling>,
-    /// The notch the wheel turns this frame over a list, in pixels with
-    /// upward positive, which [`pointer::turn`] gives the list.
-    notch: Option<(Entity, f32)>,
+    /// The wheel lines turned this frame at the script's pointer, upward
+    /// positive.
+    notch: Option<f32>,
     /// The control the script pointer last hovered on its way, whose hover
     /// it clears as it leaves.
     pointed: Option<Entity>,
@@ -1763,6 +1765,7 @@ fn run<'w, 's>(
     if let Some(gesture) = &mut script.world_gesture {
         gesture.clear_frame();
     }
+    script.notch = None;
     script.stepped_social = false;
     let now = time.elapsed();
     match script.drop_response(observed.3.sample.script_drop_refused.as_ref()) {

@@ -961,6 +961,8 @@ impl Holders {
 pub(crate) struct Typing {
     /// The player is typing a chat line.
     pub composing: bool,
+    /// Who opened that line.
+    opener: LineOpener,
     /// The boxes, other than the chat line, that hold the keyboard.
     fields: Holders,
     /// Those that held it at any time since [`Typing::take_held`].
@@ -979,6 +981,14 @@ pub(crate) struct Typing {
     pub chat_events: HashSet<MessageId<KeyboardInput>>,
     /// What became of this frame's Escape.
     escape: Escape,
+}
+
+/// Whether a script opened the chat line that is open.
+#[derive(Clone, Copy, Default, Debug)]
+struct LineOpener {
+    /// Whether the last frame's input was a script's.
+    last: bool,
+    script: Option<bool>,
 }
 
 /// What became of this frame's Escape press.
@@ -1089,6 +1099,25 @@ impl Typing {
             composing: true,
             ..Self::default()
         }
+    }
+
+    /// Notes whose input this frame has, and answers whether the player opened
+    /// the chat line that is open. One that opened between two frames is the
+    /// script's only where both were.
+    pub(crate) fn players_line(&mut self, scripted: bool) -> bool {
+        let last = std::mem::replace(&mut self.opener.last, scripted);
+        if self.composing {
+            !*self.opener.script.get_or_insert(last && scripted)
+        } else {
+            self.opener.script = None;
+            false
+        }
+    }
+
+    /// Whether the player has a chat line open, so that what a script types
+    /// would go into it.
+    pub(crate) fn player_composes(&self) -> bool {
+        self.composing && self.opener.script == Some(false)
     }
 
     /// Whether the chat line, and no other text field or key editor, owns

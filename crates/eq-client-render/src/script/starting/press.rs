@@ -114,7 +114,9 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                         || online.world().is_unconscious()))
                 || players.single().is_err()
                 || cameras.single().is_err()
-                || detached_camera.iter().any(|free| free)
+                // The free camera looks, but has nothing to zoom.
+                || (!matches!(step, Step::WorldLook { .. })
+                    && detached_camera.iter().any(|free| free))
             {
                 script.stop(
                     &mut *keys,

@@ -56,6 +56,7 @@ pub(super) fn app(
     }
     app.world_mut().resource_mut::<Shown>().open(WindowId::Raid);
     details::install(&mut app);
+    crate::script::world_input_resources(&mut app);
     app.add_systems(
         Update,
         (
@@ -71,9 +72,9 @@ pub(super) fn app(
     app.add_systems(
         Update,
         (
+            crate::script::world_input,
             crate::windows::pointer::wheel,
             crate::skinned::scrollbar::scroll,
-            crate::script::pointer::turn,
             crate::windows::pointer::scroll,
         )
             .chain()

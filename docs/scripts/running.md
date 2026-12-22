@@ -83,6 +83,8 @@ Genuine keyboard, button or wheel activity in the client gives the player the in
 
 When the script holds no controls, waits use their normal deadlines. Observations, reports and the direct `gm("push …")` test fixture can also run while a physical key is held. When a step needs input, it stays first in line until the first frame clear of native activity. Later steps wait behind it. This applies to clicks, scripted keys, slash commands and social activation.
 
+A chat line you have open is yours. A click by the script leaves it open, and a `press`, `hold` or `key_down` waits in the same way until you send or close it, so a script never adds to your words or sends them. Keys go into a line the script opened itself.
+
 During a routed destination walk, you can type chat, click UI controls, orbit the camera and zoom while the character keeps walking. A bound movement input or mouse steering that turns the character interrupts the walk. Detaching Free Camera pauses travel. Reattaching it replans the route from the character’s current position.
 
 A run can minimize, restore, drag and resize the Runbook through its ordinary window controls.

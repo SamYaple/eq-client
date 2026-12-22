@@ -62,9 +62,10 @@ fn fixture() -> (App, Notes, mpsc::Receiver<ClientCommand>) {
     app.add_systems(
         Update,
         (
-            crate::windows::pointer::wheel.before(crate::script::pointer::turn),
+            crate::script::world_input.before(crate::windows::pointer::wheel),
+            crate::windows::pointer::wheel,
             crate::raid::fill.after(buttons),
-            crate::windows::pointer::scroll.after(crate::script::pointer::turn),
+            crate::windows::pointer::scroll.after(crate::windows::pointer::wheel),
         ),
     );
     for _ in 0..5 {

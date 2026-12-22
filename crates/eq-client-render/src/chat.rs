@@ -1415,28 +1415,6 @@ fn typing_box(parent: &mut ChildSpawnerCommands, id: WindowId, node: Node) {
         });
 }
 
-/// Whether a script opened the chat line that is open.
-#[derive(Default)]
-pub(super) struct LineOpener {
-    /// Whether the last frame's input was a script's.
-    last: bool,
-    opened: Option<bool>,
-}
-
-impl LineOpener {
-    /// Notes the frame and answers for the line. One that opened between two
-    /// frames is the script's only where both were.
-    fn see(&mut self, open: bool, scripted: bool) -> bool {
-        let last = std::mem::replace(&mut self.last, scripted);
-        if open {
-            *self.opened.get_or_insert(last && scripted)
-        } else {
-            self.opened = None;
-            false
-        }
-    }
-}
-
 /// Routes tab presses and wheel input, reserving the wheel from the camera over chat.
 #[allow(
     clippy::too_many_arguments,
@@ -1454,7 +1432,7 @@ pub(super) fn input(
     (mut keyboard, mouse): (MessageReader<KeyboardInput>, Res<ButtonInput<MouseButton>>),
     keys: Option<Res<ButtonInput<Key>>>,
     mut clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
-    (mut paste, mut opener): (Local<paste::Paste>, Local<LineOpener>),
+    mut paste: Local<paste::Paste>,
     (pointer, ui): (
         super::windows::pointer::Pointer,
         super::windows::pointer::PointerUi,
@@ -1484,6 +1462,8 @@ pub(super) fn input(
 ) {
     typing.route_escape(drag.as_ref().is_some_and(|drag| drag.escaped));
     typing.chat_events.clear();
+    let scripted = outbox.scripted();
+    let players_line = typing.players_line(scripted);
     if typing.has(Holder::Script) || typing.has(Holder::Inspect) || typing.has(Holder::Raid) {
         paste.clear();
         keyboard.clear();
@@ -1499,8 +1479,6 @@ pub(super) fn input(
         state.hovered = false;
         return;
     }
-    let scripted = outbox.scripted();
-    let opened_by_script = opener.see(typing.composing, scripted);
     let cursor = pointer.point().map(|point| point.at);
     let top = cursor.and_then(|cursor| ui.top_at(cursor));
     let pointed_group = top.and_then(|hit| {
@@ -1523,7 +1501,7 @@ pub(super) fn input(
     // EQMac inferred, recording checklist 6.243). A script's click leaves
     // the line the player is typing in open.
     if typing.composing
-        && super::windows::pointer::yields(opened_by_script, scripted)
+        && super::windows::pointer::yields(!players_line, scripted)
         && !state.hovered
         && mouse.any_just_pressed([MouseButton::Left, MouseButton::Right])
     {

@@ -5,8 +5,8 @@
 //! button, so it keeps the press: the window frame beneath, which a press
 //! drags, never gets it.
 use super::{Area, SkinButton, WindowId, at, to_f32};
-use crate::windows::pointer::{LINE_PIXELS, TakesWheel, Wheel};
-use bevy::{prelude::*, ui::RelativeCursorPosition, window::PrimaryWindow};
+use crate::windows::pointer::{LINE_PIXELS, Point, Pointer, TakesWheel, Wheel};
+use bevy::{prelude::*, ui::RelativeCursorPosition};
 use eq_client_assets::sidl::{Piece, ScrollbarLook};
 use std::time::Duration;
 
@@ -352,11 +352,11 @@ pub(crate) fn place(
 }
 
 /// An arrow held down, and when it next scrolls; a thumb being dragged, by
-/// where in it the pointer took it.
+/// where in it the pointer took it and whether that pointer is a script's.
 #[derive(Default)]
 pub(crate) struct Held {
     arrow: Option<(Entity, Duration)>,
-    thumb: Option<(Entity, f32)>,
+    thumb: Option<(Entity, f32, bool)>,
 }
 
 /// The parts of a gutter a press and its span are read from.
@@ -397,7 +397,7 @@ type Parts<'w, 's> = (
 /// the press; the thumb, dragged, puts the view where it is dragged.
 pub(crate) fn scroll(
     (time, mouse): (Res<Time<Real>>, Res<ButtonInput<MouseButton>>),
-    (windows, scale): (Query<&Window, With<PrimaryWindow>>, Option<Res<UiScale>>),
+    pointer: Pointer,
     bars: Query<&Scrollbar>,
     (boxes, parents, surfaces): Boxes,
     (arrows, gutters, thumbs): Parts,
@@ -450,32 +450,32 @@ pub(crate) fn scroll(
             turn = Some((gutter.bar, -page));
         }
     }
-    // The thumb follows the pointer while it is dragged.
-    let pointer = windows
-        .single()
-        .ok()
-        .and_then(Window::cursor_position)
-        .map(|at| at.y / scale.as_ref().map_or(1.0, |scale| scale.0));
+    // The thumb follows the pointer that took it while it is dragged.
+    let point = pointer.point();
     for (entity, thumb, interaction, node) in &thumbs {
         if interaction.is_changed()
             && *interaction == Interaction::Pressed
-            && let (Some(pointer), Val::Px(top)) = (pointer, node.top)
-            && let Some(gutter_top) = gutter_top(&gutters, thumb.bar)
+            && let (Some(point), Val::Px(top)) = (point, node.top)
+            && let Some((along, _)) = along_gutter(&gutters, thumb.bar, point)
         {
-            held.thumb = Some((entity, pointer - gutter_top - top));
+            held.thumb = Some((entity, along - top, point.scripted));
         }
     }
-    if !mouse.pressed(MouseButton::Left) {
+    if !mouse.pressed(MouseButton::Left)
+        || held
+            .thumb
+            .is_some_and(|(.., scripted)| point.is_some_and(|point| point.scripted != scripted))
+    {
         held.thumb = None;
     }
-    if let Some((entity, grab)) = held.thumb
+    if let Some((entity, grab, _)) = held.thumb
         && let Ok((_, thumb, _, node)) = thumbs.get(entity)
-        && let (Some(pointer), Val::Px(length)) = (pointer, node.height)
-        && let Some((gutter_top, gutter_length)) = gutter_span(&gutters, thumb.bar)
+        && let (Some(point), Val::Px(length)) = (point, node.height)
+        && let Some((along, gutter_length)) = along_gutter(&gutters, thumb.bar, point)
         && let Some((_, view)) = view(thumb.bar)
     {
         let room = (gutter_length - length).max(1.0);
-        let fraction = ((pointer - gutter_top - grab) / room).clamp(0.0, 1.0);
+        let fraction = ((along - grab) / room).clamp(0.0, 1.0);
         let wanted = fraction * view.travel;
         if (wanted - view.down).abs() >= 0.5 {
             turn = Some((thumb.bar, view.down - wanted));
@@ -499,20 +499,23 @@ const fn line(up: bool) -> f32 {
     if up { LINE_PIXELS } else { -LINE_PIXELS }
 }
 
-/// The top of a scrollbar's gutter, in the UI's pixels.
-fn gutter_top(gutters: &Query<'_, '_, GutterParts>, bar: Entity) -> Option<f32> {
-    gutter_span(gutters, bar).map(|(top, _)| top)
-}
-
-/// The top and length of a scrollbar's gutter, in the UI's pixels.
-fn gutter_span(gutters: &Query<'_, '_, GutterParts>, bar: Entity) -> Option<(f32, f32)> {
+/// How far down a scrollbar's gutter a point is, and the gutter's length, in
+/// the UI's pixels.
+fn along_gutter(
+    gutters: &Query<'_, '_, GutterParts>,
+    bar: Entity,
+    point: Point,
+) -> Option<(f32, f32)> {
     gutters
         .iter()
         .find(|(gutter, ..)| gutter.bar == bar)
         .map(|(_, _, _, node, transform)| {
             let scale = node.inverse_scale_factor();
             let length = node.size().y * scale;
-            (transform.translation.y * scale - length / 2.0, length)
+            (
+                (point.at.y - transform.translation.y).mul_add(scale, length / 2.0),
+                length,
+            )
         })
 }
 
@@ -536,6 +539,7 @@ fn wheel_surface(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::window::PrimaryWindow;
 
     #[test]
     fn the_thumb_is_as_long_as_the_view_and_as_far_down() {
@@ -691,6 +695,17 @@ mod tests {
         app.update();
         let wheel = app.world().resource::<Wheel>();
         assert_eq!((wheel.pixels, wheel.surface), (-150.0, Some(window)));
+        // A script's pointer never carries on what the player's took.
+        *app.world_mut().resource_mut::<Wheel>() = Wheel::default();
+        app.insert_resource(crate::script::AuthoredInput::pressing(MouseButton::Right))
+            .insert_resource(crate::script::ScriptPointer(Vec2::new(6.0, 40.0)));
+        app.update();
+        assert_eq!(app.world().resource::<Wheel>().surface, None);
+        app.world_mut()
+            .remove_resource::<crate::script::AuthoredInput>();
+        point(&mut app, 60.0);
+        app.update();
+        assert_eq!(app.world().resource::<Wheel>().surface, None);
     }
 
     #[test]

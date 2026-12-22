@@ -103,6 +103,7 @@ fn window(app: &mut App) -> Entity {
 }
 
 fn cpu_ui(app: &mut App) {
+    crate::script::world_input_resources(app);
     app.add_plugins((
         bevy::app::TaskPoolPlugin::default(),
         bevy::asset::AssetPlugin::default(),
@@ -143,7 +144,7 @@ fn cpu_ui(app: &mut App) {
     .add_systems(
         Update,
         (
-            crate::script::pointer::turn.before(capture_target),
+            crate::script::world_input.before(capture_target),
             capture.after(capture_target).before(crate::target::input),
             crate::script::observe.after(buttons),
         ),

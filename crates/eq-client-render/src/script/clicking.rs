@@ -80,7 +80,6 @@ pub(super) fn scroll_to(
         if script.glide.is_some_and(|glide| glide.target == list) {
             script.glide = None;
         }
-        script.notch = script.notch.filter(|(owner, _)| *owner != list);
         return Ok(true);
     }
     if script.scrolling.is_none() {
@@ -128,8 +127,7 @@ pub(super) fn scroll_to(
     if scrolling.stalled(scrolled) {
         return Err("the target can't be scrolled into view".to_owned());
     }
-    let pixels = crate::windows::pointer::LINE_PIXELS;
-    script.notch = Some((list, if up { pixels } else { -pixels }));
+    script.notch = Some(if up { 1.0 } else { -1.0 });
     Ok(false)
 }
 

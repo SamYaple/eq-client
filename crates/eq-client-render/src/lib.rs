@@ -746,14 +746,8 @@ fn install_script(
                 .before(Stage::Scene),
             script::observe.in_set(Stage::Receive),
             script::pointer::draw,
-            // A scripted notch of the wheel replaces the real wheel's
-            // turn, read just before, and reaches the lists as one does.
-            script::pointer::turn
-                .after(windows::pointer::wheel)
-                .after(skinned::scrollbar::scroll)
-                .in_set(Stage::Typing),
             script::world_input
-                .after(script::pointer::turn)
+                .before(windows::pointer::wheel)
                 .in_set(Stage::Typing),
         ),
     );

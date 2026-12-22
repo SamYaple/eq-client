@@ -69,7 +69,16 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
         };
         // A walk may have just completed while native UI input was active. Do not
         // hand that movement exemption to a subsequent click or authored key step.
-        if native_busy && !walking::is_step(&step) && !input::independent(&step) {
+        // A chat line the player has open is theirs too: a key waits until it
+        // closes, so a script never adds to the line or sends it.
+        let players_line = observed
+            .14
+            .2
+            .as_ref()
+            .is_some_and(|typing| typing.player_composes());
+        if native_busy && !walking::is_step(&step) && !input::independent(&step)
+            || players_line && input::types(&step)
+        {
             script.steps.push_front(QueuedStep { step, line });
             // The interpreter materialized this action after the debugger check,
             // but it has not executed the line or used a single-step request yet.

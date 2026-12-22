@@ -5085,12 +5085,13 @@ fn merchant_list(steps: Vec<Step>, rows: u32, content: u32) -> (App, Entity, Vec
         }
     }
     let mut app = pointing(steps);
+    world_input_resources(&mut app);
     app.add_message::<bevy::input::mouse::MouseWheel>()
         .add_systems(
             Update,
             (
+                world_input,
                 crate::windows::pointer::wheel,
-                pointer::turn,
                 crate::windows::pointer::scroll,
                 lay_out,
             )

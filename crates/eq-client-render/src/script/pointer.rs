@@ -19,9 +19,7 @@ use bevy::{
 };
 
 use crate::windows::{
-    DragHandle, DragState, Frame, PositionLocked, WindowId,
-    pointer::{LINE_PIXELS, TakesWheel, Wheel},
-    resize::Edges,
+    DragHandle, DragState, Frame, PositionLocked, WindowId, pointer::TakesWheel, resize::Edges,
 };
 
 /// How long the script pointer takes to glide to a control.
@@ -455,22 +453,6 @@ impl Aim<'_, '_> {
             })
             .max_by_key(|(_, _, _, stack, ..)| stack.map_or(0, |stack| stack.0))
             .map(|(entity, .., interactive)| (entity, interactive))
-    }
-}
-
-/// Turns the wheel the notch a script's step asks for this frame over the
-/// list it scrolls. It runs after the real wheel is read and before the
-/// lists take the turn, so the list scrolls as a real wheel scrolls it.
-pub(crate) fn turn(script: Option<ResMut<super::Script>>, mut wheel: ResMut<Wheel>) {
-    let Some(mut script) = script.filter(|script| script.notch.is_some()) else {
-        return;
-    };
-    if let Some((list, pixels)) = script.notch.take() {
-        *wheel = Wheel {
-            pixels,
-            lines: pixels / LINE_PIXELS,
-            surface: Some(list),
-        };
     }
 }
 
