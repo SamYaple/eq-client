@@ -5,7 +5,7 @@
 //! evaluation: Titanium's action handler (`eqgame.exe` 0x414913) stores the
 //! modifier on the buff, and its effect cache (0x4102a6) scales the signed
 //! magnitude in tenths for supported modifiers through 45, including snares. See
-//! [`eq_client_core::buffs::scale_instrument_effect`] for the host projection.
+//! [`eq_client_core::buffs::Carried`] for the host projection.
 use crate::{online::OnlineState, outbox::Outbox};
 use bevy::prelude::*;
 use eq_client_assets::spells::Effect;
@@ -80,21 +80,32 @@ impl Modifiers {
 /// an effect the client cannot evaluate never hides a root or a snare after
 /// it. A term it cannot evaluate adds nothing here and marks the projection
 /// inexact, as does an effect id it does not know; the caller decides what an
-/// inexact projection proves. The strength or stamina of a landing may replace
-/// one already counted, so it is left out the same way; speed takes the
-/// strongest gain and snare, which a landing cannot raise wrongly. A root holds
+/// inexact projection proves. Strength and stamina add up, so they count by
+/// `summed`, and one that may replace a buff already counted is left out the
+/// same way; speed takes the strongest gain and snare, which a landing cannot
+/// raise wrongly. A root holds
 /// whatever its record's type: the program adds roots up and holds the player
 /// while the sum is below -999, so one a type 4 record turned round would not
 /// hold (0x410551, 0x410fdb; inferred). No drain roots, and the stricter
 /// reading stands.
-fn project(effects: &[Effect], carried: &Carried, dialect: GameDialect) -> Projection {
+fn project(
+    effects: &[Effect],
+    carried: &Carried,
+    summed: &Carried,
+    dialect: GameDialect,
+) -> Projection {
     let mut modifiers = Modifiers::default();
     let mut exact = true;
     for effect in effects {
         match effect.id {
             ROOT => modifiers.rooted = true,
             MOVEMENT | 4 | 7 | 159 => {
-                let Some(value) = carried.amount(dialect, effect.id, effect.formula, |level| {
+                let source = if effect.id == MOVEMENT {
+                    carried
+                } else {
+                    summed
+                };
+                let Some(value) = source.amount(dialect, effect.id, effect.formula, |level| {
                     effect.base_magnitude(level)
                 }) else {
                     exact = false;
@@ -106,7 +117,7 @@ fn project(effects: &[Effect], carried: &Carried, dialect: GameDialect) -> Proje
                         gain: value.max(0),
                         ..Modifiers::default()
                     });
-                } else if value != 0 && !carried.settled() {
+                } else if value != 0 && !source.settled() {
                     exact = false;
                 } else {
                     if effect.id != 7 {
@@ -202,11 +213,12 @@ pub(super) fn food_stamina(
 /// Effective inputs from complete inventory, purse and buff membership.
 /// Equipment uses the decoded eligibility/required/recommended-level rules.
 /// The base stat cap is 255 (higher-level/AA increases are deliberately not
-/// granted). Every effect is scanned; one the client cannot evaluate (an
-/// unsupported worn or food worn effect, a missing spell record, an unread
-/// formula or instrument term, an unslotted STR/STA term) is left out and
-/// marks the result inexact, so it never hides a root or a snare. Only state
-/// with nothing provable fails.
+/// granted). Every effect the client can see is scanned; one it cannot
+/// evaluate (an unsupported worn or food worn effect, a missing spell record, an
+/// unread formula or instrument term, an unslotted STR/STA term) is left out and
+/// marks the result inexact, so it never hides a root or a snare. So does a worn
+/// item that can't be read or holds an augment, whose effects aren't known. Only
+/// state with nothing provable fails.
 fn calculate(
     world: &ClientWorld,
     effects: impl Fn(u32) -> Option<Vec<Effect>>,
@@ -252,7 +264,7 @@ fn calculate_with_weight(
                 .and_then(|worn| Some((worn, effects(worn.spell())?)))
             {
                 Some((worn, list)) => {
-                    let projected = project(&list, &worn, dialect);
+                    let projected = project(&list, &worn, &worn, dialect);
                     exact &= projected.exact;
                     modifiers.add(projected.modifiers);
                 }
@@ -300,8 +312,8 @@ fn calculate_with_weight(
         capacity,
         eqmac_fatigue,
     };
-    // Every effect was scanned, so a root is never hidden by one the client
-    // cannot evaluate; anything else unevaluated leaves the inputs unproven.
+    // Every effect the client can see was scanned, so a root is never hidden by
+    // one it cannot evaluate; anything else unevaluated leaves the inputs unproven.
     Ok(Projected {
         inputs,
         exact: exact || modifiers.rooted,
@@ -320,13 +332,16 @@ fn buff_terms(world: &ClientWorld, effects: impl Fn(u32) -> Option<Vec<Effect>>)
         modifiers: Modifiers::default(),
         exact: true,
     };
-    let landed = buffs.landings().map(|landing| landing.received);
-    for carried in buffs.carried().into_iter().flatten().chain(landed) {
+    let held = buffs.carried().into_iter().flatten();
+    let landed = buffs
+        .landings()
+        .map(|landing| (landing.received, landing.summed()));
+    for (carried, summed) in held.map(|buff| (buff, buff)).chain(landed) {
         let Some(list) = effects(carried.spell()) else {
             total.exact = false;
             continue;
         };
-        let projected = project(&list, &carried, dialect);
+        let projected = project(&list, &carried, &summed, dialect);
         total.exact &= projected.exact;
         total.modifiers.add(projected.modifiers);
     }

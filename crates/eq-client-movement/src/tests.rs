@@ -2123,6 +2123,22 @@ fn each_client_falls_by_its_own_physics() {
     );
 }
 
+/// The samples and the shoreline hop's plan ask this one limit.
+#[test]
+fn a_sample_spans_the_full_cycle_only_while_moving_and_not_just_handed_back() {
+    let mut controls = Controls::default();
+    for (moving, handed_back, limit) in [
+        (false, false, START_CYCLE_DURATION),
+        (false, true, START_CYCLE_DURATION),
+        (true, true, START_CYCLE_DURATION),
+        (true, false, MAX_CYCLE_DURATION),
+    ] {
+        controls.sample.moving = moving;
+        controls.ground.cold_handback = handed_back;
+        assert_eq!(controls.span_limit(), limit, "{moving} {handed_back}");
+    }
+}
+
 #[test]
 fn the_turn_keys_ramp_up_to_their_cap() {
     let close = |a: f32, b: f32| (a - b).abs() < 1e-3;

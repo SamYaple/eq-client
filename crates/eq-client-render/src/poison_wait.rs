@@ -64,7 +64,7 @@ pub(super) fn total(
     // that carries the effect leaves the total unknown, as the breath path
     // does for its additive effects.
     for landing in buffs.landings().filter(|landing| !landing.slotted) {
-        let carried = landing.modelled.unwrap_or(landing.received);
+        let carried = landing.summed();
         if share(&carried, dialect, &mechanics)? != 0 {
             return None;
         }

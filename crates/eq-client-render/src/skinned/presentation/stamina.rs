@@ -112,11 +112,7 @@ fn add_buffs(world: &ClientWorld, names: &SpellNames, bonuses: &mut Bonuses) -> 
         // and refresh choice. Its numeric value does not require a received
         // slot. An unresolved landing may replace an existing contributor, so
         // only one that adds nothing leaves the total known.
-        bonuses.spell(
-            names,
-            &landing.modelled.unwrap_or(landing.received),
-            dialect,
-        )?;
+        bonuses.spell(names, &landing.summed(), dialect)?;
     }
     Some(())
 }

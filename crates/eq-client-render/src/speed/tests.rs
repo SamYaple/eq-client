@@ -648,7 +648,7 @@ fn titanium_instrument_scales_capped_signed_effects_and_preserves_unknowns() {
             counters: 0,
             caster_id: 7,
         });
-        let projected = super::project(&effects(spell).unwrap(), &carried, dialect);
+        let projected = super::project(&effects(spell).unwrap(), &carried, &carried, dialect);
         projected
             .exact
             .then_some(projected.modifiers)
@@ -2590,4 +2590,62 @@ fn ignore_roots_leaves_the_root_out_and_keeps_the_snare() {
         .set(Fix::IgnoreRoots, false);
     app.update();
     assert_eq!(ready_report(&rx.try_recv().unwrap()).3.rate, -1000);
+}
+
+/// A strength buff that lands raises the capacity at once where the record the
+/// program would hold is proven, since `EQEmu` gives a landing no slot until
+/// the player zones. A recast and the slot when it comes change nothing, and a
+/// landing by a caster the client does not know stays left out.
+#[test]
+fn a_landed_strength_buff_raises_the_capacity_before_it_has_a_slot() {
+    let mut fields = vec!["0"; 210];
+    fields[0] = "42";
+    fields[1] = "Synthetic strength spell";
+    fields[16] = "11";
+    fields[17] = "100";
+    fields[20] = "25";
+    fields[70] = "100";
+    fields[83] = "1";
+    for id in &mut fields[86..98] {
+        *id = "254";
+    }
+    fields[86] = "4";
+    fields[98] = "14";
+    let names = crate::spellbook::SpellNames::parse(&fields.join("^"));
+    let mechanics = |spell| super::mechanics(&names, false)(spell);
+    let land = |state: &mut OnlineState, caster_id| {
+        testing::news_with(
+            state,
+            [WorldEvent::SpellEffect(eq_client_core::SpellEffect {
+                target_id: 7,
+                caster_id,
+                caster_level: 20,
+                instrument_modifier: 10,
+                spell_id: 42,
+                spell_level: 1,
+                effect_flag: 4,
+                push: None,
+            })],
+            &names,
+        );
+    };
+    let read = |state: &OnlineState| {
+        let read = super::calculate(state.world(), mechanics).unwrap();
+        (read.exact, read.inputs.capacity)
+    };
+    let mut state = online();
+    ready(&mut state);
+    let (_, before) = read(&state);
+    land(&mut state, 7);
+    assert_eq!(read(&state), (true, before + 25));
+    land(&mut state, 7);
+    assert_eq!(read(&state), (true, before + 25));
+    testing::news(&mut state, [buff(0, 42)]);
+    assert_eq!(read(&state), (true, before + 25));
+    land(&mut state, 7);
+    assert_eq!(read(&state), (true, before + 25));
+    testing::news(&mut state, [fade(0, 42)]);
+    assert_eq!(read(&state), (true, before));
+    land(&mut state, 99);
+    assert_eq!(read(&state), (false, before));
 }

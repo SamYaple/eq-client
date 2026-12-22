@@ -72,26 +72,22 @@ impl SightCatalog for SightProvider {
     /// The total of an SPA over the player's buffs, for the session's hit
     /// roll: the stun-bash chance and the two stun saves. Each amount and how
     /// they come together are [`Carried`]'s and [`total_with`]'s rule. A
-    /// landing counts only for a spell that lasts, as for See Invisible. What
-    /// can't be worked out adds 0.
+    /// landing counts only for a spell that lasts, as for See Invisible, and as
+    /// the spell is written, whatever record it will get. What can't be worked
+    /// out adds 0.
     fn effect_total(&self, carried: &[Application<'_>], spa: u16) -> i32 {
         let provider = eq_client_core::locks::lock(&self.0);
         let spa = u32::from(spa);
         let mut total = 0;
         for application in carried {
-            let (carried, landed_at) = match application {
-                Application::Record(buff) => (Carried::record(buff), None),
-                Application::Landing(effect) => {
-                    (Carried::landed(effect), Some(effect.caster_level))
-                }
-            };
+            let carried = Carried::from(application);
             let Some(mechanics) = provider
                 .get(carried.spell())
                 .and_then(|spell| spell.mechanics.as_ref())
             else {
                 continue;
             };
-            if landed_at.is_some_and(|level| !lasts(mechanics, level)) {
+            if !carried.settled() && !lasts(mechanics, carried.level()) {
                 continue;
             }
             for effect in mechanics.effects.iter().filter(|effect| effect.id == spa) {

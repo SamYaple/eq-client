@@ -3,7 +3,6 @@ use crate::{Buff, BuffUpdate, SpellEffect};
 pub use eq_network_game::buffs::{
     Applies, BuffCommand, cancel,
     placement::{self, Band},
-    scale_instrument_effect,
 };
 mod carried;
 pub use carried::{Carried, Landed, total_with};
