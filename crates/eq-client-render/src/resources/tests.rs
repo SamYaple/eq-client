@@ -225,6 +225,62 @@ fn estimates_follow_buffs_and_invalidate_missing_or_contradictory_data() {
 }
 
 #[test]
+fn a_proven_landing_counts_at_once_and_an_unproven_one_hides_the_estimate() {
+    let mut inventory = eq_client_core::inventory::Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(vec![]));
+    let mut fields = vec!["0"; 183];
+    fields[0] = "42";
+    fields[1] = "Synthetic wisdom";
+    fields[16] = "3";
+    fields[17] = "360";
+    fields[20] = "10";
+    fields[70] = "100";
+    fields[83] = "1";
+    fields[86..98].fill("254");
+    fields[86] = "9";
+    fields[98] = "5";
+    let names = SpellNames::parse(&fields.join("^"));
+    let landing = |caster_id| {
+        WorldEvent::SpellEffect(eq_client_core::SpellEffect {
+            target_id: 7,
+            caster_id,
+            caster_level: 1,
+            instrument_modifier: 10,
+            spell_id: 42,
+            spell_level: 1,
+            effect_flag: 4,
+            push: None,
+        })
+    };
+    // The caster's level is known, then not.
+    for (caster_id, expected) in [(7, Some((27, 20))), (999, None)] {
+        let mut world = admitted();
+        tell(
+            &mut world,
+            WorldEvent::BuffSnapshot(vec![None; 25]),
+            &NoSpells,
+        );
+        tell(&mut world, landing(caster_id), &names);
+        assert!(world.buffs().slots().unwrap().is_empty());
+        assert_eq!(world.buffs().effects().len(), 1);
+        assert_eq!(estimate(&player(), &inventory, &world, &names), expected);
+        let fade = WorldEvent::Buff(eq_client_core::BuffUpdate {
+            applies: eq_client_core::buffs::Applies::FadeBySpell,
+            entity_id: 7,
+            slot: 0,
+            spell_id: 42,
+            record_type: 2,
+            buff: None,
+        });
+        tell(&mut world, fade, &names);
+        assert_eq!(
+            estimate(&player(), &inventory, &world, &names),
+            Some((25, 20))
+        );
+    }
+}
+
+#[test]
 fn harmless_effects_preserve_estimates_independently_of_duration() {
     let mut inventory = eq_client_core::inventory::Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![]));
@@ -242,7 +298,8 @@ fn harmless_effects_preserve_estimates_independently_of_duration() {
             &mut world,
             WorldEvent::SpellEffect(eq_client_core::SpellEffect {
                 target_id: 7,
-                caster_id: 7,
+                // A caster the client doesn't know: the record is unproven.
+                caster_id: 999,
                 caster_level: 1,
                 instrument_modifier: 10,
                 spell_id: 42,

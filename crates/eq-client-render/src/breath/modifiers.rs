@@ -181,7 +181,8 @@ pub(super) fn read(
     let equipment = eqemu_equipped_modifiers(inventory, class, player.race, level)
         .map_err(|_| Unavailable::Equipment)?;
     let item_hp = eqemu_item_hit_points(&equipment);
-    let stamina = crate::speed::food_stamina(inventory, level).ok_or(Unavailable::Food)?;
+    let stamina =
+        crate::speed::known_food(inventory, level, |item| item.stamina).ok_or(Unavailable::Food)?;
     let mut combined = Effects {
         stamina,
         ..Effects::default()

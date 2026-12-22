@@ -38,6 +38,17 @@ impl BuffTracker {
         Some(self.slots()?.values().map(Carried::record))
     }
 
+    /// Everything on the player that a sum counts, once each: the buffs in the
+    /// server's slots, then the landings no slot holds, by [`Landed::summed`].
+    /// None before any snapshot.
+    pub fn summed(&self) -> Option<impl Iterator<Item = Carried> + '_> {
+        let landed = self.landings().filter(|landing| !landing.slotted);
+        Some(
+            self.carried()?
+                .chain(landed.map(|landing| landing.summed())),
+        )
+    }
+
     /// The landed effects the server has given no slot.
     pub fn landings(&self) -> impl Iterator<Item = Landed> + '_ {
         self.effects().values().map(|effect| {

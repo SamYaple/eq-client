@@ -1,9 +1,10 @@
 //! Reads authoritative world state into skin gauges, labels and conditional visibility.
 use super::{Shows, Step, gem_name};
 use crate::theme;
+use attributes::Attribute;
 use bevy::prelude::*;
 
-mod stamina;
+mod attributes;
 
 #[cfg(test)]
 mod level_tests;
@@ -596,12 +597,17 @@ pub(super) fn label_text(
     };
     let player = world.player();
     let number = |value: Option<u32>| value.map_or_else(String::new, |value| value.to_string());
-    let attribute = |pick: fn(&eq_client_core::BaseAttributes) -> i32| {
-        player
-            .and_then(|player| player.base_attributes.as_ref())
-            .map_or_else(String::new, |attributes| pick(attributes).to_string())
-    };
     let vitals = world.vitals();
+    if let Some(of) = Attribute::labelled(kind) {
+        // The base attribute, for a program whose label is unread.
+        return if crate::generations::dialect(world.generation()).attribute_text_read {
+            attributes::text(world, names, of)
+        } else {
+            player
+                .and_then(|player| player.base_attributes.as_ref())
+                .map_or_else(String::new, |base| of.base(base).to_string())
+        };
+    }
     match kind {
         1 => player.map_or_else(String::new, |player| player.name.clone()),
         2 => number(world.displayed_level().map(u32::from)),
@@ -615,21 +621,6 @@ pub(super) fn label_text(
             .and_then(eq_client_core::classes::deity_name)
             .unwrap_or_default()
             .to_owned(),
-        // The profile's base attributes; what items and spells add is not
-        // reported to the client.
-        5 => attribute(|attributes| attributes.strength),
-        6 => {
-            if crate::generations::dialect(world.generation()).stamina_text_read {
-                stamina::text(world, names)
-            } else {
-                attribute(|attributes| attributes.stamina)
-            }
-        }
-        7 => attribute(|attributes| attributes.dexterity),
-        8 => attribute(|attributes| attributes.agility),
-        9 => attribute(|attributes| attributes.wisdom),
-        10 => attribute(|attributes| attributes.intelligence),
-        11 => attribute(|attributes| attributes.charisma),
         // Titanium reads carried weight and strength for these labels.
         // An unavailable movement rate need not hide either number.
         24 => number(load.map(|load| u32::from(load.weight))),

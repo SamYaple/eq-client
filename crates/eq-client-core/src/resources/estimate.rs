@@ -90,12 +90,16 @@ pub fn estimate_titanium(
     if player.level > 60 {
         return Err(Missing::Level);
     }
-    let buffs = world.buffs().carried().ok_or(Missing::Buffs)?;
-    // Unknown slots may replace existing buffs. Preserve an estimate only when
-    // every possible participant leaves both capacities unchanged, regardless
-    // of stacking, level, duration or instrument scaling.
-    let uncertain_slots = !world.buffs().effects().is_empty();
-    if uncertain_slots && !capacity_independent_buffs(world, names) {
+    let buffs = world.buffs().summed().ok_or(Missing::Buffs)?;
+    // A landing with no proven record may replace a buff already counted.
+    // Preserve an estimate only when every possible participant leaves both
+    // capacities unchanged, regardless of stacking, level, duration or
+    // instrument scaling.
+    let uncertain = world
+        .buffs()
+        .landings()
+        .any(|landing| landing.modelled.is_none());
+    if uncertain && !capacity_independent_buffs(world, names) {
         return Err(Missing::Buffs);
     }
     let equipment =
@@ -134,7 +138,7 @@ pub fn estimate_titanium(
             add_spell(&mut totals, names, &worn, world.generation())?;
         }
     }
-    if !uncertain_slots {
+    if !uncertain {
         add_buffs(&mut totals, names, buffs, world.generation())?;
     }
     let stat =
@@ -225,7 +229,7 @@ fn capacity_independent_buffs(
         .all(|id| names.preserves_capacities(id))
 }
 
-/// Applies confirmed buff modifiers when slot membership is resolved.
+/// Applies the modifiers of buffs in a slot or with a proven record.
 fn add_buffs(
     totals: &mut [i64; 8],
     names: &dyn ResourceSpells,

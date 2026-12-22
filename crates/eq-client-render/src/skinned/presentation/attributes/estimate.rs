@@ -1,31 +1,39 @@
 //! UI-only partial sum. Missing values are omitted, never asserted to be zero.
 //! The caller marks every result with `~`; HP, movement and profile use none of it.
-use super::{Bonuses, SpellNames};
+use super::{Attribute, Bonuses, SpellNames};
 use eq_client_core::{
     PlayerState, buffs::Carried, inventory::InventorySlot, resources, world::ClientWorld,
 };
 
-pub(super) fn known(world: &ClientWorld, names: &SpellNames, player: &PlayerState) -> i64 {
-    let mut bonuses = Bonuses::default();
+pub(super) fn known(
+    world: &ClientWorld,
+    names: &SpellNames,
+    player: &PlayerState,
+    of: Attribute,
+) -> i64 {
+    let mut bonuses = Bonuses::new(of);
     let inventory = world.worker_inventory();
     add_equipment(world, names, player, &mut bonuses);
-    bonuses.stamina += food(inventory, u16::from(player.level));
+    bonuses.amount += food(inventory, u16::from(player.level), of);
     add_aa(world, player, &mut bonuses);
     add_buffs(world, names, &mut bonuses);
     let base = player
         .base_attributes
-        .map_or(0, |base| i64::from(base.stamina));
-    let drunk = player
+        .map_or(0, |base| i64::from(of.base(&base)));
+    let sum = base + bonuses.amount;
+    let mut value = player
         .intoxication
-        .filter(|drunk| *drunk > 55)
-        .map_or(0, |drunk| (i64::from(drunk) - 40) / 16);
+        .map_or(sum, |drunk| of.after_drink(sum, drunk));
+    if of == Attribute::Agility {
+        value = super::agility_left(world, names, player.level, value).unwrap_or(value);
+    }
     let cap = match player.level {
         0 => i64::MAX, // Unknown level cannot establish an upper cap.
         1..=60 => 255,
         level => (i64::from(level) * 5 - 45 + bonuses.cap).max(1),
     };
     // Even without profile attributes, the native final floor is established.
-    (base + bonuses.stamina + drunk).clamp(1, cap)
+    value.clamp(1, cap)
 }
 
 fn add_equipment(
@@ -66,7 +74,7 @@ fn add_equipment(
         else {
             continue;
         };
-        bonuses.stamina += i64::from(scaled.bonuses.stamina);
+        bonuses.amount += i64::from(bonuses.of.of(&scaled.bonuses));
         if let Some(worn) = scaled
             .worn
             .and_then(|worn| Carried::worn(&worn, u16::from(player.level)))
@@ -78,20 +86,17 @@ fn add_equipment(
     }
 }
 
-fn food(inventory: &eq_client_core::inventory::Inventory, level: u16) -> i64 {
+fn food(inventory: &eq_client_core::inventory::Inventory, level: u16, of: Attribute) -> i64 {
     if !inventory.received() || inventory.stale() {
         return 0;
     }
-    if let Some(stamina) = crate::speed::food_stamina(inventory, level) {
-        return stamina;
-    }
-    if crate::speed::stat_meal_moving(inventory) {
+    if crate::speed::stat_meal_moving(inventory, |item| of.of(item)) {
         return 0;
     }
     // A food's worn-effect behavior remains unread; do not add it here.
     crate::speed::meals(inventory)
         .filter_map(|item| resources::eqemu_equipment_by_level(&item.details, level))
-        .map(|scaled| i64::from(scaled.bonuses.stamina))
+        .map(|scaled| i64::from(of.of(&scaled.bonuses)))
         .sum()
 }
 
@@ -126,14 +131,9 @@ fn add_aa(world: &ClientWorld, player: &PlayerState, bonuses: &mut Bonuses) {
 }
 
 fn add_buffs(world: &ClientWorld, names: &SpellNames, bonuses: &mut Bonuses) {
-    let buffs = world.buffs();
     // Raw landing values cannot replace an unresolved native record choice.
-    let modelled = buffs
-        .landings()
-        .filter(|landing| !landing.slotted)
-        .map(|landing| landing.summed())
-        .filter(Carried::settled);
-    for carried in buffs.carried().into_iter().flatten().chain(modelled) {
+    let known = world.buffs().summed().into_iter().flatten();
+    for carried in known.filter(Carried::settled) {
         let _ = bonuses.spell(names, &carried, world.generation());
     }
 }

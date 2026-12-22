@@ -181,8 +181,8 @@ pub struct Dialect {
     /// `/duel`, `/lfg`, `/motd` and `/charinfo` are the Titanium program's as read R49-6
     /// found them.
     pub social_commands_read: bool,
-    /// The stamina label is the program's text; elsewhere the base attribute.
-    pub stamina_text_read: bool,
+    /// The attribute labels are the program's text; elsewhere the base attribute.
+    pub attribute_text_read: bool,
     /// The targeted commands answer as read R49-18 found.
     pub targeted_commands_read: bool,
     /// The session is told each door model's radius.
@@ -242,7 +242,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     shield_read: true,
     shows_inexact_capacity: true,
     social_commands_read: true,
-    stamina_text_read: true,
+    attribute_text_read: true,
     targeted_commands_read: true,
     tells_door_radii: true,
     update_driven_memorizing: true,
@@ -297,7 +297,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
     shield_read: false,
     shows_inexact_capacity: false,
     social_commands_read: false,
-    stamina_text_read: false,
+    attribute_text_read: false,
     targeted_commands_read: false,
     tells_door_radii: false,
     update_driven_memorizing: false,
@@ -352,7 +352,7 @@ const DIALECT_ROF2: Dialect = Dialect {
     shield_read: false,
     shows_inexact_capacity: false,
     social_commands_read: false,
-    stamina_text_read: false,
+    attribute_text_read: false,
     targeted_commands_read: false,
     tells_door_radii: true,
     update_driven_memorizing: false,

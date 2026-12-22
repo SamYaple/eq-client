@@ -166,52 +166,51 @@ pub(super) fn meals(
         })
 }
 
-/// Whether a food or drink with strength or stamina is on the move, or may be:
-/// pending changes to stat food cannot be mistaken for confirmed removal.
-pub(super) fn stat_meal_moving(inventory: &eq_client_core::inventory::Inventory) -> bool {
+/// Whether a food or drink with the stat is on the move, or may be: pending
+/// changes to stat food cannot be mistaken for confirmed removal.
+pub(super) fn stat_meal_moving(
+    inventory: &eq_client_core::inventory::Inventory,
+    stat: impl Fn(&eq_client_core::ItemBonuses) -> i32,
+) -> bool {
     inventory.prediction_origins().any(|(_, item)| {
         item.is_some_and(|item| {
             matches!(item.rules.item_type, 14 | 15)
-                && item
-                    .details
-                    .bonuses
-                    .is_none_or(|b| b.strength != 0 || b.stamina != 0)
+                && item.details.bonuses.is_none_or(|item| stat(&item) != 0)
         })
     })
 }
 
-/// What the food and drink of [`meals`] add. The flag is false where a food's
-/// worn effect is unevaluated.
+/// What the food and drink of [`meals`] add to one stat. The flag is false
+/// where a food's worn effect is unevaluated.
 fn food(
     inventory: &eq_client_core::inventory::Inventory,
     level: u16,
-) -> Result<(Modifiers, bool), Missing> {
+    stat: impl Fn(&eq_client_core::ItemBonuses) -> i32,
+) -> Result<(i64, bool), Missing> {
     let mut exact = true;
-    let mut modifiers = Modifiers::default();
+    let mut total = 0;
     for item in meals(inventory) {
-        let bonus = eq_client_core::resources::eqemu_equipment_by_level(&item.details, level)
+        let meal = eq_client_core::resources::eqemu_equipment_by_level(&item.details, level)
             .ok_or(Missing::Inventory)?;
-        modifiers.strength += i64::from(bonus.bonuses.strength);
-        modifiers.stamina += i64::from(bonus.bonuses.stamina);
-        if bonus.worn.is_some() {
-            exact = false;
-        }
+        total += i64::from(stat(&meal.bonuses));
+        exact &= meal.worn.is_none();
     }
-    if stat_meal_moving(inventory) {
+    if stat_meal_moving(inventory, stat) {
         return Err(Missing::Prediction);
     }
-    Ok((modifiers, exact))
+    Ok((total, exact))
 }
 
-/// Stamina from the same stat food used for movement.
-pub(super) fn food_stamina(
+/// One stat from the same food used for movement, where all of it is known.
+pub(super) fn known_food(
     inventory: &eq_client_core::inventory::Inventory,
     level: u16,
+    stat: impl Fn(&eq_client_core::ItemBonuses) -> i32,
 ) -> Option<i64> {
-    food(inventory, level)
+    food(inventory, level, stat)
         .ok()
         .filter(|(_, exact)| *exact)
-        .map(|(modifiers, _)| modifiers.stamina)
+        .map(|(total, _)| total)
 }
 
 /// Effective inputs from complete inventory, purse and buff membership.
@@ -258,7 +257,14 @@ fn calculate_with_weight(
         }
         _ => Missing::Inventory,
     })?;
-    let (mut modifiers, fed) = food(inventory, u16::from(player.level))?;
+    let level = u16::from(player.level);
+    let (strength, fed) = food(inventory, level, |item| item.strength)?;
+    let (stamina, _) = food(inventory, level, |item| item.stamina)?;
+    let mut modifiers = Modifiers {
+        strength,
+        stamina,
+        ..Modifiers::default()
+    };
     exact &= fed && equipped.complete;
     for (_, item) in equipped.items {
         modifiers.strength += i64::from(item.bonuses.strength);

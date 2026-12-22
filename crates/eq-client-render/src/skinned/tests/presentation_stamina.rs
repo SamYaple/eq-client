@@ -299,3 +299,6 @@ mod estimates;
 
 #[path = "presentation_stamina_self_landing.rs"]
 mod self_landing;
+
+#[path = "presentation_attributes.rs"]
+mod attributes;
