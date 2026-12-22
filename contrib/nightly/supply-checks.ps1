@@ -60,8 +60,10 @@ function Test-LockedPackages {
     } elseif ($run.exit -eq 0) {
         Add-Supply "Locked packages: $($verdict[0])."
     } else {
-        $errors = @($run.lines | Where-Object { $_ -match '^error\[' } | Select-Object -Unique -First 6)
-        Add-Problem ("locked packages: {0} ({1}); see {2} and deny.toml" -f $verdict[0], ($errors -join '; '), $run.log)
+        $errors = @($run.lines | Where-Object { $_ -match '^error\[' } | Select-Object -Unique)
+        $more = if ($errors.Count -gt 6) { "; and $($errors.Count - 6) more" } else { '' }
+        Add-Problem ("locked packages: {0} ({1}{2}); see {3} and deny.toml" -f
+            $verdict[0], (@($errors | Select-Object -First 6) -join '; '), $more, $run.log)
     }
 }
 

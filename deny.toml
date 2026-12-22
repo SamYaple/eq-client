@@ -16,8 +16,10 @@ targets = [
 ]
 
 [advisories]
-# An advisory or a yank may have no fixed version yet; a yank alone is a warning.
-yanked = "warn"
+# Authors yank for real faults too, some without an advisory: a use-after-free in
+# async-executor was one. While a yanked version has no replacement, ignore it as
+# { crate = "name@version", reason = "..." }.
+yanked = "deny"
 ignore = [
     { id = "RUSTSEC-2026-0344", reason = "ruzstd expands zstd in KTX2 textures, which Bevy reads only from its own built-in tables here: the client loads no KTX2 file. bevy_image 0.19 holds ruzstd at 0.8; drop this with the next Bevy." },
 ]
