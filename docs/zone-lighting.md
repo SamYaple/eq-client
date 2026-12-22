@@ -69,7 +69,7 @@ The zone ambient is chosen by the zone header's time type, at header offset
 - eqgame.exe hands the engine the ambient at scene vtable +0xa4 and the
   floor at +0xa8.
 
-**Known permissive departure.** 0x441295 scales the floor by (1 - fade).
+**Labelled departure `carried-light-floor`.** 0x441295 scales the floor by (1 - fade).
 The fade follows the player's own carried light ([0x698a08]), 0.01 a call.
 The light value's scale isn't read, so the floor applies unscaled here.
 That is brighter than the original only while the player carries a light,

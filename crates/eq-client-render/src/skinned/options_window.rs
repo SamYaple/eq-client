@@ -97,6 +97,7 @@ const LEVEL_SLIDERS: [(&str, &str, Level); 17] = [
 pub(crate) struct Skin;
 
 impl SkinWindow for Skin {
+    // Titanium's has one fixed size: labelled departure `options-resizes`.
     fn resizing(&self) -> Option<super::Resizing> {
         Some(super::Resizing::Declared)
     }

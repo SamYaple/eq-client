@@ -379,10 +379,10 @@ resist, never under 10. The cold resist is the program's own total: the
 profile's base (a Barbarian's is 35, an Iksar's 10 lower), cold and
 all-resist effects, the Ranger and Beastlord bonus and worn items' cold.
 Rune absorbs aren't taken off any hazard's amount yet, so the server
-applies its own; that's a labelled departure. When the fire or cold
+applies its own; that's labelled departure `rune-absorbs-unmodelled`. When the fire or cold
 resist total can't be worked out yet (a buff's or an item's resist isn't
 known), no lava or cold report goes out, where the program reports by its
-own total: another labelled departure, counted in the gap log each time it
+own total (labelled departure `unknown-hazard-held`), counted in the gap log each time it
 holds a report back (checklist 6.632). Water's other kinds,
 including slime, report nothing. Ignore Environmental Damage suppresses cold reports when enabled,
 along with the other supported hazards.
@@ -785,12 +785,12 @@ bug/feedback routing is this client's own rule:
 - `/petition` sends its words and echoes them in the official line. With no
   words it prints the official line for that and sends nothing.
   `/guidehelp` is the same, with its own two lines.
-- Where the world turns the petition window on, the official client shows
-  its petition window instead and ignores the words. Which window that is
-  is unread, so this client sends the words as above: a departure.
+- Where the world turns the petition window on, `/petition` opens it and
+  ignores the words, as the official client does.
 - Bare or whitespace-only `/bugreport` and `/feedback` open the installed
   skin's bug report and feedback windows. Nonblank text submits a report
-  directly; the original client opens the windows and ignores those words:
+  directly; the original client opens the windows and ignores those words
+  (labelled departure `report-words-sent`):
   - Opening the bug report fills its three place labels with where you
     stand, each cut to a whole number, and clears its four check boxes and
     the target's name. The place and heading go with the report as shown.
@@ -816,18 +816,20 @@ bug/feedback routing is this client's own rule:
   - Yes, or `SendSystemInfo=1`, has the official client add your
     processor, video card and driver to the report. This client never
     sends anything about your machine, so the report is the same for
-    either answer, and it prints a line of its own saying so (a
-    departure).
+    either answer, and it prints a line of its own saying so
+    (labelled departure `no-machine-details`).
   - **Cancel** prints the official cancelled line and closes the window;
     the box keeps its words. A question already up stays up, and its
     answer still sends what the box holds, as the official client does.
-  - A second Send while the question is up does nothing (a departure: the
-    official client would ask again in a second dialog).
+  - A second Send while the question is up does nothing (labelled
+    departure `one-report-question`: the official client would ask again in
+    a second dialog).
   - If you leave the world while the question is up (zoning, camping, a
     disconnect, `/quit`), the question goes away and nothing is sent, as
     with the official client. The official client then still clears the
     box and prints its sent line; this client keeps the words and prints
-    no sent line for a report that never went (a departure).
+    no sent line for a report that never went (labelled departure
+    `lost-report-kept`).
   - The feedback window's **Send** sends the words with your place and
     heading, clears the box and closes, with no line; empty, it only
     closes. Its **Cancel** clears the box and closes.

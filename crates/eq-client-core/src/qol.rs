@@ -912,7 +912,7 @@ mod tests {
             Some(Capability::GameplayDepartures)
         );
         // Skipping the air counter withholds drowning reports a session that
-        // takes them expects, so it is a departure like the others.
+        // takes them expects, so it needs the capability like the others.
         assert_eq!(
             Fix::GillsForDays.needs(),
             Some(Capability::GameplayDepartures)

@@ -3,8 +3,8 @@
 [Documentation index](README.md)
 
 Known ways this client differs from the original with no setting for it. The
-source marks each place with "labelled departure" and the name below, and a test
-keeps the two lists the same. What a player can switch is in
+source marks each place with "labelled departure" and the name below, as the
+other pages here do, and a test keeps the lists the same. What a player can switch is in
 [Settings](settings.md) instead.
 
 - **Permissive**: can show or allow something the original would not.
@@ -17,6 +17,7 @@ keeps the two lists the same. What a player can switch is in
 | `carried-light-floor` | Permissive | Indoors, with infravision or ultravision, carrying a light does not dim the vision's own light |
 | `unknown-hazard-held` | Permissive | Lava and cold damage is not reported while the character's resist total cannot be worked out; each time is counted in the gap log |
 | `rune-absorbs-unmodelled` | Stricter | Cold damage is reported without taking rune absorbs off; the server applies its own |
+| `report-words-sent` | Permissive | `/bugreport` and `/feedback` with words send them at once; the original opens the window and ignores the words |
 | `target-name-skips` | Stricter | `/target` by name skips spawns that cannot be targeted |
 | `no-machine-details` | Stricter | A bug report never names the machine's processor, video card or driver, and a chat line says so |
 | `one-report-question` | Stricter | A second Send while a bug report's question is up does nothing |
@@ -29,6 +30,7 @@ keeps the two lists the same. What a player can switch is in
 | `music-sound-font` | Cosmetic | Zone music plays on a sound font the player names |
 | `official-ini-unwritten` | Cosmetic | The original client's `eqclient.ini` is never written |
 | `one-chat-font-size` | Cosmetic | One font size for the whole chat, kept per character |
+| `options-resizes` | Cosmetic | The Options window can be resized where the skin allows it; the original's has one fixed size |
 | `rain-through-doors` | Cosmetic | Rain does not stop on doors |
 | `report-without-window` | Cosmetic | Bug reports and feedback say so in chat where the skin has no window for them |
 | `track-options-per-character` | Cosmetic | The Track window's sort and filters are kept per character |

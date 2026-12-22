@@ -2,7 +2,7 @@
 //! dialog where the Duel Answer Card is on
 //! ([`eq_client_core::qol::Fix::DuelAnswerCard`], on by default). The
 //! Titanium program has no card (read R49-6a): it says the challenge in
-//! the chat and takes `/duel`. The card is a departure the session owns:
+//! the chat and takes `/duel`. The card is this client's, and the session owns it:
 //! Yes sends what `/duel` at the challenger sends, and No closes the
 //! question and sends nothing. A script answers it as the player does. The
 //! question has no local deadline, as the program's has none.

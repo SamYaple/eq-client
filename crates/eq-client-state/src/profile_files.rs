@@ -11,7 +11,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, Read as _},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -286,6 +289,9 @@ struct Writing {
     text: String,
     /// The wait after the failed write before this one.
     delay: Option<Duration>,
+    /// Set by whoever writes the text: the task as it starts, or the exit
+    /// where the task has not.
+    taken: Arc<AtomicBool>,
     task: Task<io::Result<()>>,
 }
 
@@ -416,17 +422,29 @@ impl Store {
         self.loaded = false;
     }
 
-    /// The current profile's file, or the shared one where it has none.
+    /// The current profile's file, or the shared one where it has none. The
+    /// profile's file is protected while either cannot be read.
     fn find(&mut self, kind: &FileKind) -> Found {
         self.kept.clear();
         let Some(own) = kind.file(self.profile.as_ref()) else {
             return Found::Missing;
         };
-        let read = self.read(&own).and_then(|text| kind.check(text));
-        match self.guard(&own, read) {
+        let found = self.look(kind, &own);
+        if found != Found::Unreadable {
+            self.protected.remove(&own);
+        }
+        found
+    }
+
+    /// Reads `own`, then what stands in for it, up to the first one there.
+    fn look(&mut self, kind: &FileKind, own: &str) -> Found {
+        match self.read(own).and_then(|text| kind.check(text)) {
             Ok(Some(text)) => return Found::Own(text),
-            Err(_) => return Found::Unreadable,
             Ok(None) => {}
+            Err(error) => {
+                self.refuse(own, own, &error);
+                return Found::Unreadable;
+            }
         }
         let older = (kind.older && self.profile.is_some())
             .then(|| name(kind.prefix, "", self.profile.as_ref()));
@@ -443,7 +461,7 @@ impl Store {
                 Ok(None) => {}
                 // Defaults saved now would stand in for the seed ever after.
                 Err(error) => {
-                    self.refuse(&own, seed, &error);
+                    self.refuse(own, seed, &error);
                     return Found::Unreadable;
                 }
             }
@@ -701,9 +719,21 @@ impl Store {
             let limit = self.existing_file_limit;
             if self.background {
                 let bytes = text.clone();
-                let task = IoTaskPool::get_or_init(TaskPool::new)
-                    .spawn(async move { write(&path, &bytes, limit) });
-                self.writing.insert(name, Writing { text, delay, task });
+                let taken = Arc::new(AtomicBool::new(false));
+                let started = Arc::clone(&taken);
+                let task = IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
+                    if started.swap(true, Ordering::Relaxed) {
+                        return Ok(());
+                    }
+                    write(&path, &bytes, limit)
+                });
+                let writing = Writing {
+                    text,
+                    delay,
+                    taken,
+                    task,
+                };
+                self.writing.insert(name, writing);
             } else {
                 let result = write(&path, &text, limit);
                 self.written(name, text, delay, result, now);
@@ -752,6 +782,10 @@ impl Store {
     /// once the writes under way are done. A failure retains its text and
     /// ordinary retry deadline without claiming durability or asking the
     /// application to stay open.
+    ///
+    /// A write still queued behind other tasks is made here instead. One that
+    /// has started is waited for with no limit, as the writes here are: two
+    /// writers of one file could leave the older text.
     pub fn attempt_pending_on_exit(&mut self) {
         // A later change has no next frame to be written in.
         self.background = false;
@@ -759,7 +793,8 @@ impl Store {
             return;
         };
         for (name, writing) in std::mem::take(&mut self.writing) {
-            if block_on(writing.task).is_err() {
+            let queued = !writing.taken.swap(true, Ordering::Relaxed);
+            if queued || block_on(writing.task).is_err() {
                 self.pending.entry(name).or_insert(Pending {
                     text: writing.text,
                     retry: Instant::now(),

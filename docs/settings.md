@@ -266,9 +266,9 @@ numbers between the two lists (32 to 161) name the installation's numbered
 sounds, and that a new track starts at once rather than fading in.
 
 Music plays through a synthesizer on a SoundFont (`.sf2`) that you name with
-`--soundfont <file>` or `EQ_CLIENT_SOUNDFONT`, a stated departure: the
-instruments are your file's, and how the original program plays its music is
-unread. An installation may ship `.sf2` files of its own, but this client's
+`--soundfont <file>` or `EQ_CLIENT_SOUNDFONT`, the labelled
+departure `music-sound-font`: the instruments are your file's, and how the
+original program plays its music is unread. An installation may ship `.sf2` files of its own, but this client's
 synthesizer refuses them as they stand, so name another, such as a General
 MIDI SoundFont. Without one, or with a file that is missing, unreadable,
 refused or larger than 512 MB, music is silent and the log says why once.

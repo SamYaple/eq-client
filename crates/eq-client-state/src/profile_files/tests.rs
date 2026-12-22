@@ -409,6 +409,77 @@ fn an_unreadable_seed_saves_no_defaults_in_its_place() {
 }
 
 #[test]
+fn a_file_that_stays_unreadable_is_reported_once() {
+    for unreadable in ["options-World-Me.txt", "options.txt"] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join(unreadable);
+        std::fs::write(&path, UNREADABLE).unwrap();
+        let mut store = Store::default();
+        let (me, start) = (someone("Me"), Instant::now());
+        let mut minutes = |from: u64, to: u64| {
+            let mut notices = 0;
+            for second in from * 60..to * 60 {
+                let now = start + Duration::from_secs(second);
+                frame(&mut store, &scratch, Some(&me), now, "defaults");
+                notices += usize::from(store.take_notice().is_some());
+            }
+            notices
+        };
+        assert_eq!(minutes(0, 10), 1, "{unreadable}");
+        // Failing again after it could be read is news.
+        std::fs::write(&path, "readable").unwrap();
+        assert_eq!(minutes(10, 12), 0, "{unreadable}");
+        // Coming back to the character reads the files again.
+        frame(&mut store, &scratch, None, start, "defaults");
+        store.take_notice();
+        std::fs::remove_file(scratch.0.join("options-World-Me.txt")).unwrap();
+        std::fs::write(&path, UNREADABLE).unwrap();
+        frame(&mut store, &scratch, Some(&me), start, "defaults");
+        assert!(store.take_notice().is_some(), "{unreadable}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_another_program_holds_is_left_alone_and_loads_once_let_go() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let scratch = Scratch::new();
+    let file = scratch.0.join("options-World-Me.txt");
+    std::fs::write(&file, "mine").unwrap();
+    let holder = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&file)
+        .unwrap();
+    let mut store = Store::default();
+    let (me, now) = (someone("Me"), Instant::now());
+    let found = frame(&mut store, &scratch, Some(&me), now, "");
+    assert_eq!(found, Some(Found::Unreadable));
+    frame(&mut store, &scratch, Some(&me), now, "defaults");
+    assert!(store.pending.is_empty());
+    drop(holder);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    let found = frame(&mut store, &scratch, Some(&me), now + RETRY, "defaults");
+    assert_eq!(found, Some(Found::Own("mine".into())));
+}
+
+#[test]
+fn opening_removes_the_staging_files_a_crash_left() {
+    let scratch = Scratch::new();
+    let crashed = scratch.0.join("options-W-C.4242.7.tmp");
+    std::fs::write(&crashed, "x").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&crashed)
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    Store::default().open(Some(&scratch.0));
+    assert!(!crashed.exists());
+}
+
+#[test]
 fn a_newer_clients_file_is_left_alone_and_older_ones_still_read() {
     let scratch = Scratch::new();
     let me = someone("Me");
@@ -552,6 +623,22 @@ fn exit_saves_a_change_that_is_waiting_or_on_its_way() {
     // No frame follows to write a later one in.
     store.save("b.txt".into(), "last".into(), now);
     assert_eq!(read("b.txt"), "last");
+}
+
+#[test]
+fn exit_makes_a_write_whose_task_has_not_started() {
+    let scratch = Scratch::new();
+    let mut store = background(&scratch.0);
+    let writing = Writing {
+        text: "queued".into(),
+        delay: None,
+        taken: Arc::default(),
+        task: IoTaskPool::get_or_init(TaskPool::new).spawn(std::future::pending()),
+    };
+    store.writing.insert("a.txt".into(), writing);
+    store.attempt_pending_on_exit();
+    let saved = std::fs::read_to_string(scratch.0.join("a.txt")).unwrap();
+    assert_eq!(saved, "queued");
 }
 
 #[test]

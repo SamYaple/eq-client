@@ -267,7 +267,9 @@ pub(crate) fn answer(
         return Err("This client does not take /guidehelp that way yet.".to_owned());
     }
     // Only an empty literal tail requests a window. Category-only text is
-    // still text: the command below preserves it as an Other report.
+    // still text: the command below preserves it as an Other report. The
+    // program opens the window whatever the words (labelled departure
+    // `report-words-sent`).
     if asked.words().trim().is_empty() {
         let report = match asked {
             Asked::Bug(_) => Some(super::report_windows::Report::Bug),
