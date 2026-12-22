@@ -12,7 +12,10 @@ use eq_client_core::{
     inventory::{InventoryItem, InventorySlot, InventoryUpdate},
     loot::{LootResponse, LootUpdate},
     merchant::{MerchantItem, MerchantUpdate},
+    movement::MotionAnswer,
     render_position,
+    stamp::Admitted,
+    world::NoSpells,
 };
 use std::{
     sync::mpsc::{Receiver, SyncSender},
@@ -535,24 +538,41 @@ fn chat(news: Res<News>) {
 /// Moves three synthetic spawns around the player: a player who sits,
 /// ducks and stands, and two creatures circling; the player stands wherever
 /// the viewer moved them.
+///
+/// The viewer walks its own player and has already drawn the step, so the
+/// world takes the step here, as the player's accepted move. Sent as news, a
+/// server's position would be a correction, and an accepted move would be
+/// played over the step the viewer takes next.
 fn entities(
     news: Res<News>,
-    time: Res<Time>,
-    online: Res<super::online::OnlineState>,
+    (time, real): (Res<Time>, super::real_clock::RealClock),
+    mut online: ResMut<super::online::OnlineState>,
     players: Query<&Transform, With<Player>>,
     surface: Res<TerrainSurface>,
 ) {
     let Ok(standing) = players.single() else {
         return;
     };
-    let origin = world_position(standing.translation.to_array(), 0.0);
-    news.game(WorldEvent::Position {
-        spawn_id: 1,
-        position: origin,
-        velocity: [0.0; 3],
-        forward: 0.0,
-        turn: 0.0,
-    });
+    let facing = standing.rotation * Vec3::Z;
+    let origin = world_position(
+        standing.translation.to_array(),
+        eq_client_core::world_heading(facing.x.atan2(facing.z)),
+    );
+    if let Some(session_id) = online.world().session_id()
+        && online.world().player().map(|player| player.position) != Some(origin)
+    {
+        let walked = WorldEvent::MotionAnswer(Admitted {
+            session_id,
+            event: MotionAnswer::Sent {
+                created: real.now(),
+                position: origin,
+                refused: None,
+            },
+        });
+        online
+            .world
+            .apply(&WorldUpdate::Game(walked), real.now(), &NoSpells);
+    }
     for (id, race, offset, size) in [(2u16, 1, 0.0, 0.0), (3, 42, 2.1, 2.5), (4, 54, 4.2, 6.0)] {
         let phase = time.elapsed_secs() % 18.0;
         let angle = if id == 2 && phase < 12.0 {
@@ -754,6 +774,43 @@ pub(crate) fn items() -> Vec<InventoryItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_viewers_own_walk_is_never_a_server_correction() {
+        use super::super::online::{OnlineState, testing};
+        use bevy::ecs::system::RunSystemOnce;
+        use std::time::Instant;
+
+        let start = WorldPosition::default();
+        let mut online = OnlineState::new(false);
+        testing::admit(&mut online, 1, player(start, [None; 8]));
+        testing::connect(&mut online, true);
+        let (sender, receiver) = std::sync::mpsc::sync_channel(64);
+        let mut world = World::new();
+        world.insert_resource(News(sender));
+        world.insert_resource(online);
+        world.insert_resource(TerrainSurface(Vec::new()));
+        world.init_resource::<Time>();
+        let viewer = world.spawn((Player, Transform::default())).id();
+
+        // Standing still, then walked and turned, then still again.
+        let walked = Vec3::new(3.0, 1.0, -8.0);
+        for (at, heading) in [(Vec3::ZERO, 0.0), (walked, 128.0), (walked, 128.0)] {
+            let yaw = eq_client_core::render_heading(heading);
+            *world.get_mut(viewer).unwrap() =
+                Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
+            world.run_system_once(entities).unwrap();
+            let mut online = world.resource_mut::<OnlineState>();
+            for update in receiver.try_iter() {
+                let changes = online.world.apply(&update, Instant::now(), &NoSpells);
+                assert_eq!(changes.placed, None, "{update:?}");
+            }
+            let shown = online.world().player().unwrap().position;
+            assert_eq!(shown, world_position(at.to_array(), shown.heading));
+            let off = (shown.heading - heading + 256.0).rem_euclid(512.0) - 256.0;
+            assert!(off.abs() < 0.01, "faces {} not {heading}", shown.heading);
+        }
+    }
 
     #[test]
     fn a_named_weather_holds_steady_and_the_sequence_clears() {
