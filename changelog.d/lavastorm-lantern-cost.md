@@ -1,0 +1,1 @@
+- Carrying a light through the newer Lavastorm costs much less processor time.

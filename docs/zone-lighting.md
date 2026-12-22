@@ -214,8 +214,11 @@ first:
   carry one (ShowDynamicLights is on by default, eqgame.exe 0x4a3341).
   Each takes the Titanium light type's colour, with its range as R.
 
-A mesh's colours are rewritten only when the lights its draw takes change,
-for example when a torch moves near it.
+A mesh's colours are rewritten only when the lights its draw takes have changed
+enough for a vertex to show it, as when a torch moves near it: two steps of 255 in its
+light, which is up to four on ground with bright baked colours. The meshes near a moving
+torch take turns, half of them each frame: each writing sends the whole mesh to the
+graphics card.
 
 ## How this client draws it
 

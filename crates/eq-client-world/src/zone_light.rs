@@ -169,6 +169,55 @@ impl Effect {
         point_light(slot, light, at, normal)
     }
 
+    /// Whether the light in `slot` takes no part of its strength from its
+    /// distance, as `RegionC1`'s third.
+    fn everywhere(self, slot: usize) -> bool {
+        self == Self::Region && slot >= 2
+    }
+
+    /// The most the light in `slot` can add to a channel of a vertex in a box.
+    #[must_use]
+    pub fn most_light(self, slot: usize, light: &PassLight, bounds: ([f32; 3], [f32; 3])) -> f32 {
+        let peak = light.rgb.into_iter().fold(0.0, f32::max);
+        if self.everywhere(slot) {
+            return peak;
+        }
+        let strength = 0.05 * light.radius * light.radius;
+        peak * (strength / light.distance_squared(bounds)).min(2.0)
+    }
+
+    /// The most a channel of a vertex in a box can change as the light in
+    /// `slot` moves straight from one place to another. With the distance `d`
+    /// its strength goes by `1 / d²`, whose slope is `2 / d³`, and the way
+    /// toward it turns by at most the move over `d`.
+    #[must_use]
+    pub fn most_moved(
+        self,
+        slot: usize,
+        from: &PassLight,
+        to: &PassLight,
+        bounds: ([f32; 3], [f32; 3]),
+    ) -> f32 {
+        let moved = from.distance_squared((to.position, to.position)).sqrt();
+        if moved == 0.0 {
+            return 0.0;
+        }
+        let far = from
+            .distance_squared(bounds)
+            .max(to.distance_squared(bounds))
+            .sqrt();
+        // The nearest it comes on the way.
+        let near = far - moved;
+        if near <= 0.0 {
+            return f32::INFINITY;
+        }
+        let peak = to.rgb.into_iter().fold(0.0, f32::max);
+        if self.everywhere(slot) {
+            return peak * 2.0 * moved / near;
+        }
+        peak * 0.05 * to.radius * to.radius * 3.0 * moved / near.powi(3)
+    }
+
     /// The colour the texture is multiplied by, as [`vertex_colour`]; the
     /// ground's is the light times its baked colour, beside the grey its
     /// shader gives ground without one (`rich_light.wgsl`), so it can pass 1.
@@ -477,5 +526,38 @@ mod tests {
             Effect::Region.point_light(2, &lamp, [0.0; 3], up),
             [1.0, 0.5, 0.0]
         ));
+    }
+
+    #[test]
+    fn a_moving_light_changes_no_vertex_more_than_its_bound() {
+        let bounds = ([-20.0, 0.0, -20.0], [20.0, 10.0, 20.0]);
+        let light = |position| PassLight {
+            position,
+            radius: 100.0,
+            rgb: [1.0, 0.5, 0.0],
+        };
+        for effect in [Effect::Region, Effect::Ground, Effect::Model([0.0; 3])] {
+            for slot in 0..SLOTS {
+                for away in [25.0, 40.0, 90.0, 400.0] {
+                    for step in [[0.5, 0.0, 0.0], [0.0, 3.0, 0.0], [-4.0, 1.0, 6.0]] {
+                        let from = light([away, 5.0, 3.0]);
+                        let to =
+                            light(std::array::from_fn(|axis| from.position[axis] + step[axis]));
+                        let most = effect.most_moved(slot, &from, &to, bounds);
+                        for at in [[20.0, 5.0, 3.0], [20.0, 0.0, 20.0], [-20.0, 10.0, -20.0]] {
+                            for normal in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]] {
+                                let lit = |light| effect.point_light(slot, light, at, normal)[0];
+                                assert!((lit(&from) - lit(&to)).abs() <= most + 1e-6);
+                                assert!(lit(&from) <= effect.most_light(slot, &from, bounds));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // One that passes through the box can change it by anything.
+        let through = [light([-30.0, 5.0, 0.0]), light([30.0, 5.0, 0.0])];
+        let most = Effect::Ground.most_moved(0, &through[0], &through[1], bounds);
+        assert!(most.is_infinite());
     }
 }

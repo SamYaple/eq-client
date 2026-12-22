@@ -19,6 +19,7 @@ use eq_client_assets::{
 use eq_client_core::{render_position, world::ClientWorld};
 use eq_client_movement::PlayerBody;
 use eq_client_state::{ViewerSettings, options::OptionsState, spell_names::SpellNames};
+use std::collections::HashMap;
 
 /// How many lights others carry are worked out at once, nearest the camera
 /// first (a bound of this client's, not the original's).
@@ -66,6 +67,8 @@ pub struct LitMesh {
 struct Worked {
     bounds: Option<([f32; 3], [f32; 3])>,
     placed: Vec<PassLight>,
+    /// Its mesh's turn ([`TURNS`]), the same for every part of that mesh.
+    turn: usize,
     base: Vec<[f32; 3]>,
     assigned: Vec<PassLight>,
 }
@@ -95,6 +98,10 @@ pub struct SceneLights {
     applied: Option<Colouring>,
     /// The carried lights the meshes were last coloured with.
     carried: Vec<PassLight>,
+    /// Which meshes may be written this time as a light moves, by turns.
+    turn: usize,
+    /// Whether a mesh still waits for its turn.
+    waiting: bool,
     /// For a look that reworks the colours after they are written (Better
     /// Water's even light on water): whether every mesh was coloured
     /// afresh, and each part written since, by mesh, start and length.
@@ -119,9 +126,141 @@ impl SceneLights {
             worked: Vec::new(),
             applied: None,
             carried: Vec::new(),
+            turn: 0,
+            waiting: false,
             fresh: false,
             written: Vec::new(),
         }
+    }
+
+    /// Works out the box and the placed lights of each mesh.
+    fn prepare(&mut self) {
+        let placed: Vec<_> = self
+            .placed
+            .iter()
+            .map(|light| PassLight {
+                position: light.position,
+                radius: light.radius,
+                // The light's level scales its colour (inferred).
+                rgb: light.rgb.map(|channel| channel * light.level),
+            })
+            .collect();
+        let mut turns = HashMap::new();
+        self.worked = self
+            .meshes
+            .iter()
+            .map(|lit| {
+                let bounds = lit
+                    .placed_at
+                    .as_ref()
+                    .and_then(|(positions, _)| bounds(positions));
+                let next = turns.len() % TURNS;
+                Worked {
+                    bounds,
+                    turn: *turns.entry(lit.mesh.id()).or_insert(next),
+                    placed: bounds.map_or_else(Vec::new, |bounds| {
+                        taken(lit.effect, bounds, placed.iter().copied())
+                    }),
+                    ..Worked::default()
+                }
+            })
+            .collect();
+        self.applied = None;
+    }
+
+    /// Colours the meshes, under the lights people carry. A mesh is written
+    /// again when the lights its draw takes change.
+    fn colour(
+        &mut self,
+        meshes: &mut Assets<Mesh>,
+        colouring: Colouring,
+        carried: Vec<PassLight>,
+        tuning: &crate::rich_light::Tuning,
+    ) {
+        if self.worked.len() != self.meshes.len() {
+            self.prepare();
+        }
+        let (inputs, rich, dynamic) = match colouring {
+            Colouring::White => (None, false, false),
+            Colouring::Lit(inputs, rich, dynamic) => (Some(inputs), rich, dynamic),
+        };
+        let refresh = self.applied != Some(colouring);
+        // Nothing a draw takes can have changed: the placed lights stay put.
+        if !refresh && !self.waiting && carried == self.carried {
+            return;
+        }
+        self.turn = (self.turn + 1) % TURNS;
+        self.waiting = false;
+        for (lit, worked) in self.meshes.iter().zip(&mut self.worked) {
+            if refresh {
+                worked.base = match inputs {
+                    Some(inputs) if !lit.additive && rich => {
+                        let near = match (&lit.placed_at, worked.bounds) {
+                            (Some(_), Some(bounds)) => {
+                                crate::rich_light::near(&self.placed, bounds, tuning)
+                            }
+                            _ => Vec::new(),
+                        };
+                        lit.light
+                            .iter()
+                            .enumerate()
+                            .map(|(index, baked)| {
+                                let at = lit
+                                    .placed_at
+                                    .as_ref()
+                                    .map(|(positions, normals)| (positions[index], normals[index]));
+                                crate::rich_light::base(
+                                    (lit.effect, *baked),
+                                    inputs,
+                                    at,
+                                    &near,
+                                    tuning,
+                                )
+                            })
+                            .collect()
+                    }
+                    Some(inputs) if !lit.additive => lit
+                        .light
+                        .iter()
+                        .enumerate()
+                        .map(|(index, baked)| {
+                            lit.effect.base_light(*baked, inputs, normal(lit, index))
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+            }
+            let assigned = match (worked.bounds, worked.base.is_empty()) {
+                (Some(bounds), false) if !rich && dynamic => taken(
+                    lit.effect,
+                    bounds,
+                    worked.placed.iter().chain(&carried).copied(),
+                ),
+                _ => Vec::new(),
+            };
+            if !refresh
+                && (assigned == worked.assigned
+                    || worked.bounds.is_some_and(|bounds| {
+                        most_change(lit.effect, bounds, &worked.assigned, &assigned) <= UNSEEN
+                    }))
+            {
+                continue;
+            }
+            if !refresh && worked.turn != self.turn {
+                self.waiting = true;
+                continue;
+            }
+            worked.assigned = assigned;
+            if let Some(mut mesh) = meshes.get_mut(&lit.mesh) {
+                let colours = colours(lit, worked);
+                self.written
+                    .push((lit.mesh.id(), lit.offset, colours.len()));
+                write_colours(&mut mesh, lit.offset, colours);
+            }
+        }
+        self.fresh |= refresh;
+        self.applied = Some(colouring);
+        self.carried = carried;
     }
 
     /// Writes every mesh's colours afresh on the next update, as when a
@@ -475,6 +614,38 @@ fn taken(
     }
 }
 
+/// A mesh a carried light moves near is written once in this many frames, by
+/// turns, so that one frame doesn't pay for them all. A runner covers less
+/// than a unit in a frame, too little to see one mesh behind the next.
+const TURNS: usize = 2;
+
+/// The most a vertex's light may differ from what a fresh writing would give
+/// it: two steps of 255.
+const UNSEEN: f32 = 2.0 / 255.0;
+
+/// The most the light on a vertex in a draw's box can have changed since its
+/// colours were written. A carried light moves every frame, and each writing
+/// sends the whole mesh to the graphics card again.
+fn most_change(
+    effect: Effect,
+    bounds: ([f32; 3], [f32; 3]),
+    written: &[PassLight],
+    now: &[PassLight],
+) -> f32 {
+    (0..written.len().max(now.len()))
+        .map(|slot| match (written.get(slot), now.get(slot)) {
+            (Some(from), Some(to)) if (from.radius, from.rgb) == (to.radius, to.rgb) => {
+                effect.most_moved(slot, from, to, bounds)
+            }
+            (from, to) => [from, to]
+                .into_iter()
+                .flatten()
+                .map(|light| effect.most_light(slot, light, bounds))
+                .sum(),
+        })
+        .sum()
+}
+
 fn bounds(positions: &[[f32; 3]]) -> Option<([f32; 3], [f32; 3])> {
     let (first, rest) = positions.split_first()?;
     Some(rest.iter().fold((*first, *first), |(low, high), point| {
@@ -659,105 +830,10 @@ pub fn update(
         }
         _ => Vec::new(),
     };
-    let scene = &mut *scene;
-    if scene.worked.len() != scene.meshes.len() {
-        let placed: Vec<_> = scene
-            .placed
-            .iter()
-            .map(|light| PassLight {
-                position: light.position,
-                radius: light.radius,
-                // The light's level scales its colour (inferred).
-                rgb: light.rgb.map(|channel| channel * light.level),
-            })
-            .collect();
-        scene.worked = scene
-            .meshes
-            .iter()
-            .map(|lit| {
-                let bounds = lit
-                    .placed_at
-                    .as_ref()
-                    .and_then(|(positions, _)| bounds(positions));
-                Worked {
-                    bounds,
-                    placed: bounds.map_or_else(Vec::new, |bounds| {
-                        taken(lit.effect, bounds, placed.iter().copied())
-                    }),
-                    ..Worked::default()
-                }
-            })
-            .collect();
-        scene.applied = None;
-    }
     let colouring = inputs.map_or(Colouring::White, |inputs| {
         Colouring::Lit(inputs, rich, dynamic)
     });
-    let refresh = scene.applied != Some(colouring);
-    // Nothing a draw takes can have changed: the placed lights stay put.
-    if !refresh && carried == scene.carried {
-        return;
-    }
-    for (lit, worked) in scene.meshes.iter().zip(&mut scene.worked) {
-        if refresh {
-            worked.base = match inputs {
-                Some(inputs) if !lit.additive && rich => {
-                    let near = match (&lit.placed_at, worked.bounds) {
-                        (Some(_), Some(bounds)) => {
-                            crate::rich_light::near(&scene.placed, bounds, &tuning)
-                        }
-                        _ => Vec::new(),
-                    };
-                    lit.light
-                        .iter()
-                        .enumerate()
-                        .map(|(index, baked)| {
-                            let at = lit
-                                .placed_at
-                                .as_ref()
-                                .map(|(positions, normals)| (positions[index], normals[index]));
-                            crate::rich_light::base(
-                                (lit.effect, *baked),
-                                inputs,
-                                at,
-                                &near,
-                                &tuning,
-                            )
-                        })
-                        .collect()
-                }
-                Some(inputs) if !lit.additive => lit
-                    .light
-                    .iter()
-                    .enumerate()
-                    .map(|(index, baked)| lit.effect.base_light(*baked, inputs, normal(lit, index)))
-                    .collect(),
-                _ => Vec::new(),
-            };
-        }
-        let assigned = match (worked.bounds, worked.base.is_empty()) {
-            (Some(bounds), false) if !rich && dynamic => taken(
-                lit.effect,
-                bounds,
-                worked.placed.iter().chain(&carried).copied(),
-            ),
-            _ => Vec::new(),
-        };
-        if !refresh && assigned == worked.assigned {
-            continue;
-        }
-        worked.assigned = assigned;
-        if let Some(mut mesh) = meshes.get_mut(&lit.mesh) {
-            let colours = colours(lit, worked);
-            scene
-                .written
-                .push((lit.mesh.id(), lit.offset, colours.len()));
-            write_colours(&mut mesh, lit.offset, colours);
-        }
-    }
-    scene.fresh |= refresh;
-    scene.applied = Some(colouring);
-    scene.carried = carried;
+    scene.colour(&mut meshes, colouring, carried, &tuning);
 }
 
 #[cfg(test)]

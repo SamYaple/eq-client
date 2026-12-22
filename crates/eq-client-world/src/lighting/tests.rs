@@ -449,3 +449,112 @@ fn a_model_takes_the_strongest_lights_where_it_stands_however_far() {
         [lights[1]]
     );
 }
+
+/// Ground of nine squares, each in two meshes, and models near and far, two to
+/// a mesh.
+fn crater(meshes: &mut Assets<Mesh>) -> SceneLights {
+    let mut scene = SceneLights::new("crater".to_owned(), Vec::new(), None);
+    let mut add = |parts: &[(Effect, Vec3, f32)]| {
+        let mesh = meshes.add(
+            Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                bevy::asset::RenderAssetUsages::default(),
+            )
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0; 3]; parts.len() * 100]),
+        );
+        for (part, (effect, at, size)) in parts.iter().enumerate() {
+            let place = |index: u8| {
+                let across = [index % 10, index / 10].map(|step| f32::from(step) / 9.0 - 0.5);
+                (*at + Vec3::new(across[0], 0.0, across[1]) * *size).to_array()
+            };
+            scene.meshes.push(LitMesh {
+                mesh: mesh.clone(),
+                offset: part * 100,
+                light: vec![[60, 60, 60, 113]; 100],
+                placed_at: Some(((0..100).map(place).collect(), vec![[0.0, 1.0, 0.0]; 100])),
+                effect: *effect,
+                additive: false,
+            });
+        }
+    };
+    for square in 0_u8..9 {
+        let at = [square % 3, square / 3].map(|step| (f32::from(step) - 1.0) * 256.0);
+        for _ in 0..2 {
+            add(&[(Effect::Ground, Vec3::new(at[0], 0.0, at[1]), 256.0)]);
+        }
+    }
+    for far in [60.0, 300.0, 600.0, 900.0] {
+        add(&[0.0, 20.0].map(|beside| {
+            let at = Vec3::new(far, 0.0, beside);
+            (Effect::Model(at.to_array()), at, 10.0)
+        }));
+    }
+    scene
+}
+
+#[test]
+fn a_carried_light_writes_only_what_shows_it_move() {
+    let mut meshes = Assets::<Mesh>::default();
+    let mut scene = crater(&mut meshes);
+    let night = Colouring::Lit(
+        BaseInputs::new([0.08, 0.08, 0.3], [0.08; 3], None),
+        false,
+        true,
+    );
+    let tuning = crate::rich_light::Tuning::default();
+    let lamp = |step: u8| {
+        vec![PassLight {
+            position: [f32::from(step) * 0.7 - 40.0, 4.0, 5.0],
+            radius: 200.0,
+            rgb: [0.4, 0.996, 0.996],
+        }]
+    };
+    scene.colour(&mut meshes, night, lamp(0), &tuning);
+    assert_eq!(scene.written.len(), scene.meshes.len());
+    scene.written.clear();
+    for step in 1..=100 {
+        scene.colour(&mut meshes, night, lamp(step), &tuning);
+        // At most half of the ground and the nearest models, never them all.
+        assert!(scene.written.len() <= 11, "{}", scene.written.len());
+        // Two parts of a mesh go in the same frame.
+        let near = scene.meshes[18].mesh.id();
+        let parts = scene.written.iter().filter(|part| part.0 == near).count();
+        assert!(parts % 2 == 0, "{parts} at {step}");
+        for (mesh, _, _) in scene.written.drain(..) {
+            let far = scene.meshes.iter().rposition(|lit| lit.mesh.id() == mesh);
+            assert!(far.is_some_and(|index| index < 22), "{far:?} at {step}");
+        }
+    }
+    // Once it stands still, those that waited are written and then nothing.
+    scene.colour(&mut meshes, night, lamp(100), &tuning);
+    assert!(!scene.waiting);
+    scene.written.clear();
+    scene.colour(&mut meshes, night, lamp(100), &tuning);
+    assert_eq!(scene.written, []);
+
+    let mut fresh_meshes = Assets::<Mesh>::default();
+    let mut fresh = crater(&mut fresh_meshes);
+    fresh.colour(&mut fresh_meshes, night, lamp(100), &tuning);
+    for (kept, new) in scene.meshes.iter().zip(&fresh.meshes) {
+        let colours = |meshes: &Assets<Mesh>, lit: &LitMesh| {
+            let mesh = meshes.get(&lit.mesh).unwrap();
+            let Some(bevy::mesh::VertexAttributeValues::Float32x4(all)) =
+                mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+            else {
+                panic!("no colours");
+            };
+            all[lit.offset..lit.offset + 100]
+                .iter()
+                .map(|&[red, green, blue, _]| Color::linear_rgb(red, green, blue).to_srgba())
+                .collect::<Vec<_>>()
+        };
+        for (kept, new) in colours(&meshes, kept)
+            .iter()
+            .zip(colours(&fresh_meshes, new))
+        {
+            for (kept, new) in kept.to_f32_array().into_iter().zip(new.to_f32_array()) {
+                assert!((kept - new).abs() <= UNSEEN + 1e-4, "{kept} for {new}");
+            }
+        }
+    }
+}
