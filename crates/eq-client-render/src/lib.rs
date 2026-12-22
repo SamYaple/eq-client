@@ -165,6 +165,8 @@ mod screenshot_key;
 pub mod script;
 mod script_workbench;
 mod select_preview;
+#[cfg(test)]
+mod shader_tests;
 mod sharing;
 mod sheets;
 mod shield;

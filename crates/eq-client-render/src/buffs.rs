@@ -911,12 +911,7 @@ impl Plugin for BuffsPlugin {
         );
         // The normal art follows skin construction and button states. It must
         // not join the earlier buff group, which precedes spell icon updates.
-        app.add_systems(
-            Update,
-            (frames, skinned_labels)
-                .in_set(crate::Slot::Fill)
-                .in_set(crate::Stage::Present),
-        );
+        app.add_systems(Update, (frames, skinned_labels).in_set(crate::Slot::Fill));
     }
 }
 

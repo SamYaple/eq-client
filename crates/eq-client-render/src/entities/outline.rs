@@ -13,7 +13,7 @@ use crate::{
 use bevy::{
     asset::embedded_asset,
     camera::{RenderTarget, visibility::RenderLayers},
-    core_pipeline::tonemapping::Tonemapping,
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
     image::ImageSampler,
     picking::Pickable,
     prelude::*,
@@ -339,6 +339,7 @@ fn composite(
         RenderTarget::Image(image.into()),
         RenderLayers::layer(MASK_LAYER),
         Tonemapping::None,
+        DebandDither::Disabled,
         Msaa::Off,
         *pose,
         projection,
