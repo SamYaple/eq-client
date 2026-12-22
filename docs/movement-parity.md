@@ -11,6 +11,18 @@ own motion. The ordinary path takes every frame that none of them may.
 which state (stunned, on a lift, jumping and so on) rules out which of them. A
 new state is a new row there.
 
+[I] The program has one owner and never hands a player over. Where a player on
+the move leaves the ground frame (a jump, a ledge, another movement key, a new
+speed), the ordinary path goes on from the place they are shown, a frame at a
+time, and tells the session every 100 ms, or 50 ms after a jump and at the
+water's edge (`crates/eq-client-movement/src/stride.rs`). It ends once the
+keys are up. The states `Physics::Stride` rules out, such as a follow or a
+script's route, still start from the place the session has. The first stroke in
+water and the first step on a boat's deck take a cycle of their own; the body
+is drawn slower into its place meanwhile, for up to about 0.2 s. A run with a
+strafe goes faster than the run, so a jump or a turn out of one waits a frame or
+two with its word, and slows to half for that time.
+
 The renderer's debug log says what moves the player and why, whenever that
 changes and at most once a second: `RUST_LOG=eq_client_render::motion::physics=debug`.
 
@@ -42,8 +54,9 @@ shows each collision-resolved step immediately, publishes the previous
 completed state before advancing the next input, and never replays an admitted
 prefix. Local refusal or server placement retires prediction. A refusal keeps
 the existing mouse heading; a genuine placement retains its existing reset
-semantics. Unsupported handback waits for a genuinely admitted prefix rather
-than rewinding accepted movement or catching up missing time.
+semantics. A handback to an owner that starts from the session's place waits
+for a genuinely admitted prefix rather than rewinding accepted movement or
+catching up missing time.
 
 [I] An unchanged docked-carrier handover uses ordinary, guard-checked
 completed observations at 50 ms local spacing. It retains genuine floor

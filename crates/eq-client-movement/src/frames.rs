@@ -7,7 +7,7 @@ use super::ready::Ready;
 use super::steer::Steered;
 use super::{
     Act, Controls, Duration, InputReads, InputWrites, Keyboard, MotionInput, MovementMode, Vec3,
-    Viewing, carrier_walking_world, frame, frame_swim, ground, melee, physics, raised_walk,
+    Viewing, carrier_walking_world, frame, frame_swim, ground, melee, physics, raised_walk, stride,
     stroke_pitch, walking,
 };
 use eq_client_core::movement::physics::{Physics, State, States};
@@ -23,6 +23,9 @@ pub(crate) fn frames(
     settled: &Ready,
     steered: &Steered,
 ) -> Option<Passed> {
+    if !strides(reads, writes, entered, settled, steered) {
+        return None;
+    }
     let surface_input = surface(reads, writes, entered, settled, steered);
     let swim = swim(reads, writes, entered, settled, steered)?;
     let ground = ground(reads, writes, entered, settled, steered)?;
@@ -92,6 +95,21 @@ struct Stroke<'a> {
     held: eq_client_core::movement::keys::Holding<'a>,
     at_line: bool,
     placement_blocked: bool,
+}
+
+/// Whether a stride goes on, or there is none to end first.
+fn strides(
+    reads: &InputReads,
+    writes: &mut InputWrites,
+    entered: &Entered,
+    settled: &Ready,
+    steered: &Steered,
+) -> bool {
+    let InputWrites { controls, .. } = writes;
+    let may = on_foot(reads, controls, entered, settled, steered)
+        .against(Physics::Stride)
+        .is_none();
+    stride::goes_on(controls, entered.session_id, settled.now, may)
 }
 
 /// Whether the keys keep a surface run going; pauses it where they do not.
@@ -383,8 +401,11 @@ fn ground(
         online.world().player(),
     ) {
         let intent = ground_intent(reads, controls, settled, steered, player, camera);
-        let against = ground_states(reads, controls, entered, settled, steered, &intent)
-            .against(Physics::Ground);
+        let states = on_foot(reads, controls, entered, settled, steered)
+            .with(State::NotForward, intent.mode != MovementMode::Forward)
+            .with(State::Diagonal, intent.diagonal.is_some());
+        let against = states.against(Physics::Ground);
+        let strides = states.against(Physics::Stride).is_none();
         let first_span = delta
             .unwrap_or(Duration::ZERO)
             .min(now.saturating_duration_since(controls.sample.last_accepted));
@@ -417,6 +438,7 @@ fn ground(
                 first_span,
                 physics,
                 against,
+                strides,
                 mouse_heading,
                 headroom: ground::Headroom::new(client, online.world(), body, *mounted, raised),
             },
@@ -490,14 +512,13 @@ fn ground_intent(
     )
 }
 
-/// The states a ground frame meets.
-fn ground_states(
+/// The states a player on foot meets, whatever way they go.
+fn on_foot(
     reads: &InputReads,
     controls: &Controls,
     entered: &Entered,
     settled: &Ready,
     steered: &Steered,
-    intent: &MotionInput,
 ) -> States {
     let InputReads { delta, online, .. } = reads;
     let states = held(controls, entered, settled)
@@ -522,9 +543,7 @@ fn ground_states(
                 || !entered.client.owns_ground_frames()
                 || !crate::generations::dialect(online.world().generation()).ground_frames_read,
         )
-        .with(State::GrantArriving, controls.granted.straddle.is_some())
-        .with(State::NotForward, intent.mode != MovementMode::Forward)
-        .with(State::Diagonal, intent.diagonal.is_some());
+        .with(State::GrantArriving, controls.granted.straddle.is_some());
     #[cfg(any(test, feature = "testing"))]
     let states = states.with(State::GroundUnread, controls.test.suppress_ground);
     states

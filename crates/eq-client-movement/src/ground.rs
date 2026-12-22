@@ -1,5 +1,6 @@
 //! Completed native dry frames; prediction and local admission remain separate.
 use super::choice::Why;
+use super::stride::{Basis, Stride};
 use super::{
     Controls, Drawn, Held, LiquidBasis, MOVE_RESULT_WAIT, MotionInput, PlayerBody,
     START_CYCLE_DURATION, TURN_RATE, TapBuffer, arc, boats, headroom, pose, stop_at_zone_line,
@@ -33,6 +34,9 @@ const MAX_OBSERVATIONS: usize = 4096;
 // Each genuine completed Move still passes that guard; this is not permission
 // to accept a queued observation or spend its time twice.
 const ORDINARY_OBSERVATION_INTERVAL: Duration = eq_client_core::movement::MIN_SAMPLE_INTERVAL;
+
+// The session counts its intervals in single precision.
+const CLOCK: Duration = Duration::from_millis(1);
 
 /// One completed observation of the ground simulation: where the body is,
 /// how it moves and how it is drawn.
@@ -224,7 +228,9 @@ pub struct Control {
     pub blocked: bool,
     admitted: Option<Instant>,
     epoch: Option<Instant>,
-    retired: Option<Frame>,
+    /// When the frames began that another owner goes on from. The session may
+    /// still have some of them to take.
+    retired: Option<Instant>,
     /// Whether the control handed back to the ordinary controller and its last
     /// frame is still to be settled.
     pub cold_handback: bool,
@@ -331,10 +337,47 @@ impl Control {
     }
 
     fn handback(&mut self) {
-        let checkpoint = self.current;
         self.retire();
-        self.retired = checkpoint;
+        self.retired = self.epoch;
         self.cold_handback = true;
+    }
+
+    /// Hands a player on the move to the ordinary path a frame at a time,
+    /// from the place they are shown. Any frame the session has not answered
+    /// may be the last it took.
+    fn stride(&mut self, run: f32) -> Option<Stride> {
+        let current = self.current?;
+        let epoch = self.epoch?;
+        // The session takes a frame unless it took one less than its shortest
+        // interval before, so nothing older than that is still its last.
+        let last = self.last_posted.or(self.accepted.map(|frame| frame.at))?;
+        let bases = self
+            .accepted
+            .into_iter()
+            .chain(
+                self.sent
+                    .iter()
+                    .filter(|sent| Some(sent.session) == self.session && sent.frame.at >= epoch)
+                    .map(|sent| sent.frame),
+            )
+            .filter(|frame| {
+                last.saturating_duration_since(frame.at) <= ORDINARY_OBSERVATION_INTERVAL + CLOCK
+            })
+            .map(|frame| {
+                let (from, to) = (frame.position, current.position);
+                Basis {
+                    at: frame.at,
+                    place: from,
+                    // The frames ran at the speed they were granted.
+                    ran: (run * current.at.saturating_duration_since(frame.at).as_secs_f32())
+                        .max((to.x - from.x).hypot(to.y - from.y)),
+                    until: current.at,
+                }
+            })
+            .collect();
+        self.retire();
+        self.retired = Some(epoch);
+        Some(Stride::new(current.position, bases))
     }
 
     /// The liquid basis while this control runs the session's movement; `None`
@@ -466,12 +509,10 @@ impl Control {
         if !refused
             && position == sent.frame.position
             && self.current.is_none()
-            && self
-                .retired
-                .is_some_and(|retired| retired.same_state(sent.frame))
+            && self.retired.is_some_and(|epoch| sent.frame.at >= epoch)
         {
-            // These exact facts were admitted before handback. A redundant
-            // late receipt cannot overwrite a new legacy preview or replay.
+            // Another owner goes on from the last of these frames. The
+            // session took this one, so there is nothing to put back.
             self.admitted = Some(created);
             return true;
         }
@@ -548,6 +589,9 @@ pub(crate) struct Context<'a> {
     pub physics: VerticalPhysics,
     /// The state that rules the ground frame out, where one does.
     pub against: Option<State>,
+    /// Whether the ordinary path may go on with a moving player a frame at a
+    /// time.
+    pub strides: bool,
     pub mouse_heading: Option<f32>,
     pub headroom: Headroom,
 }
@@ -574,6 +618,7 @@ pub(crate) fn input(
         first_span,
         physics,
         against,
+        strides,
         mouse_heading,
         headroom,
     } = context;
@@ -597,8 +642,14 @@ pub(crate) fn input(
         if let Some(state) = against {
             return Err(Why::State(state));
         }
+        if controls.stride.is_some() {
+            return Err(Why::Declined("the ordinary path goes on"));
+        }
         if controls.sample.moving || controls.sample.pending.is_some() {
             return Err(Why::Declined("the last sample has not ended"));
+        }
+        if controls.counts_jump(physics) {
+            return Err(Why::Declined("the session still counts a jump"));
         }
         if controls
             .display
@@ -889,6 +940,24 @@ pub(crate) fn input(
         controls.water.surface.pause();
         controls.sample.held = None;
         return Ok(());
+    }
+    if strides
+        && controls.sample.moving
+        && !controls.ground.ordinary
+        && current.carrier.is_none()
+        && current.support.is_none()
+        && !controls.ground.timed_out(now)
+    {
+        controls.stride = controls
+            .ground
+            .stride(controls.granted.speed.unwrap_or(0.0));
+        controls.sample.last_accepted = current.at;
+        controls.sample.last_sent = Some(current.at);
+        controls.clear_poses();
+        return Err(against.map_or(
+            Why::Declined("the ground frames under way could not go on"),
+            Why::State,
+        ));
     }
     if controls.ground.handback_ready(now) {
         let admitted = controls.ground.admitted();

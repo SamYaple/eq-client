@@ -165,7 +165,7 @@ impl Run {
 }
 
 /// A floor with this height in a zone whose water ends at 0.
-fn zone(height: f32) -> CollisionWorld {
+pub(super) fn zone(height: f32) -> CollisionWorld {
     CollisionWorld::new(floor(height))
         .unwrap()
         .with_liquids(Water)
@@ -591,7 +591,7 @@ fn a_script_faces_the_player_on_the_path_that_moves_them() {
 
 /// Level ground at this height from `near` to `far` along the way a player
 /// facing heading 384 goes, and as wide to either side.
-fn stretch(near: f32, far: f32, height: f32) -> Vec<[[f32; 3]; 3]> {
+pub(super) fn stretch(near: f32, far: f32, height: f32) -> Vec<[[f32; 3]; 3]> {
     let along = Vec3::from_array(eq_client_core::render_vector([-1.0, 0.0, 0.0]));
     let side = Vec3::Y.cross(along) * 50.0;
     let [a, b, c, d] = [

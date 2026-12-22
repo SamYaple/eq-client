@@ -1,0 +1,2 @@
+fixes:
+  - "A running character no longer stops for a moment before a jump, at the edge of a drop, or when you add a strafe, slow to a walk or back up."

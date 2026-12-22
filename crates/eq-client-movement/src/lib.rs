@@ -37,6 +37,7 @@ pub mod send;
 pub mod shoreline;
 pub mod stance;
 pub mod steer;
+pub mod stride;
 pub mod surface;
 #[cfg(test)]
 mod tests;
@@ -360,6 +361,9 @@ pub struct SampleControls {
     /// The latest sample's request stamp, and when the session last answered
     /// one; both outlast a reset, so a walk that stops can say how long ago.
     pub last_sent: Option<Instant>,
+    /// The request stamp of the latest sample that went out. Unlike
+    /// `last_sent`, a step that is not told yet does not move it.
+    pub told: Option<Instant>,
     /// When a sample was last answered, accepted or refused.
     pub last_answer: Option<Instant>,
     /// Why the latest frame sent no sample; None when it sent one.
@@ -381,6 +385,7 @@ impl Default for SampleControls {
             script_drop_refused: None,
             recent: RecentMotion::default(),
             last_sent: None,
+            told: None,
             last_answer: None,
             held: None,
         }
@@ -475,6 +480,9 @@ pub struct Controls {
     pub melee: melee::Assist,
     /// The completed ground frames' ledger.
     pub ground: ground::Control,
+    /// The ordinary path a frame at a time, while it moves a player the
+    /// ground frame had on the move.
+    pub stride: Option<stride::Stride>,
     /// What moves the player, and why nothing nearer the program does.
     pub physics: choice::Choices,
     /// Switches and clocks that only tests set.
@@ -1272,7 +1280,7 @@ impl Controls {
     pub fn reset(&mut self, speed: Option<f32>) {
         self.water.shoreline.reset();
         let mut ground = std::mem::take(&mut self.ground);
-        let native = ground.active();
+        let native = ground.active() || self.stride.is_some();
         ground.retire();
         let restore_preview =
             self.display.restore_preview || self.display.preview.is_some() || native;
@@ -1293,6 +1301,7 @@ impl Controls {
             },
             sample: SampleControls {
                 last_sent: self.sample.last_sent,
+                told: self.sample.told,
                 last_answer: self.sample.last_answer,
                 placement: self.sample.placement,
                 // A grant or correction resets prediction, but the same
@@ -1400,10 +1409,7 @@ impl Controls {
         }
         if changed && revision.is_some() {
             self.sample.moving = false;
-            self.display.restore_preview |= self.ground.active();
-            self.display.restore_translation |=
-                self.has_translation_playhead() || self.ground.active();
-            self.ground.retire();
+            self.stop_leading();
             self.display.restore_preview |= self.display.preview.take().is_some();
         }
         self.choices.stunned
@@ -1416,9 +1422,7 @@ impl Controls {
             return;
         }
         self.turn.restore_key_facing |= self.turn.key_facing.take().is_some();
-        self.display.restore_preview |= self.ground.active();
-        self.display.restore_translation |= self.has_translation_playhead() || self.ground.active();
-        self.ground.retire();
+        self.stop_leading();
         self.display.restore_preview |= self.display.preview.take().is_some();
         self.water.shoreline.reset();
         if previous.fly != options.fly {
@@ -1461,9 +1465,7 @@ impl Controls {
         self.turn.restore_key_facing |= self.turn.key_facing.take().is_some();
         self.restore_surface_trial();
         self.water.surface.pause();
-        self.display.restore_preview |= self.ground.active();
-        self.display.restore_translation |= self.has_translation_playhead() || self.ground.active();
-        self.ground.retire();
+        self.stop_leading();
         self.display.restore_preview |= self.display.preview.take().is_some();
         self.water.shoreline.reset();
         self.sample.moving = false;
@@ -1534,11 +1536,6 @@ impl Controls {
         grant: eq_client_core::world::MotionGrant,
         root: eq_client_core::RootRules,
     ) {
-        if self.ground.active() {
-            self.display.restore_translation = true;
-            self.display.restore_preview = true;
-            self.ground.retire();
-        }
         // Rooted is granted too, at no speed: the program zeroes the speed
         // once and blocks nothing else, so input goes on and the player
         // turns (reads R18, R22).
@@ -1894,14 +1891,21 @@ impl Controls {
             self.turn.mouse_heading = None;
         }
         if let Some(restore) = self.ground.restore.take() {
-            self.display.restored_translation =
-                Some(Vec3::from_array(eq_client_core::render_position(restore)));
-            self.display.visual = Some(VisualMotion::at(restore));
-            self.display.preview = None;
-            self.clear_poses();
-            self.sample.moving = false;
+            self.stride = None;
+            self.stand_at(restore);
         }
         true
+    }
+
+    /// Draws the player at `position`, where the session has them, and
+    /// drops the motion that was shown ahead of it.
+    pub(crate) fn stand_at(&mut self, position: eq_client_core::WorldPosition) {
+        self.display.restored_translation =
+            Some(Vec3::from_array(eq_client_core::render_position(position)));
+        self.display.visual = Some(VisualMotion::at(position));
+        self.display.preview = None;
+        self.clear_poses();
+        self.sample.moving = false;
     }
 
     /// Takes the worker's local result for the player's move: whichever of
@@ -1937,7 +1941,7 @@ impl Controls {
             }
             return;
         }
-        let previewed = self.reconcile_preview(
+        let mut previewed = self.reconcile_preview(
             admission_id,
             moved.created,
             moved.position,
@@ -1954,6 +1958,7 @@ impl Controls {
             self.resolve_carrier(moved.created, moved.refused.is_some());
             self.resolve_water_entry(moved.refused.is_some());
             self.sample.refused.clone_from(&moved.refused);
+            previewed |= self.stride_answered(moved.position, moved.refused.is_some());
         }
         if !previewed && let Some(drawn) = drawn {
             self.display_carrier_sample(drawn, moved.position, carriers);
@@ -2150,6 +2155,10 @@ impl Controls {
             self.resolve_swim(session_id, created, true);
             self.refuse_key_facing();
             self.water.surface.refuse(session_id, created);
+            if self.stride.is_some() {
+                self.stop_leading();
+                self.sample.moving = false;
+            }
             self.display.restore_preview |= self.display.preview.take().is_some();
             self.resolve_carrier(created, true);
             self.finish();
@@ -2210,6 +2219,7 @@ impl Controls {
         if matches!(kind, PendingKind::Move) {
             self.water.swim_owner.invalidate_reset("submitted_motion");
             self.water.floor_swim.invalidate_reset();
+            self.sample.told = Some(created);
         }
         self.sample.pending = session_id.map(|session_id| Pending {
             session_id,
@@ -2223,6 +2233,7 @@ impl Controls {
         self.sample.pending.is_some()
             || self.water.floor_swim.pending()
             || self.ground.active() && !self.ground.settled()
+            || self.stride.is_some()
     }
 
     /// What the local liquid checks have to go on for this session.
@@ -2863,31 +2874,42 @@ fn phases(reads: &InputReads, writes: &mut InputWrites) {
     let Some(settled) = ready::ready(reads, writes, &entered) else {
         return;
     };
-    if place::underworld(reads, writes, &entered, &settled) {
+    travel(reads, writes, &entered, &settled);
+    stride::report(reads, writes, &entered, &settled);
+}
+
+/// The phases that move the player.
+fn travel(
+    reads: &InputReads,
+    writes: &mut InputWrites,
+    entered: &enter::Entered,
+    settled: &ready::Ready,
+) {
+    if place::underworld(reads, writes, entered, settled) {
         return;
     }
-    let steered = steer::steer(reads, writes, &entered, &settled);
-    let Some(passed) = frames::frames(reads, writes, &entered, &settled, &steered) else {
+    let steered = steer::steer(reads, writes, entered, settled);
+    let Some(passed) = frames::frames(reads, writes, entered, settled, &steered) else {
         return;
     };
-    let Some(elapsed) = gate::gate(reads, writes, &entered, &settled) else {
+    let Some(elapsed) = gate::gate(reads, writes, entered, settled) else {
         return;
     };
-    let Some(placed) = place::place(reads, writes, &entered, &settled) else {
+    let Some(placed) = place::place(reads, writes, entered, settled) else {
         return;
     };
-    let aimed = aim::aim(reads, writes, &settled, &steered, &placed, elapsed);
+    let aimed = aim::aim(reads, writes, settled, &steered, &placed, elapsed);
     let before = Before {
-        entered: &entered,
-        settled: &settled,
+        entered,
+        settled,
         steered: &steered,
         placed: &placed,
         aimed: &aimed,
     };
-    let led = lead::lead(reads, writes, &entered, &settled, &steered, &placed, &aimed);
+    let led = lead::lead(reads, writes, entered, settled, &steered, &placed, &aimed);
     let mut swum = wet::wet(reads, writes, &before, &led, passed.surface_input);
     let Some(moving) = idle::idle(reads, writes, &before, &led, &swum) else {
-        let choice = land::choice(writes.controls, &settled, &passed, &swum, None);
+        let choice = land::choice(writes.controls, settled, &passed, &swum, None);
         writes.controls.physics.observe(choice, settled.now);
         return;
     };
@@ -2897,7 +2919,7 @@ fn phases(reads: &InputReads, writes: &mut InputWrites) {
     let Some(landed) = land::land(reads, writes, &before, &led, &mut swum, &mut launched) else {
         return;
     };
-    let choice = land::choice(writes.controls, &settled, &passed, &swum, Some(&landed));
+    let choice = land::choice(writes.controls, settled, &passed, &swum, Some(&landed));
     writes.controls.physics.observe(choice, settled.now);
     let Some(proposed) = propose::propose(reads, writes, &before, &led, &swum, &launched, landed)
     else {
@@ -3779,7 +3801,7 @@ impl VisualMotion {
                     .extend_from_slice(path.rises(self.from.translation, self.to.translation));
             }
         }
-        let fraction = (self.elapsed / self.duration.max(0.01)).clamp(0.0, 1.0);
+        let fraction = (self.elapsed / self.duration.max(f32::EPSILON)).clamp(0.0, 1.0);
         transform.translation = self
             .pose
             .as_ref()

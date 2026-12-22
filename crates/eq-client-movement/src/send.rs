@@ -136,7 +136,8 @@ pub(crate) fn send(
         facing,
         heading,
     };
-    let (cargo, landing_wet) = load(&found, &step, &built, &mut poses, swim_capture);
+    let strides = controls.stride.is_some();
+    let (cargo, landing_wet) = load(&found, &step, &built, &mut poses, (swim_capture, strides));
     let Some((created, owned_request)) =
         post(reads, writes, &found, &step, &built, shore.as_ref(), cargo)
     else {
@@ -300,7 +301,7 @@ fn load(
     step: &Step,
     built: &Built,
     poses: &mut pose::Path,
-    swim_capture: Option<owned_swim::Capture>,
+    (swim_capture, strides): (Option<owned_swim::Capture>, bool),
 ) -> (Cargo, bool) {
     let Ready { now, swimming, .. } = *found.before.settled;
     let Placed {
@@ -335,7 +336,8 @@ fn load(
     } = *built;
     // Retain only the path that reached this exact, unclipped endpoint.
     // Actor origins and collision feet differ by the existing model offset.
-    if dry_pose && position == landing + Vec3::Y * body.feet_offset {
+    // A stride shows the fall into water too, a frame of it at a time.
+    if (dry_pose || strides) && position == landing + Vec3::Y * body.feet_offset {
         poses.origins(body.feet_offset, origin, position, span);
     } else {
         poses.clear_positions();
@@ -406,6 +408,10 @@ fn post(
         deflected,
         ..
     } = *built;
+    // A stride tells the session of its steps by itself.
+    if controls.stride.is_some() {
+        return Some((now, None));
+    }
     let owned_swim = swim_controls.is_some();
     let mut owned_request = None;
     let mut created = now;
@@ -697,16 +703,18 @@ fn remember(controls: &mut Controls, found: &Found, sent: &Sent, poses: pose::Pa
     } = sent.built;
     let Sent { created, .. } = *sent;
     controls.sample.sent_span = span;
-    controls.display.sample_pose = dry_pose.then_some(poses);
+    controls.display.sample_pose = (dry_pose || controls.stride.is_some()).then_some(poses);
     controls.carrier.riding = under.map(|door| (door, created, position.y));
-    controls.carrier.boat_pending = Some((
-        created,
-        boat_under.map(|(sample, pose)| boats::Riding {
-            sample,
-            pose,
-            position: position_sent,
-        }),
-    ));
+    if controls.stride.is_none() {
+        controls.carrier.boat_pending = Some((
+            created,
+            boat_under.map(|(sample, pose)| boats::Riding {
+                sample,
+                pose,
+                position: position_sent,
+            }),
+        ));
+    }
     debug!(target: "eq_client_render::motion::boats", support = ?boat_sample, linked = ?controls.carrier.boat, "Carrier floor sweep");
     controls.turn.sent_yaw = frame::sent_yaw(frame::SentYawFacts {
         mouse_snapshot: mouse_snapshot.is_some(),
@@ -747,6 +755,10 @@ fn fall(reads: &InputReads, writes: &mut InputWrites, found: &Found, sent: &Sent
             .as_mut()
             .and_then(AirborneController::take_landing)
     {
+        if controls.stride.is_some() {
+            super::stride::land(controls, fall);
+            return;
+        }
         controls.vertical.unreported = observe_landing(
             fall,
             client,
@@ -789,13 +801,18 @@ fn preview(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Se
         ..
     } = sent.built;
     let Sent { created, .. } = *sent;
-    controls.sample.moving = frame::sample_moves(
+    let moved = frame::sample_moves(
         position.distance_squared(origin) > 0.000_001,
         mouse_snapshot.is_some(),
         (heading - current_heading).abs() > f32::EPSILON,
     );
     // Until the heading sent reaches the facing, the model shows the facing.
     controls.turn.facing = (arc(heading, facing).abs() > 0.01).then_some(facing);
+    if controls.stride.is_some() {
+        stride(reads, controls, found, sent, moved);
+        return;
+    }
+    controls.sample.moving = moved;
     controls.wait_for(session_id, created, PendingKind::Move);
     // First-frame feedback uses the same resolved endpoint as the queued
     // request. Keep special transport/support frames on their existing
@@ -825,4 +842,57 @@ fn preview(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Se
     if preview_eligible {
         controls.preview_sample(session_id, created, *drawn, position_sent);
     }
+}
+
+/// Hands a stride the step it took.
+fn stride(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Sent, moved: bool) {
+    let Placed {
+        drawn,
+        carry: Carry { origin, .. },
+        ..
+    } = *found.before.placed;
+    let Step {
+        mode,
+        jumped,
+        entering,
+        ..
+    } = sent.step;
+    let Built {
+        position_sent,
+        support,
+        boat_under,
+        boat_sample,
+        vertical_speed,
+        ..
+    } = sent.built;
+    if controls
+        .turn
+        .mouse_heading
+        .is_some_and(|heading| arc(heading, position_sent.heading) == 0.0)
+    {
+        controls.turn.mouse_heading = None;
+    }
+    super::stride::take(
+        controls,
+        *drawn,
+        (found.before.settled.now, reads.delta),
+        &super::stride::Taken {
+            name: super::stride::Name::of(mode, found.launched.speed, found.swum.moved.diagonal),
+            from: origin,
+            to: position_sent,
+            heading: found.led.heading_update,
+            asked: found.swum.moved.direction != Vec3::ZERO,
+            moved,
+            support,
+            boat_sample,
+            boat: boat_under.map(|(sample, pose)| boats::Riding {
+                sample,
+                pose,
+                position: position_sent,
+            }),
+            vertical_speed,
+            jumped,
+            entered: entering,
+        },
+    );
 }

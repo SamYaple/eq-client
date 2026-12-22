@@ -338,7 +338,7 @@ fn own(
             online
                 .world()
                 .player()
-                .is_some_and(|player| arc(player.position.heading, heading) != 0.)
+                .is_some_and(|player| arc(controls.stands(player.position).heading, heading) != 0.)
         }),
         released_turn: controls.turn.released_turn != 0.,
         walk_pressed: keys.pressed(Act::Walk),
@@ -485,7 +485,7 @@ fn guidance(
             let player = online.world().player()?;
             let (body, _) = spawned.as_ref()?;
             let goal_body = melee::Body {
-                position: player.position,
+                position: controls.stands(player.position),
                 height: body.height,
                 offset: body.feet_offset,
                 seconds: controls.next_span(now),
@@ -563,7 +563,7 @@ fn face(
             &physical,
             scripted,
             focused,
-            (camera.yaw, player.position.heading),
+            (camera.yaw, controls.stands(player.position).heading),
             look.as_ref(),
         );
         let owner = frame::TurnOwnerFacts {
@@ -645,7 +645,9 @@ fn guide(
                 .carrier
                 .boat
                 .and_then(|riding| riding.carried(online.world().carriers(), now))
-                .map_or(player.position.heading, |riding| riding.position.heading)
+                .map_or(controls.stands(player.position).heading, |riding| {
+                    riding.position.heading
+                })
         } else {
             eq_client_core::world_heading(forward.x.atan2(forward.z))
         };
@@ -712,7 +714,9 @@ fn turn_by_keys(
         .carrier
         .boat
         .and_then(|riding| riding.carried(online.world().carriers(), now))
-        .map_or(player.position.heading, |riding| riding.position.heading);
+        .map_or(controls.stands(player.position).heading, |riding| {
+            riding.position.heading
+        });
     if controls.turn.key_facing.is_none() && intent.turn != 0. {
         let forward = drawn.rotation * Vec3::Z;
         let heading = if std::mem::take(&mut controls.turn.restore_key_facing) {
@@ -874,7 +878,7 @@ fn release(
                     keyboard,
                     scripted,
                     focused,
-                    (camera.yaw, player.position.heading),
+                    (camera.yaw, controls.stands(player.position).heading),
                     look.as_ref(),
                 );
                 intent.direction == Vec3::ZERO && intent.turn == 0.0

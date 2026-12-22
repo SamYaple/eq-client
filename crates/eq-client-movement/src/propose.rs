@@ -14,7 +14,7 @@ use super::wet::Swum;
 use super::{
     Before, Controls, Held, InputReads, InputWrites, JumpPosture, MotionInput, MovementMode,
     TURN_RATE, Vec2, Vec3, frame, headroom, melee, stop_at_zone_line, trace, trace_contact,
-    trace_proposal, turn_cap, turn_toward,
+    trace_proposal, turn_cap, turn_toward, world_position,
 };
 
 /// The sample a step proposes.
@@ -68,21 +68,16 @@ pub(crate) fn propose(
     let Placed {
         body,
         placement_blocked,
-        carry:
-            Carry {
-                origin,
-                feet,
-                boat,
-                ride,
-                ..
-            },
+        carry: Carry {
+            origin, feet, boat, ..
+        },
         ..
     } = *before.placed;
     let Aim {
         since_sent, span, ..
     } = *before.aimed;
     let Led { melee_step, .. } = *led;
-    let Launched { speed, moving, .. } = *launched;
+    let Launched { speed, .. } = *launched;
     let world = launched.world(before.placed);
     let InputReads { online, .. } = reads;
     let position = if placement_blocked {
@@ -90,25 +85,29 @@ pub(crate) fn propose(
     } else {
         stop_at_zone_line(online.regions, origin, landing + Vec3::Y * body.feet_offset)
     };
-    // A body at rest before the step and after it, asked to go nowhere and
-    // carried by no lift, keeps the point it has. Resting it again would only
-    // move it by the floor query's own rounding, a millimetre or two on a
-    // slope, and each such move owes a stop that makes the next. On a boat
-    // that point is where the boat has carried it, so the sample reports the
-    // boat's travel and nothing of the body's own.
-    let still = delta == Vec3::ZERO
-        && mode == MovementMode::Forward
-        && ride.carried.is_none()
-        && !moving.airborne
-        && controls
-            .vertical
-            .airborne
-            .as_ref()
-            .is_none_or(|body| body.velocity() == 0.0 && body.peak().is_none());
+    let still = keeps_still(controls, before, launched, mode, delta);
     // The program's keys neither move nor turn a seated player (eqgame.exe
     // 0x4a1e42, 0x4a1e50), so off a boat a seated sample is a turn.
     let turn = still && boat.is_none() && seated(reads) && controls.seat_turns();
     let position = if still { origin } else { position };
+    let (facing, heading) = face(reads, controls, before, led, swum, launched, mode);
+    let (position, taken) = within(
+        controls,
+        before,
+        led,
+        swum,
+        launched,
+        &End {
+            mode,
+            position,
+            heading,
+            jumped,
+        },
+    );
+    // A fall the session has no room for yet has not begun.
+    if !taken {
+        mode = MovementMode::Forward;
+    }
     if let Some(plan) = shore.as_mut()
         && position.distance_squared(landing + Vec3::Y * body.feet_offset) > 1e-8
     {
@@ -120,7 +119,6 @@ pub(crate) fn propose(
         && water_enabled
         && !swimming
         && world.in_swimmable_water(position - Vec3::Y * body.feet_offset, body.height);
-    let (facing, heading) = face(reads, controls, before, led, swum, launched, mode);
     trace_proposal(mode, delta, position - origin, heading, facing);
     crossing(reads, controls, before, led, launched, position)?;
     if melee_step.is_some() {
@@ -152,6 +150,95 @@ pub(crate) fn propose(
         heading,
         turn,
     })
+}
+
+/// Whether the step leaves the body where it is. A body at rest before the
+/// step and after it, asked to go nowhere and carried by no lift, keeps the
+/// point it has. Resting it again would only move it by the floor query's own
+/// rounding, a millimetre or two on a slope, and each such move owes a stop
+/// that makes the next. On a boat that point is where the boat has carried it,
+/// so the sample reports the boat's travel and nothing of the body's own.
+fn keeps_still(
+    controls: &Controls,
+    before: &Before,
+    launched: &Launched,
+    mode: MovementMode,
+    delta: Vec3,
+) -> bool {
+    delta == Vec3::ZERO
+        && mode == MovementMode::Forward
+        && before.placed.carry.ride.carried.is_none()
+        && !launched.moving.airborne
+        && controls
+            .vertical
+            .airborne
+            .as_ref()
+            .is_none_or(|body| body.velocity() == 0.0 && body.peak().is_none())
+}
+
+/// Where a step would end.
+struct End {
+    mode: MovementMode,
+    position: Vec3,
+    heading: f32,
+    jumped: bool,
+}
+
+/// The part of a stride's step the session takes with what it has not been
+/// told yet, and whether it takes any: all of it, but where the player
+/// climbed or came farther since than any movement does.
+fn within(
+    controls: &mut Controls,
+    before: &Before,
+    led: &Led,
+    swum: &Swum,
+    launched: &Launched,
+    end: &End,
+) -> (Vec3, bool) {
+    let End {
+        mode,
+        position,
+        heading,
+        jumped,
+    } = *end;
+    let origin = before.placed.carry.origin;
+    let run = controls.granted.speed.unwrap_or(0.0);
+    let rises = controls
+        .vertical
+        .airborne
+        .as_ref()
+        .is_some_and(|airborne| airborne.velocity() > 0.0)
+        || before.placed.carry.ride.carried.is_some();
+    let Some(stride) = controls.stride.as_mut() else {
+        return (position, true);
+    };
+    let share = stride.share(
+        &super::stride::Asked {
+            name: super::stride::Name::of(mode, launched.speed, swum.moved.diagonal),
+            from: origin,
+            to: world_position(position.to_array(), heading),
+            run,
+            climb: (!rises).then(|| launched.moving.physics.reach()),
+            heading: led.heading_update,
+            jumps: jumped,
+        },
+        before.settled.now,
+    );
+    let taken = share > 0.0 || rises;
+    if !taken {
+        controls
+            .vertical
+            .airborne
+            .clone_from(&launched.previous_airborne);
+    }
+    let position = if share < 1.0 {
+        let cut = origin.lerp(position, share);
+        // Only the way across is cut: a jump keeps its rise.
+        if rises { cut.with_y(position.y) } else { cut }
+    } else {
+        position
+    };
+    (position, taken)
 }
 
 /// Whether the player sits.

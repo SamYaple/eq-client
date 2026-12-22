@@ -310,7 +310,10 @@ fn carry(
         controls.carrier.boat = None;
     }
     let linked = boat.map(|riding| riding.sample.spawn_id);
-    let carried_position = boat.map_or(accepted.position, |riding| riding.position);
+    let carried_position = boat.map_or_else(
+        || controls.stands(accepted.position),
+        |riding| riding.position,
+    );
     let origin = Vec3::from_array(eq_client_core::render_position(carried_position));
     let feet = origin - Vec3::Y * body.feet_offset;
     // The lift the last sample stood on has carried the feet by its own rise
@@ -354,7 +357,11 @@ fn cross(
     let InputWrites {
         outbox, controls, ..
     } = writes;
-    if !placement_blocked && let Some(player) = online.world().player() {
+    // A stride may wait for an answer here; the line waits for it too.
+    if !placement_blocked
+        && controls.sample.pending.is_none()
+        && let Some(player) = online.world().player()
+    {
         let position = player.position;
         let boundary = online
             .regions

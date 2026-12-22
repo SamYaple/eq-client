@@ -25,10 +25,10 @@ pub(crate) fn gate(
         ..
     } = *entered;
     let Ready { now, .. } = *settled;
-    let InputReads { online, qol, .. } = reads;
-    let InputWrites {
-        outbox, controls, ..
-    } = writes;
+    let InputWrites { controls, .. } = writes;
+    if controls.stride.is_some() {
+        return super::stride::gate(controls, session_id, now);
+    }
     if controls.sample.pending.is_some() {
         if trace_melee {
             melee::held("pending_sample");
@@ -56,18 +56,30 @@ pub(crate) fn gate(
         controls.sample.held = Some(Held::Gate);
         return None;
     }
-    // A landing's damage goes before the next sample; a queue with no room
-    // for it has none for the sample either.
-    if let Some(cost) = controls.vertical.unreported.take() {
-        controls.vertical.unreported = report_fall(*outbox, online.world(), qol, cost);
-        if controls.vertical.unreported.is_some() {
-            if trace_melee {
-                melee::held("fall_report_pending");
-            }
-            controls.pause_prediction();
-            controls.sample.held = Some(Held::Gate);
-            return None;
+    if !settle_fall(reads, writes) {
+        if trace_melee {
+            melee::held("fall_report_pending");
         }
+        return None;
     }
     Some(elapsed)
+}
+
+/// Tells a landing's cost still owed: it goes before the next sample. False
+/// where the queue had no room for it; it has none for the sample either.
+pub(crate) fn settle_fall(reads: &InputReads, writes: &mut InputWrites) -> bool {
+    let InputReads { online, qol, .. } = reads;
+    let InputWrites {
+        outbox, controls, ..
+    } = writes;
+    let Some(cost) = controls.vertical.unreported.take() else {
+        return true;
+    };
+    controls.vertical.unreported = report_fall(*outbox, online.world(), qol, cost);
+    if controls.vertical.unreported.is_some() {
+        controls.pause_prediction();
+        controls.sample.held = Some(Held::Gate);
+        return false;
+    }
+    true
 }

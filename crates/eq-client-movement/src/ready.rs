@@ -300,7 +300,7 @@ fn mouse(
         player: online
             .world()
             .player()
-            .map(|player| player.position.heading),
+            .map(|player| controls.stands(player.position).heading),
     });
     controls.turn.mouse_turn = frame::mouse_turn(
         controls.turn.mouse_turn,

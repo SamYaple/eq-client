@@ -98,6 +98,11 @@ pub(crate) fn idle(
                 || world.support(feet).is_none())
     });
     if idles(controls, before, led, swum, airborne, drifting) {
+        if controls.stride.is_some() {
+            super::stride::rest(controls, before.settled.now);
+            controls.sample.held = Some(Held::NoSpeed);
+            return None;
+        }
         headroom(reads, writes, before)?;
         floor(reads, writes, before)?;
         lift(reads, writes, before)?;

@@ -2453,8 +2453,11 @@ fn native_ground_a_grant_hands_ordinary_motion_only_the_unspent_accepted_interva
     assert_eq!(handoff.sampled, sampled);
     assert_eq!(handoff.accepted_at, handoff.stamp.created);
     assert_eq!(handoff.mode, MovementMode::Forward);
-    assert!((handoff.ordinary_span.unwrap() - interval).abs() < 0.000_001);
-    assert!(speed_distance(accepted, handoff.accepted) <= SPEED_BEFORE.0 * interval + 0.01);
+    // The ordinary path goes on from the place shown, so the sample holds what
+    // the frames before it showed and its own steps, and none of it twice.
+    let gone = speed_distance(accepted, handoff.accepted);
+    assert!(gone <= SPEED_BEFORE.0 * interval + 0.01);
+    assert!(gone >= SPEED_BEFORE.0 * (interval - 1. / 60.), "{gone}");
     for _ in 0..20 {
         script_speed_frame(&mut scene, true);
     }
@@ -2706,16 +2709,21 @@ fn native_ground_paused_translation_keeps_the_independent_mouse_heading_preview(
         scene.step(true);
     }
     let before = latency_tests::shown(&mut scene.app).0;
+    scene
+        .app
+        .world_mut()
+        .resource_mut::<crate::options::OptionsState>()
+        .options
+        .qol
+        .run_speed_multiplier = eq_client_core::movement::RunSpeedMultiplier::MAX;
     {
         let mut controls = scene.app.world_mut().resource_mut::<Controls>();
-        controls.choices.walking = true;
-        controls.granted.walk_speed = Some(3.);
         controls.turn.mouse_heading = Some(37.125);
     }
     let row = scene.step(true);
     assert_eq!(
         row.shown, before,
-        "unsupported Walk advanced native translation"
+        "another run speed advanced native translation"
     );
     assert!(
         scene

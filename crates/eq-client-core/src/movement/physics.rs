@@ -25,6 +25,9 @@ pub enum Physics {
     SurfaceRun,
     /// The ground frame, the program's own walk.
     Ground,
+    /// The ordinary path a frame at a time, which goes on with a player the
+    /// ground frame had on the move.
+    Stride,
     /// The path that takes any frame the others may not.
     Ordinary,
 }
@@ -63,35 +66,35 @@ macro_rules! states {
 // What may move the player when. A new state is a new row, with its answer.
 states! {
     /// The camera flies free of the player.
-    Detached: [Swim, Ground, Surface, SurfaceRun],
+    Detached: [Swim, Ground, Surface, SurfaceRun, Stride],
     /// A stun holds the player.
-    Stunned: [Swim, Ground, Surface, SurfaceRun],
+    Stunned: [Swim, Ground, Surface, SurfaceRun, Stride],
     /// The session has granted no speed.
-    NoGrant: [Swim, Ground, Surface, SurfaceRun],
+    NoGrant: [Swim, Ground, Surface, SurfaceRun, Stride],
     /// The world says the player is stunned, where an option may let them
     /// walk on. The surface trial goes by the option.
-    StunnedWalker: [Swim, Ground, SurfaceRun],
+    StunnedWalker: [Swim, Ground, SurfaceRun, Stride],
     /// The frame has no clock, zone, body, player or camera yet.
-    NotReady: [Swim, Ground],
+    NotReady: [Swim, Ground, Stride],
     /// A placement the server sent still holds the player. Only `RoF2` does
     /// that, and its water is not read yet, so no swimmer meets it today.
-    PlacementHeld: [Swim, Surface],
+    PlacementHeld: [Swim, Surface, Stride],
     /// The player does not stand.
-    NotStanding: [Swim, Ground, Surface, SurfaceRun],
+    NotStanding: [Swim, Ground, Surface, SurfaceRun, Stride],
     /// The player flies.
-    Flying: [Swim, Ground, Surface],
+    Flying: [Swim, Ground, Surface, Stride],
     /// A follow moves the player.
-    Following: [Swim, Ground, Surface],
+    Following: [Swim, Ground, Surface, Stride],
     /// A script's route moves the player.
-    ScriptRoute: [Swim, Ground, Surface],
+    ScriptRoute: [Swim, Ground, Surface, Stride],
     /// Melee positioning waits to move the player.
-    MeleeWaiting: [Ground],
+    MeleeWaiting: [Ground, Stride],
     /// The player rides a lift.
     OnLift: [Swim, Ground, Surface],
     /// The player is aboard a boat, by the wire or by sight.
-    OnBoat: [Swim, Ground, Surface],
+    OnBoat: [Swim, Ground, Surface, Stride],
     /// A boat's endpoint waits for its movement result.
-    BoatPending: [Ground],
+    BoatPending: [Ground, Stride],
     /// A jump is under way.
     Jumping: [Swim, Ground, Surface],
     /// A jump's wind-up is under way or just ended.
@@ -101,7 +104,7 @@ states! {
     /// A landing's cost still waits to be told.
     LandingUntold: [Ground],
     /// The player swims.
-    Swimming: [Ground],
+    Swimming: [Ground, Stride],
     /// The player does not swim.
     Dry: [Swim],
     /// The player may not swim here.
@@ -109,7 +112,7 @@ states! {
     /// The player walks on water by this client's option.
     WalksOnWater: [Surface],
     /// The player wades at a shoreline.
-    Shoreline: [Swim, Ground, Surface],
+    Shoreline: [Swim, Ground, Surface, Stride],
     /// A jump out of the water is under way.
     WaterJump: [Swim],
     /// A jump out of the water was too recent.
@@ -124,9 +127,9 @@ states! {
     SwimUnread: [Swim],
     /// The ground frames were not read for the installed client or the
     /// session's generation, or the player levitates.
-    GroundUnread: [Ground],
+    GroundUnread: [Ground, Stride],
     /// The run speed option is not at the program's own speed.
-    OtherSpeed: [Ground, Surface],
+    OtherSpeed: [Ground, Surface, Stride],
     /// A speed grant arrived inside the span and is not yet applied whole.
     GrantArriving: [Ground],
     /// A speed grant arrived inside the span and has not replaced the speeds.

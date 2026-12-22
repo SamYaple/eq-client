@@ -148,6 +148,13 @@ fn crouch(
     let InputWrites {
         outbox, controls, ..
     } = writes;
+    if controls
+        .stride
+        .as_ref()
+        .is_some_and(|stride| stride.holds_jump(now))
+    {
+        return Some(false);
+    }
     let jump = controls.vertical.jump.take().is_some();
     let crouched = controls.vertical.crouch == Some(Crouch::Over);
     if crouched {

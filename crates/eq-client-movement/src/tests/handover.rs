@@ -1,0 +1,862 @@
+//! The older path taking a moving player over from the ground frames: the
+//! body goes on being drawn every frame, no step is longer than a frame's
+//! worth, and the session's own guard takes every sample, however late its
+//! answers come.
+use super::physics::{stretch, zone};
+use super::surface::Water;
+use super::*;
+use crate::bench::{
+    PLAYER, SESSION,
+    boat::{BOAT, boat},
+    floor,
+};
+use eq_client_core::movement::physics::Physics;
+use eq_client_core::world::MotionGrant;
+use eq_client_core::{
+    StepCommand, WorldEvent, WorldPosition,
+    movement::{CarrierSample, MotionCommand, SwimBasis},
+};
+use eq_network_game::movement::{GroundSampleResult, MotionSession};
+use std::collections::VecDeque;
+
+/// The session's word on a sample, on its way to the client.
+struct Answer {
+    due: Instant,
+    event: WorldEvent,
+    /// The swim basis the session's worker gives after each sample.
+    created: Instant,
+    position: WorldPosition,
+    basis: Option<SwimBasis>,
+}
+
+/// One frame as the player sees it.
+#[derive(Clone, Copy, Debug)]
+struct Shown {
+    at: Vec3,
+    physics: Option<Physics>,
+}
+
+/// A player, the session that answers them after `delay`, and what the
+/// screen showed.
+struct Play {
+    bench: Bench,
+    session: MotionSession,
+    frame: Duration,
+    delay: Duration,
+    answers: VecDeque<Answer>,
+    shown: Vec<Shown>,
+    refused: Vec<String>,
+    /// Leave out the refused steps the older path took from a place the
+    /// session had, which this file does not test.
+    forgives: bool,
+    /// Refuse the next sample of the older path.
+    refuse_next: bool,
+    jumps: usize,
+    falls: usize,
+    /// The swim samples told.
+    swims: usize,
+    /// What the scene does before each frame.
+    scene: fn(&mut Bench),
+    /// The ship the session's worker names before each step it checks.
+    ship: Option<CarrierSample>,
+}
+
+fn told(grant: &eq_client_core::MotionCalibration) -> WorldEvent {
+    WorldEvent::MotionAnswer(Admitted {
+        session_id: SESSION,
+        event: MotionAnswer::State {
+            units_per_second: Some(grant.units_per_second),
+            backward_units_per_second: grant.backward.map(|rate| rate.units_per_second),
+            walk_units_per_second: grant.walk.map(|rate| rate.units_per_second),
+            strafe_units_per_second: grant.strafe.map(|rate| rate.units_per_second),
+            strafe_walk_units_per_second: grant.strafe.and_then(|rate| rate.walk_units_per_second),
+            swim_backward_units_per_second: None,
+            swim: grant.swim,
+            diagonal: grant.diagonal,
+            falls: true,
+            jump_factor: 1.0,
+        },
+    })
+}
+
+impl Play {
+    /// A level 50 player at rest, their origin at this height, facing the
+    /// way [`stretch`] goes.
+    fn new(collision: CollisionWorld, height: f32, frame: u64, delay: u64) -> Self {
+        let origin = Vec3::Y * height;
+        let mut bench = Bench::new(collision, origin, 384.0);
+        let position = world_position(origin.to_array(), 384.0);
+        let start = bench.now.checked_sub(Duration::from_secs(2)).unwrap();
+        let grant = swimmer_grant();
+        let mut session = MotionSession::new(SESSION, PLAYER, position, start)
+            .unwrap()
+            .with_swimming(true)
+            .with_falls(true)
+            .with_fall_speed(Some(792.0))
+            .with_heading_snapshots(true)
+            .with_jump(Some((44.55, 160.0)));
+        session.calibrate(grant, start).unwrap();
+        bench.news([told(&grant)]);
+        bench.controls.vertical.climb_sent = None;
+        bench.controls.swim_reset_observed(SESSION, position);
+        bench
+            .controls
+            .swim_receipt(SESSION, position, None, session.swim_basis());
+        let mut play = Self {
+            bench,
+            session,
+            frame: Duration::from_millis(frame),
+            delay: Duration::from_millis(delay),
+            answers: VecDeque::new(),
+            shown: Vec::new(),
+            refused: Vec::new(),
+            forgives: false,
+            refuse_next: false,
+            jumps: 0,
+            falls: 0,
+            swims: 0,
+            scene: |_| {},
+            ship: None,
+        };
+        play.lasting(350);
+        play.shown.clear();
+        play
+    }
+
+    fn frames(&mut self, count: usize) -> &mut Self {
+        for _ in 0..count {
+            let now = self.bench.now + self.frame;
+            while self.answers.front().is_some_and(|answer| answer.due <= now) {
+                let answer = self.answers.pop_front().unwrap();
+                self.bench.news([answer.event]);
+                self.bench.controls.swim_receipt(
+                    SESSION,
+                    answer.position,
+                    Some(answer.created),
+                    answer.basis,
+                );
+            }
+            (self.scene)(&mut self.bench);
+            self.session
+                .allow_carrier(self.ship.map(|ship| (ship, WorldPosition::default())));
+            for command in self.bench.frame(self.frame) {
+                self.take(command);
+            }
+            self.present();
+        }
+        self
+    }
+
+    /// Runs the frames of this many milliseconds.
+    fn lasting(&mut self, millis: u64) -> &mut Self {
+        self.frames(lasting(self, millis))
+    }
+
+    /// Draws the frame as the engine's `interpolate` does.
+    fn present(&mut self) {
+        let Bench {
+            controls,
+            drawn,
+            online,
+            ..
+        } = &mut self.bench;
+        controls.restore_observed_preview(online.world());
+        controls.prepare_translation_restore(online.world());
+        controls.apply_translation_restore(drawn);
+        if let Some(frame) = controls.ground.current {
+            *drawn = frame.drawn;
+        } else {
+            controls.advance_display(self.frame.as_secs_f32(), drawn);
+        }
+        self.shown.push(Shown {
+            at: drawn.translation,
+            physics: controls.physics.last().map(|choice| choice.physics),
+        });
+    }
+
+    fn take(&mut self, command: ClientCommand) {
+        let now = self.bench.now;
+        let (stamp, step) = match command {
+            ClientCommand::Motion(Stamped {
+                command: MotionCommand::ClimbReach { per_step },
+                ..
+            }) => return self.session.set_climb(per_step),
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::Jump { .. },
+                ..
+            }) => {
+                self.session.check_jump().unwrap();
+                self.jumps += 1;
+                return self.session.jumped();
+            }
+            // The wind-up of a jump from rest, which the guard has no say in.
+            ClientCommand::Posture(_) => return,
+            ClientCommand::Hazard(_) => {
+                self.falls += 1;
+                return;
+            }
+            ClientCommand::Step(Stamped { stamp, command }) => (stamp, command),
+            other => panic!("not a movement command: {other:?}"),
+        };
+        let mut refuse = false;
+        // Only a step from a place the session has carries its own path.
+        let cycle = matches!(&step, StepCommand::Move(request) if request.history.is_some());
+        let result = match step {
+            StepCommand::Ground { request, state } => {
+                let request = stamp.on(request);
+                match self
+                    .session
+                    .try_send_ground_sample(request.as_ref(), state, now, |_| Ok(()))
+                {
+                    Ok(GroundSampleResult::WaitingForInterval) => {
+                        self.session
+                            .observe_ground_input(SESSION, stamp.created, state.forward(), now)
+                            .unwrap();
+                        return;
+                    }
+                    result => result.map(|_| ()),
+                }
+            }
+            StepCommand::Move(request) => {
+                self.swims += usize::from(request.mode == MovementMode::Swim);
+                refuse = std::mem::take(&mut self.refuse_next);
+                if refuse {
+                    Ok(())
+                } else {
+                    self.session
+                        .send_move_sample(stamp.on(request).as_ref(), now, |_| Ok(()))
+                }
+            }
+            StepCommand::Swim { request, controls } => self.session.send_swim_sample(
+                stamp.on(request).as_ref(),
+                Some(&controls),
+                now,
+                |_| Ok(()),
+            ),
+            StepCommand::Turn { .. } => panic!("not a sample"),
+        };
+        let refused = result
+            .err()
+            .map(|reason| format!("{reason:#}"))
+            .or_else(|| refuse.then(|| "the test refuses it".to_owned()));
+        if !(cycle && self.forgives) {
+            self.refused.extend(refused.clone());
+        }
+        self.answers.push_back(Answer {
+            due: now + self.delay,
+            created: stamp.created,
+            position: self.session.position(),
+            basis: self.session.swim_basis(),
+            event: WorldEvent::MotionAnswer(Admitted {
+                session_id: SESSION,
+                event: MotionAnswer::Sent {
+                    created: stamp.created,
+                    position: self.session.position(),
+                    refused,
+                },
+            }),
+        });
+    }
+
+    /// Changes the player's speeds by this factor at the session now, and at
+    /// the client with the session's next answer.
+    fn regrant(&mut self, factor: f32) {
+        let mut grant = swimmer_grant();
+        grant.units_per_second *= factor;
+        if let Some(rate) = grant.walk.as_mut() {
+            rate.units_per_second *= factor;
+        }
+        if let Some(rate) = grant.backward.as_mut() {
+            rate.units_per_second *= factor;
+        }
+        if let Some(rate) = grant.strafe.as_mut() {
+            rate.units_per_second *= factor;
+            rate.walk_units_per_second = rate.walk_units_per_second.map(|rate| rate * factor);
+        }
+        grant.diagonal.run = grant.diagonal.run.map(|rate| rate * factor);
+        grant.diagonal.walk = grant.diagonal.walk.map(|rate| rate * factor);
+        self.session.calibrate(grant, self.bench.now).unwrap();
+        self.bench.news([told(&grant)]);
+    }
+
+    /// Holds these keys and no others from the next frame.
+    fn hold(&mut self, acts: &[Act]) -> &mut Self {
+        for act in Act::ALL {
+            let key = ActSet::of(&[act]);
+            if acts.contains(&act) {
+                self.bench.keys.press(key);
+            } else {
+                self.bench.keys.release(key);
+            }
+        }
+        self
+    }
+
+    /// Runs until the player runs at full speed.
+    fn run_up(&mut self) -> &mut Self {
+        self.hold(&[Act::Forward]).lasting(640);
+        assert_eq!(
+            self.shown.last().unwrap().physics,
+            Some(Physics::Ground),
+            "{:?}",
+            self.bench.controls.physics.last()
+        );
+        self
+    }
+
+    /// How far across the ground each of the last `count` frames moved what
+    /// is drawn.
+    fn steps(&self, count: usize) -> Vec<f32> {
+        self.shown[self.shown.len() - count - 1..]
+            .windows(2)
+            .map(|pair| (pair[1].at - pair[0].at).with_y(0.0).length())
+            .collect()
+    }
+
+    /// How many frames ago the ground frames moved the player last.
+    fn since_ground(&self) -> usize {
+        self.shown
+            .iter()
+            .rev()
+            .take_while(|shown| shown.physics != Some(Physics::Ground))
+            .count()
+    }
+
+    /// Nothing was refused, and the player ends where the session has them.
+    fn settled(&mut self, note: &str) {
+        self.hold(&[]).lasting(1500);
+        assert!(self.refused.is_empty(), "{note}: {:?}", self.refused);
+        let session = Vec3::from_array(eq_client_core::render_position(self.session.position()));
+        let drawn = self.shown.last().unwrap().at;
+        assert!(session.distance(drawn) < 0.01, "{note}: {session} {drawn}");
+    }
+}
+
+/// Frame lengths and answer delays, in milliseconds.
+fn pacings() -> impl Iterator<Item = (u64, u64)> {
+    [7, 16, 33]
+        .into_iter()
+        .flat_map(|frame| [0, 50, 200].map(|delay| (frame, delay)))
+}
+
+/// This ground over a lake whose surface is at 0.
+fn over_water(ground: Vec<[[f32; 3]; 3]>) -> CollisionWorld {
+    CollisionWorld::new(ground)
+        .unwrap()
+        .with_liquids(Water)
+        .with_swim_origin(3.0)
+}
+
+const RUN: f32 = 29.87;
+
+/// Every one of the last `count` frames moved at least `slowest` and at most
+/// `fastest` units a second.
+fn assert_goes_on(play: &Play, count: usize, (slowest, fastest): (f32, f32), note: &str) {
+    let seconds = play.frame.as_secs_f32();
+    let steps = play.steps(count);
+    assert!(
+        steps
+            .iter()
+            .all(|step| (slowest * seconds..=fastest * seconds + 0.002).contains(step)),
+        "{note}: {:?}",
+        steps
+            .iter()
+            .map(|step| (step / seconds * 10.0).round() / 10.0)
+            .collect::<Vec<_>>()
+    );
+}
+
+/// The frames of this many milliseconds.
+fn lasting(play: &Play, millis: u64) -> usize {
+    usize::try_from(millis / u64::try_from(play.frame.as_millis()).unwrap()).unwrap()
+}
+
+#[test]
+fn a_running_jump_never_stands_still() {
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.run_up();
+        let ground = play.shown.last().unwrap().at.y;
+        play.hold(&[Act::Forward, Act::Jump]).frames(1);
+        play.hold(&[Act::Forward]);
+        let count = lasting(&play, 180);
+        play.frames(count);
+        assert_eq!(play.jumps, 1, "{note}");
+        // The air takes a little off the speed each step.
+        assert_goes_on(&play, count + 1, (RUN * 0.85, RUN), &note);
+        // It is in the air within two physics steps of the press.
+        let rises = lasting(&play, 110).max(2);
+        let from = play.shown.len() - count - 1;
+        assert!(play.shown[from + rises].at.y > ground + 0.2, "{note}");
+        // Drawn going up as evenly as the jump leaves the ground.
+        let fastest = 45.0 * play.frame.as_secs_f32() + 0.01;
+        assert!(
+            play.shown[from..]
+                .windows(2)
+                .all(|pair| (pair[1].at.y - pair[0].at.y).abs() <= fastest),
+            "{note}"
+        );
+        play.settled(&note);
+    }
+}
+
+#[test]
+fn a_strafe_pressed_with_a_jump_joins_it_in_the_air() {
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.run_up();
+        play.hold(&[Act::Forward, Act::StrafeLeft, Act::Jump])
+            .frames(1);
+        play.hold(&[Act::Forward, Act::StrafeLeft]);
+        let count = lasting(&play, 900);
+        play.frames(count);
+        assert_eq!(play.jumps, 1, "{note}");
+        assert_goes_on(&play, count + 1, (RUN * 0.6, 33.5), &note);
+        play.settled(&note);
+    }
+}
+
+#[test]
+fn a_run_off_a_ledge_never_stands_still() {
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut ledge = stretch(-20.0, 40.0, 10.0);
+        ledge.extend(stretch(-20.0, 200.0, 4.0));
+        let collision = over_water(ledge);
+        let mut play = Play::new(collision, 13.0, frame, delay);
+        play.run_up();
+        let mut count = 0;
+        while play.shown.last().unwrap().at.y > 12.0 {
+            play.frames(1);
+            count += 1;
+            assert!(count < 400, "{note}");
+        }
+        let count = play.since_ground();
+        assert_goes_on(&play, count, (RUN * 0.8, RUN), &note);
+        play.settled(&note);
+        assert!(
+            (play.shown.last().unwrap().at.y - 7.0).abs() < 0.1,
+            "{note}"
+        );
+    }
+}
+
+#[test]
+fn a_strafe_joins_a_run_without_a_stop() {
+    for (frame, delay) in pacings() {
+        for turning in [false, true] {
+            let note = format!("{frame} ms frames, answers {delay} ms late, turning {turning}");
+            let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+            play.run_up();
+            if turning {
+                play.hold(&[Act::Forward, Act::TurnLeft]).frames(6);
+            }
+            play.hold(&[Act::Forward, Act::StrafeLeft]);
+            let count = lasting(&play, 400);
+            play.frames(count);
+            let count = count.min(play.since_ground());
+            assert_goes_on(&play, count, (RUN * 0.9, 33.5), &note);
+            // The last of it goes sideways too.
+            assert_goes_on(&play, count / 4, (33.0, 33.5), &note);
+            play.settled(&note);
+        }
+    }
+}
+
+#[test]
+fn a_slower_movement_takes_a_run_over_without_a_stop() {
+    for (frame, delay) in pacings() {
+        for acts in [&[Act::Back][..], &[Act::StrafeRight], &[Act::StrafeLeft]] {
+            let note = format!("{frame} ms frames, answers {delay} ms late, {acts:?}");
+            let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+            play.run_up();
+            play.hold(acts);
+            let count = lasting(&play, 300);
+            play.frames(count);
+            assert_goes_on(&play, count, (19.0, RUN), &note);
+            play.settled(&note);
+        }
+        let note = format!("{frame} ms frames, answers {delay} ms late, walk");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.run_up();
+        play.hold(&[Act::Forward, Act::Walk]);
+        let count = lasting(&play, 300);
+        play.frames(count);
+        assert_goes_on(&play, count, (19.0, RUN), &note);
+        play.settled(&note);
+    }
+}
+
+#[test]
+fn a_new_speed_on_the_run_never_stops_it() {
+    for frame in [7, 16, 33] {
+        for factor in [0.6, 1.4] {
+            let note = format!("{frame} ms frames, {factor} times the speed");
+            let mut play = Play::new(zone(10.0), 13.0, frame, 0);
+            play.run_up();
+            play.regrant(factor);
+            let count = lasting(&play, 400);
+            play.frames(count);
+            let (low, high) = (factor.min(1.0) * RUN, factor.max(1.0) * RUN);
+            assert_goes_on(&play, count, (low * 0.99, high), &note);
+            assert_goes_on(&play, count / 4, (factor * RUN * 0.99, factor * RUN), &note);
+            play.settled(&note);
+        }
+    }
+}
+
+#[test]
+fn a_run_into_water_goes_on_to_its_edge_and_in() {
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut shore = stretch(-20.0, 40.0, 1.0);
+        shore.extend(stretch(-20.0, 400.0, -40.0));
+        let mut play = Play::new(over_water(shore), 4.0, frame, delay);
+        play.run_up();
+        let mut count = 0;
+        while play.shown.last().unwrap().at.y > 0.9 {
+            play.frames(1);
+            count += 1;
+            assert!(count < 400, "{note}");
+        }
+        // The frame that ends on the water is drawn slower.
+        let arrives = play.shown.pop().unwrap();
+        let count = play.since_ground();
+        assert_goes_on(&play, count, (RUN * 0.8, RUN), &note);
+        play.shown.push(arrives);
+        // The swim's first sample is a cycle long. The body comes to rest on
+        // the water meanwhile and does not stop short of it.
+        let falls = play.shown.len() - 1;
+        play.lasting(1000);
+        if delay == 0 {
+            assert!(
+                play.shown[falls..]
+                    .windows(2)
+                    .all(|pair| pair[0].at.distance(pair[1].at) > 0.001),
+                "{note}"
+            );
+        }
+        assert!(play.swims > 1, "{note}: {}", play.swims);
+        assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+    }
+}
+
+#[test]
+fn a_refused_sample_puts_the_player_back_and_they_go_on() {
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.run_up();
+        play.hold(&[Act::Forward, Act::StrafeLeft]);
+        play.refuse_next = true;
+        for _ in 0..200 {
+            if !play.refused.is_empty() && play.answers.is_empty() {
+                break;
+            }
+            play.frames(1);
+        }
+        assert_eq!(play.refused.len(), 1, "{note}");
+        play.refused.clear();
+        let before = play.session.position();
+        play.lasting(600);
+        let after = play.session.position();
+        assert!(
+            (after.x - before.x).hypot(after.y - before.y) > 5.0,
+            "{note}"
+        );
+        play.settled(&note);
+    }
+}
+
+#[test]
+fn a_hard_landing_among_small_ones_still_costs() {
+    let mut cliff = stretch(-20.0, 40.0, 100.0);
+    cliff.extend(stretch(-20.0, 400.0, 4.0));
+    let collision = over_water(cliff);
+    let mut play = Play::new(collision, 103.0, 16, 0);
+    play.run_up().frames(300);
+    assert!(play.shown.last().unwrap().at.y < 8.0);
+    assert_eq!(play.falls, 1);
+    play.settled("a cliff");
+}
+
+/// A ship's deck this high from 40 to 80, still, and its report.
+fn moor(play: &mut Play, height: f32) {
+    use eq_client_core::movement::{Carriers, CollisionInstance, CollisionMesh};
+    let deck = CollisionMesh::new(stretch(40.0, 80.0, height)).unwrap();
+    play.bench.collision.set_spawn_instances(vec![(
+        BOAT,
+        CollisionInstance::new(std::sync::Arc::new(deck), Vec3::ZERO, Quat::IDENTITY)
+            .unwrap()
+            .with_spawn_kind(eq_client_core::SpawnKind::Npc),
+    )]);
+    let mut carriers = Carriers::default();
+    let spawned = WorldEvent::Spawns(vec![boat()]);
+    let observed = carriers.observe(
+        &spawned,
+        eq_client_core::GameDialect::Titanium,
+        play.bench.now,
+    );
+    play.bench.news([spawned, WorldEvent::Carriers(observed)]);
+    play.ship = Some(carriers.latest(BOAT).unwrap().sample());
+}
+
+#[test]
+fn a_jump_onto_a_ships_deck_lands_and_rides() {
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut dock = stretch(-20.0, 40.0, 10.0);
+        dock.extend(stretch(-200.0, 200.0, -40.0));
+        let mut play = Play::new(over_water(dock), 13.0, frame, delay);
+        moor(&mut play, 9.0);
+        play.run_up();
+        while play.shown.last().unwrap().at.with_y(0.0).length() < 34.0 {
+            play.frames(1);
+        }
+        play.hold(&[Act::Forward, Act::Jump]).frames(1);
+        play.hold(&[Act::Forward]).lasting(1000);
+        assert_eq!(play.jumps, 1, "{note}");
+        play.settled(&note);
+        assert!(play.bench.controls.carrier.boat.is_some(), "{note}");
+        let rests = play.shown.last().unwrap().at;
+        assert!((rests.y - 12.0).abs() < 0.1, "{note}: {rests}");
+    }
+}
+
+/// Puts the rising lift's floor where it is by the end of this frame.
+fn lift_rises(bench: &mut Bench) {
+    use eq_client_core::{doors::Solidity, movement::CollisionMesh};
+    let rise = bench.online.world.doors().lift_offset(LIFT, bench.now);
+    let deck = CollisionMesh::new(stretch(40.0, 70.0, 4.0 + rise.unwrap_or(0.0))).unwrap();
+    bench.collision.set_door_obstacles_with(vec![(
+        LIFT,
+        std::sync::Arc::new(deck),
+        Solidity::BOTH,
+    )]);
+}
+
+const LIFT: u8 = 4;
+
+#[test]
+fn a_run_off_a_ledge_onto_a_rising_lift_rides_it() {
+    use eq_client_core::doors::{Door, DoorUpdate};
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut ledge = stretch(-20.0, 40.0, 10.0);
+        ledge.extend(stretch(-20.0, 200.0, 2.0));
+        let mut play = Play::new(over_water(ledge), 13.0, frame, delay);
+        play.scene = lift_rises;
+        play.bench.lifts = Some(std::collections::BTreeMap::from([(
+            LIFT,
+            (Vec3::ZERO, 310.0),
+        )]));
+        play.run_up();
+        while play.shown.last().unwrap().at.with_y(0.0).length() < 36.0 {
+            play.frames(1);
+        }
+        play.bench.news([
+            WorldEvent::Doors(DoorUpdate::Spawn(vec![Door {
+                id: LIFT,
+                model: "LIFT".into(),
+                position: WorldPosition::default(),
+                incline: 0,
+                size: 100,
+                open_type: 59,
+                state_at_spawn: 0,
+                invert_state: 0,
+                parameter: 90,
+                action: None,
+            }])),
+            WorldEvent::Doors(DoorUpdate::Move {
+                id: LIFT,
+                action: 2,
+            }),
+        ]);
+        while play.shown.last().unwrap().at.with_y(0.0).length() < 50.0 {
+            play.frames(1);
+        }
+        play.hold(&[]).lasting(1500);
+        assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+        let lift = play
+            .bench
+            .online
+            .world
+            .doors()
+            .lift_offset(LIFT, play.bench.now);
+        let (feet, deck) = (play.shown.last().unwrap().at.y - 3.0, 4.0 + lift.unwrap());
+        // Drawn up to one sample behind, however late the answers are.
+        let behind = 9.0 * (0.3 + 2.0 * play.delay.as_secs_f32());
+        assert!(
+            (deck - behind..=deck + 0.1).contains(&feet),
+            "{note}: {feet} on {deck}"
+        );
+    }
+}
+
+#[test]
+fn following_takes_over_from_a_run_and_a_strafe() {
+    for (frame, delay) in pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.run_up();
+        play.hold(&[Act::Forward, Act::StrafeLeft]).lasting(250);
+        let friend = play.shown.last().unwrap().at + Vec3::X * 60.0;
+        play.bench.online.spawn_entry(
+            5,
+            eq_client_core::SpawnState {
+                name: "Friend".into(),
+                position: world_position(friend.to_array(), 0.0),
+                ..crate::bench::session::pet(5, 0)
+            },
+        );
+        play.bench.online.select_target(Some(5));
+        play.bench.follow_asked = Some(FollowAsked);
+        play.hold(&[]).lasting(3000);
+        assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+        let left = play.shown.last().unwrap().at.distance(friend);
+        assert!(left < 25.0, "{note}: {left} from them");
+    }
+}
+
+/// A generated walk: keys, headings, frame lengths and delays at random, over
+/// steps, a ledge and level ground.
+#[test]
+fn no_mix_of_keys_is_refused() {
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = move |below: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % below
+    };
+    let keys = [
+        Act::Forward,
+        Act::Back,
+        Act::StrafeLeft,
+        Act::StrafeRight,
+        Act::TurnLeft,
+        Act::TurnRight,
+        Act::Jump,
+        Act::Walk,
+    ];
+    for case in 0..60 {
+        let mut ground = floor(0.0).to_vec();
+        for step in 0..12_u8 {
+            let near = 20.0 + 4.0 * f32::from(step);
+            ground.extend(stretch(near, 90.0, f32::from(step + 1) * 1.5));
+        }
+        let collision = over_water(ground);
+        let mut play = Play::new(
+            collision,
+            3.0,
+            5 + next(40),
+            [0, 50, 200][usize::try_from(next(3)).unwrap()],
+        );
+        play.forgives = true;
+        for change in 0..40 {
+            let held: Vec<_> = keys
+                .into_iter()
+                .filter(|act| next(10) < if *act == Act::Forward { 7 } else { 2 })
+                .collect();
+            play.frame = Duration::from_millis(5 + next(60));
+            play.hold(&held)
+                .frames(1 + usize::try_from(next(12)).unwrap());
+            assert!(
+                play.refused.is_empty(),
+                "case {case}, change {change}, {held:?}: {:?}",
+                play.refused
+            );
+        }
+        play.settled(&format!("case {case}"));
+    }
+}
+
+#[test]
+fn a_grant_that_ends_movement_ends_it_at_once() {
+    let mut play = Play::new(zone(10.0), 13.0, 16, 0);
+    play.run_up();
+    play.hold(&[Act::Forward, Act::StrafeLeft]).frames(5);
+    let none = MotionGrant {
+        units_per_second: None,
+        ..play.bench.controls.speeds()
+    };
+    let root = play.bench.online.world.generation().root();
+    play.bench.controls.grant(none, root);
+    play.frames(1);
+    let stands = play.shown.last().unwrap().at;
+    let session: WorldPosition = play.session.position();
+    let accepted = Vec3::from_array(eq_client_core::render_position(session));
+    assert!(stands.distance(accepted) < 0.01, "{stands} {accepted}");
+    play.frames(20);
+    assert_eq!(play.shown.last().unwrap().at, stands);
+}
+
+/// A run with a strafe goes faster than any one movement, and a jump or a turn
+/// takes its name away. Tried at moments all through the time between two
+/// words.
+#[test]
+fn a_jump_or_a_turn_out_of_a_run_and_a_strafe_is_never_refused() {
+    let moments = [4, 7, 10].into_iter().flat_map(|frame| {
+        [0, 200]
+            .into_iter()
+            .flat_map(move |delay| (200..310).step_by(13).map(move |held| (frame, delay, held)))
+    });
+    for (frame, delay, held) in moments {
+        for keys in [
+            &[Act::Forward, Act::StrafeRight, Act::Jump][..],
+            &[Act::Forward, Act::TurnLeft],
+            &[Act::Forward, Act::StrafeRight, Act::TurnLeft],
+        ] {
+            let note = format!("{frame} ms frames, answers {delay} ms late, {held} ms, {keys:?}");
+            let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+            play.run_up();
+            play.hold(&[Act::Forward, Act::StrafeRight]).lasting(held);
+            let from = play.shown.len();
+            play.hold(keys).lasting(200);
+            // The run catches up with the diagonal at half its pace.
+            if delay == 0 {
+                assert_goes_on(&play, lasting(&play, 200), (RUN * 0.45, 33.5), &note);
+            }
+            play.lasting(400);
+            assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+            if keys.contains(&Act::Jump) {
+                assert_eq!(play.jumps, 1, "{note}");
+                let height = |shown: &Shown| shown.at.y;
+                let top = play.shown[from..].iter().map(height).fold(0.0, f32::max);
+                assert!(top > 18.0, "{note}: {top}");
+            }
+        }
+    }
+}
+
+/// The session counts a jump's rise until a sample long enough after it. A
+/// jump that lands at once on a stair leaves none, and the run after it has
+/// to start on the older path.
+#[test]
+fn a_run_after_a_jump_cut_short_by_a_stair_is_taken() {
+    let mut short = 0;
+    for (frame, delay) in [(16, 0), (16, 50), (33, 0), (33, 50)] {
+        for at in 26..38_u8 {
+            let note = format!("{frame} ms frames, answers {delay} ms late, jump {at}");
+            let mut ground = floor(0.0).to_vec();
+            ground.extend(stretch(40.0, 200.0, 1.5));
+            let mut play = Play::new(over_water(ground), 3.0, frame, delay);
+            play.run_up();
+            while play.shown.last().unwrap().at.with_y(0.0).length() < 30.0 + f32::from(at) * 0.25 {
+                play.frames(1);
+            }
+            play.hold(&[Act::Forward, Act::Jump]).frames(1);
+            play.hold(&[]).lasting(100);
+            short += usize::from((play.shown.last().unwrap().at.y - 4.5).abs() < 0.01);
+            play.lasting(400);
+            let from = play.session.position();
+            play.hold(&[Act::Forward]).lasting(500);
+            let to = play.session.position();
+            assert!((to.x - from.x).hypot(to.y - from.y) > 5.0, "{note}");
+            play.settled(&note);
+        }
+    }
+    assert!(short > 10, "{short}");
+}
