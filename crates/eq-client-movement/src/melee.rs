@@ -206,7 +206,7 @@ impl Assist {
                 return None;
             }
         };
-        if !(body.seconds.is_finite() && (0.0..=0.25).contains(&body.seconds)) {
+        if !(body.seconds.is_finite() && (0.0..=crate::MAX_CYCLE).contains(&body.seconds)) {
             self.clear();
             held("sample_interval");
             return None;
@@ -306,7 +306,7 @@ impl Assist {
         // target recession. This is a local planning allowance, not measured
         // server latency or extra reach. Keep the old minimum and cap the
         // reserve at half the envelope so no body overlap is demanded.
-        let seconds = body.seconds.clamp(0.1, 0.25);
+        let seconds = body.seconds.clamp(0.1, crate::MAX_CYCLE);
         let reserve = ((body.speeds.0.max(0.) + receding_speed) * seconds)
             .max(1_f32.min(reach * 0.1))
             .min(reach * 0.5);

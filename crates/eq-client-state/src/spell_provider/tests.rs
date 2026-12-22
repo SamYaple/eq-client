@@ -428,8 +428,11 @@ fn a_knight_special_waits_the_installed_recast() {
 }
 
 #[test]
-fn an_effect_total_sums_the_spells_values_at_the_casters_level() {
-    use eq_client_core::vision::SightCatalog;
+fn an_effect_total_counts_every_buff_as_the_programs_cache_does() {
+    use eq_client_core::{
+        Buff, SpellEffect,
+        vision::{Application, SightCatalog},
+    };
     // Spell 1 lasts 50 ticks and gives SPA 0xe7 twice (5, and 2 per
     // level) and SPA 0xc3 once; spell 2 gives SPA 0xe7 at once.
     let text = (1..=2)
@@ -455,15 +458,50 @@ fn an_effect_total_sums_the_spells_values_at_the_casters_level() {
         .join("\n");
     let definitions = Definitions::parse(&text, &eq_client_assets::spells::Layout::TITANIUM).into();
     let sight = SightProvider::from_definitions(Binding::new(Policy::Installed), definitions);
-    assert_eq!(sight.effect_total(1, 10, false, 0xe7), 25);
-    assert_eq!(sight.effect_total(1, 10, true, 0xe7), 25);
-    assert_eq!(sight.effect_total(1, 10, true, 0xc3), 40);
-    assert_eq!(sight.effect_total(1, 10, true, 0x125), 0);
-    // A landing of a spell that doesn't last counts nothing; its buff does.
-    assert_eq!(sight.effect_total(2, 10, true, 0xe7), 0);
-    assert_eq!(sight.effect_total(2, 10, false, 0xe7), 5);
-    // A spell the file lacks gives 0.
-    assert_eq!(sight.effect_total(99, 10, false, 0xe7), 0);
+    let buff = |spell_id, effect_type, bard_modifier| Buff {
+        spell_id,
+        caster_level: 10,
+        effect_type,
+        bard_modifier,
+        duration_ticks: 10,
+        counters: 0,
+        caster_id: 0,
+    };
+    let landing = |spell_id| SpellEffect {
+        target_id: 7,
+        caster_id: 7,
+        caster_level: 10,
+        // Left out: it counts only for a Bard, which this can't tell.
+        instrument_modifier: 21,
+        spell_id,
+        spell_level: 1,
+        effect_flag: 4,
+        push: None,
+    };
+    let total = |buffs: &[Buff], landings: &[SpellEffect], spa| {
+        let carried: Vec<_> = buffs
+            .iter()
+            .map(Application::Record)
+            .chain(landings.iter().map(Application::Landing))
+            .collect();
+        sight.effect_total(&carried, spa)
+    };
+    assert_eq!(total(&[], &[], 0xe7), 0);
+    assert_eq!(total(&[buff(1, 2, 10)], &[], 0xe7), 25);
+    assert_eq!(total(&[], &[landing(1)], 0xe7), 25);
+    assert_eq!(total(&[], &[landing(1)], 0x125), 0);
+    // A landing of a spell that doesn't last adds nothing; a slot does.
+    assert_eq!(total(&[], &[landing(2)], 0xe7), 0);
+    assert_eq!(total(&[buff(2, 2, 10)], &[], 0xe7), 5);
+    // A spell nobody knows adds nothing to the rest.
+    assert_eq!(total(&[buff(99, 2, 10), buff(2, 2, 10)], &[], 0xe7), 5);
+    // Two copies add up, except in the stun resist, which keeps the best.
+    let twice = [buff(1, 2, 10), buff(1, 2, 10)];
+    assert_eq!(total(&twice, &[], 0xe7), 50);
+    assert_eq!(total(&twice, &[], 0xc3), 40);
+    // A record of type 4 takes a sum away, and an instrument scales both.
+    assert_eq!(total(&[buff(2, 4, 10)], &[], 0xe7), -5);
+    assert_eq!(total(&[buff(1, 4, 20)], &[], 0xc3), 80);
 }
 
 #[test]

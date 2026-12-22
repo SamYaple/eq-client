@@ -1123,7 +1123,7 @@ impl ClientWorld {
                     news.ignore(Ignored::Unexpected);
                 }
             }
-            ZoningAnswer::LineZones { zones } => {
+            ZoningAnswer::LineZones { zones, .. } => {
                 if self.accepts_zone_entry_news() {
                     if self.zone.line_zones.destinations != *zones {
                         self.zone.line_zones.destinations.clone_from(zones);

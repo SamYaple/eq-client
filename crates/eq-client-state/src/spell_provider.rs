@@ -1,6 +1,11 @@
 //! Installed-provider lifetime and transactional P99 replay, independent of zones.
-use eq_client_assets::spells::{Definition, Definitions, ReplayProjection};
-use eq_client_core::spell_tables::{Binding, Envelope, Event, Fact, SpellId, Stage, Table, Update};
+use crate::generations::SIGHT_CATALOG;
+use eq_client_assets::spells::{Definition, Definitions, Mechanics, ReplayProjection};
+use eq_client_core::{
+    buffs::{Carried, total_with},
+    spell_tables::{Binding, Envelope, Event, Fact, SpellId, Stage, Table, Update},
+    vision::{Application, SightCatalog},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -39,18 +44,22 @@ impl std::fmt::Debug for SightProvider {
     }
 }
 
-impl eq_client_core::vision::SightCatalog for SightProvider {
+/// Whether a spell cast at this level leaves a buff.
+fn lasts(mechanics: &Mechanics, caster_level: u16) -> bool {
+    !matches!(
+        mechanics.base_duration(caster_level),
+        None | Some(eq_client_assets::spells::BaseDuration::Ticks(0))
+    )
+}
+
+impl SightCatalog for SightProvider {
     fn sees_invisible(&self, spell_id: u32, caster_level: u16, landed: bool) -> bool {
         let provider = eq_client_core::locks::lock(&self.0);
         provider
             .get(spell_id)
             .and_then(|spell| spell.mechanics.as_ref())
             .is_some_and(|mechanics| {
-                (!landed
-                    || !matches!(
-                        mechanics.base_duration(caster_level),
-                        None | Some(eq_client_assets::spells::BaseDuration::Ticks(0))
-                    ))
+                (!landed || lasts(mechanics, caster_level))
                     && mechanics.effects.iter().any(|effect| {
                         effect.id == 13
                             && effect
@@ -60,34 +69,39 @@ impl eq_client_core::vision::SightCatalog for SightProvider {
             })
     }
 
-    /// The total of an SPA's values the spell gives at the caster's level
-    /// (the program's buff sum 0x417b9c, read R49-50b), for the session's
-    /// hit roll: the stun-bash chance and the two stun saves. A landing
-    /// counts only for a spell that lasts, as for See Invisible. 0 where
-    /// the spell isn't known.
-    fn effect_total(&self, spell_id: u32, caster_level: u16, landed: bool, spa: u16) -> i32 {
+    /// The total of an SPA over the player's buffs, for the session's hit
+    /// roll: the stun-bash chance and the two stun saves. Each amount and how
+    /// they come together are [`Carried`]'s and [`total_with`]'s rule. A
+    /// landing counts only for a spell that lasts, as for See Invisible. What
+    /// can't be worked out adds 0.
+    fn effect_total(&self, carried: &[Application<'_>], spa: u16) -> i32 {
         let provider = eq_client_core::locks::lock(&self.0);
-        provider
-            .get(spell_id)
-            .and_then(|spell| spell.mechanics.as_ref())
-            .filter(|mechanics| {
-                !landed
-                    || !matches!(
-                        mechanics.base_duration(caster_level),
-                        None | Some(eq_client_assets::spells::BaseDuration::Ticks(0))
-                    )
-            })
-            .map_or(0, |mechanics| {
-                mechanics
-                    .effects
-                    .iter()
-                    .filter(|effect| effect.id == u32::from(spa))
-                    .filter_map(|effect| effect.base_magnitude(caster_level))
-                    .fold(0_i64, i64::saturating_add)
-                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
-                    .try_into()
-                    .unwrap_or_default()
-            })
+        let spa = u32::from(spa);
+        let mut total = 0;
+        for application in carried {
+            let (carried, landed_at) = match application {
+                Application::Record(buff) => (Carried::record(buff), None),
+                Application::Landing(effect) => {
+                    (Carried::landed(effect), Some(effect.caster_level))
+                }
+            };
+            let Some(mechanics) = provider
+                .get(carried.spell())
+                .and_then(|spell| spell.mechanics.as_ref())
+            else {
+                continue;
+            };
+            if landed_at.is_some_and(|level| !lasts(mechanics, level)) {
+                continue;
+            }
+            for effect in mechanics.effects.iter().filter(|effect| effect.id == spa) {
+                let amount = carried.amount(SIGHT_CATALOG, spa, effect.formula, |level| {
+                    effect.base_magnitude(level)
+                });
+                total = total_with(spa, total, amount.unwrap_or(0));
+            }
+        }
+        i32::try_from(total.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or_default()
     }
 
     /// The spell's installed recast (field 15), which the Titanium program's

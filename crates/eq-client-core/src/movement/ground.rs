@@ -9,7 +9,6 @@ use std::time::Duration;
 const DRAG: f32 = 0.625;
 const INPUT: f32 = 0.8;
 const OWN_CLEAR: f32 = 0.01;
-const FRAME_CAP: f32 = 0.15;
 /// Locally owned ordinary dry position and horizontal velocity.
 ///
 /// The Titanium read (6.670/253) supplies the per-frame drag/input recurrence,
@@ -211,7 +210,7 @@ impl GroundMotion {
                 velocity *= 1.0 - f32::EPSILON;
             }
         }
-        let seconds = elapsed.as_secs_f32().min(FRAME_CAP);
+        let seconds = elapsed.min(super::FRAME_CAP).as_secs_f32();
         let proposed = self.position + (velocity * seconds).as_dvec3();
         let target = proposed.as_vec3();
         // Keep the ordinary water-entry handback: a grounded sweep can stop

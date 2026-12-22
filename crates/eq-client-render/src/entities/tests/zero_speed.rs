@@ -59,6 +59,7 @@ fn zone_entry_spawn(kind: u8, mode: u8, z: u16) -> eq_client_core::SpawnState {
     record[340..344].copy_from_slice(&5u32.to_le_bytes());
     eq_network_game::world::titanium_spawns(&record)
         .unwrap()
+        .spawns
         .remove(0)
 }
 

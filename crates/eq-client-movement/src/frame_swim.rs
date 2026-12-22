@@ -364,9 +364,10 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         }
         let (input, heading) = observed.expect("checked input");
         let last = owner.last_observed.replace(now).unwrap_or(now);
-        let seconds = now.saturating_duration_since(last).as_secs_f32();
+        let elapsed = now.saturating_duration_since(last);
+        let seconds = elapsed.as_secs_f32();
         // Freeze a stalled prefix. Never catch up the unobserved time later.
-        if seconds > 0.15 {
+        if elapsed > eq_client_core::movement::FRAME_CAP {
             let stopped = owner.stall.map_or(last, |(start, _)| start);
             owner.stall = Some((stopped, now));
             return true;

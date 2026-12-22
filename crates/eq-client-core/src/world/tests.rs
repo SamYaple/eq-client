@@ -1003,6 +1003,7 @@ fn a_corpse_seen_dying_is_named_as_one_first_seen_dead() {
         record[340..344].copy_from_slice(&id.to_le_bytes());
         eq_network_game::world::titanium_spawns(&record)
             .unwrap()
+            .spawns
             .remove(0)
     };
     let mut world = admitted();

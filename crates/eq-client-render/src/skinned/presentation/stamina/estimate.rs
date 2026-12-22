@@ -37,7 +37,7 @@ fn add_equipment(
     let inventory = world.worker_inventory();
     if !inventory.received()
         || inventory.stale()
-        || inventory.equipment_stats_uncertain()
+        || inventory.equipment_history_uncertain()
         || player.level == 0
     {
         return;
@@ -52,7 +52,9 @@ fn add_equipment(
         let Ok(bit) = u32::try_from(slot.0) else {
             continue;
         };
-        if item.slot != slot
+        if item.is_unreadable()
+            || item.augmented()
+            || item.slot != slot
             || item.bag_slots != 0
             || item.details.slots & (1 << bit) == 0
             || resources::usable_by(&item.details, class, player.race) != Some(true)

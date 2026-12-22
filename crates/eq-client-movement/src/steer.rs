@@ -5,8 +5,8 @@ use super::enter::Entered;
 use super::ready::Ready;
 use super::{
     Act, ActSet, Capability, Crouch, Drawn, Duration, InputReads, InputWrites, Instant, Keyboard,
-    MotionInput, Notice, TOO_TIRED_TO_JUMP, Vec3, arc, boats, debug, frame, jump_too_soon,
-    key_turn, melee, swim_stroke, too_tired_to_jump, turn_cap,
+    MotionInput, Notice, TOO_TIRED_TO_JUMP, Vec3, arc, boats, debug, frame, key_turn, melee,
+    swim_stroke, too_tired_to_jump, turn_cap,
 };
 
 /// What a frame knows once its keys are read and its facing is turned.
@@ -139,10 +139,7 @@ fn jump(
     shoreline_active: bool,
 ) {
     let Entered {
-        client,
-        detached,
-        flying,
-        ..
+        detached, flying, ..
     } = *entered;
     let Ready {
         focused,
@@ -165,11 +162,12 @@ fn jump(
     }
     // Held until the next sample; jumps rise and fall like falls, so only
     // where the session takes both, and no sooner after the last than the
-    // installed client allows. A rooted player's jump is refused where the
+    // generation's program allows. A rooted player's jump is refused where the
     // generation's program refuses it (read R22 c): the press is dropped.
     // Nor does a seated player or a looter jump, and nothing stands them for
     // it: the jump waits on the can-move flag, which only standing and
     // ducking pass (read R19 c; the Mac-era client inferred, 6.600).
+    let gate = online.world().generation().jump_gate();
     match frame::jump(frame::JumpFacts {
         focused,
         pressed: keys.pressed(Act::Jump),
@@ -179,17 +177,13 @@ fn jump(
         stunned: online.world().is_stunned(),
         lying,
         posture,
-        only_standing_or_ducking: online
-            .world()
-            .generation()
-            .jump_gate()
-            .only_standing_or_ducking,
+        only_standing_or_ducking: gate.only_standing_or_ducking,
         rooted: controls.granted.speed == Some(0.0),
         root_jumps: online.world().generation().root().jumps,
         airborne: controls.vertical.airborne.is_some(),
         crouching: controls.vertical.crouch.is_some(),
         offered: online.world().can(Capability::Jumping),
-        too_soon: jump_too_soon(client, controls.vertical.last_jump, now),
+        too_soon: gate.too_soon(controls.vertical.last_jump, now),
         too_tired: too_tired_to_jump(
             online.world().vitals().endurance,
             resources.map(|(_, endurance)| endurance),

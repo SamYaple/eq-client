@@ -6,7 +6,7 @@ pub use eq_network_game::buffs::{
     scale_instrument_effect,
 };
 mod carried;
-pub use carried::{Carried, Landed};
+pub use carried::{Carried, Landed, total_with};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},

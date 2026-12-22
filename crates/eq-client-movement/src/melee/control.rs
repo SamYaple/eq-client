@@ -317,7 +317,7 @@ impl Assist {
         if self.lock.phase == orbit::Phase::Suspended {
             return None;
         }
-        if !(body.seconds.is_finite() && body.seconds > 0. && body.seconds <= 0.25) {
+        if !(body.seconds.is_finite() && body.seconds > 0. && body.seconds <= crate::MAX_CYCLE) {
             self.suspend("sample_interval");
             return None;
         }

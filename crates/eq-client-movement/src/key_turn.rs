@@ -127,7 +127,7 @@ impl Facing {
         } else {
             now.saturating_duration_since(self.observed)
         }
-        .min(Duration::from_millis(150))
+        .min(eq_client_core::movement::FRAME_CAP)
         .as_secs_f32();
         self.observed = now;
         self.consumed = true;

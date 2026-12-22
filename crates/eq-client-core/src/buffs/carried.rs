@@ -35,6 +35,34 @@ const fn keeps_strongest(effect: u32) -> bool {
     )
 }
 
+/// Whether an instrument leaves the effect's amount alone. The cache takes the
+/// two hastes and the third with their own logic before it scales the rest
+/// (0x4102a6).
+const fn unscaled(effect: u32) -> bool {
+    matches!(effect, 0x0b | 0x62 | 0x77)
+}
+
+/// Whether the amount is a penalty to a resist: fire, cold, poison, disease or
+/// magic. The cache raises one by half on a server with player killing
+/// (0x4104dd to 0x410548).
+const fn resist_penalty(effect: u32, amount: i64) -> bool {
+    matches!(effect, 46..=50) && amount < 0
+}
+
+/// An effect's total with one more amount in it. Most amounts add up; where
+/// the program keeps the strongest, the worst penalty wins, and without a
+/// penalty the best gain.
+#[must_use]
+pub fn total_with(effect: u32, total: i64, amount: i64) -> i64 {
+    if !keeps_strongest(effect) {
+        total.saturating_add(amount)
+    } else if total < 0 || amount < 0 {
+        total.min(amount)
+    } else {
+        total.max(amount)
+    }
+}
+
 /// How a carried spell's amounts count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Direction {
@@ -53,6 +81,7 @@ pub struct Carried {
     instrument: u32,
     direction: Direction,
     settled: bool,
+    penalties_raised: bool,
 }
 
 impl Carried {
@@ -72,6 +101,7 @@ impl Carried {
             instrument: NEUTRAL,
             direction: Direction::AsWritten,
             settled: true,
+            penalties_raised: false,
         })
     }
 
@@ -88,6 +118,17 @@ impl Carried {
                 _ => Direction::AsWritten,
             },
             settled: true,
+            penalties_raised: false,
+        }
+    }
+
+    /// A landing where nothing is known of its caster. Its instrument is left
+    /// out: the program scales by it only for a Bard's spell.
+    #[must_use]
+    pub fn landed(effect: &SpellEffect) -> Self {
+        Self {
+            instrument: NEUTRAL,
+            ..Self::landing(effect, None)
         }
     }
 
@@ -100,7 +141,17 @@ impl Carried {
             instrument: effect.instrument_modifier,
             direction: held.map_or(Direction::AsWritten, |held| held.direction),
             settled: false,
+            penalties_raised: false,
         }
+    }
+
+    /// The buff on a server with this player killing ruleset
+    /// ([`crate::world::ClientWorld::pvp_rule`]), which only a total of
+    /// resists asks for.
+    #[must_use]
+    pub const fn under_pvp_rule(mut self, rule: u32) -> Self {
+        self.penalties_raised = rule != 0;
+        self
     }
 
     /// The spell.
@@ -123,11 +174,11 @@ impl Carried {
         matches!(self.instrument, 0 | NEUTRAL)
     }
 
-    /// Whether its record counts the other way ([`Self::amount`] already
-    /// does).
+    /// Whether its effects are known to count as the spell writes them, for
+    /// one that has no amount to turn round ([`Self::amount`] already does).
     #[must_use]
-    pub fn reversed(&self) -> bool {
-        self.direction == Direction::Reversed
+    pub fn as_written(&self) -> bool {
+        self.direction == Direction::AsWritten
     }
 
     /// What one of its effects adds, None where that can't be worked out.
@@ -146,7 +197,17 @@ impl Carried {
         if matches!(formula, 60 | 70) || (self.level == 0 && !matches!(formula, 0 | 100)) {
             return None;
         }
-        let amount = scale_instrument_effect(dialect, at_level(self.level)?, self.instrument)?;
+        let written = at_level(self.level)?;
+        let amount = if unscaled(effect) {
+            written
+        } else {
+            scale_instrument_effect(dialect, written, self.instrument)?
+        };
+        let amount = if self.penalties_raised && resist_penalty(effect, amount) {
+            amount.checked_add(amount / 2)?
+        } else {
+            amount
+        };
         match self.direction {
             Direction::AsWritten => Some(amount),
             Direction::Reversed if keeps_strongest(effect) => Some(amount),
@@ -230,7 +291,7 @@ mod tests {
         for (record_type, expected) in [(2, Some(30)), (4, Some(-30)), (0, None)] {
             let carried = Carried::record(&buff(record_type, 20, 10));
             assert_eq!(amount(carried, Titanium, 102), expected);
-            assert_eq!(carried.reversed(), record_type == 4);
+            assert_eq!(carried.as_written(), record_type == 2);
         }
         // The instrument scales the amount before it is turned round.
         let song = Carried::record(&buff(4, 20, 21));
@@ -251,6 +312,24 @@ mod tests {
     }
 
     #[test]
+    fn an_effect_kept_by_strength_takes_the_worst_penalty_or_the_best_gain() {
+        let total = |effect, amounts: &[i64]| {
+            amounts
+                .iter()
+                .fold(0, |total, amount| total_with(effect, total, *amount))
+        };
+        for (amounts, summed, strongest) in [
+            (&[10, 25, 10][..], 45, 25),
+            (&[10, -5, -20, 30], 15, -20),
+            (&[], 0, 0),
+        ] {
+            assert_eq!(total(STRENGTH, amounts), summed);
+            assert_eq!(total(3, amounts), strongest);
+            assert_eq!(total(195, amounts), strongest);
+        }
+    }
+
+    #[test]
     fn a_missing_level_leaves_only_fixed_amounts_known() {
         let carried = Carried::record(&buff(2, 0, 10));
         assert_eq!(amount(carried, GameDialect::Titanium, 100), Some(10));
@@ -266,6 +345,33 @@ mod tests {
         let song = Carried::record(&buff(2, 20, 21));
         assert_eq!(amount(song, GameDialect::Titanium, 100), Some(21));
         assert_eq!(amount(song, GameDialect::EqMac, 100), None);
+    }
+
+    #[test]
+    fn an_instrument_leaves_the_hastes_as_they_are() {
+        let song = Carried::record(&buff(2, 20, 21));
+        let amount = |effect| song.amount(GameDialect::Titanium, effect, 100, |_| Some(10));
+        for unscaled in [0x0b, 0x62, 0x77] {
+            assert_eq!(amount(unscaled), Some(10), "{unscaled}");
+        }
+        assert_eq!(amount(3), Some(21));
+    }
+
+    #[test]
+    fn player_killing_raises_a_penalty_to_a_resist_by_half() {
+        let amount = |rule, effect, value| {
+            Carried::record(&buff(2, 20, 10))
+                .under_pvp_rule(rule)
+                .amount(GameDialect::Titanium, effect, 100, |_| Some(value))
+        };
+        for resist in 46..=50 {
+            assert_eq!(amount(0, resist, -5), Some(-5), "{resist}");
+            assert_eq!(amount(4, resist, -5), Some(-7), "{resist}");
+            assert_eq!(amount(4, resist, 5), Some(5), "{resist}");
+        }
+        for other in [45, 51, 111] {
+            assert_eq!(amount(4, other, -5), Some(-5), "{other}");
+        }
     }
 
     #[test]

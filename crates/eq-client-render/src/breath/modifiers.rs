@@ -63,10 +63,10 @@ fn project(
     let mut result = Effects::default();
     for effect in effects {
         if effect.id == 40 {
-            // Divine Aura can suppress the native environmental send. What a
-            // record that counts the other way does is unread.
+            // Divine Aura can suppress the native environmental send. What it
+            // does in a record that counts another way is unread.
             if need != Need::Breathing {
-                if carried.reversed() {
+                if !carried.as_written() {
                     return None;
                 }
                 result.invulnerable = true;
@@ -243,8 +243,9 @@ pub(super) fn read(
         }
     }
     let buffs = world.buffs();
+    let pvp = world.pvp_rule();
     for buff in buffs.carried().ok_or(Unavailable::BuffSlots)? {
-        combined.add(spell(spells, &buff, dialect, need)?);
+        combined.add(spell(spells, &buff.under_pvp_rule(pvp), dialect, need)?);
     }
     for landing in buffs.landings().filter(|landing| !landing.slotted) {
         // A known native slot model preserves the old record on a refused
@@ -255,7 +256,7 @@ pub(super) fn read(
         } else {
             landing.received
         };
-        let effect = spell(spells, &carried, dialect, need)?;
+        let effect = spell(spells, &carried.under_pvp_rule(pvp), dialect, need)?;
         // A landing without a slot may replace a contributor. Additive
         // capacity cannot be established until the slot report settles.
         if effect.stamina != 0 || effect.breath_level != 0 {

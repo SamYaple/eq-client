@@ -2035,7 +2035,7 @@ fn throttled_taps_survive_until_one_sample_but_not_focus_loss_or_expiry() {
 }
 
 #[test]
-fn each_client_falls_by_its_own_physics_and_spaces_its_jumps_its_own_way() {
+fn each_client_falls_by_its_own_physics() {
     // Titanium reads the same header field with the same step and air.
     let titanium = climbing(
         physics(InstalledClient::Titanium, Some(1.0)),
@@ -2120,14 +2120,6 @@ fn each_client_falls_by_its_own_physics_and_spaces_its_jumps_its_own_way() {
         .abs()
             < f32::EPSILON
     );
-    let now = Instant::now();
-    let ago = |ms| now.checked_sub(Duration::from_millis(ms));
-    assert!(jump_too_soon(InstalledClient::Titanium, ago(1500), now));
-    assert!(!jump_too_soon(InstalledClient::Titanium, ago(1501), now));
-    assert!(!jump_too_soon(InstalledClient::Titanium, None, now));
-    // The Mac-era client waits 1.5 s.
-    assert!(jump_too_soon(InstalledClient::EqMac, ago(1500), now));
-    assert!(!jump_too_soon(InstalledClient::EqMac, ago(1501), now));
 }
 
 #[test]

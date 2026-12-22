@@ -2289,15 +2289,15 @@ pub struct MeleeObservations {
     pub proposals: u64,
 }
 
-/// Longest span one proposal may cover; the session admits up to 0.25 s per sample.
-pub const MAX_CYCLE_DURATION: Duration = Duration::from_millis(250);
+/// Longest span one proposal may cover: the most the session admits.
+pub const MAX_CYCLE_DURATION: Duration = eq_client_core::movement::MAX_SAMPLE_INTERVAL;
 /// [`MAX_CYCLE_DURATION`] in seconds.
 pub const MAX_CYCLE: f32 = MAX_CYCLE_DURATION.as_secs_f32();
 /// The shortest time between an accepted sample and the next one sent.
 pub const START_CYCLE_DURATION: Duration = Duration::from_millis(100);
 /// The shortest time between an accepted sample and one that launches a
 /// jump: the session's least sample interval, one program step.
-pub const JUMP_CYCLE_DURATION: Duration = Duration::from_millis(50);
+pub const JUMP_CYCLE_DURATION: Duration = eq_client_core::movement::MIN_SAMPLE_INTERVAL;
 
 /// The lower of each speed of two grants, as the sample that straddles a
 /// change made in place may ask (`Controls::grant`). A mode either grant
@@ -3405,15 +3405,6 @@ pub fn too_tired_to_jump(endurance: Option<u32>, maximum: Option<u32>) -> bool {
 /// one, nothing is taken off and the server's report shows the cost.
 pub fn jump_endurance(maximum: u32) -> u32 {
     (maximum / 10).min(50)
-}
-
-/// Whether a jump at `now` comes within the client's spacing after the
-/// last one.
-pub fn jump_too_soon(client: InstalledClient, last: Option<Instant>, now: Instant) -> bool {
-    client
-        .jump_spacing()
-        .zip(last)
-        .is_some_and(|(spacing, last)| now.saturating_duration_since(last) <= spacing)
 }
 
 /// Use the same landing hooks for ordinary steps and the pad's first step.

@@ -172,7 +172,7 @@ impl SurfaceClock {
     ) -> Result<Self, SurfaceDecline> {
         if !stroke.seconds.is_finite()
             || stroke.seconds <= 0.
-            || stroke.seconds > 0.25
+            || stroke.seconds > super::MAX_SAMPLE_INTERVAL.as_secs_f32()
             || !stroke.height.is_finite()
             || stroke.height < 1.
             || !feet.is_finite()

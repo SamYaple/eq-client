@@ -9,7 +9,11 @@
 use crate::{online::OnlineState, outbox::Outbox};
 use bevy::prelude::*;
 use eq_client_assets::spells::Effect;
-use eq_client_core::{ClientCommand, GameDialect, buffs::Carried, world::ClientWorld};
+use eq_client_core::{
+    ClientCommand, GameDialect,
+    buffs::{Carried, total_with},
+    world::ClientWorld,
+};
 use eq_client_core::{
     EqMacFatigueInputs, SpeedInputState, SpeedInputUnavailable as Missing, SpeedInputs,
 };
@@ -17,6 +21,8 @@ use eq_client_core::{movement::MotionCommand, qol::Fix, stamp::Stamp};
 
 /// The spell effect that roots its target.
 const ROOT: u32 = 99;
+/// Movement speed, a gain or a snare.
+const MOVEMENT: u32 = 3;
 
 /// Whether the movement inputs leave a root out: the player's Ignore Roots
 /// setting ([`Fix::IgnoreRoots`]), where the session offers gameplay
@@ -62,11 +68,7 @@ impl Modifiers {
     /// the cache 0x41002f builds, writer 0x410fdb; `EQMac` 0x4c6b6d, writer
     /// 0x4caaba; program reads 11-03). STR sums and an actual root dominates.
     fn add(&mut self, other: Self) {
-        self.rate = if self.rate < 0 || other.rate < 0 {
-            self.rate.min(other.rate)
-        } else {
-            self.rate.max(other.rate)
-        };
+        self.rate = total_with(MOVEMENT, self.rate, other.rate);
         self.gain = self.gain.max(other.gain);
         self.strength += other.strength;
         self.stamina += other.stamina;
@@ -81,22 +83,24 @@ impl Modifiers {
 /// inexact projection proves. The strength or stamina of a landing may replace
 /// one already counted, so it is left out the same way; speed takes the
 /// strongest gain and snare, which a landing cannot raise wrongly. A root holds
-/// whatever its record's type: what the program does with one a type 4 record
-/// takes away is unread.
+/// whatever its record's type: the program adds roots up and holds the player
+/// while the sum is below -999, so one a type 4 record turned round would not
+/// hold (0x410551, 0x410fdb; inferred). No drain roots, and the stricter
+/// reading stands.
 fn project(effects: &[Effect], carried: &Carried, dialect: GameDialect) -> Projection {
     let mut modifiers = Modifiers::default();
     let mut exact = true;
     for effect in effects {
         match effect.id {
             ROOT => modifiers.rooted = true,
-            3 | 4 | 7 | 159 => {
+            MOVEMENT | 4 | 7 | 159 => {
                 let Some(value) = carried.amount(dialect, effect.id, effect.formula, |level| {
                     effect.base_magnitude(level)
                 }) else {
                     exact = false;
                     continue;
                 };
-                if effect.id == 3 {
+                if effect.id == MOVEMENT {
                     modifiers.add(Modifiers {
                         rate: value,
                         gain: value.max(0),
@@ -238,7 +242,7 @@ fn calculate_with_weight(
             .expect("bounded weight");
     let base = player.base_attributes.ok_or(Missing::Attributes)?;
     let inventory = world.worker_inventory();
-    let equipped = eq_client_core::resources::eqemu_equipped_modifiers(
+    let equipped = eq_client_core::resources::eqemu_worn_equipment(
         inventory,
         player.class.ok_or(Missing::Attributes)?,
         player.race,
@@ -251,8 +255,8 @@ fn calculate_with_weight(
         _ => Missing::Inventory,
     })?;
     let (mut modifiers, _, fed) = food(inventory, u16::from(player.level))?;
-    exact &= fed;
-    for (_, item) in equipped {
+    exact &= fed && equipped.complete;
+    for (_, item) in equipped.items {
         modifiers.strength += i64::from(item.bonuses.strength);
         modifiers.stamina += i64::from(item.bonuses.stamina);
         if let Some(worn) = item.worn {
@@ -553,7 +557,7 @@ fn readiness_reason(world: &ClientWorld, reason: Missing) -> &'static str {
         // An affecting equipment history with no live prediction left to
         // confirm ends only with a full inventory snapshot or a settlement.
         Missing::Prediction
-            if world.worker_inventory().equipment_stats_uncertain()
+            if world.worker_inventory().equipment_history_uncertain()
                 && !world.worker_inventory().predicted() =>
         {
             "Movement paused: equipment changes need a full inventory refresh."

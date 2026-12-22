@@ -17,13 +17,10 @@ Quarm/TAKP behavior. Frontends use runtime capabilities, not server-name flags.
 
 The networking library decides which features each server type offers. Its
 [feature table](https://github.com/eq-p99-tools/eq-network#what-each-server-type-offers)
-lists every one. Read it on that library's main branch. The revision this client pins
-([Cargo.toml](Cargo.toml), [Cargo.lock](Cargo.lock)) has an older copy of the table that
-misses many features and is wrong on some. The policies themselves (`servers.rs`) are the
-same at the pinned revision as when the table was completed and tested
-([eq-network 615](https://github.com/eq-p99-tools/eq-network/pull/615)), so the table on
-main describes this build until those policies change there. **Yes** in that table means
-provided, not checked live, and each operation still checks its own prerequisites.
+lists every one. The table at the pinned revision
+([Cargo.toml](Cargo.toml), [Cargo.lock](Cargo.lock)) describes this build. **Yes** in it
+means provided, not checked live, and each operation still checks its own
+prerequisites.
 
 This table has only what the client adds:
 

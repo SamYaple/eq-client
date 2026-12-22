@@ -33,15 +33,24 @@ fn incomplete_aa_keeps_only_selected_known_rank_contributions() {
 #[test]
 fn one_unknown_equipped_item_does_not_hide_known_items_aa_or_buffs() {
     let names = SpellNames::parse(&row(279, 8, 101, 15, 5));
-    let mut online = fixture();
     let known = equipped(5, 0);
     let mut unknown = equipped(200, 0);
     unknown.slot = InventorySlot(14);
     unknown.details.slots = 1 << 14;
+    let mut augmented = unknown.clone();
+    augmented.augments[0] = Some(77);
+    let mut unread = InventoryItem::unreadable(unknown.slot, "test");
+    unread.details = unknown.details.clone();
     unknown.details.bonuses = None;
-    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![known, unknown]));
-    land(&mut online, &names, 279, 9, 4);
-    assert_eq!(shown(&online, &names, 6), "~102");
+    for unknown in [unknown, augmented, unread] {
+        let mut online = fixture();
+        testing::inventory(
+            &mut online,
+            InventoryUpdate::Snapshot(vec![known.clone(), unknown]),
+        );
+        land(&mut online, &names, 279, 9, 4);
+        assert_eq!(shown(&online, &names, 6), "~102");
+    }
 }
 
 #[test]

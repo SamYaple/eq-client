@@ -186,7 +186,7 @@ pub(crate) fn plan(
     seconds: f32,
     input: Input,
 ) -> Option<Plan> {
-    let valid_interval = seconds > 0. && seconds <= 0.25;
+    let valid_interval = seconds > 0. && seconds <= crate::MAX_CYCLE;
     if !valid_interval
         || !heading.is_finite()
         || !input.strafe.is_finite()

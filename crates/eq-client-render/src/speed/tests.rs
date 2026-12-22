@@ -338,6 +338,33 @@ fn affecting_intermediate_equipment_stays_unavailable_after_a_net_zero_round_tri
 }
 
 #[test]
+fn a_worn_item_that_cannot_be_read_leaves_the_speed_a_bound() {
+    let mut state = online();
+    ready(&mut state);
+    let known = item(13, 37, 9);
+    let mut unread = InventoryItem::unreadable(InventorySlot(17), "test");
+    unread.details.weight_tenths = 20;
+    let mut snapshot = |weight_known| {
+        let mut unread = unread.clone();
+        unread.rules.unreadable.as_mut().unwrap().weight_known = weight_known;
+        testing::news(
+            &mut state,
+            [WorldEvent::Inventory(InventoryUpdate::Snapshot(vec![
+                known.clone(),
+                unread,
+            ]))],
+        );
+        super::calculate(state.world(), effects)
+    };
+    let projected = snapshot(true).unwrap();
+    assert!(!projected.exact);
+    assert_eq!(projected.inputs.weight, 5);
+    assert_eq!(projected.inputs.capacity, 99);
+    // An unknown weight is never taken for a lighter load.
+    assert!(matches!(snapshot(false), Err(Missing::Inventory)));
+}
+
+#[test]
 fn authoritative_equipment_with_missing_metadata_remains_an_inventory_failure() {
     for missing_rules in [false, true] {
         let mut state = online();
@@ -1968,9 +1995,36 @@ fn a_record_of_type_four_turns_strength_round_and_leaves_speed() {
     assert_eq!(calculate(state.world(), effects).unwrap().rate, 30);
     testing::news(&mut state, [fade(0, 1), reversed(0, 2)]);
     assert_eq!(calculate(state.world(), effects).unwrap().rate, -40);
+    // It holds beside a plain gain too.
+    testing::news(&mut state, [buff(1, 1)]);
+    assert_eq!(calculate(state.world(), effects).unwrap().rate, -40);
     // A root holds whatever its record's type.
     testing::news(&mut state, [reversed(1, 3)]);
     assert_eq!(calculate(state.world(), effects).unwrap().rate, -1000);
+}
+
+/// A landing's modifier is a whole word: one whose low byte alone looks like
+/// an instrument's leaves the gain out, never scaled by that byte.
+#[test]
+fn a_landings_modifier_is_never_cut_to_a_byte() {
+    let mut state = online();
+    ready(&mut state);
+    testing::news(
+        &mut state,
+        [WorldEvent::SpellEffect(eq_client_core::SpellEffect {
+            target_id: 7,
+            caster_id: 7,
+            caster_level: 20,
+            instrument_modifier: 0x0100_0015,
+            spell_id: 1,
+            spell_level: 20,
+            effect_flag: 4,
+            push: None,
+        })],
+    );
+    let read = super::calculate(state.world(), effects).unwrap();
+    assert!(!read.exact);
+    assert_eq!(read.inputs.rate, 0);
 }
 
 /// A speed buff that lands with no slot, takes one and fades moves the rate
@@ -2441,21 +2495,35 @@ fn scribed_scroll_consumption_reports_known_load_without_hiding_an_unresolved_ba
 }
 
 #[test]
-fn a_buff_held_twice_gives_its_strength_twice() {
+fn a_buff_held_twice_gives_its_strength_twice_and_its_speed_once() {
+    // The server writes the spell into a second slot (Titanium action 3).
+    let twice = |spell| {
+        let WorldEvent::Buff(mut twice) = buff(5, spell) else {
+            unreachable!()
+        };
+        twice.applies = eq_client_core::buffs::Applies::BySlot;
+        twice.record_type = 2;
+        [buff(0, spell), WorldEvent::Buff(twice)]
+    };
     let mut state = online();
     ready(&mut state);
-    // Spell 4 adds strength; the server writes it into a second slot
-    // (Titanium action 3). The program's cache never compares spells, so both
-    // copies count.
-    testing::news(&mut state, [buff(0, 4)]);
+    // Spell 4 adds strength. The program's cache never compares spells, so
+    // both copies count.
+    let [first, second] = twice(4);
+    testing::news(&mut state, [first]);
     assert_eq!(calculate(state.world(), effects).unwrap().capacity, 115);
-    let WorldEvent::Buff(mut twice) = buff(5, 4) else {
-        unreachable!()
-    };
-    twice.applies = eq_client_core::buffs::Applies::BySlot;
-    twice.record_type = 2;
-    testing::news(&mut state, [WorldEvent::Buff(twice)]);
+    testing::news(&mut state, [second]);
     assert_eq!(calculate(state.world(), effects).unwrap().capacity, 140);
+    // Spell 1 raises speed, of which the cache keeps the strongest.
+    let [first, second] = twice(1);
+    testing::news(&mut state, [first]);
+    assert_eq!(calculate(state.world(), effects).unwrap().rate, 30);
+    testing::news(&mut state, [second]);
+    let inputs = calculate(state.world(), effects).unwrap();
+    assert_eq!(
+        (inputs.rate, state.world().buffs().slots().unwrap().len()),
+        (30, 2)
+    );
 }
 
 /// Ignore Roots leaves a root out of the movement inputs where the session

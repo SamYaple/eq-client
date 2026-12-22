@@ -27,10 +27,10 @@ use std::{
 // to retire delayed receipts without playing their distance for a second time.
 const MAX_OBSERVATIONS: usize = 4096;
 
-// Host scheduling only, matching the ordinary guard's existing50ms minimum.
+// Host scheduling only, by the ordinary guard's own minimum.
 // Each genuine completed Move still passes that guard; this is not permission
 // to accept a queued observation or spend its time twice.
-const ORDINARY_OBSERVATION_INTERVAL: Duration = Duration::from_millis(50);
+const ORDINARY_OBSERVATION_INTERVAL: Duration = eq_client_core::movement::MIN_SAMPLE_INTERVAL;
 
 /// One completed observation of the ground simulation: where the body is,
 /// how it moves and how it is drawn.
@@ -679,7 +679,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
     } else {
         now.saturating_duration_since(current.at)
     };
-    let seconds = seconds.min(Duration::from_millis(150));
+    let seconds = seconds.min(eq_client_core::movement::FRAME_CAP);
     let forward = intent.mode == MovementMode::Forward && intent.direction != Vec3::ZERO;
     let mut facing = current.facing;
     if let Some(owned) = controls

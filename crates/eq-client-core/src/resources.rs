@@ -105,6 +105,34 @@ pub fn usable_by(details: &crate::ItemDetails, class: u32, base_race: u32) -> Op
         .then(|| details.classes & (1 << (class - 1)) != 0 && details.races & (1 << race) != 0)
 }
 
+/// What the worn items add, as far as each can be read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WornEquipment {
+    /// The items whose stats are known.
+    pub items: Vec<(crate::inventory::InventorySlot, ScaledEquipment)>,
+    /// Whether every worn item is among them. One that could not be read, or
+    /// that holds an augment, is left out.
+    pub complete: bool,
+}
+
+/// Every worn item's stats ([`eqemu_worn_equipment`]), where all are known.
+///
+/// # Errors
+/// Returns a typed reason when authoritative inventory or required metadata is unavailable.
+pub fn eqemu_equipped_modifiers(
+    inventory: &crate::inventory::Inventory,
+    class: u32,
+    base_race: u32,
+    level: u16,
+) -> Result<Vec<(crate::inventory::InventorySlot, ScaledEquipment)>, EquipmentUnavailable> {
+    let worn = eqemu_worn_equipment(inventory, class, base_race, level)?;
+    if worn.complete {
+        Ok(worn.items)
+    } else {
+        Err(EquipmentUnavailable::UnconfirmedInventory)
+    }
+}
+
 /// Selects direct stat-bearing equipment using Titanium slot and eligibility masks.
 /// Ammo, cursor, carried and bank items are excluded. Food/drink contributions are separate.
 /// Predictions in storage slots and provably stat-neutral equipment histories
@@ -115,16 +143,16 @@ pub fn usable_by(details: &crate::ItemDetails, class: u32, base_race: u32) -> Op
 ///
 /// # Errors
 /// Returns a typed reason when authoritative inventory or required metadata is unavailable.
-pub fn eqemu_equipped_modifiers(
+pub fn eqemu_worn_equipment(
     inventory: &crate::inventory::Inventory,
     class: u32,
     base_race: u32,
     level: u16,
-) -> Result<Vec<(crate::inventory::InventorySlot, ScaledEquipment)>, EquipmentUnavailable> {
+) -> Result<WornEquipment, EquipmentUnavailable> {
     if !inventory.received() {
         return Err(EquipmentUnavailable::MissingSnapshot);
     }
-    if inventory.stale() || inventory.equipment_stats_uncertain() {
+    if inventory.stale() || inventory.equipment_history_uncertain() {
         return Err(EquipmentUnavailable::UnconfirmedInventory);
     }
     if !(1..=16).contains(&class) || level == 0 {
@@ -132,10 +160,15 @@ pub fn eqemu_equipped_modifiers(
     }
     let race_bit = race_bit(base_race).ok_or(EquipmentUnavailable::UnknownCharacter)?;
     let mut result = Vec::new();
+    let mut complete = true;
     for (&slot, item) in inventory
         .items()
         .range(crate::inventory::InventorySlot(0)..=crate::inventory::InventorySlot(20))
     {
+        if item.is_unreadable() || item.augmented() {
+            complete = false;
+            continue;
+        }
         let bit = u32::try_from(slot.0).map_err(|_| EquipmentUnavailable::Item(slot))?;
         if item.slot != slot || item.bag_slots != 0 || item.details.slots & (1 << bit) == 0 {
             return Err(EquipmentUnavailable::Item(slot));
@@ -151,7 +184,10 @@ pub fn eqemu_equipped_modifiers(
                 .ok_or(EquipmentUnavailable::Item(slot))?,
         ));
     }
-    Ok(result)
+    Ok(WornEquipment {
+        items: result,
+        complete,
+    })
 }
 
 /// Hit points equipped items add, as `EQEmu` totals them in `itembonuses.HP`
@@ -344,6 +380,22 @@ mod tests {
             eqemu_equipped_modifiers(&inventory, 2, 128, 1),
             Err(EquipmentUnavailable::Item(InventorySlot(0)))
         );
+        let mut augmented = item(1);
+        augmented.augments[0] = Some(77);
+        for unknown in [
+            augmented,
+            InventoryItem::unreadable(InventorySlot(1), "test"),
+        ] {
+            inventory.apply(InventoryUpdate::Snapshot(vec![item(0), unknown]));
+            let worn = eqemu_worn_equipment(&inventory, 2, 128, 1).unwrap();
+            assert!(!worn.complete);
+            assert_eq!(worn.items.len(), 1);
+            assert_eq!(worn.items[0].0, InventorySlot(0));
+            assert_eq!(
+                eqemu_equipped_modifiers(&inventory, 2, 128, 1),
+                Err(EquipmentUnavailable::UnconfirmedInventory)
+            );
+        }
         inventory.apply(InventoryUpdate::Snapshot(vec![item(0)]));
         inventory.apply(InventoryUpdate::Prediction(vec![item(20)]));
         assert_eq!(
