@@ -414,6 +414,8 @@ fn post(
                 .or(support.map(Support::Door)),
             vertical_speed,
             history,
+            // Whatever else moves the body leaves a seated player seated.
+            asked: found.swum.moved.direction != Vec3::ZERO,
         });
         match swim_controls {
             Some(controls) => {

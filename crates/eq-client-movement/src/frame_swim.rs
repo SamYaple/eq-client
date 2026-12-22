@@ -514,6 +514,7 @@ pub(crate) fn input(
         }
         .on(MovementRequest::new(MovementMode::Swim, frame.position));
         request.command.heading = HeadingUpdate::Snapshot;
+        request.command.asked = owner.frames.iter().any(|f| f.input != SwimInput::Idle);
         let mut poses = super::pose::Path::default();
         let start = owner.accepted.as_ref().expect("accepted swim basis");
         let start_origin = Vec3::from_array(eq_client_core::render_position(start.position));

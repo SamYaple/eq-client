@@ -192,6 +192,7 @@ impl Frame {
         let mut request = MovementRequest::new(MovementMode::Forward, self.position);
         request.heading = self.heading;
         request.support = self.support.map(eq_client_core::Support::Spawn);
+        request.asked = self.state.forward();
         Stamp {
             session_id: session,
             created: self.at,

@@ -1,0 +1,2 @@
+fixes:
+  - "You now stay seated, and your `/camp` goes on, when a ship, a lift, a fall or an illusion moves you. Only your own movement, damage or a command stands you up."

@@ -348,7 +348,8 @@ fn floor(reads: &InputReads, writes: &mut InputWrites, before: &Before) -> Optio
                 }
                 .on(StepCommand::Move(
                     MovementRequest::new(MovementMode::Forward, position)
-                        .supported_by(Support::Spawn(sample)),
+                        .supported_by(Support::Spawn(sample))
+                        .unasked(),
                 )),
             )
         });
@@ -418,7 +419,8 @@ fn lift(reads: &InputReads, writes: &mut InputWrites, before: &Before) -> Option
             ClientCommand::Step(
                 stamp.on(StepCommand::Move(
                     MovementRequest::new(MovementMode::Forward, position)
-                        .supported_by(Support::Door(door)),
+                        .supported_by(Support::Door(door))
+                        .unasked(),
                 )),
             )
         });

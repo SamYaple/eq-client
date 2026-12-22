@@ -5,6 +5,7 @@ use super::{Bench, floor, stepped};
 use crate::body_model::NativeBody;
 use crate::{Act, Vec3};
 use eq_client_assets::body::DefinitionRadius;
+use eq_client_core::movement::keys::ActSet;
 use eq_client_core::movement::{
     AirborneController, BodySphere, CollisionInstance, CollisionMesh, CollisionWorld,
     HeadroomProbe, Liquid, Liquids,
@@ -341,12 +342,7 @@ fn a_change_of_posture_moves_nobody() {
         {
             let on = format!("{degrees} toward {toward}, {shape:?}, marked {marked}");
             let ground = slope(f32::from(degrees), f32::from(toward));
-            let ground = CollisionWorld::new(ground).unwrap();
-            let ground = if marked {
-                ground.with_liquids(Dry).with_swim_origin(3.0)
-            } else {
-                ground.with_body_region_source(Dry)
-            };
+            let ground = zone(ground, marked);
             let (sin, cos) = f32::from(toward).to_radians().sin_cos();
             let floor = f32::from(degrees).to_radians().tan() * (3.0 * cos + sin);
             let floor = Vec3::new(3.0, floor, 1.0);
@@ -393,4 +389,168 @@ fn a_change_of_posture_moves_nobody() {
     }
     let run = |standing, name: &str| physics.contains(&(standing, name.to_owned()));
     assert!(run(true, "Ground") && run(true, "Ordinary") && run(false, "Ordinary"));
+}
+
+/// This ground in a zone that marks its water, or in one that has none.
+fn zone(ground: Vec<[[f32; 3]; 3]>, marked: bool) -> CollisionWorld {
+    let ground = CollisionWorld::new(ground).unwrap();
+    if marked {
+        ground.with_liquids(Dry).with_swim_origin(3.0)
+    } else {
+        ground.with_body_region_source(Dry)
+    }
+}
+
+/// Whether the player asked for each step these frames sent, the same for
+/// all of them, or none where they sent none. The session stands a seated
+/// player and ends a camp for what the player asks, and for nothing else
+/// that moves them.
+#[track_caller]
+fn asked(bench: &mut Bench, frames: usize) -> Option<bool> {
+    let sent = steps(bench, frames);
+    let first = sent.first()?.asked();
+    assert!(sent.iter().all(|step| step.asked() == first), "{sent:?}");
+    Some(first)
+}
+
+#[test]
+fn nothing_that_only_moves_the_player_asks_for_a_step() {
+    for marked in [true, false] {
+        let ground = zone(slope(12.0, 40.0), marked);
+        // A fall onto the floor, standing and seated.
+        for posture in [PostureState::Standing, PostureState::Sitting] {
+            let mut bench = walker(ground.clone(), Vec3::ZERO, Shape::Human, 8.0);
+            take(&mut bench, posture);
+            assert_eq!(
+                asked(&mut bench, 240),
+                Some(false),
+                "{posture:?}, marked {marked}"
+            );
+        }
+        // A seated body that an illusion makes shorter.
+        let mut bench = walker(ground.clone(), Vec3::ZERO, Shape::Human, 0.3);
+        wait(&mut bench, 240);
+        take(&mut bench, PostureState::Sitting);
+        assert_eq!(steps(&mut bench, 60), Vec::new());
+        bench.model = walker(ground, Vec3::ZERO, Shape::DarkElf, 0.3).model;
+        assert_eq!(asked(&mut bench, 120), Some(false), "marked {marked}");
+    }
+}
+
+#[test]
+fn every_way_to_travel_asks_for_its_steps_and_a_turn_does_not() {
+    type Start = fn(&mut Bench);
+    let ways: [(&str, Start, bool); 10] = [
+        ("forward", |b| b.hold(&[Act::Forward]), true),
+        ("back", |b| b.hold(&[Act::Back]), true),
+        ("strafe left", |b| b.hold(&[Act::StrafeLeft]), true),
+        ("strafe right", |b| b.hold(&[Act::StrafeRight]), true),
+        ("autorun", |b| b.controls.choices.autorun = true, true),
+        (
+            "follow",
+            |b| {
+                b.news([WorldEvent::Spawns(vec![super::follow::target(87.0)])]);
+                b.online.world.select_target(Some(9));
+                b.follow_asked = Some(crate::FollowAsked);
+            },
+            true,
+        ),
+        (
+            "a script's walk",
+            |b| {
+                b.script.active = true;
+                b.script.steers = true;
+                b.script.walk = super::ScriptWalk::Own;
+                b.script.acts = ActSet::of(&[Act::Forward]);
+            },
+            true,
+        ),
+        ("turn left", |b| b.hold(&[Act::TurnLeft]), false),
+        ("turn right", |b| b.hold(&[Act::TurnRight]), false),
+        (
+            "forward and turn",
+            |b| b.hold(&[Act::Forward, Act::TurnLeft]),
+            true,
+        ),
+    ];
+    for marked in [true, false] {
+        for (way, start, asks) in ways {
+            let mut bench = walker(zone(slope(0.0, 0.0), marked), Vec3::ZERO, Shape::Human, 0.3);
+            wait(&mut bench, 240);
+            bench.controls.granted.backward_speed = Some(2.0);
+            bench.controls.granted.strafe_speed = Some(4.0);
+            start(&mut bench);
+            assert_eq!(asked(&mut bench, 60), Some(asks), "{way}, marked {marked}");
+        }
+        // The stop that ends a walk.
+        let mut bench = walker(
+            zone(slope(12.0, 40.0), marked),
+            Vec3::ZERO,
+            Shape::Human,
+            0.3,
+        );
+        wait(&mut bench, 240);
+        bench.hold(&[Act::Forward]);
+        assert_eq!(asked(&mut bench, 60), Some(true), "marked {marked}");
+        bench.release();
+        assert_eq!(asked(&mut bench, 120), Some(false), "marked {marked}");
+    }
+}
+
+#[test]
+fn a_walk_into_a_wall_still_asks_for_its_steps() {
+    // Four walls five units off, each seen from both sides.
+    let walls = [(5.0, 0.0), (-5.0, 0.0), (0.0, 5.0), (0.0, -5.0)]
+        .into_iter()
+        .flat_map(|(x, z): (f32, f32)| {
+            let (along_x, along_z) = (z, x);
+            let [low, high] = [-1.0, 1.0].map(|end| [x + end * along_x, z + end * along_z]);
+            let at = |[x, z]: [f32; 2], y: f32| [x, y, z];
+            let (a, b) = (at(low, -5.0), at(high, -5.0));
+            let (c, d) = (at(high, 20.0), at(low, 20.0));
+            [[a, b, c], [a, c, d], [a, c, b], [a, d, c]]
+        });
+    let room: Vec<_> = slope(0.0, 0.0).into_iter().chain(walls).collect();
+    for marked in [true, false] {
+        let mut bench = walker(zone(room.clone(), marked), Vec3::ZERO, Shape::Human, 0.3);
+        wait(&mut bench, 240);
+        bench.hold(&[Act::Forward]);
+        assert_eq!(asked(&mut bench, 180), Some(true), "marked {marked}");
+        let held = bench.origin();
+        assert!(held.with_y(0.0).length() < 5.0, "marked {marked}: {held}");
+        assert_eq!(
+            asked(&mut bench, 60),
+            Some(true),
+            "marked {marked}: at the wall"
+        );
+        assert!(
+            bench.origin().distance(held) < 0.01,
+            "marked {marked}: the wall holds the body"
+        );
+    }
+}
+
+#[test]
+fn a_seated_player_asks_only_where_the_client_lets_them_stand_by_moving() {
+    // With Allow Auto-Stand off, the program's movement keys leave a seated
+    // player where they are.
+    for (marked, stands) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut bench = walker(
+            zone(slope(12.0, 40.0), marked),
+            Vec3::ZERO,
+            Shape::Human,
+            0.3,
+        );
+        wait(&mut bench, 240);
+        take(&mut bench, PostureState::Sitting);
+        bench.auto.stand = stands;
+        bench.hold(&[Act::Forward]);
+        let sent = steps(&mut bench, 60);
+        let on = format!("marked {marked}, stands {stands}");
+        assert_eq!(
+            sent.iter().any(StepCommand::asked),
+            stands,
+            "{on}: {sent:?}"
+        );
+    }
 }
