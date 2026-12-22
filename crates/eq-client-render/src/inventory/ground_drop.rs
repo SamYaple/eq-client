@@ -30,8 +30,10 @@ struct Queued {
 #[derive(Component)]
 pub(crate) struct DropButton;
 
-/// Said for a world click aboard a boat or lift, where nothing is dropped.
-const ON_CARRIER: &str = "Items can't be dropped while a boat or lift carries you";
+/// Said for a world click aboard a boat, where nothing is dropped. The
+/// program asks only for the rider's link (actor +0x158), which boats alone
+/// set, so a lift's rider may drop an item.
+const ON_CARRIER: &str = "Items can't be dropped while a boat carries you";
 
 /// A world click with an item on the cursor.
 enum WorldClick {

@@ -95,6 +95,9 @@ impl CollisionWorld {
     /// again. A miss or invalid query stays unavailable, with no clear-cast
     /// sentinel or pad/footprint workaround. The caller retains received Z.
     ///
+    /// An arriving ground object is placed by the same sweep (0x45f9e8 through
+    /// 0x439f26), from the sent height plus one plus the radius.
+    ///
     /// Uses the scene's real floor meshes. Exact native door callback filtering
     /// remains a separate evidence boundary; this changes no movement query.
     #[must_use]

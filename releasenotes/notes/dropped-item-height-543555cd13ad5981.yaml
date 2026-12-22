@@ -1,0 +1,2 @@
+fixes:
+  - "An item dropped near you now rests just above the floor, at the height the original client shows it."

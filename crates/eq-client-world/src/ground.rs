@@ -6,6 +6,7 @@ use crate::item_models::{ItemLibrary, bounds};
 use bevy::prelude::*;
 use eq_client_core::ground::{GroundObject, ObjectKind};
 use eq_client_core::items::ItemCommand;
+use eq_client_core::movement::CollisionWorld;
 use eq_client_core::tradeskills::ContainerCommand;
 use std::collections::BTreeMap;
 
@@ -14,6 +15,47 @@ pub const DRAW_RADIUS: f32 = 240.0;
 /// What an item without an installed model shows: the small bag servers use
 /// by default.
 const DEFAULT_ITEM_MODEL: &str = "IT63";
+
+/// How far above the floor found under it an arriving object is drawn
+/// (Titanium 0x45f9e8).
+const ABOVE_FLOOR: f32 = 0.5;
+
+/// The height each object of the zone is drawn at, settled once.
+#[derive(Default)]
+pub struct Heights {
+    /// The admission these objects came in.
+    admission: Option<u64>,
+    objects: BTreeMap<u32, (GroundObject, f32)>,
+}
+
+impl Heights {
+    /// Settles the objects new to the table. Titanium looks for a floor under
+    /// an object that arrives while the player is in the zone, and draws it
+    /// above that floor (0x45f9e8, the search 0x439f26). A lift is a floor
+    /// then, but nothing looks again when it moves away. With no floor found,
+    /// and for the objects that came with the zone (0x496b5a), the height the
+    /// server sent stands. The object's own position never changes.
+    fn settle(&mut self, state: &crate::online::OnlineState, collision: Option<&CollisionWorld>) {
+        let world = state.world();
+        let arrived = self.admission == world.session_id();
+        self.admission = world.session_id();
+        let table = world.objects().entries();
+        self.objects
+            .retain(|id, (object, _)| arrived && table.get(id) == Some(&*object));
+        for object in table.values() {
+            self.objects.entry(object.drop_id).or_insert_with(|| {
+                let sent = Vec3::from_array(eq_client_core::render_position(object.position));
+                let floor = collision
+                    .filter(|_| arrived)
+                    .and_then(|collision| collision.find_path_floor(sent));
+                (
+                    object.clone(),
+                    floor.map_or(sent.y, |floor| floor + ABOVE_FLOOR),
+                )
+            });
+        }
+    }
+}
 
 /// An object on the ground as drawn.
 #[derive(Component)]
@@ -38,26 +80,34 @@ pub fn testing_item(drop_id: u32) -> GroundEntity {
     }
 }
 
-fn placement(object: &GroundObject) -> Transform {
-    Transform::from_translation(Vec3::from_array(eq_client_core::render_position(
-        object.position,
-    )))
-    .with_rotation(Quat::from_rotation_y(eq_client_core::static_yaw(
-        object.position.heading,
-    )))
+fn placement(object: &GroundObject, height: f32) -> Transform {
+    let sent = Vec3::from_array(eq_client_core::render_position(object.position));
+    Transform::from_translation(sent.with_y(height)).with_rotation(Quat::from_rotation_y(
+        eq_client_core::static_yaw(object.position.heading),
+    ))
 }
 
 /// Draws the objects near the player: a model the zone ships with first, then
 /// an installed item model; items without one show the default bag, and
-/// fixtures without one are not drawn.
+/// fixtures without one are not drawn. Each stands at its settled height.
 pub fn reconcile(
     mut commands: Commands,
     settings: Res<eq_client_state::ViewerSettings>,
     state: Res<crate::online::OnlineState>,
     zone_models: Option<Res<crate::doors::Models>>,
+    (collision, mut heights): (
+        Option<Res<crate::scene_collision::Collision>>,
+        Local<Heights>,
+    ),
     mut library: ResMut<ItemLibrary>,
     rendered: Query<(Entity, &GroundEntity)>,
 ) {
+    heights.settle(
+        &state,
+        collision
+            .as_ref()
+            .and_then(|collision| collision.0.as_ref()),
+    );
     let mut wanted = BTreeMap::new();
     if state.world().connected()
         && zone_models.is_some()
@@ -113,7 +163,7 @@ pub fn reconcile(
                     object: object.clone(),
                     pick,
                 },
-                placement(object),
+                placement(object, heights.objects[&object.drop_id].1),
                 Visibility::Inherited,
             ))
             .with_children(|parent| {
@@ -335,6 +385,82 @@ mod tests {
         );
         app.update();
         assert_eq!(drawn(&mut app), Vec::<u32>::new());
+    }
+
+    /// Two triangles 40 units square at this height, facing up.
+    fn square(height: f32) -> Vec<[[f32; 3]; 3]> {
+        let (a, b) = (-20.0, 20.0);
+        vec![
+            [[a, height, a], [b, height, b], [b, height, a]],
+            [[a, height, a], [a, height, b], [b, height, b]],
+        ]
+    }
+
+    #[test]
+    fn an_arriving_item_rests_above_the_floor_and_stays_when_a_lift_leaves() {
+        use crate::scene_collision::Collision;
+        use eq_client_core::doors::Solidity;
+        use eq_client_core::ground::ObjectUpdate;
+        use eq_client_core::movement::CollisionMesh;
+        let dropped = |drop_id, z| {
+            let mut dropped = object(drop_id, "IT63_ACTORDEF", 0.0);
+            dropped.position.z = z;
+            ObjectUpdate::Spawn(dropped)
+        };
+        let lift = |app: &mut App, height| {
+            let deck = std::sync::Arc::new(CollisionMesh::new(square(height)).unwrap());
+            let mut collision = app.world_mut().resource_mut::<Collision>();
+            let world = collision.0.as_mut().unwrap();
+            world.set_door_obstacles_with(vec![(4, deck, Solidity::BOTH)]);
+        };
+        let heights = |app: &mut App| {
+            let mut query = app.world_mut().query::<(&GroundEntity, &Transform)>();
+            query
+                .iter(app.world())
+                .map(|(entity, at)| (entity.object.drop_id, at.translation.y))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let near = |height: f32, wanted: f32| (height - wanted).abs() < 0.01;
+
+        let mut state = online();
+        // It came with the zone: the sent height stands.
+        eq_client_state::online::testing::objects(&mut state, &dropped(71, 3.0));
+        let mut app = app(state);
+        let ground = CollisionWorld::new(square(0.0)).unwrap();
+        app.insert_resource(Collision(Some(ground)));
+        lift(&mut app, 50.0);
+        app.update();
+        assert!(near(heights(&mut app)[&71], 3.0));
+
+        // One sent to the ground under the lift, one to the rider's height,
+        // one under every floor.
+        let mut state = app.world_mut().resource_mut::<crate::online::OnlineState>();
+        for update in [dropped(72, 0.1), dropped(73, 53.0), dropped(74, -9.0)] {
+            eq_client_state::online::testing::objects(&mut state, &update);
+        }
+        app.update();
+        let drawn = heights(&mut app);
+        assert!(near(drawn[&72], 0.5), "{drawn:?}");
+        assert!(near(drawn[&73], 50.5), "{drawn:?}");
+        assert!(near(drawn[&74], -9.0), "{drawn:?}");
+        // The object keeps the sent place, which the pickup's reach reads.
+        let state = app.world().resource::<crate::online::OnlineState>();
+        assert!(near(
+            state.world().objects().entries()[&73].position.z,
+            53.0
+        ));
+
+        // The lift goes down, and the item hangs where it was; walking out
+        // of sight of it and back looks for no floor either.
+        lift(&mut app, 10.0);
+        app.update();
+        assert_eq!(heights(&mut app), drawn);
+        for connected in [false, true] {
+            let mut state = app.world_mut().resource_mut::<crate::online::OnlineState>();
+            eq_client_state::online::testing::connect(&mut state, connected);
+            app.update();
+        }
+        assert_eq!(heights(&mut app), drawn);
     }
 
     #[test]
