@@ -47,7 +47,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/eq-client-render/src/script/input.rs",
-        9,
+        7,
         "tells the player's own input from a script's",
     ),
     (

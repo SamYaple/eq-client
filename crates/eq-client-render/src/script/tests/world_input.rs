@@ -163,8 +163,10 @@ fn explicit_holds_release_on_completion_stop_pause_and_native_takeover_error() {
                 .request(Request::Pause);
         } else if ending == 2 {
             set_focus(&mut app, window, true);
-            app.world_mut().write_message(MouseMotion {
-                delta: Vec2::new(50.0, 0.0),
+            app.world_mut().write_message(MouseButtonInput {
+                window,
+                button: MouseButton::Left,
+                state: bevy::input::ButtonState::Pressed,
             });
         }
         for ms in (30..=200).step_by(10) {
@@ -340,30 +342,29 @@ fn wheel_respects_zoom_option_and_outward_wheel_returns_to_chase() {
 }
 
 #[test]
-fn native_motion_reclaims_only_a_focused_client_world_gesture() {
-    for focused in [false, true] {
-        let (mut app, window, _) = fixture(vec![look(1000)]);
-        frame(&mut app, 0);
-        set_focus(&mut app, window, focused);
-        app.world_mut().write_message(MouseMotion {
-            delta: Vec2::new(500.0, 100.0),
-        });
-        app.world_mut().write_message(MouseMotion {
-            delta: Vec2::new(200.0, 50.0),
-        });
-        frame(&mut app, 10);
-        if focused {
-            assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Failed);
+fn a_mouse_that_only_moves_neither_stops_a_scripts_look_nor_turns_it() {
+    let turned =
+        [(false, false), (false, true), (true, false), (true, true)].map(|(focused, moves)| {
+            let (mut app, window, camera) = fixture(vec![look(200)]);
+            set_focus(&mut app, window, focused);
+            for ms in (0..=500).step_by(10) {
+                if moves {
+                    app.world_mut().write_message(MouseMotion {
+                        delta: Vec2::new(500.0, 100.0),
+                    });
+                }
+                frame(&mut app, ms);
+            }
+            assert_eq!(
+                app.world().resource::<RunStatus>().phase(),
+                Phase::Completed
+            );
             released(&app);
-        } else {
-            assert!(app.world().resource::<MouseLook>().held);
-            assert!((app.world().resource::<WorldInput>().delta.x - 1.2).abs() < 0.0001);
-            set_focus(&mut app, window, true);
-            frame(&mut app, 20);
-            assert!(app.world().resource::<MouseLook>().held);
-            assert!(app.world().contains_resource::<Script>());
-        }
-    }
+            let camera = app.world().get::<crate::OrbitCamera>(camera).unwrap();
+            (camera.yaw, camera.pitch)
+        });
+    assert!(turned[0].0 != 0.0, "{turned:?}");
+    assert_eq!(turned, [turned[0]; 4]);
 }
 
 #[test]

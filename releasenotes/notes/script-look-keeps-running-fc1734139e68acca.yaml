@@ -1,2 +1,3 @@
 fixes:
   - "`look(\"world\", ...)` no longer stops a script’s own run. You can left-click during the turn, and pressing a movement key still ends the scripted walk even when the script is holding that key."
+  - "Moving the mouse over the client no longer stops a script’s `look` or `wheel`."

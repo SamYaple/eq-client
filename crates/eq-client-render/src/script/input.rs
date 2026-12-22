@@ -8,7 +8,7 @@ use bevy::{
     ecs::message::MessageId,
     input::{
         keyboard::{KeyboardFocusLost, KeyboardInput},
-        mouse::{MouseButtonInput, MouseMotion, MouseWheel},
+        mouse::{MouseButtonInput, MouseWheel},
     },
     prelude::*,
     window::{PrimaryWindow, WindowFocused},
@@ -166,7 +166,6 @@ pub(crate) fn install(app: &mut App) {
         .add_message::<KeyboardFocusLost>()
         .add_message::<MouseButtonInput>()
         .add_message::<MouseWheel>()
-        .add_message::<MouseMotion>()
         .add_message::<WindowFocused>()
         .init_resource::<AuthoredInput>()
         .init_resource::<world::WorldInput>()
@@ -256,29 +255,26 @@ fn isolate_ui(
 
 /// Reads ordinary backend messages without consuming them for other readers.
 /// No global device hooks, pointer movement or focus requests are involved.
+/// A mouse that only moves asks for nothing, so it is no input here.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn observe(
     mut state: ResMut<BackgroundInput>,
-    windows: Query<(Entity, &Window), With<PrimaryWindow>>,
+    windows: Query<(), With<PrimaryWindow>>,
     mut keyboard: MessageReader<KeyboardInput>,
     mut mouse: MessageReader<MouseButtonInput>,
     mut wheel: MessageReader<MouseWheel>,
-    mut motion: MessageReader<MouseMotion>,
     mut focus: MessageReader<WindowFocused>,
     mut lost: MessageReader<KeyboardFocusLost>,
     script: Option<ResMut<super::Script>>,
 ) {
     state.activity = false;
-    let mut focused = windows.iter().any(|(_, window)| window.focused);
     for event in focus.read().filter(|event| windows.contains(event.window)) {
-        focused = event.focused;
         if !event.focused {
             state.keys.clear();
             state.buttons.clear();
         }
     }
     if !lost.is_empty() {
-        focused = false;
         state.keys.clear();
         lost.clear();
     }
@@ -305,19 +301,6 @@ pub(super) fn observe(
         }
     }
     state.activity |= wheel.read().count() != 0;
-    // Device motion can arrive while another app owns the desktop. Only a
-    // focused client can reclaim an active world gesture through motion.
-    // Consume every event, including motion from an unfocused desktop frame.
-    // A short-circuiting read could replay a remainder after focus returns.
-    let mut moved = false;
-    for event in motion.read() {
-        moved |= event.delta != Vec2::ZERO;
-    }
-    state.activity |= moved
-        && focused
-        && script
-            .as_ref()
-            .is_some_and(|script| script.world_gesture.is_some());
     if let Some(mut script) = script {
         script.owns_input = script.progress.phase.active()
             && !matches!(script.mode, super::RunMode::Paused(_))

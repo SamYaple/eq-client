@@ -144,8 +144,8 @@ It never presses the OS mouse button or moves the physical cursor.
 
 Stop, failed scope checks and session/zone changes release world gestures.
 Pause finishes the bounded gesture before pausing. Genuine keyboard, button or
-wheel input cancels an active gesture; mouse motion does so while the client
-has focus. Desktop motion while another app has focus is ignored. A gesture
+wheel input cancels an active gesture. Moving the mouse does not, and adds
+nothing to a scripted look. A gesture
 binds the admission it starts in even when the caller omits `expected_world`;
 controllers should still supply the current `expected_world` for the whole run.
 Script gesture results establish semantic input behavior; physical mouse

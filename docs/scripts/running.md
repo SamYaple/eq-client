@@ -90,8 +90,8 @@ During a routed destination walk, you can type chat, click UI controls, orbit th
 A run can minimize, restore, drag and resize the Runbook through its ordinary window controls.
 
 Bounded `wheel("world", …)` and `look("world", …)` gestures use the script's drawn pointer
-and the ordinary world camera path. While one is active, native mouse motion
-in the focused client cancels it. Motion while using another app does not. See the [command reference](reference.md).
+and the ordinary world camera path. Moving the mouse alone never stops a run
+or changes a scripted look. See the [command reference](reference.md).
 
 Running without focus does not enable `gm` or `chat`, change the selected server, or imply an online launch. Network restrictions, gameplay validation, named-control visibility and geometry checks, source and runtime limits, and Stop remain in effect.
 
