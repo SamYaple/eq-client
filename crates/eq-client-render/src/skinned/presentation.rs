@@ -609,9 +609,10 @@ pub(super) fn label_text(
     let player = world.player();
     let number = |value: Option<u32>| value.map_or_else(String::new, |value| value.to_string());
     let vitals = world.vitals();
+    let in_force = crate::generations::dialect(world.generation()).attribute_text_read;
     if let Some(of) = Attribute::labelled(kind) {
         // The base attribute, for a program whose label is unread.
-        return if crate::generations::dialect(world.generation()).attribute_text_read {
+        return if in_force {
             attributes::text(world, names, of)
         } else {
             player
@@ -635,6 +636,7 @@ pub(super) fn label_text(
         // Titanium reads carried weight and strength for these labels.
         // An unavailable movement rate need not hide either number.
         24 => number(load.map(|load| u32::from(load.weight))),
+        25 if in_force => attributes::text(world, names, Attribute::Strength),
         25 => number(load.and_then(|load| load.capacity)),
         // Titanium EQType 17 prints the signed HP getter, up to the maximum
         // (0x55a592 -> 0x417e07).

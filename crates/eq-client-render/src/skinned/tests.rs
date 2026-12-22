@@ -2513,11 +2513,12 @@ fn gauges_and_labels_show_what_their_numbers_say() {
     assert_eq!(label_text(world, Some((100, 100)), None, 20), "50");
     assert_eq!(label_text(world, Some((100, 100)), None, 21), "25");
     assert_eq!(label_text(world, None, None, 20), "0");
-    // What the player carries and can carry, as the speed inputs count
-    // them; capacity is unknown before the profile.
+    // What the player carries. What they can carry is their strength.
     assert_eq!(label_text(world, None, Some((123, Some(150))), 24), "123");
-    assert_eq!(label_text(world, None, Some((123, Some(150))), 25), "150");
-    assert_eq!(label_text(world, None, Some((123, None)), 25), "");
+    assert_eq!(
+        label_text(world, None, None, 25),
+        label_text(world, None, None, 5)
+    );
     // Numbers the client does not know yet show nothing.
     assert_eq!(label_text(world, None, None, 99), "");
     assert_eq!(fraction(world, None, 16), None);

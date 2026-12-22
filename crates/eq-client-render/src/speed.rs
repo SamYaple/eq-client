@@ -613,18 +613,16 @@ pub(crate) fn display_load(
     spells: &crate::spellbook::SpellNames,
 ) -> Option<DisplayLoad> {
     let weight = world.display_weight().ok()?;
-    // Titanium's limit is the strength in force. Movement leaves the strength of
-    // alternate abilities out, which only makes its own limit lower.
-    let abilities = attributes::from_abilities(world, Attribute::Strength)
-        .and_then(|strength| u32::try_from(strength).ok())
-        .unwrap_or_default();
-    let projected = calculate_with_weight(world, mechanics(spells, false), weight.tenths);
-    let capacity = if crate::generations::dialect(world.generation()).shows_inexact_capacity {
-        projected
-            .ok()
-            .map(|value| effective_capacity(world, value.inputs) + abilities)
-            .map(|capacity| capacity.min(255))
+    let capacity = if crate::generations::dialect(world.generation()).attribute_text_read {
+        // Titanium's limit is the strength in force, whatever movement can
+        // prove: its own limit leaves some strength out and is never higher.
+        world.player().and_then(|player| {
+            player.base_attributes?;
+            let (strength, _) = attributes::value(world, spells, player, Attribute::Strength);
+            u32::try_from(strength).ok()
+        })
     } else {
+        let projected = calculate_with_weight(world, mechanics(spells, false), weight.tenths);
         let value = projected.ok().filter(|value| value.exact)?;
         Some(effective_capacity(world, value.inputs))
     };

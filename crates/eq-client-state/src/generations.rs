@@ -175,12 +175,11 @@ pub struct Dialect {
     pub selector_by_expansion: bool,
     /// `/shield` is the Titanium program's as read R49-22d found it.
     pub shield_read: bool,
-    /// The carrying capacity is shown even when the projection is not exact.
-    pub shows_inexact_capacity: bool,
     /// `/duel`, `/lfg`, `/motd` and `/charinfo` are the Titanium program's as read R49-6
     /// found them.
     pub social_commands_read: bool,
-    /// The attribute labels are the program's text; elsewhere the base attribute.
+    /// The attribute labels are the program's text, and the weight limit is its
+    /// strength; elsewhere the base attribute and the movement's own limit.
     pub attribute_text_read: bool,
     /// The targeted commands answer as read R49-18 found.
     pub targeted_commands_read: bool,
@@ -238,7 +237,6 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     scribe_press_read: true,
     selector_by_expansion: true,
     shield_read: true,
-    shows_inexact_capacity: true,
     social_commands_read: true,
     attribute_text_read: true,
     targeted_commands_read: true,
@@ -292,7 +290,6 @@ const DIALECT_EQMAC: Dialect = Dialect {
     scribe_press_read: false,
     selector_by_expansion: false,
     shield_read: false,
-    shows_inexact_capacity: false,
     social_commands_read: false,
     attribute_text_read: false,
     targeted_commands_read: false,
@@ -346,7 +343,6 @@ const DIALECT_ROF2: Dialect = Dialect {
     scribe_press_read: true,
     selector_by_expansion: false,
     shield_read: false,
-    shows_inexact_capacity: false,
     social_commands_read: false,
     attribute_text_read: false,
     targeted_commands_read: false,

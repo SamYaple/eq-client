@@ -97,16 +97,61 @@ fn inventory_weight_labels_expose_pending_load_without_fabricating_capacity() {
     let load = crate::speed::display_load(online.world(), &names);
     assert!(load.unwrap().forecasted);
     assert_eq!(label_text(online.world(), None, load, 24, &names), "6");
-    assert_eq!(label_text(online.world(), None, load, 25, &names), "80");
-    // The limit counts the strength of an alternate ability, as STR does.
-    assert_eq!(label_text(online.world(), None, None, 5, &names), "~80");
+    // The limit is the strength line's value, marked as it is.
+    assert_eq!(label_text(online.world(), None, load, 5, &names), "~80");
+    assert_eq!(label_text(online.world(), None, load, 25, &names), "~80");
     testing::news(&mut online, [innate_strength()]);
     let load = crate::speed::display_load(online.world(), &names);
-    assert_eq!(label_text(online.world(), None, load, 25, &names), "82");
-    assert_eq!(label_text(online.world(), None, None, 5, &names), "~82");
+    assert_eq!(label_text(online.world(), None, load, 5, &names), "~82");
+    assert_eq!(label_text(online.world(), None, load, 25, &names), "~82");
+    assert_eq!(load.unwrap().capacity, Some(82));
     assert!(online.world().movement_weight().is_err());
     testing::inventory(&mut online, InventoryUpdate::Invalidated);
     let load = crate::speed::display_load(online.world(), &names);
     assert_eq!(label_text(online.world(), None, load, 24, &names), "");
-    assert_eq!(label_text(online.world(), None, load, 25, &names), "");
+    assert_eq!(label_text(online.world(), None, load, 25, &names), "~82");
+}
+
+#[test]
+fn the_limit_stays_while_a_worn_item_moves() {
+    let mut online = OnlineState::new(true);
+    let mut player = testing::player(1);
+    player.class = Some(3);
+    player.level = 55;
+    player.intoxication = Some(0);
+    player.base_attributes = Some(BaseAttributes {
+        strength: 153,
+        ..BaseAttributes::default()
+    });
+    testing::admit(&mut online, 7, player);
+    testing::empty_carried_coins(&mut online);
+    testing::news(
+        &mut online,
+        [WorldEvent::BuffSnapshot(vec![None; 25]), innate_strength()],
+    );
+    let mut ring = crate::preview::items().remove(0);
+    ring.slot = InventorySlot(15);
+    ring.bag_slots = 0;
+    ring.details.slots = 1 << 15;
+    ring.details.classes = u32::MAX;
+    ring.details.races = u32::MAX;
+    ring.details.bonuses = Some(ItemBonuses {
+        strength: 4,
+        ..ItemBonuses::default()
+    });
+    ring.details.equipment = Some(EquipmentRules::default());
+    let mut held = ring.clone();
+    held.slot = InventorySlot::CURSOR;
+    let names = crate::spellbook::SpellNames::default();
+    for (update, limit) in [
+        (InventoryUpdate::Snapshot(vec![ring]), "159"),
+        (InventoryUpdate::Prediction(vec![held.clone()]), "~155"),
+        (InventoryUpdate::Snapshot(vec![held]), "155"),
+    ] {
+        testing::inventory(&mut online, update);
+        let load = crate::speed::display_load(online.world(), &names);
+        for kind in [5, 25] {
+            assert_eq!(label_text(online.world(), None, load, kind, &names), limit);
+        }
+    }
 }

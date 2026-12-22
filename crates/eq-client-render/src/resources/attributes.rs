@@ -176,14 +176,6 @@ impl Bonuses {
         }
     }
 
-    /// Adds the chosen alternate abilities, once all of them are known.
-    fn abilities(&mut self, world: &ClientWorld, class: u32, level: u8) -> Option<()> {
-        for effect in world.alternate_advancement().effects(class, level)? {
-            self.add(effect.id, i64::from(effect.value), effect.limit);
-        }
-        Some(())
-    }
-
     // Retain evaluable terms for the marked UI estimate, while returning None
     // unless every relevant term resolves for the complete calculation.
     fn spell(&mut self, names: &SpellNames, carried: &Carried, dialect: GameDialect) -> Option<()> {
@@ -218,7 +210,7 @@ pub(crate) fn text(world: &ClientWorld, names: &SpellNames, of: Attribute) -> St
 }
 
 /// The sum now, and whether every contributing value is known.
-pub(super) fn value(
+pub(crate) fn value(
     world: &ClientWorld,
     names: &SpellNames,
     player: &PlayerState,
@@ -228,14 +220,6 @@ pub(super) fn value(
         || (estimate::known(world, names, player, of), false),
         |value| (value, true),
     )
-}
-
-/// What the chosen alternate abilities add, once all of them are known.
-pub(crate) fn from_abilities(world: &ClientWorld, of: Attribute) -> Option<i64> {
-    let player = world.player()?;
-    let mut bonuses = Bonuses::new(of);
-    bonuses.abilities(world, player.class?, player.level)?;
-    Some(bonuses.amount)
 }
 
 /// Calculates the sum only when all contributing values are known.
@@ -266,7 +250,9 @@ fn total(world: &ClientWorld, names: &SpellNames, of: Attribute) -> Option<i64> 
             bonuses.spell(names, &worn, world.generation())?;
         }
     }
-    bonuses.abilities(world, class, level)?;
+    for effect in world.alternate_advancement().effects(class, level)? {
+        bonuses.add(effect.id, i64::from(effect.value), effect.limit);
+    }
     for carried in world.buffs().summed()? {
         // A proven native model has already selected the record's level, type
         // and refresh choice, so its value needs no received slot. Any other
