@@ -5,85 +5,6 @@ use eq_client_core::{SpawnState, WorldPosition};
 use eq_client_core::{exchange::TradeCommand, stamp::Stamp, stamp::Stamped};
 use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 
-fn named_list(entries: &[(u16, &str, f32, f32)]) -> OnlineState {
-    use crate::online::testing;
-    let mut online = OnlineState::new(false);
-    testing::enter(&mut online, 1, testing::player(1), Some(325.0));
-    for &(id, name, x, z) in entries {
-        let mut spawn = testing::pet(id, 0);
-        spawn.name = name.into();
-        spawn.position = WorldPosition {
-            x,
-            z,
-            ..WorldPosition::default()
-        };
-        testing::spawn_entry(&mut online, id, spawn);
-    }
-    online
-}
-
-#[test]
-fn titanium_full_name_in_another_case_precedes_a_nearer_prefix() {
-    let online = named_list(&[(2, "Pixie001", 3.0, 0.0), (3, "Pixie", 18.0, 0.0)]);
-    for query in ["Pixie", "pixie", "PIXIE"] {
-        assert_eq!(nearest_named(&[2, 3], &online, query), Some(3));
-    }
-    assert_eq!(nearest_named(&[2], &online, "pixie"), Some(2));
-}
-
-#[test]
-fn titanium_prefix_keeps_the_article_and_chooses_the_nearest_in_three_dimensions() {
-    let online = named_list(&[
-        (2, "a_pixie001", 2.0, 12.0),
-        (3, "#a_pixie002", 5.0, 0.0),
-        (4, "a_pixie003", -5.0, 0.0),
-    ]);
-    let query = crate::chat::target_request("/target A_piX")
-        .unwrap()
-        .unwrap();
-    assert_eq!(nearest_named(&[2, 3, 4], &online, &query), Some(3));
-    assert_eq!(nearest_named(&[2, 4, 3], &online, "a pixie"), Some(4));
-    assert_eq!(nearest_named(&[2, 3, 4], &online, "a pixie001"), Some(2));
-    assert_eq!(nearest_named(&[2, 3, 4], &online, "pixie"), None);
-    assert_eq!(nearest_named(&[2, 3, 4], &online, "unicorn"), None);
-}
-
-#[test]
-fn named_corpses_accept_either_possessive_spelling() {
-    use crate::online::testing;
-    let mut online = OnlineState::new(false);
-    testing::enter(&mut online, 1, testing::player(1), Some(325.0));
-    for (id, kind, spelling) in [
-        (2, SpawnKind::NpcCorpse, "Example`s_corpse00"),
-        (3, SpawnKind::PlayerCorpse, "Other's_corpse01"),
-    ] {
-        let mut corpse = testing::pet(id, 0);
-        corpse.kind = kind;
-        corpse.name = spelling.into();
-        testing::spawn_entry(&mut online, id, corpse);
-    }
-    for (query, id) in [
-        ("Example's corpse", 2),
-        ("Example`s corpse", 2),
-        ("Other's corpse01", 3),
-        ("Other`s corpse01", 3),
-    ] {
-        assert_eq!(nearest_named(&[2, 3], &online, query), Some(id));
-        assert_eq!(nearest_named(&[], &online, query), None);
-    }
-    let mut far = testing::pet(4, 0);
-    far.kind = SpawnKind::NpcCorpse;
-    far.name = "Distant's_corpse00".into();
-    far.position.x = 397.0;
-    testing::spawn_entry(&mut online, 4, far);
-    let eligible = targetable([2, 3, 4].into_iter(), &online);
-    assert_eq!(
-        nearest_named(&eligible, &online, "Example's corpse"),
-        Some(2)
-    );
-    assert_eq!(nearest_named(&eligible, &online, "Distant's corpse"), None);
-}
-
 /// Submit a name as the chat line and script slash step do, then run the target
 /// system so the test observes the command actually sent and the local choice.
 fn type_target(app: &mut App, query: &str) {
@@ -102,6 +23,43 @@ fn type_target(app: &mut App, query: &str) {
     )
     .unwrap();
     app.update();
+}
+
+#[test]
+fn a_typed_name_follows_the_installed_clients_rule() {
+    use crate::online::testing;
+
+    // One near with a longer name, and one past the zone's range whose name
+    // is the shortest once its digits are dropped.
+    for (client, expected) in [(InstalledClient::Titanium, 8), (InstalledClient::EqMac, 9)] {
+        let (mut app, commands, ..) = target_app();
+        let mut settings = crate::ViewerSettings::default();
+        settings.0.installed_client = client;
+        app.insert_resource(settings);
+        {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            testing::enter(&mut online, 1, testing::player(7), Some(2400.));
+            let mut near = testing::pet(8, 0);
+            near.name = "a_bat_wing001".into();
+            near.position.x = 5.;
+            let mut far = testing::pet(9, 0);
+            far.name = "a_bat002".into();
+            far.position.x = 3000.;
+            testing::spawns(&mut online, vec![near, far]);
+        }
+        type_target(&mut app, "a bat");
+        assert!(
+            matches!(
+                commands.try_recv(),
+                Ok(ClientCommand::Target(Stamped {
+                    command: TargetCommand::Select { spawn_id, .. },
+                    ..
+                })) if spawn_id == Some(expected)
+            ),
+            "{client:?}"
+        );
+        assert!(commands.try_recv().is_err());
+    }
 }
 
 #[test]
@@ -160,227 +118,6 @@ fn corpse_name_selection_observes_the_zone_range_before_matching_either_spelling
             0
         );
     }
-}
-
-#[test]
-fn named_targets_accept_the_shown_or_full_server_name() {
-    let mut online = OnlineState::new(false);
-    for (id, name) in [(2, "a_whiskered_bat002"), (3, "a_whiskered_bat005")] {
-        crate::online::testing::spawn_entry(
-            &mut online,
-            id,
-            SpawnState {
-                body_type: None,
-                class: None,
-                spawn_id: id,
-                name: name.into(),
-                kind: SpawnKind::Npc,
-                race: 1,
-                gender: 0,
-                position: WorldPosition::default(),
-                velocity: [0.0; 3],
-                forward: 0.0,
-                walk_speed: 0.0,
-                run_speed: 0.0,
-                size: 0.0,
-                invisible: false,
-                appearance: eq_client_core::outfit::Appearance::default(),
-                level: 0,
-                listing: eq_client_core::listing::Listing::default(),
-                name_parts: eq_client_core::names::NameParts::default(),
-                pet_owner: None,
-                hp_percent: None,
-                posture: None,
-            },
-        );
-    }
-    assert!(named(TargetByName::Nearest, &[2, 3], &online, "a whiskered bat").is_some());
-    // `/target a_whiskered_bat005` arrives with its underscores read as spaces.
-    assert_eq!(
-        named(
-            TargetByName::Nearest,
-            &[2, 3],
-            &online,
-            "a whiskered bat005"
-        ),
-        Some(3)
-    );
-    assert_eq!(
-        named(
-            TargetByName::Nearest,
-            &[2, 3],
-            &online,
-            "a whiskered bat009"
-        ),
-        None
-    );
-}
-
-#[test]
-fn takp_targets_the_shortest_cleaned_name_at_any_range() {
-    let mut online = OnlineState::new(false);
-    for (id, name, invisible) in [
-        (2, "a_bat_wing001", false),
-        (3, "a_bat002", false),
-        (4, "a_bat003", false),
-        (5, "a_ba#004", true),
-    ] {
-        crate::online::testing::spawn_entry(
-            &mut online,
-            id,
-            SpawnState {
-                body_type: None,
-                class: None,
-                spawn_id: id,
-                name: name.into(),
-                kind: SpawnKind::Npc,
-                race: 1,
-                gender: 0,
-                position: WorldPosition {
-                    x: f32::from(id) * 1000.0,
-                    ..WorldPosition::default()
-                },
-                velocity: [0.0; 3],
-                forward: 0.0,
-                walk_speed: 0.0,
-                run_speed: 0.0,
-                size: 0.0,
-                invisible,
-                appearance: eq_client_core::outfit::Appearance::default(),
-                level: 0,
-                listing: eq_client_core::listing::Listing::default(),
-                name_parts: eq_client_core::names::NameParts::default(),
-                pet_owner: None,
-                hp_percent: None,
-                posture: None,
-            },
-        );
-    }
-    // None of them is drawn; the rule looks at every known spawn.
-    let pick = |query| named(TargetByName::Shortest, &[], &online, query);
-    // Two names tie at the shortest; the lower spawn ID wins, and the
-    // invisible, shorter one is passed over.
-    assert_eq!(pick("A BA"), Some(3));
-    assert_eq!(pick("a bat wing"), Some(2));
-    // Digits in the text are dropped as they are from the names.
-    assert_eq!(pick("a bat003"), Some(3));
-    assert_eq!(pick("a cat"), None);
-    // Titanium's rule picks only among the spawns it is given.
-    assert_eq!(named(TargetByName::Nearest, &[], &online, "a bat"), None);
-    // An exact full name is picked first; otherwise the nearest of the
-    // prefix matches, the first of equals (read R49-33 b).
-    assert_eq!(
-        named(TargetByName::Nearest, &[2, 3, 4], &online, "a bat003"),
-        Some(4)
-    );
-    assert_eq!(
-        named(TargetByName::Nearest, &[2, 3, 4], &online, "a bat"),
-        Some(2)
-    );
-    assert_eq!(
-        named(TargetByName::Nearest, &[3, 4], &online, "A BAT"),
-        Some(3)
-    );
-    // Full server names also match in another case.
-    assert_eq!(
-        named(TargetByName::Nearest, &[3, 4], &online, "A BAT003"),
-        Some(4)
-    );
-}
-
-#[test]
-fn spawns_past_the_zones_far_clip_cannot_be_targeted() {
-    let zone = |far_clip| {
-        let mut online = OnlineState::new(true);
-        crate::online::testing::enter(&mut online, 1, crate::online::testing::player(1), far_clip);
-        for (id, x) in [(2, 90.0), (3, 110.0)] {
-            crate::online::testing::spawn_entry(
-                &mut online,
-                id,
-                SpawnState {
-                    body_type: None,
-                    class: None,
-                    spawn_id: id,
-                    name: "a_bat".into(),
-                    kind: SpawnKind::Npc,
-                    race: 1,
-                    gender: 0,
-                    position: WorldPosition {
-                        x,
-                        ..WorldPosition::default()
-                    },
-                    velocity: [0.0; 3],
-                    forward: 0.0,
-                    walk_speed: 0.0,
-                    run_speed: 0.0,
-                    size: 0.0,
-                    invisible: false,
-                    appearance: eq_client_core::outfit::Appearance::default(),
-                    level: 0,
-                    listing: eq_client_core::listing::Listing::default(),
-                    name_parts: eq_client_core::names::NameParts::default(),
-                    pet_owner: None,
-                    hp_percent: None,
-                    posture: None,
-                },
-            );
-        }
-        online
-    };
-    assert_eq!(targetable([2, 3].into_iter(), &zone(None)), [2, 3]);
-    assert_eq!(targetable([2, 3].into_iter(), &zone(Some(100.0))), [2]);
-}
-
-/// A zone of the given generation holding NPCs 2 to 8 with no body
-/// type, then body types 1, 11, 60, 65, 67 and 64.
-fn body_type_zone(generation: eq_client_core::GameDialect) -> OnlineState {
-    use crate::online::testing as session;
-    let mut online = OnlineState::new(true);
-    session::generation(&mut online, generation);
-    session::enter(&mut online, 1, session::player(1), None);
-    for (id, body_type) in [
-        (2, None),
-        (3, Some(1)),
-        (4, Some(11)),
-        (5, Some(60)),
-        (6, Some(65)),
-        (7, Some(67)),
-        (8, Some(64)),
-    ] {
-        let mut spawn = session::pet(id, 99);
-        spawn.pet_owner = None;
-        spawn.body_type = body_type;
-        session::spawn_entry(&mut online, id, spawn);
-    }
-    online
-}
-
-#[test]
-fn titanium_refuses_the_body_types_its_target_setter_does_and_a_click_still_meets_them() {
-    let online = body_type_zone(eq_client_core::GameDialect::Titanium);
-    assert_eq!(targetable(2..=8, &online), [2, 3, 8]);
-    assert_eq!(clickable(2..=8, &online), [2, 3, 4, 5, 6, 7, 8]);
-    for id in 4..=7 {
-        assert_eq!(unavailable(&online, id), Some(REFUSED_BY_BODY), "{id}");
-        assert!(refused_by_body(&online, id), "{id}");
-    }
-    assert!(!refused_by_body(&online, 2) && !refused_by_body(&online, 8));
-    // Interaction 0x4a7356 passes over 11, 65 and 67 only.
-    assert_eq!(
-        (2..=8)
-            .filter(|id| !interacts(&online, *id))
-            .collect::<Vec<_>>(),
-        [4, 6, 7]
-    );
-}
-
-#[test]
-fn eqmac_and_an_unknown_body_type_target_as_before() {
-    let online = body_type_zone(eq_client_core::GameDialect::EqMac);
-    assert_eq!(targetable(2..=8, &online), [2, 3, 4, 5, 6, 7, 8]);
-    assert!((2..=8).all(|id| interacts(&online, id) && !refused_by_body(&online, id)));
-    let titanium = body_type_zone(eq_client_core::GameDialect::Titanium);
-    assert_eq!(unavailable(&titanium, 2), None);
 }
 
 #[test]

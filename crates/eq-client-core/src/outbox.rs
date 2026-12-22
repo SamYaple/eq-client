@@ -4,6 +4,10 @@
 //! The session's command queue lives with the engine. The decisions that
 //! send through it are plain code, so they see it as a [`Sender`]: a send
 //! happens at once and answers at once, and nothing is queued on this side.
+mod gate;
+
+pub use gate::{Ready, check};
+
 use crate::stamp::Stamp;
 use crate::world::ClientWorld;
 use crate::{Capability, ClientCommand, Posture};

@@ -1,7 +1,7 @@
 //! News about what the player owns and trades: the inventory and its
 //! moves, item uses, coins, the corpse being looted, the merchant and the
 //! give window.
-use super::{Changes, ClientWorld, Ignored, Notice, Reply, trade};
+use super::{Asked, Changes, ClientWorld, Ignored, Notice, Reply, trade};
 use crate::{
     exchange::ExchangeUpdate, inventory::InventoryUpdate, loot::LootUpdate,
     merchant::MerchantUpdate,
@@ -105,6 +105,10 @@ impl ClientWorld {
             }
             changes.trade = true;
             changes.notices.extend(trade::loot_notice(update));
+            // Granted or refused, the opening is answered.
+            if let LootUpdate::Opened { .. } = update {
+                self.requests.end(Asked::Corpse);
+            }
             // Either answers the request for that place. A receipt says
             // nothing of delivery and asks for no other item.
             if let LootUpdate::Taken { place, .. } | LootUpdate::Acknowledged { place } = update {

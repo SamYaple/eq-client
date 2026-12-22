@@ -15,14 +15,11 @@ use self::book::{BookQueue, Expected};
 use bevy::prelude::*;
 use eq_client_core::CastCommand;
 use eq_client_core::PostureCommand;
-use eq_client_core::buffs::BuffCommand;
 use eq_client_core::chat::ChatCommand;
 use eq_client_core::inventory::InventoryCommand;
 use eq_client_core::locks::lock;
-use eq_client_core::movement::MotionCommand;
-use eq_client_core::settings::SettingCommand;
 use eq_client_core::{Capability, ClientCommand, WorldEvent, chat::Tongue, world::ClientWorld};
-use eq_client_core::{SpellbookCommand, StepCommand, stamp::Stamped};
+use eq_client_core::{StepCommand, stamp::Stamped};
 use std::{
     sync::{
         Arc, Mutex,
@@ -36,6 +33,7 @@ use std::{
 /// feature's command group goes out under it whole (`stamp.on(command)`).
 pub use eq_client_core::stamp::Stamp;
 
+use eq_client_core::outbox::{self, Ready};
 /// Why a command did not leave, and what the code that sends sees of the
 /// outbox.
 pub use eq_client_core::outbox::{Refusal, Sender};
@@ -640,83 +638,13 @@ impl Outbox {
         command: &ClientCommand,
     ) -> Result<&SyncSender<ClientCommand>, Refusal> {
         let queue = self.queue.as_ref().ok_or(Refusal::Offline)?;
-        if let ClientCommand::Chat(Stamped {
-            stamp: Stamp { session_id, .. },
-            command: ChatCommand::InAdmission { .. },
-        }) = command
-            && Some(*session_id) != world.session_id()
-        {
-            return Err(Refusal::Away);
-        }
-        // The world server's commands need no zone; every other one needs a
-        // player in the world and what the admission offers.
-        if let Some(capability) = command.capability() {
-            if world.session_id().is_none() {
-                return Err(Refusal::NotAdmitted);
-            }
-            let preference = matches!(
-                command,
-                ClientCommand::Motion(Stamped {
-                    command: MotionCommand::Options { .. },
-                    ..
-                }) | ClientCommand::Spellbook(Stamped {
-                    command: SpellbookCommand::SetOptions { .. },
-                    ..
-                }) | ClientCommand::Casting(Stamped {
-                    command: CastCommand::SetOptions { .. },
-                    ..
-                }) | ClientCommand::Setting(Stamped {
-                    command: SettingCommand::ListPolls { .. },
-                    ..
-                })
-            );
-            if preference && command.session_id() != world.session_id() {
-                return Err(Refusal::Away);
-            }
-            if world.is_dead() && !preference {
-                return Err(Refusal::Dead);
-            }
-            if world.is_unconscious()
-                && matches!(
-                    command,
-                    ClientCommand::Step(Stamped {
-                        command: StepCommand::Move(_)
-                            | StepCommand::Ground { .. }
-                            | StepCommand::Turn { .. },
-                        ..
-                    }) | ClientCommand::Posture(_)
-                )
-            {
-                return Err(Refusal::Unconscious);
-            }
-            if !(world.in_world() || preference && world.connected()) {
-                return Err(Refusal::Away);
-            }
-            if !world.can(capability) {
-                return Err(Refusal::Unavailable(capability));
-            }
-            if matches!(
-                command,
-                ClientCommand::Casting(Stamped {
-                    command: CastCommand::Spell { .. },
-                    ..
-                }) | ClientCommand::Inventory(Stamped {
-                    command: InventoryCommand::Use(_),
-                    ..
-                }) | ClientCommand::Buff(Stamped {
-                    command: BuffCommand::Cancel(_),
-                    ..
-                })
-            ) && !self.spell_ready.load(Ordering::Relaxed)
-            {
-                return Err(Refusal::SpellData);
-            }
-        }
-        if cursor_drop::consumes_cursor(command)
-            && lock(&self.cursor_drop).in_admission(world.session_id())
-        {
-            return Err(Refusal::CursorDropPending);
-        }
+        // The drop's lock is taken for every command, and let go before the
+        // check, which asks nothing back of the outbox.
+        let ready = Ready {
+            spell_data: self.spell_ready.load(Ordering::Relaxed),
+            cursor_drop_pending: lock(&self.cursor_drop).in_admission(world.session_id()),
+        };
+        outbox::check(world, command, ready)?;
         Ok(queue)
     }
 

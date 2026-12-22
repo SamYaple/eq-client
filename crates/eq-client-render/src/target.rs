@@ -14,7 +14,10 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use door_click::{Door, DoorClicks};
 use eq_client_assets::ui::{ClickMiss, InstalledClient, SpawnPick, TargetByName};
 use eq_client_core::targets::TargetCommand;
-use eq_client_core::{ClientCommand, SpawnKind, targeting::cycle};
+use eq_client_core::{
+    ClientCommand, SpawnKind,
+    targeting::{self, cycle},
+};
 use picking::PosedBox;
 
 #[derive(Component)]
@@ -367,16 +370,7 @@ pub(super) fn input(
                 chat.refuse(said.typed(EMPTY_TARGET_COLOUR));
             }
             TargetByName::Nearest => {
-                let known = targetable(
-                    online
-                        .world()
-                        .spawns()
-                        .keys()
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .into_iter(),
-                    &online,
-                );
+                let known = targetable(online.world().spawns().keys().copied(), &online);
                 proposal = Some(named(rule, &known, &online, &name));
             }
             TargetByName::Shortest if name.is_empty() => chat.refuse(EMPTY_TARGET_NAME.to_owned()),
@@ -481,7 +475,7 @@ pub(super) fn input(
                 }
                 // A spawn the program will not interact with by its body
                 // type: nothing at all (R44, 0x4a7356).
-                Choice::Spawn(id, _) if !interacts(&online, id) => {}
+                Choice::Spawn(id, _) if !targeting::interacts(online.world(), id) => {}
                 Choice::Spawn(id, _) if mouse.just_pressed(MouseButton::Right) => {
                     // Use the clicked entity without changing the current
                     // target. The trade path falls back to consideration.
@@ -489,7 +483,7 @@ pub(super) fn input(
                 }
                 // One the target setter refuses by body type keeps the
                 // current target, with no line and nothing sent (R44).
-                Choice::Spawn(id, _) if refused_by_body(&online, id) => {}
+                Choice::Spawn(id, _) if targeting::refused_by_body(online.world(), id) => {}
                 Choice::Spawn(id, _) => {
                     if left_click
                         && options
@@ -554,11 +548,11 @@ fn use_key(
     match scene.pick(online, centre, false)?.choice {
         // A spawn the program will not interact with by its body type:
         // nothing at all, as for a click (R44).
-        Choice::Spawn(id, _) if !interacts(online, id) => None,
+        Choice::Spawn(id, _) if !targeting::interacts(online.world(), id) => None,
         Choice::Spawn(id, _) => {
             // One the target setter refuses by body type keeps the current
             // target (R44).
-            let refused = refused_by_body(online, id);
+            let refused = targeting::refused_by_body(online.world(), id);
             let npc = online
                 .world()
                 .spawn(id)
@@ -682,7 +676,11 @@ impl Scene<'_, '_> {
         // the program's target setter refuses by body type, which then keep
         // the current target (program read R44: the pick 0x494ac5 takes
         // them, and 0x4a6f0e puts the previous target back).
-        let clickable = clickable(self.nearby.rendered.keys().copied(), online);
+        let clickable = targeting::clickable(
+            online.world(),
+            online.enabled,
+            self.nearby.rendered.keys().copied(),
+        );
         let blocked = |distance: f32, ignore_door: Option<u8>| {
             self.collision
                 .as_ref()
@@ -1217,97 +1215,24 @@ fn report_click(cursor: Vec2, spawns: &[Candidate], choice: Choice) {
     }
 }
 
-/// Drawn spawns the player may target: visible ones within the zone's far clip.
-/// The official client targets nothing past its clip plane, and servers log a
-/// target beyond it as a possible cheat; drawn spawns may linger a little past it.
-fn targetable(rendered: impl Iterator<Item = u16>, online: &OnlineState) -> Vec<u16> {
-    rendered
-        .filter(|id| unavailable(online, *id).is_none())
-        .collect()
+/// Those of these spawns the player may target.
+fn targetable(ids: impl IntoIterator<Item = u16>, online: &OnlineState) -> Vec<u16> {
+    targeting::targetable(online.world(), online.enabled, ids)
 }
 
-/// Drawn spawns a click may meet: the targetable ones and the ones the
-/// program's target setter refuses by body type.
-fn clickable(rendered: impl Iterator<Item = u16>, online: &OnlineState) -> Vec<u16> {
-    rendered
-        .filter(|id| match unavailable(online, *id) {
-            None => true,
-            Some(reason) => reason == REFUSED_BY_BODY,
-        })
-        .collect()
-}
-
-/// Whether the program's target setter refuses this spawn by its body type.
-fn refused_by_body(online: &OnlineState, id: u16) -> bool {
-    online
-        .world()
-        .spawn(id)
-        .is_some_and(|spawn| online.world().refuses_target(&spawn.state))
-}
-
-/// Whether the program interacts with this spawn at all, by its body type.
-fn interacts(online: &OnlineState, id: u16) -> bool {
-    online
-        .world()
-        .spawn(id)
-        .is_none_or(|spawn| online.world().interacts_with(&spawn.state))
-}
-
-/// Why a spawn the program's target setter refuses by its body type cannot
-/// be chosen: only this client's own windows, such as the map's Target
-/// button, say it. The program's paths refuse in silence (program read R44),
-/// and so do this client's click, cycle and `/target` (the last two
-/// inferred until their handlers are read, recording checklist 6.486).
-pub(crate) const REFUSED_BY_BODY: &str = "This entity cannot be targeted";
-
-/// Why a known entity cannot be newly selected from a local interface. Map
-/// visibility does not grant targeting through invisibility or past the clip.
+/// Why a known entity cannot be newly selected from a local interface.
 pub(crate) fn unavailable(online: &OnlineState, id: u16) -> Option<&'static str> {
-    let world = online.world();
-    if world.is_dead() {
-        return Some(crate::outbox::Refusal::Dead.text());
-    }
-    if !world.in_world() {
-        return Some(crate::outbox::Refusal::Away.text());
-    }
-    if online.enabled && !world.can(eq_client_core::Capability::Targeting) {
-        return Some(crate::outbox::UNAVAILABLE);
-    }
-    if world.is_player(id) {
-        return None;
-    }
-    let Some(spawn) = world.spawn(id) else {
-        return Some("This entity is no longer present");
-    };
-    if !world.can_see(&spawn.state) {
-        return Some("This entity is invisible");
-    }
-    if matches!(spawn.state.kind, SpawnKind::Unknown(_)) {
-        return Some("This entity type cannot be targeted");
-    }
-    if world
-        .far_clip()
-        .zip(world.player())
-        .is_some_and(|(clip, player)| {
-            !eq_client_core::entities::within(player.position, spawn.state.position, clip)
-        })
-    {
-        return Some("Beyond the zone's targeting range");
-    }
-    // Last, so that a refused spawn a click may still meet is otherwise
-    // targetable ([`clickable`]).
-    if world.refuses_target(&spawn.state) {
-        return Some(REFUSED_BY_BODY);
-    }
-    None
+    targeting::unavailable(online.world(), online.enabled, id)
 }
 
 /// The spawn `/target <query>` picks, by the installed generation's rule;
 /// underscores in the query already read as spaces.
 fn named(rule: TargetByName, ids: &[u16], online: &OnlineState, query: &str) -> Option<u16> {
     match rule {
-        TargetByName::Nearest => nearest_named(ids, online, query),
-        TargetByName::Shortest => shortest_named(online, query),
+        TargetByName::Nearest => {
+            targeting::nearest_named(online.world(), online.enabled, ids, query)
+        }
+        TargetByName::Shortest => targeting::shortest_named(online.world(), query),
     }
 }
 
@@ -1322,96 +1247,6 @@ const TARGET_CLEARED_COLOUR: u32 = 0x111;
 const TARGET_CLEARED_WORDS: &str = "You no longer have a target.";
 const EMPTY_TARGET_COLOUR: u32 = 0x111;
 const EMPTY_TARGET_NAME: &str = "Use /target Name";
-
-/// Titanium checks the full server name first, ignoring ASCII case.
-/// Otherwise it takes the nearest prefix match, including names with
-/// a numeric suffix. The caller supplies eligible spawns and reads
-/// underscores in the query as spaces.
-fn nearest_named(ids: &[u16], online: &OnlineState, query: &str) -> Option<u16> {
-    // The admitted actor need not also have an entry in the zone's spawn map.
-    // Only the full current name gets this route; other prefixes use the list.
-    if let Some(player) = online.world().player().filter(|player| {
-        player.name.replace('_', " ").eq_ignore_ascii_case(query)
-            && unavailable(online, player.spawn_id).is_none()
-    }) {
-        return Some(player.spawn_id);
-    }
-    if let Some(exact) = ids.iter().copied().find(|id| {
-        online.world().spawn(*id).is_some_and(|spawn| {
-            spawn
-                .state
-                .name
-                .replace('_', " ")
-                .eq_ignore_ascii_case(query)
-        })
-    }) {
-        return Some(exact);
-    }
-    let query = query.to_lowercase();
-    let corpse_query = query.replace('`', "'");
-    let origin = online
-        .world()
-        .player()
-        .map(|player| Vec3::from_array(eq_client_core::render_position(player.position)));
-    ids.iter()
-        .filter_map(|id| {
-            let spawn = &online.world().spawn(*id)?.state;
-            let (name, query) =
-                if matches!(spawn.kind, SpawnKind::PlayerCorpse | SpawnKind::NpcCorpse) {
-                    (
-                        std::borrow::Cow::Owned(spawn.name.replace('`', "'")),
-                        &corpse_query,
-                    )
-                } else {
-                    (std::borrow::Cow::Borrowed(spawn.name.as_str()), &query)
-                };
-            let shown = eq_client_core::entities::display_name(&name).to_lowercase();
-            let full = name.replace('_', " ").to_lowercase();
-            (shown.starts_with(query) || full.starts_with(query)).then(|| {
-                let position = Vec3::from_array(eq_client_core::render_position(spawn.position));
-                (
-                    *id,
-                    origin.map_or(0.0, |origin| position.distance_squared(origin)),
-                )
-            })
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(id, _)| id)
-}
-
-/// A name as the TAKP program compares it: digits and '#' dropped, '_' read
-/// as a space, and case ignored (TAKP read T6).
-fn cleaned(name: &str) -> String {
-    name.chars()
-        .filter(|c| !c.is_ascii_digit() && *c != '#')
-        .map(|c| {
-            if c == '_' {
-                ' '
-            } else {
-                c.to_ascii_lowercase()
-            }
-        })
-        .collect()
-}
-
-/// `EQMac` (TAKP read T6): any known visible spawn at any range whose cleaned
-/// name starts with the cleaned text; the shortest name wins, and a tie goes
-/// to the lowest spawn ID (inferred, checklist 6.313).
-fn shortest_named(online: &OnlineState, query: &str) -> Option<u16> {
-    let query = cleaned(query);
-    online
-        .world()
-        .spawns()
-        .iter()
-        .filter(|(_, spawn)| !spawn.state.invisible)
-        .filter_map(|(id, spawn)| {
-            let name = cleaned(&spawn.state.name);
-            name.starts_with(&query).then_some((*id, name.len()))
-        })
-        // `min_by_key` keeps the first of equals, and the map runs by ID.
-        .min_by_key(|(_, length)| *length)
-        .map(|(id, _)| id)
-}
 
 /// Own reserve presentation is valid only for a current available self-target.
 /// This uses the existing signed own count, not an actor cache or life-state guess.

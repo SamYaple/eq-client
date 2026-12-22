@@ -38,6 +38,7 @@ mod link;
 mod local_notices;
 mod login;
 mod melody;
+mod merchant_limits;
 mod motions;
 mod moving;
 mod notice;
@@ -74,6 +75,7 @@ pub use items::ItemCache;
 pub use landings::Landing;
 pub use link::Link;
 pub use melody::{Melody, melody_gems};
+pub use merchant_limits::{TradeRefused, holds_items};
 pub use motions::{CastDone, Motion};
 pub use notice::{
     ChannelLine, DuelNotice, InterruptPrint, ListingNotice, Notice, OtherCaster, Party, YellBearing,

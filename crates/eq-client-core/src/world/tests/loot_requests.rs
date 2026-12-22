@@ -224,6 +224,20 @@ fn every_way_a_corpse_closes_lets_go_of_what_was_asked_of_it() {
 }
 
 #[test]
+fn the_servers_word_on_the_opening_ends_it_and_leaves_the_item_on_its_way() {
+    let (mut world, _) = asking();
+    game(
+        &mut world,
+        WorldEvent::Loot(LootUpdate::Opened {
+            response: LootResponse::Normal,
+            coins: Coins::default(),
+        }),
+    );
+    assert_eq!(waiting(&world), [(Asked::Loot, Stage::Queued)]);
+    assert!(world.busy(), "the corpse is still open");
+}
+
+#[test]
 fn an_opened_corpse_keeps_the_name_the_player_saw() {
     let mut world = admitted();
     let mut corpse = spawn(9);

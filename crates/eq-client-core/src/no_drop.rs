@@ -4,6 +4,13 @@
 //! corpse, an item that isn't NO DROP, under 2, or under 1 when the player
 //! can use the item, and asks otherwise.
 
+/// Whether an item is marked NO DROP, which no player takes in a trade and no
+/// merchant buys.
+#[must_use]
+pub fn is_no_drop(item: &crate::inventory::InventoryItem) -> bool {
+    item.details.flags.iter().any(|flag| flag == "NO DROP")
+}
+
 /// How a loot click treats a NO DROP item.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LootNoDrop {

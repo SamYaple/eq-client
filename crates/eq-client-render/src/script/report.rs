@@ -466,7 +466,7 @@ fn items(online: &crate::online::OnlineState) -> Vec<ReportedItem> {
                 item.details.id,
                 item.stack_count,
                 item.scroll_spell,
-                item.details.flags.iter().any(|flag| flag == "NO DROP"),
+                eq_client_core::no_drop::is_no_drop(item),
                 item.details.price,
             )
         })

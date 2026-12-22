@@ -64,7 +64,7 @@ fn submit(
     outbox: &Outbox,
     selection: Selection,
     count: u32,
-) -> Result<(), Refused> {
+) -> Result<(), TradeRefused> {
     let stamp = outbox.peek(online.world()).unwrap();
     trade.submit_quantity(online, outbox, stamp, selection, count)
 }
@@ -77,38 +77,6 @@ fn receive(
 ) -> Option<Notice> {
     let changes = online.tell(update, std::time::Instant::now(), &NoSpells);
     trade.merchant_news(update, changes.merchant_trade)
-}
-
-#[test]
-fn merchant_quantity_bounds_use_stack_stock_money_and_one_for_charged_items() {
-    let (mut online, trade, _, _) = fixture();
-    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(20));
-    assert_eq!(
-        trade.quantity_limit(online.world(), Goods::Carried(23)),
-        Ok(5)
-    );
-    let item = online.world().merchant().unwrap().stock[&3].item.clone();
-    testing::news(&mut online, [stock(item.clone(), 4, 10)]);
-    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(4));
-    testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(29))]);
-    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(2));
-    testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(9))]);
-    assert!(
-        trade
-            .quantity_limit(online.world(), Goods::Ware(3))
-            .is_err()
-    );
-    testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(1_000))]);
-    let mut unknown = item.clone();
-    unknown.rules.stack_size = 0;
-    testing::news(&mut online, [stock(unknown, u32::MAX, 10)]);
-    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(1));
-    let mut charged = item;
-    charged.stack_count = None;
-    charged.charges = 10;
-    charged.activation.maximum_charges = 10;
-    testing::news(&mut online, [stock(charged, 10, 10)]);
-    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(1));
 }
 
 #[test]
@@ -421,35 +389,6 @@ fn merchant_quantity_sale_can_select_the_remaining_received_stack() {
     ));
 }
 
-#[test]
-fn merchant_quantity_no_drop_full_bags_and_stale_inventory_are_not_offered() {
-    let (mut online, trade, _, _) = fixture();
-    let mut item = online.world().inventory().items()[&InventorySlot(23)].clone();
-    item.details.flags.push("NO DROP".into());
-    testing::inventory(&mut online, InventoryUpdate::Set(vec![item.clone()]));
-    assert!(
-        trade
-            .quantity_limit(online.world(), Goods::Carried(23))
-            .is_err()
-    );
-    item.details.flags.clear();
-    item.bag_slots = 2;
-    let mut inside = item.clone();
-    inside.slot = InventorySlot(23).child(0).unwrap();
-    testing::inventory(&mut online, InventoryUpdate::Set(vec![item, inside]));
-    assert!(
-        trade
-            .quantity_limit(online.world(), Goods::Carried(23))
-            .is_err()
-    );
-    testing::inventory(&mut online, InventoryUpdate::Invalidated);
-    assert!(
-        trade
-            .quantity_limit(online.world(), Goods::Ware(3))
-            .is_err()
-    );
-}
-
 fn click<T: bevy::prelude::Component>(app: &mut bevy::prelude::App, action: T) {
     use bevy::prelude::*;
     let button = app
@@ -566,11 +505,11 @@ fn a_buy_follows_the_programs_order_and_lines() {
     // silently (read R49-35 a).
     assert_eq!(
         submit(&mut trade, &mut online, &outbox, selection, 0),
-        Err(Refused::Silent)
+        Err(TradeRefused::Silent)
     );
     assert_eq!(
         trade.quantity_limit(online.world(), Goods::Ware(99)),
-        Err(Refused::Silent)
+        Err(TradeRefused::Silent)
     );
     // A silent refusal can't read as a buy that went: nothing is sent and
     // the merchant's action status, which a script's report shows as
@@ -584,18 +523,18 @@ fn a_buy_follows_the_programs_order_and_lines() {
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(1))]);
     assert_eq!(
         trade.quantity_limit(online.world(), Goods::Ware(3)),
-        Err(Refused::CursorItem)
+        Err(TradeRefused::CursorItem)
     );
     // Selling keeps this client's words for the cursor.
     assert_eq!(
         trade.quantity_limit(online.world(), Goods::Carried(23)),
-        Err(Refused::Words("Place the cursor item before trading"))
+        Err(TradeRefused::Words("Place the cursor item before trading"))
     );
     // With the cursor clear, coins short of one ware: line 0x2f1c.
     testing::inventory(&mut online, InventoryUpdate::Remove(InventorySlot::CURSOR));
     assert_eq!(
         trade.quantity_limit(online.world(), Goods::Ware(3)),
-        Err(Refused::Short(3))
+        Err(TradeRefused::Short(3))
     );
     assert!(rx.try_recv().is_err());
     // A pending action passes silently.
@@ -617,7 +556,7 @@ fn a_buy_follows_the_programs_order_and_lines() {
     );
     assert_eq!(
         trade.quantity_limit(online.world(), Goods::Ware(3)),
-        Err(Refused::Silent)
+        Err(TradeRefused::Silent)
     );
     assert!(rx.try_recv().is_err());
     assert_eq!(
@@ -909,7 +848,9 @@ fn titanium_zero_quote_does_not_bypass_known_item_restrictions() {
     assert_eq!(trade.quantity_quote(online.world(), 1), Some(0));
     assert_eq!(
         submit(&mut trade, &mut online, &outbox, selection, 1),
-        Err(Refused::Words("The merchant will not buy NO DROP items."))
+        Err(TradeRefused::Words(
+            "The merchant will not buy NO DROP items."
+        ))
     );
     assert!(merchant_status(online.world()).is_none());
     assert!(rx.try_recv().is_err());
@@ -957,8 +898,8 @@ fn pending_asks_defer_merchant_purchase_and_name_the_merchant_for_a_sale() {
     testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
     testing::pending_asks(&mut online, 1, 1);
     for (chosen, refusal) in [
-        (Goods::Ware(3), Refused::Silent),
-        (Goods::Carried(23), Refused::SaleHeld),
+        (Goods::Ware(3), TradeRefused::Silent),
+        (Goods::Carried(23), TradeRefused::SaleHeld),
     ] {
         let selection = choose(&mut trade, online.world(), chosen);
         assert_eq!(

@@ -56,6 +56,12 @@ attack. A window keeps only what is the window's, such as the row chosen in it
 and what it last drew. A feature that asks for something new adds a `Request`
 there instead of a flag of its own.
 
+The rules over that state are engine-free too: whether a command may leave
+(`outbox::check`), which spawns can be targeted and which one a name picks
+(`targeting`), and how many one merchant trade takes
+(`world/merchant_limits.rs`). They read the world, and are handed what only the
+front end knows: that spell data is ready, the spawns drawn, a ware's price.
+
 What a gameplay command needs is a capability the session offers (`outbox::offered`),
 never a flag the client keeps per server. A control the server type lacks says
 "Not available on this server", and one this client lacks says "Not in this

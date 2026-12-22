@@ -15,8 +15,9 @@ use eq_client_core::loot::LootCommand;
 use eq_client_core::merchant::MerchantCommand;
 use eq_client_core::{
     ClientCommand, SpawnKind,
-    inventory::InventoryItem,
-    world::{Asked, ClientWorld, Goods, Request},
+    inventory::{InventoryItem, InventorySlot},
+    no_drop::is_no_drop,
+    world::{Asked, ClientWorld, Goods, Request, TradeRefused, holds_items},
 };
 
 use super::windows;
@@ -175,7 +176,7 @@ impl TradeState {
     /// click to the inventory, when no merchant is open or the slot is not
     /// one a merchant buys from.
     pub(crate) fn offer(&mut self, slot: i32) -> bool {
-        if !self.shop_shown || !sellable_slot(slot) {
+        if !self.shop_shown || !InventorySlot(slot).is_carried() {
             return false;
         }
         self.chosen = Some(Goods::Carried(slot));
@@ -715,12 +716,7 @@ pub(super) fn input(
             (Action::BuyChosen, Some(Goods::Ware(slot))) => Action::Buy(slot),
             (Action::SellChosen, Some(Goods::Carried(slot))) => {
                 if online.world().ability_reply_pending() {
-                    say_refused(
-                        &mut chat,
-                        &messages,
-                        online.world(),
-                        merchant_quantity::Refused::SaleHeld,
-                    );
+                    say_refused(&mut chat, &messages, online.world(), TradeRefused::SaleHeld);
                     continue;
                 }
                 trade.chosen = None;
@@ -812,7 +808,7 @@ pub(super) fn input(
                 else {
                     continue;
                 };
-                if no_drop(item) {
+                if is_no_drop(item) {
                     chat.history.push(super::chat::system_line(
                         "The merchant will not buy NO DROP items.",
                     ));
@@ -910,7 +906,7 @@ pub(super) fn input(
             let place = loot
                 .items
                 .iter()
-                .find(|(_, item)| (!automatic || !no_drop(item)) && !asks(item))
+                .find(|(_, item)| (!automatic || !is_no_drop(item)) && !asks(item))
                 .map(|(place, _)| *place);
             let held = loot.items.values().any(asks);
             (loot.corpse_id, place, held)
@@ -1089,7 +1085,7 @@ fn merchant_rows(
         .items()
         .values()
         .filter(|item| {
-            sellable_slot(item.slot.0) && !no_drop(item) && !holds_items(item, inventory.items())
+            item.slot.is_carried() && !is_no_drop(item) && !holds_items(item, inventory.items())
         })
         .map(|item| {
             (
@@ -1126,29 +1122,28 @@ fn say_refused(
     chat: &mut super::chat::ChatState,
     messages: &super::hud::messages::Messages,
     world: &ClientWorld,
-    refused: merchant_quantity::Refused,
+    refused: TradeRefused,
 ) {
-    use merchant_quantity::Refused;
     match refused {
-        Refused::Silent => (),
-        Refused::SaleHeld => {
+        TradeRefused::Silent => (),
+        TradeRefused::SaleHeld => {
             chat.history
                 .push(crate::chat::system_line(crate::notices::held_sale_line(
                     shop_name(world),
                     Some(messages),
                 )));
         }
-        Refused::CursorItem => chat.refuse(
+        TradeRefused::CursorItem => chat.refuse(
             messages
                 .said_text(CURSOR_ITEM_LINE, "Place the cursor item before trading")
                 .typed(CURSOR_ITEM_COLOUR),
         ),
-        Refused::Short(slot) => chat.refuse(
+        TradeRefused::Short(slot) => chat.refuse(
             messages
                 .said(SHORT_LINE, &short_names(world, slot))
                 .typed(SHORT_COLOUR),
         ),
-        Refused::Words(words) => chat.refuse(words.to_owned()),
+        TradeRefused::Words(words) => chat.refuse(words.to_owned()),
     }
 }
 
@@ -1172,23 +1167,6 @@ fn short_names(world: &ClientWorld, slot: u32) -> [String; 2] {
     [merchant, ware]
 }
 
-/// Carried slots and their bag contents; equipment and the cursor are excluded.
-fn sellable_slot(slot: i32) -> bool {
-    eq_client_core::inventory::InventorySlot(slot).is_carried()
-}
-
-/// A container with anything inside: selling it would sell its contents too, and
-/// the official client asks for it to be emptied first.
-fn holds_items(
-    item: &InventoryItem,
-    items: &std::collections::BTreeMap<eq_client_core::inventory::InventorySlot, InventoryItem>,
-) -> bool {
-    item.bag_slots > 0
-        && (0..10)
-            .filter_map(|index| item.slot.child(index))
-            .any(|child| items.contains_key(&child))
-}
-
 /// Display pricing only; submission eligibility is checked separately.
 /// Native sale eligibility precedes the price getter (0x5e1690). Augment
 /// prices are not retained, so their sum remains unknown (6.570 G2).
@@ -1209,10 +1187,6 @@ fn sale_base(
         return Some(0);
     }
     item.details.price
-}
-
-fn no_drop(item: &InventoryItem) -> bool {
-    item.details.flags.iter().any(|flag| flag == "NO DROP")
 }
 
 fn item_label(item: &InventoryItem) -> String {

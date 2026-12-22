@@ -268,21 +268,6 @@ fn one_wheel_turn_scrolls_only_the_list_on_top() {
 }
 
 #[test]
-fn containers_with_contents_are_not_offered_for_sale() {
-    let items: BTreeMap<_, _> = crate::preview::items()
-        .into_iter()
-        .map(|item| (item.slot, item))
-        .collect();
-    let by_slot = |slot| &items[&eq_client_core::inventory::InventorySlot(slot)];
-    // The backpack (22) holds rations; the satchel (23) holds arrows.
-    assert!(holds_items(by_slot(22), &items));
-    assert!(!holds_items(by_slot(13), &items));
-    let mut emptied = items.clone();
-    emptied.retain(|slot, _| slot.0 != 261);
-    assert!(!holds_items(by_slot(23), &emptied));
-}
-
-#[test]
 fn long_lists_scroll_inside_the_window_while_its_buttons_stay_outside() {
     let stock: BTreeMap<u32, MerchantItem> = crate::preview::items()
         .into_iter()
@@ -885,11 +870,6 @@ fn the_skins_merchant_window_buys_and_sells_what_it_has_chosen() {
     press(&mut app, Action::SellChosen);
     press(&mut app, Action::Sell(24));
     assert!(receiver.try_recv().is_err());
-}
-
-#[test]
-fn sales_stay_off_view_only_slots() {
-    assert!(sellable_slot(22) && sellable_slot(300) && !sellable_slot(30) && !sellable_slot(13));
 }
 
 #[test]

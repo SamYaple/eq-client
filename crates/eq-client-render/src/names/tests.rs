@@ -285,7 +285,7 @@ fn a_body_type_the_program_hides_has_no_name_even_to_see_invisible() {
     assert!(shown(&mut app).iter().any(|name| name == "a gnoll"));
     assert_eq!(
         crate::target::unavailable(app.world().resource::<OnlineState>(), 3),
-        Some(crate::target::REFUSED_BY_BODY)
+        Some(eq_client_core::targeting::REFUSED_BY_BODY)
     );
 }
 

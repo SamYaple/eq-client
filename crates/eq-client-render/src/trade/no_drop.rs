@@ -3,7 +3,7 @@
 //! item at once from the player's own corpse, an item that isn't NO DROP,
 //! or as the option allows; otherwise the dialog asks (string 0x818) for 20
 //! seconds, and a question not answered by then takes nothing.
-use super::{TradeState, no_drop as is_no_drop};
+use super::TradeState;
 use crate::{
     chat::{ChatState, system_line},
     confirm::{Asked, Question},
@@ -13,7 +13,11 @@ use crate::{
     outbox::Outbox,
 };
 use bevy::prelude::*;
-use eq_client_core::{inventory::InventoryItem, no_drop::LootNoDrop, world::ClientWorld};
+use eq_client_core::{
+    inventory::InventoryItem,
+    no_drop::{LootNoDrop, is_no_drop},
+    world::ClientWorld,
+};
 use std::time::{Duration, Instant};
 
 /// The question's string.
