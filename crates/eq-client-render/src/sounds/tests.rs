@@ -56,14 +56,24 @@ fn frame_trace_separates_sound_bank_wait_read_and_decoder_startup() {
     std::fs::remove_dir(folder).unwrap();
 }
 
-/// With an audio output a sound plays and is gone; with none, as in a
-/// container, the app keeps running, says once that sounds are off, and
-/// asks for no more.
+/// A sound plays to its end with an audio output or, as in a container, with
+/// none: the app keeps running, and the next sound is still asked for.
 #[test]
-fn a_sound_plays_or_the_missing_output_is_logged_without_ending_the_app() {
+fn a_sound_plays_to_its_end_with_or_without_an_audio_output() {
     use bevy::time::TimeUpdateStrategy;
     use std::time::{Duration, Instant};
-    let output = rodio::DeviceSinkBuilder::open_default_sink().is_ok();
+    fn wait(app: &mut App, playing: usize) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            app.update();
+            let mut voices = app.world_mut().query::<&Playing>();
+            if voices.iter(app.world()).count() == playing {
+                return true;
+            }
+            std::thread::yield_now();
+        }
+        false
+    }
     let folder = install("output");
     let files = eq_client_assets::sounds::SoundFiles {
         archive_stem: "snd",
@@ -75,7 +85,12 @@ fn a_sound_plays_or_the_missing_output_is_logged_without_ending_the_app() {
         MinimalPlugins,
         AssetPlugin::default(),
         bevy::audio::AudioPlugin::default(),
+        output::OutputPlugin,
     ))
+    .init_asset::<SpatialSound>()
+    .init_asset::<crate::zone_audio::MidiMusic>()
+    // The client's clock stands still, so only the end of the sound itself
+    // lets go of its voice.
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
     .insert_resource(Sounds {
         bank: Some(Arc::new(Mutex::new(
@@ -86,38 +101,12 @@ fn a_sound_plays_or_the_missing_output_is_logged_without_ending_the_app() {
     .init_resource::<super::super::options::OptionsState>()
     .add_systems(Update, update);
     app.update();
-    app.world_mut()
-        .resource_mut::<Sounds>()
-        .play("SWING.WAV", None);
-    // Freeze playback time during the asynchronous file read. The wall
-    // clock only bounds a hung worker.
-    let deadline = Instant::now() + Duration::from_secs(1);
-    let mut started = false;
-    while Instant::now() < deadline {
-        app.update();
-        let mut playing = app.world_mut().query::<&Playing>();
-        if playing.iter(app.world()).next().is_some() {
-            started = true;
-            break;
-        }
-        std::thread::yield_now();
-    }
-    assert!(started, "the sound was never started");
-    // Well past the sound's length and the grace after it.
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-        100,
-    )));
-    for _ in 0..30 {
-        app.update();
-    }
-    let mut playing = app.world_mut().query::<&Playing>();
-    assert_eq!(playing.iter(app.world()).count(), 0);
-    let sounds = app.world().resource::<Sounds>();
-    assert_eq!(sounds.no_output, !output);
-    if !output {
-        let mut sounds = app.world_mut().resource_mut::<Sounds>();
-        sounds.play("swing.wav", None);
-        assert!(sounds.asked.is_empty());
+    for _ in 0..2 {
+        app.world_mut()
+            .resource_mut::<Sounds>()
+            .play("SWING.WAV", None);
+        assert!(wait(&mut app, 1), "the sound never started");
+        assert!(wait(&mut app, 0), "the sound never ended");
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -183,13 +172,11 @@ fn reset_discards_requests_and_old_voices_even_without_an_audio_device() {
         .spawn(Playing {
             generation: 0,
             mp3: true,
-            started_by: 1.0,
             until: 3.0,
         })
         .id();
     app.update();
     assert!(app.world().resource::<Sounds>().asked.is_empty());
-    assert!(!app.world().resource::<Sounds>().no_output);
     assert!(app.world().get_entity(old).is_err());
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -289,7 +276,7 @@ fn a_cue_plays_with_every_emitter_voice_in_use() {
     for emitter in 0..super::super::zone_audio::EMITTER_VOICES {
         app.world_mut().spawn((
             super::super::zone_audio::ZoneVoice::looping(emitter),
-            AudioPlayer::new(source.clone()),
+            Play(source.clone()),
         ));
     }
     sounds.play("Swing.wav", None);

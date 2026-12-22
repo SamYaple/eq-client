@@ -39,7 +39,10 @@ use std::{
     sync::Arc,
 };
 
-use super::{background::Background, sounds::realism::SpatialSound};
+use super::{
+    background::Background,
+    sounds::{output::Play, realism::SpatialSound},
+};
 
 mod combat;
 mod mp3_regions;
@@ -677,7 +680,7 @@ pub(super) fn update(
                 });
             }
         } else {
-            voice.insert(AudioPlayer(source));
+            voice.insert(Play(source));
         }
     }
 
@@ -794,17 +797,17 @@ pub(super) fn update(
         };
         if combat_kind == Some(ThemeKind::Mp3) {
             if let Some(handle) = audio.combat.mp3() {
-                commands.spawn((voice, AudioPlayer(handle), playback));
+                commands.spawn((voice, Play(handle), playback));
             }
         } else if matches!(node, MusicNode::Region(..))
             && let (Some(source), Some(assets)) = (region_mp3, mp3_assets.as_deref_mut())
         {
-            commands.spawn((voice, AudioPlayer(assets.add(source.clone())), playback));
+            commands.spawn((voice, Play(assets.add(source.clone())), playback));
         } else if let (Some(midi), Some(font), Some(mut assets)) = (midi, font, music_assets) {
             let handle = assets.add(MidiMusic { font, midi });
             commands.spawn((
                 voice,
-                AudioPlayer(handle),
+                Play(handle),
                 PlaybackSettings {
                     mode: PlaybackMode::Once,
                     ..playback

@@ -1,6 +1,6 @@
 //! Audio output probe for the named cue path, using generated silence.
 use super::*;
-use bevy::audio::AudioSinkPlayback;
+use bevy::audio::{AudioSink, AudioSinkPlayback};
 use eq_client_core::effects::Cue;
 use std::time::{Duration, Instant};
 
@@ -8,10 +8,6 @@ fn wait_for<T>(app: &mut App, expected: &str, mut observe: impl FnMut(&mut App) 
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         app.update();
-        assert!(
-            !app.world().resource::<Sounds>().no_output,
-            "Bevy did not attach an audio sink after device preflight"
-        );
         if let Some(result) = observe(app) {
             return result;
         }
@@ -56,6 +52,7 @@ fn named_mp3_attaches_finishes_and_resets() {
         MinimalPlugins,
         AssetPlugin::default(),
         bevy::audio::AudioPlugin::default(),
+        output::OutputPlugin,
     ))
     .insert_resource(crate::ViewerSettings(crate::ViewerConfig {
         eq_directory: Some(folder),

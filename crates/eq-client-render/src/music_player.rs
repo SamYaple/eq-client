@@ -1114,7 +1114,7 @@ fn play(
                 started: list.started,
                 length,
             },
-            AudioPlayer(sources.add(source)),
+            crate::sounds::output::Play(sources.add(source)),
             PlaybackSettings {
                 mode: PlaybackMode::Once,
                 volume: Volume::Linear(volume),

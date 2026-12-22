@@ -37,7 +37,7 @@ impl Realism {
         let (Some(sound), Some(assets)) = (sound, assets) else {
             return false;
         };
-        voice.insert(AudioPlayer(assets.add(SpatialSound {
+        voice.insert(super::Play(assets.add(SpatialSound {
             sound: sound.clone(),
             realism: self.clone(),
             looping,

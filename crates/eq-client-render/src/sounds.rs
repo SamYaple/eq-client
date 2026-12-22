@@ -1,13 +1,13 @@
 //! Sounds, from the installed client's own sound files
-//! ([`eq_client_assets::sounds`]), played through Bevy's audio. Whatever hears
+//! ([`eq_client_assets::sounds`]), played through [`output`]. Whatever hears
 //! of an event asks [`Sounds::play`] for a file by its name, at a place in the
 //! world or on the listener; nothing here sends anything.
 //!
 //! A file is read and test-decoded off the frame thread the first time it is
 //! asked for, then kept while it fits [`BUDGET`]. One the decoder cannot read
-//! is logged once and never played: Bevy's audio would end the app on it.
+//! is logged once and never played: starting it would end the app.
 use bevy::{
-    audio::{AudioSink, PlaybackMode, SpatialAudioSink, SpatialScale, Volume},
+    audio::{PlaybackMode, SpatialScale, Volume},
     prelude::*,
 };
 use eq_client_assets::sounds::{RaceSounds, SoundBank, SoundError, SoundFormat, SoundNumbers};
@@ -24,7 +24,9 @@ use crate::frame_trace::{SoundTrace, Trace};
 
 mod combat;
 mod doors;
+pub(crate) mod output;
 pub(super) mod realism;
+use output::Play;
 use realism::{Realism, SpatialSound};
 
 /// The most bytes of sound files kept between plays; past it the least
@@ -55,8 +57,8 @@ const FULL_VOLUME: f32 = 20.0;
 const FARTHEST: f32 = 200.0;
 /// The distance, in world units, between the listener's ears.
 const EAR_GAP: f32 = 4.0;
-/// How long a new sound may wait for Bevy to attach a playback sink.
-const SILENT: f32 = 1.0;
+/// How long past its length, in seconds, a sound may take to start and end.
+const GRACE: f32 = 1.0;
 /// How long, in seconds, a sound whose length its file does not say is
 /// taken to play.
 const UNKNOWN_LENGTH: f32 = 30.0;
@@ -90,9 +92,6 @@ pub(super) struct Sounds {
     /// How loud sounds play, from 0 for silent to 1 for as loud as the file.
     pub(super) volume: f32,
     pub(super) realism: Realism,
-    /// Whether there is no audio output to play on, as found when a sound
-    /// never started; nothing more is asked for then.
-    no_output: bool,
 }
 
 impl Default for Sounds {
@@ -112,7 +111,6 @@ impl Default for Sounds {
             generation: 0,
             volume: 1.0,
             realism: Realism::default(),
-            no_output: false,
         }
     }
 }
@@ -195,7 +193,6 @@ impl Sounds {
         let opening_mp3 = self.open.pending(Some(0)) && at.is_none() && is_mp3(name);
         if (self.bank.is_some() || opening_mp3)
             && self.volume > 0.0
-            && !self.no_output
             && (1..=255).contains(&name.len())
             && self.asked.len() < REQUESTS
         {
@@ -271,7 +268,6 @@ impl Sounds {
             && self.asked.is_empty()
             && reading < READS
             && self.clips.len() < CACHE_ENTRIES
-            && !self.no_output
         {
             let mut job = Background::default();
             let file = key.clone();
@@ -491,7 +487,6 @@ pub(super) fn mp3_seconds(source: &AudioSource) -> Result<f32, rodio::decoder::D
 pub(super) struct Playing {
     generation: u64,
     mp3: bool,
-    started_by: f32,
     until: f32,
 }
 
@@ -509,7 +504,7 @@ pub(super) fn update(
         ResMut<Assets<AudioSource>>,
         Option<ResMut<Assets<SpatialSound>>>,
     ),
-    playing: PlayingVoices,
+    playing: Query<(Entity, &Playing)>,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
 ) {
     // An installation's nosound.txt silences it all (read R49-7 c).
@@ -534,9 +529,6 @@ pub(super) fn update(
     let mut reading = sounds.poll_reads(&mut sources);
     let ears = listener.iter().next().map(GlobalTransform::translation);
     let (mut voices, mut mp3_voices) = reap_voices(&mut commands, sounds, &playing, now);
-    if sounds.no_output {
-        sounds.asked.clear();
-    }
     let asked = std::mem::take(&mut sounds.asked);
     for mut asked in asked {
         if asked.expired(now) {
@@ -568,8 +560,7 @@ pub(super) fn update(
                     Playing {
                         generation: sounds.generation,
                         mp3,
-                        started_by: now + SILENT,
-                        until: now + *seconds + SILENT,
+                        until: now + *seconds + GRACE,
                     },
                     settings(asked.at.is_some(), sounds.volume, asked.acoustics),
                     Transform::from_translation(asked.at.unwrap_or_default()),
@@ -582,7 +573,7 @@ pub(super) fn update(
                         false,
                     )
                 {
-                    voice.insert(AudioPlayer(source.clone()));
+                    voice.insert(Play(source.clone()));
                 }
             }
             Some(Clip::Missing) => {}
@@ -605,37 +596,17 @@ pub(super) fn update(
     sounds.trim();
 }
 
-type PlayingVoices<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Playing,
-        Has<AudioSink>,
-        Has<SpatialAudioSink>,
-    ),
->;
-
 /// Retire obsolete or finished voices and count the ones still using the mixer.
 fn reap_voices(
     commands: &mut Commands,
-    sounds: &mut Sounds,
-    playing: &PlayingVoices,
+    sounds: &Sounds,
+    playing: &Query<(Entity, &Playing)>,
     now: f32,
 ) -> (usize, usize) {
     let mut voices = 0;
     let mut mp3_voices = 0;
-    for (entity, sound, started, started_spatial) in playing {
-        let no_sink = !(started || started_spatial);
-        if sound.generation != sounds.generation {
-            commands.entity(entity).try_despawn();
-        } else if no_sink && now > sound.started_by {
-            commands.entity(entity).try_despawn();
-            if !sounds.no_output {
-                warn!("Sounds are off: there is no audio output to play them on.");
-                sounds.no_output = true;
-            }
-        } else if now > sound.until {
+    for (entity, sound) in playing {
+        if sound.generation != sounds.generation || now > sound.until {
             commands.entity(entity).try_despawn();
         } else {
             voices += 1;
@@ -669,19 +640,20 @@ pub(crate) struct SoundsPlugin;
 
 impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            load.after(crate::spell_effects::load)
-                .in_set(crate::Stage::Receive),
-        )
-        .add_systems(
-            Update,
-            (doors::tick, update, combat::ambient::update)
-                .chain()
-                .after(crate::spell_effects::actor::update)
-                .before(crate::zone_audio::update)
-                .in_set(crate::Stage::Present),
-        );
+        app.add_plugins(output::OutputPlugin)
+            .add_systems(
+                Update,
+                load.after(crate::spell_effects::load)
+                    .in_set(crate::Stage::Receive),
+            )
+            .add_systems(
+                Update,
+                (doors::tick, update, combat::ambient::update)
+                    .chain()
+                    .after(crate::spell_effects::actor::update)
+                    .before(crate::zone_audio::update)
+                    .in_set(crate::Stage::Present),
+            );
     }
 }
 

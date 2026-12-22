@@ -1,0 +1,3 @@
+fixes:
+  - "Music and sounds no longer stay silent until a restart after you unplug a headset, switch the default output, or let a monitor with speakers go to sleep. They move to the new default output within a few seconds."
+  - "Seeking in an **/mp3** song no longer freezes the client after its sound device has gone away."

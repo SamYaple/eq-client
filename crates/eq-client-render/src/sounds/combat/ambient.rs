@@ -1,4 +1,4 @@
-use super::super::{Acoustics, Playing, Sounds, VOICES, settings};
+use super::super::{Acoustics, Play, Playing, Sounds, VOICES, settings};
 use crate::{character::AnimatedCharacter, entities::RemoteEntity, online::OnlineState};
 use bevy::{
     audio::{PlaybackMode, SpatialListener},
@@ -48,7 +48,6 @@ impl Idle {
 }
 
 type Audio<'w> = (
-    Res<'w, Time<bevy::time::Real>>,
     Res<'w, Assets<AudioSource>>,
     Option<ResMut<'w, Assets<super::super::SpatialSound>>>,
 );
@@ -59,7 +58,7 @@ type Audio<'w> = (
 pub(crate) fn update(
     mut commands: Commands,
     (online, mut sounds): (Option<Res<OnlineState>>, ResMut<Sounds>),
-    (clock, sources, mut spatial): Audio,
+    (sources, mut spatial): Audio,
     ears: Query<&GlobalTransform, With<SpatialListener>>,
     actors: Query<(Entity, &RemoteEntity, &AnimatedCharacter, &GlobalTransform)>,
     voices: Query<(), With<Playing>>,
@@ -108,7 +107,6 @@ pub(crate) fn update(
             gain: 1.0,
         };
         let audible = sounds.volume > 0.0
-            && !sounds.no_output
             && ears.is_some_and(|ears| ears.distance(position.translation()) <= acoustics.far);
         if old != number || !audible || state.volume.to_bits() != sounds.volume.to_bits() {
             state.stop(&mut commands);
@@ -132,7 +130,6 @@ pub(crate) fn update(
             Playing {
                 generation: sounds.generation,
                 mp3: false,
-                started_by: clock.elapsed_secs() + super::super::SILENT,
                 until: f32::INFINITY,
             },
             PlaybackSettings {
@@ -146,7 +143,7 @@ pub(crate) fn update(
             spatial.as_deref_mut(),
             true,
         ) {
-            voice.insert(AudioPlayer(source));
+            voice.insert(Play(source));
         }
         state.playing = Some(voice.id());
         remaining -= 1;

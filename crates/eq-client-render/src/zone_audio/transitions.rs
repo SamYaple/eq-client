@@ -76,7 +76,7 @@ fn attack(app: &mut App, rx: &Receiver<ClientCommand>, enabled: bool) {
 
 fn playing(app: &mut App) -> usize {
     app.world_mut()
-        .query::<(&ZoneMusic, &AudioPlayer<AudioSource>)>()
+        .query::<(&ZoneMusic, &Play<AudioSource>)>()
         .iter(app.world())
         .count()
 }

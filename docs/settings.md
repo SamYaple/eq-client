@@ -218,8 +218,12 @@ them.
 
 Sound enablement starts from the installation's `Sound` option. The Sound Volume
 slider starts at 50% on this client's scale. Titanium sound assets are loaded on demand;
-Mac-era sound loading is not implemented. If no audio device is available the
-client reports that audio is disabled and continues.
+Mac-era sound loading is not implemented.
+
+Music and sounds play on the system's default output. If you unplug it, if it
+is a monitor that goes to sleep, or if you choose another default, they move to
+the new default within a few seconds. With no output at all the client goes on
+silently, and is heard again once there is one.
 
 Titanium uses Sound Volume for weapon swings, combat impacts and creature
 voices. Weapon models select swing and deflection sounds. The installed
