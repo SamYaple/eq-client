@@ -124,7 +124,7 @@ fn harmless_stack_moves_keep_estimates_but_stat_food_and_equipment_do_not() {
 }
 
 #[test]
-fn estimates_follow_buffs_and_invalidate_missing_or_contradictory_data() {
+fn estimates_follow_buffs_and_invalidate_missing_data() {
     let mut inventory = eq_client_core::inventory::Inventory::default();
     inventory.apply(InventoryUpdate::Snapshot(vec![]));
     let mut world = admitted();
@@ -209,9 +209,12 @@ fn estimates_follow_buffs_and_invalidate_missing_or_contradictory_data() {
         estimate(&player(), &inventory, &world, &names),
         Some((25, 20))
     );
+    // Mana over the maximum, as when a buff ends at full mana, hides nothing.
     tell(&mut world, WorldEvent::Mana(26), &NoSpells);
-    assert_eq!(estimate(&player(), &inventory, &world, &names), None);
-    tell(&mut world, WorldEvent::Mana(25), &NoSpells);
+    assert_eq!(
+        estimate(&player(), &inventory, &world, &names),
+        Some((25, 20))
+    );
     // A dropped connection forgets the buffs.
     world.apply(
         &WorldUpdate::Connection(eq_client_core::world::Link::Entering),
@@ -222,6 +225,70 @@ fn estimates_follow_buffs_and_invalidate_missing_or_contradictory_data() {
     tell(&mut world, WorldEvent::BuffSnapshot(Vec::new()), &NoSpells);
     inventory.apply(InventoryUpdate::Invalidated);
     assert_eq!(estimate(&player(), &inventory, &world, &names), None);
+}
+
+#[test]
+fn chosen_abilities_count_once_the_server_has_told_of_them() {
+    use eq_client_core::alternate_advancement::{
+        AdvancementAnswer, Effect, Rank, Selection, Update,
+    };
+    let mut inventory = eq_client_core::inventory::Inventory::default();
+    inventory.apply(InventoryUpdate::Snapshot(vec![]));
+    let names = SpellNames::default();
+    let mut world = admitted();
+    let mut answer = |update| {
+        let event = WorldEvent::AdvancementAnswer(eq_client_core::stamp::Admitted {
+            session_id: 1,
+            event: AdvancementAnswer::Updated {
+                updates: vec![update],
+            },
+        });
+        tell(&mut world, event, &NoSpells);
+        estimate(&player(), &inventory, &world, &names)
+    };
+    let chosen = Update::Selections(Some(vec![Selection { id: 42, value: 1 }]));
+    assert_eq!(answer(chosen), Some((25, 20)));
+    for (id, expected) in [
+        (9, Some((27, 20))),
+        (159, Some((27, 21))),
+        (97, Some((35, 20))),
+        (190, Some((25, 30))),
+        (10, Some((25, 20))),
+    ] {
+        let rank = Rank {
+            id: 42,
+            required_level: 1,
+            classes: 1 << 2,
+            sequence: 42,
+            rank: 1,
+            hotkey_sid: 0,
+            hotkey_sid2: 0,
+            title_sid: 0,
+            desc_sid: 0,
+            cost: 1,
+            prereq_skill: 0,
+            prereq_minpoints: 0,
+            kind: 0,
+            spellid: -1,
+            spell_type: 0,
+            spell_refresh: 0,
+            max_level: 1,
+            last_id: -1,
+            next_id: -1,
+            cost2: 0,
+            effects: vec![Effect {
+                id,
+                value: 10,
+                limit: 0,
+                slot: 1,
+            }],
+        };
+        let told = Update::Definition {
+            id: 42,
+            rank: Some(rank),
+        };
+        assert_eq!(answer(told), expected, "effect {id}");
+    }
 }
 
 #[test]

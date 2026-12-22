@@ -62,8 +62,6 @@ pub enum EstimateUnavailable {
     Spell(u32),
     /// Checked arithmetic exceeded the representable range.
     Arithmetic,
-    /// An observed resource exceeds the computed maximum.
-    Contradicted,
 }
 
 impl std::fmt::Display for EstimateUnavailable {
@@ -74,6 +72,9 @@ impl std::fmt::Display for EstimateUnavailable {
 impl std::error::Error for EstimateUnavailable {}
 
 /// Combines supported direct modifiers under pre-SoF assumptions, not server confirmation.
+/// The current mana and endurance have no say: Titanium works its maxima out from
+/// its own records at every draw (0x4bc454, 0x416a40), so one that has just fallen
+/// below the server's last current value stands beside it.
 ///
 /// # Errors
 /// Returns the unresolved input category when a complete estimate is unavailable.
@@ -86,7 +87,7 @@ pub fn estimate_titanium(
     use EstimateUnavailable as Missing;
     let base = player.base_attributes.ok_or(Missing::Attributes)?;
     let class = player.class.ok_or(Missing::Attributes)?;
-    // Higher-level stat caps/AA contributions remain unresolved.
+    // Higher-level stat caps remain unresolved.
     if player.level > 60 {
         return Err(Missing::Level);
     }
@@ -138,6 +139,11 @@ pub fn estimate_titanium(
             add_spell(&mut totals, names, &worn, world.generation())?;
         }
     }
+    // Until the server has told of every chosen ability, none counts.
+    let abilities = world.alternate_advancement().effects(class, player.level);
+    for effect in abilities.into_iter().flatten() {
+        add(&mut totals, ability(effect.id, i64::from(effect.value)))?;
+    }
     if !uncertain {
         add_buffs(&mut totals, names, buffs, world.generation())?;
     }
@@ -174,14 +180,6 @@ pub fn estimate_titanium(
         maximum(base.mana, totals[6])?
     };
     let endurance = maximum(base.endurance, totals[7])?;
-    if world.vitals().mana.is_some_and(|value| value > mana)
-        || world
-            .vitals()
-            .endurance
-            .is_some_and(|value| value > endurance)
-    {
-        return Err(Missing::Contradicted);
-    }
     Ok(EstimatedCapacities { mana, endurance })
 }
 
@@ -247,6 +245,15 @@ fn add_buffs(
         add_spell(totals, names, &buff, dialect)?;
     }
     Ok(())
+}
+
+/// What an alternate advancement effect adds to each total.
+fn ability(id: u32, value: i64) -> [i64; 8] {
+    // Strength, stamina, dexterity, agility, intelligence, wisdom, mana, endurance.
+    [4, 7, 5, 6, 8, 9, 97, 190].map(|own| {
+        let every = id == 159 && !matches!(own, 97 | 190);
+        if id == own || every { value } else { 0 }
+    })
 }
 
 fn add(totals: &mut [i64; 8], values: [i64; 8]) -> Result<(), EstimateUnavailable> {

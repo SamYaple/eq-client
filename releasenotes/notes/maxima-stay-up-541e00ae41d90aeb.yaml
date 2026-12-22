@@ -1,0 +1,2 @@
+fixes:
+  - "Your maximum mana and endurance stay visible when your current value is above them, for example after a buff wears off or when you come back from death without your gear. They also include your alternate abilities now."
