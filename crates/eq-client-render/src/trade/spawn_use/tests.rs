@@ -4,7 +4,9 @@ use crate::{
     windows::{Shown, WindowId},
 };
 use bevy::prelude::*;
+use eq_client_core::abilities::SkillCommand;
 use eq_client_core::merchant::MerchantCommand;
+use eq_client_core::services::{BANKER_CLASS, MERCHANT_CLASS};
 use eq_client_core::{SpawnState, WorldEvent};
 use eq_client_core::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
 use std::sync::mpsc::{self, Receiver};
@@ -495,5 +497,95 @@ fn loot_casting_script_open_never_reports_a_send_when_held() {
                 })
             )));
         }
+    }
+}
+
+/// One rule says what a spawn opens, so a right click, the direct key and a
+/// script's `interact` ask the server for the same thing.
+#[test]
+fn a_click_a_key_and_a_script_open_the_same_service() {
+    use crate::keys::{Act, Chord, testing as keys};
+    use eq_client_core::purchases::ADVENTURE_MERCHANT_CLASS;
+
+    fn press(app: &mut App, act: Act) {
+        keys::bind(app, act, Chord::key(KeyCode::KeyT));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyT);
+        app.update();
+    }
+    fn script(app: &mut App) {
+        app.world_mut()
+            .resource_scope(|world, mut online: Mut<OnlineState>| {
+                let named = (1, 8, online.world().spawn(8).unwrap().revision);
+                world.resource_scope(|world, mut trade: Mut<TradeState>| {
+                    world.resource_scope(|world, mut shown: Mut<Shown>| {
+                        trade
+                            .script_interact(
+                                &mut online,
+                                world.resource::<Outbox>(),
+                                &mut shown,
+                                InstalledClient::EqMac,
+                                named,
+                            )
+                            .unwrap();
+                    });
+                });
+            });
+    }
+    for (kind, class, act) in [
+        (SpawnKind::NpcCorpse, 1, Act::Loot),
+        (SpawnKind::PlayerCorpse, 1, Act::Loot),
+        (SpawnKind::Npc, MERCHANT_CLASS, Act::Trade),
+        (SpawnKind::Npc, ADVENTURE_MERCHANT_CLASS, Act::Trade),
+        (SpawnKind::Npc, BANKER_CLASS, Act::Trade),
+        (SpawnKind::Npc, 20, Act::Trade),
+    ] {
+        let asked = [0, 1, 2].map(|way| {
+            let mut spawn = actor(Some(class), 3.0);
+            spawn.kind = kind;
+            let (mut app, rx) = app(spawn, None);
+            app.world_mut()
+                .resource_mut::<OnlineState>()
+                .select_target(Some(8));
+            match way {
+                0 => {
+                    queue(&mut app);
+                    app.update();
+                }
+                1 => press(&mut app, act),
+                _ => script(&mut app),
+            }
+            // What was asked, without the moment it was.
+            let asked: Vec<_> = sent(&rx)
+                .into_iter()
+                .map(|command| match command {
+                    ClientCommand::Looting(asked) => format!("{:?}", asked.command),
+                    ClientCommand::Merchant(asked) => format!("{:?}", asked.command),
+                    ClientCommand::Purchase(asked) => format!("{:?}", asked.command),
+                    ClientCommand::Skill(asked) => format!("{:?}", asked.command),
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            let world = app.world();
+            (
+                asked,
+                world.resource::<Shown>().is_open(WindowId::Bank),
+                world
+                    .resource::<OnlineState>()
+                    .world()
+                    .requests()
+                    .iter()
+                    .count(),
+            )
+        });
+        assert_eq!(asked[0], asked[1], "{kind:?} {class}");
+        assert_eq!(asked[0], asked[2], "{kind:?} {class}");
+        assert_eq!(
+            asked[0].0.len(),
+            usize::from(class != BANKER_CLASS),
+            "{asked:?}"
+        );
+        assert_eq!(asked[0].1, class == BANKER_CLASS);
     }
 }

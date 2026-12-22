@@ -209,8 +209,6 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
         | Step::Social(..)
         | Step::Give
         | Step::Interact { .. }
-        | Step::RespondToPopup { .. }
-        | Step::AnswerSacrifice { .. }
         | Step::InspectPlayer { .. }
         | Step::RaidText { .. }
         | Step::InspectNote { .. }

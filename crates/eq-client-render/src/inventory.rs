@@ -58,6 +58,8 @@ pub(super) struct InventoryState {
     /// The original's own line for the last refusal that has one, on its way
     /// to the chat.
     refused_line: Option<ProgramLine>,
+    /// The slot of a script's item use that a cast held back.
+    held_back: Option<InventorySlot>,
     /// What the player's actions said besides, such as a buff's fade, on
     /// their way to the chat.
     said: Vec<eq_client_core::chat::ChatLine>,
@@ -361,7 +363,17 @@ pub(super) fn say_refusals(
     mut state: ResMut<InventoryState>,
     mut chat: ResMut<super::chat::ChatState>,
     messages: Option<Res<super::hud::messages::Messages>>,
+    script: Option<ResMut<super::script::Script>>,
 ) {
+    if state.held_back.is_some()
+        && let Some(slot) = state.held_back.take()
+        && let Some(mut script) = script
+    {
+        script.note(format!(
+            "Item use in slot {} not sent: a cast or song is under way",
+            slot.0
+        ));
+    }
     if state.refused.is_empty() && state.said.is_empty() && state.refused_line.is_none() {
         return;
     }
@@ -623,6 +635,9 @@ fn right_click(
         // which answers for it.
         false
     };
+    if held && sender.scripted() {
+        state.held_back = Some(slot);
+    }
     if held || (8000..=8031).contains(&slot.0) {
         return;
     }

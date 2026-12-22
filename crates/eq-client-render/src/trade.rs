@@ -17,6 +17,7 @@ use eq_client_core::{
     ClientCommand, SpawnKind,
     inventory::{InventoryItem, InventorySlot},
     no_drop::is_no_drop,
+    services::Service,
     world::{Asked, ClientWorld, Goods, Request, TradeRefused, holds_items},
 };
 
@@ -33,12 +34,6 @@ pub(crate) mod spawn_use;
 pub(crate) use merchant::{
     ChosenPicture, MerchantRows, MerchantSlot, chosen, fill as fill_wares, picture,
 };
-
-/// The NPC class that answers ordinary shop requests; servers ignore other classes.
-const MERCHANT_CLASS: u8 = 41;
-
-/// The NPC class that keeps the player's bank.
-const BANKER_CLASS: u8 = 40;
 
 /// The open loot and merchant windows: what they show besides the world's
 /// lists, which say what is on the corpse and for sale.
@@ -88,10 +83,7 @@ impl TradeState {
                 && world.target().selected == Some(target)
                 && !world.target_stale()
                 && !spawn.state.invisible
-                && matches!(
-                    spawn.state.kind,
-                    SpawnKind::NpcCorpse | SpawnKind::PlayerCorpse
-                )
+                && Service::of(&spawn.state) == Some(Service::Corpse)
         }) {
             return;
         }
@@ -131,6 +123,47 @@ impl TradeState {
         self.right_clicked.map(|(_, id)| id)
     }
 
+    /// Opens what a spawn offers. A right click, the loot and trade keys and
+    /// a script's `interact` all end here.
+    fn open_service(
+        &mut self,
+        online: &mut OnlineState,
+        outbox: &Outbox,
+        shown: &mut windows::Shown,
+        stamp: Stamp,
+        (id, service): (u16, Service),
+    ) -> Result<(), &'static str> {
+        match service {
+            Service::Corpse => self.open_loot(online, outbox, stamp, id),
+            // Only the server's answer opens the window. Where the reach is
+            // unread, a merchant out of the server's range gets no answer
+            // and nothing opens; whether the official client says anything
+            // then is inferred (item 6.236).
+            Service::Merchant => {
+                let player = online.world().player().ok_or("Enter the world first")?;
+                let own_id = player.spawn_id;
+                open_shop(online, outbox, stamp, id, own_id)
+            }
+            Service::AdventureMerchant => {
+                crate::purchases::open_adventure(online.world(), outbox, id)
+            }
+            // A banker opens the bank, drawn from the skin, while in reach.
+            Service::Banker => {
+                shown.open(windows::WindowId::Bank);
+                Ok(())
+            }
+            // A guildmaster's answer opens the Training window.
+            Service::Guildmaster => outbox
+                .send(
+                    online.world(),
+                    ClientCommand::Skill(stamp.on(SkillCommand::Train {
+                        request: eq_client_core::training::TrainingRequest::Open { trainer: id },
+                    })),
+                )
+                .map_err(Refusal::text),
+        }
+    }
+
     fn open_loot(
         &mut self,
         online: &mut OnlineState,
@@ -138,7 +171,7 @@ impl TradeState {
         stamp: Stamp,
         corpse_id: u16,
     ) -> Result<(), &'static str> {
-        if online.world().ability_reply_pending() || online.world().casting().holds_courtesy() {
+        if holds_corpses_shut(online.world()) {
             return Err("Wait for the current action");
         }
         outbox
@@ -257,6 +290,23 @@ impl TradeState {
         self.loot_all = false;
         self.changed();
     }
+}
+
+/// Whether an action under way keeps the player from opening a corpse.
+fn holds_corpses_shut(world: &ClientWorld) -> bool {
+    world.ability_reply_pending() || world.casting().holds_courtesy()
+}
+
+/// What the trade key opens at the target. An NPC whose class the server left
+/// out is asked to trade, and its silence is the answer.
+fn trade_key_opens(world: &ClientWorld) -> Option<(u16, Service)> {
+    let id = world.target().selected?;
+    let spawn = &world.spawn(id)?.state;
+    let service = match Service::of(spawn) {
+        None if spawn.kind == SpawnKind::Npc && spawn.class.is_none() => Service::Merchant,
+        service => service?,
+    };
+    (service != Service::Corpse && !spawn.invisible).then_some((id, service))
 }
 
 /// Whether an item on the corpse is on its way.
@@ -499,20 +549,14 @@ pub(super) fn input(
     let send = |world: &eq_client_core::world::ClientWorld, command: ClientCommand| {
         outbox.send(world, command).is_ok()
     };
-    // The target's ID, kind, class, visibility and shown name.
-    let targeted = right_clicked
-        .map(spawn_use::Use::id)
-        .or(online.world().target().selected)
-        .and_then(|id| {
-            let spawn = &online.world().spawn(id)?.state;
-            Some((
-                id,
-                spawn.kind,
-                spawn.class,
-                spawn.invisible,
-                eq_client_core::entities::display_name(&spawn.name),
-            ))
-        });
+    let used = match right_clicked {
+        Some(spawn_use::Use::Open(id, service)) => Some((id, service)),
+        _ => None,
+    };
+    let (used_corpse, used_trader) = match used {
+        Some((_, Service::Corpse)) => (used, None),
+        _ => (None, used),
+    };
     // Loot cells have their own two-button rule; do not also consume their
     // generic left-release/OnPress action, including a scripted right press.
     let mut clicked: Vec<Action> = buttons
@@ -528,99 +572,47 @@ pub(super) fn input(
         }
         _ => (),
     }
-    if keys.pressed(super::keys::Act::Loot)
-        || matches!(right_clicked, Some(spawn_use::Use::Loot(_)))
-    {
+    if keys.pressed(super::keys::Act::Loot) || used_corpse.is_some() {
+        let corpse = used_corpse.or_else(|| {
+            let id = online.world().target().selected?;
+            let service = Service::of(&online.world().spawn(id)?.state)?;
+            (service == Service::Corpse).then_some((id, service))
+        });
         if online.world().loot().is_some() {
             clicked.push(Action::EndLoot);
-        } else if let Some((corpse_id, ..)) = targeted
-            .clone()
-            .filter(|(_, kind, ..)| matches!(kind, SpawnKind::NpcCorpse | SpawnKind::PlayerCorpse))
-        {
-            let _ = trade.open_loot(&mut online, &outbox, stamp, corpse_id);
+        } else if let Some(corpse) = corpse {
+            let _ = trade.open_service(&mut online, &outbox, &mut shown, stamp, corpse);
         } else {
             chat.history
                 .push(super::chat::system_line("Target a corpse to loot it."));
         }
     }
-    if keys.pressed(super::keys::Act::Trade)
-        || matches!(right_clicked, Some(spawn_use::Use::Trade(_)))
-    {
-        let banker = targeted.as_ref().is_some_and(|(_, kind, class, ..)| {
-            *kind == SpawnKind::Npc && *class == Some(BANKER_CLASS)
-        });
-        let guildmaster = targeted
-            .as_ref()
-            .filter(|(_, kind, class, invisible, _)| {
-                *kind == SpawnKind::Npc && !invisible && super::training::is_guildmaster(*class)
-            })
-            .map(|(trainer, ..)| *trainer);
-        let adventure = targeted
-            .as_ref()
-            .filter(|(_, kind, class, invisible, _)| {
-                *kind == SpawnKind::Npc
-                    && *class == Some(eq_client_core::purchases::ADVENTURE_MERCHANT_CLASS)
-                    && !invisible
-            })
-            .map(|(merchant, ..)| *merchant);
+    if keys.pressed(super::keys::Act::Trade) || used_trader.is_some() {
         if online.world().merchant().is_some() {
             clicked.push(Action::EndShop);
-        } else if let Some(merchant) = adventure {
-            let _ = crate::purchases::open_adventure(online.world(), &outbox, merchant);
-        } else if let Some((merchant_id, ..)) = targeted.filter(|(_, kind, class, invisible, _)| {
-            *kind == SpawnKind::Npc
-                && !invisible
-                && class.is_none_or(|class| class == MERCHANT_CLASS)
-        }) {
-            let out_of_reach = merchant_reach(settings.0.installed_client).is_some_and(|reach| {
-                online
-                    .world()
-                    .player()
-                    .zip(online.world().spawn(merchant_id))
-                    .is_some_and(|(player, merchant)| {
-                        !reach.admits(player.position, merchant.state.position)
-                    })
-            });
+        } else if let Some((id, service)) = used_trader.or_else(|| trade_key_opens(online.world()))
+        {
+            let out_of_reach = service == Service::Merchant
+                && merchant_reach(settings.0.installed_client).is_some_and(|reach| {
+                    online
+                        .world()
+                        .player()
+                        .zip(online.world().spawn(id))
+                        .is_some_and(|(player, merchant)| {
+                            !reach.admits(player.position, merchant.state.position)
+                        })
+                });
             if out_of_reach {
                 // Out of the generation's reach the program considers the
                 // merchant instead of asking to trade (TAKP read T6).
-                send(
-                    online.world(),
-                    ClientCommand::Combat(
-                        Stamp {
-                            session_id,
-                            created: now,
-                        }
-                        .on(CombatCommand::Consider {
-                            own_id,
-                            target_id: merchant_id,
-                        }),
-                    ),
-                );
+                let consider = CombatCommand::Consider {
+                    own_id,
+                    target_id: id,
+                };
+                let _ = outbox.send(online.world(), ClientCommand::Combat(stamp.on(consider)));
             } else {
-                // Only the server's answer opens the window. Where the reach
-                // is unread, a merchant out of the server's range gets no
-                // answer and nothing opens; whether the official client says
-                // anything then is inferred (item 6.236).
-                let _ = open_shop(&mut online, &outbox, stamp, merchant_id, own_id);
+                let _ = trade.open_service(&mut online, &outbox, &mut shown, stamp, (id, service));
             }
-        } else if let Some(trainer) = guildmaster {
-            // A guildmaster's answer opens the Training window.
-            send(
-                online.world(),
-                ClientCommand::Skill(
-                    Stamp {
-                        session_id,
-                        created: now,
-                    }
-                    .on(SkillCommand::Train {
-                        request: eq_client_core::training::TrainingRequest::Open { trainer },
-                    }),
-                ),
-            );
-        } else if banker {
-            // A banker opens the bank, drawn from the skin, while in reach.
-            shown.open(windows::WindowId::Bank);
         } else {
             chat.history.push(super::chat::system_line(
                 "Target a merchant to trade with it.",

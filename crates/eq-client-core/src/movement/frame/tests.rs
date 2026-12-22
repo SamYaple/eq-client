@@ -1811,7 +1811,6 @@ const A_KEY_TURN: KeyTurnFacts = KeyTurnFacts {
     },
     lying: false,
     melee_faces: false,
-    script_faces: false,
     free: true,
 };
 
@@ -1858,10 +1857,6 @@ fn a_guide_and_the_keys_turn_only_a_player_whose_heading_is_free() {
         },
         KeyTurnFacts {
             melee_faces: true,
-            ..A_KEY_TURN
-        },
-        KeyTurnFacts {
-            script_faces: true,
             ..A_KEY_TURN
         },
         KeyTurnFacts {

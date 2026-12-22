@@ -283,25 +283,9 @@ fn sacrifice_old_click_after_replacement_cannot_answer_the_new_question() {
 }
 
 #[test]
-fn sacrifice_script_old_admission_and_held_policy_cannot_submit_an_answer() {
+fn a_held_policy_cannot_submit_an_answer() {
     let mut online = admitted();
     testing::news(&mut online, [offer(1)]);
-    let id = online.world().sacrifice().unwrap().id;
-    let (tx, rx) = sync_channel(8);
-    let out = Outbox::new(Some(tx));
-    assert!(
-        answer_script(
-            &mut online,
-            &out,
-            (id, true),
-            Some(2),
-            InstalledClient::Titanium,
-            None
-        )
-        .is_err()
-    );
-    assert!(rx.try_recv().is_err());
-    assert_eq!(online.world().sacrifice().unwrap().id, id);
     testing::enter_with(&mut online, 1, testing::player(7), None, Vec::new());
     testing::news(&mut online, [offer(2)]);
     let current = online.world().sacrifice().unwrap().id;

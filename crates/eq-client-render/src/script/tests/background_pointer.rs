@@ -1617,6 +1617,78 @@ fn a_scripts_key_waits_while_the_player_has_a_chat_line_open() {
 }
 
 #[test]
+fn words_the_player_adds_to_a_scripts_line_make_it_theirs() {
+    use crate::chat::{self, ChatState, InGroup, InputBox, Panel};
+    use bevy::input::keyboard::{Key, KeyboardInput};
+    let key = |key| Step::Press(vec![key]);
+    let (mut app, window, target, _) = fixture(vec![
+        Step::Click(ClickTarget::Give),
+        key(KeyCode::KeyX),
+        Step::Wait(Duration::from_secs(1)),
+        key(KeyCode::Enter),
+        key(KeyCode::KeyX),
+    ]);
+    app.add_systems(Update, chat::input);
+    app.world_mut().entity_mut(target).insert((
+        Panel,
+        InputBox,
+        InGroup(crate::windows::WindowId::Chat),
+        InheritedVisibility::VISIBLE,
+    ));
+    let draft = |app: &App| app.world().resource::<ChatState>().draft().to_owned();
+    let types = |app: &mut App, ms: u64, key_code, logical_key: Key| {
+        for (state, ms) in [(ButtonState::Pressed, ms), (ButtonState::Released, ms + 10)] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                text: match &logical_key {
+                    Key::Character(text) => Some(text.clone()),
+                    _ => None,
+                },
+                logical_key: logical_key.clone(),
+                state,
+                repeat: false,
+                window,
+            });
+            frame_at(app, ms);
+        }
+    };
+    let mut ms = 0;
+    while draft(&app) != "x" {
+        frame_at(&mut app, ms);
+        ms += 10;
+        assert!(ms < 1_000);
+    }
+    for _ in 0..10 {
+        frame_at(&mut app, ms);
+        ms += 10;
+    }
+    types(&mut app, ms, KeyCode::KeyH, Key::Character("h".into()));
+    ms += 20;
+    // The script's Enter does not send the line, however long it waits.
+    for _ in 0..300 {
+        frame_at(&mut app, ms);
+        ms += 10;
+    }
+    assert_eq!(
+        app.world().resource::<RunStatus>().phase(),
+        Phase::WaitingForInput
+    );
+    assert!(app.world().resource::<crate::keys::Typing>().composing);
+    assert_eq!(draft(&app), "xh");
+    // Once the player closes it, the script starts a line of its own.
+    types(&mut app, ms, KeyCode::Escape, Key::Escape);
+    ms += 20;
+    while app.world().resource::<RunStatus>().phase() != Phase::Completed {
+        frame_at(&mut app, ms);
+        ms += 10;
+        assert!(ms < 10_000);
+    }
+    assert_eq!(draft(&app), "x");
+    let mut chat = app.world_mut().resource_mut::<ChatState>();
+    assert_eq!(chat.recalled(), "xh");
+}
+
+#[test]
 fn a_scripts_key_waits_for_a_line_the_player_opened_within_one_frame() {
     use crate::chat::{self, ChatState, InGroup, InputBox, Panel};
     let (mut app, window, _, other) = fixture(vec![Step::Press(vec![KeyCode::KeyX])]);

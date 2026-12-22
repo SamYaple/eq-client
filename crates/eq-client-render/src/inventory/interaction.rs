@@ -221,6 +221,9 @@ impl InventoryState {
         if held && !(qol.on(Fix::UseItemsWhileSinging) && online.world().song_to_break().is_some())
         {
             self.refuse_during_cast(online.world(), slot);
+            if sender.scripted() {
+                self.held_back = Some(slot);
+            }
             return;
         }
         self.actions.auto_store = false;

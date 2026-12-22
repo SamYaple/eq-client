@@ -21,6 +21,7 @@ use eq_client_core::{
     ClientCommand, SpawnKind,
     exchange::Partner,
     inventory::InventorySlot,
+    targeting,
     world::{Asker, ClientWorld, Exchange},
 };
 use eq_client_core::{exchange::TradeCommand, stamp::Stamp};
@@ -77,7 +78,8 @@ pub(crate) fn offer(
         .is_some_and(|player| player.spawn_id != spawn_id);
     let takes = world
         .spawn(spawn_id)
-        .is_some_and(|spawn| matches!(spawn.state.kind, SpawnKind::Npc | SpawnKind::Player));
+        .is_some_and(|spawn| matches!(spawn.state.kind, SpawnKind::Npc | SpawnKind::Player))
+        && targeting::interacts(world, spawn_id);
     if !other || !takes {
         return Err(OfferFailure::UnsuitableTarget);
     }

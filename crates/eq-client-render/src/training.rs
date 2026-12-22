@@ -19,14 +19,6 @@ use eq_client_core::{
     world::ClientWorld,
 };
 
-/// Guildmasters' classes: the warrior's 20 to the berserker's 35.
-const GUILDMASTERS: std::ops::RangeInclusive<u8> = 20..=35;
-
-/// Whether a spawn of this class trains players: a guildmaster.
-pub(crate) fn is_guildmaster(class: Option<u8>) -> bool {
-    class.is_some_and(|class| GUILDMASTERS.contains(&class))
-}
-
 /// The skill chosen in the Training window's list, which Train practices.
 #[derive(Resource, Default)]
 pub(crate) struct Chosen(pub(crate) Option<TrainingSubject>);

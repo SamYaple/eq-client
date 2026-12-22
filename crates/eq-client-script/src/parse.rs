@@ -288,24 +288,6 @@ pub enum Step {
         /// Current selected spawn revision.
         revision: u64,
     },
-    /// Responds to an explicitly observed server dialog.
-    RespondToPopup {
-        /// Admission from the dialog report.
-        admission: u64,
-        /// Receipt serial from the dialog report.
-        serial: u64,
-        /// The displayed button to choose.
-        action: eq_client_core::popups::PopupAction,
-    },
-    /// Answers the exact Sacrifice identity observed in a report, once.
-    AnswerSacrifice {
-        /// Admission of the observed question.
-        admission: u64,
-        /// Sequence of that question (including identical replacements).
-        sequence: u64,
-        /// Deliberate Yes or No, never inferred from omission.
-        accept: bool,
-    },
     /// Requests an inspection for a confirmed selection.
     InspectPlayer {
         /// Current admission.
@@ -542,6 +524,25 @@ pub enum ClickTarget {
     Buff(bool, u32),
     /// The confirmation dialog's Yes (true) or No.
     Answer(bool),
+    /// A button of the server dialog a report showed.
+    Dialog {
+        /// Admission from the dialog report.
+        admission: u64,
+        /// Receipt serial from the dialog report.
+        serial: u64,
+        /// The displayed button to choose.
+        action: eq_client_core::popups::PopupAction,
+    },
+    /// The confirmation dialog's Yes or No, for the exact Sacrifice question a
+    /// report showed.
+    Sacrifice {
+        /// Admission of the observed question.
+        admission: u64,
+        /// Sequence of that question (including identical replacements).
+        sequence: u64,
+        /// Deliberate Yes or No, never inferred from omission.
+        accept: bool,
+    },
     /// The book window's arrow: forward (true) or back.
     Page(bool),
     /// Combine on the window of the tradeskill container in this pack slot.
@@ -1116,7 +1117,7 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
             spawn: spawn.parse().map_err(|_| "expected a spawn ID")?,
             revision: revision.parse().map_err(|_| "expected a spawn revision")?,
         },
-        ("popup", [admission, serial, button]) => Step::RespondToPopup {
+        ("popup", [admission, serial, button]) => Step::Click(ClickTarget::Dialog {
             admission: admission.parse().map_err(|_| "expected an admission ID")?,
             serial: serial.parse().map_err(|_| "expected a dialog serial")?,
             action: match *button {
@@ -1125,24 +1126,26 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
                 "close" => eq_client_core::popups::PopupAction::Dismiss,
                 _ => return Err("popup button must be ok, yes, no or close".into()),
             },
-        },
-        ("answer_sacrifice", [admission, sequence, choice]) => Step::AnswerSacrifice {
-            admission: admission
-                .parse::<u64>()
-                .ok()
-                .filter(|id| *id != 0)
-                .ok_or("expected a nonzero admission ID")?,
-            sequence: sequence
-                .parse::<u64>()
-                .ok()
-                .filter(|id| *id != 0)
-                .ok_or("expected a nonzero question sequence")?,
-            accept: match *choice {
-                "True" | "true" => true,
-                "False" | "false" => false,
-                _ => return Err("answer_sacrifice needs an explicit True or False".into()),
-            },
-        },
+        }),
+        ("answer_sacrifice", [admission, sequence, choice]) => {
+            Step::Click(ClickTarget::Sacrifice {
+                admission: admission
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|id| *id != 0)
+                    .ok_or("expected a nonzero admission ID")?,
+                sequence: sequence
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|id| *id != 0)
+                    .ok_or("expected a nonzero question sequence")?,
+                accept: match *choice {
+                    "True" | "true" => true,
+                    "False" | "false" => false,
+                    _ => return Err("answer_sacrifice needs an explicit True or False".into()),
+                },
+            })
+        }
         ("inspect_player", [admission, spawn, revision]) => Step::InspectPlayer {
             admission: admission.parse().map_err(|_| "expected an admission ID")?,
             spawn: spawn.parse().map_err(|_| "expected a spawn ID")?,

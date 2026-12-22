@@ -1550,7 +1550,7 @@ pub(super) fn input(
         .is_some_and(|Send(id)| state.groups.focus(*id));
     state.sync_draft_owner();
     // Words the player left in the closed line, before a script opens it.
-    let left = (scripted && !was_open && !state.scripts_words()).then(|| state.draft.clone());
+    let left = (scripted && !was_open).then(|| state.set_aside()).flatten();
     // Local text fields keep their keys out of chat.
     if typing.any(crate::keys::Holders::KEEP_KEYS_FROM_CHAT) || typing.spell_search_claimed {
         keyboard.clear();
@@ -1616,14 +1616,16 @@ pub(super) fn input(
     // A line closed with words in it brings them back when it opens. A script
     // that opens it starts an empty one, and the player's words go where
     // Shift+Up finds them.
-    if let Some(left) = left.filter(|_| typing.composing) {
-        state.remember(&left);
-        if state.draft.revision() == left.revision() {
-            state.draft.clear();
-        }
+    if let Some(left) = left {
+        state.settle(left, typing.composing);
     }
+    // Words the player adds to a line a script opened make it the player's.
     if typing.composing && !typing.player_composes() {
-        state.note_scripts_words();
+        if scripted {
+            state.note_scripts_words();
+        } else if !state.scripts_words() {
+            typing.player_takes_line();
+        }
     }
     typing
         .chat_events

@@ -696,7 +696,7 @@ pub(super) fn surroundings(online: &crate::online::OnlineState, now: std::time::
     // Guildmasters anywhere in reach of the view, for training checks.
     let guildmasters: Vec<NearbyGuildmaster> = nearby
         .iter()
-        .filter(|entry| crate::training::is_guildmaster(entry.3))
+        .filter(|entry| eq_client_core::services::trains(entry.3))
         .take(10)
         .map(|(id, name, _, class, distance, at)| (*id, name.clone(), *class, *distance, *at))
         .collect();

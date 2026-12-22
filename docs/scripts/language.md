@@ -37,7 +37,7 @@ Fields read the local client projection on the statement's frame. Values give th
 
 Each field below reads only what one of the client's windows or typed commands already shows the player at that moment.
 
-- `player.hp_percent` is the HP gauge's percent. `player.posture` is `"standing"`, `"sitting"`, `"ducking"`, `"looting"`, `"lying"` or `"frozen"`. `player.casting` is true while the cast bar runs, and `player.stunned` while the player is stunned.
+- `player.hp_percent` is the HP gauge's percent. `player.posture` is `"standing"`, `"sitting"`, `"ducking"`, `"looting"`, `"lying"` or `"frozen"`. `player.casting` is true while the cast bar runs; an item used then is held back, which only the run's log says. `player.stunned` is true while the player is stunned.
 - `player.loc_x`, `player.loc_y` and `player.loc_z` are the numbers `/loc` gives, to the nearest whole number. `/loc` prints them as y, x, z.
 - `player.exp_percent` is the experience bar's fill, from 0 to 100, rounded down.
 - `player.platinum`, `player.gold`, `player.silver` and `player.copper` are the coins in the purse, as the inventory window shows them.

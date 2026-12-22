@@ -26,8 +26,7 @@ pub(crate) fn question(
         .format(rules.named, &[caster])
 }
 
-/// The same exact-question check for mouse and script. Queue acceptance says
-/// only that the choice was submitted, never that Sacrifice killed the player.
+/// Answers the exact question. Queue acceptance says only that the choice was submitted, never that Sacrifice killed the player.
 pub(crate) fn answer(
     online: &mut OnlineState,
     outbox: &Outbox,
@@ -65,29 +64,6 @@ pub(crate) fn answer(
             &[],
         ))
     }))
-}
-
-/// A script's explicit choice belongs to the admission in which it started.
-/// The observed question ID is checked independently of the run's lifetime.
-pub(crate) fn answer_script(
-    online: &mut OnlineState,
-    outbox: &Outbox,
-    choice: (ConsentId, bool),
-    admission: Option<u64>,
-    client: InstalledClient,
-    messages: Option<&Messages>,
-) -> Result<Option<ChatLine>, &'static str> {
-    if admission.is_some_and(|admission| online.world().session_id() != Some(admission)) {
-        return Err("The Sacrifice step's admission has ended");
-    }
-    answer(
-        online,
-        &outbox.for_script(admission),
-        choice.0,
-        choice.1,
-        client,
-        messages,
-    )
 }
 
 #[cfg(test)]

@@ -108,9 +108,17 @@ impl Run {
                     .session
                     .try_send_ground_sample(request.as_ref(), state, now, |_| Ok(()))
                     .unwrap();
-                // The worker answers no frame that came too soon; the client
-                // reports a newer one.
+                // The worker notes the keys of a frame that came too soon and
+                // answers nothing; the client reports a newer one.
                 if sent == GroundSampleResult::WaitingForInterval {
+                    self.session
+                        .observe_ground_input(
+                            request.stamp.session_id,
+                            request.stamp.created,
+                            state.forward(),
+                            now,
+                        )
+                        .unwrap();
                     return;
                 }
                 (request, Ok(()))

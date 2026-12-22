@@ -40,6 +40,7 @@ pub mod races;
 pub mod reading;
 pub mod resources;
 pub mod select_spots;
+pub mod services;
 pub mod skills;
 pub mod spell_tables;
 pub mod targeting;

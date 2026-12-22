@@ -1,6 +1,6 @@
 //! Whose words the chat line holds. A script and the player share one line,
 //! and a script never adds to the player's words or sends them.
-use super::ChatState;
+use super::{ChatState, draft::Draft};
 use crate::{keys::Typing, windows::WindowId};
 
 /// What the chat keeps to tell a script's words from the player's.
@@ -32,7 +32,7 @@ impl ChatState {
     }
 
     /// Keeps a line where Shift+Up finds it.
-    pub(super) fn remember(&mut self, line: &super::draft::Draft) {
+    pub(super) fn remember(&mut self, line: &Draft) {
         self.recall
             .remember(self.groups.owner(), line, self.words.withheld.as_deref());
     }
@@ -48,7 +48,7 @@ impl ChatState {
         if scripted && typing.player_composes() {
             return Err("A script can't write in the chat line you have open".into());
         }
-        if scripted && !typing.composing {
+        if scripted {
             self.write_for_script(write)?;
         } else {
             write(self)?;
@@ -57,28 +57,41 @@ impl ChatState {
         Ok(())
     }
 
-    /// Writes in the closed line for a script. It starts an empty line, and
-    /// words the player left go where Shift+Up finds them.
+    /// Takes the words the player left in the line out of it, so that a script
+    /// finds it empty. [`Self::settle`] says where they go.
+    pub(super) fn set_aside(&mut self) -> Option<Draft> {
+        (!self.scripts_words()).then(|| {
+            let words = self.draft.clone();
+            self.draft.clear();
+            words
+        })
+    }
+
+    /// Puts the player's words where Shift+Up finds them if a script has the
+    /// line now, and back in the line if not.
+    pub(super) fn settle(&mut self, words: Draft, script_has_line: bool) {
+        if script_has_line {
+            self.remember(&words);
+        } else {
+            self.draft = words;
+        }
+    }
+
+    /// Writes in the line for a script. It starts an empty line, and words
+    /// the player left go where Shift+Up finds them.
     pub(crate) fn write_for_script<E>(
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<(), E>,
     ) -> Result<(), E> {
         self.sync_draft_owner();
-        let players = (!self.scripts_words()).then(|| {
-            let words = self.draft.clone();
-            self.draft.clear();
-            words
-        });
+        let players = self.set_aside();
         let written = write(self);
-        match (players, &written) {
-            (Some(words), Ok(())) => self.remember(&words),
-            (Some(words), Err(_)) => {
-                self.draft = words;
-                return written;
-            }
-            (None, _) => (),
+        if players.is_none() || written.is_ok() {
+            self.note_scripts_words();
         }
-        self.note_scripts_words();
+        if let Some(words) = players {
+            self.settle(words, written.is_ok());
+        }
         written
     }
 }

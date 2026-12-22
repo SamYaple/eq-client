@@ -530,7 +530,6 @@ fn face(
         focused,
         lying,
         seat_holds_facing,
-        scripted_facing,
         now,
         ..
     } = *settled;
@@ -578,7 +577,6 @@ fn face(
             owner,
             lying: lying || seat_holds_facing,
             melee_faces: controls.melee.owns_facing(),
-            script_faces: scripted_facing.is_some(),
             free: intent.preserve_facing || intent.direction == Vec3::ZERO,
         });
         let turning = Turning {

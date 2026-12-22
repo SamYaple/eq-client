@@ -163,6 +163,9 @@ impl Check<'_, '_> {
                 .as_ref()
                 .map(|settings| settings.0.installed_client),
         );
+        if sacrifice(press.target).is_some_and(|id| press.prompt != Some(Prompt::Offer(id))) {
+            return Err("the confirmation asks another question");
+        }
         if !press.current(online.world())
             || self.asked.as_deref().and_then(prompt) != press.prompt
             || self.asked.as_deref().and_then(Asked::presented) != current

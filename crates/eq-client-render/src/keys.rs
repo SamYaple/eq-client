@@ -1122,6 +1122,11 @@ impl Typing {
         self.composing && !self.opener.script.unwrap_or(self.opener.last)
     }
 
+    /// Makes the open chat line the player's, whoever opened it.
+    pub(crate) fn player_takes_line(&mut self) {
+        self.opener.script = Some(false);
+    }
+
     /// Whether the chat line, and no other text field or key editor, owns
     /// native keyboard input.
     pub(crate) fn only_chat_line(&self) -> bool {

@@ -21,6 +21,7 @@ mod p99_gems;
 mod pet_buffs;
 mod qol;
 mod sacrifice;
+mod services;
 mod spell_impact;
 mod spell_scribe;
 mod stealth;

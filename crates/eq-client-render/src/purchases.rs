@@ -259,6 +259,83 @@ fn current(world: &ClientWorld, key: OfferKey) -> bool {
     }
 }
 
+/// Whether this offer can be bought now, or why not.
+fn open_to(world: &ClientWorld, key: OfferKey) -> Result<(), &'static str> {
+    if world.buying().is_some() {
+        Err("A purchase is still waiting for the server")
+    } else if current(world, key) {
+        Ok(())
+    } else {
+        Err("You can't train that ability now")
+    }
+}
+
+/// Asks the server for the offer and waits for its answer.
+fn buy(
+    online: &mut OnlineState,
+    outbox: &Outbox,
+    key: OfferKey,
+    now: Instant,
+) -> Result<(), crate::outbox::Refusal> {
+    let world = online.world();
+    outbox.post(world, |stamp| match key.purchase {
+        Purchase::Advancement { rank, .. } => {
+            ClientCommand::Advancement(stamp.on(AdvancementCommand::Train { rank_id: rank }))
+        }
+        Purchase::Points(action) => {
+            ClientCommand::Purchase(stamp.on(PurchaseCommand::Points { action }))
+        }
+    })?;
+    let after = world
+        .point_purchases()
+        .outcome
+        .as_ref()
+        .map(|(revision, _)| *revision);
+    online.asked(
+        Stamp {
+            session_id: key.session,
+            created: now,
+        },
+        Request::Purchase {
+            purchase: key.purchase,
+            after,
+        },
+    );
+    Ok(())
+}
+
+/// Buys an AA rank by its id for a script, as the window's button and a Yes
+/// do. The answer is why the window would not offer the rank now, if so.
+///
+/// # Errors
+/// Nothing can be bought here, or the outbox refused.
+pub(crate) fn train(
+    online: &mut OnlineState,
+    outbox: &Outbox,
+    rank: u32,
+    now: Instant,
+) -> Result<Option<&'static str>, &'static str> {
+    let world = online.world();
+    let session = world
+        .session_id()
+        .filter(|_| aa_available(world))
+        .ok_or("this server's AA ranks can't be trained here")?;
+    let cost = world
+        .alternate_advancement()
+        .definition(rank)
+        .map_or(0, |rank| rank.cost);
+    let key = OfferKey {
+        session,
+        purchase: Purchase::Advancement { rank, cost },
+    };
+    if let Err(reason) = open_to(world, key) {
+        return Ok(Some(reason));
+    }
+    buy(online, outbox, key, now)
+        .map(|()| None)
+        .map_err(crate::outbox::Refusal::text)
+}
+
 pub(crate) fn question(world: &ClientWorld, key: OfferKey, titles: Option<&Titles>) -> String {
     if !current(world, key) {
         return "This offer is no longer available.".to_owned();
@@ -370,37 +447,10 @@ impl PurchaseState {
     }
 
     fn submit(&mut self, online: &mut OnlineState, outbox: &Outbox, key: OfferKey, now: Instant) {
-        let world = online.world();
-        if world.buying().is_some() || !current(world, key) {
-            return;
-        }
-        self.feedback = None;
-        if outbox
-            .post(world, |stamp| match key.purchase {
-                Purchase::Advancement { rank, .. } => ClientCommand::Advancement(
-                    stamp.on(AdvancementCommand::Train { rank_id: rank }),
-                ),
-                Purchase::Points(action) => {
-                    ClientCommand::Purchase(stamp.on(PurchaseCommand::Points { action }))
-                }
-            })
-            .is_ok()
-        {
-            let after = world
-                .point_purchases()
-                .outcome
-                .as_ref()
-                .map(|(revision, _)| *revision);
-            online.asked(
-                Stamp {
-                    session_id: key.session,
-                    created: now,
-                },
-                Request::Purchase {
-                    purchase: key.purchase,
-                    after,
-                },
-            );
+        if open_to(online.world(), key).is_ok() {
+            self.feedback = None;
+            // A refusal is the outbox's to say.
+            let _ = buy(online, outbox, key, now);
         }
     }
 

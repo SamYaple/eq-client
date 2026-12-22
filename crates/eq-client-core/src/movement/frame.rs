@@ -1306,8 +1306,6 @@ pub struct KeyTurnFacts {
     pub lying: bool,
     /// Melee positioning has the facing.
     pub melee_faces: bool,
-    /// A script faces the player.
-    pub script_faces: bool,
     /// The keys' intent leaves the facing free: it keeps the facing, or
     /// moves nowhere.
     pub free: bool,
@@ -1318,11 +1316,7 @@ pub struct KeyTurnFacts {
 /// the facing free.
 #[must_use]
 pub const fn owns_key_turn(facts: KeyTurnFacts) -> bool {
-    follows_guidance(facts.owner)
-        && !facts.lying
-        && !facts.melee_faces
-        && !facts.script_faces
-        && facts.free
+    follows_guidance(facts.owner) && !facts.lying && !facts.melee_faces && facts.free
 }
 
 /// Whether the body stands on ordinary ground for the release catch-up:

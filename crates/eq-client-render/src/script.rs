@@ -846,6 +846,19 @@ impl Script {
         }
     }
 
+    /// Records in the run's log what became of its step.
+    pub(crate) fn note(&mut self, message: String) {
+        self.progress.event(message);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn last_event(&self) -> Option<&str> {
+        self.progress
+            .events()
+            .back()
+            .map(|event| event.message.as_str())
+    }
+
     fn cursor_event(&mut self, message: &'static str) {
         self.progress.event(message);
         info!(line = ?self.progress.line(), "{message}");
@@ -1269,12 +1282,20 @@ type Buttons<'w, 's> = Query<
                         Option<&'static super::abilities::picker::PickRow>,
                         Option<&'static super::task_offer::TaskRow>,
                     ),
-                    Option<&'static super::report_windows::ReportBox>,
+                    (
+                        Option<&'static super::report_windows::ReportBox>,
+                        Option<&'static Named>,
+                    ),
                 ),
             ),
         ),
     ),
 >;
+
+/// The target a script names this control by. A control that carries it needs
+/// no component of its own in [`Buttons`].
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Named(pub(crate) ClickTarget);
 
 /// Where the pointer is over each control that reads it, set for the script's.
 type Pointers<'w, 's> = Query<'w, 's, &'static mut bevy::ui::RelativeCursorPosition>;
@@ -2242,34 +2263,35 @@ fn answered(
     }
 }
 
-/// Posts a script's AA request for this admission, or says why it can't.
+/// Posts a script's AA request for this admission, or says why it can't. The
+/// answer is what the chat says of a rank that isn't on offer now.
 fn aa_request(
     request: parse::AaRequest,
     admission: Option<u64>,
     outbox: &crate::outbox::Outbox,
-    online: &crate::online::OnlineState,
-) -> Result<(), String> {
+    online: &mut crate::online::OnlineState,
+    now: std::time::Instant,
+) -> Result<Option<&'static str>, String> {
     use eq_client_core::ClientCommand;
     let world = online.world();
     if admission.is_some_and(|admission| world.session_id() != Some(admission)) {
         return Err("the AA step's admission has ended".into());
     }
+    let outbox = outbox.for_script(admission);
+    let command = match request {
+        parse::AaRequest::Train(rank_id) => {
+            return crate::purchases::train(online, &outbox, rank_id, now).map_err(str::to_owned);
+        }
+        // No window of the client asks for these two yet.
+        parse::AaRequest::Activate(rank_id) => AdvancementCommand::Activate {
+            rank_id,
+            target: None,
+        },
+        parse::AaRequest::Split(percentage) => AdvancementCommand::SetSplit { percentage },
+    };
     outbox
-        .for_script(admission)
-        .post(world, |stamp| match request {
-            parse::AaRequest::Train(rank_id) => {
-                ClientCommand::Advancement(stamp.on(AdvancementCommand::Train { rank_id }))
-            }
-            parse::AaRequest::Activate(rank_id) => {
-                ClientCommand::Advancement(stamp.on(AdvancementCommand::Activate {
-                    rank_id,
-                    target: None,
-                }))
-            }
-            parse::AaRequest::Split(percentage) => {
-                ClientCommand::Advancement(stamp.on(AdvancementCommand::SetSplit { percentage }))
-            }
-        })
+        .post(world, |stamp| ClientCommand::Advancement(stamp.on(command)))
+        .map(|()| None)
         .map_err(|refusal| refusal.text().to_owned())
 }
 

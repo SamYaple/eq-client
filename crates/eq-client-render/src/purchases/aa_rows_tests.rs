@@ -135,3 +135,63 @@ fn fallback_owned_aa_row_colors_follow_next_rank_eligibility_instead_of_ownershi
         );
     }
 }
+
+/// A script's `train_aa` is the purchase the window's button makes: the same
+/// ranks are on offer, and one purchase waits at a time.
+#[test]
+fn a_scripts_training_is_the_windows_purchase() {
+    let mut online = OnlineState::new(true);
+    let mut player = testing::player(7);
+    player.level = 60;
+    testing::admit(&mut online, 9, player);
+    let (queue, commands) = std::sync::mpsc::sync_channel(4);
+    let outbox = Outbox::new(Some(queue));
+    let now = Instant::now();
+    let refused = Ok(Some("You can't train that ability now"));
+    // A rank the client doesn't know is not on offer.
+    assert_eq!(train(&mut online, &outbox, 11, now), refused);
+    let points = |aapoints| {
+        Update::Points(Some(Points {
+            aapoints,
+            aapoints_spent: 0,
+            exp_aa: 0,
+        }))
+    };
+    let news = |online: &mut OnlineState, updates| {
+        testing::news(
+            online,
+            [WorldEvent::AdvancementAnswer(Admitted {
+                session_id: 9,
+                event: AdvancementAnswer::Updated { updates },
+            })],
+        );
+    };
+    news(
+        &mut online,
+        vec![
+            Update::Definition {
+                id: 11,
+                rank: Some(rank(11, -1, 1)),
+            },
+            Update::Selections(Some(Vec::new())),
+            points(0),
+        ],
+    );
+    // Nor is one it can't pay for.
+    assert_eq!(train(&mut online, &outbox, 11, now), refused);
+    news(&mut online, vec![points(3)]);
+    assert!(commands.try_recv().is_err());
+    assert_eq!(train(&mut online, &outbox, 11, now), Ok(None));
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(ClientCommand::Advancement(sent))
+            if sent.command == AdvancementCommand::Train { rank_id: 11 }
+    ));
+    // The window's button waits for its answer, and so does the next step.
+    assert!(online.world().buying().is_some());
+    assert_eq!(
+        train(&mut online, &outbox, 11, now),
+        Ok(Some("A purchase is still waiting for the server"))
+    );
+    assert!(commands.try_recv().is_err());
+}

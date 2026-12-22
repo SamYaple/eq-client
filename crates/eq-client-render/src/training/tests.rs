@@ -335,8 +335,10 @@ fn the_list_names_each_skill_the_guildmaster_teaches_with_its_cost() {
     );
     assert!(rows[1].chosen && !rows[0].chosen);
     assert_eq!(rows[0].cost, Some(Coins::default()));
-    assert!(is_guildmaster(Some(20)) && !is_guildmaster(Some(41)));
-    assert!(!is_guildmaster(None));
+    assert!(
+        eq_client_core::services::trains(Some(20)) && !eq_client_core::services::trains(Some(41))
+    );
+    assert!(!eq_client_core::services::trains(None));
 }
 
 #[test]

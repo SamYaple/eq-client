@@ -26,15 +26,12 @@ fn an_aa_step_posts_one_command_for_this_admission() {
     let mut online = crate::online::OnlineState::new(true);
     let (tx, rx) = std::sync::mpsc::sync_channel(4);
     let outbox = crate::outbox::Outbox::new(Some(tx));
+    let now = std::time::Instant::now();
     // Before admission nothing leaves.
-    assert!(aa_request(AaRequest::Train(42), None, &outbox, &online).is_err());
+    assert!(aa_request(AaRequest::Activate(42), None, &outbox, &mut online, now).is_err());
     assert!(rx.try_recv().is_err());
     crate::online::testing::admit(&mut online, 3, crate::online::testing::player(7));
     for (request, expected) in [
-        (
-            AaRequest::Train(42),
-            AdvancementCommand::Train { rank_id: 42 },
-        ),
         (
             AaRequest::Activate(42),
             AdvancementCommand::Activate {
@@ -47,7 +44,10 @@ fn an_aa_step_posts_one_command_for_this_admission() {
             AdvancementCommand::SetSplit { percentage: 0 },
         ),
     ] {
-        assert_eq!(aa_request(request, Some(3), &outbox, &online), Ok(()));
+        assert_eq!(
+            aa_request(request, Some(3), &outbox, &mut online, now),
+            Ok(None)
+        );
         // A stamp's time is the moment of the step, so the admission and
         // what was asked are compared.
         let ClientCommand::Advancement(Stamped { stamp, command }) = rx.try_recv().unwrap() else {
@@ -58,7 +58,7 @@ fn an_aa_step_posts_one_command_for_this_admission() {
         assert!(rx.try_recv().is_err());
     }
     // A step written for an admission that has ended sends nothing.
-    assert!(aa_request(AaRequest::Train(42), Some(2), &outbox, &online).is_err());
+    assert!(aa_request(AaRequest::Activate(42), Some(2), &outbox, &mut online, now).is_err());
     assert!(rx.try_recv().is_err());
 }
 
@@ -92,7 +92,8 @@ fn a_read_only_aa_window_never_grants_script_train_activate_or_split() {
             parse::AaRequest::Activate(11),
             parse::AaRequest::Split(25),
         ] {
-            assert!(aa_request(request, Some(9), &outbox, &online).is_err());
+            let now = std::time::Instant::now();
+            assert!(aa_request(request, Some(9), &outbox, &mut online, now).is_err());
             assert!(receiver.try_recv().is_err());
         }
     }
@@ -2498,38 +2499,16 @@ fn scripted_answer_delivery_does_not_treat_an_untracked_no_as_refusal() {
     );
 }
 
-/// A duel question shown, its Yes laid out as the skin draws it (with
-/// its skin id), and a script running one step at it: the script
-/// accepts as the player's click does, once, and the question closes.
-fn a_script_step_accepts_a_duel(step: Step) {
+/// The confirmation dialog, its Yes or its No laid out as the skin draws it
+/// (with its skin id).
+fn confirmation(app: &mut App, yes: bool) {
     use crate::{
         confirm::{AnswerButton, Asked, QuestionText},
-        online::{OnlineState, testing},
         skinned::SkinId,
         windows::{Shown, WindowId},
     };
-    use eq_client_core::{
-        WorldEvent,
-        confirmations::{ConsentId, ConsentKind},
-        socials::DuelQuestion,
-    };
 
-    let (mut app, _) = background(vec![step]);
-    let mut online = OnlineState::new(true);
-    testing::admit(&mut online, 7, testing::player(9));
-    let id = ConsentId {
-        session_id: 7,
-        kind: ConsentKind::Duel,
-        sequence: 1,
-    };
-    testing::news(
-        &mut online,
-        [WorldEvent::DuelOffer(DuelQuestion { id, challenger: 5 })],
-    );
-    let (sender, receiver) = std::sync::mpsc::sync_channel(4);
-    app.insert_resource(online)
-        .insert_resource(crate::outbox::Outbox::new(Some(sender)))
-        .init_resource::<Asked>()
+    app.init_resource::<Asked>()
         .init_resource::<crate::chat::ChatState>()
         .init_resource::<crate::spellbook::SpellNames>()
         .add_systems(
@@ -2550,14 +2529,43 @@ fn a_script_step_accepts_a_duel(step: Step) {
         .spawn((QuestionText, Text::default(), ChildOf(dialog)));
     app.world_mut().spawn((
         Button,
-        AnswerButton(true),
+        AnswerButton(yes),
         SkinId {
             window: WindowId::Confirmation,
-            id: "Yes_Button".into(),
+            id: if yes { "Yes_Button" } else { "No_Button" }.into(),
         },
         ChildOf(dialog),
         laid_out(Vec2::new(600.0, 360.0), 40.0, 2),
     ));
+}
+
+/// A duel question shown, its Yes laid out as the skin draws it (with
+/// its skin id), and a script running one step at it: the script
+/// accepts as the player's click does, once, and the question closes.
+fn a_script_step_accepts_a_duel(step: Step) {
+    use crate::online::{OnlineState, testing};
+    use eq_client_core::{
+        WorldEvent,
+        confirmations::{ConsentId, ConsentKind},
+        socials::DuelQuestion,
+    };
+
+    let (mut app, _) = background(vec![step]);
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 7, testing::player(9));
+    let id = ConsentId {
+        session_id: 7,
+        kind: ConsentKind::Duel,
+        sequence: 1,
+    };
+    testing::news(
+        &mut online,
+        [WorldEvent::DuelOffer(DuelQuestion { id, challenger: 5 })],
+    );
+    let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+    app.insert_resource(online)
+        .insert_resource(crate::outbox::Outbox::new(Some(sender)));
+    confirmation(&mut app, true);
     for ms in (0..=1_000).step_by(10) {
         frame_at(&mut app, ms);
     }
@@ -5949,52 +5957,82 @@ fn a_window_the_menu_does_not_list_ends_the_script_without_opening_the_menu() {
     );
 }
 
-#[test]
-fn sacrifice_script_dispatch_uses_observed_identity_and_explicit_choice() {
-    for accept in [false, true] {
-        let source = format!("answer_sacrifice(1, 1, {accept})");
-        let steps = eq_client_script::parse::parse(&source, std::path::Path::new(".")).unwrap();
-        let (mut app, _) = background(steps);
-        let (tx, rx) = std::sync::mpsc::sync_channel(8);
-        app.insert_resource(crate::outbox::Outbox::new(Some(tx)));
-        let mut online = crate::online::OnlineState::new(true);
-        crate::online::testing::enter_with(
-            &mut online,
-            1,
-            crate::online::testing::player(7),
-            None,
-            vec![eq_client_core::Capability::Sacrifice],
-        );
-        let body = [581u32, 7, 0]
-            .into_iter()
-            .flat_map(u32::to_le_bytes)
-            .collect::<Vec<_>>();
-        crate::online::testing::news(
-            &mut online,
-            [eq_client_core::WorldEvent::SacrificeQuestion(
-                eq_client_core::confirmations::ConsentOffer {
-                    id: eq_client_core::confirmations::ConsentId {
-                        session_id: 1,
-                        kind: eq_client_core::confirmations::ConsentKind::Sacrifice,
-                        sequence: 1,
-                    },
-                    offer: eq_client_core::confirmations::sacrifice(&body).unwrap(),
-                    expires_at: std::time::Instant::now() + Duration::from_secs(3600),
+/// A world with this Sacrifice question asked.
+fn sacrifice_asked(app: &mut App, sequence: u64) {
+    use eq_client_core::confirmations::{ConsentId, ConsentKind, ConsentOffer, sacrifice};
+    let body = [581u32, 7, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [eq_client_core::WorldEvent::SacrificeQuestion(
+            ConsentOffer {
+                id: ConsentId {
+                    session_id: 1,
+                    kind: ConsentKind::Sacrifice,
+                    sequence,
                 },
-            )],
-        );
-        app.insert_resource(online);
-        app.world_mut()
-            .resource_mut::<crate::ViewerSettings>()
-            .0
-            .installed_client = InstalledClient::Titanium;
-        for ms in [0, 10, 20, 30] {
+                offer: sacrifice(&body).unwrap(),
+                expires_at: std::time::Instant::now() + Duration::from_secs(3600),
+            },
+        )],
+    );
+}
+
+/// An app whose script answers the first Sacrifice question it was asked.
+fn answering_sacrifice(
+    accept: bool,
+) -> (
+    App,
+    std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
+) {
+    let source = format!(
+        "answer_sacrifice(1, 1, {})",
+        if accept { "True" } else { "False" }
+    );
+    let steps = eq_client_script::parse::parse(&source, std::path::Path::new(".")).unwrap();
+    let (mut app, _) = background(steps);
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    let mut online = crate::online::OnlineState::new(true);
+    crate::online::testing::enter_with(
+        &mut online,
+        1,
+        crate::online::testing::player(7),
+        None,
+        vec![eq_client_core::Capability::Sacrifice],
+    );
+    app.insert_resource(crate::outbox::Outbox::new(Some(tx)))
+        .insert_resource(online);
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .installed_client = InstalledClient::Titanium;
+    confirmation(&mut app, accept);
+    sacrifice_asked(&mut app, 1);
+    (app, rx)
+}
+
+#[test]
+fn a_script_answers_the_sacrifice_question_it_names_with_the_dialogs_button() {
+    use eq_client_core::confirmations::ConsentCommand;
+    for accept in [false, true] {
+        let (mut app, rx) = answering_sacrifice(accept);
+        for ms in (0..=1_000).step_by(10) {
             frame_at(&mut app, ms);
         }
+        check_answer_receipt(app.world().resource::<RunStatus>(), accept);
+        let sent: Vec<_> = rx.try_iter().collect();
         assert!(
-            matches!(rx.try_recv(),Ok(eq_client_core::ClientCommand::Consent(Stamped{command:eq_client_core::confirmations::ConsentCommand::Sacrifice{offer_id,accept:chosen},..})) if offer_id.sequence==1 && chosen==accept)
+            matches!(
+                sent.as_slice(),
+                [eq_client_core::ClientCommand::Consent(Stamped {
+                    command: ConsentCommand::Sacrifice { offer_id, accept: chosen },
+                    ..
+                })] if offer_id.sequence == 1 && *chosen == accept
+            ),
+            "{sent:?}"
         );
-        assert!(rx.try_recv().is_err());
         assert!(
             app.world()
                 .resource::<crate::online::OnlineState>()
@@ -6002,6 +6040,104 @@ fn sacrifice_script_dispatch_uses_observed_identity_and_explicit_choice() {
                 .sacrifice()
                 .is_none()
         );
+    }
+}
+
+/// A question that takes its place, even from the same caster, doesn't get
+/// the answer: neither before the script starts nor while its pointer is on
+/// the way.
+#[test]
+fn a_script_never_answers_a_sacrifice_question_it_does_not_name() {
+    for replaced_at in [0, 100] {
+        let (mut app, rx) = answering_sacrifice(true);
+        for ms in (0..=1_000).step_by(10) {
+            if ms == replaced_at {
+                sacrifice_asked(&mut app, 2);
+            }
+            frame_at(&mut app, ms);
+        }
+        assert_eq!(
+            stop_reason(&app).as_deref(),
+            Some("The Sacrifice question is no longer current")
+        );
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+/// `popup` presses the button of the dialog it names.
+#[test]
+fn a_script_presses_the_button_of_the_server_dialog_it_names() {
+    use crate::{dialogs, online::testing};
+    use eq_client_core::{
+        ClientCommand, WorldEvent,
+        confirmations::AnswerCommand,
+        popups::{Popup, PopupAction, PopupOffer},
+    };
+    for (named, sends) in [(9, true), (8, false)] {
+        let source = format!("popup(5, {named}, \"no\")");
+        let steps = eq_client_script::parse::parse(&source, std::path::Path::new(".")).unwrap();
+        let (mut app, _) = background(steps);
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let mut online = crate::online::OnlineState::new(true);
+        testing::admit(&mut online, 5, testing::player(7));
+        testing::news(
+            &mut online,
+            [WorldEvent::PopupOpened(PopupOffer {
+                session_id: 5,
+                serial: 9,
+                expires_at: None,
+                popup: Popup {
+                    title: "Question".into(),
+                    text: "Yes or no?".into(),
+                    buttons: 1,
+                    duration: None,
+                    popup_id: 10,
+                    negative_id: 11,
+                    timeout_id: 0,
+                },
+            })],
+        );
+        app.insert_resource(crate::outbox::Outbox::new(Some(tx)))
+            .insert_resource(online)
+            .init_resource::<crate::chat::ChatState>()
+            .add_systems(Update, dialogs::buttons.after(guard_scope));
+        app.world_mut()
+            .resource_mut::<crate::windows::Shown>()
+            .open(crate::windows::WindowId::ServerDialog);
+        for (action, x) in [
+            (PopupAction::Positive, 500.0),
+            (PopupAction::Negative, 600.0),
+        ] {
+            let button = dialogs::answers(5, 9, action);
+            app.world_mut()
+                .spawn((Button, button, laid_out(Vec2::new(x, 360.0), 40.0, 2)));
+        }
+        for ms in (0..=1_000).step_by(10) {
+            frame_at(&mut app, ms);
+        }
+        let sent: Vec<_> = rx.try_iter().collect();
+        if sends {
+            assert_eq!(stop_reason(&app), None);
+            assert!(
+                matches!(
+                    sent.as_slice(),
+                    [ClientCommand::Answer(Stamped {
+                        command: AnswerCommand::Popup {
+                            serial: 9,
+                            action: PopupAction::Negative
+                        },
+                        ..
+                    })]
+                ),
+                "{sent:?}"
+            );
+        } else {
+            assert_eq!(sent, []);
+            assert_eq!(
+                stop_reason(&app).as_deref(),
+                Some("that server dialog or its button is not showing")
+            );
+        }
     }
 }
 

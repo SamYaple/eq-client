@@ -37,7 +37,7 @@ pub(super) struct InspectButton {
 #[derive(Component)]
 pub(super) struct ScrollBody;
 
-pub(super) fn respond(
+fn respond(
     world: &ClientWorld,
     outbox: &Outbox,
     admission: u64,
@@ -56,6 +56,22 @@ pub(super) fn respond(
             ClientCommand::Answer(stamp.on(AnswerCommand::Popup { serial, action }))
         })
         .map_err(crate::outbox::Refusal::text)
+}
+
+/// A button that answers this dialog, by whom a script names it too.
+pub(crate) fn answers(admission: u64, serial: u64, action: PopupAction) -> impl Bundle {
+    (
+        DialogButton {
+            admission,
+            serial,
+            action,
+        },
+        crate::script::Named(crate::script::ClickTarget::Dialog {
+            admission,
+            serial,
+            action,
+        }),
+    )
 }
 
 fn inspect_target(world: &ClientWorld) -> Option<(u64, TargetState)> {
@@ -295,11 +311,7 @@ fn dialog(commands: &mut Commands, offer: &PopupOffer) -> Entity {
             let add = |buttons: &mut ChildSpawnerCommands, action, label| {
                 theme::button_with(
                     buttons,
-                    DialogButton {
-                        admission: offer.session_id,
-                        serial: offer.serial,
-                        action,
-                    },
+                    answers(offer.session_id, offer.serial, action),
                     label,
                     Size::Body,
                 );

@@ -243,11 +243,11 @@ fn dialog_and_player_inspection_steps_require_scoped_choices() {
     assert_eq!(
         parse("popup(6, 14, \"no\")\ninspect_player(6, 42, 12)", base).unwrap(),
         [
-            Step::RespondToPopup {
+            Step::Click(ClickTarget::Dialog {
                 admission: 6,
                 serial: 14,
                 action: eq_client_core::popups::PopupAction::Negative
-            },
+            }),
             Step::InspectPlayer {
                 admission: 6,
                 spawn: 42,
@@ -1548,16 +1548,16 @@ fn sacrifice_answer_requires_exact_identity_and_a_deliberate_yes_or_no() {
         )
         .unwrap(),
         [
-            Step::AnswerSacrifice {
+            Step::Click(ClickTarget::Sacrifice {
                 admission: 6,
                 sequence: 14,
                 accept: true
-            },
-            Step::AnswerSacrifice {
+            }),
+            Step::Click(ClickTarget::Sacrifice {
                 admission: 6,
                 sequence: 15,
                 accept: false
-            },
+            }),
         ]
     );
     for text in [

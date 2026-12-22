@@ -28,11 +28,11 @@ acceptance alone does not settle it.
 
 These three steps are this client's own words, not the official client's. The official `/alternateadv` subwords haven't been read yet (R49-40b), so no slash form is offered for them.
 
-- `train_aa(rank_id)`: asks to buy the AA rank with this definition id (on the Mac-era client, the Mac AA id from 1 to 226). It spends points, which nothing gives back.
+- `train_aa(rank_id)`: buys the AA rank with this definition id, as the window's Train button does, without its question. It spends points, which nothing gives back. The window's rules apply: the rank must be the next one, with the points and the level for it, and no other purchase waiting. Otherwise the reason is said in chat and nothing is sent.
 - `activate_aa(rank_id)`: asks to use an owned rank's ability. It takes no target.
 - `aa_split(percent)`: asks to send this share of experience, from 0 (off) to 100, to AAs.
 
-Each step posts one request for the current admission and moves on. It never waits for the server and never tries again. The client checks nothing about the rank, the points or the level: the session alone decides, and when it refuses, the reason is said in chat. Only a local EQEmu or local TAKP session takes them until the AA live rows pass (checklist 6.581). Every other server type refuses them as not offered, and on the Mac-era client only `aa_split` goes for now. The steps need a character in the world.
+Each step posts one request for the current admission and moves on. It never waits for the server and never tries again. `activate_aa` and `aa_split` check nothing themselves: no window of the client asks for them yet, so the session alone decides, and when it refuses, the reason is said in chat. Only a local EQEmu or local TAKP session takes them until the AA live rows pass (checklist 6.581). Every other server type refuses them as not offered, and on the Mac-era client only `aa_split` goes for now. The steps need a character in the world.
 
 `report([label])` also logs a "Script alternate advancement report" line with an `alternate_advancement` object (checklist 6.582). It holds numbers only, as the server sent them:
 
@@ -281,6 +281,9 @@ refuses the gesture. `wheel("world", lines)` still requires world space.
 Use `popup(admission, serial, "ok"|"yes"|"no"|"close")` for the matching server
 dialog and `inspect_player(admission, spawn, target_revision)` to request
 the selected player's equipment report. Use the values from `report([label])`.
+`popup` clicks that button on the dialog, so the dialog must be showing and
+nothing may cover the button. A dialog that has been replaced, or that never had
+that button, stops the script.
 A queued step records submission to the client queue. A later report
 includes the inspection spawn and slot count when received.
 
@@ -571,6 +574,8 @@ Sacrifice answers name the exact question from `report`'s `sacrifice_consent`:
 `answer_sacrifice(admission, sequence, True)` chooses Yes and `False` chooses No.
 Both IDs and the explicit boolean are required. A replaced question, even with
 the same caster, cannot inherit an earlier answer; observe its new sequence.
+The step clicks the confirmation dialog's button, so that question must be the
+one it shows.
 Queue acceptance records the choice, while the server decides the outcome.
 
 ## Character-deletion report

@@ -4,11 +4,7 @@ use crate::{
     online::OnlineState,
     outbox::{Outbox, Stamp},
 };
-use eq_client_core::loot::LootCommand;
-use eq_client_core::{
-    ClientCommand, SpawnKind,
-    world::{ClientWorld, Request},
-};
+use eq_client_core::{SpawnKind, world::ClientWorld};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -93,6 +89,7 @@ impl TradeState {
             || world.is_stunned()
             || world.is_dead()
             || crate::spellbook::action_pending(world)
+            || super::holds_corpses_shut(world)
             || world.inventory().predicted()
             || world.inventory().stale()
             || !world.inventory().received()
@@ -127,16 +124,9 @@ impl TradeState {
             .remove(index)
             .expect("selected candidate");
         let corpse_id = candidate.corpse_id;
-        if outbox
-            .send(
-                world,
-                ClientCommand::Looting(stamp.on(LootCommand::Open { corpse_id })),
-            )
-            .is_err()
-        {
+        if self.open_loot(online, outbox, stamp, corpse_id).is_err() {
             return;
         }
-        online.asked(stamp, Request::OpenCorpse { corpse_id });
         self.loot_all = true;
         self.automatic.active = Some((stamp.session_id, corpse_id));
         self.changed();
@@ -147,7 +137,9 @@ impl TradeState {
 mod tests {
     use super::*;
     use crate::online::testing;
+    use eq_client_core::ClientCommand;
     use eq_client_core::WorldEvent;
+    use eq_client_core::loot::LootCommand;
     use eq_client_core::stamp::Stamped;
 
     fn fixture() -> (

@@ -1,5 +1,6 @@
 use super::*;
 use eq_client_core::merchant::MerchantItem;
+use eq_client_core::services::MERCHANT_CLASS;
 use eq_client_core::stamp::Stamped;
 use eq_client_core::{loot::LootUpdate, merchant::MerchantUpdate};
 use std::collections::BTreeMap;
