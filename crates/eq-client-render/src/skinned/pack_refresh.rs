@@ -2,11 +2,17 @@
 //! one-run choice are independent. Only the latest explicit Apply can finish.
 use super::pack_options::Browser;
 use crate::{
-    SceneEntity, SceneInfo, ViewerSettings, background::Background, gpu_assets::ZoneTextures,
-    item_models::ItemLibrary, online::OnlineState, outfit::Wardrobe,
+    SceneEntity, SceneInfo, ViewerSettings,
+    background::Background,
+    gpu_assets::{ZoneGraphics, ZoneTextures},
+    item_models::ItemLibrary,
+    online::OnlineState,
+    outfit::Wardrobe,
 };
 use bevy::prelude::*;
-use eq_client_assets::{ZoneAsset, ZoneLayout, graphics_packs::GraphicsPacks};
+#[cfg(test)]
+use eq_client_assets::ZoneAsset;
+use eq_client_assets::{ZoneLayout, graphics_packs::GraphicsPacks};
 use eq_client_world::character::graphics::{CharacterSources, CharacterTextures};
 use std::path::PathBuf;
 
@@ -48,14 +54,15 @@ impl Scene {
         let packs = GraphicsPacks::open(&self.root, wanted).map_err(|e| e.to_string())?;
         let zone =
             eq_client_assets::load_zone_with_graphics(&self.root, &self.zone, self.layout, wanted)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?
+                .into();
         let characters = actors.read(&packs).map_err(|e| e.to_string())?;
         Ok(Loaded { zone, characters })
     }
 }
 
 struct Loaded {
-    zone: ZoneAsset,
+    zone: ZoneGraphics,
     characters: CharacterTextures,
 }
 
@@ -135,7 +142,7 @@ pub(crate) fn poll(world: &mut World) {
 pub(crate) fn stage(world: &mut World, wanted: &[&str], zone: Result<ZoneAsset, String>) {
     let scene = Scene::current(world).unwrap();
     let result = zone.map(|zone| Loaded {
-        zone,
+        zone: zone.into(),
         characters: CharacterSources::capture(world)
             .read(&GraphicsPacks::default())
             .unwrap(),

@@ -245,6 +245,11 @@ pub(super) fn show(
             });
         let job = preview.job;
         let packs = preview.packs.clone();
+        let staged = scene.stage();
+        let preparing = super::zone::Preparing {
+            terrain_only: settings.0.terrain_only,
+            ..Default::default()
+        };
         preview.loading.start(job, move || {
             let source = eq_client_world::zone::SceneSource {
                 directory: &directory,
@@ -257,7 +262,7 @@ pub(super) fn show(
                     appearance: look.appearance,
                 };
                 Loaded {
-                    entry: entry.prepare(false, false),
+                    entry: entry.prepare(preparing, staged),
                     look: appearance,
                     zone,
                     position,
@@ -297,12 +302,7 @@ pub(super) fn show(
             );
             let facing = entry.facing();
             scene.leave(&mut commands, &mut online.regions);
-            let player = scene.enter(
-                &mut commands,
-                entry,
-                settings.0.terrain_only,
-                &mut online.regions,
-            );
+            let player = scene.enter(&mut commands, entry, &mut online.regions);
             commands.entity(player).insert(look);
             let (distance, pitch) = spot.map_or(
                 (

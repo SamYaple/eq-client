@@ -743,7 +743,13 @@ pub(super) fn receive(
                 // nothing of the previous zone stays on screen either.
                 scene.leave(&mut commands, &mut state.regions);
                 let own = own_options(state.world(), options.as_deref());
-                start_entry(&mut state, (&settings.0, own), directory, &mut chat);
+                start_entry(
+                    &mut state,
+                    (&settings.0, own),
+                    directory,
+                    scene.stage(),
+                    &mut chat,
+                );
             }
             if let Some(position) = changes.placed {
                 let at = |p: eq_client_core::WorldPosition| [p.x, p.y, p.z];
@@ -821,13 +827,8 @@ pub(super) fn receive(
                 if let Some(player) = state.world.player() {
                     entry.place(player.position);
                 }
-                settings.0.zone_layout.set(entry.entry.zone.layout);
-                scene.enter(
-                    &mut commands,
-                    entry,
-                    settings.0.terrain_only,
-                    &mut state.regions,
-                );
+                settings.0.zone_layout.set(entry.layout);
+                scene.enter(&mut commands, entry, &mut state.regions);
             }
             Err(text) => {
                 error!("{text}");
@@ -964,11 +965,12 @@ fn start_entry(
     state: &mut OnlineState,
     (settings, own): (&crate::ViewerConfig, eq_client_core::options::Options),
     directory: &std::path::Path,
+    staged: eq_client_world::staged::Staged,
     chat: &mut super::chat::ChatState,
 ) {
     if let (Some(id), Some(player)) = (state.world.session_id(), state.world.player().cloned()) {
         let zone = state.world.zone().to_owned();
-        let (directory, navmesh) = (directory.to_path_buf(), settings.navmesh);
+        let directory = directory.to_path_buf();
         let drawn_by = (
             settings.installed_client,
             state.world.classic_model_scale_flag(),
@@ -984,8 +986,12 @@ fn start_entry(
             own.luclin_models,
             eq_client_core::player_models::offered(state.world.expansions()),
         );
-        let titanium_swimming = eq_client_movement::water_read(drawn_by.0)
-            && state.world.can(eq_client_core::Capability::Swimming);
+        let preparing = super::zone::Preparing {
+            navmesh: settings.navmesh,
+            titanium_swimming: eq_client_movement::water_read(drawn_by.0)
+                && state.world.can(eq_client_core::Capability::Swimming),
+            terrain_only: settings.terrain_only,
+        };
         let packs = settings.graphics_packs.clone();
         let asked = super::zone::layout(&own.qol);
         // The server's zone lines follow the admission in the session's news.
@@ -1015,7 +1021,7 @@ fn start_entry(
             };
             let entry =
                 super::zone::Entry::admission(&zone, &player, drawn_by, source, generation, id)
-                    .map(|entry| entry.prepare(navmesh, titanium_swimming));
+                    .map(|entry| entry.prepare(preparing, staged));
             if entry.is_ok() {
                 // Read and prepared off the frame thread, behind the
                 // loading screen.

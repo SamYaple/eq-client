@@ -4,14 +4,14 @@
 //! door models.
 use super::{
     Collision, HudText, OrbitCamera, Player, SceneEntity, SceneInfo, TerrainSurface,
-    ViewerSettings, character, doors, hud, spawn_player_and_hud, spawn_static_zone,
-    zone_navmesh::ZoneNavMesh,
+    ViewerSettings, character, doors, hud, spawn_player_and_hud, zone_navmesh::ZoneNavMesh,
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use eq_client_assets::regions::ZoneRegions;
 use eq_client_core::world::Reset;
 
-pub(super) use eq_client_world::zone::{Entry, PreparedEntry, layout, placement};
+use eq_client_world::staged::{Staged, Stages};
+pub(super) use eq_client_world::zone::{Entry, PreparedEntry, Preparing, layout, placement};
 
 /// What a zone's entry spawns: its scene, the player and the HUD.
 type Roots = Or<(With<SceneEntity>, With<HudText>, With<hud::HudRoot>)>;
@@ -47,28 +47,6 @@ fn install_native_bases(
     }
     if let Some(basis) = head {
         commands.entity(player).insert(basis);
-    }
-}
-
-/// Logs what a zone's files hold that its scene leaves out or draws plain.
-fn log_left_out(zone: &eq_client_assets::ZoneAsset) {
-    if zone.objects_unplaced > 0 || zone.object_skins_skipped > 0 {
-        info!(
-            "Zone {}: {} object placements name no model its object archive draws; {} object skins left out",
-            zone.short_name, zone.objects_unplaced, zone.object_skins_skipped
-        );
-    }
-    if zone.object_lights_skipped > 0 {
-        info!(
-            "Zone {}: {} object placement colour tracks left out: not one colour per vertex of a one-mesh model",
-            zone.short_name, zone.object_lights_skipped
-        );
-    }
-    for material in &zone.pictureless {
-        warn!(
-            "Zone {}: no picture for material {material}",
-            zone.short_name
-        );
     }
 }
 
@@ -123,33 +101,39 @@ impl Scene<'_, '_> {
         }
     }
 
+    /// Where a job makes the assets of the entry it prepares.
+    pub(super) fn stage(&self) -> Staged {
+        Stages::of(&self.images, &self.meshes, &self.materials, &self.bindposes).stage()
+    }
+
     /// Shows a zone with the player in it, the camera on them, and returns
     /// the player, who exists once the commands apply.
     pub(super) fn enter(
         &mut self,
         commands: &mut Commands,
         prepared: PreparedEntry,
-        terrain_only: bool,
         regions: &mut ZoneRegions,
     ) -> Entity {
         let PreparedEntry {
-            entry,
-            collision,
-            bare,
-            terrain,
-            cover,
-            navmesh,
-        } = prepared;
-        let Entry {
-            zone,
+            zone_name,
+            layout,
+            regions: zone_regions,
+            bounds: _,
+            scene,
             character,
+            staged,
             placed,
             body,
             native_head,
             native_body,
             scale,
             zone_scale,
-        } = entry;
+            collision,
+            bare,
+            terrain,
+            cover,
+            navmesh,
+        } = prepared;
         // A clone shares the world's geometry.
         let world = collision.0.clone();
         commands.insert_resource(collision);
@@ -160,11 +144,7 @@ impl Scene<'_, '_> {
         }
         commands.insert_resource(terrain);
         commands.insert_resource(cover);
-        commands.insert_resource(SceneInfo {
-            zone_name: zone.short_name.clone(),
-        });
-        regions.clone_from(&zone.regions);
-        log_left_out(&zone);
+        *regions = zone_regions;
         if let (Some(triangles), Some(mesh)) = (navmesh, self.navmesh.as_mut()) {
             let directory = self
                 .settings
@@ -175,32 +155,21 @@ impl Scene<'_, '_> {
                 .as_ref()
                 .map_or_else(Default::default, |settings| settings.0.installed_client);
             mesh.start(
-                (&zone.short_name, zone.layout),
+                (&zone_name, layout),
                 triangles,
                 world,
                 directory,
                 crate::zone_navmesh::settings(client, zone_scale),
             );
         }
-        spawn_static_zone(
-            commands,
-            zone,
-            terrain_only,
+        commands.insert_resource(SceneInfo { zone_name });
+        staged.install((
             &mut self.images,
             &mut self.meshes,
             &mut self.materials,
-        );
-        let character = character.and_then(|asset| {
-            character::prepare(
-                asset,
-                (
-                    &mut self.images,
-                    &mut self.meshes,
-                    &mut self.materials,
-                    &mut self.bindposes,
-                ),
-            )
-        });
+            &mut self.bindposes,
+        ));
+        scene.spawn(commands);
         let player = spawn_player_and_hud(
             commands,
             placed.translation,

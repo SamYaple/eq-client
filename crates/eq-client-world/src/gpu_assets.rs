@@ -1,5 +1,6 @@
 //! Converts decoded asset data into Bevy images, meshes and materials.
 mod zone_textures;
+use crate::staged::Store;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{
     CompressedImageFormatSupport, CompressedImageFormats, ImageAddressMode, ImageSampler,
@@ -15,7 +16,7 @@ use eq_client_assets::{
 use image::{RgbaImage, imageops::FilterType};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-pub use zone_textures::ZoneTextures;
+pub use zone_textures::{ZoneGraphics, ZoneTextures};
 /// A zone texture's images, as drawn and as masked.
 pub struct TextureImages {
     opaque: Handle<Image>,
@@ -195,8 +196,8 @@ pub fn create_terrain_primitives(
     primitives: Vec<ZonePrimitive>,
     authored: &[TerrainMaterial],
     texture_images: &[TextureImages],
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    meshes: &mut impl Store<Mesh>,
+    materials: &mut impl Store<StandardMaterial>,
 ) -> Vec<TerrainDraw> {
     create_merged_terrain(
         primitives,
@@ -235,7 +236,7 @@ pub fn create_merged_terrain(
     authored: &[TerrainMaterial],
     (kinds, cell): (&[u8], Option<f32>),
     texture_images: &[TextureImages],
-    (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
+    (meshes, materials): (&mut impl Store<Mesh>, &mut impl Store<StandardMaterial>),
 ) -> Vec<TerrainDraw> {
     let mut shared = TerrainMaterials::new();
     let mut material = |mode, texture: Option<usize>, sides| {
@@ -246,7 +247,9 @@ pub fn create_merged_terrain(
                 let texture = texture.and_then(|index| texture_images.get(index));
                 let material = create_material(mode, texture, materials, true);
                 if let Some(double_sided) = sides {
-                    let mut value = materials.get_mut(&material).expect("just added material");
+                    let mut value = materials
+                        .get_mut(material.id())
+                        .expect("just added material");
                     value.double_sided = double_sided;
                     value.cull_mode = (!double_sided).then_some(Face::Back);
                 }
@@ -313,7 +316,7 @@ type Unmerged = (
 
 /// Merges each group of more than one surface into one mesh, and gives the
 /// rest meshes of their own; one draw per surface, in order.
-fn merge(drawn: Vec<Unmerged>, meshes: &mut Assets<Mesh>) -> Vec<TerrainDraw> {
+fn merge(drawn: Vec<Unmerged>, meshes: &mut impl Store<Mesh>) -> Vec<TerrainDraw> {
     let mut members: HashMap<Group, usize> = HashMap::new();
     for (_, _, _, group) in &drawn {
         if let Some(group) = group {
@@ -464,10 +467,10 @@ fn material_animation(
     mode: MaterialMode,
     texture_images: &[TextureImages],
     material: &Handle<StandardMaterial>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut impl Store<StandardMaterial>,
 ) -> Option<TerrainAnimation> {
     let frames = frame_images(source, mode, texture_images)?;
-    materials.get_mut(material)?.base_color_texture = Some(frames[0].clone());
+    materials.get_mut(material.id())?.base_color_texture = Some(frames[0].clone());
     Some(TerrainAnimation {
         frames,
         ..TerrainAnimation::starting(source)
@@ -544,15 +547,15 @@ pub fn animate_objects(
     }
 }
 
-/// Uploads a model's textures as images. `kind` names them in GPU memory
-/// reports, such as the counters'.
+/// Builds and stores a model's textures as images. `kind` names them in GPU
+/// memory reports, such as the counters'.
 #[must_use]
 pub fn create_texture_images(
     textures: Vec<eq_client_assets::ZoneTexture>,
     kind: &'static str,
-    images: &mut Assets<Image>,
+    images: &mut impl Store<Image>,
 ) -> Vec<TextureImages> {
-    create_texture_images_masking(textures, kind, None, images)
+    BuiltTextures::of(textures, kind).store(images)
 }
 
 /// Which textures a masked or additive draw shows, directly or as a frame
@@ -576,61 +579,80 @@ pub fn masked_texture_use<'a>(
     used
 }
 
-/// As [`create_texture_images`], but a texture that `masked_use` marks as
-/// never drawn masked shares its drawn image as its masked one.
-pub fn create_texture_images_masking(
-    textures: Vec<eq_client_assets::ZoneTexture>,
-    kind: &'static str,
-    masked_use: Option<&[bool]>,
-    images: &mut Assets<Image>,
-) -> Vec<TextureImages> {
-    // Zone textures that came as DXT blocks go to the GPU as blocks, a
-    // quarter to an eighth of their decoded size, when it takes BC.
-    let use_blocks = masked_use.is_some() && BC_TEXTURES.load(Ordering::Relaxed);
-    // Mip chains (and encoding them) are most of a zone's load time with an
-    // HD pack, and each texture's is its own, so they're built in parallel;
-    // only adding them to the assets stays on this thread.
-    let built = map_in_parallel(textures, |index, texture| {
-        // A texture without a key (every DDS, most BMPs) masks by its
-        // own alpha alone, so its masked image is its drawn one.
-        let keyed = |pixel: &[u8; 4]| {
-            texture.color_key.is_some_and(|key| pixel[..3] == key) && pixel[3] != 0
+/// Textures as images with their mip chains, each with its masked copy where
+/// that differs, not yet stored. Making them takes long enough to stall a
+/// frame, so the job that reads the textures does it.
+#[derive(Default)]
+pub struct BuiltTextures(Vec<(Image, Option<Image>)>);
+
+impl BuiltTextures {
+    /// Any model's textures. `kind` names them in GPU memory reports, such as
+    /// the counters'.
+    #[must_use]
+    pub fn of(textures: Vec<eq_client_assets::ZoneTexture>, kind: &'static str) -> Self {
+        Self::masking(textures, kind, None)
+    }
+
+    /// As [`Self::of`], but a texture that `masked_use` marks as never drawn
+    /// masked shares its drawn image as its masked one.
+    #[must_use]
+    pub fn masking(
+        textures: Vec<eq_client_assets::ZoneTexture>,
+        kind: &'static str,
+        masked_use: Option<&[bool]>,
+    ) -> Self {
+        let named = |mut image: Image| {
+            image.texture_descriptor.label = Some(kind);
+            image
         };
-        // A zone draws only a few dozen of its hundreds of textures masked,
-        // and many textures have no texel the key would clear. The rest
-        // draw the same either way, so one image serves both and the
-        // texture's memory isn't paid twice.
-        let drawn_masked = masked_use.is_none_or(|used| used.get(index).copied().unwrap_or(true));
-        let needs_mask = drawn_masked && texture.rgba8.as_chunks::<4>().0.iter().any(keyed);
-        let masked_pixels = needs_mask.then(|| {
-            let mut pixels = texture.rgba8.clone();
-            for pixel in pixels.as_chunks_mut::<4>().0 {
-                if keyed(pixel) {
-                    pixel[3] = 0;
-                }
-            }
-            pixels
-        });
-        let masked =
-            masked_pixels.map(|pixels| create_image(texture.width, texture.height, pixels));
-        let opaque = match texture.compressed.as_ref().filter(|_| use_blocks) {
-            Some(compressed) => create_compressed_image(&texture, compressed),
-            None => create_image(texture.width, texture.height, texture.rgba8),
-        };
-        (opaque, masked)
-    });
-    built
-        .into_iter()
-        .map(|(opaque, masked)| {
-            let mut add = |mut image: Image| {
-                image.texture_descriptor.label = Some(kind);
-                images.add(image)
+        // Zone textures that came as DXT blocks go to the GPU as blocks, a
+        // quarter to an eighth of their decoded size, when it takes BC.
+        let use_blocks = masked_use.is_some() && BC_TEXTURES.load(Ordering::Relaxed);
+        // Mip chains (and encoding them) are most of a zone's load time with an
+        // HD pack, and each texture's is its own, so they're built in parallel.
+        Self(map_in_parallel(textures, |index, texture| {
+            // A texture without a key (every DDS, most BMPs) masks by its
+            // own alpha alone, so its masked image is its drawn one.
+            let keyed = |pixel: &[u8; 4]| {
+                texture.color_key.is_some_and(|key| pixel[..3] == key) && pixel[3] != 0
             };
-            let opaque = add(opaque);
-            let masked = masked.map_or_else(|| opaque.clone(), add);
-            TextureImages { opaque, masked }
-        })
-        .collect()
+            // A zone draws only a few dozen of its hundreds of textures masked,
+            // and many textures have no texel the key would clear. The rest
+            // draw the same either way, so one image serves both and the
+            // texture's memory isn't paid twice.
+            let drawn_masked =
+                masked_use.is_none_or(|used| used.get(index).copied().unwrap_or(true));
+            let needs_mask = drawn_masked && texture.rgba8.as_chunks::<4>().0.iter().any(keyed);
+            let masked_pixels = needs_mask.then(|| {
+                let mut pixels = texture.rgba8.clone();
+                for pixel in pixels.as_chunks_mut::<4>().0 {
+                    if keyed(pixel) {
+                        pixel[3] = 0;
+                    }
+                }
+                pixels
+            });
+            let masked =
+                masked_pixels.map(|pixels| create_image(texture.width, texture.height, pixels));
+            let opaque = match texture.compressed.as_ref().filter(|_| use_blocks) {
+                Some(compressed) => create_compressed_image(&texture, compressed),
+                None => create_image(texture.width, texture.height, texture.rgba8),
+            };
+            (named(opaque), masked.map(named))
+        }))
+    }
+
+    /// Stores the images, in the textures' order.
+    pub fn store(self, images: &mut impl Store<Image>) -> Vec<TextureImages> {
+        self.0
+            .into_iter()
+            .map(|(opaque, masked)| {
+                let opaque = images.add(opaque);
+                let masked = masked.map_or_else(|| opaque.clone(), |masked| images.add(masked));
+                TextureImages { opaque, masked }
+            })
+            .collect()
+    }
 }
 
 /// `work` over `items` with their indices, on as many threads as the machine
@@ -797,8 +819,8 @@ pub fn create_render_primitives(
     primitives: Vec<ZonePrimitive>,
     authored: &[ObjectMaterial],
     texture_images: &[TextureImages],
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    meshes: &mut impl Store<Mesh>,
+    materials: &mut impl Store<StandardMaterial>,
     unlit: bool,
     usage: RenderAssetUsages,
 ) -> Vec<(Handle<Mesh>, Handle<StandardMaterial>)> {
@@ -812,7 +834,9 @@ pub fn create_render_primitives(
                 .and_then(|index| texture_images.get(index));
             let material = create_material(primitive.material_mode, texture, materials, unlit);
             if let Some(source) = authored.get(index) {
-                let mut value = materials.get_mut(&material).expect("just added material");
+                let mut value = materials
+                    .get_mut(material.id())
+                    .expect("just added material");
                 value.double_sided = source.double_sided;
                 value.cull_mode = (!source.double_sided).then_some(Face::Back);
             }
@@ -827,8 +851,8 @@ pub fn create_zone_object_primitives(
     primitives: Vec<ZonePrimitive>,
     authored: &[ObjectMaterial],
     texture_images: &[TextureImages],
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    meshes: &mut impl Store<Mesh>,
+    materials: &mut impl Store<StandardMaterial>,
 ) -> ObjectDraws {
     let sources: Vec<_> = primitives
         .iter()
@@ -873,10 +897,10 @@ pub fn create_zone_object_primitives(
 /// variant rather than changing the source material or duplicating geometry.
 pub fn mirrored_material<S: std::hash::BuildHasher>(
     handle: &Handle<StandardMaterial>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut impl Store<StandardMaterial>,
     cache: &mut HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>, S>,
 ) -> Handle<StandardMaterial> {
-    let Some(source) = materials.get(handle) else {
+    let Some(source) = materials.get(handle.id()) else {
         return handle.clone();
     };
     let Some(face) = source.cull_mode else {
@@ -930,7 +954,7 @@ pub fn bevy_texture_coordinates(coordinates: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
 pub fn create_material(
     mode: MaterialMode,
     texture: Option<&TextureImages>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut impl Store<StandardMaterial>,
     unlit: bool,
 ) -> Handle<StandardMaterial> {
     let image = texture.map(|images| images.for_draw(mode));

@@ -502,7 +502,7 @@ mod tests {
             vec![primitive],
             &[],
             &[],
-            &mut world.resource_mut::<Assets<Mesh>>(),
+            &mut *world.resource_mut::<Assets<Mesh>>(),
             &mut materials,
             true,
             crate::character::ON_A_SPAWN,

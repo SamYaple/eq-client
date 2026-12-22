@@ -1205,8 +1205,10 @@ pub(crate) mod tests {
             .single(world)
             .unwrap();
         let mut zone = sheet(10);
-        let (mut bindings, images) =
-            gpu_assets::ZoneTextures::upload(&mut zone, &mut world.resource_mut::<Assets<Image>>());
+        let (mut bindings, images) = gpu_assets::ZoneTextures::upload(
+            &mut zone,
+            &mut *world.resource_mut::<Assets<Image>>(),
+        );
         let (frames, interval) =
             gpu_assets::opaque_frames(Some(0), zone.terrain_materials.first(), &images);
         let draw = gpu_assets::create_terrain_primitives(
@@ -1214,7 +1216,7 @@ pub(crate) mod tests {
             &zone.terrain_materials,
             &images,
             &mut Assets::default(),
-            &mut world.resource_mut::<Assets<StandardMaterial>>(),
+            &mut *world.resource_mut::<Assets<StandardMaterial>>(),
         )
         .pop()
         .unwrap();
@@ -1292,12 +1294,20 @@ pub(crate) mod tests {
                 WaterSurface::new(Liquid::Water, vec![unknown], None),
             ))
             .id();
-        assert!(!ZoneTextures::replace(app.world_mut(), scene, sheet(20)));
+        assert!(!ZoneTextures::replace(
+            app.world_mut(),
+            scene,
+            sheet(20).into()
+        ));
         app.world_mut().despawn(extra);
         app.update();
         assert_eq!(check(&app, 10), old);
         for red in [40, 70, 10] {
-            assert!(ZoneTextures::replace(app.world_mut(), scene, sheet(red)));
+            assert!(ZoneTextures::replace(
+                app.world_mut(),
+                scene,
+                sheet(red).into()
+            ));
             app.update();
             let current = check(&app, red);
             assert_ne!(current.0, old.0);

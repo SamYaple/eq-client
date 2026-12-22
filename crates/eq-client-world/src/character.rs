@@ -19,6 +19,7 @@ mod remote;
 use std::sync::Arc;
 
 use crate::gpu_assets::{create_render_primitives, create_texture_images};
+use crate::staged::{Staged, Store};
 
 /// A drawn, skinned model and its animation state.
 #[derive(Component)]
@@ -234,14 +235,6 @@ pub struct PreparedCharacter {
     bounds: Aabb,
 }
 
-/// The stores a model's textures, meshes, materials and bind poses go in.
-pub type ModelStores<'a> = (
-    &'a mut Assets<Image>,
-    &'a mut Assets<Mesh>,
-    &'a mut Assets<StandardMaterial>,
-    &'a mut Assets<SkinnedMeshInverseBindposes>,
-);
-
 impl PreparedCharacter {
     /// The model's collision definition radius, where it has one.
     #[must_use]
@@ -298,14 +291,18 @@ fn resting_pose(asset: &CharacterAsset, soles: f32) -> Option<RestingPose> {
 pub const ON_A_SPAWN: RenderAssetUsages =
     RenderAssetUsages::MAIN_WORLD.union(RenderAssetUsages::RENDER_WORLD);
 
-/// Uploads a model's textures and meshes once, each mesh holding its
-/// vertices bone-local with the bone that places them. None, with a
-/// warning, for a model the GPU cannot skin: more bones than a skin may
-/// have joints, or a skin that does not match its mesh.
-pub fn prepare(
-    asset: CharacterAsset,
-    (images, meshes, materials, bindposes): ModelStores,
-) -> Option<PreparedCharacter> {
+/// Builds a model's textures and meshes once, each mesh holding its
+/// vertices bone-local with the bone that places them; the job that read
+/// the model does this. None, with a warning, for a model the GPU cannot
+/// skin: more bones than a skin may have joints, or a skin that does not
+/// match its mesh.
+pub fn prepare(asset: CharacterAsset, staged: &mut Staged) -> Option<PreparedCharacter> {
+    let Staged {
+        images,
+        meshes,
+        materials,
+        bindposes,
+    } = staged;
     let bones = asset.bone_count();
     if bones > bevy::pbr::MAX_JOINTS {
         warn!(
@@ -336,7 +333,7 @@ pub fn prepare(
     );
     for (index, (handle, _)) in drawn.iter().zip(&rendered) {
         let skinned = meshes
-            .get_mut(handle)
+            .get_mut(handle.id())
             .and_then(|mut mesh| asset.skin(*index).and_then(|skin| bind(&mut mesh, skin)));
         if skinned.is_none() {
             warn!(
@@ -344,9 +341,6 @@ pub fn prepare(
                 primitive = index,
                 "Model not drawn: a skin does not match its mesh"
             );
-            for (handle, _) in &rendered {
-                meshes.remove(handle);
-            }
             return None;
         }
     }
@@ -1992,6 +1986,7 @@ fn posture_clip(
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
     use super::{AnimatedCharacter, PreparedCharacter, prepare, spawn_prepared};
+    use crate::staged::Stages;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
     use bevy::prelude::*;
@@ -2042,10 +2037,10 @@ pub mod testing {
                       mut meshes: ResMut<Assets<Mesh>>,
                       mut materials: ResMut<Assets<StandardMaterial>>,
                       mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>| {
-                    prepare(
-                        asset.clone(),
-                        (&mut images, &mut meshes, &mut materials, &mut bindposes),
-                    )
+                    let mut staged = Stages::of(&images, &meshes, &materials, &bindposes).stage();
+                    let prepared = prepare(asset.clone(), &mut staged);
+                    staged.install((&mut images, &mut meshes, &mut materials, &mut bindposes));
+                    prepared
                 },
             )
             .unwrap()

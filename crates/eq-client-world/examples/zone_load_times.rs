@@ -10,21 +10,25 @@
 //! time, as a player walking a circuit would meet them. The output is one JSON
 //! line for each zone and pass, in milliseconds, with the sizes that explain
 //! them. The models named after a zone are read one after another as the
-//! renderer reads its nearby spawns, sharing one zone's donor archives.
+//! renderer reads its nearby spawns, sharing one zone's donor archives. Each
+//! pass ends with a line for a sample of the installed item models.
 //!
 //! Steps marked `frame_` run on the frame thread in the client, so they are a
-//! freeze; the others run behind the loading screen.
+//! freeze; the others run behind the loading screen. `scene_steps` are parts
+//! of `prepare_ms`, timed on a copy of the zone.
 use bevy::{
     ecs::system::RunSystemOnce,
     image::{CompressedImageFormatSupport, CompressedImageFormats},
     mesh::skinning::SkinnedMeshInverseBindposes,
     prelude::*,
 };
-use eq_client_assets::{ZoneAsset, characters::DonorArchives};
+use eq_client_assets::{ZoneAsset, characters::DonorArchives, items::ItemModels};
 use eq_client_movement::PlayerBody;
 use eq_client_world::{
-    gpu_assets, water,
-    zone::{Entry, SceneSource},
+    gpu_assets,
+    staged::{Staged, Stages},
+    water,
+    zone::{Entry, Preparing, SceneSource},
 };
 use serde_json::{Value, json};
 use std::{
@@ -37,6 +41,8 @@ use std::{
 /// The model the player is given.
 const PLAYER: &str = "HUM";
 const DDS_HEADER: usize = 128;
+/// About how many item models are read in each pass.
+const ITEMS: usize = 60;
 
 /// Runs `work`, giving its result and how many milliseconds it took.
 fn timed<T>(work: impl FnOnce() -> T) -> (T, f64) {
@@ -108,7 +114,7 @@ impl Archive {
     }
 }
 
-/// The stores the client uploads a zone's assets into.
+/// The app's stores.
 #[derive(Default)]
 struct Stores {
     images: Assets<Image>,
@@ -117,10 +123,25 @@ struct Stores {
     bindposes: Assets<SkinnedMeshInverseBindposes>,
 }
 
-/// The parts of showing the zone the renderer does in one frame.
-fn show(mut zone: ZoneAsset, stores: &mut Stores) -> Value {
+impl Stores {
+    fn stage(&self) -> Staged {
+        Stages::of(&self.images, &self.meshes, &self.materials, &self.bindposes).stage()
+    }
+
+    fn install(&mut self, staged: Staged) {
+        staged.install((
+            &mut self.images,
+            &mut self.meshes,
+            &mut self.materials,
+            &mut self.bindposes,
+        ));
+    }
+}
+
+/// The steps that build a zone's drawn scene, one at a time.
+fn scene_steps(mut zone: ZoneAsset, mut staged: Staged) -> Value {
     let ((_bindings, textures), textures_ms) =
-        timed(|| gpu_assets::ZoneTextures::upload(&mut zone, &mut stores.images));
+        timed(|| gpu_assets::ZoneTextures::upload(&mut zone, &mut staged.images));
     let (liquids, liquids_ms) = timed(|| {
         let solid = water::solid_centroids(&zone.collision);
         water::surface_liquids(&zone.primitives, &zone.regions, &solid)
@@ -135,7 +156,7 @@ fn show(mut zone: ZoneAsset, stores: &mut Stores) -> Value {
             &zone.terrain_materials,
             (&kinds, Some(gpu_assets::TERRAIN_CELL)),
             &textures,
-            (&mut stores.meshes, &mut stores.materials),
+            (&mut staged.meshes, &mut staged.materials),
         )
     });
     let models = zone.models.len();
@@ -145,22 +166,23 @@ fn show(mut zone: ZoneAsset, stores: &mut Stores) -> Value {
                 model.primitives,
                 &model.materials,
                 &textures,
-                &mut stores.meshes,
-                &mut stores.materials,
+                &mut staged.meshes,
+                &mut staged.materials,
             );
         }
     });
     json!({
-        "frame_textures_ms": textures_ms,
-        "frame_liquids_ms": liquids_ms,
-        "frame_terrain_ms": terrain_ms,
-        "frame_object_models_ms": models_ms,
+        "textures_ms": textures_ms,
+        "liquids_ms": liquids_ms,
+        "terrain_ms": terrain_ms,
+        "object_models_ms": models_ms,
         "terrain_draws": draws.len(),
         "object_models": models,
     })
 }
 
-/// Reads each model as the renderer reads the spawns near the player.
+/// Reads and prepares each model as the renderer does the spawns near the
+/// player.
 fn spawns(source: SceneSource<'_>, zone: &str, models: &[String], stores: &mut Stores) -> Value {
     let donors = DonorArchives::default();
     let rows: Vec<_> = models
@@ -170,21 +192,15 @@ fn spawns(source: SceneSource<'_>, zone: &str, models: &[String], stores: &mut S
             match asset {
                 Ok(asset) => {
                     let textures = asset.textures.len();
-                    let (_, frame_ms) = timed(|| {
-                        eq_client_world::character::prepare(
-                            asset,
-                            (
-                                &mut stores.images,
-                                &mut stores.meshes,
-                                &mut stores.materials,
-                                &mut stores.bindposes,
-                            ),
-                        )
-                    });
+                    let mut staged = stores.stage();
+                    let (_model, prepare_ms) =
+                        timed(|| eq_client_world::character::prepare(asset, &mut staged));
+                    let ((), frame_ms) = timed(|| stores.install(staged));
                     json!({
                         "model": model,
                         "read_ms": read_ms,
-                        "frame_prepare_ms": frame_ms,
+                        "prepare_ms": prepare_ms,
+                        "frame_store_ms": frame_ms,
                         "textures": textures,
                     })
                 }
@@ -197,6 +213,35 @@ fn spawns(source: SceneSource<'_>, zone: &str, models: &[String], stores: &mut S
         })
         .collect();
     Value::Array(rows)
+}
+
+/// Building the pictures of held items, spread over the installed ones, which
+/// the client does one model at a time during play.
+fn items(directory: &Path) -> Result<Value, Box<dyn Error>> {
+    let (library, open_ms) = timed(|| ItemModels::open(directory));
+    let mut library = library?;
+    let mut names: Vec<_> = library.names().map(str::to_owned).collect();
+    names.sort_unstable();
+    let step = names.len().div_ceil(ITEMS).max(1);
+    let (mut read, mut built, mut slowest) = (0.0, 0.0, 0.0_f64);
+    let mut count = 0;
+    for name in names.iter().step_by(step) {
+        let (model, ms) = timed(|| library.model(name));
+        read += ms;
+        let Ok(Some(model)) = model else { continue };
+        let (_textures, ms) =
+            timed(|| gpu_assets::BuiltTextures::of(model.textures, "item texture"));
+        built += ms;
+        slowest = slowest.max(ms);
+        count += 1;
+    }
+    Ok(json!({
+        "open_ms": open_ms,
+        "items": count,
+        "read_ms": read,
+        "textures_ms": built,
+        "slowest_textures_ms": slowest,
+    }))
 }
 
 fn measure(
@@ -249,9 +294,21 @@ fn measure(
         scale: 1.0,
         zone_scale: eq_client_assets::scale::ZoneScale::default(),
     };
-    let (prepared, prepare_ms) = timed(|| entry.prepare(true, true));
     let mut stores = Stores::default();
-    let shown = show(prepared.entry.zone, &mut stores);
+    let steps = scene_steps(entry.zone.clone(), stores.stage());
+    let staged = stores.stage();
+    let preparing = Preparing {
+        navmesh: true,
+        titanium_swimming: true,
+        terrain_only: false,
+    };
+    let (prepared, prepare_ms) = timed(|| entry.prepare(preparing, staged));
+    let ((), store_ms) = timed(|| stores.install(prepared.staged));
+    let mut world = World::new();
+    let ((), spawn_ms) = timed(|| {
+        prepared.scene.spawn(&mut world.commands());
+        world.flush();
+    });
     let spawns = spawns(source, zone, models, &mut stores);
 
     let mut archives = serde_json::Map::new();
@@ -276,7 +333,9 @@ fn measure(
     row.insert("load_without_textures_ms".into(), json!(solids_ms));
     row.insert("player_model_ms".into(), json!(character_ms));
     row.insert("prepare_ms".into(), json!(prepare_ms));
-    row.insert("shown".into(), shown);
+    row.insert("scene_steps".into(), steps);
+    row.insert("frame_store_ms".into(), json!(store_ms));
+    row.insert("frame_spawn_ms".into(), json!(spawn_ms));
     row.insert("spawn_models".into(), spawns);
     row.insert("sizes".into(), sizes);
     row.insert("archives".into(), Value::Object(archives));
@@ -314,6 +373,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             row.insert("pass".into(), json!(pass));
             println!("{}", Value::Object(row));
         }
+        println!(
+            "{}",
+            json!({ "pass": pass, "item_models": items(&directory)? })
+        );
     }
     Ok(())
 }

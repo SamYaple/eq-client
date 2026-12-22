@@ -43,7 +43,12 @@ fn fixture(gender: u32, invisible: bool) -> (App, Model) {
     let mut images = Assets::<Image>::default();
     let mut meshes = Assets::<Mesh>::default();
     let mut materials = Assets::<StandardMaterial>::default();
-    let model = prepare(asset(), &mut images, &mut meshes, &mut materials);
+    let model = prepare(
+        Decoded::of(asset()),
+        &mut images,
+        &mut meshes,
+        &mut materials,
+    );
     let mut state = OnlineState::new(true);
     testing::admit(&mut state, 11, testing::player(7));
     let mut spawn = testing::pet(8, 7);

@@ -9,7 +9,7 @@ use eq_client_core::{
 };
 use eq_client_movement::PlayerBody;
 use eq_client_state::online::testing as session;
-use eq_client_world::scene::Player;
+use eq_client_world::{scene::Player, static_scene::StaticScene};
 
 /// Times the zone colouring while a carried light moves through a real
 /// zone (opt-in; needs the player's own installation). The player walks
@@ -69,14 +69,8 @@ fn time_a_carried_light_through_a_zone() {
         let mut images = Assets::<Image>::default();
         let mut meshes = Assets::<Mesh>::default();
         let mut materials = Assets::<StandardMaterial>::default();
-        crate::spawn_static_zone(
-            &mut Commands::new(&mut queue, app.world()),
-            zone,
-            false,
-            &mut images,
-            &mut meshes,
-            &mut materials,
-        );
+        StaticScene::build(zone, false, &mut images, &mut meshes, &mut materials)
+            .spawn(&mut Commands::new(&mut queue, app.world()));
         queue.apply(app.world_mut());
         let zone_name = online.world().zone().to_owned();
         let (lit_meshes, vertices) = {

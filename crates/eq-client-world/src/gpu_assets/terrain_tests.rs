@@ -137,12 +137,8 @@ fn masks_only_textures_a_masked_or_additive_draw_shows() {
         color_key: Some([0, 0, 0]),
         compressed: None,
     };
-    let made = create_texture_images_masking(
-        vec![keyed(), keyed()],
-        "synthetic",
-        Some(&[false, true]),
-        &mut images,
-    );
+    let made = BuiltTextures::masking(vec![keyed(), keyed()], "synthetic", Some(&[false, true]))
+        .store(&mut images);
     assert_eq!(made[0].opaque, made[0].masked);
     assert_ne!(made[1].opaque, made[1].masked);
 }
@@ -292,7 +288,7 @@ fn delayed_updates_respect_no_skip_keep_material_state_and_end_with_the_entity()
         &[authored(false)],
         &textures,
         &mut Assets::<Mesh>::default(),
-        &mut app.world_mut().resource_mut::<Assets<StandardMaterial>>(),
+        &mut *app.world_mut().resource_mut::<Assets<StandardMaterial>>(),
     );
     let draw = draws.pop().unwrap();
     let entity = app

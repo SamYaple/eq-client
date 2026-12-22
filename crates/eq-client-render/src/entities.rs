@@ -21,31 +21,26 @@ use std::collections::BTreeSet;
 /// puts the ones already read in place.
 const HURRIED: std::time::Duration = std::time::Duration::from_millis(40);
 
+use eq_client_world::staged::Stages;
+
 pub(crate) use eq_client_world::entities::{Loaded, NearbyEntities, RemoteEntity};
 
 /// Reads a spawn's model in the look asked for: the Luclin one where chosen,
-/// else (or where it cannot be read) the classic one.
+/// else (or where it cannot be read) the classic one, with why the Luclin
+/// one could not be read.
 fn load_model<E: std::fmt::Display>(
     generation: Generation,
     luclin: impl FnOnce() -> Result<CharacterAsset, E>,
     classic: impl FnOnce() -> Result<CharacterAsset, E>,
-) -> Loaded {
+) -> (Option<CharacterAsset>, Option<String>) {
     let luclin_missing = match generation {
         Generation::Classic => None,
         Generation::Luclin => match luclin() {
-            Ok(asset) => {
-                return Loaded {
-                    asset: Some(asset),
-                    luclin_missing: None,
-                };
-            }
+            Ok(asset) => return (Some(asset), None),
             Err(error) => Some(error.to_string()),
         },
     };
-    Loaded {
-        asset: classic().ok(),
-        luclin_missing,
-    }
+    (classic().ok(), luclin_missing)
 }
 
 pub(crate) use eq_client_world::drawn::Drawn;
@@ -117,7 +112,8 @@ pub(super) fn reconcile(
     let hurried = loading.is_some_and(|loading| loading.covered());
     if let Some((key, job)) = &mut nearby_state.loading
         && let Some(Loaded {
-            asset,
+            model,
+            staged,
             luclin_missing,
         }) = job.poll(state.world().session_id())
     {
@@ -131,13 +127,8 @@ pub(super) fn reconcile(
                 key.0
             );
         }
-        let prepared = asset.and_then(|asset| {
-            character::prepare(
-                asset,
-                (&mut images, &mut meshes, &mut materials, &mut bindposes),
-            )
-        });
-        nearby_state.models.insert(key, prepared);
+        staged.install((&mut images, &mut meshes, &mut materials, &mut bindposes));
+        nearby_state.models.insert(key, model);
         nearby_state.loading = None;
     }
     nearby_state.elapsed += time.delta_secs();
@@ -192,12 +183,13 @@ pub(super) fn reconcile(
     let luclin = *nearby_state
         .luclin
         .get_or_insert(options.options.luclin_models);
+    let stages = Stages::of(&images, &meshes, &materials, &bindposes);
     if let Ok(body) = own.single() {
         appearance::refresh(
             &mut commands,
             state.world(),
             body,
-            (&mut nearby_state, directory, luclin),
+            (&mut nearby_state, &stages, directory, luclin),
             settings.0.installed_client,
             (&mut meshes, &mut materials),
             rescaled,
@@ -260,7 +252,7 @@ pub(super) fn reconcile(
             &state,
             (directory, settings.0.installed_client),
             (id, luclin),
-            &mut nearby_state,
+            (&mut nearby_state, &stages),
             (&mut meshes, &mut materials),
         ) {
             drawn += 1;
@@ -279,6 +271,7 @@ pub(crate) struct ResolvedModel {
 pub(crate) trait Resolve {
     /// Resolves the same installed appearance for local and nearby bodies. An outer None
     /// means a background read is pending; a missing prepared model uses a marker.
+    /// `stages` names what such a read makes.
     fn resolve(
         &mut self,
         world: &eq_client_core::world::ClientWorld,
@@ -286,6 +279,7 @@ pub(crate) trait Resolve {
         body: (u32, u32, SpawnKind),
         chosen: LuclinModels,
         carrier: bool,
+        stages: &Stages,
     ) -> Option<ResolvedModel>;
 }
 
@@ -297,6 +291,7 @@ impl Resolve for NearbyEntities {
         (race, gender, kind): (u32, u32, SpawnKind),
         chosen: LuclinModels,
         carrier: bool,
+        stages: &Stages,
     ) -> Option<ResolvedModel> {
         let own = if carrier {
             None
@@ -331,7 +326,7 @@ impl Resolve for NearbyEntities {
                 let zone = world.zone().to_owned();
                 let packs = self.graphics_packs.clone();
                 let donors = self.donors.clone();
-
+                let mut made = stages.stage();
                 let mut job = super::background::Background::default();
                 job.start(world.session_id().unwrap_or_default(), move || {
                     let source = eq_client_world::zone::SceneSource {
@@ -340,7 +335,7 @@ impl Resolve for NearbyEntities {
                         // Only characters are read here.
                         layout: eq_client_assets::ZoneLayout::default(),
                     };
-                    load_model(
+                    let (asset, luclin_missing) = load_model(
                         generation,
                         || load_luclin_character(&directory, code, (race, gender), &donors),
                         || {
@@ -351,7 +346,12 @@ impl Resolve for NearbyEntities {
                                 warn!("Model {code} unavailable in {zone}: {error}");
                             })
                         },
-                    )
+                    );
+                    Loaded {
+                        model: asset.and_then(|asset| character::prepare(asset, &mut made)),
+                        staged: made,
+                        luclin_missing,
+                    }
                 });
                 self.loading = Some(((code, generation), job));
             }
@@ -377,7 +377,7 @@ fn draw(
     state: &OnlineState,
     (directory, client): (&std::path::Path, eq_client_assets::ui::InstalledClient),
     (id, chosen): (u16, LuclinModels),
-    nearby_state: &mut NearbyEntities,
+    (nearby_state, stages): (&mut NearbyEntities, &Stages),
     (meshes, materials): Stores,
 ) -> bool {
     let spawn = &state.world().spawns()[&id].state;
@@ -392,6 +392,7 @@ fn draw(
         (spawn.race, spawn.gender, spawn.kind),
         chosen,
         carrier,
+        stages,
     )
     else {
         return false;

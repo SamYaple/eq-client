@@ -1,12 +1,13 @@
 //! Refresh the base look of retained actors without respawning them. Instance
 //! count may change during a read. The identity of the prepared source, not
 //! the race name or a spawn ID, decides whether its result still applies.
-use super::{AnimatedCharacter, Model, PreparedCharacter, create_texture_images};
-use crate::{entities::NearbyEntities, gpu_assets::ZoneTextures};
-use bevy::prelude::*;
-use eq_client_assets::{
-    LoadError, ZoneAsset, characters::CharacterAsset, graphics_packs::GraphicsPacks,
+use super::{AnimatedCharacter, Model, PreparedCharacter};
+use crate::{
+    entities::NearbyEntities,
+    gpu_assets::{BuiltTextures, ZoneGraphics, ZoneTextures},
 };
+use bevy::prelude::*;
+use eq_client_assets::{LoadError, characters::CharacterAsset, graphics_packs::GraphicsPacks};
 use std::{collections::HashMap, sync::Arc};
 
 type Bases = HashMap<AssetId<StandardMaterial>, usize>;
@@ -64,7 +65,8 @@ impl CharacterSources {
         &mut self.0[index].bases
     }
 
-    /// Read installed pixels and apply the requested overlays off the frame thread.
+    /// Read installed pixels, apply the requested overlays and build the
+    /// images off the frame thread.
     ///
     /// # Errors
     /// Returns the first archive or texture error without changing any draw.
@@ -79,21 +81,33 @@ impl CharacterSources {
         let mut loaded = Vec::new();
         for source in self.0 {
             let fresh = Arc::new(read(&source.asset)?);
-            loaded.push((source.asset, fresh));
+            let textures = BuiltTextures::of(fresh.textures.clone(), "character texture");
+            loaded.push(Reread {
+                source: source.asset,
+                fresh,
+                textures,
+            });
         }
         Ok(CharacterTextures(loaded))
     }
 }
 
+/// One model read again, and its textures built.
+struct Reread {
+    source: Arc<CharacterAsset>,
+    fresh: Arc<CharacterAsset>,
+    textures: BuiltTextures,
+}
+
 /// A worker result, still bound to the exact sources it read.
-pub struct CharacterTextures(Vec<(Arc<CharacterAsset>, Arc<CharacterAsset>)>);
+pub struct CharacterTextures(Vec<Reread>);
 
 impl CharacterTextures {
     fn fresh(&self, old: &Arc<CharacterAsset>) -> Option<&Arc<CharacterAsset>> {
         self.0
             .iter()
-            .find(|(source, _)| Arc::ptr_eq(source, old))
-            .map(|(_, fresh)| fresh)
+            .find(|reread| Arc::ptr_eq(&reread.source, old))
+            .map(|reread| &reread.fresh)
     }
 
     /// Check all character bindings before touching the static scene. The
@@ -103,7 +117,7 @@ impl CharacterTextures {
         self,
         world: &mut World,
         scene: Entity,
-        zone: ZoneAsset,
+        zone: ZoneGraphics,
         packs: &[String],
     ) -> bool {
         let current = CharacterSources::capture(world);
@@ -134,14 +148,17 @@ impl CharacterTextures {
         true
     }
 
-    fn apply(&self, world: &mut World, current: CharacterSources, packs: &[String]) {
+    fn apply(mut self, world: &mut World, current: CharacterSources, packs: &[String]) {
         for source in current.0 {
-            let fresh = self.fresh(&source.asset).expect("validated source");
-            let images = create_texture_images(
-                fresh.textures.clone(),
-                "character texture",
-                &mut world.resource_mut::<Assets<Image>>(),
-            );
+            let reread = self
+                .0
+                .iter_mut()
+                .find(|reread| Arc::ptr_eq(&reread.source, &source.asset))
+                .expect("validated source");
+            // The current sources name each model once.
+            let images = std::mem::take(&mut reread.textures)
+                .store(&mut *world.resource_mut::<Assets<Image>>());
+            let fresh = &reread.fresh;
             let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
             for (id, index) in source.bases {
                 let part = &fresh.primitives[index];
@@ -249,7 +266,7 @@ mod tests {
         let part = actor.parts[0].entity;
         let base = actor.parts[0].base.clone();
         assert_eq!(pixel(world, &base), 7);
-        assert!(update.replace_scene(world, scene, sheet(15), &["bright".into()]));
+        assert!(update.replace_scene(world, scene, sheet(15).into(), &["bright".into()]));
         let actor = world.get::<AnimatedCharacter>(other).unwrap();
         assert_eq!(actor.joints, joints);
         assert_eq!(actor.elapsed.to_bits(), 1.25_f32.to_bits());
@@ -286,7 +303,7 @@ mod tests {
             .resource_mut::<Assets<StandardMaterial>>()
             .remove(&base)
             .unwrap();
-        assert!(!update.replace_scene(world, scene, sheet(15), &[]));
+        assert!(!update.replace_scene(world, scene, sheet(15).into(), &[]));
         assert!(world.get::<crate::rich_light::Parked>(ground).is_some());
         assert_eq!(
             world.resource::<NearbyEntities>().graphics_packs,
@@ -297,7 +314,7 @@ mod tests {
             .insert(base.id(), material)
             .unwrap();
         let update = changed(world);
-        assert!(update.replace_scene(world, scene, sheet(15), &["bright".into()]));
+        assert!(update.replace_scene(world, scene, sheet(15).into(), &["bright".into()]));
         let cached = world.resource::<NearbyEntities>().models[&key]
             .clone()
             .unwrap();
@@ -317,12 +334,12 @@ mod tests {
         let update = changed(world);
         let other = model(world);
         let extra = world.spawn(Model(other)).id();
-        assert!(!update.replace_scene(world, scene, sheet(15), &[]));
+        assert!(!update.replace_scene(world, scene, sheet(15).into(), &[]));
         assert!(world.get::<crate::rich_light::Parked>(ground).is_some());
         world.despawn(extra);
         let update = changed(world);
         world.despawn(scene);
-        assert!(!update.replace_scene(world, scene, sheet(15), &[]));
+        assert!(!update.replace_scene(world, scene, sheet(15).into(), &[]));
         assert_eq!(pixel(world, base), 7);
         assert!(Arc::ptr_eq(
             &world.get::<AnimatedCharacter>(own).unwrap().asset,

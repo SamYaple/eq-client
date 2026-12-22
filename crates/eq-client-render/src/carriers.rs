@@ -3,6 +3,7 @@ use crate::{
     ViewerSettings,
     background::Background,
     entities::{Drawn, NearbyEntities},
+    gpu_assets::BuiltTextures,
     online::OnlineState,
 };
 use bevy::prelude::*;
@@ -15,6 +16,20 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
+
+/// A carrier's actor as its job hands it over, its textures built.
+struct Decoded {
+    /// The actor, without its textures.
+    asset: ActorAsset,
+    textures: BuiltTextures,
+}
+
+impl Decoded {
+    fn of(mut asset: ActorAsset) -> Self {
+        let textures = BuiltTextures::of(std::mem::take(&mut asset.textures), "carrier texture");
+        Self { asset, textures }
+    }
+}
 
 #[derive(Clone)]
 struct Model {
@@ -52,7 +67,7 @@ struct Visual {
 pub(super) struct Scene {
     admission: Option<u64>,
     models: BTreeMap<&'static str, Option<Model>>,
-    loading: Option<(&'static str, Background<Option<ActorAsset>>)>,
+    loading: Option<(&'static str, Background<Option<Decoded>>)>,
     rendered: BTreeMap<u16, Visual>,
     colliders: BTreeMap<u16, CachedCollider>,
 }
@@ -107,7 +122,7 @@ fn cached_collider(
 }
 
 fn prepare(
-    asset: ActorAsset,
+    Decoded { asset, textures }: Decoded,
     images: &mut Assets<Image>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -121,7 +136,7 @@ fn prepare(
         .filter(|height| height.is_finite())
         .max_by(f32::total_cmp)
         .unwrap_or(0.0);
-    let textures = crate::create_texture_images(asset.textures, "carrier texture", images);
+    let textures = textures.store(images);
     Model {
         primitives: crate::create_render_primitives(
             asset.model.primitives,
@@ -237,6 +252,7 @@ pub(super) fn reconcile(
                         load_installed_actor(&directory, &zone, tag)
                             .inspect_err(|error| warn!(tag, %error, "Carrier actor unavailable"))
                             .ok()
+                            .map(Decoded::of)
                     });
                     scene.loading = Some((tag, job));
                 }

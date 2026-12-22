@@ -11,6 +11,7 @@ use eq_client_core::{
     SpawnKind, render_position,
     world::{ClientWorld, Spawn},
 };
+use eq_client_world::staged::{Stages, StoreNames};
 
 #[cfg(test)]
 #[path = "distant_tests.rs"]
@@ -84,7 +85,7 @@ fn candidate(
 
 fn create(
     commands: &mut Commands,
-    nearby: &mut NearbyEntities,
+    (nearby, stages): (&mut NearbyEntities, &Stages),
     world: &ClientWorld,
     settings: &crate::ViewerSettings,
     spawn: &Spawn,
@@ -98,6 +99,7 @@ fn create(
         (s.race, s.gender, s.kind),
         chosen,
         false,
+        stages,
     )?;
     let asset = model.asset?;
     let drawn = Drawn::of(client, world, (model.race, s.gender, s.size));
@@ -148,7 +150,7 @@ pub(super) fn update(
         Option<Res<crate::corpses::HiddenCorpses>>,
         crate::real_clock::RealClock,
     ),
-    (mut nearby, mut mask): (ResMut<NearbyEntities>, ResMut<Mask>),
+    (mut nearby, mut mask, names): (ResMut<NearbyEntities>, ResMut<Mask>, StoreNames),
     cameras: Query<(&Camera, &Transform, &Projection), With<OrbitCamera>>,
     visibility: Query<&Visibility>,
     mut copies: Copies,
@@ -209,8 +211,13 @@ pub(super) fn update(
             {
                 transform.set_if_neq(view.place(model, pose, &mut mask));
             } else if !created
-                && let Some((entity, model)) =
-                    create(&mut commands, &mut nearby, world, &settings, spawn)
+                && let Some((entity, model)) = create(
+                    &mut commands,
+                    (&mut nearby, &names.stages()),
+                    world,
+                    &settings,
+                    spawn,
+                )
             {
                 commands
                     .entity(entity)

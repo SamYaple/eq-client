@@ -1,6 +1,7 @@
 //! The installed item models on the GPU, shared by everything that draws an
 //! item: items on the ground, items held in hand and projectile models.
 use crate::asset_loads::{Asset, Loads};
+use crate::gpu_assets::BuiltTextures;
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use eq_client_assets::characters::CharacterAsset;
@@ -73,7 +74,7 @@ pub struct ItemLibrary {
     directory: Option<PathBuf>,
     packs: Arc<[String]>,
     refreshing: bool,
-    loads: Loads<String, eq_client_assets::items::ItemModel>,
+    loads: Loads<String, Decoded>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
 }
 
@@ -90,6 +91,20 @@ pub type Gpu<'a, 'b, 'c> = (
     &'b mut Assets<Mesh>,
     &'c mut Assets<StandardMaterial>,
 );
+
+/// An item model as its job hands it over, its textures built.
+struct Decoded {
+    /// The model, without its textures.
+    model: eq_client_assets::items::ItemModel,
+    textures: BuiltTextures,
+}
+
+impl Decoded {
+    fn of(mut model: eq_client_assets::items::ItemModel) -> Self {
+        let textures = BuiltTextures::of(std::mem::take(&mut model.textures), "item texture");
+        Self { model, textures }
+    }
+}
 
 /// Archive ownership is shared only by background jobs; the frame never locks it.
 #[derive(Default)]
@@ -211,7 +226,9 @@ impl ItemLibrary {
         let name = key.to_owned();
         let generation = self.loads.generation();
         self.loads.request(name.clone(), move || {
-            eq_client_core::locks::lock(&source).load(&directory, &name, generation, &packs)
+            eq_client_core::locks::lock(&source)
+                .load(&directory, &name, generation, &packs)
+                .map(Decoded::of)
         });
         Asset::Pending
     }
@@ -232,10 +249,10 @@ pub fn poll(
 ) {
     // Switch before taking any old result or servicing this frame's lookups.
     library.select_graphics(&settings.0.graphics_packs);
-    if let Some((key, model)) = library.loads.poll() {
-        let shape = model.map(|model| {
+    if let Some((key, decoded)) = library.loads.poll() {
+        let shape = decoded.map(|decoded| {
             Arc::new(build(
-                model,
+                decoded,
                 (&mut images, &mut meshes, &mut materials),
                 &mut binds,
             ))
@@ -286,12 +303,12 @@ pub fn refresh(
 }
 
 fn build(
-    model: eq_client_assets::items::ItemModel,
+    Decoded { model, textures }: Decoded,
     (images, meshes, materials): Gpu,
     binds: &mut Assets<SkinnedMeshInverseBindposes>,
 ) -> Shape {
     let bounds = bounds(model.primitives.iter().flat_map(|part| &part.positions));
-    let textures = crate::gpu_assets::create_texture_images(model.textures, "item texture", images);
+    let textures = textures.store(images);
     // Held items hang under a spawn. The same geometry remains available in
     // the render world for ground items and projectiles.
     let primitives = crate::gpu_assets::create_render_primitives(
@@ -637,7 +654,11 @@ mod tests {
         assert!(!whip.flat);
         assert!(whip.actor_emitters.is_empty());
         assert!(!whip.textures.is_empty());
-        let held = build(whip, (&mut images, &mut meshes, &mut materials), &mut binds);
+        let held = build(
+            Decoded::of(whip),
+            (&mut images, &mut meshes, &mut materials),
+            &mut binds,
+        );
         let (mesh, material) = held.primitives.first().expect("a drawn whip surface");
         assert!(meshes.get(mesh).unwrap().count_vertices() > 0);
         assert!(
@@ -649,7 +670,7 @@ mod tests {
         );
         assert!(held.rig.is_some());
         let shape = build(
-            model,
+            Decoded::of(model),
             (&mut images, &mut meshes, &mut materials),
             &mut binds,
         );
@@ -715,7 +736,7 @@ mod tests {
             rig: None,
         };
         let shape = build(
-            model,
+            Decoded::of(model),
             (&mut images, &mut meshes, &mut materials),
             &mut Assets::default(),
         );

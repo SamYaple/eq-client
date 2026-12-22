@@ -192,7 +192,10 @@ reconciliation must see the reduced world. Existing chains also order focus and
 deferred entity changes. Preserve these edges when extracting feature systems.
 Do not claim that removing a chain improves performance without measuring it.
 
-Archive I/O and CPU decoding should run outside the frame consumer. Scope
+Archive I/O and CPU decoding should run outside the frame consumer, and so
+should making images, meshes and materials from them: a job builds those into a
+`Staged` (`eq-client-world`), whose handles are reserved in the engine's stores,
+and the frame thread only installs it. Scope
 session-related results to their admission, discard obsolete work, and apply the latest authoritative
 placement when installing a scene. Keep graphics-resource mutation on the engine
 thread. Cache owners need a documented lifetime or budget, including failed-load

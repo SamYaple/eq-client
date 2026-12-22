@@ -177,19 +177,19 @@ fn a_model_is_read_in_the_look_asked_for_and_falls_back_to_classic() {
         || panic!("not asked for"),
         || asset(false),
     );
-    assert!(!loaded.asset.unwrap().luclin() && loaded.luclin_missing.is_none());
+    assert!(!loaded.0.unwrap().luclin() && loaded.1.is_none());
     let loaded = load_model(Generation::Luclin, || asset(true), || panic!("not needed"));
-    assert!(loaded.asset.unwrap().luclin() && loaded.luclin_missing.is_none());
+    assert!(loaded.0.unwrap().luclin() && loaded.1.is_none());
     // A missing Luclin archive draws the classic model, and says why.
     let loaded = load_model(
         Generation::Luclin,
         || Err("no globalhum_chr"),
         || asset(false),
     );
-    assert!(!loaded.asset.unwrap().luclin());
-    assert_eq!(loaded.luclin_missing.as_deref(), Some("no globalhum_chr"));
+    assert!(!loaded.0.unwrap().luclin());
+    assert_eq!(loaded.1.as_deref(), Some("no globalhum_chr"));
     let loaded = load_model(Generation::Luclin, || Err("none"), || Err("none"));
-    assert!(loaded.asset.is_none() && loaded.luclin_missing.is_some());
+    assert!(loaded.0.is_none() && loaded.1.is_some());
 }
 
 #[test]

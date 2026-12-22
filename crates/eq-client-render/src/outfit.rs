@@ -29,7 +29,7 @@ pub(super) struct Wardrobe {
     loads: Loads<
         Texture,
         (
-            eq_client_assets::ZoneTexture,
+            super::gpu_assets::BuiltTextures,
             eq_client_assets::MaterialMode,
         ),
     >,
@@ -73,6 +73,15 @@ impl Wardrobe {
                             })
                             .ok()
                             .flatten()
+                            .map(|(texture, mode)| {
+                                (
+                                    super::gpu_assets::BuiltTextures::of(
+                                        vec![texture],
+                                        "outfit texture",
+                                    ),
+                                    mode,
+                                )
+                            })
                     });
                     return Asset::Pending;
                 }
@@ -115,9 +124,9 @@ pub(super) fn poll_materials(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     if let Some((key, texture)) = wardrobe.loads.poll() {
-        let material = texture.map(|(texture, mode)| {
-            let images = super::create_texture_images(vec![texture], "outfit texture", &mut images);
-            super::create_material(mode, images.first(), &mut materials, true)
+        let material = texture.map(|(textures, mode)| {
+            let images = textures.store(&mut *images);
+            super::create_material(mode, images.first(), &mut *materials, true)
         });
         wardrobe.textures.insert(key, material);
     }

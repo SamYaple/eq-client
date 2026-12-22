@@ -1,5 +1,5 @@
 //! A creation draft rendered into its own image, independent of the selected
-//! character and its zone. Archive work runs off the frame thread.
+//! character and its zone. The model is read and prepared off the frame thread.
 use super::{background::Background, character};
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
@@ -11,6 +11,7 @@ use eq_client_assets::characters::{
     CharacterAsset, CreationAppearance, STANDING_CLIP, load_creation_character_with_graphics,
 };
 use eq_client_core::creation::{Cosmetics, NewCharacter};
+use eq_client_world::staged::{Staged, Stages};
 
 const LAYER: usize = 2;
 
@@ -30,7 +31,7 @@ pub(super) struct Preview {
     wanted: Option<Look>,
     packs: Vec<String>,
     job: u64,
-    loading: Background<Result<CharacterAsset, String>>,
+    loading: Background<Result<Portrait, String>>,
     pub angle: f32,
     pub close: bool,
     frames: [Frame; 2],
@@ -81,6 +82,24 @@ impl Frame {
             Self::points(head.into_iter().map(|point| rotation * point + lift))
         };
         [body, face]
+    }
+}
+
+/// A model read and prepared for the portrait, None where it cannot be
+/// skinned, and how to frame it.
+struct Portrait {
+    frames: [Frame; 2],
+    model: Option<character::PreparedCharacter>,
+    staged: Staged,
+}
+
+impl Portrait {
+    fn of(asset: CharacterAsset, mut staged: Staged) -> Self {
+        Self {
+            frames: Frame::of(&asset),
+            model: character::prepare(asset, &mut staged),
+            staged,
+        }
     }
 }
 
@@ -142,10 +161,12 @@ fn look(character: &NewCharacter, classic: bool) -> Look {
 
 impl Preview {
     #[cfg(test)]
-    pub(super) fn stage_portrait(&mut self, character: &NewCharacter) {
+    pub(super) fn stage_portrait(&mut self, character: &NewCharacter, stages: &Stages) {
         self.request(Some(&look(character, true)), &[]);
-        self.loading
-            .stage_ready(self.job, Ok(CharacterAsset::testing()));
+        self.loading.stage_ready(
+            self.job,
+            Ok(Portrait::of(CharacterAsset::testing(), stages.stage())),
+        );
     }
 
     fn request(&mut self, wanted: Option<&Look>, packs: &[String]) -> bool {
@@ -188,6 +209,7 @@ fn sync(
             let directory = settings.0.eq_directory.clone();
             let packs = preview.packs.clone();
             let job = preview.job;
+            let staged = Stages::of(&images, &meshes, &materials, &binds).stage();
             preview.loading.start(job, move || {
                 let directory = directory
                     .ok_or("Choose an EverQuest installation to preview your character.")?;
@@ -212,6 +234,7 @@ fn sync(
                         warn!("Using installed creation textures for {model}: {error}");
                     },
                 )
+                .map(|asset| Portrait::of(asset, staged))
                 .map_err(|error| error.to_string())
             });
         }
@@ -219,12 +242,13 @@ fn sync(
     let job = preview.job;
     if let Some(result) = preview.loading.poll(Some(job)) {
         match result {
-            Ok(asset) => {
-                let frames = Frame::of(&asset);
-                if let Some(model) = character::prepare(
-                    asset,
-                    (&mut images, &mut meshes, &mut materials, &mut binds),
-                ) {
+            Ok(Portrait {
+                frames,
+                model,
+                staged,
+            }) => {
+                staged.install((&mut images, &mut meshes, &mut materials, &mut binds));
+                if let Some(model) = model {
                     preview.frames = frames;
                     let root = commands
                         .spawn((Figure, Transform::IDENTITY, Visibility::Visible))

@@ -18,7 +18,9 @@ pub(super) fn setup() -> (Editor, OnlineState, Outbox, Receiver<ClientCommand>) 
 #[test]
 fn offline_face_preview_shows_the_portrait_without_a_page_change() {
     use crate::creation_preview::{Figure, Preview};
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::{camera::RenderTarget, mesh::skinning::SkinnedMeshInverseBindposes};
+    use eq_client_world::staged::StoreNames;
 
     let (_, mut online, outbox, rx) = setup();
     online.selection = Some(Selection::new(1, vec![]).with_creation(Some(Rules::Classic)));
@@ -46,9 +48,13 @@ fn offline_face_preview_shows_the_portrait_without_a_page_change() {
     app.update();
     // Complete just the archive load with a small model. Keep the production
     // camera, mesh preparation, form, and portrait binding.
+    let stages = app
+        .world_mut()
+        .run_system_once(|names: StoreNames| names.stages())
+        .unwrap();
     app.world_mut()
         .resource_mut::<Preview>()
-        .stage_portrait(&draft.character);
+        .stage_portrait(&draft.character, &stages);
     app.update();
     let world = app.world_mut();
     let preview = world.resource::<Preview>();

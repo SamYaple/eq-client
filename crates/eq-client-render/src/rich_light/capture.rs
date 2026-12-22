@@ -22,7 +22,7 @@ use eq_client_core::{
     render_position,
 };
 use eq_client_movement::PlayerBody;
-use eq_client_world::scene::Player;
+use eq_client_world::{scene::Player, static_scene::StaticScene};
 use std::time::{Duration, Instant};
 
 fn point(name: &str) -> Option<Vec3> {
@@ -208,14 +208,8 @@ fn capture() {
               mut materials: ResMut<Assets<StandardMaterial>>,
               mut ambient: ResMut<GlobalAmbientLight>| {
             let zone = eq_client_core::locks::lock(&zone).take().unwrap();
-            crate::spawn_static_zone(
-                &mut commands,
-                zone,
-                false,
-                &mut images,
-                &mut meshes,
-                &mut materials,
-            );
+            StaticScene::build(zone, false, &mut *images, &mut *meshes, &mut *materials)
+                .spawn(&mut commands);
             crate::spawn_lighting(&mut commands, &mut ambient);
             commands.spawn((
                 Player,

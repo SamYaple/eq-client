@@ -1,7 +1,7 @@
 //! The spawns drawn near the player: which are drawn, the models read for
 //! them, and a drawn spawn the server reports.
 use bevy::prelude::*;
-use eq_client_assets::characters::{CharacterAsset, DonorArchives};
+use eq_client_assets::characters::DonorArchives;
 use eq_client_core::player_models::{Generation, LuclinModels};
 use eq_client_core::world::Spawn;
 use std::collections::{BTreeMap, BTreeSet};
@@ -92,11 +92,13 @@ impl NearbyEntities {
     }
 }
 
-/// A model read in the background, and why its Luclin look could not be
-/// read where that was the one asked for.
+/// A model read and prepared in the background, and why its Luclin look
+/// could not be read where that was the one asked for.
 pub struct Loaded {
     /// The model, where either look could be read.
-    pub asset: Option<CharacterAsset>,
+    pub model: Option<crate::character::PreparedCharacter>,
+    /// The assets it is drawn with, to store before it is drawn.
+    pub staged: crate::staged::Staged,
     /// The Luclin model that could not be read, where one was asked for.
     pub luclin_missing: Option<String>,
 }

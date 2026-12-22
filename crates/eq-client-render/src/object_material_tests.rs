@@ -2,10 +2,11 @@
 mod animation;
 use super::*;
 use bevy::ecs::world::CommandQueue;
-use bevy::render::render_resource::Face;
+use bevy::{asset::RenderAssetUsages, render::render_resource::Face};
 use eq_client_assets::{
     BlendOpacity, MaterialMode, ObjectMaterial, ZoneModel, ZoneObject, ZonePrimitive,
 };
+use eq_client_world::static_scene::StaticScene;
 
 fn triangle(mode: MaterialMode) -> ZonePrimitive {
     ZonePrimitive {
@@ -85,14 +86,8 @@ fn placed_object_sidedness_survives_filtering_batching_and_reflection() {
     let mut images = Assets::default();
     let mut meshes = Assets::default();
     let mut materials = Assets::default();
-    spawn_static_zone(
-        &mut Commands::new(&mut queue, &world),
-        zone,
-        false,
-        &mut images,
-        &mut meshes,
-        &mut materials,
-    );
+    StaticScene::build(zone, false, &mut images, &mut meshes, &mut materials)
+        .spawn(&mut Commands::new(&mut queue, &world));
     queue.apply(&mut world);
 
     let (mut back, mut front, mut both, mut batched, mut apart) = (0, 0, 0, 0, 0);

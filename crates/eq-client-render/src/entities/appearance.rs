@@ -4,6 +4,7 @@ use crate::{Player, PlayerBody, names::Overhead};
 use bevy::prelude::*;
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::{SpawnKind, player_models::LuclinModels, world::ClientWorld};
+use eq_client_world::staged::Stages;
 use std::path::Path;
 
 /// The last requested form whose model was placed on the local movement root.
@@ -24,7 +25,7 @@ pub(super) fn refresh(
     commands: &mut Commands,
     world: &ClientWorld,
     (entity, body, seen, drawn, current, native): Body,
-    (nearby, directory, luclin): (&mut NearbyEntities, &Path, LuclinModels),
+    (nearby, stages, directory, luclin): (&mut NearbyEntities, &Stages, &Path, LuclinModels),
     client: InstalledClient,
     (meshes, materials): Stores,
     rescaled: bool,
@@ -55,6 +56,7 @@ pub(super) fn refresh(
                 (race, gender, SpawnKind::Player),
                 luclin,
                 false,
+                stages,
             )
             .map(|r| (r.asset, r.race, r.code, None))
     };

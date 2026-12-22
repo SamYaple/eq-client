@@ -473,7 +473,7 @@ fn shared_object_frames_reach_lit_placements_and_their_reflections() {
     let reflected = {
         let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
         materials.get_mut(&plain).unwrap().base_color_texture = Some(first.clone());
-        mirrored_material(&plain, &mut materials, &mut mirrors)
+        mirrored_material(&plain, &mut *materials, &mut mirrors)
     };
     assert_ne!(plain, reflected);
     let reflection = world
