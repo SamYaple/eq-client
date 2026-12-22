@@ -518,6 +518,8 @@ ordinary, verified droppable item or whole stack. The server chooses the
 location. The session offers this action by provider because the protocol
 has no negotiated drop flag. If the item lacks a verified instance serial
 or droppable flag, a click cannot authorize a drop.
+A click that drops nothing says why in chat, for example while the server's
+answer to your last item move is still awaited.
 A known item moved onto the cursor can be dropped after the ordinary
 move settles. The cursor attachment clears after enqueue. A definite refusal
 before submission restores the unsent cursor presentation. Successful submission
@@ -596,12 +598,11 @@ release over the same gem, as the official client is seen to do; its source is
 unread, inferred, recording checklist 6.405). Casts use the
 selected target or self when none is selected. Movement and posture changes can
 interrupt a cast. The cast timer estimates progress while the server reports
-the result. On Titanium EQEmu, Bards can type `/stopsong` during a tracked
-gem cast or while a song is pulsing. An item cast or a cast of unknown source
-blocks the request. If the server gives no matching cast update within one
-second, the client releases the tracked cast and reports that the stop is
-unconfirmed. When no cast is held, the client reports unconfirmed song state
-as soon as it submits the request. Song buffs and gem timers follow the
+the result. On P99 and Titanium EQEmu, Bards can type `/stopsong` during a
+song's cast or while the song is pulsing. The next gem or item can go at once,
+as in the original, without waiting for the server to answer the stop. If you
+stop a song, sing the same one again and miss a note right away, casting can
+stay held for up to a second. Song buffs and gem timers follow the
 server's updates. On P99 and Titanium EQEmu, a song with no recast time can
 be played again when it stops. Stock Titanium clears shared recovery for Bard
 songs. When either server interrupts a Bard's song or cast, its line shows in the
@@ -613,8 +614,7 @@ item moves still work.
 With **Use Items While Singing** on (Options, QoL, off by default), that click
 stops the song, uses the item at the target you had when you clicked, and then
 sings the same song again at its own target. The song is silent from the stop
-until its cast finishes again. Clicked while the song's own cast bar runs, the
-item waits up to a second for the stop, since the server sends no answer to it.
+until its cast finishes again.
 A `/melody` sings the interrupted song again and goes on from there. The song
 comes back whether the item works, fails or is interrupted. It stays off if you
 press a gem, type `/stopsong` or `/melody`, sit, duck, die or zone first;

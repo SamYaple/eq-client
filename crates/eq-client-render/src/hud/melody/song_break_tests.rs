@@ -125,20 +125,15 @@ impl Singer {
         }
     }
 
-    /// What the session says at once to a song stop, and what it says when
-    /// nothing holds casting any more: at once between pulses, or a second
-    /// later while the song's own cast bar ran.
+    /// What the session says as it sends a song stop, with the song's own cast
+    /// where its cast bar still ran.
     fn stopped(&mut self, casting: Option<u32>) {
         self.answer(CastAnswer::SongStopped {
             spell_id: casting.unwrap_or(73),
             string_id: 0x318f,
         });
-        self.singing(None);
-        if casting.is_some() {
-            self.later(500);
-            assert_eq!(self.out(), "", "the stopped cast still holds the item");
-        }
         self.answer(CastAnswer::SongStopUnconfirmed { spell_id: casting });
+        self.singing(None);
         self.later(16);
     }
 

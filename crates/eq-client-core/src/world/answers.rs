@@ -1037,10 +1037,10 @@ impl ClientWorld {
             CastAnswer::LateBegin { requested_spell } => {
                 self.cast_late_begin(*requested_spell, news);
             }
-            // A superseded cast, or one the Titanium program's own hit roll
-            // cleared locally (mode 1 of 0x40f8a0, read R49-50; 6.645 S2):
-            // the bar drops, with no line.
-            CastAnswer::Superseded { spell_id } | CastAnswer::Cleared { spell_id } => {
+            // The Titanium program's own hit roll cleared the cast locally
+            // (mode 1 of 0x40f8a0, read R49-50; 6.645 S2): the bar drops,
+            // with no line.
+            CastAnswer::Cleared { spell_id } => {
                 if !self.release_cast_hold(*spell_id) {
                     // Usually the bar dropped already.
                     news.ignore(self.out_of_phase().unwrap_or(Ignored::ByDesign));

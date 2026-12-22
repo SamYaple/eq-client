@@ -1305,6 +1305,94 @@ fn world_release_with_inventory_closed_uses_default_fast_and_never_modes() {
 }
 
 #[test]
+fn a_world_click_on_an_unsettled_or_queued_cursor_says_why_it_drops_nothing() {
+    use crate::online::testing as session;
+    use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
+    let point = Some(Vec2::new(400.0, 300.0));
+    for (destroyed, said) in [
+        (
+            true,
+            "Wait for current received inventory before dropping an item",
+        ),
+        (false, "Another item waits behind the cursor item"),
+    ] {
+        let (mut app, commands) = drop_scene(eq_client_core::options::NoSafeDrop::Ask);
+        app.add_systems(
+            Update,
+            crate::inventory::say_refusals.after(crate::inventory::ground_drop::input),
+        );
+        let update = |app: &mut App, update| {
+            session::inventory(&mut app.world_mut().resource_mut::<OnlineState>(), update);
+        };
+        let click = |app: &mut App| {
+            scripted_frame(app, Thing::World(400, 300), point, true);
+            scripted_frame(app, Thing::World(400, 300), point, false);
+            app.update();
+        };
+        let mut next = app
+            .world()
+            .resource::<OnlineState>()
+            .world()
+            .inventory()
+            .items()[&InventorySlot::CURSOR]
+            .clone();
+        next.rules.ground_drop_serial = std::num::NonZeroU32::new(18);
+        if destroyed {
+            update(&mut app, InventoryUpdate::DestroyCursor);
+        }
+        update(&mut app, InventoryUpdate::Cursor(vec![next]));
+        click(&mut app);
+        assert!(
+            app.world()
+                .resource::<crate::confirm::Asked>()
+                .question()
+                .is_none()
+        );
+        assert_eq!(
+            app.world().resource::<crate::chat::ChatState>().newest(),
+            said
+        );
+        // Once the destroy settles the same click asks as usual.
+        if destroyed {
+            update(&mut app, InventoryUpdate::Settled);
+            click(&mut app);
+            assert!(
+                app.world()
+                    .resource::<crate::confirm::Asked>()
+                    .question()
+                    .is_some()
+            );
+        }
+        assert!(commands.try_recv().is_err());
+    }
+}
+
+#[test]
+fn a_spawn_takes_no_click_from_an_unsettled_cursor() {
+    use crate::online::testing as session;
+    use eq_client_core::inventory::InventoryUpdate;
+    let point = Some(Vec2::new(400.0, 300.0));
+    let (mut app, commands) = drop_scene(eq_client_core::options::NoSafeDrop::Ask);
+    let item = app
+        .world()
+        .resource::<OnlineState>()
+        .world()
+        .inventory()
+        .items()[&eq_client_core::inventory::InventorySlot::CURSOR]
+        .clone();
+    for update in [
+        InventoryUpdate::DestroyCursor,
+        InventoryUpdate::Cursor(vec![item]),
+    ] {
+        session::inventory(&mut app.world_mut().resource_mut::<OnlineState>(), update);
+    }
+    body_at_origin(&mut app, 42, SpawnKind::Npc);
+    scripted_frame(&mut app, Thing::World(400, 300), point, true);
+    scripted_frame(&mut app, Thing::World(400, 300), point, false);
+    assert!(commands.try_recv().is_err());
+}
+
+#[test]
 fn a_native_world_press_asks_only_after_release() {
     let (mut app, commands) = drop_scene(eq_client_core::options::NoSafeDrop::Ask);
     let window = app
@@ -1722,17 +1810,8 @@ fn excluded_cursor_door_history(destroy_first: bool, snapshot_after_arrival: boo
         assert!(inventory.received() && !inventory.stale() && !inventory.predicted());
         assert_eq!(inventory.items()[&InventorySlot::CURSOR], next);
         assert!(inventory.queued().next().is_none());
-        let refusal = online
-            .world()
-            .prepare_cursor_drop()
-            .err()
-            .map(|error| error.to_string());
-        assert_eq!(
-            refusal.as_deref(),
-            (destroy_first && !snapshot_after_arrival)
-                .then_some("Wait for the server to identify the current cursor item")
-        );
-        println!("Drop eligibility before ordinary excluded-door input: {refusal:?}");
+        // A drop would go, so the door click doesn't rest on a refusal.
+        online.world().prepare_cursor_drop().unwrap();
     }
     door_scene(&mut app);
     for down in [true, false, true, false] {
@@ -1795,13 +1874,10 @@ fn a_key_clicks_the_door_whether_it_can_be_dropped_and_other_items_do_not() {
             .clone();
         next.rules.item_type = if no_drop_key { 0x21 } else { 0 };
         next.rules.no_drop = no_drop_key;
-        next.rules.ground_drop_serial =
-            (!no_drop_key).then_some(std::num::NonZeroU32::new(18).unwrap());
+        next.rules.ground_drop_serial = None;
         {
             let mut online = app.world_mut().resource_mut::<OnlineState>();
-            testing::inventory(&mut online, InventoryUpdate::DestroyCursor);
-            testing::inventory(&mut online, InventoryUpdate::Settled);
-            testing::inventory(&mut online, InventoryUpdate::Cursor(vec![next.clone()]));
+            testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![next.clone()]));
             assert!(online.world().prepare_cursor_drop().is_err());
         }
         door_scene(&mut app);
@@ -4758,7 +4834,7 @@ mod producer_pending {
             receive_cast_answer(
                 &mut app,
                 submitted.stamp.session_id,
-                CastAnswer::Superseded { spell_id: u32::MAX },
+                CastAnswer::Cleared { spell_id: u32::MAX },
             );
             expect_cast_loot_gate(&mut app, &rx, false);
             pending(&mut app, producer, &submitted);

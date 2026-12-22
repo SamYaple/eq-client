@@ -270,9 +270,6 @@ pub(super) fn input(
     let native_spawn = world_cursor
         .and_then(|cursor| scene.pick(&online, cursor, false))
         .map(|picked| choose(scene.client().spawn_pick(), &picked.spawns, None, None));
-    let identity = local_drop
-        .then(|| world_drop::Cursor::current(online.world()))
-        .flatten();
     // The program looks at the item's type before its droppability, so a
     // no-drop key still clicks a door. Keep the ordinary door press alive
     // until release chooses a spawn or the world.
@@ -283,6 +280,12 @@ pub(super) fn input(
             .items()
             .get(&eq_client_core::inventory::InventorySlot::CURSOR)
             .is_some_and(world_drop::plain_world);
+    // A click on the world with an unsettled cursor is still followed, for
+    // the drop to say what it waits for. Doors and spawns don't take it.
+    let settled = world_drop::settled(online.world());
+    let identity = (local_drop && (settled || !plain_world))
+        .then(|| world_drop::Cursor::current(online.world()))
+        .flatten();
     let mut edges = native_edges;
     if request.is_some() || edges.is_empty() {
         edges.clear();
@@ -316,18 +319,19 @@ pub(super) fn input(
         // Spawn priority is evaluated only after validating the captured
         // cursor identity, and before its ground-drop eligibility.
         if release && !plain_world && !matches!(native_spawn, Some(Choice::Spawn(..))) {
-            if let Ok(drop) = online.world().prepare_cursor_drop() {
-                // A named script scene target must not authorize a
-                // different destructive action at the same point.
-                if let Some(wanted) = request.as_ref().map(|request| request.thing)
-                    && !matches!(wanted, Thing::World(..))
-                {
-                    scripted.refused = Some(wanted.covered().to_owned());
-                    return;
+            match online.world().prepare_cursor_drop() {
+                Ok(drop) => {
+                    // A named script scene target must not authorize a
+                    // different destructive action at the same point.
+                    if let Some(wanted) = request.as_ref().map(|request| request.thing)
+                        && !matches!(wanted, Thing::World(..))
+                    {
+                        scripted.refused = Some(wanted.covered().to_owned());
+                        return;
+                    }
+                    inventory.request_world_drop(drop);
                 }
-                inventory.request_world_drop(drop);
-            } else {
-                inventory.refuse_world_drop();
+                Err(why) => inventory.refuse_world_drop(why),
             }
             if scripted.request.is_some() {
                 scripted.acted = true;
@@ -341,7 +345,7 @@ pub(super) fn input(
         door_clicks.cancel();
     }
     let left_click = if owned || cursor_gesture {
-        release
+        release && settled
     } else {
         mouse.just_pressed(MouseButton::Left)
     };

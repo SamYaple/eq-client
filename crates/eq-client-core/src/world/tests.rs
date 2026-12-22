@@ -1819,7 +1819,7 @@ fn an_idle_song_stop_or_an_old_admission_cannot_release_a_new_cast() {
 }
 
 #[test]
-fn a_superseded_song_cannot_end_the_different_cast_that_started() {
+fn a_cleared_cast_cannot_end_the_different_cast_that_started() {
     let begin = |spell_id| {
         WorldEvent::Spell(SpellUpdate::Began {
             caster_id: 9,
@@ -1851,16 +1851,16 @@ fn a_superseded_song_cannot_end_the_different_cast_that_started() {
             game(&mut world, begin(42));
         }
 
-        let superseded = game(
+        let cleared = game(
             &mut world,
             WorldEvent::CastAnswer(Admitted {
                 session_id: 1,
-                event: CastAnswer::Superseded { spell_id: 42 },
+                event: CastAnswer::Cleared { spell_id: 42 },
             }),
         );
-        assert!(!superseded.ignored());
-        assert_eq!(superseded.notices, []);
-        assert_eq!(superseded.cast, None);
+        assert!(!cleared.ignored());
+        assert_eq!(cleared.notices, []);
+        assert_eq!(cleared.cast, None);
         assert_eq!(world.casting().pending, None);
         assert_eq!(world.casting().cast, None);
         assert_eq!(game(&mut world, begin(43)).cast, Some(CastNews::Began));
@@ -1871,7 +1871,7 @@ fn a_superseded_song_cannot_end_the_different_cast_that_started() {
 }
 
 #[test]
-fn superseding_an_old_cast_releases_it_before_the_new_pending_spell_begins() {
+fn clearing_an_old_cast_releases_it_before_the_new_pending_spell_begins() {
     let mut world = admitted();
     let pending = |spell_id| {
         WorldEvent::CastAnswer(Admitted {
@@ -1889,32 +1889,32 @@ fn superseding_an_old_cast_releases_it_before_the_new_pending_spell_begins() {
             duration_ms: 3000,
         })
     };
-    let supersede = |session_id| {
+    let clear = |session_id| {
         WorldEvent::CastAnswer(Admitted {
             session_id,
-            event: CastAnswer::Superseded { spell_id: 42 },
+            event: CastAnswer::Cleared { spell_id: 42 },
         })
     };
     game(&mut world, pending(Some(42)));
     game(&mut world, pending(None));
     game(&mut world, begin(42));
     game(&mut world, pending(Some(43)));
-    assert!(game(&mut world, supersede(2)).ignored());
+    assert!(game(&mut world, clear(2)).ignored());
     assert_eq!(world.casting().cast.map(|(spell, ..)| spell), Some(42));
 
-    let released = game(&mut world, supersede(1));
+    let released = game(&mut world, clear(1));
     assert!(!released.ignored());
     assert_eq!(released.cast, None);
     assert!(world.casting().cast.is_none());
     assert_eq!(world.casting().pending, Some(43));
     assert!(!world.zone.casts.contains_key(&9));
     assert!(world.completed_cast_of(9).is_none());
-    assert!(game(&mut world, supersede(1)).ignored());
+    assert!(game(&mut world, clear(1)).ignored());
     assert_eq!(world.casting().pending, Some(43));
 
     game(&mut world, pending(None));
     assert_eq!(game(&mut world, begin(43)).cast, Some(CastNews::Began));
-    assert!(game(&mut world, supersede(1)).ignored());
+    assert!(game(&mut world, clear(1)).ignored());
     assert_eq!(world.casting().cast.map(|(spell, ..)| spell), Some(43));
 }
 

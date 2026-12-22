@@ -61,8 +61,8 @@ eq-client-script = { path = "crates/eq-client-script" }
 eq-client-state = { path = "crates/eq-client-state" }
 eq-client-world = { path = "crates/eq-client-world" }
 anyhow = "1"
-eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "3304da125a3dd502eb8b27cc6116d8e0dffd6188" }
-eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "3304da125a3dd502eb8b27cc6116d8e0dffd6188" }
+eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "400dd45981a6d76b620f415bb87a31fee5843d34" }
+eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "400dd45981a6d76b620f415bb87a31fee5843d34" }
 glam = "0.32.1"
 # rerecast speaks the newer glam; only the navmesh build hands it values.
 glam33 = { package = "glam", version = "0.33" }

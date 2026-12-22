@@ -645,7 +645,7 @@ fn a_bag_asks_like_any_item_and_a_no_drop_one_says_why_it_stays() {
         let mut state = app.world_mut().resource_mut::<InventoryState>();
         match request {
             Ok(request) => state.request_world_drop(request),
-            Err(_) => state.refuse_world_drop(),
+            Err(why) => state.refuse_world_drop(why),
         }
         app.update();
         app.update();

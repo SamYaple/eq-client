@@ -172,7 +172,7 @@ Remote EQEmu and Mac-era providers do not offer ground dropping.
 
 Check `cursor_queued` in `report()` before `click("drop")`. If the count is
 positive, more items are waiting behind the visible cursor item. The click
-ends silently without opening a question or sending a drop, even with
+says so in chat without opening a question or sending a drop, even with
 `/fastdrop on`. Resolve the cursor queue first, then check that the intended
 item is on the cursor and `cursor_queued` is zero before trying again.
 

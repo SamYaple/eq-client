@@ -21,7 +21,7 @@ const LAST_GEM: u8 = 8;
 const SING_AGAIN_AFTER: Duration = Duration::from_millis(100);
 
 /// The longest a song broken off for an item may take to stop. The session
-/// lets go of a stopped song's own cast after a second without an answer.
+/// says that it stopped as it sends the stop, whatever the server answers.
 const STOP_LIMIT: Duration = Duration::from_secs(5);
 
 /// The gems a melody plays, in order, and where it is.

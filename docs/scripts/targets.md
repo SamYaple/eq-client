@@ -15,8 +15,8 @@ Use these targets after `click`, `right_click` or `hover`. Each word of a target
 - `drop`: select the eligible whole cursor item, stack or bag for ground dropping
   on P99 and local-only Titanium EQEmu. The saved drop preference applies. The default
   asks for a separate answer, Fast submits without a question, and Never refuses.
-  If `report()` shows `cursor_queued` above zero, the click silently does
-  nothing. Check the cursor item again after clearing the queue.
+  If `report()` shows `cursor_queued` above zero, the click drops nothing
+  and says so in chat. Check the cursor item again after clearing the queue.
 - `destroy` opens Inventory's confirmation to destroy the entire cursor item
   or stack where the session offers destruction. Answer separately.
 - `scribe`: scribe the cursor scroll.

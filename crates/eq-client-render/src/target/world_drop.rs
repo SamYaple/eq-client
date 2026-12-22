@@ -27,21 +27,24 @@ pub(super) struct Cursor {
 impl Cursor {
     pub(super) fn current(world: &ClientWorld) -> Option<Self> {
         let inventory = world.inventory();
-        (world.in_world()
-            && inventory.received()
-            && !inventory.stale()
-            && !inventory.predicted()
-            && !world.inventory_moves_pending())
-        .then(|| {
-            Some(Self {
-                session: world.session_id()?,
-                actor: world.player()?.spawn_id,
-                revision: inventory.revision(),
-                item: inventory.items().get(&InventorySlot::CURSOR)?.clone(),
-            })
+        world.in_world().then_some(())?;
+        Some(Self {
+            session: world.session_id()?,
+            actor: world.player()?.spawn_id,
+            revision: inventory.revision(),
+            item: inventory.items().get(&InventorySlot::CURSOR)?.clone(),
         })
-        .flatten()
     }
+}
+
+/// Whether the server's word on the cursor is in: nothing the player did to
+/// the inventory still waits for it.
+pub(super) fn settled(world: &ClientWorld) -> bool {
+    let inventory = world.inventory();
+    inventory.received()
+        && !inventory.stale()
+        && !inventory.predicted()
+        && !world.inventory_moves_pending()
 }
 
 struct Press {
