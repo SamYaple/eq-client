@@ -1997,7 +1997,6 @@ fn social_casting_fixture(
     app.insert_resource(social)
         .insert_resource(bindings)
         .init_resource::<Time<Real>>()
-        .init_resource::<crate::combat::CombatState>()
         .add_systems(
             Update,
             (crate::socials::update, crate::combat::input)

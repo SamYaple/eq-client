@@ -1,9 +1,14 @@
 //! Merchant quantity intent. Holdings and transaction outcomes belong to the session.
-use super::{Chosen, TradeState};
-use crate::outbox::{Outbox, Stamp};
-use eq_client_core::merchant::MerchantCommand;
-use eq_client_core::{ClientCommand, WorldEvent, WorldUpdate, world::ClientWorld};
-use eq_client_core::{merchant::MerchantAnswer, stamp::Admitted};
+use super::TradeState;
+use crate::{
+    online::OnlineState,
+    outbox::{Outbox, Stamp},
+};
+use eq_client_core::{
+    ClientCommand, WorldEvent, WorldUpdate,
+    merchant::{MerchantCommand, MerchantUpdate},
+    world::{Asked, ClientWorld, Goods, Notice, Request, Stage, TradeNews},
+};
 
 /// A picker is valid only for the selection and replicas it opened against.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -13,7 +18,7 @@ pub(crate) struct Selection {
     catalog: u64,
     inventory: u64,
     choice_revision: u64,
-    pub(super) chosen: Chosen,
+    pub(super) chosen: Goods,
     ware: Option<super::merchant::WareChoice>,
 }
 
@@ -55,12 +60,12 @@ impl Selection {
     /// the original strict replica checks for the committed quantity.
     pub(super) fn choice_current(self, trade: &TradeState, world: &ClientWorld) -> bool {
         match self.chosen {
-            Chosen::Ware(_) => {
+            Goods::Ware(_) => {
                 self.same_shop(world)
                     && trade.chosen() == Some(self.chosen)
                     && self.ware.is_some_and(|ware| ware.current(world))
             }
-            Chosen::Carried(_) => self.current(trade, world),
+            Goods::Carried(_) => self.current(trade, world),
         }
     }
 
@@ -88,35 +93,26 @@ pub(super) struct SaleNotice {
     prices: eq_client_assets::merchants::MerchantPrices,
 }
 
-/// Local button exclusion, never a prediction of money or item delivery.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Pending {
-    session: u64,
-    merchant: u16,
-    chosen: Chosen,
-    quantity: u32,
-    unanswered: bool,
+/// What the merchant window says of the purchase or sale that waits.
+pub(crate) fn merchant_status(world: &ClientWorld) -> Option<&'static str> {
+    world.requests().get(Asked::Trade).map(|waiting| {
+        if waiting.stage == Stage::Unanswered {
+            "Outcome unknown"
+        } else {
+            "Waiting for merchant"
+        }
+    })
 }
 
 impl TradeState {
-    pub(crate) fn merchant_status(&self) -> Option<&'static str> {
-        self.merchant_pending.map(|pending| {
-            if pending.unanswered {
-                "Outcome unknown"
-            } else {
-                "Waiting for merchant"
-            }
-        })
-    }
-
     /// Display a quote for the explicitly selected count, without changing
     /// holdings. An unread sale quote remains unknown.
     pub(crate) fn quantity_quote(&self, world: &ClientWorld, quantity: u32) -> Option<u32> {
         match self.chosen()? {
-            Chosen::Ware(slot) => self
+            Goods::Ware(slot) => self
                 .ware_price(world, world.merchant()?.stock.get(&slot)?.price)
                 .checked_mul(quantity),
-            Chosen::Carried(slot) => {
+            Goods::Carried(slot) => {
                 let item = world
                     .inventory()
                     .items()
@@ -154,8 +150,8 @@ impl TradeState {
             choice_revision: self.revision,
             chosen: self.chosen()?,
             ware: match self.chosen()? {
-                Chosen::Ware(slot) => super::merchant::WareChoice::read(world, slot),
-                Chosen::Carried(_) => None,
+                Goods::Ware(slot) => super::merchant::WareChoice::read(world, slot),
+                Goods::Carried(_) => None,
             },
         })
     }
@@ -165,12 +161,12 @@ impl TradeState {
     pub(super) fn quantity_limit(
         &self,
         world: &ClientWorld,
-        chosen: Chosen,
+        chosen: Goods,
     ) -> Result<u32, Refused> {
         // The program's buy, in its order (read R49-35 a): pending, no
         // merchant or no ware, then the cursor, then the coins. It has no
         // room check: the server says when the item doesn't fit.
-        let buying = matches!(chosen, Chosen::Ware(_));
+        let buying = matches!(chosen, Goods::Ware(_));
         if world.ability_reply_pending() {
             return Err(if buying {
                 Refused::Silent
@@ -178,21 +174,21 @@ impl TradeState {
                 Refused::SaleHeld
             });
         }
-        if self.merchant_pending.is_some() {
+        if world.requests().get(Asked::Trade).is_some() {
             return Err(if buying {
                 Refused::Silent
             } else {
                 "Wait for the pending merchant result".into()
             });
         }
-        if !world.in_world() || world.merchant().is_none() || self.merchant.is_none() {
+        if !world.in_world() || world.merchant().is_none() {
             return Err(if buying {
                 Refused::Silent
             } else {
                 "Open the merchant again".into()
             });
         }
-        if let Chosen::Ware(slot) = chosen
+        if let Goods::Ware(slot) = chosen
             && world
                 .merchant()
                 .is_none_or(|open| !open.stock.contains_key(&slot))
@@ -214,7 +210,7 @@ impl TradeState {
             });
         }
         let limit = match chosen {
-            Chosen::Ware(slot) => {
+            Goods::Ware(slot) => {
                 let open = world.merchant().ok_or(Refused::Silent)?;
                 let ware = open.stock.get(&slot).ok_or(Refused::Silent)?;
                 let mut limit = if ware.item.stack_count.is_some() {
@@ -242,7 +238,7 @@ impl TradeState {
                 }
                 limit
             }
-            Chosen::Carried(slot) => {
+            Goods::Carried(slot) => {
                 if !super::sellable_slot(slot) {
                     return Err("Choose a carried item to sell".into());
                 }
@@ -271,18 +267,19 @@ impl TradeState {
     /// Revalidate the exact selection immediately before its one submission.
     pub(super) fn submit_quantity(
         &mut self,
-        world: &ClientWorld,
+        online: &mut OnlineState,
         outbox: &Outbox,
         stamp: Stamp,
         selection: Selection,
         quantity: u32,
     ) -> Result<(), Refused> {
+        let world = online.world();
         if !selection.current(self, world) || selection.session != stamp.session_id {
             return Err("Merchant or inventory changed; choose the item again".into());
         }
         let limit = self.quantity_limit(world, selection.chosen)?;
         // The program's buy passes over a quantity below one silently.
-        if quantity == 0 && matches!(selection.chosen, Chosen::Ware(_)) {
+        if quantity == 0 && matches!(selection.chosen, Goods::Ware(_)) {
             return Err(Refused::Silent);
         }
         if quantity == 0 || quantity > limit {
@@ -290,7 +287,7 @@ impl TradeState {
         }
         let own_id = world.player().ok_or("Enter the world first")?.spawn_id;
         let command = match selection.chosen {
-            Chosen::Ware(slot) => ClientCommand::Merchant(
+            Goods::Ware(slot) => ClientCommand::Merchant(
                 Stamp {
                     session_id: stamp.session_id,
                     created: stamp.created,
@@ -302,7 +299,7 @@ impl TradeState {
                     quantity,
                 }),
             ),
-            Chosen::Carried(slot) => ClientCommand::Merchant(
+            Goods::Carried(slot) => ClientCommand::Merchant(
                 Stamp {
                     session_id: stamp.session_id,
                     created: stamp.created,
@@ -317,7 +314,7 @@ impl TradeState {
         };
         if outbox.send(world, command).is_ok() {
             self.merchant_sale = (|| {
-                let Chosen::Carried(slot) = selection.chosen else {
+                let Goods::Carried(slot) = selection.chosen else {
                     return None;
                 };
                 let prices = self.prices.filter(|prices| prices.says_sale)?;
@@ -342,117 +339,54 @@ impl TradeState {
                     prices,
                 })
             })();
-            self.merchant_pending = Some(Pending {
-                session: stamp.session_id,
-                merchant: selection.merchant,
-                chosen: selection.chosen,
-                quantity,
-                unanswered: false,
-            });
+            online.asked(
+                stamp,
+                Request::Trade {
+                    merchant_id: selection.merchant,
+                    goods: selection.chosen,
+                    quantity,
+                },
+            );
             self.changed();
         }
         Ok(())
     }
 
-    /// Called only for news accepted by the world. A stock refresh or unrelated
-    /// reply cannot release a queued action. Uncertainty never retries it.
+    /// Follows news the world accepted: `trade` is what it did to the
+    /// purchase or sale that waited. Gives the line of a sale that went
+    /// through, priced as the player saw it.
     pub(crate) fn merchant_news(
         &mut self,
         update: &WorldUpdate,
-        world: &ClientWorld,
-    ) -> Option<eq_client_core::world::Notice> {
-        // Whichever shop the server opens or refuses settles the pending
-        // request; the fence follows the open window from here.
-        if let WorldUpdate::Game(WorldEvent::Merchant(
-            eq_client_core::merchant::MerchantUpdate::Opened { .. },
-        )) = update
-        {
-            self.reset_opening_shop();
-            self.merchant_choice = None;
-            if let Some(window) = self.merchant.as_mut() {
-                window.chosen = None;
-            }
-            self.changed();
-        }
-        let pending = self.merchant_pending?;
-        if world.session_id() != Some(pending.session)
-            || !world.in_world()
-            || world
-                .merchant()
-                .is_some_and(|open| open.merchant_id != pending.merchant)
-        {
-            self.merchant_pending = None;
-            self.merchant_sale = None;
-            self.changed();
-            return None;
-        }
-        let done = match update {
-            WorldUpdate::Game(WorldEvent::Merchant(
-                eq_client_core::merchant::MerchantUpdate::Closed,
-            )) => true,
-            WorldUpdate::Game(WorldEvent::Merchant(
-                eq_client_core::merchant::MerchantUpdate::Bought { slot, quantity, .. },
-            )) => {
-                matches!(pending.chosen, Chosen::Ware(place) if (*quantity == 0 || place == *slot) && *quantity <= pending.quantity)
-            }
-            WorldUpdate::Game(WorldEvent::Merchant(
-                eq_client_core::merchant::MerchantUpdate::Sold { slot, quantity, .. },
-            )) => {
-                matches!(pending.chosen, Chosen::Carried(place) if (*slot < 0 || place == *slot) && *quantity <= pending.quantity)
-            }
-            WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
-                session_id,
-                event: MerchantAnswer::Refused { .. },
-            })) => *session_id == pending.session,
-            WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
-                session_id,
-                event: MerchantAnswer::SaleHeldForSkillReply { merchant_id },
-            })) => {
-                *session_id == pending.session
-                    && *merchant_id == pending.merchant
-                    && matches!(pending.chosen, Chosen::Carried(_))
-            }
-            WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
-                session_id,
-                event: MerchantAnswer::Unanswered { .. },
-            })) if *session_id == pending.session => {
-                if let Some(pending) = self.merchant_pending.as_mut() {
-                    pending.unanswered = true;
-                }
-                self.changed();
-                false
-            }
-            _ => false,
+        trade: Option<TradeNews>,
+    ) -> Option<Notice> {
+        let update = match update {
+            WorldUpdate::Game(WorldEvent::Merchant(update)) => Some(update),
+            _ => None,
         };
-        let notice = match (done, update, self.merchant_sale.as_ref()) {
-            (
-                true,
-                WorldUpdate::Game(WorldEvent::Merchant(
-                    eq_client_core::merchant::MerchantUpdate::Sold { slot, quantity, .. },
-                )),
-                Some(sale),
-            ) if *slot >= 0 && *quantity > 0 => {
+        let answered = trade == Some(TradeNews::Answered);
+        // A fresh explicit choice is required for the next transaction, and
+        // at a shop that opens.
+        if answered || matches!(update, Some(MerchantUpdate::Opened { .. })) {
+            self.chosen = None;
+            self.merchant_choice = None;
+            self.changed();
+        } else if trade.is_some() {
+            self.changed();
+        }
+        let sale = self.merchant_sale.take_if(|_| answered)?;
+        match update {
+            Some(MerchantUpdate::Sold { slot, quantity, .. }) if *slot >= 0 && *quantity > 0 => {
                 u32::try_from(sale.prices.sale_total(sale.base, sale.rate, *quantity))
                     .ok()
-                    .map(|price| eq_client_core::world::Notice::MerchantSold {
-                        merchant: sale.merchant.clone(),
-                        item: sale.item.clone(),
+                    .map(|price| Notice::MerchantSold {
+                        merchant: sale.merchant,
+                        item: sale.item,
                         price: u64::from(price),
                         no_value: sale.base == 0,
                     })
             }
             _ => None,
-        };
-        if done {
-            self.merchant_pending = None;
-            self.merchant_sale = None;
-            self.merchant_choice = None;
-            // A fresh explicit choice is required for the next transaction.
-            if let Some(window) = self.merchant.as_mut() {
-                window.chosen = None;
-            }
-            self.changed();
         }
-        notice
     }
 }

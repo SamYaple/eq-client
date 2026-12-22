@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use eq_client_core::food::FoodCommand;
 use eq_client_core::inventory::{Inventory, InventorySlot, InventoryUpdate};
 use eq_client_core::poisons::PoisonCommand;
+use eq_client_core::world::ClientWorld;
 
 /// A stack count is presentation metadata, not capacity or usable charges.
 pub(crate) fn displayed_stack_count(
@@ -43,9 +44,11 @@ pub(super) struct InventoryState {
     tab: Tab,
     revision: u64,
     next_use_id: u64,
-    bank_open: bool,
-    /// The banker in reach, by name, while the bank is open.
-    banker: String,
+    /// Who keeps the offline preview's bank, if it shows one.
+    demo_banker: Option<&'static str>,
+    /// Whether the bank was open when the window last looked, to notice it
+    /// open or close.
+    bank_seen: bool,
     actions: interaction::Actions,
     destruction: destruction::Destruction,
     ground_drop: ground_drop::State,
@@ -80,12 +83,8 @@ impl InventoryState {
     /// Shows the offline preview's inventory, on the bank's tab if asked.
     pub(crate) fn preview(&mut self, bank: bool) {
         self.demo = true;
-        self.bank_open = bank;
-        self.banker = if bank {
-            "Preview banker".into()
-        } else {
-            String::new()
-        };
+        self.demo_banker = bank.then_some("Preview banker");
+        self.bank_seen = bank;
         self.tab = if bank { Tab::Bank } else { Tab::Inventory };
     }
 
@@ -117,14 +116,24 @@ impl InventoryState {
         self.actions.coins.take()
     }
 
-    /// Whether a banker is in reach, so the bank can be opened.
-    pub(crate) const fn bank_open(&self) -> bool {
-        self.bank_open
+    /// Whether the bank can be used: a banker is in reach.
+    pub(crate) fn bank_open(&self, world: &ClientWorld) -> bool {
+        if self.demo {
+            self.demo_banker.is_some()
+        } else {
+            world.banker_in_reach().is_some()
+        }
     }
 
-    /// The banker in reach, by name; empty while none is.
-    pub(crate) fn banker(&self) -> &str {
-        &self.banker
+    /// The banker in reach, by the name players see; empty while none is.
+    pub(crate) fn banker(&self, world: &ClientWorld) -> String {
+        if let Some(banker) = self.demo_banker.filter(|_| self.demo) {
+            return banker.into();
+        }
+        world
+            .banker_in_reach()
+            .map(|banker| eq_client_core::entities::display_name(&banker.name))
+            .unwrap_or_default()
     }
 
     /// A controller can still change what a test would find on its cursor.
@@ -155,23 +164,14 @@ impl InventoryState {
     ) {
         self.use_slot(slot, online, sender, target, casting, before);
     }
-    /// Closes personal banking as soon as admission, life, or banker proximity changes.
-    fn refresh_bank_access(&mut self, online: &super::online::OnlineState) {
-        if self.demo && !online.enabled {
-            return;
-        }
-        let world = online.world();
-        let banker =
-            (!self.demo && world.connected() && !world.is_dead() && world.session_id().is_some())
-                .then(|| world.player())
-                .flatten()
-                .and_then(|player| nearest_banker(world, player.position));
-        let available = banker.is_some();
-        self.banker = banker.unwrap_or_default();
-        if self.bank_open != available {
-            self.bank_open = available;
+    /// Ends the split, and the bank's tab with the bank, as the bank opens or
+    /// closes.
+    fn follow_bank(&mut self, world: &ClientWorld) {
+        let open = self.bank_open(world);
+        if self.bank_seen != open {
+            self.bank_seen = open;
             self.actions.split = None;
-            if !available && self.tab == Tab::Bank {
+            if !open && self.tab == Tab::Bank {
                 self.tab = Tab::Inventory;
             }
             self.revision = self.revision.wrapping_add(1);
@@ -196,8 +196,8 @@ impl InventoryState {
         self.ground_drop = ground_drop::State::default();
         self.demo_news.clear();
         self.demo = false;
-        self.bank_open = false;
-        self.banker.clear();
+        self.demo_banker = None;
+        self.bank_seen = false;
         // The bank tab closes with the bank; a stale choice would show no slots.
         self.tab = Tab::Inventory;
         self.revision = self.revision.wrapping_add(1);
@@ -431,7 +431,7 @@ pub(super) fn input(
     escape: Res<super::escape::Escape>,
     mut chat: Option<ResMut<super::chat::ChatState>>,
 ) {
-    state.refresh_bank_access(&online);
+    state.follow_bank(online.world());
     let (alt, ctrl, shift, focused) = {
         let keys = keys.p0();
         (
@@ -474,7 +474,7 @@ pub(super) fn input(
         state.split_action(*action, &mut online, &sender);
     }
     for tab in tabs.iter() {
-        if tab.0 != Tab::Bank || state.bank_open {
+        if tab.0 != Tab::Bank || state.bank_open(online.world()) {
             state.tab = tab.0;
         }
     }
@@ -608,25 +608,6 @@ fn right_click(
     }
 }
 
-/// The nearest banker in reach, by the name players see.
-fn nearest_banker(
-    world: &eq_client_core::world::ClientWorld,
-    position: eq_client_core::WorldPosition,
-) -> Option<String> {
-    let distance = |at: eq_client_core::WorldPosition| {
-        (position.x - at.x)
-            .hypot(position.y - at.y)
-            .hypot(position.z - at.z)
-    };
-    world
-        .spawns()
-        .values()
-        .map(|spawn| &spawn.state)
-        .filter(|spawn| eq_client_core::inventory::banker_in_range(position, spawn))
-        .min_by(|a, b| distance(a.position).total_cmp(&distance(b.position)))
-        .map(|spawn| eq_client_core::entities::display_name(&spawn.name))
-}
-
 fn visible_slots(inventory: &Inventory, tab: Tab) -> Vec<InventorySlot> {
     let roots: Vec<_> = match tab {
         Tab::Inventory => (0..31).map(InventorySlot).collect(),
@@ -687,11 +668,12 @@ pub(super) fn update(
         *previous = None;
     }
     let inventory = online.world().inventory();
+    let bank_open = state.bank_open(online.world());
     let stamp = RenderStamp {
         revision: state.revision,
         tab: state.tab,
         open: shown.is_open(super::windows::WindowId::Inventory),
-        bank_open: state.bank_open,
+        bank_open,
         root,
         inventory: inventory.revision(),
         warning_color: options.options.bag_warning_color,
@@ -724,11 +706,11 @@ pub(super) fn update(
             status.0 = "Move sent; contents include local prediction".into();
         }
     }
-    if !state.bank_open && state.tab == Tab::Bank {
+    if !bank_open && state.tab == Tab::Bank {
         return;
     }
     for (tab, mut color, mut node) in &mut tabs {
-        node.display = if tab.0 == Tab::Bank && !state.bank_open {
+        node.display = if tab.0 == Tab::Bank && !bank_open {
             Display::None
         } else {
             Display::Flex

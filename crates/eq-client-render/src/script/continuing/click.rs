@@ -120,7 +120,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     entity,
                     *target,
                     buttons,
-                    frame.observed.10.as_deref(),
+                    frame.observed.9.as_deref(),
                     online.world(),
                 );
             }
@@ -173,7 +173,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     entity,
                     *target,
                     buttons,
-                    frame.observed.10.as_deref(),
+                    frame.observed.9.as_deref(),
                     online.world(),
                 );
                 keys.mark_pointer(MouseButton::Left, Some(entity), true);

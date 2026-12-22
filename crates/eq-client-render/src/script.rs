@@ -1324,7 +1324,6 @@ type Observed<'w, 's> = (
     Res<'w, super::hud::HudState>,
     ResMut<'w, crate::outbox::Outbox>,
     ResMut<'w, super::trade::TradeState>,
-    Res<'w, super::combat::CombatState>,
     Res<'w, super::motion::Controls>,
     Option<Res<'w, crate::loading::Loading>>,
     Option<Res<'w, super::doors::Hinges>>,
@@ -1757,7 +1756,7 @@ fn run<'w, 's>(
         if let Err(reason) = press.check_decline(
             online.world(),
             inventory.as_deref(),
-            observed.10.as_deref(),
+            observed.9.as_deref(),
             &shown,
             &buttons,
             &layout,
@@ -1783,7 +1782,7 @@ fn run<'w, 's>(
     }
     script.stepped_social = false;
     let now = time.elapsed();
-    match script.drop_response(observed.4.sample.script_drop_refused.as_ref()) {
+    match script.drop_response(observed.3.sample.script_drop_refused.as_ref()) {
         Some(DropResponse::FindRoute) => script.release_step(&mut keys, &mut mouse),
         Some(DropResponse::Stop(reason)) => {
             script.stop(&mut keys, &mut mouse, reason);
@@ -1909,7 +1908,7 @@ fn run<'w, 's>(
                 }
                 if let safeguards::Stage::Destination(scope) = stage
                     && let Some(player) = online.world().player()
-                    && !observed.5.as_ref().is_some_and(|loading| loading.covered())
+                    && !observed.4.as_ref().is_some_and(|loading| loading.covered())
                 {
                     script.guards.arrived(&scope, player.position.z, real.now());
                     script.progress.expected_world = Some(scope);
@@ -2058,7 +2057,7 @@ fn run<'w, 's>(
             &mut online,
             inventory.as_deref_mut(),
             &observed.1,
-            observed.10.as_deref(),
+            observed.9.as_deref(),
         ) {
             Ok(false) => return,
             Ok(true) => {

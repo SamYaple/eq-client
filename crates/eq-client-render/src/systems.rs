@@ -44,7 +44,6 @@ pub(super) fn init_presentation(app: &mut App) {
         .init_resource::<buffs::BuffPress>()
         .init_resource::<crate::spell_info::Gesture>()
         .init_resource::<hud::action_bar::ActionRequests>()
-        .init_resource::<combat::CombatState>()
         .init_resource::<combat_text::CombatText>()
         .init_resource::<weather::Field>()
         .init_resource::<weather::Cover>()

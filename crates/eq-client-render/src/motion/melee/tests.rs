@@ -88,7 +88,6 @@ fn body(online: &OnlineState) -> Body {
 fn runtime() -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     let (mut app, rx) = motion::tests::fixture();
     app.insert_resource(world(30.))
-        .init_resource::<crate::combat::CombatState>()
         .init_resource::<crate::hud::hotbar::Bindings>()
         .init_resource::<Time>()
         .add_systems(
@@ -345,7 +344,6 @@ fn melee_received_target_loss_both_deaths_zone_and_off_stop_new_samples() {
     for reason in 0..6 {
         let (mut app, rx, news) = latency_tests::timing_app();
         app.insert_resource(world(30.))
-            .init_resource::<crate::combat::CombatState>()
             .init_resource::<crate::hud::hotbar::Bindings>()
             .add_systems(
                 Update,

@@ -1,9 +1,11 @@
 //! Actual outbox commands, typed updates, core replies and rendered notices.
-#[path = "../tests/loot_requests_presentation.rs"]
+#[path = "loot_requests_presentation.rs"]
 mod presentation;
-use super::*;
+use crate::online::OnlineState;
 use crate::trade::{Action, TradeState};
 use bevy::{mesh::skinning::SkinnedMeshInverseBindposes, prelude::*};
+use eq_client_core::loot::{LootRequest, LootRequestStatus};
+use eq_client_core::world::{Asked, Stage, Waiting};
 use eq_client_core::{ClientCommand, WorldEvent, WorldUpdate, chat::ChatTab, loot::LootUpdate};
 use eq_client_core::{loot::LootAnswer, stamp::Admitted};
 use eq_client_core::{loot::LootCommand, stamp::Stamp, stamp::Stamped};
@@ -37,7 +39,6 @@ impl Host {
             .init_resource::<crate::motion::Controls>()
             .init_resource::<crate::chat::ChatState>()
             .init_resource::<crate::notices::Lines>()
-            .init_resource::<crate::combat::CombatState>()
             .init_resource::<TradeState>()
             .init_resource::<crate::items::ItemState>()
             .init_resource::<crate::inventory::InventoryState>()
@@ -89,13 +90,8 @@ impl Host {
         self.app.world().resource::<OnlineState>().world()
     }
 
-    fn pending(&self) -> Option<PendingLoot> {
-        self.app
-            .world()
-            .resource::<TradeState>()
-            .loot
-            .as_ref()?
-            .pending
+    fn pending(&self) -> Option<Waiting> {
+        self.world().requests().get(Asked::Loot).copied()
     }
 
     fn notices(&self) -> usize {
@@ -210,7 +206,7 @@ fn a_matching_open_refusal_closes_only_its_local_opening_and_says_it_once() {
     let old = host.open();
     host.refuse(&old, "Opening refused");
     assert!(host.world().loot().is_none());
-    assert!(host.app.world().resource::<TradeState>().loot.is_none());
+    assert_eq!(host.world().requests().iter().count(), 0);
     assert_eq!(host.notices(), 1);
     host.refuse(&old, "Duplicate must not be presented");
     assert_eq!(host.notices(), 1);
@@ -271,7 +267,12 @@ fn every_original_item_field_and_creation_time_must_match_before_releasing_pendi
         session_id: 5,
         event: LootAnswer::Request {
             created: None,
-            request: pending.unwrap().request,
+            request: LootRequest::Item {
+                corpse_id: 9,
+                own_id: 7,
+                place: 0,
+                auto: false,
+            },
             status: LootRequestStatus::Refused("Missing correlation".into()),
         },
     }));
@@ -288,25 +289,10 @@ fn local_item_refusal_preserves_rows_and_holdings_and_allows_a_deliberate_retry(
     let rows = host.world().loot().unwrap().items.clone();
     let inventory = host.world().inventory().items().clone();
     let coins = host.world().coins().copied();
-    host.app
-        .world_mut()
-        .resource_mut::<TradeState>()
-        .loot
-        .as_mut()
-        .unwrap()
-        .loot_all = true;
+    host.app.world_mut().resource_mut::<TradeState>().loot_all = true;
     host.refuse(&request, "Item refused locally");
     assert!(host.pending().is_none());
-    assert!(
-        !host
-            .app
-            .world()
-            .resource::<TradeState>()
-            .loot
-            .as_ref()
-            .unwrap()
-            .loot_all
-    );
+    assert!(!host.app.world().resource::<TradeState>().loot_all);
     assert_eq!(host.world().loot().unwrap().items, rows);
     assert_eq!(host.world().inventory().items(), &inventory);
     assert_eq!(host.world().coins().copied(), coins);
@@ -339,7 +325,7 @@ fn local_submission_keeps_exclusion_and_receipt_is_still_not_delivery() {
     host.result(&take, LootRequestStatus::Sent);
     host.result(&take, LootRequestStatus::Sent);
     host.refuse(&take, "Impossible duplicate item disposition");
-    assert!(host.pending().unwrap().submitted);
+    assert_eq!(host.pending().unwrap().stage, Stage::Submitted);
     assert!(host.world().loot().unwrap().items.contains_key(&0));
     assert_eq!(host.notices(), 0);
     assert!(host.commands.try_recv().is_err());
@@ -352,6 +338,36 @@ fn local_submission_keeps_exclusion_and_receipt_is_still_not_delivery() {
     host.hear(WorldEvent::Loot(LootUpdate::Closed));
     assert!(host.world().loot().is_none());
     assert_eq!(host.world().inventory().items(), &inventory);
+}
+
+/// Another place's answer leaves the request alone, but no answer that is a
+/// refusal or only a receipt lets Loot All ask for the next item.
+#[test]
+fn an_answer_for_another_place_keeps_the_request_and_still_stops_loot_all() {
+    for answer in [
+        |place| LootUpdate::Acknowledged { place },
+        |place| LootUpdate::Taken {
+            place,
+            accepted: false,
+        },
+    ] {
+        let mut host = Host::new();
+        host.open();
+        host.list();
+        host.take();
+        let pending = host.pending();
+        let looting_all = |host: &Host| host.app.world().resource::<TradeState>().loot_all;
+        host.app.world_mut().resource_mut::<TradeState>().loot_all = true;
+        host.hear(WorldEvent::Loot(answer(1)));
+        assert!(pending.is_some());
+        assert_eq!(host.pending(), pending);
+        assert!(!looting_all(&host));
+        host.app.world_mut().resource_mut::<TradeState>().loot_all = true;
+        host.hear(WorldEvent::Loot(answer(0)));
+        assert_eq!(host.pending(), None);
+        assert!(!looting_all(&host));
+        assert!(host.commands.try_recv().is_err());
+    }
 }
 
 #[test]
@@ -379,7 +395,6 @@ fn close_refusal_only_says_the_reason_and_never_changes_a_newer_window_or_reques
     );
     assert_eq!(host.pending(), pending);
     assert_eq!(host.world().loot().unwrap().items, rows);
-    assert!(host.app.world().resource::<TradeState>().loot.is_some());
 }
 
 #[test]

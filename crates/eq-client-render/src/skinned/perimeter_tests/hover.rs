@@ -105,7 +105,6 @@ fn button_trace_steady_hover_on_actions_and_inventory_keeps_help_and_flyby_until
     app.insert_resource(crate::online::OnlineState::new(false))
         .init_resource::<crate::options::OptionsState>()
         .init_resource::<crate::windows::Shown>()
-        .init_resource::<crate::combat::CombatState>()
         .init_resource::<crate::report_windows::ReportWindows>()
         .init_resource::<crate::map::Presentation>()
         .init_resource::<Time<Real>>()

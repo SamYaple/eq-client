@@ -158,8 +158,8 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     client,
                     body,
                     ground,
-                    observed.7.as_deref(),
-                    observed.4.vertical.airborne.as_ref(),
+                    observed.6.as_deref(),
+                    observed.3.vertical.airborne.as_ref(),
                     aim,
                     *range,
                     now,
@@ -240,7 +240,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                         .servers()
                         .is_some_and(|list| list.asked.is_none())
             } else {
-                let covered = observed.5.as_ref().is_some_and(|loading| loading.covered());
+                let covered = observed.4.as_ref().is_some_and(|loading| loading.covered());
                 arrived(step, &*online, covered)
             }
         }

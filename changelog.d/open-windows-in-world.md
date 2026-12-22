@@ -1,0 +1,2 @@
+- Script economy reports say whether something is open or unsettled (`busy`) and which requests still wait for an answer (`requests`).
+- The merchant window names the new merchant when a server opens another shop without closing the first.

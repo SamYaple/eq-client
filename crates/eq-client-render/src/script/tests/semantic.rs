@@ -5,7 +5,6 @@ use crate::{
     online::{OnlineState, testing as session},
     outbox::Outbox,
     script::{Phase, Program, RunStatus, Script},
-    trade::TradeState,
     windows::{Shown, WindowId},
 };
 use bevy::{prelude::*, window::PrimaryWindow};
@@ -255,10 +254,7 @@ fn scripted_interaction_opens_only_the_exact_selected_service() {
                     }))
                 ));
                 assert!(online.world().merchant().is_none());
-                assert_eq!(
-                    world.resource::<TradeState>().opening_shop(online.world()),
-                    Some(TARGET)
-                );
+                assert_eq!(online.world().opening_shop(), Some(TARGET));
             }
             40 => assert!(world.resource::<Shown>().is_open(WindowId::Bank)),
             _ => {
@@ -399,12 +395,7 @@ fn scripted_interaction_refuses_training_pending_container_and_combine() {
             let online = world.resource::<OnlineState>();
             assert!(!world.resource::<Shown>().is_open(WindowId::Bank));
             assert!(online.world().loot().is_none());
-            assert!(
-                world
-                    .resource::<TradeState>()
-                    .opening_shop(online.world())
-                    .is_none()
-            );
+            assert!(online.world().opening_shop().is_none());
             assert!(rx.try_recv().is_err());
         }
     }

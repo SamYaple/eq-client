@@ -1,0 +1,363 @@
+//! What the player asked for that still waits for its answer: one record for
+//! every feature, so what holds the next request back is one question with
+//! one answer, for a window, a script or a rule here.
+//!
+//! A front end records a request as it leaves for the session
+//! ([`ClientWorld::asked`]). The session's news moves it on or ends it, and
+//! it ends with what it was made of: a corpse no longer open has no item on
+//! its way. Nothing here says the server accepted anything.
+use super::{ClientWorld, Goods, Purchase};
+use crate::{
+    WorldEvent, WorldUpdate,
+    loot::{LootRequest, LootRequestStatus},
+    merchant::{MerchantAnswer, MerchantUpdate},
+    stamp::{Admitted, Stamp},
+};
+use std::time::Instant;
+
+/// Something the player asked for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Request {
+    /// To open a corpse.
+    OpenCorpse {
+        /// The corpse.
+        corpse_id: u16,
+    },
+    /// An item on the corpse they have open.
+    TakeLoot {
+        /// The corpse.
+        corpse_id: u16,
+        /// The player, as the request named them.
+        own_id: u16,
+        /// The item's place on the corpse, from 0.
+        place: u16,
+        /// Whether the server is to put it away by itself.
+        auto: bool,
+    },
+    /// To trade with a merchant. The server need not answer: one out of its
+    /// reach says nothing.
+    OpenShop {
+        /// The merchant.
+        merchant_id: u16,
+    },
+    /// A purchase from the open merchant, or a sale to them.
+    Trade {
+        /// The merchant.
+        merchant_id: u16,
+        /// What is bought or sold.
+        goods: Goods,
+        /// How many.
+        quantity: u32,
+    },
+    /// Something bought with points.
+    Purchase {
+        /// What.
+        purchase: Purchase,
+        /// The revision of the last result there was as it was made, which
+        /// answers an earlier one.
+        after: Option<u64>,
+    },
+}
+
+/// The kinds of request. Each has at most one waiting.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Asked {
+    /// [`Request::OpenCorpse`].
+    Corpse,
+    /// [`Request::TakeLoot`].
+    Loot,
+    /// [`Request::OpenShop`].
+    Shop,
+    /// [`Request::Trade`].
+    Trade,
+    /// [`Request::Purchase`].
+    Purchase,
+}
+
+impl Request {
+    /// Which kind it is.
+    #[must_use]
+    pub const fn kind(self) -> Asked {
+        match self {
+            Self::OpenCorpse { .. } => Asked::Corpse,
+            Self::TakeLoot { .. } => Asked::Loot,
+            Self::OpenShop { .. } => Asked::Shop,
+            Self::Trade { .. } => Asked::Trade,
+            Self::Purchase { .. } => Asked::Purchase,
+        }
+    }
+
+    /// The loot request the session answers by. Nothing waits on any other,
+    /// such as a corpse's close.
+    const fn of_loot(request: LootRequest) -> Option<Self> {
+        match request {
+            LootRequest::Open { corpse_id } => Some(Self::OpenCorpse { corpse_id }),
+            LootRequest::Item {
+                corpse_id,
+                own_id,
+                place,
+                auto,
+            } => Some(Self::TakeLoot {
+                corpse_id,
+                own_id,
+                place,
+                auto,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// How far a waiting request has got.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Stage {
+    /// It left for the session, which can still refuse it here.
+    Queued,
+    /// The session sent it: only the server's word ends it now.
+    Submitted,
+    /// The session gave up waiting. What became of it is unknown, and an
+    /// answer can still come.
+    Unanswered,
+}
+
+/// What news from the session did to the merchant trade that waited.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TradeNews {
+    /// It was answered, and nothing waits any more.
+    Answered,
+    /// The session gave up on an answer. The trade still holds the next one
+    /// back, since nobody knows whether it happened.
+    Unanswered,
+}
+
+/// One request that waits.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Waiting {
+    /// What was asked.
+    pub request: Request,
+    /// The admission it was made in, and when.
+    pub stamp: Stamp,
+    /// How far it has got.
+    pub stage: Stage,
+}
+
+/// Every request that waits, at most one of a kind.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Requests(Vec<Waiting>);
+
+impl Requests {
+    /// The request of this kind that waits.
+    #[must_use]
+    pub fn get(&self, kind: Asked) -> Option<&Waiting> {
+        self.0.iter().find(|waiting| waiting.request.kind() == kind)
+    }
+
+    /// Every request that waits, in the order asked.
+    pub fn iter(&self) -> impl Iterator<Item = &Waiting> {
+        self.0.iter()
+    }
+
+    /// Records a request that left; one of its kind that still waited gives
+    /// way to it.
+    fn ask(&mut self, request: Request, stamp: Stamp) {
+        self.end(request.kind());
+        self.0.push(Waiting {
+            request,
+            stamp,
+            stage: Stage::Queued,
+        });
+    }
+
+    /// The request of this kind is over.
+    pub(super) fn end(&mut self, kind: Asked) {
+        self.0.retain(|waiting| waiting.request.kind() != kind);
+    }
+
+    /// The item on its way from this place on the corpse is over.
+    pub(super) fn loot_answered(&mut self, place: u16) {
+        self.0.retain(
+            |waiting| !matches!(waiting.request, Request::TakeLoot { place: asked, .. } if asked == place),
+        );
+    }
+
+    fn waiting_mut(&mut self, kind: Asked) -> Option<&mut Waiting> {
+        self.0
+            .iter_mut()
+            .find(|waiting| waiting.request.kind() == kind)
+    }
+
+    /// The queued request the session's local result is about: this exact
+    /// one, made at this moment. None for an older one, a duplicate result
+    /// or a request the session already sent.
+    fn queued(
+        &mut self,
+        request: Request,
+        session_id: u64,
+        created: Option<Instant>,
+    ) -> Option<&mut Waiting> {
+        self.0.iter_mut().find(|waiting| {
+            waiting.stage == Stage::Queued
+                && waiting.request == request
+                && waiting.stamp.session_id == session_id
+                && Some(waiting.stamp.created) == created
+        })
+    }
+}
+
+impl ClientWorld {
+    /// What the player asked for that still waits for its answer.
+    #[must_use]
+    pub const fn requests(&self) -> &Requests {
+        &self.requests
+    }
+
+    /// A request of the player's left for the session, made at `stamp`.
+    /// Asking to open a corpse opens it here, unanswered.
+    pub fn asked(&mut self, stamp: Stamp, request: Request) {
+        if let Request::OpenCorpse { corpse_id } = request {
+            self.open_loot(corpse_id);
+        }
+        self.requests.ask(request, stamp);
+    }
+
+    /// The merchant asked to trade who has not answered yet. A merchant out
+    /// of the server's reach never does, so this holds until some shop opens
+    /// or the admission ends.
+    #[must_use]
+    pub fn opening_shop(&self) -> Option<u16> {
+        match self.requests.get(Asked::Shop)?.request {
+            Request::OpenShop { merchant_id } => Some(merchant_id),
+            _ => None,
+        }
+    }
+
+    /// Whether something of the player's is under way that the server settles
+    /// before another starts: a corpse, a shop, a purchase or a sale, a trade
+    /// with someone, a container, training or a moving item.
+    ///
+    /// A shop only asked for is not among them. A merchant out of reach never
+    /// answers ([`Self::opening_shop`]). Nor is a purchase with points, which
+    /// holds back only the next one.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.loot().is_some()
+            || self.merchant().is_some()
+            || self.requests.get(Asked::Trade).is_some()
+            || self.exchange().is_some()
+            || self.container().is_some()
+            || self.pending_container_open().is_some()
+            || self.combining().is_some()
+            || self.training().is_some()
+            || self.inventory_moves_pending()
+    }
+
+    /// Lets go of the requests whose subject is gone.
+    pub(super) fn void_requests(&mut self) {
+        let corpse = self.zone.trade.loot.as_ref().map(|loot| loot.corpse_id);
+        let shop = self.merchant().map(|open| open.merchant_id);
+        let (session, in_world, ended) = (self.session_id, self.in_world(), self.ended);
+        self.requests.0.retain(|waiting| {
+            let admitted = session == Some(waiting.stamp.session_id);
+            match waiting.request {
+                Request::OpenCorpse { corpse_id } | Request::TakeLoot { corpse_id, .. } => {
+                    corpse == Some(corpse_id)
+                }
+                Request::OpenShop { merchant_id } => {
+                    admitted && !ended && shop != Some(merchant_id)
+                }
+                Request::Trade { merchant_id, .. } => {
+                    admitted && in_world && shop == Some(merchant_id)
+                }
+                Request::Purchase { .. } => admitted,
+            }
+        });
+    }
+
+    /// Follows this news for the shop asked for and the trade that waits.
+    ///
+    /// A stock refresh or an answer that is not this trade's never releases
+    /// it, and an uncertain outcome never asks again.
+    pub(super) fn follow_trade(&mut self, update: &WorldUpdate) -> Option<TradeNews> {
+        // Whichever shop the server opens or refuses settles the asking.
+        if let WorldUpdate::Game(WorldEvent::Merchant(MerchantUpdate::Opened { .. })) = update {
+            self.requests.end(Asked::Shop);
+        }
+        let waiting = self.requests.waiting_mut(Asked::Trade)?;
+        let Request::Trade {
+            merchant_id,
+            goods,
+            quantity: asked,
+        } = waiting.request
+        else {
+            return None;
+        };
+        let answered = match update {
+            WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted { session_id, event }))
+                if *session_id == waiting.stamp.session_id =>
+            {
+                match event {
+                    MerchantAnswer::Refused { .. } => true,
+                    MerchantAnswer::SaleHeldForSkillReply { merchant_id: held } => {
+                        *held == merchant_id && matches!(goods, Goods::Carried(_))
+                    }
+                    MerchantAnswer::Unanswered { .. } => {
+                        waiting.stage = Stage::Unanswered;
+                        return Some(TradeNews::Unanswered);
+                    }
+                }
+            }
+            WorldUpdate::Game(WorldEvent::Merchant(update)) => match update {
+                MerchantUpdate::Closed => true,
+                MerchantUpdate::Bought { slot, quantity, .. } => {
+                    matches!(goods, Goods::Ware(place) if *quantity == 0 || place == *slot)
+                        && *quantity <= asked
+                }
+                MerchantUpdate::Sold { slot, quantity, .. } => {
+                    matches!(goods, Goods::Carried(place) if *slot < 0 || place == *slot)
+                        && *quantity <= asked
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        answered.then(|| {
+            self.requests.end(Asked::Trade);
+            TradeNews::Answered
+        })
+    }
+
+    /// The session's local result for a loot request: sent, or refused with
+    /// nothing sent. Gives why the refused one was refused, once; a refused
+    /// opening closes the corpse it opened.
+    pub(super) fn loot_disposed(
+        &mut self,
+        request: LootRequest,
+        (session_id, created): (u64, Option<Instant>),
+        status: &LootRequestStatus,
+    ) -> Option<String> {
+        let Some(request) = Request::of_loot(request) else {
+            // Nothing waits on a close, which has no creation time: its
+            // refusal is only said. It cannot close, reopen or release a
+            // corpse or a request.
+            return match status {
+                LootRequestStatus::Refused(reason) if created.is_none() => Some(reason.clone()),
+                _ => None,
+            };
+        };
+        let waiting = self.requests.queued(request, session_id, created)?;
+        match status {
+            LootRequestStatus::Sent => {
+                waiting.stage = Stage::Submitted;
+                None
+            }
+            LootRequestStatus::Refused(reason) => {
+                self.requests.end(request.kind());
+                if matches!(request, Request::OpenCorpse { .. }) {
+                    self.close_loot();
+                }
+                Some(reason.clone())
+            }
+            _ => None,
+        }
+    }
+}

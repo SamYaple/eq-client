@@ -48,6 +48,14 @@ Share their rules and typed records rather than letting the UI mutate session
 state directly. Route commands through `Outbox`; do not add feature-specific
 network channels or raw opcode dispatch to widgets.
 
+What the player has open or under way is in `ClientWorld`, once, for the
+windows, the keys, the scripts and the rules alike: the open corpse and shop,
+the requests that still wait for an answer (`world/requests.rs`), whether
+something holds the next one back (`busy`), the banker in reach and auto
+attack. A window keeps only what is the window's, such as the row chosen in it
+and what it last drew. A feature that asks for something new adds a `Request`
+there instead of a flag of its own.
+
 What a gameplay command needs is a capability the session offers (`outbox::offered`),
 never a flag the client keeps per server. A control the server type lacks says
 "Not available on this server", and one this client lacks says "Not in this

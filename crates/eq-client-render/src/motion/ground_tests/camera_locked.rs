@@ -70,7 +70,6 @@ pub(super) fn scene(locked: bool, delay: u32) -> Scene {
     let mut scene = Scene::with_rates(delay, true, 6., true);
     scene
         .app
-        .init_resource::<crate::combat::CombatState>()
         .init_resource::<crate::hud::hotbar::Bindings>()
         .init_resource::<MouseLook>()
         .init_resource::<MouseAim>()
@@ -137,7 +136,9 @@ pub(super) fn scene(locked: bool, delay: u32) -> Scene {
         scene
             .app
             .world()
-            .resource::<crate::combat::CombatState>()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .attack()
             .requested_in(Some(11))
     );
     assert_eq!(

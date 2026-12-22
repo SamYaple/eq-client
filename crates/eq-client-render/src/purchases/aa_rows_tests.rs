@@ -72,7 +72,7 @@ fn fallback_aa_has_one_current_rank_row_and_buys_the_next_exact_definition() {
     assert!(matches!(
         rows[0].key,
         Some(OfferKey {
-            purchase: Purchase::Aa { rank: 13, cost: 3 },
+            purchase: Purchase::Advancement { rank: 13, cost: 3 },
             ..
         })
     ));

@@ -3,6 +3,7 @@ use crate::{
     inventory::{InventoryState, SplitAction},
     online::{OnlineState, testing},
 };
+use eq_client_core::world::NoSpells;
 use eq_client_core::{
     Coins,
     inventory::{InventoryItem, InventorySlot, InventoryUpdate},
@@ -44,13 +45,13 @@ fn fixture() -> (OnlineState, TradeState, Outbox, Receiver<ClientCommand>) {
     );
     let mut trade = TradeState::default();
     trade.follow(online.world());
-    choose(&mut trade, online.world(), Chosen::Ware(3));
+    choose(&mut trade, online.world(), Goods::Ware(3));
     let (tx, rx) = mpsc::sync_channel(8);
     (online, trade, Outbox::new(Some(tx)), rx)
 }
 
-fn choose(trade: &mut TradeState, world: &ClientWorld, chosen: Chosen) -> Selection {
-    trade.merchant.as_mut().unwrap().chosen = Some(chosen);
+fn choose(trade: &mut TradeState, world: &ClientWorld, chosen: Goods) -> Selection {
+    trade.chosen = Some(chosen);
     trade.changed();
     let selection = trade.quantity_selection(world).unwrap();
     trade.merchant_choice = Some(selection);
@@ -59,53 +60,55 @@ fn choose(trade: &mut TradeState, world: &ClientWorld, chosen: Chosen) -> Select
 
 fn submit(
     trade: &mut TradeState,
-    online: &OnlineState,
+    online: &mut OnlineState,
     outbox: &Outbox,
     selection: Selection,
     count: u32,
 ) -> Result<(), Refused> {
-    trade.submit_quantity(
-        online.world(),
-        outbox,
-        outbox.peek(online.world()).unwrap(),
-        selection,
-        count,
-    )
+    let stamp = outbox.peek(online.world()).unwrap();
+    trade.submit_quantity(online, outbox, stamp, selection, count)
+}
+
+/// The world, then the merchant window, take one update, as each frame does.
+fn receive(
+    online: &mut OnlineState,
+    trade: &mut TradeState,
+    update: &WorldUpdate,
+) -> Option<Notice> {
+    let changes = online.tell(update, std::time::Instant::now(), &NoSpells);
+    trade.merchant_news(update, changes.merchant_trade)
 }
 
 #[test]
 fn merchant_quantity_bounds_use_stack_stock_money_and_one_for_charged_items() {
     let (mut online, trade, _, _) = fixture();
+    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(20));
     assert_eq!(
-        trade.quantity_limit(online.world(), Chosen::Ware(3)),
-        Ok(20)
-    );
-    assert_eq!(
-        trade.quantity_limit(online.world(), Chosen::Carried(23)),
+        trade.quantity_limit(online.world(), Goods::Carried(23)),
         Ok(5)
     );
     let item = online.world().merchant().unwrap().stock[&3].item.clone();
     testing::news(&mut online, [stock(item.clone(), 4, 10)]);
-    assert_eq!(trade.quantity_limit(online.world(), Chosen::Ware(3)), Ok(4));
+    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(4));
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(29))]);
-    assert_eq!(trade.quantity_limit(online.world(), Chosen::Ware(3)), Ok(2));
+    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(2));
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(9))]);
     assert!(
         trade
-            .quantity_limit(online.world(), Chosen::Ware(3))
+            .quantity_limit(online.world(), Goods::Ware(3))
             .is_err()
     );
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(1_000))]);
     let mut unknown = item.clone();
     unknown.rules.stack_size = 0;
     testing::news(&mut online, [stock(unknown, u32::MAX, 10)]);
-    assert_eq!(trade.quantity_limit(online.world(), Chosen::Ware(3)), Ok(1));
+    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(1));
     let mut charged = item;
     charged.stack_count = None;
     charged.charges = 10;
     charged.activation.maximum_charges = 10;
     testing::news(&mut online, [stock(charged, 10, 10)]);
-    assert_eq!(trade.quantity_limit(online.world(), Chosen::Ware(3)), Ok(1));
+    assert_eq!(trade.quantity_limit(online.world(), Goods::Ware(3)), Ok(1));
 }
 
 #[test]
@@ -114,19 +117,19 @@ fn merchant_quantity_zero_excess_and_changed_purse_never_send() {
     let selection = trade.quantity_selection(online.world()).unwrap();
     let before = online.world().inventory().clone();
     for count in [0, 21, u32::MAX] {
-        assert!(submit(&mut trade, &online, &outbox, selection, count).is_err());
+        assert!(submit(&mut trade, &mut online, &outbox, selection, count).is_err());
     }
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(10))]);
     assert!(selection.current(&trade, online.world()));
-    assert!(submit(&mut trade, &online, &outbox, selection, 2).is_err());
+    assert!(submit(&mut trade, &mut online, &outbox, selection, 2).is_err());
     assert!(rx.try_recv().is_err());
     assert_eq!(*online.world().inventory(), before);
-    assert!(trade.merchant_pending.is_none());
+    assert!(merchant_status(online.world()).is_none());
 }
 
 #[test]
 fn merchant_quantity_partial_buy_and_sale_only_queue_exact_intent() {
-    for chosen in [Chosen::Ware(3), Chosen::Carried(23)] {
+    for chosen in [Goods::Ware(3), Goods::Carried(23)] {
         let (mut online, mut trade, outbox, rx) = fixture();
         let selection = choose(&mut trade, online.world(), chosen);
         let before = online.world().inventory().clone();
@@ -141,10 +144,10 @@ fn merchant_quantity_partial_buy_and_sale_only_queue_exact_intent() {
         picker.split_action(SplitAction::Confirm, &mut online, &outbox);
         let (selection, count) = picker.take_merchant().unwrap();
         assert_eq!(count, 2);
-        submit(&mut trade, &online, &outbox, selection, count).unwrap();
+        submit(&mut trade, &mut online, &outbox, selection, count).unwrap();
         match (chosen, rx.try_recv().unwrap()) {
             (
-                Chosen::Ware(3),
+                Goods::Ware(3),
                 ClientCommand::Merchant(Stamped {
                     command:
                         MerchantCommand::Buy {
@@ -156,7 +159,7 @@ fn merchant_quantity_partial_buy_and_sale_only_queue_exact_intent() {
                 }),
             )
             | (
-                Chosen::Carried(23),
+                Goods::Carried(23),
                 ClientCommand::Merchant(Stamped {
                     command:
                         MerchantCommand::Sell {
@@ -170,7 +173,7 @@ fn merchant_quantity_partial_buy_and_sale_only_queue_exact_intent() {
             other => panic!("wrong merchant intent: {other:?}"),
         }
         assert!(picker.take_merchant().is_none());
-        assert!(submit(&mut trade, &online, &outbox, selection, count).is_err());
+        assert!(submit(&mut trade, &mut online, &outbox, selection, count).is_err());
         assert!(rx.try_recv().is_err());
         assert_eq!(*online.world().inventory(), before);
         assert_eq!(online.world().coins(), coins.as_ref());
@@ -191,7 +194,7 @@ fn merchant_quantity_stale_catalog_inventory_choice_and_admission_are_rejected()
             ),
             1 => testing::inventory(&mut online, InventoryUpdate::Remove(InventorySlot(23))),
             2 => {
-                choose(&mut trade, online.world(), Chosen::Carried(23));
+                choose(&mut trade, online.world(), Goods::Carried(23));
             }
             3 => online.close_shop(),
             _ => testing::admit(&mut online, 2, testing::player(7)),
@@ -199,7 +202,7 @@ fn merchant_quantity_stale_catalog_inventory_choice_and_admission_are_rejected()
         picker.refresh_merchant(&trade, online.world());
         assert!(!picker.picking_merchant());
         assert!(!selection.current(&trade, online.world()));
-        assert!(submit(&mut trade, &online, &outbox, selection, 1).is_err());
+        assert!(submit(&mut trade, &mut online, &outbox, selection, 1).is_err());
         assert!(rx.try_recv().is_err());
     }
 }
@@ -234,93 +237,99 @@ fn merchant_quantity_cancel_zero_and_disconnect_discard_unsent_intent() {
 
 #[test]
 fn merchant_quantity_refusal_and_uncertainty_preserve_holdings_and_never_retry() {
-    let (online, mut trade, outbox, rx) = fixture();
+    let (mut online, mut trade, outbox, rx) = fixture();
     let selection = trade.quantity_selection(online.world()).unwrap();
     let before = online.world().inventory().clone();
-    let coins = online.world().coins();
-    submit(&mut trade, &online, &outbox, selection, 2).unwrap();
+    let coins = online.world().coins().copied();
+    submit(&mut trade, &mut online, &outbox, selection, 2).unwrap();
     rx.try_recv().unwrap();
-    let _ = trade.merchant_news(
+    let _ = receive(
+        &mut online,
+        &mut trade,
         &WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
             session_id: 9,
             event: MerchantAnswer::Unanswered {
                 reason: "old".into(),
             },
         })),
-        online.world(),
     );
-    assert_eq!(trade.merchant_status(), Some("Waiting for merchant"));
-    let _ = trade.merchant_news(
+    assert_eq!(
+        merchant_status(online.world()),
+        Some("Waiting for merchant")
+    );
+    let _ = receive(
+        &mut online,
+        &mut trade,
         &WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
             session_id: 1,
             event: MerchantAnswer::Unanswered {
                 reason: "unknown".into(),
             },
         })),
-        online.world(),
     );
-    assert_eq!(trade.merchant_status(), Some("Outcome unknown"));
-    let _ = trade.merchant_news(
-        &WorldUpdate::Game(stock(
-            online.world().merchant().unwrap().stock[&3].item.clone(),
-            0,
-            10,
-        )),
-        online.world(),
+    assert_eq!(merchant_status(online.world()), Some("Outcome unknown"));
+    let ware = online.world().merchant().unwrap().stock[&3].item.clone();
+    let _ = receive(
+        &mut online,
+        &mut trade,
+        &WorldUpdate::Game(stock(ware, 0, 10)),
     );
-    let _ = trade.merchant_news(
+    let _ = receive(
+        &mut online,
+        &mut trade,
         &WorldUpdate::Game(WorldEvent::Merchant(MerchantUpdate::Bought {
             slot: 4,
             quantity: 2,
             price: 20,
         })),
-        online.world(),
     );
     assert!(
         trade
-            .quantity_limit(online.world(), Chosen::Ware(3))
+            .quantity_limit(online.world(), Goods::Ware(3))
             .is_err()
     );
     assert!(rx.try_recv().is_err());
-    let _ = trade.merchant_news(
+    let _ = receive(
+        &mut online,
+        &mut trade,
         &WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
             session_id: 1,
             event: MerchantAnswer::Refused {
                 reason: "refused".into(),
             },
         })),
-        online.world(),
     );
-    assert!(trade.merchant_status().is_none());
+    assert!(merchant_status(online.world()).is_none());
     assert!(trade.chosen().is_none());
     assert_eq!(*online.world().inventory(), before);
-    assert_eq!(online.world().coins(), coins);
+    assert_eq!(online.world().coins(), coins.as_ref());
 }
 
 #[test]
 fn merchant_quantity_matching_received_result_releases_only_its_action() {
-    for chosen in [Chosen::Ware(3), Chosen::Carried(23)] {
-        let (online, mut trade, outbox, rx) = fixture();
+    for chosen in [Goods::Ware(3), Goods::Carried(23)] {
+        let (mut online, mut trade, outbox, rx) = fixture();
         let selection = choose(&mut trade, online.world(), chosen);
-        submit(&mut trade, &online, &outbox, selection, 2).unwrap();
+        submit(&mut trade, &mut online, &outbox, selection, 2).unwrap();
         rx.try_recv().unwrap();
         let event = match chosen {
-            Chosen::Ware(slot) => MerchantUpdate::Bought {
+            Goods::Ware(slot) => MerchantUpdate::Bought {
                 slot,
                 quantity: 2,
                 price: 20,
             },
-            Chosen::Carried(slot) => MerchantUpdate::Sold {
+            Goods::Carried(slot) => MerchantUpdate::Sold {
                 slot,
                 quantity: 2,
                 price: 38,
             },
         };
-        let _ = trade.merchant_news(
+        let _ = receive(
+            &mut online,
+            &mut trade,
             &WorldUpdate::Game(WorldEvent::Merchant(event)),
-            online.world(),
         );
-        assert!(trade.merchant_pending.is_none());
+        assert!(merchant_status(online.world()).is_none());
         assert!(trade.chosen().is_none());
         assert!(rx.try_recv().is_err());
     }
@@ -330,7 +339,7 @@ fn merchant_quantity_matching_received_result_releases_only_its_action() {
 fn merchant_quantity_zero_result_or_received_close_releases_ui_without_delivery() {
     for (chosen, result) in [
         (
-            Chosen::Ware(3),
+            Goods::Ware(3),
             MerchantUpdate::Bought {
                 slot: 0,
                 quantity: 0,
@@ -338,25 +347,26 @@ fn merchant_quantity_zero_result_or_received_close_releases_ui_without_delivery(
             },
         ),
         (
-            Chosen::Carried(23),
+            Goods::Carried(23),
             MerchantUpdate::Sold {
                 slot: -1,
                 quantity: 0,
                 price: 0,
             },
         ),
-        (Chosen::Ware(3), MerchantUpdate::Closed),
+        (Goods::Ware(3), MerchantUpdate::Closed),
     ] {
-        let (online, mut trade, outbox, rx) = fixture();
+        let (mut online, mut trade, outbox, rx) = fixture();
         let before = online.world().inventory().clone();
         let selection = choose(&mut trade, online.world(), chosen);
-        submit(&mut trade, &online, &outbox, selection, 2).unwrap();
+        submit(&mut trade, &mut online, &outbox, selection, 2).unwrap();
         rx.try_recv().unwrap();
-        let _ = trade.merchant_news(
+        let _ = receive(
+            &mut online,
+            &mut trade,
             &WorldUpdate::Game(WorldEvent::Merchant(result)),
-            online.world(),
         );
-        assert!(trade.merchant_pending.is_none());
+        assert!(merchant_status(online.world()).is_none());
         assert_eq!(*online.world().inventory(), before);
         assert!(rx.try_recv().is_err());
     }
@@ -365,8 +375,8 @@ fn merchant_quantity_zero_result_or_received_close_releases_ui_without_delivery(
 #[test]
 fn merchant_quantity_sale_can_select_the_remaining_received_stack() {
     let (mut online, mut trade, outbox, rx) = fixture();
-    let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
-    submit(&mut trade, &online, &outbox, selection, 2).unwrap();
+    let selection = choose(&mut trade, online.world(), Goods::Carried(23));
+    submit(&mut trade, &mut online, &outbox, selection, 2).unwrap();
     rx.try_recv().unwrap();
     // The session supplies the deduction; the merchant UI does not infer it.
     testing::inventory(
@@ -376,27 +386,28 @@ fn merchant_quantity_sale_can_select_the_remaining_received_stack() {
             quantity: 2,
         },
     );
-    let _ = trade.merchant_news(
+    let _ = receive(
+        &mut online,
+        &mut trade,
         &WorldUpdate::Game(WorldEvent::Merchant(MerchantUpdate::Sold {
             slot: 23,
             quantity: 2,
             price: 38,
         })),
-        online.world(),
     );
-    let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
+    let selection = choose(&mut trade, online.world(), Goods::Carried(23));
     let mut picker = InventoryState::default();
     picker.select_merchant(
         selection,
         trade
-            .quantity_limit(online.world(), Chosen::Carried(23))
+            .quantity_limit(online.world(), Goods::Carried(23))
             .unwrap(),
     );
     picker.split_action(SplitAction::Maximum, &mut online, &outbox);
     assert_eq!(picker.picked(), Some((3, 3)));
     picker.split_action(SplitAction::Confirm, &mut online, &outbox);
     let (selection, count) = picker.take_merchant().unwrap();
-    submit(&mut trade, &online, &outbox, selection, count).unwrap();
+    submit(&mut trade, &mut online, &outbox, selection, count).unwrap();
     assert!(matches!(
         rx.try_recv(),
         Ok(ClientCommand::Merchant(Stamped {
@@ -418,7 +429,7 @@ fn merchant_quantity_no_drop_full_bags_and_stale_inventory_are_not_offered() {
     testing::inventory(&mut online, InventoryUpdate::Set(vec![item.clone()]));
     assert!(
         trade
-            .quantity_limit(online.world(), Chosen::Carried(23))
+            .quantity_limit(online.world(), Goods::Carried(23))
             .is_err()
     );
     item.details.flags.clear();
@@ -428,13 +439,13 @@ fn merchant_quantity_no_drop_full_bags_and_stale_inventory_are_not_offered() {
     testing::inventory(&mut online, InventoryUpdate::Set(vec![item, inside]));
     assert!(
         trade
-            .quantity_limit(online.world(), Chosen::Carried(23))
+            .quantity_limit(online.world(), Goods::Carried(23))
             .is_err()
     );
     testing::inventory(&mut online, InventoryUpdate::Invalidated);
     assert!(
         trade
-            .quantity_limit(online.world(), Chosen::Ware(3))
+            .quantity_limit(online.world(), Goods::Ware(3))
             .is_err()
     );
 }
@@ -526,7 +537,7 @@ fn merchant_quantity_pending_transfer_and_terminal_end_never_repeat_the_action()
     for terminal in [false, true] {
         let (mut online, mut trade, outbox, rx) = fixture();
         let selection = trade.quantity_selection(online.world()).unwrap();
-        submit(&mut trade, &online, &outbox, selection, 2).unwrap();
+        submit(&mut trade, &mut online, &outbox, selection, 2).unwrap();
         rx.try_recv().unwrap();
         let update = if terminal {
             WorldUpdate::Connection(eq_client_core::world::Link::Ended)
@@ -540,13 +551,8 @@ fn merchant_quantity_pending_transfer_and_terminal_end_never_repeat_the_action()
                 solicited: true,
             }))
         };
-        online.tell(
-            &update,
-            std::time::Instant::now(),
-            &eq_client_core::world::NoSpells,
-        );
-        let _ = trade.merchant_news(&update, online.world());
-        assert!(trade.merchant_pending.is_none());
+        let _ = receive(&mut online, &mut trade, &update);
+        assert!(merchant_status(online.world()).is_none());
         assert!(!selection.current(&trade, online.world()));
         assert!(rx.try_recv().is_err());
     }
@@ -559,43 +565,43 @@ fn a_buy_follows_the_programs_order_and_lines() {
     // A quantity below one, and a ware the merchant no longer lists, pass
     // silently (read R49-35 a).
     assert_eq!(
-        submit(&mut trade, &online, &outbox, selection, 0),
+        submit(&mut trade, &mut online, &outbox, selection, 0),
         Err(Refused::Silent)
     );
     assert_eq!(
-        trade.quantity_limit(online.world(), Chosen::Ware(99)),
+        trade.quantity_limit(online.world(), Goods::Ware(99)),
         Err(Refused::Silent)
     );
     // A silent refusal can't read as a buy that went: nothing is sent and
     // the merchant's action status, which a script's report shows as
     // `merchant.action_status`, stays empty.
     assert!(rx.try_recv().is_err());
-    assert_eq!(trade.merchant_status(), None);
+    assert_eq!(merchant_status(online.world()), None);
     // Something on the cursor: the program's line, before the coins.
     let mut held = crate::preview::items().remove(4);
     held.slot = InventorySlot::CURSOR;
     testing::inventory(&mut online, InventoryUpdate::Set(vec![held]));
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(1))]);
     assert_eq!(
-        trade.quantity_limit(online.world(), Chosen::Ware(3)),
+        trade.quantity_limit(online.world(), Goods::Ware(3)),
         Err(Refused::CursorItem)
     );
     // Selling keeps this client's words for the cursor.
     assert_eq!(
-        trade.quantity_limit(online.world(), Chosen::Carried(23)),
+        trade.quantity_limit(online.world(), Goods::Carried(23)),
         Err(Refused::Words("Place the cursor item before trading"))
     );
     // With the cursor clear, coins short of one ware: line 0x2f1c.
     testing::inventory(&mut online, InventoryUpdate::Remove(InventorySlot::CURSOR));
     assert_eq!(
-        trade.quantity_limit(online.world(), Chosen::Ware(3)),
+        trade.quantity_limit(online.world(), Goods::Ware(3)),
         Err(Refused::Short(3))
     );
     assert!(rx.try_recv().is_err());
     // A pending action passes silently.
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(1_000))]);
-    let selection = choose(&mut trade, online.world(), Chosen::Ware(3));
-    submit(&mut trade, &online, &outbox, selection, 1).unwrap();
+    let selection = choose(&mut trade, online.world(), Goods::Ware(3));
+    submit(&mut trade, &mut online, &outbox, selection, 1).unwrap();
     assert!(matches!(
         rx.try_recv(),
         Ok(ClientCommand::Merchant(Stamped {
@@ -605,18 +611,23 @@ fn a_buy_follows_the_programs_order_and_lines() {
     ));
     // A buy that went shows as waiting; the silent refusal of a second
     // press neither sends nor changes that.
-    assert_eq!(trade.merchant_status(), Some("Waiting for merchant"));
     assert_eq!(
-        trade.quantity_limit(online.world(), Chosen::Ware(3)),
+        merchant_status(online.world()),
+        Some("Waiting for merchant")
+    );
+    assert_eq!(
+        trade.quantity_limit(online.world(), Goods::Ware(3)),
         Err(Refused::Silent)
     );
     assert!(rx.try_recv().is_err());
-    assert_eq!(trade.merchant_status(), Some("Waiting for merchant"));
+    assert_eq!(
+        merchant_status(online.world()),
+        Some("Waiting for merchant")
+    );
 }
 
 #[test]
 fn titanium_sale_words_wait_for_a_matched_result_after_the_item_has_left() {
-    use eq_client_core::world::Notice;
     let (mut online, mut trade, outbox, rx) = fixture();
     let mut item = online.world().inventory().items()[&InventorySlot(23)].clone();
     item.details.name = "Bat Fur".into();
@@ -636,10 +647,9 @@ fn titanium_sale_words_wait_for_a_matched_result_after_the_item_has_left() {
     let mut merchant = testing::pet(8, 7);
     merchant.name = "Merchant_Iludarae".into();
     testing::spawns(&mut online, vec![merchant]);
-    trade.merchant.as_mut().unwrap().name = "Stale window label".into();
-    let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
+    let selection = choose(&mut trade, online.world(), Goods::Carried(23));
     assert_eq!(trade.quantity_quote(online.world(), 1), Some(14));
-    submit(&mut trade, &online, &outbox, selection, 1).unwrap();
+    submit(&mut trade, &mut online, &outbox, selection, 1).unwrap();
     assert!(matches!(
         rx.try_recv(),
         Ok(ClientCommand::Merchant(Stamped {
@@ -658,17 +668,18 @@ fn titanium_sale_words_wait_for_a_matched_result_after_the_item_has_left() {
             price: 13,
         }))
     };
-    assert_eq!(trade.merchant_news(&result(24, 1), online.world()), None);
-    assert_eq!(trade.merchant_news(&result(23, 2), online.world()), None);
+    assert_eq!(receive(&mut online, &mut trade, &result(24, 1)), None);
+    assert_eq!(receive(&mut online, &mut trade, &result(23, 2)), None);
     assert_eq!(
-        trade.merchant_news(
+        receive(
+            &mut online,
+            &mut trade,
             &WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
                 session_id: 1,
                 event: MerchantAnswer::Unanswered {
                     reason: "unknown".into()
                 }
-            })),
-            online.world()
+            }))
         ),
         None
     );
@@ -676,9 +687,9 @@ fn titanium_sale_words_wait_for_a_matched_result_after_the_item_has_left() {
     testing::inventory(&mut online, InventoryUpdate::Remove(InventorySlot(23)));
     // The worker credits the server-paid amount independently of the quote.
     testing::news(&mut online, [WorldEvent::Coins(Coins::from_copper(13))]);
-    let purse = online.world().coins();
+    let purse = online.world().coins().copied();
     assert_eq!(
-        trade.merchant_news(&result(23, 1), online.world()),
+        receive(&mut online, &mut trade, &result(23, 1)),
         Some(Notice::MerchantSold {
             merchant: "Merchant Iludarae".into(),
             item: "Bat Fur".into(),
@@ -686,10 +697,10 @@ fn titanium_sale_words_wait_for_a_matched_result_after_the_item_has_left() {
             no_value: false,
         })
     );
-    assert_eq!(trade.merchant_news(&result(23, 1), online.world()), None);
+    assert_eq!(receive(&mut online, &mut trade, &result(23, 1)), None);
     assert_eq!(
         online.world().coins(),
-        purse,
+        purse.as_ref(),
         "caption never changes custody"
     );
     assert!(rx.try_recv().is_err(), "receipt/duplicate never retries");
@@ -698,13 +709,13 @@ fn titanium_sale_words_wait_for_a_matched_result_after_the_item_has_left() {
 #[test]
 fn failed_send_refusal_close_and_other_generations_never_say_native_sale_success() {
     for outcome in [0, 1, 2, 3] {
-        let (online, mut trade, outbox, rx) = fixture();
+        let (mut online, mut trade, outbox, rx) = fixture();
         trade.prices = Some(if outcome == 3 {
             eq_client_assets::merchants::EQMAC
         } else {
             eq_client_assets::merchants::TITANIUM
         });
-        let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
+        let selection = choose(&mut trade, online.world(), Goods::Carried(23));
         if outcome == 0 {
             // The admitted selection is stamped before the worker disconnects.
             // Keep the sender so this exercises send, rather than missing-queue setup.
@@ -713,15 +724,15 @@ fn failed_send_refusal_close_and_other_generations_never_say_native_sale_success
             let stamp = failed.peek(online.world()).unwrap();
             drop(disconnected);
             assert_eq!(
-                trade.submit_quantity(online.world(), &failed, stamp, selection, 1),
+                trade.submit_quantity(&mut online, &failed, stamp, selection, 1),
                 Ok(())
             );
             assert_eq!(failed.take_refused(), [crate::outbox::Refusal::Ended]);
-            assert!(trade.merchant_pending.is_none());
+            assert!(merchant_status(online.world()).is_none());
             assert!(trade.merchant_sale.is_none());
             assert!(rx.try_recv().is_err(), "failed send queues no sale");
         } else {
-            submit(&mut trade, &online, &outbox, selection, 1).unwrap();
+            submit(&mut trade, &mut online, &outbox, selection, 1).unwrap();
             assert!(matches!(
                 rx.try_recv(),
                 Ok(ClientCommand::Merchant(Stamped {
@@ -749,9 +760,10 @@ fn failed_send_refusal_close_and_other_generations_never_say_native_sale_success
             },
         };
         assert_eq!(
-            trade.merchant_news(
-                &WorldUpdate::Game(WorldEvent::Merchant(update)),
-                online.world()
+            receive(
+                &mut online,
+                &mut trade,
+                &WorldUpdate::Game(WorldEvent::Merchant(update))
             ),
             None
         );
@@ -766,20 +778,19 @@ fn titanium_zero_value_and_unretained_augment_prices_are_not_invented() {
         let mut item = online.world().inventory().items()[&InventorySlot(23)].clone();
         item.details.flags = vec![flag.into()];
         testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
-        choose(&mut trade, online.world(), Chosen::Carried(23));
+        choose(&mut trade, online.world(), Goods::Carried(23));
         assert_eq!(trade.quantity_quote(online.world(), 1), Some(0));
     }
     let mut item = online.world().inventory().items()[&InventorySlot(23)].clone();
     item.details.flags.clear();
     item.augments[0] = Some(100);
     testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
-    choose(&mut trade, online.world(), Chosen::Carried(23));
+    choose(&mut trade, online.world(), Goods::Carried(23));
     assert_eq!(trade.quantity_quote(online.world(), 1), None);
 }
 
 #[test]
 fn titanium_eligible_zero_value_sale_waits_for_the_server() {
-    use eq_client_core::world::Notice;
     for (stack, quantity) in [(None, 1), (Some(3), 2)] {
         for accepted in [false, true] {
             let (mut online, mut trade, outbox, rx) = fixture();
@@ -791,22 +802,22 @@ fn titanium_eligible_zero_value_sale_waits_for_the_server() {
             item.stack_count = stack;
             testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
             trade.prices = Some(eq_client_assets::merchants::TITANIUM);
-            let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
+            let selection = choose(&mut trade, online.world(), Goods::Carried(23));
             let inventory = online.world().inventory().clone();
             let purse = online.world().coins().copied();
             assert_eq!(trade.quantity_quote(online.world(), quantity), Some(0));
             assert_eq!(
-                trade.quantity_limit(online.world(), Chosen::Carried(23)),
+                trade.quantity_limit(online.world(), Goods::Carried(23)),
                 Ok(stack.unwrap_or(1))
             );
-            submit(&mut trade, &online, &outbox, selection, quantity).unwrap();
+            submit(&mut trade, &mut online, &outbox, selection, quantity).unwrap();
             assert!(matches!(
                 rx.try_recv(),
                 Ok(ClientCommand::Merchant(Stamped { command: MerchantCommand::Sell { slot: 23, quantity: sent, .. }, .. })) if sent == quantity
             ));
             assert!(rx.try_recv().is_err());
-            assert!(trade.merchant_pending.is_some());
-            assert!(submit(&mut trade, &online, &outbox, selection, quantity).is_err());
+            assert!(merchant_status(online.world()).is_some());
+            assert!(submit(&mut trade, &mut online, &outbox, selection, quantity).is_err());
             assert!(rx.try_recv().is_err(), "pending sale never retries");
             assert_eq!(*online.world().inventory(), inventory);
             assert_eq!(online.world().coins(), purse.as_ref());
@@ -825,7 +836,7 @@ fn titanium_eligible_zero_value_sale_waits_for_the_server() {
                 );
             }
             assert_eq!(
-                trade.merchant_news(&reply, online.world()),
+                receive(&mut online, &mut trade, &reply),
                 accepted.then(|| Notice::MerchantSold {
                     merchant: String::new(),
                     item: "Worthless item".into(),
@@ -833,8 +844,8 @@ fn titanium_eligible_zero_value_sale_waits_for_the_server() {
                     no_value: true,
                 })
             );
-            assert!(trade.merchant_pending.is_none());
-            assert_eq!(trade.merchant_news(&reply, online.world()), None);
+            assert!(merchant_status(online.world()).is_none());
+            assert_eq!(receive(&mut online, &mut trade, &reply), None);
             assert_eq!(online.world().coins(), purse.as_ref());
             if !accepted {
                 assert_eq!(*online.world().inventory(), inventory);
@@ -846,7 +857,6 @@ fn titanium_eligible_zero_value_sale_waits_for_the_server() {
 
 #[test]
 fn titanium_positive_base_rounding_to_zero_retains_the_numeric_text_kind() {
-    use eq_client_core::world::Notice;
     let (mut online, mut trade, outbox, rx) = fixture();
     let mut item = online.world().inventory().items()[&InventorySlot(23)].clone();
     item.details.name = "Tiny value".into();
@@ -863,19 +873,20 @@ fn titanium_positive_base_rounding_to_zero_retains_the_numeric_text_kind() {
     );
     trade.follow(online.world());
     trade.prices = Some(eq_client_assets::merchants::TITANIUM);
-    let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
+    let selection = choose(&mut trade, online.world(), Goods::Carried(23));
     assert_eq!(trade.quantity_quote(online.world(), 1), Some(0));
-    submit(&mut trade, &online, &outbox, selection, 1).unwrap();
+    submit(&mut trade, &mut online, &outbox, selection, 1).unwrap();
     rx.try_recv().unwrap();
     testing::inventory(&mut online, InventoryUpdate::Remove(InventorySlot(23)));
     assert_eq!(
-        trade.merchant_news(
+        receive(
+            &mut online,
+            &mut trade,
             &WorldUpdate::Game(WorldEvent::Merchant(MerchantUpdate::Sold {
                 slot: 23,
                 quantity: 1,
                 price: 0,
-            })),
-            online.world()
+            }))
         ),
         Some(Notice::MerchantSold {
             merchant: String::new(),
@@ -894,13 +905,13 @@ fn titanium_zero_quote_does_not_bypass_known_item_restrictions() {
     item.details.flags = vec!["NO DROP".into()];
     testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
     trade.prices = Some(eq_client_assets::merchants::TITANIUM);
-    let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
+    let selection = choose(&mut trade, online.world(), Goods::Carried(23));
     assert_eq!(trade.quantity_quote(online.world(), 1), Some(0));
     assert_eq!(
-        submit(&mut trade, &online, &outbox, selection, 1),
+        submit(&mut trade, &mut online, &outbox, selection, 1),
         Err(Refused::Words("The merchant will not buy NO DROP items."))
     );
-    assert!(trade.merchant_pending.is_none());
+    assert!(merchant_status(online.world()).is_none());
     assert!(rx.try_recv().is_err());
 }
 
@@ -909,8 +920,8 @@ fn a_different_merchant_or_admission_drops_the_old_sale_caption() {
     for fresh_admission in [false, true] {
         let (mut online, mut trade, outbox, _rx) = fixture();
         trade.prices = Some(eq_client_assets::merchants::TITANIUM);
-        let selection = choose(&mut trade, online.world(), Chosen::Carried(23));
-        submit(&mut trade, &online, &outbox, selection, 1).unwrap();
+        let selection = choose(&mut trade, online.world(), Goods::Carried(23));
+        submit(&mut trade, &mut online, &outbox, selection, 1).unwrap();
         if fresh_admission {
             testing::admit(&mut online, 2, testing::player(7));
         } else {
@@ -924,16 +935,18 @@ fn a_different_merchant_or_admission_drops_the_old_sale_caption() {
             );
         }
         assert_eq!(
-            trade.merchant_news(
+            receive(
+                &mut online,
+                &mut trade,
                 &WorldUpdate::Game(WorldEvent::Merchant(MerchantUpdate::Sold {
                     slot: 23,
                     quantity: 1,
                     price: 20,
-                })),
-                online.world()
+                }))
             ),
             None
         );
+        trade.follow(online.world());
         assert!(trade.merchant_sale.is_none());
     }
 }
@@ -944,35 +957,35 @@ fn pending_asks_defer_merchant_purchase_and_name_the_merchant_for_a_sale() {
     testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
     testing::pending_asks(&mut online, 1, 1);
     for (chosen, refusal) in [
-        (Chosen::Ware(3), Refused::Silent),
-        (Chosen::Carried(23), Refused::SaleHeld),
+        (Goods::Ware(3), Refused::Silent),
+        (Goods::Carried(23), Refused::SaleHeld),
     ] {
         let selection = choose(&mut trade, online.world(), chosen);
         assert_eq!(
-            submit(&mut trade, &online, &outbox, selection, 1),
+            submit(&mut trade, &mut online, &outbox, selection, 1),
             Err(refusal)
         );
         assert!(rx.try_recv().is_err());
     }
     testing::pending_asks(&mut online, 1, 0);
-    let selection = choose(&mut trade, online.world(), Chosen::Ware(3));
-    assert!(submit(&mut trade, &online, &outbox, selection, 1).is_ok());
+    let selection = choose(&mut trade, online.world(), Goods::Ware(3));
+    assert!(submit(&mut trade, &mut online, &outbox, selection, 1).is_ok());
     assert!(matches!(rx.try_recv(), Ok(ClientCommand::Merchant(_))));
 }
 
 #[test]
 fn pending_asks_worker_sale_refusal_only_settles_the_matching_merchant_and_admission() {
-    let (online, mut trade, outbox, rx) = fixture();
-    let sale = choose(&mut trade, online.world(), Chosen::Carried(23));
-    submit(&mut trade, &online, &outbox, sale, 1).unwrap();
+    let (mut online, mut trade, outbox, rx) = fixture();
+    let sale = choose(&mut trade, online.world(), Goods::Carried(23));
+    submit(&mut trade, &mut online, &outbox, sale, 1).unwrap();
     assert!(rx.try_recv().is_ok());
     for (session_id, merchant_id, remains_pending) in [(9, 8, true), (1, 9, true), (1, 8, false)] {
         let reply = WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
             session_id,
             event: MerchantAnswer::SaleHeldForSkillReply { merchant_id },
         }));
-        assert!(trade.merchant_news(&reply, online.world()).is_none());
-        assert_eq!(trade.merchant_pending.is_some(), remains_pending);
+        assert!(receive(&mut online, &mut trade, &reply).is_none());
+        assert_eq!(merchant_status(online.world()).is_some(), remains_pending);
     }
 }
 

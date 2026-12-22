@@ -45,19 +45,19 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             return;
         }
         let sight = sight::Sight {
-            motion: Some(&observed.4),
+            motion: Some(&observed.3),
             world: online.world(),
-            spells: observed.8.as_deref(),
+            spells: observed.7.as_deref(),
             clock: client.clock(),
             now: real.now(),
             chat: Some(&*chat),
             text_mark: script.text_mark.unwrap_or_default(),
             filters: observed
-                .9
+                .8
                 .as_deref()
                 .map(|options| &options.options.chat_filters),
             shown: Some(&*shown),
-            pack_lines: crate::skinned::pack_options::label_text(observed.15.6.iter()),
+            pack_lines: crate::skinned::pack_options::label_text(observed.14.6.iter()),
         };
         if let Err(reason) = script.queue_statement(&sight, now) {
             script.stop(&mut *keys, &mut *mouse, &reason);
@@ -287,8 +287,8 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
                 detached_camera.single().ok(),
                 real.now(),
             );
-            report::surroundings(&*online, &*observed, real.now());
-            if let Some(windows) = observed.15.3.as_deref() {
+            report::surroundings(online, real.now());
+            if let Some(windows) = observed.14.3.as_deref() {
                 info!(
                     label,
                     report_windows = ?windows.observe(&*shown, online.world()),
@@ -298,10 +298,10 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             report::game_messages(&mut script.chat_seen, &*chat);
             report::item_links(label, &*online, &*chat, &*item);
             report::dialogs(label, online.world(), real.now());
-            if let Some(flights) = observed.12.as_ref() {
+            if let Some(flights) = observed.11.as_ref() {
                 flights.report(label, online.world().session_id());
             }
-            if let Some(socials) = observed.13.as_ref() {
+            if let Some(socials) = observed.12.as_ref() {
                 socials.report(label, real.now());
             }
             return;

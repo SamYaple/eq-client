@@ -1,5 +1,6 @@
 use super::*;
 use crate::online::testing;
+use eq_client_core::purchases::Update;
 use eq_client_core::{
     WorldEvent,
     options::Options,
@@ -7,6 +8,7 @@ use eq_client_core::{
     stamp::{Admitted, Stamp, Stamped},
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Duration;
 
 struct Fixture {
     app: App,
@@ -370,4 +372,91 @@ fn fast_flags_default_off_and_persist_independently() {
             assert_eq!(restored.get(candidate), candidate == toggle);
         }
     }
+}
+
+/// A purchase waits five seconds for the server and no longer: the button
+/// comes back on with its outcome unknown, and nothing is bought again
+/// without a press.
+#[test]
+fn an_unanswered_purchase_lets_the_button_go_after_five_seconds() {
+    let Fixture {
+        mut app,
+        commands,
+        row,
+        button,
+    } = fixture(true);
+    let start = Instant::now();
+    let at = |app: &mut App, ms: u64| {
+        app.insert_resource(crate::real_clock::TestNow(
+            start + Duration::from_millis(ms),
+        ));
+    };
+    let buyable = |app: &App| {
+        app.world().resource::<PurchaseState>().buyable(
+            app.world().resource::<OnlineState>().world(),
+            WindowId::Leadership,
+        )
+    };
+    at(&mut app, 0);
+    crate::clicks::testing::click(&mut app, row);
+    crate::clicks::testing::click(&mut app, button);
+    assert_leadership_command(&commands.try_recv());
+    assert!(!buyable(&app));
+    at(&mut app, 4_999);
+    crate::clicks::testing::click(&mut app, button);
+    assert!(!buyable(&app));
+    assert!(matches!(commands.try_recv(), Err(TryRecvError::Empty)));
+    at(&mut app, 5_000);
+    app.update();
+    assert!(buyable(&app));
+    assert!(matches!(commands.try_recv(), Err(TryRecvError::Empty)));
+    let feedback = |app: &App| {
+        app.world()
+            .resource::<PurchaseState>()
+            .feedback
+            .as_ref()
+            .map(|(_, _, text)| text.clone())
+    };
+    assert_eq!(
+        feedback(&app).as_deref(),
+        Some("No matching result received. The purchase outcome is unknown.")
+    );
+    crate::clicks::testing::click(&mut app, button);
+    assert_leadership_command(&commands.try_recv());
+}
+
+/// A purchase belongs to the admission it was made in: the next one starts
+/// with nothing under way.
+#[test]
+fn a_new_admission_forgets_the_purchase_under_way() {
+    let Fixture {
+        mut app,
+        commands,
+        row,
+        button,
+    } = fixture(true);
+    crate::clicks::testing::click(&mut app, row);
+    crate::clicks::testing::click(&mut app, button);
+    assert_leadership_command(&commands.try_recv());
+    {
+        let mut online = app.world_mut().resource_mut::<OnlineState>();
+        testing::admit(&mut online, 10, testing::player(7));
+        for update in [
+            Update::LeadershipRanks(Some([0; 32])),
+            Update::LeadershipPoints(Some([5, 10])),
+        ] {
+            testing::news(
+                &mut online,
+                [WorldEvent::PurchaseAnswer(Admitted {
+                    session_id: 10,
+                    event: PurchaseAnswer::Points { update },
+                })],
+            );
+        }
+    }
+    app.update();
+    assert!(app.world().resource::<PurchaseState>().buyable(
+        app.world().resource::<OnlineState>().world(),
+        WindowId::Leadership
+    ));
 }

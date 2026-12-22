@@ -451,21 +451,40 @@ fn spellbook(news: Res<News>, mut shown: ResMut<super::windows::Shown>) {
 fn trade(
     news: Res<News>,
     mut online: ResMut<super::online::OnlineState>,
-    mut trade: ResMut<super::trade::TradeState>,
     real: crate::real_clock::RealClock,
 ) {
-    online.open_loot(1);
+    // Their windows name them as the player saw them on opening, so both are
+    // there just that long and never drawn.
+    let (corpse, merchant) = (101, 102);
+    let named = |id, name: &str| eq_client_core::SpawnState {
+        name: name.into(),
+        ..synthetic(id, 1, 0.0, WorldPosition::default())
+    };
+    let mut tell = |event| {
+        online.tell(
+            &eq_client_core::WorldUpdate::Game(event),
+            real.now(),
+            &eq_client_core::world::NoSpells,
+        );
+    };
+    tell(WorldEvent::Spawns(vec![
+        named(corpse, "a preview rat"),
+        named(merchant, "Preview merchant"),
+    ]));
     // The merchant opens as the server's answer opens it.
-    online.tell(
-        &eq_client_core::WorldUpdate::Game(WorldEvent::Merchant(MerchantUpdate::Opened {
-            merchant_id: 2,
-            accepted: true,
-            rate: 1.0,
-        })),
-        real.now(),
-        &eq_client_core::world::NoSpells,
-    );
-    trade.preview("a preview rat", "Preview merchant");
+    tell(WorldEvent::Merchant(MerchantUpdate::Opened {
+        merchant_id: merchant,
+        accepted: true,
+        rate: 1.0,
+    }));
+    online.open_loot(corpse);
+    for id in [corpse, merchant] {
+        online.tell(
+            &eq_client_core::WorldUpdate::Game(WorldEvent::Despawn(id)),
+            real.now(),
+            &eq_client_core::world::NoSpells,
+        );
+    }
     let items = items();
     news.game(WorldEvent::Coins(Coins {
         platinum: 3,
@@ -486,7 +505,7 @@ fn trade(
             item: Box::new(item),
         }));
     }
-    news.game(WorldEvent::Loot(LootUpdate::Listed { corpse_id: 1 }));
+    news.game(WorldEvent::Loot(LootUpdate::Listed { corpse_id: corpse }));
     for (item, slot) in items.iter().skip(3).cloned().zip(1u32..) {
         news.game(WorldEvent::Merchant(MerchantUpdate::Item(Box::new(
             MerchantItem {

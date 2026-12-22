@@ -1,7 +1,34 @@
 //! Read-only projections for checking scripted transactions.
-use crate::trade::{Chosen, TradeState};
-use eq_client_core::{money::CoinPlace, world::ClientWorld};
+use crate::trade::{TradeState, merchant_status};
+use eq_client_core::{
+    money::CoinPlace,
+    world::{Asked, ClientWorld, Goods, Stage},
+};
 use serde_json::{Value, json};
+
+/// What the player asked for that still waits, in the order asked.
+fn requests(world: &ClientWorld) -> Vec<Value> {
+    world
+        .requests()
+        .iter()
+        .map(|waiting| {
+            json!({
+                "asked": match waiting.request.kind() {
+                    Asked::Corpse => "corpse",
+                    Asked::Loot => "loot",
+                    Asked::Shop => "shop",
+                    Asked::Trade => "trade",
+                    Asked::Purchase => "purchase",
+                },
+                "stage": match waiting.stage {
+                    Stage::Queued => "queued",
+                    Stage::Submitted => "submitted",
+                    Stage::Unanswered => "unanswered",
+                },
+            })
+        })
+        .collect()
+}
 
 pub(super) fn state(world: &ClientWorld, trade: &TradeState) -> Value {
     let merchant = world.merchant().map(|merchant| {
@@ -21,12 +48,12 @@ pub(super) fn state(world: &ClientWorld, trade: &TradeState) -> Value {
             .collect::<Vec<_>>();
         let selection = trade.chosen().map(|chosen| {
             let (side, slot, item_id) = match chosen {
-                Chosen::Ware(slot) => (
+                Goods::Ware(slot) => (
                     "buy",
                     i64::from(slot),
                     merchant.stock.get(&slot).map(|entry| entry.item.details.id),
                 ),
-                Chosen::Carried(slot) => (
+                Goods::Carried(slot) => (
                     "sell",
                     i64::from(slot),
                     world
@@ -49,7 +76,7 @@ pub(super) fn state(world: &ClientWorld, trade: &TradeState) -> Value {
             "row_count": merchant.stock.len(),
             "rows": rows,
             "selection": selection,
-            "action_status": trade.merchant_status(),
+            "action_status": merchant_status(world),
         })
     });
     let loot = world.loot().map(|loot| {
@@ -76,7 +103,9 @@ pub(super) fn state(world: &ClientWorld, trade: &TradeState) -> Value {
         "version": 1,
         "session_id": world.session_id(),
         "merchant": merchant,
-        "merchant_opening_unconfirmed": trade.opening_shop(world),
+        "busy": world.busy(),
+        "requests": requests(world),
+        "merchant_opening_unconfirmed": world.opening_shop(),
         "loot": loot,
         "given_coins": world.coins_in(CoinPlace::Trade),
         "offered_coins": world.offered_coins(),
@@ -91,6 +120,7 @@ mod tests {
         WorldEvent,
         loot::LootUpdate,
         merchant::{MerchantItem, MerchantUpdate},
+        world::Request,
     };
 
     #[test]
@@ -136,5 +166,34 @@ mod tests {
         assert_eq!(report["loot"]["listed"], true);
         assert_eq!(report["given_coins"], Value::Null);
         assert!(online.world().inventory().items().is_empty());
+    }
+
+    #[test]
+    fn report_says_what_still_waits_and_whether_the_next_must() {
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 1, testing::player(7));
+        let read = |online: &OnlineState| {
+            let report = state(online.world(), &TradeState::default());
+            (report["busy"].clone(), report["requests"].clone())
+        };
+        assert_eq!(read(&online), (json!(false), json!([])));
+        let stamp = eq_client_core::stamp::Stamp::now(1);
+        online.asked(stamp, Request::OpenShop { merchant_id: 9 });
+        // A merchant out of reach never answers: that alone holds nothing back.
+        assert_eq!(
+            read(&online),
+            (json!(false), json!([{"asked": "shop", "stage": "queued"}]))
+        );
+        online.asked(stamp, Request::OpenCorpse { corpse_id: 10 });
+        assert_eq!(
+            read(&online),
+            (
+                json!(true),
+                json!([
+                    {"asked": "shop", "stage": "queued"},
+                    {"asked": "corpse", "stage": "queued"},
+                ])
+            )
+        );
     }
 }

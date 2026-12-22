@@ -28,50 +28,6 @@ fn hit(source_id: u16, target_id: u16, kind: u8, outcome: DamageOutcome) -> Dama
 }
 
 #[test]
-fn a_new_zone_session_turns_the_hosts_auto_attack_off_as_the_sessions_is() {
-    let mut combat = CombatState::default();
-    combat.follow_session(Some(1), true);
-    combat.auto_attack = true;
-    combat.follow_session(Some(1), true);
-    assert!(combat.auto_attack);
-    combat.follow_session(Some(2), true);
-    assert!(!combat.auto_attack);
-    combat.auto_attack = true;
-    combat.follow_session(None, true);
-    assert!(!combat.auto_attack);
-    // Nothing was sent on, so no off is owed.
-    assert!(!combat.off_unsent);
-}
-
-#[test]
-fn a_reset_keeps_only_the_process_lifetime_tick_comparison() {
-    assert!(CombatState::default().last_sent.is_none());
-    for last_sent in [None, Some(false), Some(true)] {
-        let mut combat = CombatState {
-            auto_attack: true,
-            idle: IdleSwings([1.0, 2.0]),
-            session_id: Some(7),
-            off_unsent: true,
-            off_quiet: true,
-            last_sent,
-            positioning_intent: 2,
-            seen_assists: 9,
-            assist_attack: Some((30, std::time::Instant::now())),
-        };
-        combat.reset();
-        assert_eq!(combat.last_sent, last_sent);
-        assert_eq!(combat.positioning_intent(), 0);
-        assert!(!combat.auto_attack);
-        assert_eq!(combat.idle, IdleSwings::default());
-        assert!(combat.session_id.is_none());
-        assert!(!combat.off_unsent);
-        assert!(!combat.off_quiet);
-        assert_eq!(combat.seen_assists, 0);
-        assert!(combat.assist_attack.is_none());
-    }
-}
-
-#[test]
 fn melee_text_follows_the_titanium_templates() {
     let messages = table();
     let names = |id: u16| {
@@ -174,6 +130,35 @@ fn consider_text_uses_a_native_light_blue_summary() {
     );
 }
 
+/// The player's auto attack.
+fn attack(app: &App) -> &eq_client_core::world::AutoAttack {
+    let online = app.world().resource::<crate::online::OnlineState>();
+    online.world().attack()
+}
+
+fn off_waits(app: &App) -> bool {
+    let online = app.world().resource::<crate::online::OnlineState>();
+    online.world().attack_off_waits()
+}
+
+/// The session used Feign Death as the player pressed it.
+fn feign_pressed(app: &mut App) {
+    use eq_client_core::abilities::{Ability, AbilityAnswer};
+    crate::online::testing::news(
+        &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
+        [eq_client_core::WorldEvent::AbilityAnswer(
+            eq_client_core::stamp::Admitted {
+                session_id: 7,
+                event: AbilityAnswer::Used {
+                    ability: Ability::FeignDeath,
+                    ready_in: std::time::Duration::ZERO,
+                    string_id: None,
+                },
+            },
+        )],
+    );
+}
+
 /// A player admitted with a creature targeted, the attack bound to the
 /// third hotbutton, under this installed client.
 fn attacking(
@@ -209,7 +194,6 @@ fn attacking(
         .insert_resource(settings)
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<super::super::chat::ChatState>()
-        .init_resource::<CombatState>()
         .insert_resource(Messages::parse(
             "EQST0002\n0 0\n12370 On.\n12371 Off.\n12696 Self.\n12697 Nobody.\n",
         ))
@@ -268,13 +252,10 @@ fn explicit_attack_forms_are_idempotent_through_typed_and_button_routes() {
             attack_line(&mut app, line, button).unwrap();
             app.update();
             assert_eq!(sent(&rx), expected);
-            assert_eq!(
-                app.world().resource::<CombatState>().positioning_intent(),
-                intent
-            );
+            assert_eq!(attack(&app).intent(), intent);
         }
         assert_eq!(lines(&app).len(), 2);
-        assert!(!app.world().resource::<CombatState>().auto_attack);
+        assert!(!attack(&app).on());
         // Existing hotbar input still toggles both ways.
         press(&mut app);
         assert_eq!(sent(&rx), Some(true));
@@ -319,7 +300,7 @@ fn bare_attack_is_a_toggle_and_malformed_arguments_never_toggle() {
         assert!(attack_line(&mut app, line, false).is_err());
         app.update();
         assert_eq!(sent(&rx), None);
-        assert!(!app.world().resource::<CombatState>().auto_attack);
+        assert!(!attack(&app).on());
     }
 }
 
@@ -389,7 +370,7 @@ fn bare_attack_refusals_do_not_mutate_or_replay_after_target_or_admission_change
         app.update();
         assert!(rx.try_recv().is_err());
         assert_eq!(newest(&app).0, "Self.");
-        assert!(!app.world().resource::<CombatState>().auto_attack);
+        assert!(!attack(&app).on());
         app.world_mut()
             .resource_mut::<crate::online::OnlineState>()
             .select_target(Some(30));
@@ -409,7 +390,7 @@ fn bare_attack_refusals_do_not_mutate_or_replay_after_target_or_admission_change
         }
         app.update();
         assert!(rx.try_recv().is_err());
-        assert!(!app.world().resource::<CombatState>().auto_attack);
+        assert!(!attack(&app).on());
     }
     let (mut app, _rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
     let (sender, full) = std::sync::mpsc::sync_channel(0);
@@ -417,7 +398,7 @@ fn bare_attack_refusals_do_not_mutate_or_replay_after_target_or_admission_change
     attack_line(&mut app, "/attack", false).unwrap();
     app.update();
     assert!(full.try_recv().is_err());
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     let (sender, healthy) = std::sync::mpsc::sync_channel(4);
     app.insert_resource(crate::outbox::Outbox::new(Some(sender)));
     app.update();
@@ -434,7 +415,7 @@ fn explicit_attack_uses_the_existing_self_target_guard() {
     app.update();
     assert_eq!(sent(&rx), None);
     assert_eq!(newest(&app).0, "Self.");
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
 }
 
 #[test]
@@ -450,7 +431,7 @@ fn explicit_attack_obeys_posture_and_runs_without_keyboard_focus() {
     attack_line(&mut app, "/attack on", false).unwrap();
     app.update();
     assert_eq!(sent(&rx), None);
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     crate::online::testing::news(
         &mut app.world_mut().resource_mut::<crate::online::OnlineState>(),
         [eq_client_core::WorldEvent::Posture {
@@ -480,7 +461,7 @@ fn explicit_attack_does_not_replay_into_a_new_admission_or_after_forgetting() {
     );
     app.update();
     assert!(rx.try_recv().is_err());
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     attack_line(&mut app, "/attack on", false).unwrap();
     app.world_mut()
         .resource_mut::<crate::chat::ChatState>()
@@ -497,7 +478,7 @@ fn explicit_attack_does_not_change_state_when_the_session_queue_is_full() {
     attack_line(&mut app, "/attack on", false).unwrap();
     app.update();
     assert!(full.try_recv().is_err());
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     assert_eq!(lines(&app), [] as [(String, Option<u32>); 0]);
 }
 
@@ -566,10 +547,10 @@ fn a_hotbutton_bound_to_melee_attack_turns_auto_attack_on_and_off() {
     let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
     press(&mut app);
     assert_eq!(sent(&rx), Some(true));
-    assert!(app.world().resource::<CombatState>().auto_attack);
+    assert!(attack(&app).on());
     press(&mut app);
     assert_eq!(sent(&rx), Some(false));
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
 }
 
 /// Runs the frame `seconds` after the last with no key held.
@@ -609,7 +590,7 @@ fn titaniums_auto_attack_stays_on_without_a_target_and_says_so_each_swing() {
     assert_eq!(newest(&app), ("Nobody.".into(), Some(303)));
     idle(&mut app, 3.5);
     assert_eq!(lines(&app).len(), 3);
-    assert!(app.world().resource::<CombatState>().auto_attack);
+    assert!(attack(&app).on());
     assert_eq!(sent(&rx), None);
     // A target the server can answer for ends the lines.
     app.world_mut()
@@ -627,7 +608,7 @@ fn titanium_refuses_to_turn_auto_attack_on_against_the_player_themselves() {
         .select_target(Some(12));
     press(&mut app);
     assert_eq!(sent(&rx), None);
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     assert_eq!(newest(&app).0, "Self.");
 }
 
@@ -654,7 +635,7 @@ fn attack_on_assist_starts_the_attack_when_the_answer_sets_the_target() {
     let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
     assist_answered(&mut app, true);
     assert_eq!(sent(&rx), Some(true));
-    assert!(app.world().resource::<CombatState>().auto_attack);
+    assert!(attack(&app).on());
     assert_eq!(newest(&app).0, "On.");
     // One answer starts it once.
     idle(&mut app, 0.1);
@@ -666,26 +647,11 @@ fn without_attack_on_assist_the_answer_only_targets() {
     let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::Titanium);
     assist_answered(&mut app, false);
     assert_eq!(sent(&rx), None);
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     // The Mac-era client keeps today's answer with the option on.
     let (mut app, rx) = attacking(eq_client_assets::ui::InstalledClient::EqMac);
     assist_answered(&mut app, true);
     assert_eq!(sent(&rx), None);
-}
-
-#[test]
-fn a_weapon_swings_on_its_own_delay() {
-    let mut swings = IdleSwings::default();
-    // A 2.2 s primary and a 3.0 s secondary.
-    let delays = [Some(2.2), Some(3.0)];
-    assert_eq!(swings.advance(2.0, delays), 0);
-    assert_eq!(swings.advance(0.5, delays), 1);
-    assert_eq!(swings.advance(0.5, delays), 1);
-    // A long frame says each hand's line once.
-    assert_eq!(swings.advance(31.0, delays), 2);
-    // A hand with nothing to swing starts again when it has.
-    assert_eq!(swings.advance(1.0, [Some(2.2), None]), 0);
-    assert!(swings.0[1].abs() < f32::EPSILON);
 }
 
 #[test]
@@ -715,12 +681,12 @@ fn the_mac_era_key_needs_no_target_but_a_standing_player_and_stops_when_they_sit
         .reset_all();
     app.update();
     assert_eq!(sent(&rx), Some(false));
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     assert_eq!(newest(&app).1, Some(13));
     // Sitting, the key refuses and does not stand the player up.
     press(&mut app);
     assert_eq!(sent(&rx), None);
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     assert_eq!(
         app.world()
             .resource::<crate::online::OnlineState>()
@@ -758,7 +724,7 @@ fn titanium_keeps_attacking_through_a_posture_and_the_feign_press_ends_it_quietl
     ] {
         posture(&mut app, stance);
         assert_eq!(sent(&rx), None, "{stance:?}");
-        assert!(app.world().resource::<CombatState>().auto_attack);
+        assert!(attack(&app).on());
     }
     // Not standing, the key still turns it off, and refuses to turn it
     // on (line 0x3051).
@@ -767,23 +733,23 @@ fn titanium_keeps_attacking_through_a_posture_and_the_feign_press_ends_it_quietl
     assert_eq!(sent(&rx), Some(false));
     press(&mut app);
     assert_eq!(sent(&rx), None);
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     // The Feign Death press turns it off once, saying nothing.
     posture(&mut app, PostureState::Standing);
     press(&mut app);
     assert_eq!(sent(&rx), Some(true));
     let before = lines(&app).len();
     posture(&mut app, PostureState::Lying);
-    app.world_mut().resource_mut::<CombatState>().end_quietly();
+    feign_pressed(&mut app);
     app.update();
     assert_eq!(sent(&rx), Some(false));
     assert_eq!(lines(&app).len(), before, "no line: {:?}", lines(&app));
     // Standing from the feign leaves it off.
     posture(&mut app, PostureState::Standing);
     assert_eq!(sent(&rx), None);
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     // Off already, the press sends nothing.
-    app.world_mut().resource_mut::<CombatState>().end_quietly();
+    feign_pressed(&mut app);
     app.update();
     assert_eq!(sent(&rx), None);
 }
@@ -812,15 +778,15 @@ fn a_forced_off_that_meets_a_full_queue_goes_again_until_it_leaves() {
         .resource_mut::<ButtonInput<KeyCode>>()
         .reset_all();
     app.update();
-    assert!(!app.world().resource::<CombatState>().auto_attack);
-    assert!(app.world().resource::<CombatState>().off_unsent);
+    assert!(!attack(&app).on());
+    assert!(off_waits(&app));
     // The place frees: the off leaves on the next frame, once.
     assert!(full.try_recv().is_ok());
     app.update();
     assert_eq!(sent(&full), Some(false));
     app.update();
     assert_eq!(sent(&full), None);
-    assert!(!app.world().resource::<CombatState>().off_unsent);
+    assert!(!off_waits(&app));
 }
 
 /// The toggles that left for `session`, in order.
@@ -867,7 +833,7 @@ fn titanium_sends_the_off_quietly_on_the_first_frame_in_play_after_a_zone_change
     app.update();
     assert_eq!(toggles(&rx, 8), [false]);
     assert_eq!(lines(&app).len(), before, "no line: {:?}", lines(&app));
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
     // Once only: the next zone change owes nothing.
     app.update();
     assert_eq!(toggles(&rx, 8), Vec::<bool>::new());
@@ -894,7 +860,7 @@ fn the_mac_era_client_sends_nothing_at_a_zone_change_until_its_tick_is_read() {
     app.update();
     app.update();
     assert_eq!(toggles(&rx, 8), Vec::<bool>::new());
-    assert!(!app.world().resource::<CombatState>().auto_attack);
+    assert!(!attack(&app).on());
 }
 
 /// Install the production receiver before combat input, including the
@@ -968,7 +934,7 @@ fn titanium_receive_resets_preserve_the_last_toggle_until_arrival() {
                 [false],
                 "{boundary:?}, split={split_arrival}"
             );
-            assert!(!app.world().resource::<CombatState>().auto_attack);
+            assert!(!attack(&app).on());
             assert!(lines(&app)[before..].iter().all(|(text, _)| text != "Off."));
             app.update();
             assert_eq!(toggles(&rx, 8), Vec::<bool>::new());
@@ -1006,7 +972,7 @@ fn receive_does_not_invent_an_off_for_unread_ticks_or_a_last_sent_off() {
         app.update();
         app.update();
         assert_eq!(toggles(&rx, 8), Vec::<bool>::new());
-        assert!(!app.world().resource::<CombatState>().auto_attack);
+        assert!(!attack(&app).on());
     }
 }
 
@@ -1018,7 +984,7 @@ fn the_off_after_receive_retries_a_full_queue_in_the_new_admission() {
     press(&mut app);
     assert_eq!(toggles(&rx, 7), [true]);
     // Fill the four-place queue with old-admission requests. These do
-    // not advance CombatState's comparison value and must not make the
+    // not advance the auto attack's comparison value and must not make the
     // automatic new-admission off disappear when try_post returns Busy.
     {
         let online = app.world().resource::<crate::online::OnlineState>();
@@ -1042,7 +1008,7 @@ fn the_off_after_receive_retries_a_full_queue_in_the_new_admission() {
         updates.send(update).unwrap();
     }
     app.update();
-    assert!(app.world().resource::<CombatState>().off_unsent);
+    assert!(off_waits(&app));
     assert_eq!(toggles(&rx, 7), [true; 4]);
     app.update();
     assert_eq!(toggles(&rx, 8), [false]);

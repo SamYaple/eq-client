@@ -536,7 +536,6 @@ fn scheduled() -> (
         .init_resource::<SpellNames>()
         .init_resource::<crate::notices::Lines>()
         .init_resource::<crate::inventory::InventoryState>()
-        .init_resource::<crate::combat::CombatState>()
         .init_resource::<crate::trade::TradeState>()
         .init_resource::<crate::items::ItemState>()
         .init_resource::<crate::sounds::Sounds>()

@@ -28,7 +28,6 @@ pub(crate) struct InputParams<'w, 's> {
     movement_sync: Option<Res<'w, crate::options::MovementSync>>,
     /// The lifts a rider can be carried by.
     lifts: Option<Res<'w, crate::doors::LiftReach>>,
-    combat: Option<Res<'w, crate::combat::CombatState>>,
     asked: Option<Res<'w, crate::confirm::Asked>>,
     players: Query<
         'w,
@@ -151,9 +150,9 @@ fn reads<'a>(
         auto_stand: params.options.options.allow_auto_stand,
         movement: movement(params),
         lifts: params.lifts.as_deref().map(|lifts| &lifts.0),
-        attack: params.combat.as_deref().map(|combat| Attack {
-            requested: combat.requested_in(session),
-            intent: combat.positioning_intent(),
+        attack: Some(Attack {
+            requested: online.world().attack().requested_in(session),
+            intent: online.world().attack().intent(),
         }),
         question: params
             .asked

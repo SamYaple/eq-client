@@ -151,7 +151,12 @@ pub(crate) fn input(
     let all = keys
         .input
         .any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    match click(*target, online.world(), inventory.bank_open(), all) {
+    match click(
+        *target,
+        online.world(),
+        inventory.bank_open(online.world()),
+        all,
+    ) {
         Some(Click::Move(transfer)) => send(transfer, &mut online, &outbox),
         Some(Click::Pick(available)) => {
             inventory.select_coins(target.place, target.coin, available);

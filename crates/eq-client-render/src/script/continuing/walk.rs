@@ -99,8 +99,8 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 client,
                 body,
                 world,
-                observed.7.as_deref(),
-                observed.4.vertical.airborne.is_some(),
+                observed.6.as_deref(),
+                observed.3.vertical.airborne.is_some(),
                 range,
             ) {
                 Ok(true) => (),
@@ -141,13 +141,13 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 .player()
                 .and_then(|player| online.world().posture(player.spawn_id));
             let height = crate::posture::movement_height(client, online.world(), &body, posture);
-            let headroom_refused = observed.4.vertical.headroom_refused
+            let headroom_refused = observed.3.vertical.headroom_refused
                 && observed
-                    .4
+                    .3
                     .sample
                     .last_sent
                     .is_some_and(|sent| real.now().saturating_duration_since(sent) <= elapsed);
-            if headroom_refused && !observed.4.vertical.headroom_retry {
+            if headroom_refused && !observed.3.vertical.headroom_retry {
                 script.stop(&mut *keys, &mut *mouse, HEADROOM_REFUSED);
                 return false;
             }
@@ -200,7 +200,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             let call = std::time::Instant::now();
             // Off the ground, the fall brings the walker to its waypoint.
             let falling = observed
-                .4
+                .3
                 .vertical
                 .airborne
                 .as_ref()
@@ -245,9 +245,9 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                         feet = ?eq_point(feet),
                         toward = ?eq_point(toward),
                         goal = ?eq_point(goal),
-                        mesh_generation = ?observed.7.as_deref().map(crate::zone_navmesh::ZoneNavMesh::generation),
-                        profile = ?observed.7.as_deref().map(|meshes| meshes.walker_size(body, client)),
-                        polygons = ?observed.7.as_deref().and_then(|meshes| {
+                        mesh_generation = ?observed.6.as_deref().map(crate::zone_navmesh::ZoneNavMesh::generation),
+                        profile = ?observed.6.as_deref().map(|meshes| meshes.walker_size(body, client)),
+                        polygons = ?observed.6.as_deref().and_then(|meshes| {
                             meshes.for_zone_walker(online.world().zone(), meshes.walker_size(body, client)).ok()
                         }).map(|mesh| (mesh.locate(feet), mesh.locate(toward), mesh.locate(goal))),
                         index = following.index,
@@ -257,7 +257,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     );
                 }
                 script.following = Some(following);
-                log_quiet(&mut script.quiet, &observed.4, real.now());
+                log_quiet(&mut script.quiet, &observed.3, real.now());
             } else {
                 script.quiet = None;
             }
@@ -291,7 +291,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             } else if searching && !route.is_searching() {
                 let (waypoints, partial) = (route.remaining(), route.partial());
                 let (expanded, open) = route.searched().unwrap_or_default();
-                let (height, drops) = (route.height(), observed.4.vertical.airborne.is_some());
+                let (height, drops) = (route.height(), observed.3.vertical.airborne.is_some());
                 let reach = route.reach();
                 let timing = route.search_timing().unwrap_or_default();
                 let planned = Planned::of(route.planned());
@@ -339,7 +339,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     true,
                     (feet, height),
                     script.following,
-                    &observed.4,
+                    &observed.3,
                     world,
                     real.now(),
                 );
@@ -367,12 +367,12 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     return false;
                 }
                 RouteStep::Stalled => {
-                    let refused = observed.4.sample.refused.as_deref();
+                    let refused = observed.3.sample.refused.as_deref();
                     log_stall(
                         false,
                         (feet, height),
                         script.following,
-                        &observed.4,
+                        &observed.3,
                         world,
                         real.now(),
                     );
@@ -402,7 +402,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                         .unwrap_or(DoorWait::new(id));
                     let open = door.and_then(eq_client_core::doors::Door::active_endpoint);
                     let hinge = observed
-                        .6
+                        .5
                         .as_ref()
                         .and_then(|hinges| hinges.0.get(&id).copied());
                     match wait.act(open, hinge, within_use, now) {
@@ -462,7 +462,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                                 &crate::scene_collision::player_view(
                                     world,
                                     bare_terrain.as_deref(),
-                                    observed.9.as_deref(),
+                                    observed.8.as_deref(),
                                     &*online,
                                 ),
                                 feet,

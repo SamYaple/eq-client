@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     ViewerSettings,
     chat::ChatState,
-    combat::{self, CombatState},
+    combat,
     hud::{hotbar::Bindings, messages::Messages},
     online::{OnlineState, testing},
     options::OptionsState,
@@ -51,7 +51,6 @@ fn world_with_theme() -> (App, Receiver<ClientCommand>) {
         .init_resource::<ViewerSettings>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<OptionsState>()
-        .init_resource::<CombatState>()
         .init_resource::<ChatState>()
         .init_resource::<Bindings>()
         .init_resource::<Sounds>()

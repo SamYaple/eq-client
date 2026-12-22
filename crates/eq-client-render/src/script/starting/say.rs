@@ -53,7 +53,7 @@ pub(super) fn said(frame: Frame<'_, '_, '_>, step: &Step, single_step: bool) {
                 return;
             }
             let qol = observed
-                .9
+                .8
                 .as_ref()
                 .map_or_else(Default::default, |options| options.options.qol);
             // The line runs exactly as a typed one, stamped with the script's

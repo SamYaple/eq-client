@@ -781,7 +781,7 @@ impl InventoryState {
         let world_container = online.world().container().is_some();
         if self.demo {
             return Ok(InventoryActor {
-                bank_access: self.bank_open,
+                bank_access: self.bank_open(online.world()),
                 dual_wield: None,
                 deity: None,
                 class: Some(1),
@@ -797,7 +797,7 @@ impl InventoryState {
             .player()
             .context("Character data is unavailable")?;
         Ok(InventoryActor {
-            bank_access: self.bank_open,
+            bank_access: self.bank_open(online.world()),
             deity: player.deity,
             dual_wield: player
                 .skills
@@ -852,7 +852,7 @@ impl InventoryState {
             slot.is_equipment()
                 || slot.is_carried()
                 || slot == InventorySlot::CURSOR
-                || (self.bank_open && slot.is_personal_bank())
+                || (slot.is_personal_bank() && self.bank_open(online.world()))
                 || (slot.is_trade() && slot.0 - 3000 < i32::from(trade_slots))
                 || (slot.is_world() && online.world().container().is_some()),
             "This slot is view only"

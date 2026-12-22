@@ -540,7 +540,7 @@ mod tests {
         bank_stack.stack_count = Some(12);
         let mut online = OnlineState::new(false);
         crate::online::testing::inventory(&mut online, InventoryUpdate::Snapshot(items));
-        state.bank_open = true;
+        state.preview(true);
         state.tab = Tab::Bank;
         state.select_split(InventorySlot(2000), online.world().inventory());
         let mut app = App::new();

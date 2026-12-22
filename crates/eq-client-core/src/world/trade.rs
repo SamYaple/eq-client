@@ -22,6 +22,8 @@ pub const fn uses_titanium_trade_rules(generation: crate::GameDialect) -> bool {
 pub struct Loot {
     /// The corpse.
     pub corpse_id: u16,
+    /// Its name as the player saw it when they opened it.
+    pub name: String,
     /// Whether the server granted this corpse's opening request. This does
     /// not require an item or a completed listing, and proves no delivery.
     pub granted: bool,
@@ -57,11 +59,22 @@ impl LootContinuation {
     }
 }
 
+/// What the player buys from a merchant or sells to one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Goods {
+    /// One of the merchant's wares, by list slot.
+    Ware(u32),
+    /// One of the player's carried items, by its place.
+    Carried(i32),
+}
+
 /// A merchant the player is trading with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Merchant {
     /// The merchant.
     pub merchant_id: u16,
+    /// Their name as the player saw it when the shop opened.
+    pub name: String,
     /// What they sell, by list slot.
     pub stock: BTreeMap<u32, MerchantItem>,
     /// The price rate the server gave when the merchant opened, which the
@@ -232,7 +245,12 @@ impl Trade {
     /// answering the player's request, or refuses; the stock and the close
     /// are news of the merchant open. The session takes a purchase's price
     /// from the purse. False when the news is of no open merchant.
-    pub(super) fn merchant(&mut self, update: &MerchantUpdate, revision: u64) -> bool {
+    pub(super) fn merchant(
+        &mut self,
+        update: &MerchantUpdate,
+        revision: u64,
+        name: impl FnOnce(u16) -> String,
+    ) -> bool {
         if let MerchantUpdate::Opened {
             merchant_id,
             accepted,
@@ -244,6 +262,7 @@ impl Trade {
             self.merchant_slots.clear();
             self.merchant = accepted.then(|| Merchant {
                 merchant_id: *merchant_id,
+                name: name(*merchant_id),
                 stock: BTreeMap::new(),
                 rate: *rate,
             });

@@ -254,7 +254,7 @@ pub(crate) fn fill(
                     })
                     .and_then(|rank| titles.0.as_ref()?.aa_description(rank.desc_sid));
                 let mut words = description.unwrap_or_default().to_owned();
-                state.append_feedback(&mut words, AA, session);
+                state.append_feedback(&mut words, world, AA, session);
                 Some(words)
             }
         }

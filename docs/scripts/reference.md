@@ -354,6 +354,14 @@ or occluded. The counters are independent of damage and inventory.
   still awaiting a matching answer. Wait for an answer or a new admission
   before attempting another scripted interaction. Check `loot.listed` for a
   received corpse listing.
+  `busy` says whether a corpse, a shop, a purchase or sale, an exchange, a
+  container, training or a moving item is still open or unsettled. While it
+  is true, `/loot` does nothing and `interact` is refused; `interact` is also
+  refused while a shop asked for has not answered or the bank window is open.
+  `requests` lists
+  what still waits for an answer, in the order asked: `asked` is `corpse`,
+  `loot`, `shop`, `trade` or `purchase`, and `stage` is `queued`, `submitted` or
+  `unanswered`. An unanswered trade may still have happened.
   Total row counts reveal truncation. The report also shows the coins offered
   on each side of an open exchange. Check the ordinary report's item and
   purse fields for delivery and final balances.

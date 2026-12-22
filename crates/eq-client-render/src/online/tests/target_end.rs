@@ -1,6 +1,6 @@
 //! Normal receive → core change → quiet attack-off, including a full queue.
 use super::*;
-use crate::{combat::CombatState, outbox::Outbox};
+use crate::outbox::Outbox;
 use eq_client_core::{ClientCommand, Death};
 use eq_client_core::{combat::CombatCommand, stamp::Stamp, stamp::Stamped};
 
@@ -26,7 +26,10 @@ fn target_death_and_despawn_send_one_quiet_off_and_do_not_resume_idle_swings() {
                 online.select_target(Some(9));
             }
             app.update(); // Establish the ordinary combat admission first.
-            app.world_mut().resource_mut::<CombatState>().auto_attack = true;
+            app.world_mut()
+                .resource_mut::<OnlineState>()
+                .world
+                .attack_sent(true);
             if full {
                 commands
                     .try_send(ClientCommand::Combat(
@@ -47,7 +50,7 @@ fn target_death_and_despawn_send_one_quiet_off_and_do_not_resume_idle_swings() {
             };
             updates.send(WorldUpdate::Game(event)).unwrap();
             app.update();
-            assert!(!app.world().resource::<CombatState>().auto_attack);
+            assert!(!world(&app).attack().on());
             assert_eq!(world(&app).target().selected, None);
             if full {
                 assert!(matches!(

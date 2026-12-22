@@ -15,11 +15,10 @@ mod load_tests;
 pub(super) fn shown_now(
     shows: Shows,
     world: &eq_client_core::world::ClientWorld,
-    combat: &crate::combat::CombatState,
     trade: &crate::trade::TradeState,
 ) -> Option<bool> {
     Some(match shows {
-        Shows::Attacking => combat.auto_attack,
+        Shows::Attacking => world.attack().on(),
         Shows::WhilePetSits(sits) => {
             let pet_sits = world
                 .pet()
@@ -35,7 +34,10 @@ pub(super) fn shown_now(
             sits == seated
         }
         Shows::WhileSelling(selling) => {
-            matches!(trade.chosen(), Some(crate::trade::Chosen::Carried(_))) == selling
+            matches!(
+                trade.chosen(),
+                Some(eq_client_core::world::Goods::Carried(_))
+            ) == selling
         }
         Shows::PetBuff(slot) => world
             .pet_buffs()
@@ -100,8 +102,7 @@ pub(crate) fn show(
     online: Res<crate::online::OnlineState>,
     labels: LabelResources<'_>,
     (breath, real): (Res<crate::breath::State>, crate::real_clock::RealClock),
-    (combat, trade, book, requests): (
-        Res<crate::combat::CombatState>,
+    (trade, book, requests): (
         Res<crate::trade::TradeState>,
         Res<crate::spellbook::BookView>,
         Res<crate::hud::action_bar::ActionRequests>,
@@ -118,7 +119,7 @@ pub(crate) fn show(
             .unwrap_or(tint.1);
     }
     let estimate = labels.0.resource_estimate;
-    show_boxes(&mut boxes, world, &combat, &trade);
+    show_boxes(&mut boxes, world, &trade);
     fill_gauges(&mut fills, world, (estimate, &requests), &breath, now);
     for (tint, mut image) in &mut lines {
         let ratio = lines_source(world, (estimate, &requests), tint.0, now);
@@ -166,7 +167,7 @@ fn show_labels(
                     .map_or_else(String::new, |coins| coins.of(coin).to_string()),
                 None,
             ),
-            Shows::Banker => (inventory.banker().to_owned(), None),
+            Shows::Banker => (inventory.banker(world), None),
             Shows::PracticePoints => (crate::training::practice_points(world), None),
             Shows::Corpse | Shows::Merchant | Shows::ChosenName | Shows::ChosenPrice => (
                 trading_text(
@@ -309,11 +310,10 @@ fn lines_fraction(fraction: f32) -> f32 {
 fn show_boxes(
     boxes: &mut Query<(&Shows, &mut Visibility)>,
     world: &eq_client_core::world::ClientWorld,
-    combat: &crate::combat::CombatState,
     trade: &crate::trade::TradeState,
 ) {
     for (shows, mut visibility) in boxes {
-        let Some(shown) = shown_now(*shows, world, combat, trade) else {
+        let Some(shown) = shown_now(*shows, world, trade) else {
             continue;
         };
         visibility.set_if_neq(if shown {
@@ -357,21 +357,26 @@ pub(super) fn trading_text(
         })
     };
     match shows {
-        Shows::Corpse => trade.corpse().unwrap_or_default().to_owned(),
-        Shows::Merchant => trade.merchant().unwrap_or_default().to_owned(),
+        Shows::Corpse => world
+            .loot()
+            .map(|loot| loot.name.clone())
+            .unwrap_or_default(),
+        Shows::Merchant => crate::trade::shop_name(world).to_owned(),
         Shows::ChosenName => chosen().map_or_else(String::new, |(item, _)| {
             quantity.map_or_else(
                 || item.details.name.clone(),
                 |count| format!("{} x{count}", item.details.name),
             )
         }),
-        Shows::ChosenPrice if trade.merchant_status().is_some() => {
-            trade.merchant_status().unwrap_or_default().into()
+        Shows::ChosenPrice if crate::trade::merchant_status(world).is_some() => {
+            crate::trade::merchant_status(world)
+                .unwrap_or_default()
+                .into()
         }
         Shows::ChosenPrice => match (trade.prices(), trade.chosen(), chosen()) {
             (Some(prices), Some(kind), Some((_, Some(price)))) => price_text(
                 prices,
-                matches!(kind, crate::trade::Chosen::Ware(_)),
+                matches!(kind, eq_client_core::world::Goods::Ware(_)),
                 price,
                 messages,
             ),

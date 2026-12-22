@@ -268,7 +268,7 @@ pub(crate) fn frames(
     if settings.0.eq_directory.is_none() {
         return;
     }
-    if !state.bank_open() {
+    if !state.bank_open(online.world()) {
         shown.close(WindowId::Bank);
     }
     let items = online.world().inventory().items();

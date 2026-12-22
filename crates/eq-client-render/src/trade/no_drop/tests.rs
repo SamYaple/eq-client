@@ -1,8 +1,9 @@
-use super::super::{Action, LootWindow, TradeState, input};
+use super::super::{Action, TradeState, input};
 use super::*;
 use crate::online::{OnlineState, testing};
 use eq_client_core::{
-    SpawnKind, SpawnState, WorldEvent, WorldUpdate, loot::LootUpdate, world::NoSpells,
+    ClientCommand, SpawnKind, SpawnState, WorldEvent, WorldUpdate, loot::LootUpdate,
+    world::NoSpells,
 };
 use eq_client_core::{loot::LootCommand, stamp::Stamped};
 use std::sync::mpsc::Receiver;
@@ -95,12 +96,6 @@ fn app(loot: InventoryItem, choice: LootNoDrop) -> (App, Receiver<ClientCommand>
     let mut options = OptionsState::default();
     options.options.loot_no_drop = choice;
     app.insert_resource(TradeState {
-        loot: Some(LootWindow {
-            name: "Corpse".into(),
-            opening: None,
-            pending: None,
-            loot_all: false,
-        }),
         ..TradeState::default()
     })
     .insert_resource(world(loot))
@@ -309,8 +304,14 @@ fn taking_all_leaves_an_item_that_asks_and_keeps_the_window() {
     app.update();
     assert!(sent.try_recv().is_err());
     assert_eq!(asked(&app), None);
-    let trade = app.world().resource::<TradeState>();
-    assert!(trade.loot.as_ref().is_some_and(|window| !window.loot_all));
+    assert!(!app.world().resource::<TradeState>().loot_all);
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .loot()
+            .is_some()
+    );
 }
 
 fn lines(app: &App) -> Vec<String> {

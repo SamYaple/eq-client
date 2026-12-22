@@ -2898,7 +2898,6 @@ fn repeated_default_consider_key_responses_reach_history_and_render_as_distinct_
     app.insert_resource(crate::hud::messages::Messages::parse(
         "EQST0002\n0 0\n13063 synthetic command prompt\n12240 synthetic received prompt\n",
     ))
-    .init_resource::<crate::combat::CombatState>()
     .init_resource::<crate::options::OptionsState>()
     .add_systems(
         Update,

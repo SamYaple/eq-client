@@ -97,194 +97,11 @@ pub(super) fn ranged_command(
     ))))
 }
 
-/// Local request state; nothing here claims the server accepted a request.
-#[derive(Resource, Default)]
-pub(super) struct CombatState {
-    /// Whether this client last asked the server to auto-attack.
-    pub auto_attack: bool,
-    /// How far each hand is through its swing while auto attack is on with
-    /// no one to swing at.
-    idle: IdleSwings,
-    /// The zone session auto attack was asked of.
-    session_id: Option<u64>,
-    /// Auto attack the client turned off on its own, as the player stopped
-    /// standing or died, whose off has not left yet: the session follows
-    /// only a toggle it was sent, so the off goes again until it leaves.
-    off_unsent: bool,
-    /// The unsent off says nothing when it leaves: the Feign Death press
-    /// turns auto attack off without a line (read R19b 3; the 0x117 line of
-    /// its second call is not modelled, recording checklist 6.455).
-    off_quiet: bool,
-    /// The last auto attack toggle that left for a session. The Titanium
-    /// program's character tick (0x422198) sends `OP_AutoAttack` whenever
-    /// its flag differs from the last value it sent (\[0x79db92\], which
-    /// only the tick writes), so a zone change that turned the flag off
-    /// sends the off on the first tick in play (read R49-32). Nothing else
-    /// writes it, so it outlasts a camp and a new login in the same run.
-    /// None until a toggle has left.
-    last_sent: Option<bool>,
-    /// The assist answers seen ([`eq_client_core::world::ClientWorld::assist_answer`]).
-    seen_assists: u32,
-    /// Explicit attack-on intent, independent of duplicate packet suppression.
-    positioning_intent: u64,
-    /// The spawn an assist answer named while Attack On Assist was on, and
-    /// when: auto attack starts once the target is that spawn.
-    assist_attack: Option<(u16, std::time::Instant)>,
-}
-
-/// How long an assist answer waits for its target to take before Attack
-/// On Assist lets it go: the program starts the attack in the same step it
-/// sets the target (0x45f40a, read R49-8 d), and the target system here
-/// runs within a frame or two.
-const ASSIST_ATTACK_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
-
-impl CombatState {
-    pub(super) const fn positioning_intent(&self) -> u64 {
-        self.positioning_intent
-    }
-    /// Only an attack requested in this admission may drive positioning.
-    pub(super) fn requested_in(&self, session: Option<u64>) -> bool {
-        self.auto_attack && session.is_some() && self.session_id == session
-    }
-
-    /// Forgets the admission's requests, keeping only the tick's comparison.
-    /// From the Titanium program (0x422198, read R49-32), only its character
-    /// tick writes \[0x79db92\], so it outlasts a camp and a new login in the
-    /// same run. A fresh client still starts with no toggle sent.
-    pub(super) fn reset(&mut self) {
-        *self = Self {
-            last_sent: self.last_sent,
-            ..Self::default()
-        };
-    }
-
-    /// Arms Attack On Assist for a new assist answer that names a target,
-    /// when the option is `on`: the answer that sets the target starts auto
-    /// attack. The program's attack block \[0x92384c\] is unread; the attack
-    /// press's own refusals stand in for it (checklist 6.490).
-    fn follow_assists(
-        &mut self,
-        world: &eq_client_core::world::ClientWorld,
-        on: bool,
-        now: std::time::Instant,
-    ) {
-        let (answers, assisted) = world.assist_answer();
-        if self.seen_assists != answers {
-            self.seen_assists = answers;
-            self.assist_attack = assisted.filter(|_| on).map(|id| (id, now));
-        }
-    }
-
-    /// A new zone session starts with auto attack off. The Titanium
-    /// program's zone change turns it off without a word or a send
-    /// (0x4a7cd3 and 0x4a861d call 0x4a2f7a(0)), and its tick then sends
-    /// the off, quietly, once the player is in play in the new zone, if the
-    /// last value sent was on (read R49-32). `tick_sends` says the installed
-    /// client's tick does that. The Mac-era and `RoF2` programs' ticks are
-    /// unread, so they send nothing, as before (checklist 6.625).
-    fn follow_session(&mut self, session_id: Option<u64>, tick_sends: bool) {
-        if self.session_id != session_id {
-            self.session_id = session_id;
-            self.auto_attack = false;
-            self.off_unsent = tick_sends && self.last_sent == Some(true);
-            self.off_quiet = self.off_unsent;
-            self.idle = IdleSwings::default();
-        }
-    }
-
-    /// Turns auto attack off without a line, as the Titanium Feign Death
-    /// press does. The off still goes to the session, which follows only a
-    /// toggle it was sent; whatever the program's own sender does is unread
-    /// (recording checklist 6.455).
-    pub(super) fn end_quietly(&mut self) {
-        if self.auto_attack {
-            self.auto_attack = false;
-            self.off_unsent = true;
-            self.off_quiet = true;
-        }
-    }
-}
-
-/// How far the primary and secondary hands are through their swings, in
-/// seconds.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct IdleSwings([f32; 2]);
-
-impl IdleSwings {
-    /// Moves each hand `seconds` on through a swing of its delay, if it
-    /// swings, and says how many swings came due: at most one a hand.
-    fn advance(&mut self, seconds: f32, delays: [Option<f32>; 2]) -> usize {
-        let mut due = 0;
-        for (elapsed, delay) in self.0.iter_mut().zip(delays) {
-            let Some(delay) = delay.filter(|delay| delay.is_finite() && *delay > 0.0) else {
-                *elapsed = 0.0;
-                continue;
-            };
-            *elapsed += seconds.max(0.0);
-            if *elapsed >= delay {
-                *elapsed = (*elapsed - delay) % delay;
-                due += 1;
-            }
-        }
-        due
-    }
-}
-
-/// How long each hand's swing takes, in seconds: the primary's weapon's
-/// delay, or the bare hand's with none; the secondary's weapon's, with no
-/// swing there without one. An item's delay is in tenths of a second, as
-/// the program's strike timer takes it; haste is not applied (recording
-/// checklist 6.356).
-fn swing_delays(
-    inventory: &eq_client_core::inventory::Inventory,
-    bare_hand_tenths: u32,
-) -> [Option<f32>; 2] {
-    use eq_client_core::inventory::InventorySlot;
-    let delay = |slot: i32| {
-        let item = inventory.items().get(&InventorySlot(slot))?;
-        let stat = item
-            .details
-            .stats
-            .iter()
-            .find(|stat| stat.label == "Delay")?;
-        u16::try_from(stat.value)
-            .ok()
-            .filter(|tenths| *tenths > 0)
-            .map(|tenths| f32::from(tenths) / 10.0)
-    };
-    #[allow(clippy::cast_precision_loss)] // A few hundred at most.
-    let bare = bare_hand_tenths as f32 / 10.0;
-    [Some(delay(13).unwrap_or(bare)), delay(14)]
-}
-
 pub(super) fn capitalized(text: &str) -> String {
     let mut characters = text.chars();
     characters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(characters).collect()
     })
-}
-
-/// Whether the assist answer's target, armed under Attack On Assist, has
-/// just taken, so the attack starts now: not on the player, not already
-/// attacking. The arm ends when it takes or after [`ASSIST_ATTACK_WAIT`].
-fn assisted_attack(
-    combat: &mut CombatState,
-    world: &eq_client_core::world::ClientWorld,
-    own_id: u16,
-    now: std::time::Instant,
-) -> bool {
-    let Some((id, since)) = combat.assist_attack else {
-        return false;
-    };
-    if now.saturating_duration_since(since) > ASSIST_ATTACK_WAIT {
-        combat.assist_attack = None;
-        return false;
-    }
-    if world.target().selected != Some(id) {
-        return false;
-    }
-    combat.assist_attack = None;
-    !combat.auto_attack && id != own_id
 }
 
 /// Handles the configured consider, hail and auto-attack keys, as well as
@@ -293,10 +110,9 @@ fn assisted_attack(
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn input(
     keys: super::keys::Keys,
-    online: Res<super::online::OnlineState>,
+    mut online: ResMut<super::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
     messages: Res<Messages>,
-    mut combat: ResMut<CombatState>,
     mut chat: ResMut<super::chat::ChatState>,
     settings: Res<crate::ViewerSettings>,
     (attack_button, bar_clicks, bindings, options): (
@@ -308,20 +124,16 @@ pub(super) fn input(
     real: crate::real_clock::RealClock,
 ) {
     use super::keys::Act;
-    let world = online.world();
     let requests = std::mem::take(&mut chat.attack_asked);
     let considerations = std::mem::take(&mut chat.consider_asked);
-    combat.follow_session(
-        world.session_id(),
-        crate::generations::dialect(world.generation()).combat_ticks_read,
-    );
     // AttackOnAssist, on a client that runs R46's forms (read R49-8 d).
     let on = options
         .as_ref()
         .is_some_and(|options| options.options.attack_on_assist)
         && settings.0.installed_client.runs_r46_forms();
-    combat.follow_assists(world, on, real.now());
-    let Some(player) = world.player() else {
+    let ticks = crate::generations::dialect(online.world().generation()).combat_ticks_read;
+    online.world.follow_attack(ticks, on, real.now());
+    let Some(own_id) = online.world().player().map(|player| player.spawn_id) else {
         return;
     };
     let attack = |enabled| {
@@ -329,73 +141,44 @@ pub(super) fn input(
             ClientCommand::Combat(stamp.on(CombatCommand::AutoAttack { enabled }))
         }
     };
-    let spawn = online
-        .world()
-        .target()
-        .selected
-        .filter(|id| *id != player.spawn_id)
-        .and_then(|id| world.spawn(id).map(|spawn| (id, &spawn.state)));
     let toggle = settings.0.installed_client.attack_toggle();
-    let posture = world
-        .posture(player.spawn_id)
-        .filter(|posture| *posture != PostureState::Standing);
-    // Titanium keeps attacking through a sit, a duck or a lie, the server
-    // deciding the swings (read R19cd 3); its Feign Death press turns
-    // auto attack off on its own ([`CombatState::end_quietly`]). The
-    // Mac-era client's program is unread, so it keeps the earlier rule and
-    // stops attacking when the player stops standing (checklist 6.455).
-    // Received target death/despawn ends attack through the world's change
-    // notification. Plain target changes have a separate native tick rule.
-    let live = world.connected() && !world.is_dead();
-    let posture_ends = world.generation().posture_ends_attack() && posture.is_some();
-    if combat.auto_attack && (!live || posture_ends) {
-        combat.auto_attack = false;
-        combat.off_unsent = world.connected();
-    }
+    let live = online.world().connected() && !online.world().is_dead();
+    online.world.end_attack();
     // A full queue to the session is the one refusal that passes: the off
     // goes again each frame until it leaves, so the session never stays
     // attacking while the host shows it off. Any other refusal means the
     // session cannot be attacking on this connection.
-    // Only in play: the program's tick runs there (read R49-32).
-    if combat.off_unsent && world.connected() {
-        match outbox.try_post(world, attack(false)) {
+    if online.world().attack_off_waits() {
+        match outbox.try_post(online.world(), attack(false)) {
             Ok(()) => {
-                combat.off_unsent = false;
-                combat.last_sent = Some(false);
-                if !std::mem::take(&mut combat.off_quiet) {
+                if online.world.attack_off_left() {
                     chat.history.push(toggle_line(toggle, false, &messages));
                 }
             }
             Err(crate::outbox::Refusal::Busy) => (),
-            Err(_) => {
-                combat.off_unsent = false;
-                combat.off_quiet = false;
-            }
+            Err(_) => online.world.attack_off_void(),
         }
     }
-    if assisted_attack(&mut combat, world, player.spawn_id, real.now())
+    if online.world.take_assisted_attack(real.now())
         && live
-        && posture.is_none()
-        && outbox.post(world, attack(true)).is_ok()
+        && standing(online.world(), own_id)
+        && outbox.post(online.world(), attack(true)).is_ok()
     {
-        combat.auto_attack = true;
-        combat.last_sent = Some(true);
-        combat.idle = IdleSwings::default();
+        online.world.attack_sent(true);
         chat.history.push(toggle_line(toggle, true, &messages));
     }
     if live {
         for (stamp, choice) in requests {
-            if Some(stamp.session_id) == world.session_id() {
+            if Some(stamp.session_id) == online.world().session_id() {
                 let enabled = match choice {
-                    AttackChoice::Toggle => !combat.auto_attack,
+                    AttackChoice::Toggle => !online.world().attack().on(),
                     AttackChoice::Set(enabled) => enabled,
                 };
                 set_attack(
                     enabled,
                     Some(stamp),
-                    world,
+                    &mut online,
                     &outbox,
-                    &mut combat,
                     &mut chat,
                     &messages,
                     toggle,
@@ -403,6 +186,12 @@ pub(super) fn input(
             }
         }
     }
+    let world = online.world();
+    let spawn = world
+        .target()
+        .selected
+        .filter(|id| *id != own_id)
+        .and_then(|id| world.spawn(id).map(|spawn| (id, &spawn.state)));
     if live {
         for (stamp, target_id) in considerations {
             if Some(stamp.session_id) != world.session_id() {
@@ -411,10 +200,7 @@ pub(super) fn input(
             if let Some(target_id) = target_id {
                 let _ = outbox.send(
                     world,
-                    ClientCommand::Combat(stamp.on(CombatCommand::Consider {
-                        own_id: player.spawn_id,
-                        target_id,
-                    })),
+                    ClientCommand::Combat(stamp.on(CombatCommand::Consider { own_id, target_id })),
                 );
             } else {
                 // Each typed command gets its local answer; a selected target's
@@ -435,10 +221,7 @@ pub(super) fn input(
         match spawn {
             Some((target_id, _)) => {
                 let _ = outbox.post(world, |stamp| {
-                    ClientCommand::Combat(stamp.on(CombatCommand::Consider {
-                        own_id: player.spawn_id,
-                        target_id,
-                    }))
+                    ClientCommand::Combat(stamp.on(CombatCommand::Consider { own_id, target_id }))
                 });
             }
             None => {
@@ -474,18 +257,24 @@ pub(super) fn input(
         == Some(super::hud::hotbar::Action::Attack);
     let pressed = keys.pressed(Act::Attack) || attack_button.iter().next().is_some() || bar_attack;
     if pressed {
-        let enabled = !combat.auto_attack;
+        let enabled = !online.world().attack().on();
         set_attack(
             enabled,
             None,
-            world,
+            &mut online,
             &outbox,
-            &mut combat,
             &mut chat,
             &messages,
             toggle,
         );
     }
+}
+
+/// Whether this spawn stands, as one without a reported posture does.
+fn standing(world: &eq_client_core::world::ClientWorld, spawn_id: u16) -> bool {
+    world
+        .posture(spawn_id)
+        .is_none_or(|posture| posture == PostureState::Standing)
 }
 
 /// All manual attack actions use the same posture, self-target and outbox
@@ -494,26 +283,24 @@ pub(super) fn input(
 fn set_attack(
     enabled: bool,
     stamp: Option<crate::outbox::Stamp>,
-    world: &eq_client_core::world::ClientWorld,
+    online: &mut super::online::OnlineState,
     outbox: &crate::outbox::Outbox,
-    combat: &mut CombatState,
     chat: &mut super::chat::ChatState,
     messages: &Messages,
     toggle: eq_client_assets::ui::AttackToggle,
 ) {
-    if enabled == combat.auto_attack {
+    let world = online.world();
+    if enabled == world.attack().on() {
         if enabled
-            && combat.requested_in(world.session_id())
+            && world.attack().requested_in(world.session_id())
             && world.player().is_some_and(|player| {
-                world
-                    .posture(player.spawn_id)
-                    .is_none_or(|posture| posture == PostureState::Standing)
+                standing(world, player.spawn_id)
                     && !(toggle.self_target.is_some()
                         && world.target().selected == Some(player.spawn_id))
             })
             && outbox.stamp(world).is_ok()
         {
-            combat.positioning_intent = combat.positioning_intent.saturating_add(1);
+            online.world.attack_meant();
         }
         return;
     }
@@ -547,12 +334,10 @@ fn set_attack(
     {
         return;
     }
-    combat.auto_attack = enabled;
+    online.world.attack_sent(enabled);
     if enabled {
-        combat.positioning_intent = combat.positioning_intent.saturating_add(1);
+        online.world.attack_meant();
     }
-    combat.last_sent = Some(enabled);
-    combat.idle = IdleSwings::default();
     chat.history.push(toggle_line(toggle, enabled, messages));
 }
 
@@ -564,10 +349,9 @@ fn set_attack(
 /// (recording checklist 6.357).
 pub(super) fn idle_swings(
     time: Res<Time>,
-    online: Res<super::online::OnlineState>,
+    mut online: ResMut<super::online::OnlineState>,
     settings: Res<crate::ViewerSettings>,
     messages: Res<Messages>,
-    mut combat: ResMut<CombatState>,
     mut chat: ResMut<super::chat::ChatState>,
 ) {
     let world = online.world();
@@ -579,12 +363,14 @@ pub(super) fn idle_swings(
             Some(id) if id == player.spawn_id => Some((idle, idle.self_target)),
             Some(_) => None,
         });
-    let Some((idle, id)) = line.filter(|_| combat.auto_attack && world.connected()) else {
-        combat.idle = IdleSwings::default();
+    let Some((idle, id)) = line.filter(|_| world.attack().on() && world.connected()) else {
+        online.world.rest_hands();
         return;
     };
-    let delays = swing_delays(world.inventory(), idle.bare_hand_tenths);
-    for _ in 0..combat.idle.advance(time.delta_secs(), delays) {
+    let due = online
+        .world
+        .idle_swings(time.delta_secs(), idle.bare_hand_tenths);
+    for _ in 0..due {
         let mut said = super::chat::system_line(messages.said(id, &[]));
         said.message_type = Some(idle.line_type);
         chat.history.push(said);

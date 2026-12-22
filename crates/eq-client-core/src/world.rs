@@ -2,17 +2,21 @@
 //! connection, the admission, the player, their belongings and the zone
 //! around them.
 //!
-//! Updates from the session are its only writer, applied by
-//! [`ClientWorld::apply`], and each reset has one reason, which decides what
-//! is forgotten. Nothing here draws, so any front end can host the world and
-//! its rules are tested without one.
+//! News from the session writes it, applied by [`ClientWorld::apply`], and so
+//! do the player's own acts: what they asked for that still waits
+//! ([`Requests`]), their auto attack ([`AutoAttack`]) and the windows they
+//! close. Each reset has one reason, which decides what is forgotten. Nothing
+//! here draws, so any front end can host the world and its rules are tested
+//! without one.
 
 mod abilities;
 mod admission;
 mod answers;
 mod assist;
+mod attack;
 mod bazaar;
 mod belongings;
+mod buying;
 mod camping;
 mod cast_begin;
 mod casting;
@@ -44,6 +48,7 @@ mod place;
 mod popup;
 mod raid;
 mod read;
+mod requests;
 mod ruleset;
 mod spell_impact;
 mod spellbook;
@@ -56,7 +61,9 @@ mod vitals;
 mod who;
 mod zone;
 
+pub use attack::AutoAttack;
 pub use bazaar::{BazaarRequest, BazaarSearch, BazaarStatus};
+pub use buying::{Purchase, PurchaseEnd};
 pub use cast_begin::{BeginSpell, OtherCastBegin};
 pub use casting::{CastNews, Casting, Cooldowns, NoSpells, SpellCatalog, SpellTiming};
 pub use changes::{Changes, Ignored, Moved, Reply, Reset};
@@ -72,10 +79,13 @@ pub use notice::{
     ChannelLine, DuelNotice, InterruptPrint, ListingNotice, Notice, OtherCaster, Party, YellBearing,
 };
 pub use raid::{Raid, RaidNotice, RaidRank};
+pub use requests::{Asked, Request, Requests, Stage, TradeNews, Waiting};
 pub use spell_impact::{SpellImpact, SpellImpactFilter, SpellImpactLine};
 pub use target::Target;
 pub use tracking::{TrackWindow, track_color};
-pub use trade::{Asker, Exchange, Loot, LootContinuation, Merchant, uses_titanium_trade_rules};
+pub use trade::{
+    Asker, Exchange, Goods, Loot, LootContinuation, Merchant, uses_titanium_trade_rules,
+};
 pub use vitals::{HpGauge, ReportedHp, Vitals};
 pub use who::{GuildStatus, ZonePlayer};
 
@@ -316,6 +326,8 @@ pub struct ClientWorld {
     /// The spell action flag that says a spell landed on its target, as the
     /// admission says for its server type; None records no landings.
     spell_landing_flag: Option<u8>,
+    /// What the player asked for that waits for its answer.
+    requests: requests::Requests,
     /// The player's own death, the HP at which the server takes them as
     /// dead, and a bleed-out not yet reported.
     dying: dying::Dying,
@@ -343,6 +355,8 @@ pub struct ClientWorld {
     /// auto attack on an answer (`AttackOnAssist`, read R49-8 d) sees each
     /// once.
     assist: assist::Assist,
+    /// The player's auto attack, as this client asked for it.
+    attack: AutoAttack,
     /// The player's raid, its invitation and the raid news on the way.
     raids: raid::Raids,
     /// Item definitions the server sent for inspection.
@@ -404,7 +418,7 @@ impl ClientWorld {
         now: Instant,
         spells: &dyn SpellCatalog,
     ) -> Changes {
-        match update {
+        let mut changes = match update {
             WorldUpdate::Connection(link) => {
                 let mut changes = self.connection(link.connected(), link.ended());
                 changes.notices.push(Notice::Connection {
@@ -442,7 +456,13 @@ impl ClientWorld {
             | WorldUpdate::CheckingFiles(_)
             | WorldUpdate::MovementPacketSnapshot(_)
             | WorldUpdate::PingTimes(_) => Changes::default(),
+        };
+        if !changes.ignored() {
+            changes.merchant_trade = self.follow_trade(update);
         }
+        self.void_requests();
+        self.attack.news(changes.reset, changes.attack_ended);
+        changes
     }
 
     /// Runs the world's clocks: doors the server leaves open swing shut,
@@ -512,6 +532,7 @@ impl ClientWorld {
             skills_revision: self.skills_revision.wrapping_add(1),
             training_revision: self.training_revision.wrapping_add(1),
             merchant_revision: self.merchant_revision.wrapping_add(1),
+            attack: std::mem::take(&mut self.attack),
             ..Self::default()
         };
     }
@@ -573,8 +594,17 @@ impl ClientWorld {
 
     /// The player opened a corpse; the server's word on it arrives as news.
     pub fn open_loot(&mut self, corpse_id: u16) {
+        // Opening even the same corpse again starts over: what was asked of
+        // it before is void.
+        self.requests.end(Asked::Corpse);
+        self.requests.end(Asked::Loot);
+        let name = self
+            .spawn(corpse_id)
+            .map(|spawn| crate::entities::display_name(&spawn.state.name))
+            .unwrap_or_default();
         self.zone.trade.loot = Some(Loot {
             corpse_id,
+            name,
             granted: false,
             items: BTreeMap::new(),
             listed: false,
@@ -584,6 +614,7 @@ impl ClientWorld {
     /// The player is done looting.
     pub fn close_loot(&mut self) {
         self.zone.trade.loot = None;
+        self.void_requests();
     }
 
     /// The target the server's answer to the player's assist names, taken
@@ -703,6 +734,7 @@ impl ClientWorld {
         if self.zone.trade.merchant.take().is_some() {
             self.merchant_revision = self.merchant_revision.wrapping_add(1);
         }
+        self.void_requests();
     }
 
     /// The player asked a character to trade, holding something to hand

@@ -1,12 +1,12 @@
 //! The skin's merchant window (`EQUI_MerchantWnd.xml`): the merchant's
 //! wares in its grid or list, and the item chosen to buy or to sell, with its
 //! picture, name and price, which its Buy and Sell buttons act on.
-use super::{Action, Chosen, TradeState};
+use super::{Action, TradeState};
 use crate::theme;
 use bevy::prelude::*;
 use eq_client_core::{
     inventory::{InventoryItem, InventorySlot},
-    world::ClientWorld,
+    world::{ClientWorld, Goods},
 };
 
 /// How tall each of the list's rows is: as tall as the icon its first
@@ -54,7 +54,7 @@ pub(crate) struct MerchantRows {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Inputs {
     stock: u64,
-    chosen: Option<Chosen>,
+    chosen: Option<Goods>,
 }
 
 /// A catalog cell in a merchant window, using its wire stock slot rather
@@ -117,7 +117,7 @@ fn rows(world: &ClientWorld, trade: &TradeState) -> Vec<Row> {
                     name: ware.item.details.name.clone(),
                     quantity: ware.quantity,
                     price: trade.ware_price(world, ware.price),
-                    chosen: chosen == Some(Chosen::Ware(ware.slot)),
+                    chosen: chosen == Some(Goods::Ware(ware.slot)),
                 })
                 .collect()
         })
@@ -323,12 +323,12 @@ pub(crate) fn chosen<'a>(
     world: &'a ClientWorld,
 ) -> Option<(&'a InventoryItem, Option<u32>)> {
     match trade.chosen()? {
-        Chosen::Ware(slot) => world
+        Goods::Ware(slot) => world
             .merchant()?
             .stock
             .get(&slot)
             .map(|ware| (&ware.item, Some(trade.ware_price(world, ware.price)))),
-        Chosen::Carried(slot) => world
+        Goods::Carried(slot) => world
             .inventory()
             .items()
             .get(&InventorySlot(slot))
@@ -439,9 +439,6 @@ mod tests {
             ],
         );
         app.insert_resource(online);
-        app.world_mut()
-            .resource_mut::<TradeState>()
-            .preview("Corpse", "Merchant");
         let list = app.world_mut().spawn(MerchantRows::new(vec![50.0; 7])).id();
         app.update();
         let first = app.world().get::<Children>(list).unwrap()[0];
@@ -451,12 +448,7 @@ mod tests {
         );
         app.update();
         assert_eq!(app.world().get::<Children>(list).unwrap()[0], first);
-        app.world_mut()
-            .resource_mut::<TradeState>()
-            .merchant
-            .as_mut()
-            .unwrap()
-            .chosen = Some(Chosen::Ware(3));
+        app.world_mut().resource_mut::<TradeState>().chosen = Some(Goods::Ware(3));
         app.update();
         let selected = app.world().get::<Children>(list).unwrap()[0];
         assert_eq!(

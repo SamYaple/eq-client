@@ -6204,8 +6204,10 @@ fn scripted_gem_loot_setup(
     );
     assert!(
         app.world()
-            .resource::<crate::trade::TradeState>()
-            .has_loot_window()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .loot()
+            .is_some()
     );
     assert!(rx.try_recv().is_err());
     scripted_loot_listing(&mut app, 0, false);
@@ -6267,8 +6269,10 @@ fn gem_take_observation(app: &App, ms: u64, button: MouseButton) -> (String, usi
         script.clicked,
         mouse.pressed(button),
         world
-            .resource::<crate::trade::TradeState>()
-            .has_loot_window(),
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .loot()
+            .is_some(),
         online.ability_reply_pending(),
         online
             .inventory()
@@ -6557,8 +6561,10 @@ fn item_then_loot(gap: &str) {
     let draft = app.world().resource::<crate::chat::ChatState>().draft();
     let loot = app
         .world()
-        .resource::<crate::trade::TradeState>()
-        .has_loot_window();
+        .resource::<crate::online::OnlineState>()
+        .world()
+        .loot()
+        .is_some();
     let trace = format!(
         "presses={presses:?} releases={releases:?} chords={chords:?} composing={composing} draft={draft:?} loot={loot} sent={sent:?}"
     );

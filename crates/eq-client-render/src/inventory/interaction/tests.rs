@@ -379,7 +379,7 @@ fn stack_pickup_accepts_the_received_count_in_a_pack_bag_or_open_bank() {
         stack.stack_count = Some(13);
         items.push(stack);
         bench.tell(InventoryUpdate::Snapshot(items));
-        bench.state.bank_open = slot.is_personal_bank();
+        bench.state.demo_banker = slot.is_personal_bank().then_some("Preview banker");
         bench
             .state
             .left_click_slot(slot, false, false, &mut bench.online, &Outbox::new(None));
@@ -859,10 +859,10 @@ fn banking_tracks_nearby_service_and_projects_only_valid_queued_moves() {
     );
     let (tx, rx) = std::sync::mpsc::sync_channel(4);
     let sender = crate::outbox::Outbox::new(Some(tx));
-    state.refresh_bank_access(online);
-    assert!(state.bank_open);
+    state.follow_bank(online.world());
+    assert!(state.bank_open(online.world()));
     // The bank's window names the banker in reach.
-    assert_eq!(state.banker(), "Synthetic banker");
+    assert_eq!(state.banker(online.world()), "Synthetic banker");
     state.click_slot(InventorySlot(2000), false, online, &sender);
     assert!(
         matches!(rx.try_recv().unwrap(), ClientCommand::Inventory(Stamped { command: InventoryCommand::Move(request), .. })
@@ -885,22 +885,22 @@ fn banking_tracks_nearby_service_and_projects_only_valid_queued_moves() {
     );
     state.tab = super::super::Tab::Bank;
     testing::place_axis(online, |position| position.x = 21.0);
-    state.refresh_bank_access(online);
-    assert!(!state.bank_open);
-    assert_eq!(state.banker(), "");
+    state.follow_bank(online.world());
+    assert!(!state.bank_open(online.world()));
+    assert_eq!(state.banker(online.world()), "");
     assert_eq!(state.tab, super::super::Tab::Inventory);
     // Closing the bank never discards a move already submitted to the worker.
     assert!(state.actions.pending.is_some());
     testing::place_axis(online, |position| position.x = 0.0);
-    state.refresh_bank_access(online);
-    assert!(state.bank_open);
+    state.follow_bank(online.world());
+    assert!(state.bank_open(online.world()));
     testing::connect(online, false);
-    state.refresh_bank_access(online);
-    assert!(!state.bank_open);
+    state.follow_bank(online.world());
+    assert!(!state.bank_open(online.world()));
     testing::connect(online, true);
     testing::news(online, [eq_client_core::WorldEvent::Despawn(9)]);
-    state.refresh_bank_access(online);
-    assert!(!state.bank_open);
+    state.follow_bank(online.world());
+    assert!(!state.bank_open(online.world()));
 }
 
 use eq_client_core::{ItemDetails, inventory::InventoryItem};

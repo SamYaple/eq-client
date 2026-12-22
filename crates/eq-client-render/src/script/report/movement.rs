@@ -72,9 +72,9 @@ pub(in crate::script) fn report(
             .last_local_pad()
             .filter(|pad| Some(pad.session_id) == admission)
     );
-    movement_state["surface_clock"] = observed.4.surface_report();
-    movement_state["melee_positioning"] = observed.4.melee_report();
-    movement_state["navigation_mesh"] = observed.7.as_ref().map_or(
+    movement_state["surface_clock"] = observed.3.surface_report();
+    movement_state["melee_positioning"] = observed.3.melee_report();
+    movement_state["navigation_mesh"] = observed.6.as_ref().map_or(
         json!({"zone":world.zone(),"phase":"missing","ready":false}),
         |mesh| {
             mesh.status(
@@ -83,7 +83,7 @@ pub(in crate::script) fn report(
             )
         },
     );
-    movement_state["settings"] = json!(observed.14.as_ref().zip(observed.9.as_ref()).map(
+    movement_state["settings"] = json!(observed.13.as_ref().zip(observed.8.as_ref()).map(
         |(sync, state)| {
             let wanted = eq_client_core::movement::offered_options(&state.options.qol, world);
             sync.report(admission, wanted, now)
@@ -101,9 +101,9 @@ pub(in crate::script) fn report(
             })
             .collect::<Vec<_>>()
     );
-    movement_state["carrier_support"] = json!(observed.4.carrier_support().map(|(sample, pose, position)| json!({ "sample": sample, "accepted_pose": pose, "accepted_position": position })));
+    movement_state["carrier_support"] = json!(observed.3.carrier_support().map(|(sample, pose, position)| json!({ "sample": sample, "accepted_pose": pose, "accepted_position": position })));
     movement_state["controller_carrier_floor"] =
-        controller_floor(observed.4.carrier_floor(), admission, now);
+        controller_floor(observed.3.carrier_floor(), admission, now);
     // Retain this legacy field for existing consumers, with its basis explicit.
     movement_state["carrier_floor_basis"] = json!("session_feet_narrow_probe");
     movement_state["carrier_floor"] = json!(session_position.zip(body.zip(collision)).and_then(

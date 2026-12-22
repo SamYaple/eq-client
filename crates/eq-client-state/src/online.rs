@@ -395,6 +395,15 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
         self.world.select_target(spawn);
     }
 
+    /// A request of the player's left for the session.
+    pub fn asked(
+        &mut self,
+        stamp: eq_client_core::stamp::Stamp,
+        request: eq_client_core::world::Request,
+    ) {
+        self.world.asked(stamp, request);
+    }
+
     /// The player asked to loot this corpse.
     pub fn open_loot(&mut self, corpse_id: u16) {
         self.world.open_loot(corpse_id);

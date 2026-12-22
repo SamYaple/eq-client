@@ -1,7 +1,7 @@
 //! Scene right-clicks reuse the trade/loot paths and otherwise consider the
 //! clicked entity, then, on Titanium, inspect a player (6.644). None of it
 //! changes the target.
-use super::{BANKER_CLASS, MERCHANT_CLASS, TradeState, merchant_reach};
+use super::{BANKER_CLASS, MERCHANT_CLASS, TradeState, merchant_reach, open_shop};
 use crate::{
     online::OnlineState,
     outbox::Outbox,
@@ -112,39 +112,20 @@ impl TradeState {
                     && spawn.revision == revision
             })
             .ok_or("Interaction target changed or is no longer available")?;
-        if self.loot.is_some()
-            || world.loot().is_some()
-            || self.merchant.is_some()
-            || world.merchant().is_some()
-            || self.merchant_pending.is_some()
-            || self.opening_shop(world).is_some()
-            || world.exchange().is_some()
-            || world.container().is_some()
-            || world.pending_container_open().is_some()
-            || world.combining().is_some()
-            || world.training().is_some()
-            || world.inventory_moves_pending()
-            || shown.is_open(WindowId::Bank)
-        {
+        if world.busy() || world.opening_shop().is_some() || shown.is_open(WindowId::Bank) {
             return Err("Close or settle the current transaction before opening another");
         }
         let service = eligible(world, client, id)?;
         let stamp = outbox.stamp(world).map_err(crate::outbox::Refusal::text)?;
         match (service, spawn.state.class) {
-            (Use::Loot(id), _) => {
-                let name = eq_client_core::entities::display_name(&spawn.state.name);
-                self.open_loot(online, outbox, stamp, id, name)
-            }
+            (Use::Loot(id), _) => self.open_loot(online, outbox, stamp, id),
             (Use::Trade(id), Some(ADVENTURE_MERCHANT_CLASS)) => {
                 crate::purchases::open_adventure(world, outbox, id)
             }
-            (Use::Trade(id), Some(MERCHANT_CLASS)) => self.open_shop(
-                world,
-                outbox,
-                stamp,
-                id,
-                world.player().ok_or("Enter the world first")?.spawn_id,
-            ),
+            (Use::Trade(id), Some(MERCHANT_CLASS)) => {
+                let own_id = world.player().ok_or("Enter the world first")?.spawn_id;
+                open_shop(online, outbox, stamp, id, own_id)
+            }
             (Use::Trade(_), Some(BANKER_CLASS)) => {
                 shown.open(WindowId::Bank);
                 Ok(())

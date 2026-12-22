@@ -2,7 +2,7 @@
 use super::{Context, SlotContent, tree};
 use crate::{
     online::{OnlineState, testing},
-    trade::{Action, Chosen, MerchantSlot, TradeState},
+    trade::{Action, MerchantSlot, TradeState},
     windows::WindowId,
 };
 use bevy::prelude::*;
@@ -11,6 +11,7 @@ use eq_client_core::{
     Capability, ClientCommand, Coins, WorldEvent,
     inventory::{InventorySlot, InventoryUpdate},
     merchant::{MerchantItem, MerchantUpdate},
+    world::Goods,
 };
 use std::sync::mpsc::{self, Receiver};
 
@@ -287,7 +288,7 @@ fn merchant_grid_selection_sends_no_purchase_and_never_enters_inventory_input() 
     crate::clicks::testing::click(&mut app, seventh);
     assert_eq!(
         app.world().resource::<TradeState>().chosen(),
-        Some(Chosen::Ware(7))
+        Some(Goods::Ware(7))
     );
     let online = app.world().resource::<OnlineState>();
     assert_eq!(online.world().inventory().items(), &before);
@@ -315,7 +316,7 @@ fn merchant_grid_selection_sends_no_purchase_and_never_enters_inventory_input() 
     crate::clicks::testing::click(&mut app, empty);
     assert_eq!(
         app.world().resource::<TradeState>().chosen(),
-        Some(Chosen::Ware(7))
+        Some(Goods::Ware(7))
     );
     assert!(
         requests.try_recv().is_err(),
@@ -334,7 +335,7 @@ fn merchant_grid_selection_sends_no_purchase_and_never_enters_inventory_input() 
     crate::clicks::testing::click(&mut app, first);
     assert_eq!(
         app.world().resource::<TradeState>().chosen(),
-        Some(Chosen::Ware(0))
+        Some(Goods::Ware(0))
     );
     news(
         &mut app,
@@ -347,7 +348,7 @@ fn merchant_grid_selection_sends_no_purchase_and_never_enters_inventory_input() 
     crate::clicks::testing::click(&mut app, seventh);
     assert_eq!(
         app.world().resource::<TradeState>().chosen(),
-        Some(Chosen::Ware(0))
+        Some(Goods::Ware(0))
     );
     assert!(app.world().get::<Action>(seventh).is_none());
     assert!(
@@ -414,13 +415,15 @@ fn a_new_merchant_row_survives_unrelated_updates_after_a_purchase() {
             quantity: 1,
             price: 12,
         };
-        news(&mut app, [WorldEvent::Merchant(result.clone())]);
         app.world_mut()
             .resource_scope(|world, mut trade: Mut<TradeState>| {
-                let _ = trade.merchant_news(
-                    &WorldUpdate::Game(WorldEvent::Merchant(result)),
-                    world.resource::<OnlineState>().world(),
+                let update = WorldUpdate::Game(WorldEvent::Merchant(result));
+                let changes = world.resource_mut::<OnlineState>().tell(
+                    &update,
+                    std::time::Instant::now(),
+                    &eq_client_core::world::NoSpells,
                 );
+                let _ = trade.merchant_news(&update, changes.merchant_trade);
                 trade.changed();
             });
         app.update();
@@ -428,7 +431,7 @@ fn a_new_merchant_row_survives_unrelated_updates_after_a_purchase() {
         crate::clicks::testing::click(&mut app, next);
         assert_eq!(
             app.world().resource::<TradeState>().chosen(),
-            Some(Chosen::Ware(7))
+            Some(Goods::Ware(7))
         );
         if stock_update {
             news(&mut app, [ware(0, "An unrelated changed ware")]);
@@ -528,7 +531,7 @@ fn merchant_grid_and_list_refuse_a_replaced_ware_before_repaint() {
         crate::clicks::testing::click(&mut app, current);
         assert_eq!(
             app.world().resource::<TradeState>().chosen(),
-            Some(Chosen::Ware(7))
+            Some(Goods::Ware(7))
         );
         assert!(requests.try_recv().is_err());
     }

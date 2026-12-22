@@ -407,7 +407,13 @@ fn right_click_corpse_reuses_the_loot_request() {
             command: LootCommand::Open { corpse_id: 8, .. }
         }))
     ));
-    assert!(app.world().resource::<TradeState>().loot.is_some());
+    assert!(
+        app.world()
+            .resource::<OnlineState>()
+            .world()
+            .loot()
+            .is_some()
+    );
     unchanged_target(&app);
 }
 

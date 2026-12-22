@@ -62,6 +62,8 @@ mod character_select;
 mod chat;
 mod chat_channels;
 mod clicks;
+#[cfg(test)]
+mod closing_frame_tests;
 mod coins;
 mod combat;
 mod combat_abilities;

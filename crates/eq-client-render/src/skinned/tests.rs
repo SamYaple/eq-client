@@ -2787,14 +2787,7 @@ fn the_group_window_shows_each_other_member_in_their_place() {
     assert_eq!(fraction(world, None, 18), None);
     // Empty places, and the pet of a member out of view, are hidden;
     // Invite and Disband show while no invitation waits.
-    let shown = |shows| {
-        shown_now(
-            shows,
-            world,
-            &crate::combat::CombatState::default(),
-            &crate::trade::TradeState::default(),
-        )
-    };
+    let shown = |shows| shown_now(shows, world, &crate::trade::TradeState::default());
     assert_eq!(shown(Shows::Member(1)), Some(true));
     assert_eq!(shown(Shows::Member(2)), Some(false));
     assert_eq!(shown(Shows::MemberPet(0)), Some(true));
@@ -2859,7 +2852,6 @@ fn the_players_pet_gauge_shows_only_while_they_have_a_pet() {
         shown_now(
             Shows::Pet,
             state.world(),
-            &crate::combat::CombatState::default(),
             &crate::trade::TradeState::default(),
         )
     };
@@ -3499,14 +3491,7 @@ fn raid_buttons_run_the_raid_commands_and_the_labels_count_the_raid() {
     assert_eq!(raid_text(Shows::RaidCount, state.world()), "2");
     assert_eq!(raid_text(Shows::RaidLevel, state.world()), "17");
     // In the raid, no invitation waits: Invite and Disband show.
-    let shown = |shows| {
-        shown_now(
-            shows,
-            state.world(),
-            &crate::combat::CombatState::default(),
-            &crate::trade::TradeState::default(),
-        )
-    };
+    let shown = |shows| shown_now(shows, state.world(), &crate::trade::TradeState::default());
     assert_eq!(shown(Shows::WhileRaidInvited(false)), Some(true));
     assert_eq!(shown(Shows::WhileRaidInvited(true)), Some(false));
     assert_eq!(shown(Shows::WhileRaidLocked(false)), Some(true));

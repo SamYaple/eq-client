@@ -250,7 +250,7 @@ fn bags_show_empty_capacity_and_bank_items_are_separate() {
     let packs = visible_slots(&inventory, Tab::Inventory);
     assert!(packs.contains(&InventorySlot(254)));
     assert!(!packs.contains(&InventorySlot(2000)));
-    assert!(!InventoryState::default().bank_open);
+    assert!(!InventoryState::default().bank_open(&ClientWorld::default()));
     assert_eq!(
         visible_slots(&inventory, Tab::Bank),
         (2000..=2007).map(InventorySlot).collect::<Vec<_>>()

@@ -288,7 +288,7 @@ fn loot_grant_reopening_another_corpse_waits_for_its_own_answer() {
         grant(&mut host);
         assert_eq!(frames(&mut host).len(), 1);
         assert_eq!(
-            host.app.world().resource::<TradeState>().corpse(),
+            host.world().loot().map(|loot| loot.name.as_str()),
             Some("SecondCorpse")
         );
     }

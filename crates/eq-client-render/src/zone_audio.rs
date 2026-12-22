@@ -492,7 +492,6 @@ type Tracks<'w, 's> = Query<
 >;
 
 type CombatPlayback<'w> = (
-    Option<Res<'w, super::combat::CombatState>>,
     Option<ResMut<'w, Assets<AudioSource>>>,
     Option<ResMut<'w, Assets<SpatialSound>>>,
 );
@@ -511,7 +510,7 @@ pub(super) fn update(
     music_assets: Option<ResMut<Assets<MidiMusic>>>,
     mut voices: Voices,
     mut tracks: Tracks,
-    (combat, mut mp3_assets, mut spatial_sources): CombatPlayback,
+    (mut mp3_assets, mut spatial_sources): CombatPlayback,
     real: crate::real_clock::RealClock,
     holds: Option<Res<crate::music_player::HoldsZoneMusic>>,
 ) {
@@ -693,7 +692,7 @@ pub(super) fn update(
     let wants_combat = titanium
         && music_volume > 0.0
         && options.options.combat_music
-        && combat.is_some_and(|state| state.requested_in(world.session_id()));
+        && world.attack().requested_in(world.session_id());
     if wants_combat {
         audio.combat.update(
             settings.0.eq_directory.as_deref(),

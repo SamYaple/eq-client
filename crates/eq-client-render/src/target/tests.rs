@@ -1216,8 +1216,10 @@ fn loot_casting_real_right_click_and_loot_key_share_the_applied_gate() {
             );
             assert_eq!(
                 app.world()
-                    .resource::<crate::trade::TradeState>()
-                    .has_loot_window(),
+                    .resource::<crate::online::OnlineState>()
+                    .world()
+                    .loot()
+                    .is_some(),
                 allowed
             );
             app.world_mut()
@@ -3875,8 +3877,10 @@ fn expect_cast_loot_gate(
     }
     assert_eq!(
         app.world()
-            .resource::<crate::trade::TradeState>()
-            .has_loot_window(),
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .loot()
+            .is_some(),
         allowed
     );
     app.update();

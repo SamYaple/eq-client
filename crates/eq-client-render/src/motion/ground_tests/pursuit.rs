@@ -20,7 +20,6 @@ fn pursuit_with_speed(known: bool, bridge: bool, speed: f32) -> Scene {
             PreUpdate,
             crate::keys::release_on_focus_loss.after(bevy::input::InputSystems),
         )
-        .init_resource::<crate::combat::CombatState>()
         .init_resource::<crate::hud::hotbar::Bindings>()
         .add_systems(Update, crate::combat::input.before(input));
     crate::keys::testing::bind(
@@ -86,7 +85,9 @@ fn pursuit_with_speed(known: bool, bridge: bool, speed: f32) -> Scene {
         scene
             .app
             .world()
-            .resource::<crate::combat::CombatState>()
+            .resource::<crate::online::OnlineState>()
+            .world()
+            .attack()
             .requested_in(Some(11))
     );
     scene

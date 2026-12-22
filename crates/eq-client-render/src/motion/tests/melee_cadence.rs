@@ -43,7 +43,6 @@ fn ten_seconds(assisted: bool, delays: &[u64]) -> Measurement {
         // timing_app's small floor ends at20 units; this matched ten-second
         // ordinary-run row needs continuous ground for about299 units.
         .insert_resource(motion::Collision(Some(plane())))
-        .init_resource::<crate::combat::CombatState>()
         .init_resource::<crate::hud::hotbar::Bindings>()
         .init_resource::<ReceivedAt>()
         .add_systems(

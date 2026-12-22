@@ -66,16 +66,13 @@ pub enum Reply {
         /// error while suppressing a second notice for an already reported root.
         present_error: bool,
     },
-    /// Local disposition of the original loot action; never server completion.
-    LootRequest {
-        /// The admission named by the original command.
-        session_id: u64,
-        /// Original open/item creation time; existing close commands have none.
-        created: Option<std::time::Instant>,
-        /// Every original corpse/player/place/placement parameter.
+    /// The session refused the loot request that waited, or a close, and
+    /// sent nothing.
+    LootRefused {
+        /// What was refused.
         request: crate::loot::LootRequest,
-        /// Transport submission or local refusal, separate from server updates.
-        status: crate::loot::LootRequestStatus,
+        /// Why.
+        reason: String,
     },
     /// The server received a request and retired its corpse-view place.
     /// This says nothing about delivery; ordinary inventory events alone
@@ -207,6 +204,8 @@ pub struct Changes {
     /// The corpse being looted, the merchant's stock, the coins, or the
     /// training at a guildmaster changed.
     pub trade: bool,
+    /// What this said of the purchase or sale the player waited on.
+    pub merchant_trade: Option<super::TradeNews>,
     /// Newly slain known NPCs whose death names the player as killer. These
     /// IDs identify the locally projected corpses, not permission to loot.
     pub kills: Vec<u16>,

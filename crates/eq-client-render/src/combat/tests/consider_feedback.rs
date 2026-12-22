@@ -47,7 +47,7 @@ fn consider_feedback_typed_and_button_routes_keep_the_target_and_request_stamp()
                 .selected,
             Some(30)
         );
-        assert!(!app.world().resource::<CombatState>().auto_attack);
+        assert!(!attack(&app).on());
         app.update();
         assert!(
             rx.try_recv().is_err(),

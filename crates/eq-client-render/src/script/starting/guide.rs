@@ -106,8 +106,8 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                     client,
                     body,
                     world,
-                    observed.7.as_deref(),
-                    observed.4.vertical.airborne.is_some(),
+                    observed.6.as_deref(),
+                    observed.3.vertical.airborne.is_some(),
                     *range,
                 ) {
                     script.stop(&mut *keys, &mut *mouse, &reason);

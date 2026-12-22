@@ -103,7 +103,6 @@ fn melee_zone_guard_preserves_manual_entry_and_ordinary_crossing() {
         let mut online = world(30.);
         online.regions = ZoneRegions::test_zone_line_slab(0.2, 0.3, ZoneLine::Reference(7));
         app.insert_resource(online)
-            .init_resource::<crate::combat::CombatState>()
             .init_resource::<crate::hud::hotbar::Bindings>()
             .add_systems(
                 Update,

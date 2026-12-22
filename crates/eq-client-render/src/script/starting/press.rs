@@ -100,7 +100,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
             let preview_key = preview_wheel
                 .then(|| {
                     observed
-                        .15
+                        .14
                         .4
                         .as_deref()
                         .and_then(|preview| preview.input_key(&*online))
