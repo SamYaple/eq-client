@@ -9,15 +9,17 @@
 //! 0x4bb05d kind 8 (read R49-3d), is 500 plus effect 262's raise at these
 //! levels, and isn't applied: cold reaches its floor of 10 at 120, so a cap
 //! of 500 or more never changes the amount. Fire's cap matters only in the
-//! base-200 zones and isn't modelled yet (checklist 6.491d). Restrictions on
-//! instrument, level and formula inputs are conservative limits of this
-//! projection (recording checklist 6.393).
+//! base-200 zones and isn't modelled yet (checklist 6.491d). How one effect's
+//! amount is worked out is [`Carried`]'s, as for every other total; refusing an
+//! instrument's boost as well is a conservative limit of this projection
+//! (recording checklist 6.393).
 use super::Unavailable;
 use crate::spellbook::SpellNames;
 use eq_client_assets::spells::Effect;
 use eq_client_core::{
-    ItemHitPoints, PlayerState,
+    GameDialect, ItemHitPoints, PlayerState,
     breath::{SET_BREATH_LEVEL, WATER_BREATHING},
+    buffs::Carried,
     resources::{eqemu_equipped_modifiers, eqemu_item_hit_points},
     world::ClientWorld,
 };
@@ -52,12 +54,23 @@ pub(super) enum Need {
     Cold,
 }
 
-fn project(effects: &[Effect], level: u16, instrument: u32, need: Need) -> Option<Effects> {
+fn project(
+    effects: &[Effect],
+    carried: &Carried,
+    dialect: GameDialect,
+    need: Need,
+) -> Option<Effects> {
     let mut result = Effects::default();
     for effect in effects {
         if effect.id == 40 {
-            // Divine Aura can suppress the native environmental send.
-            result.invulnerable = need != Need::Breathing;
+            // Divine Aura can suppress the native environmental send. What a
+            // record that counts the other way does is unread.
+            if need != Need::Breathing {
+                if carried.reversed() {
+                    return None;
+                }
+                result.invulnerable = true;
+            }
             continue;
         }
         let affects = match need {
@@ -69,18 +82,21 @@ fn project(effects: &[Effect], level: u16, instrument: u32, need: Need) -> Optio
         if !affects {
             continue;
         }
-        if !matches!(instrument, 0 | 10)
-            || (level == 0 && !matches!(effect.formula, 0 | 100))
-            || matches!(effect.formula, 60 | 70)
-        {
+        if !carried.plain() {
             return None;
         }
-        let value = effect.base_magnitude(level)?;
+        // Only how a record counts can turn an amount round: a spell that
+        // takes breathing away by itself is unread.
+        let value = carried.amount(dialect, effect.id, effect.formula, |level| {
+            effect
+                .base_magnitude(level)
+                .filter(|value| effect.id != WATER_BREATHING || *value >= 0)
+        })?;
         match (need, effect.id) {
             (_, 7 | 159) => result.stamina += value,
             (Need::Cold, 47 | 111) => result.cold_resistance += value,
             (_, 46 | 111) => result.fire_resistance += value,
-            (_, WATER_BREATHING) if value >= 0 => result.water_breathing += value,
+            (_, WATER_BREATHING) => result.water_breathing += value,
             (_, SET_BREATH_LEVEL) => result.breath_level += value,
             _ => return None,
         }
@@ -146,48 +162,17 @@ fn aa_effects(
     Ok(combined)
 }
 
-/// Evaluates a known spell using the supplied level and instrument provenance.
+/// Evaluates a carried spell known to the installed spell data.
 fn spell(
     spells: &SpellNames,
-    id: u32,
-    level: u16,
-    instrument: u32,
+    carried: &Carried,
+    dialect: GameDialect,
     need: Need,
 ) -> Result<Effects, Unavailable> {
-    let mechanics = spells.mechanics(id).ok_or(Unavailable::Effects)?;
-    project(&mechanics.effects, level, instrument, need).ok_or(Unavailable::Effects)
-}
-
-/// Applies the native buff record type to the projected signed contributions.
-fn read_buff(
-    spells: &SpellNames,
-    buff: &eq_client_core::Buff,
-    need: Need,
-    local_air: bool,
-) -> Result<Effects, Unavailable> {
-    let mut effect = spell(
-        spells,
-        buff.spell_id,
-        u16::from(buff.caster_level),
-        u32::from(buff.bard_modifier),
-        need,
-    )?;
-    if local_air {
-        if buff.effect_type == 0 {
-            return Err(Unavailable::Effects);
-        }
-        if buff.effect_type == 4 {
-            // Native 0x41002f reverses ordinary numeric contributions
-            // from a type-4 record before adding them to the cache.
-            effect.water_breathing = -effect.water_breathing;
-            effect.stamina = -effect.stamina;
-            effect.breath_level = -effect.breath_level;
-            if effect.invulnerable {
-                return Err(Unavailable::Effects);
-            }
-        }
-    }
-    Ok(effect)
+    let mechanics = spells
+        .mechanics(carried.spell())
+        .ok_or(Unavailable::Effects)?;
+    project(&mechanics.effects, carried, dialect, need).ok_or(Unavailable::Effects)
 }
 
 /// The cold total's base and class terms (read R49-3c): the base getter
@@ -227,6 +212,7 @@ pub(super) fn read(
     if !local_air && profile.has_alternate_advancement {
         return Err(Unavailable::AlternateAdvancement);
     }
+    let dialect = world.generation();
     let inventory = world.worker_inventory();
     let level = u16::from(player.level);
     let class = player.class.ok_or(Unavailable::Equipment)?;
@@ -252,48 +238,24 @@ pub(super) fn read(
             .zip(item.bonuses.cold_resistance)
             .map(|(total, item)| total + i64::from(item));
         if let Some(worn) = item.worn {
-            if worn.effect_type != 2 {
-                return Err(Unavailable::Effects);
-            }
-            let caster_level = if worn.level == 0 {
-                level
-            } else {
-                u16::try_from(worn.level).map_err(|_| Unavailable::Effects)?
-            };
-            combined.add(spell(spells, worn.spell_id, caster_level, 10, need)?);
+            let worn = Carried::worn(&worn, level).ok_or(Unavailable::Effects)?;
+            combined.add(spell(spells, &worn, dialect, need)?);
         }
     }
     let buffs = world.buffs();
-    let slots = buffs.slots().ok_or(Unavailable::BuffSlots)?;
-    for buff in slots.values() {
-        combined.add(read_buff(spells, buff, need, local_air)?);
+    for buff in buffs.carried().ok_or(Unavailable::BuffSlots)? {
+        combined.add(spell(spells, &buff, dialect, need)?);
     }
-    for effect in buffs.effects().values() {
-        let spell_id = u32::from(effect.spell_id);
-        if slots.values().any(|buff| buff.spell_id == spell_id) {
-            continue;
-        }
-        if local_air {
-            // A known native slot model preserves the old record on a refused
-            // refresh and supplies the native constant instrument modifier.
-            // An unresolved replacement cannot be added to the old total.
-            let record = buffs
-                .modelled_effect_record(effect.spell_id)
-                .ok_or(Unavailable::UnslottedModifier)?;
-            let projected = read_buff(spells, record, need, local_air)?;
-            if projected.stamina != 0 || projected.breath_level != 0 {
-                return Err(Unavailable::UnslottedModifier);
-            }
-            combined.add(projected);
-            continue;
-        }
-        let effect = spell(
-            spells,
-            spell_id,
-            effect.caster_level,
-            effect.instrument_modifier,
-            need,
-        )?;
+    for landing in buffs.landings().filter(|landing| !landing.slotted) {
+        // A known native slot model preserves the old record on a refused
+        // refresh and supplies the native constant instrument modifier. An
+        // unresolved replacement cannot be added to the old total.
+        let carried = if local_air {
+            landing.modelled.ok_or(Unavailable::UnslottedModifier)?
+        } else {
+            landing.received
+        };
+        let effect = spell(spells, &carried, dialect, need)?;
         // A landing without a slot may replace a contributor. Additive
         // capacity cannot be established until the slot report settles.
         if effect.stamina != 0 || effect.breath_level != 0 {
@@ -429,6 +391,18 @@ mod tests {
             limit: 0,
             maximum: 0,
             formula: 100,
+        };
+        let project = |effects: &[Effect], level, instrument, need| {
+            let carried = Carried::record(&eq_client_core::Buff {
+                spell_id: 42,
+                caster_level: level,
+                effect_type: 2,
+                bard_modifier: instrument,
+                duration_ticks: 10,
+                counters: 0,
+                caster_id: 7,
+            });
+            super::project(effects, &carried, GameDialect::Titanium, need)
         };
         let read = project(
             &[effect(7, 5), effect(14, 1), effect(246, 150)],

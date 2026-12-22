@@ -57,8 +57,9 @@ impl Mechanics {
     }
 
     /// Projects direct resource effects without turning unsupported mechanics into zero.
-    /// Stacking, instrument scaling, focus and server-specific adjustments remain external.
-    pub fn resource_projection(&self, caster_level: u16) -> Projection {
+    /// `amount` works out one effect; stacking, focus and server-specific adjustments
+    /// remain external.
+    pub fn resource_projection(&self, amount: impl Fn(&Effect) -> Option<i64>) -> Projection {
         let mut result = Projection::default();
         for (slot, &effect) in self.effects.iter().enumerate() {
             match effect.id {
@@ -73,7 +74,7 @@ impl Mechanics {
                     continue;
                 }
             }
-            let Some(value) = effect.base_magnitude(caster_level) else {
+            let Some(value) = amount(&effect) else {
                 result.unresolved.push(UnresolvedEffect { slot, effect });
                 continue;
             };
@@ -148,7 +149,7 @@ mod tests {
             (190, 10, 100),
             (159, 20, 100),
         ])
-        .resource_projection(1);
+        .resource_projection(|effect| effect.base_magnitude(1));
         assert_eq!(projection.unresolved, []);
         assert_eq!(
             projection.modifiers,
@@ -177,7 +178,7 @@ mod tests {
             (9999, 0, 100),
             (9, 10, 102),
         ])
-        .resource_projection(3);
+        .resource_projection(|effect| effect.base_magnitude(3));
         assert_eq!(
             projection.modifiers,
             Modifiers {
@@ -200,7 +201,8 @@ mod tests {
     #[test]
     fn maximum_hp_and_one_time_heal_are_not_double_counted() {
         // Synthetic values for the documented buff pattern: AC, max HP, immediate HP.
-        let projection = spell(&[(1, 3, 100), (69, 7, 100), (79, 7, 100)]).resource_projection(2);
+        let projection = spell(&[(1, 3, 100), (69, 7, 100), (79, 7, 100)])
+            .resource_projection(|effect| effect.base_magnitude(2));
         assert_eq!(projection.unresolved, []);
         assert_eq!(
             projection.modifiers,

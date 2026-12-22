@@ -26,8 +26,12 @@ pub struct ResourceBonuses {
 pub trait ResourceSpells {
     /// True only when all effects are known not to alter these capacities.
     fn preserves_capacities(&self, spell: u32) -> bool;
-    /// Complete modifiers at a caster level. Unknown/unsupported effects return None.
-    fn resource_bonuses(&self, spell: u32, level: u16) -> Option<ResourceBonuses>;
+    /// Everything a carried spell adds. Unknown/unsupported effects return None.
+    fn resource_bonuses(
+        &self,
+        carried: &crate::buffs::Carried,
+        dialect: crate::GameDialect,
+    ) -> Option<ResourceBonuses>;
 }
 
 /// Estimated maxima under the explicitly selected pre-SoF rules.
@@ -86,7 +90,7 @@ pub fn estimate_titanium(
     if player.level > 60 {
         return Err(Missing::Level);
     }
-    let buffs = world.buffs().slots().ok_or(Missing::Buffs)?;
+    let buffs = world.buffs().carried().ok_or(Missing::Buffs)?;
     // Unknown slots may replace existing buffs. Preserve an estimate only when
     // every possible participant leaves both capacities unchanged, regardless
     // of stacking, level, duration or instrument scaling.
@@ -125,19 +129,13 @@ pub fn estimate_titanium(
             .map(i64::from),
         )?;
         if let Some(worn) = item.worn {
-            if worn.effect_type != 2 {
-                return Err(Missing::Effect);
-            }
-            add_spell(
-                &mut totals,
-                names,
-                worn.spell_id,
-                u16::try_from(worn.level).map_err(|_| Missing::Effect)?,
-            )?;
+            let worn = crate::buffs::Carried::worn(&worn, u16::from(player.level))
+                .ok_or(Missing::Effect)?;
+            add_spell(&mut totals, names, &worn, world.generation())?;
         }
     }
     if !uncertain_slots {
-        add_buffs(&mut totals, names, buffs.values())?;
+        add_buffs(&mut totals, names, buffs, world.generation())?;
     }
     let stat =
         |index: usize| u32::try_from(totals[index].clamp(1, 255)).map_err(|_| Missing::Arithmetic);
@@ -228,20 +226,21 @@ fn capacity_independent_buffs(
 }
 
 /// Applies confirmed buff modifiers when slot membership is resolved.
-fn add_buffs<'a>(
+fn add_buffs(
     totals: &mut [i64; 8],
     names: &dyn ResourceSpells,
-    buffs: impl Iterator<Item = &'a crate::Buff>,
+    buffs: impl Iterator<Item = crate::buffs::Carried>,
+    dialect: crate::GameDialect,
 ) -> Result<(), EstimateUnavailable> {
     for buff in buffs {
-        if names.preserves_capacities(buff.spell_id) {
+        if names.preserves_capacities(buff.spell()) {
             continue;
         }
-        // Instrument modifiers require effect-specific handling; ten is unmodified.
-        if buff.bard_modifier != 10 {
+        // Instrument modifiers require effect-specific handling.
+        if !buff.plain() {
             return Err(EstimateUnavailable::Effect);
         }
-        add_spell(totals, names, buff.spell_id, u16::from(buff.caster_level))?;
+        add_spell(totals, names, &buff, dialect)?;
     }
     Ok(())
 }
@@ -258,15 +257,12 @@ fn add(totals: &mut [i64; 8], values: [i64; 8]) -> Result<(), EstimateUnavailabl
 fn add_spell(
     totals: &mut [i64; 8],
     names: &dyn ResourceSpells,
-    id: u32,
-    level: u16,
+    carried: &crate::buffs::Carried,
+    dialect: crate::GameDialect,
 ) -> Result<(), EstimateUnavailable> {
-    if level == 0 {
-        return Err(EstimateUnavailable::Effect);
-    }
     let b = names
-        .resource_bonuses(id, level)
-        .ok_or(EstimateUnavailable::Spell(id))?;
+        .resource_bonuses(carried, dialect)
+        .ok_or(EstimateUnavailable::Spell(carried.spell()))?;
     add(
         totals,
         [

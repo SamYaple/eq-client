@@ -2823,6 +2823,32 @@ fn a_crouched_jump_launches_ducked_after_a_silently_refused_stand() {
     );
 }
 
+/// The session refuses a jump made too soon after the last one by their
+/// commands' stamps, so the client counts the spacing from the same moment.
+#[test]
+fn a_jump_is_spaced_from_its_own_commands_stamp() {
+    let (mut app, receiver) = standing_jump(InstalledClient::Titanium);
+    app.update();
+    report_posture(&mut app, eq_client_core::PostureState::Ducking);
+    let earlier = Instant::now()
+        .checked_sub(Duration::from_millis(1))
+        .unwrap();
+    app.world_mut().resource_mut::<Controls>().vertical.crouch = Some(Crouch::Until(earlier));
+    app.update();
+    let made = receiver
+        .try_iter()
+        .find_map(|command| match command {
+            ClientCommand::Posture(Stamped {
+                stamp,
+                command: PostureCommand::Jump { .. },
+            }) => Some(stamp.created),
+            _ => None,
+        })
+        .expect("the jump is sent");
+    let last = app.world().resource::<Controls>().vertical.last_jump;
+    assert!(last.is_some_and(|last| last >= made));
+}
+
 #[test]
 fn ducked_running_jump_launches_under_a_low_ceiling_for_keys_and_scripts() {
     use eq_client_core::{GameDialect, PostureState};

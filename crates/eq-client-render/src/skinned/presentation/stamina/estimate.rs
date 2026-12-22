@@ -1,7 +1,9 @@
 //! UI-only partial sum. Missing values are omitted, never asserted to be zero.
 //! The caller marks every result with `~`; HP, movement and profile use none of it.
 use super::{Bonuses, SpellNames};
-use eq_client_core::{PlayerState, inventory::InventorySlot, resources, world::ClientWorld};
+use eq_client_core::{
+    PlayerState, buffs::Carried, inventory::InventorySlot, resources, world::ClientWorld,
+};
 
 pub(super) fn known(world: &ClientWorld, names: &SpellNames, player: &PlayerState) -> i64 {
     let mut bonuses = Bonuses::default();
@@ -63,18 +65,13 @@ fn add_equipment(
             continue;
         };
         bonuses.stamina += i64::from(scaled.bonuses.stamina);
-        if let Some(worn) = scaled.worn.filter(|worn| worn.effect_type == 2) {
-            let level = if worn.level == 0 {
-                u16::from(player.level)
-            } else {
-                let Ok(level) = u16::try_from(worn.level) else {
-                    continue;
-                };
-                level
-            };
+        if let Some(worn) = scaled
+            .worn
+            .and_then(|worn| Carried::worn(&worn, u16::from(player.level)))
+        {
             // The evaluator retains known terms and reports incompleteness;
             // every path through this module is already explicitly estimated.
-            let _ = bonuses.spell(names, worn.spell_id, level, 10, false);
+            let _ = bonuses.spell(names, &worn, world.generation());
         }
     }
 }
@@ -86,40 +83,14 @@ fn food(inventory: &eq_client_core::inventory::Inventory, level: u16) -> i64 {
     if let Some((stamina, _)) = crate::speed::food_environment(inventory, level) {
         return stamina;
     }
-    if inventory.prediction_origins().any(|(_, item)| {
-        item.is_some_and(|item| {
-            matches!(item.rules.item_type, 14 | 15)
-                && item
-                    .details
-                    .bonuses
-                    .is_none_or(|bonus| bonus.strength != 0 || bonus.stamina != 0)
-        })
-    }) {
+    if crate::speed::stat_meal_moving(inventory) {
         return 0;
     }
-    let mut first = [false; 2];
-    let mut stamina = 0;
-    for slot in (22..=29).flat_map(|root| {
-        let root = InventorySlot(root);
-        std::iter::once(root).chain((0..10).filter_map(move |index| root.child(index)))
-    }) {
-        let Some(item) = inventory.items().get(&slot) else {
-            continue;
-        };
-        if !matches!(item.rules.item_type, 14 | 15) {
-            continue;
-        }
-        let index = usize::from(item.rules.item_type - 14);
-        if first[index] {
-            continue;
-        }
-        first[index] = true;
-        if let Some(scaled) = resources::eqemu_equipment_by_level(&item.details, level) {
-            stamina += i64::from(scaled.bonuses.stamina);
-        }
-        // A food's worn-effect behavior remains unread; do not add it here.
-    }
-    stamina
+    // A food's worn-effect behavior remains unread; do not add it here.
+    crate::speed::meals(inventory)
+        .filter_map(|item| resources::eqemu_equipment_by_level(&item.details, level))
+        .map(|scaled| i64::from(scaled.bonuses.stamina))
+        .sum()
 }
 
 fn add_aa(world: &ClientWorld, player: &PlayerState, bonuses: &mut Bonuses) {
@@ -153,24 +124,13 @@ fn add_aa(world: &ClientWorld, player: &PlayerState, bonuses: &mut Bonuses) {
 }
 
 fn add_buffs(world: &ClientWorld, names: &SpellNames, bonuses: &mut Bonuses) {
-    let tracker = world.buffs();
-    let slots = tracker.slots();
-    if let Some(slots) = slots {
-        for record in slots.values() {
-            let _ = bonuses.record(names, record);
-        }
-    }
-    for effect in tracker.effects().values() {
-        if slots.is_some_and(|slots| {
-            slots
-                .values()
-                .any(|record| record.spell_id == u32::from(effect.spell_id))
-        }) {
-            continue;
-        }
-        if let Some(record) = tracker.modelled_effect_record(effect.spell_id) {
-            let _ = bonuses.record(names, record);
-        }
-        // Raw landing values cannot replace an unresolved native record choice.
+    let buffs = world.buffs();
+    // Raw landing values cannot replace an unresolved native record choice.
+    let modelled = buffs
+        .landings()
+        .filter(|landing| !landing.slotted)
+        .filter_map(|landing| landing.modelled);
+    for carried in buffs.carried().into_iter().flatten().chain(modelled) {
+        let _ = bonuses.spell(names, &carried, world.generation());
     }
 }

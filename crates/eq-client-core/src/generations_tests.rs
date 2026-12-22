@@ -18,7 +18,7 @@ const GENERATIONS: [&str; 3] = ["Titanium", "EqMac", "Rof2"];
 /// Files that may name a generation outside a rules table, with how many
 /// times and why. A change to a count is a new mention to look at: move a
 /// decision into the crate's `generations.rs` rather than raise a number.
-const ALLOWED: [(&str, usize, &str); 8] = [
+const ALLOWED: [(&str, usize, &str); 7] = [
     (
         "crates/eq-client-assets/src/skills.rs",
         4,
@@ -43,11 +43,6 @@ const ALLOWED: [(&str, usize, &str); 8] = [
         "crates/eq-client-state/src/spell_names.rs",
         1,
         "a test-only parser entry reads the Titanium spell file",
-    ),
-    (
-        "crates/eq-client-render/src/skinned/presentation/stamina.rs",
-        1,
-        "the stamina text is only reached under the Titanium rule and scales as Titanium does",
     ),
     (
         "crates/eq-client-world/src/zone_navmesh/profiles.rs",

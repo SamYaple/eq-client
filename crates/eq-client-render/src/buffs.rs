@@ -838,7 +838,7 @@ fn resource_hint(
     let Some((mechanics, level)) = mechanics.zip(level.filter(|level| *level != 0)) else {
         return "\nBonuses unavailable".into();
     };
-    let projection = mechanics.resource_projection(level);
+    let projection = mechanics.resource_projection(|effect| effect.base_magnitude(level));
     let stats = projection.modifiers;
     let mut lines = Vec::new();
     let attributes = [

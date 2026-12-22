@@ -15,7 +15,7 @@
 //! it or choose its value (reviewer H1).
 use bevy::prelude::*;
 use eq_client_assets::spells::Effect;
-use eq_client_core::{ClientCommand, PlayerState, world::ClientWorld};
+use eq_client_core::{ClientCommand, GameDialect, PlayerState, buffs::Carried, world::ClientWorld};
 use eq_client_core::{poisons::PoisonCommand, stamp::Stamp};
 
 use super::{online::OnlineState, outbox::Outbox};
@@ -23,46 +23,28 @@ use super::{online::OnlineState, outbox::Outbox};
 /// The poison-apply-time effect (read R49-1f).
 const POISON_APPLY_TIME: u32 = 234;
 
-/// One buff's effect 234 at its caster's level; None when its spell is
-/// unknown, or when it carries the effect and its formula or instrument
-/// provenance is one this client does not evaluate.
-fn spell_total(effects: Option<Vec<Effect>>, caster_level: u16, instrument: u32) -> Option<i64> {
+/// One buff's effect 234 ([`Carried::amount`]); None when its spell is
+/// unknown, or when it carries the effect and the client can't work it out. As
+/// the breath path, an instrument's boost is not evaluated.
+fn share(
+    carried: &Carried,
+    dialect: GameDialect,
+    mechanics: &impl Fn(u32) -> Option<Vec<Effect>>,
+) -> Option<i64> {
     let mut total = 0;
-    for effect in effects?
+    for effect in mechanics(carried.spell())?
         .iter()
         .filter(|effect| effect.id == POISON_APPLY_TIME)
     {
-        // As the breath path, only an ordinary instrument modifier and a
-        // formula this client evaluates at the given level are summed.
-        if !matches!(instrument, 0 | 10)
-            || (caster_level == 0 && !matches!(effect.formula, 0 | 100))
-            || matches!(effect.formula, 60 | 70)
-        {
+        let amount = carried.amount(dialect, effect.id, effect.formula, |level| {
+            effect.base_magnitude(level)
+        })?;
+        if amount != 0 && !carried.plain() {
             return None;
         }
-        total += effect.base_magnitude(caster_level)?;
+        total += amount;
     }
     Some(total)
-}
-
-/// A slotted buff's share: its spell's effect 234 at the record's caster
-/// level, negated for a type-4 record as 0x41002f does; a type-0 record
-/// that carries the effect is not one this client can place, so None.
-fn buff_total(
-    buff: &eq_client_core::Buff,
-    mechanics: &impl Fn(u32) -> Option<Vec<Effect>>,
-) -> Option<i64> {
-    let total = spell_total(
-        mechanics(buff.spell_id),
-        u16::from(buff.caster_level),
-        u32::from(buff.bard_modifier),
-    )?;
-    match buff.effect_type {
-        _ if total == 0 => Some(0),
-        0 => None,
-        4 => Some(-total),
-        _ => Some(total),
-    }
 }
 
 /// Effect 234's total for the player in ms, as the program sums it; None
@@ -73,28 +55,17 @@ pub(super) fn total(
     mechanics: impl Fn(u32) -> Option<Vec<Effect>>,
 ) -> Option<i64> {
     let buffs = world.buffs();
-    let slots = buffs.slots()?;
+    let dialect = world.generation();
     let mut total = 0;
-    for buff in slots.values() {
-        total += buff_total(buff, &mechanics)?;
+    for buff in buffs.carried()? {
+        total += share(&buff, dialect, &mechanics)?;
     }
     // A landing the server gave no slot may replace a slotted buff, so one
     // that carries the effect leaves the total unknown, as the breath path
     // does for its additive effects.
-    for effect in buffs.effects().values() {
-        let spell_id = u32::from(effect.spell_id);
-        if slots.values().any(|buff| buff.spell_id == spell_id) {
-            continue;
-        }
-        let share = match buffs.modelled_effect_record(effect.spell_id) {
-            Some(record) => buff_total(record, &mechanics)?,
-            None => spell_total(
-                mechanics(spell_id),
-                effect.caster_level,
-                effect.instrument_modifier,
-            )?,
-        };
-        if share != 0 {
+    for landing in buffs.landings().filter(|landing| !landing.slotted) {
+        let carried = landing.modelled.unwrap_or(landing.received);
+        if share(&carried, dialect, &mechanics)? != 0 {
             return None;
         }
     }

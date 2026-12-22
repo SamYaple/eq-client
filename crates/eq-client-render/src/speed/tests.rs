@@ -612,7 +612,16 @@ fn buff(slot: u32, spell_id: u32) -> WorldEvent {
 #[test]
 fn titanium_instrument_scales_capped_signed_effects_and_preserves_unknowns() {
     let project = |spell, level, modifier, dialect| {
-        let projected = super::project(&effects(spell).unwrap(), level, modifier, dialect);
+        let carried = Carried::record(&Buff {
+            spell_id: spell,
+            caster_level: level,
+            bard_modifier: modifier,
+            effect_type: 2,
+            duration_ticks: 10,
+            counters: 0,
+            caster_id: 7,
+        });
+        let projected = super::project(&effects(spell).unwrap(), &carried, dialect);
         projected
             .exact
             .then_some(projected.modifiers)
@@ -625,7 +634,7 @@ fn titanium_instrument_scales_capped_signed_effects_and_preserves_unknowns() {
     for neutral in [0, 10] {
         assert_eq!(project(1, 20, neutral, titanium).unwrap().rate, 30);
     }
-    for unresolved in [9, 46, 0x0100_0015] {
+    for unresolved in [9, 46, 0xff] {
         assert!(matches!(
             project(1, 60, unresolved, titanium),
             Err(Missing::Effects)
@@ -1932,6 +1941,66 @@ fn rate(report: &Reported) -> i16 {
     }
 }
 
+/// A record of type 4 takes a summed effect away in the program's cache: a
+/// drain's caster holds the drained strength as their own. Speed keeps the
+/// strongest value as the spell writes it.
+#[test]
+fn a_record_of_type_four_turns_strength_round_and_leaves_speed() {
+    let reversed = |slot, spell| {
+        let WorldEvent::Buff(mut update) = buff(slot, spell) else {
+            unreachable!()
+        };
+        update.buff.as_mut().unwrap().effect_type = 4;
+        WorldEvent::Buff(update)
+    };
+    let mut state = online();
+    ready(&mut state);
+    let before = calculate(state.world(), effects).unwrap();
+    // Spell 5 takes 200 strength, spell 4 gives 25 at this level.
+    testing::news(&mut state, [reversed(0, 5)]);
+    let drained = calculate(state.world(), effects).unwrap();
+    assert_eq!(drained.capacity, 255);
+    testing::news(&mut state, [fade(0, 5), reversed(0, 4)]);
+    let weakened = calculate(state.world(), effects).unwrap();
+    assert_eq!(weakened.capacity, before.capacity - 25);
+    // Spell 1 raises speed by 30, spell 2 lowers it by 40.
+    testing::news(&mut state, [fade(0, 4), reversed(0, 1)]);
+    assert_eq!(calculate(state.world(), effects).unwrap().rate, 30);
+    testing::news(&mut state, [fade(0, 1), reversed(0, 2)]);
+    assert_eq!(calculate(state.world(), effects).unwrap().rate, -40);
+    // A root holds whatever its record's type.
+    testing::news(&mut state, [reversed(1, 3)]);
+    assert_eq!(calculate(state.world(), effects).unwrap().rate, -1000);
+}
+
+/// A speed buff that lands with no slot, takes one and fades moves the rate
+/// at each step and leaves nothing behind.
+#[test]
+fn a_speed_buff_landing_settling_and_fading_moves_the_rate_each_time() {
+    let mut state = online();
+    ready(&mut state);
+    let before = calculate(state.world(), effects).unwrap();
+    testing::news(
+        &mut state,
+        [WorldEvent::SpellEffect(eq_client_core::SpellEffect {
+            target_id: 7,
+            caster_id: 7,
+            caster_level: 20,
+            instrument_modifier: 10,
+            spell_id: 1,
+            spell_level: 20,
+            effect_flag: 4,
+            push: None,
+        })],
+    );
+    let landed = calculate(state.world(), effects).unwrap();
+    assert_eq!(landed.rate, 30);
+    testing::news(&mut state, [buff(0, 1)]);
+    assert_eq!(calculate(state.world(), effects).unwrap(), landed);
+    testing::news(&mut state, [fade(0, 1)]);
+    assert_eq!(calculate(state.world(), effects).unwrap(), before);
+}
+
 /// A snare that lands before an unproven song and fades during it gives the
 /// gain kept from before the snare back: the rate remembered never carries
 /// a snare.
@@ -2372,26 +2441,21 @@ fn scribed_scroll_consumption_reports_known_load_without_hiding_an_unresolved_ba
 }
 
 #[test]
-fn a_buff_held_twice_leaves_the_second_strength_out_and_the_report_inexact() {
+fn a_buff_held_twice_gives_its_strength_twice() {
     let mut state = online();
     ready(&mut state);
     // Spell 4 adds strength; the server writes it into a second slot
-    // (Titanium action 3), so the program holds it twice.
+    // (Titanium action 3). The program's cache never compares spells, so both
+    // copies count.
     testing::news(&mut state, [buff(0, 4)]);
-    let once = calculate(state.world(), effects).unwrap();
+    assert_eq!(calculate(state.world(), effects).unwrap().capacity, 115);
     let WorldEvent::Buff(mut twice) = buff(5, 4) else {
         unreachable!()
     };
     twice.applies = eq_client_core::buffs::Applies::BySlot;
     twice.record_type = 2;
     testing::news(&mut state, [WorldEvent::Buff(twice)]);
-    assert_eq!(calculate(state.world(), effects), Err(Missing::Effects));
-    // Bounded from the first slot's strength alone, never a higher exact
-    // figure.
-    assert_eq!(
-        super::calculate(state.world(), effects).unwrap().inputs,
-        once
-    );
+    assert_eq!(calculate(state.world(), effects).unwrap().capacity, 140);
 }
 
 /// Ignore Roots leaves a root out of the movement inputs where the session

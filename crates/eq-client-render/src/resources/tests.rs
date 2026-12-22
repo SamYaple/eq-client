@@ -173,6 +173,17 @@ fn estimates_follow_buffs_and_invalidate_missing_or_contradictory_data() {
         Err(eq_client_core::resources::EstimateUnavailable::Spell(42))
     );
     let confirmed = world.buffs().slots().unwrap()[&0].clone();
+    // A record of type 4 gives the wisdom such a spell takes.
+    fields[20] = "-10";
+    let drain = SpellNames::parse(&fields.join("^"));
+    let mut reversed = confirmed.clone();
+    reversed.effect_type = 4;
+    tell(&mut world, buff(42, Some(reversed)), &NoSpells);
+    assert_eq!(
+        estimate(&player(), &inventory, &world, &drain),
+        Some((27, 20))
+    );
+    tell(&mut world, buff(42, Some(confirmed.clone())), &NoSpells);
     tell(
         &mut world,
         WorldEvent::SpellEffect(eq_client_core::SpellEffect {

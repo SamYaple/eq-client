@@ -597,8 +597,10 @@ fn jump(
     // The server charges the jump's endurance; the arc travels in position
     // updates. A refused movement candidate does not cancel an otherwise
     // eligible launch's command or endurance (the accepted jump bridge).
+    let mut made = now;
     if jumped
         && let Err(reason) = outbox.post(online.world(), |stamp| {
+            made = made.max(stamp.created);
             ClientCommand::Posture(stamp.on(PostureCommand::Jump {
                 posture: jump_posture,
             }))
@@ -610,7 +612,9 @@ fn jump(
         return None;
     }
     if jumped {
-        controls.vertical.last_jump = Some(now);
+        // The session spaces jumps by their commands' stamps, so the next one
+        // is counted from this one's, not from the frame's earlier start.
+        controls.vertical.last_jump = Some(made);
         // The program takes the jump's endurance off at take-off; the
         // server's next report replaces it.
         controls.vertical.endurance_spent =
