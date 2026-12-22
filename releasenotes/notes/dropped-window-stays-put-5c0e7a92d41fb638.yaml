@@ -1,0 +1,2 @@
+fixes:
+  - "Dropping a window on one you have never moved no longer pushes that one away. **Effects**, **Actions**, the chat, the target window, the compass and the song window used to jump aside."

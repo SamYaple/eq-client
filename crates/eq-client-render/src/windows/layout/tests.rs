@@ -880,23 +880,9 @@ mod apart {
     }
 
     /// Dropped on another window of a first login, one stays there with the
-    /// other under it. Only where some always made room do they still. Where
-    /// the layout is made anew, the other makes room.
+    /// other under it. Where the layout is made anew, the other makes room.
     #[test]
     fn a_window_dropped_on_another_leaves_it_in_its_place() {
-        const MAKES_ROOM: [(WindowId, &[WindowId]); 5] = [
-            (WindowId::Target, &[WindowId::Chat]),
-            (WindowId::Chat, &[WindowId::Actions, WindowId::Target]),
-            (
-                WindowId::ActionsWindow,
-                &[WindowId::Player, WindowId::Group],
-            ),
-            (
-                WindowId::Effects,
-                &[WindowId::Group, WindowId::Chat, WindowId::Target],
-            ),
-            (WindowId::Compass, &[WindowId::Spells]),
-        ];
         let windows = [
             WindowId::Player,
             WindowId::Actions,
@@ -936,12 +922,7 @@ mod apart {
                         put(&mut node, &mut state, there.min, Vec2::new(700., 520.));
                     })
                     .unwrap();
-                let [left, over] = settle(&mut world);
-                assert_eq!(over, there, "{under:?} {dropped:?}");
-                let room = MAKES_ROOM
-                    .iter()
-                    .any(|(id, chased)| *id == under && chased.contains(&dropped));
-                assert_eq!(left != there, room, "{under:?} {dropped:?}");
+                assert_eq!(settle(&mut world), [there; 2], "{under:?} {dropped:?}");
 
                 let mut window = world.query::<&mut Window>();
                 window.single_mut(&mut world).unwrap().resolution = (820, 600).into();
@@ -950,6 +931,26 @@ mod apart {
                 let stays = matches!(under, WindowId::Player | WindowId::Actions);
                 assert_eq!(overlaps(left, over), stays, "{under:?} {dropped:?}");
             }
+        }
+    }
+
+    /// The same for the group window dropped on Songs.
+    #[test]
+    fn a_group_window_dropped_on_songs_leaves_it_in_its_place() {
+        let viewport = Vec2::new(800., 600.);
+        for dropped in [false, true] {
+            let mut world = scene(800, 600);
+            let constrain = world.register_system(constrain);
+            world.run_system(constrain).unwrap();
+            let rect = Rect::new(700., 200., 800., 280.);
+            let songs = frame(&mut world, WindowId::ShortEffects, rect, 1.);
+            let group = frame(&mut world, WindowId::Group, rect, 1.);
+            let mut state = world.get_mut::<Frame>(group).unwrap();
+            state.placed = true;
+            state.dropped = dropped;
+            world.run_system(constrain).unwrap();
+            assert_eq!(projected(&world, group, viewport), rect);
+            assert_eq!(projected(&world, songs, viewport) == rect, dropped);
         }
     }
 

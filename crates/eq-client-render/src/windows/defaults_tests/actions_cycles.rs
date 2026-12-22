@@ -225,28 +225,26 @@ fn same_rect(actual: Rect, expected: Rect) {
 }
 
 #[test]
-fn measured_actions_keep_the_latest_player_displacement_across_scale_cycles() {
+fn measured_actions_keep_clear_of_a_saved_player_window_across_scale_cycles() {
     let install = Install::new(
         "player-origin",
         "[ActionsWindow]\nXPos1000x900=600\nYPos1000x900=600\n",
     );
     for moves in [1, 2] {
-        player_displacement_cycle(&install.0, "default", moves);
+        saved_player_cycle(&install.0, "default", moves);
     }
 }
 
-pub(super) fn player_displacement_cycle(directory: &std::path::Path, skin: &str, moves: u8) {
+pub(super) fn saved_player_cycle(directory: &std::path::Path, skin: &str, moves: u8) {
     let mut scene = Scene::new(directory, skin, UVec2::new(1000, 900), 100, 1.0);
     let player = player_frame(&mut scene);
     scene.settle();
-    completed_obstacle_move(&mut scene, player, Vec2::new(100.0, 100.0));
+    saved_obstacle_place(&mut scene, player, Vec2::new(100.0, 100.0));
     scene.enable();
     let canonical = scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow];
     for _ in 0..moves {
         let previous = scene.rect(scene.actions);
-        // The common completion routine is the same one manual drag uses.
-        // This is not a claim that physical pointer events were replayed.
-        completed_obstacle_move(&mut scene, player, previous.min);
+        saved_obstacle_place(&mut scene, player, previous.min);
         assert!(
             overlaps(previous, scene.rect(player)),
             "Player did not cover prior Actions: {skin}"
@@ -297,7 +295,9 @@ pub(super) fn player_displacement_cycle(directory: &std::path::Path, skin: &str,
     }
 }
 
-fn completed_obstacle_move(scene: &mut Scene, player: Entity, position: Vec2) {
+/// The player's place for a window as a login finds it saved. One dropped
+/// there with the layout showing would push nothing away.
+fn saved_obstacle_place(scene: &mut Scene, player: Entity, position: Vec2) {
     let canvas = scene.screen.as_vec2();
     scene
         .app
@@ -307,6 +307,7 @@ fn completed_obstacle_move(scene: &mut Scene, player: Entity, position: Vec2) {
                 let (mut node, measured, mut state) = frames.get_mut(player).unwrap();
                 let room = (canvas - measured.size()) * measured.inverse_scale_factor();
                 put(&mut node, &mut state, position, room);
+                state.dropped = false;
             },
         )
         .unwrap();
@@ -358,12 +359,12 @@ fn real_options_cycle(directory: &std::path::Path, when: Option<&str>) {
         .add_systems(Update, crate::skinned::frames.before(crate::skinned::apply));
     let player = player_frame(&mut scene);
     scene.settle();
-    completed_obstacle_move(&mut scene, player, Vec2::new(100., 100.));
+    saved_obstacle_place(&mut scene, player, Vec2::new(100., 100.));
     scene.enable();
     let canonical = scene.app.world().resource::<Layouts>().0[&WindowId::ActionsWindow];
     for _ in 0..2 {
         let previous = scene.rect(scene.actions);
-        completed_obstacle_move(&mut scene, player, previous.min);
+        saved_obstacle_place(&mut scene, player, previous.min);
         assert!(overlaps(previous, scene.rect(player)));
         assert!(!overlaps(scene.rect(scene.actions), scene.rect(player)));
     }
@@ -374,7 +375,7 @@ fn real_options_cycle(directory: &std::path::Path, when: Option<&str>) {
         // Establish a real saved placement at the original scale. A later
         // reopen at 150% must fit it temporarily, not save the fitted clamp.
         let options = open_options(&mut scene);
-        completed_obstacle_move(&mut scene, options, stable.min);
+        saved_obstacle_place(&mut scene, options, stable.min);
         close_options(&mut scene, options);
         same_rect(scene.rect(scene.actions), stable);
     }

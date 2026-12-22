@@ -277,7 +277,7 @@ fn installed_actions_clear_launcher_and_keep_saved_layouts() {
         cycles::automatic_reopen(&directory, skin);
         cycles::saved_reopen(&directory, skin);
         for moves in [1, 2] {
-            cycles::player_displacement_cycle(&directory, skin, moves);
+            cycles::saved_player_cycle(&directory, skin, moves);
         }
         for size in [
             UVec2::new(1000, 900),

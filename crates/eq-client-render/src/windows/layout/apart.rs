@@ -48,9 +48,6 @@ struct Mover {
     id: WindowId,
     anchor: Anchor,
     off: &'static [Avoid],
-    /// The windows it leaves even when the player drops them on it. The others
-    /// of a first login only make it leave where a layout is made.
-    dropped: &'static [WindowId],
     obstacles: Obstacles,
     /// Physical pixels reserved around each obstacle.
     gap: f32,
@@ -101,16 +98,11 @@ const FIRST_LOGIN: [WindowId; 9] = [
 ];
 
 /// A window that leaves any other of a first login, and the EQ button.
-const fn leaves_all(
-    id: WindowId,
-    dropped: &'static [WindowId],
-    remember_scale_origin: bool,
-) -> Mover {
+const fn leaves_all(id: WindowId, remember_scale_origin: bool) -> Mover {
     Mover {
         id,
         anchor: Anchor::LeftTop,
         off: &[Avoid::FirstLogin],
-        dropped,
         obstacles: Obstacles::EveryWindow,
         // Independently rounded UI edges need one physical pixel.
         gap: 1.0,
@@ -122,16 +114,15 @@ const fn leaves_all(
 /// The windows that may move, in priority order. Only one move can use the
 /// current measured rectangles. The player window and the first hotbar stay.
 const MOVERS: [Mover; 8] = [
-    leaves_all(WindowId::Group, &[], true),
-    leaves_all(WindowId::Spells, &[], true),
+    leaves_all(WindowId::Group, true),
+    leaves_all(WindowId::Spells, true),
     // With no gap wide enough for the chat, the target makes room first.
-    leaves_all(WindowId::Target, &[WindowId::Chat], true),
-    leaves_all(WindowId::Chat, &[WindowId::Actions, WindowId::Target], true),
+    leaves_all(WindowId::Target, true),
+    leaves_all(WindowId::Chat, true),
     Mover {
         id: WindowId::ShortEffects,
         anchor: Anchor::RightTop,
         off: &[Avoid::Required(WindowId::Group), Avoid::OffScreen],
-        dropped: &[WindowId::Group],
         obstacles: Obstacles::DefaultNeighbours {
             always: &[WindowId::Group, WindowId::Effects],
             extra: &[WindowId::ActionsWindow],
@@ -140,18 +131,10 @@ const MOVERS: [Mover; 8] = [
         while_minimized: true,
         remember_scale_origin: false,
     },
-    leaves_all(
-        WindowId::ActionsWindow,
-        &[WindowId::Player, WindowId::Group],
-        true,
-    ),
+    leaves_all(WindowId::ActionsWindow, true),
     // The client's own arrangement anchors Effects at the right: it stays.
-    leaves_all(
-        WindowId::Effects,
-        &[WindowId::Group, WindowId::Chat, WindowId::Target],
-        true,
-    ),
-    leaves_all(WindowId::Compass, &[WindowId::Spells], false),
+    leaves_all(WindowId::Effects, true),
+    leaves_all(WindowId::Compass, false),
 ];
 
 fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
@@ -161,7 +144,6 @@ fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
             id: WindowId::Bag(slot),
             anchor: Anchor::LeftTop,
             off: &[Avoid::PackSlots],
-            dropped: &[],
             obstacles: Obstacles::EveryWindow,
             gap: 1.0,
             while_minimized: false,
@@ -278,29 +260,26 @@ impl Mover {
                 .iter()
                 .zip(at)
                 .rfind(|(other, _)| other.id == id)
-                .filter(|(other, _)| {
-                    why == Why::Layout
-                        || other.place != Placed::ByDrop
-                        || self.dropped.contains(&id)
-                })
-                .map(|(_, rect)| *rect)
+        };
+        let covers = |(other, at): (&Seen, &Rect)| {
+            (why == Why::Layout || other.place != Placed::ByDrop) && overlaps(rect, *at)
         };
         // Off-screen Songs still requires Group. Each visible trigger can
         // independently displace Actions when the others are hidden.
         let mut needed = false;
         for trigger in self.off {
             needed |= match trigger {
-                Avoid::Required(id) => overlaps(rect, shown(*id)?),
+                Avoid::Required(id) => covers(shown(*id)?),
                 // The launcher's measured bounds are needed even when a
                 // window is the reason to move.
                 Avoid::FirstLogin => {
                     let launcher = measured.launcher?;
-                    FIRST_LOGIN
-                        .into_iter()
-                        .filter(|id| *id != self.id)
-                        .filter_map(shown)
-                        .chain([launcher])
-                        .any(|other| overlaps(rect, other))
+                    overlaps(rect, launcher)
+                        || FIRST_LOGIN
+                            .into_iter()
+                            .filter(|id| *id != self.id)
+                            .filter_map(shown)
+                            .any(covers)
                 }
                 Avoid::PackSlots => measured.packs.iter().any(|&slot| overlaps(rect, slot)),
                 Avoid::OffScreen => !on_screen(rect, measured.viewport),
