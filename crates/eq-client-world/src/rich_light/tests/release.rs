@@ -4,10 +4,12 @@ use bevy::{
     asset::RenderAssetUsages,
     render::{
         RenderApp,
+        error_handler::RenderErrorHandler,
         render_resource::{
             BindlessIndex, BindlessResourceType, Extent3d, TextureDimension, TextureFormat,
         },
-        renderer::RenderInstance,
+        renderer::{RenderDevice, RenderInstance},
+        settings::{WgpuFeatures, WgpuLimits, WgpuSettings, WgpuSettingsPriority},
     },
 };
 
@@ -83,10 +85,8 @@ fn visit(app: &mut App, surfaces: u8) {
     }
 }
 
-#[test]
-#[ignore = "requires a graphics adapter; no window or game session"]
-fn a_departed_zones_textures_leave_the_gpu() {
-    let mut app = crate::testing::gpu_app(register);
+/// A small view of the surfaces.
+fn camera(app: &mut App) {
     let target = Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None);
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(target);
     app.world_mut().spawn((
@@ -94,6 +94,42 @@ fn a_departed_zones_textures_leave_the_gpu() {
         bevy::camera::RenderTarget::from(target),
         Transform::from_xyz(0.0, 0.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+}
+
+/// Direct3D 12 allows fewer samplers in a binding array than the standard
+/// material asks for, so that half of a rich material is not bindless there.
+/// Both halves have to agree, or the client closes on the first surface.
+#[test]
+#[ignore = "requires a graphics adapter; no window or game session"]
+fn rich_surfaces_draw_where_the_standard_material_cannot_be_bindless() {
+    let settings = WgpuSettings {
+        priority: WgpuSettingsPriority::WebGPU,
+        features: WgpuFeatures::TEXTURE_BINDING_ARRAY
+            | WgpuFeatures::PARTIALLY_BOUND_BINDING_ARRAY
+            | WgpuFeatures::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING,
+        limits: WgpuLimits {
+            max_binding_array_elements_per_shader_stage: 500_000,
+            max_binding_array_sampler_elements_per_shader_stage: 2048,
+            ..default()
+        },
+        ..default()
+    };
+    let mut app = crate::testing::gpu_app_with(settings, register);
+    let device = app.sub_app(RenderApp).world().resource::<RenderDevice>();
+    assert!(!StandardMaterial::bindless_supported(device));
+    assert!(!RichMaterial::bindless_supported(device));
+    app.insert_resource(RenderErrorHandler(|error, _, _| {
+        panic!("the renderer stopped: {}", error.description)
+    }));
+    camera(&mut app);
+    visit(&mut app, 4);
+}
+
+#[test]
+#[ignore = "requires a graphics adapter; no window or game session"]
+fn a_departed_zones_textures_leave_the_gpu() {
+    let mut app = crate::testing::gpu_app(register);
+    camera(&mut app);
     visit(&mut app, 20);
     let settled = textures(&app);
     for _ in 0..3 {

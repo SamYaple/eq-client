@@ -61,6 +61,15 @@ mod testing {
     /// once `register` has added what the test draws with. The render world
     /// stays in the app, where a test can read it.
     pub(crate) fn gpu_app(register: impl FnOnce(&mut App)) -> App {
+        gpu_app_with(bevy::render::settings::WgpuSettings::default(), register)
+    }
+
+    /// The same, on an adapter held to `settings`, such as the limits of
+    /// another graphics interface.
+    pub(crate) fn gpu_app_with(
+        settings: bevy::render::settings::WgpuSettings,
+        register: impl FnOnce(&mut App),
+    ) -> App {
         use std::time::{Duration, Instant};
         let mut app = App::new();
         app.add_plugins(
@@ -71,6 +80,7 @@ mod testing {
                 })
                 .set(bevy::render::RenderPlugin {
                     synchronous_pipeline_compilation: true,
+                    render_creation: settings.into(),
                     ..default()
                 })
                 .disable::<bevy::winit::WinitPlugin>()
