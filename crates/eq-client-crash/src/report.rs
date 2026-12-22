@@ -232,7 +232,7 @@ fn markdown(
     let _ = writeln!(text, "\n## Files\n");
     let _ = writeln!(
         text,
-        "- `recent-log.txt`: {log_is}. It can hold character, zone and server names."
+        "- `recent-log.txt`: {log_is}. It can hold character, zone and server names, and folder paths."
     );
     let _ = writeln!(
         text,

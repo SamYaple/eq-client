@@ -82,8 +82,10 @@ impl Marker {
 }
 
 /// Whether `text` could name a build: a version, a commit, and the words and
-/// marks around them.
-fn is_build(text: &str) -> bool {
+/// marks around them. An ended run whose build is anything else is reported
+/// with its build unknown, so what [`crate::configure`] is given must pass.
+#[must_use]
+pub fn is_build(text: &str) -> bool {
     (1..=200).contains(&text.len())
         && text.chars().all(|letter| {
             letter.is_ascii_alphanumeric()

@@ -45,7 +45,7 @@ use std::{
 
 pub use panics::report_panic;
 pub use recent::layer as recent_log_layer;
-pub use runs::{Run, note_log_file, report_unclean_ends};
+pub use runs::{Run, is_build, note_log_file, report_unclean_ends};
 pub use watchdog::{
     FRAME_STALL, NETWORK_STALL, frame_drawn, network_alive, network_in_zone,
     start as start_watchdog,

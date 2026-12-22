@@ -17,6 +17,11 @@ fn version_reports_the_same_compile_time_identity_as_startup() {
 }
 
 #[test]
+fn an_ended_run_is_reported_with_this_build() {
+    assert!(eq_client_crash::is_build(super::BUILD_IDENTITY));
+}
+
+#[test]
 fn offline_creation_opens_the_classic_face_with_the_selected_packs() {
     let demo = "--demo-character-creation";
     let login = Program::parse("login()\nwait_servers()", Path::new(".")).unwrap();
