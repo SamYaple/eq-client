@@ -465,6 +465,10 @@ function Write-Report {
         $lines.Add('')
     }
     if ($Results.smoke) { $lines.Add(('Smoke login: {0}' -f $Results.smoke)); $lines.Add('') }
+    if ($Results.supply_lines.Count) {
+        foreach ($line in $Results.supply_lines) { $lines.Add("- $line") }
+        $lines.Add('')
+    }
     if ($Results.problems.Count) {
         $lines.Add('Problems:')
         foreach ($problem in $Results.problems) { $lines.Add("- $problem") }

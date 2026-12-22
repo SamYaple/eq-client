@@ -1,0 +1,56 @@
+# The dependency policy for the packages in Cargo.lock, the ones a release ships.
+# The nightly run checks it (contrib/nightly); by hand:
+#
+#     cargo deny --locked check
+#
+# Fix a published advisory with `cargo update -p <package>`. Add it to `ignore`
+# only while no fixed version can be locked, with why it can't reach this client.
+
+[graph]
+# What the released downloads are built for. macOS is paused, not dropped.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+
+[advisories]
+# An advisory or a yank may have no fixed version yet; a yank alone is a warning.
+yanked = "warn"
+ignore = [
+    { id = "RUSTSEC-2026-0344", reason = "ruzstd expands zstd in KTX2 textures, which Bevy reads only from its own built-in tables here: the client loads no KTX2 file. bevy_image 0.19 holds ruzstd at 0.8; drop this with the next Bevy." },
+]
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+# Bevy, winit and wgpu bring most of the repeated versions.
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+    "https://github.com/djhenry/libeq",
+    "https://github.com/eq-p99-tools/eq-network",
+    "https://github.com/eq-p99-tools/libeq",
+]

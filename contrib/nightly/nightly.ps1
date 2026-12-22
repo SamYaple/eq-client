@@ -10,8 +10,12 @@
 #   5. A smoke login on a local EQEmu test server (config smoke_login, off by default): log in with the
 #      release client in the background, enter the world, camp out, time it.
 #
-# The bench is offline. The smoke login is the only step that connects, and it refuses any login server
-# that is not on a private, loopback or Tailscale (100.64.0.0/10) address.
+#   6. Check what a release depends on besides our own code (supply-checks.ps1): the locked packages'
+#      advisories and licenses, the files the Linux package downloads, and whether the client builds
+#      against the newest eq-network main.
+#
+# The bench is offline. The smoke login is the only step that connects to a game server, and it refuses
+# any login server that is not on a private, loopback or Tailscale (100.64.0.0/10) address.
 #
 # Install: copy this folder to <workspace>\.local\nightly, write nightly-config.json from
 # nightly-config.example.json, run install-task.ps1. Output: runs\<yyyy-MM-dd>\ here (logs,
@@ -20,13 +24,15 @@
 #   nightly.ps1                 full run
 #   nightly.ps1 -SkipTests      build + bench only (quick check of the bench part)
 #   nightly.ps1 -SkipBench      checks and smoke login only
-#   nightly.ps1 -SkipTests -SkipBench   smoke login only (still builds the release client)
+#   nightly.ps1 -SkipTests -SkipBench   smoke login and supply checks (still builds the release client)
+#   nightly.ps1 -SkipTests -SkipBench -SkipSmoke   supply checks only
 #   nightly.ps1 -Head origin/<branch>   the same run on a branch
 param(
     # What to check out; a branch here tries the run on work before it reaches main.
     [string]$Head = 'origin/main',
     [switch]$SkipTests,
     [switch]$SkipBench,
+    [switch]$SkipSupply,
     [switch]$SkipSmoke,
     [switch]$NoFetch
 )
@@ -74,6 +80,7 @@ $Results = [ordered]@{
     steps = @()
     bench = @()
     smoke = $null
+    supply_lines = @()
     busy_waited_minutes = 0
     busy_notes = @()
     problems = @()
@@ -173,6 +180,16 @@ try {
         }
         $Results.smoke = Format-Smoke $Results.smoke_login
         if (-not $Results.smoke_login.ok) { Add-Problem ('smoke login failed: {0}' -f $Results.smoke_login.message) }
+    }
+
+    # 6. Last, so that nothing here can disturb the bench or the login.
+    if (-not $SkipSupply) {
+        try {
+            . (Join-Path $Here 'supply-checks.ps1')
+            Test-Supply
+        } catch {
+            Add-Problem ('the supply checks stopped: {0}' -f $_.Exception.Message)
+        }
     }
 } catch {
     Add-Problem ("the run stopped: {0} {1}" -f $_.Exception.Message, $_.InvocationInfo.PositionMessage)

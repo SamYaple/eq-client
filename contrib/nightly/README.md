@@ -36,8 +36,15 @@ Each run:
   JSON object with `user` and `pass` (git-ignored, kept outside this folder);
   its values only ever go into the client's environment. Use an account no one
   else plays, since a login there ends another session on it;
+- checks what a release depends on besides our own code (`supply-checks.ps1`), so
+  that it isn't first found on a release tag: the packages in `Cargo.lock` against
+  `deny.toml` (needs `cargo install cargo-deny --locked --version 0.22.1`), the files
+  the Linux package downloads against their SHA-256s, and whether the client builds
+  against the newest main of `<workspace>\repos\eq-network`. An SDK change the
+  client has yet to follow is a line in the report, not a problem: the next pin takes
+  care of it. A check that can't run says so and fails nothing;
 - writes `runs\<date>\report.md` and `results.json`, with the change since the
   night before. The newest 30 runs are kept.
 
-`nightly.ps1 -SkipTests` runs only the build, the bench and the smoke login;
-`-SkipBench` skips the bench and `-SkipSmoke` the smoke login. Before each bench run it waits, up to `busy_wait_minutes` (60) in all, for any other game client or build (cargo, rustc, linker) to end; runs measured anyway are noted in the report.
+`nightly.ps1 -SkipTests` leaves out CI's checks, `-SkipBench` the bench,
+`-SkipSmoke` the smoke login and `-SkipSupply` the supply checks. Before each bench run it waits, up to `busy_wait_minutes` (60) in all, for any other game client or build (cargo, rustc, linker) to end; runs measured anyway are noted in the report.
