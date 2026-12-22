@@ -83,14 +83,11 @@ impl Selected {
             Option<bool>,
         ),
     ) -> Option<Query> {
-        // Linked origins remain with the carrier owner. Missing permission
-        // inputs and fresh flight/mount choices cannot select the dry body.
-        if permissions?.fly
-            || mounted?
-            || controls.carrier.riding.is_some()
-            || controls.carrier.boat.is_some()
-            || controls.ground.carrier().is_some()
-        {
+        // A lift's rider remains with the lift's own path. Missing permission
+        // inputs and fresh flight/mount choices cannot select the dry body. A
+        // boat's rider is this same body: the program has one move, and its
+        // carrier link (actor +0x158) selects no other (eqgame.exe 0x48acef).
+        if permissions?.fly || mounted? || controls.carrier.riding.is_some() {
             return None;
         }
         let world = online.world();

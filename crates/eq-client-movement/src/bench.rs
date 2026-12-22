@@ -39,6 +39,7 @@ mod follow;
 mod levitation;
 mod lift;
 mod melee_gate;
+mod rest;
 pub(crate) mod session;
 mod underworld;
 

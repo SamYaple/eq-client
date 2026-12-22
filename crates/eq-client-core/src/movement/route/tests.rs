@@ -715,6 +715,93 @@ fn wide_doorway(leaf: (f32, f32)) -> (CollisionWorld, Vec<[[f32; 3]; 3]>) {
     (world, open)
 }
 
+/// The collision floor continues past the mesh, so this takes the real
+/// `OffMesh` fallback before it reaches door 7. No route or crossing is injected.
+fn off_mesh_door_route() -> (Route, Vec3, Vec3) {
+    let approach = CollisionWorld::new(quad(
+        [-30., 0., -30.],
+        [-30., 0., -5.],
+        [30., 0., -5.],
+        [30., 0., -30.],
+    ))
+    .unwrap();
+    let [_, planner] = planners(&approach);
+    let (start, goal) = (Vec3::new(12., 0., -10.), Vec3::new(12., 0., 10.));
+    let Planner::Mesh(mesh) = &planner else {
+        unreachable!("the second planner is the mesh");
+    };
+    assert!(mesh.locate(start).is_some());
+    assert!(mesh.locate(goal).is_none());
+    (
+        planner.route(start, goal, 1., 6.).with_doors(vec![7]),
+        start,
+        goal,
+    )
+}
+
+#[test]
+fn an_off_mesh_grid_fallback_passes_around_the_requested_doors_open_leaf() {
+    let (mut world, open) = wide_doorway((10., 14.));
+    let (mut route, start, goal) = off_mesh_door_route();
+    let (step, feet) = follow_to_door(&mut route, &world, start, goal, 0);
+    assert_eq!(step, RouteStep::OpenDoor(7));
+    assert!(feet.z > -3. && feet.z < 0., "{feet:?}");
+    assert!(matches!(
+        route.planned(),
+        Some(Planned::Mesh {
+            fallback: Some(super::super::Fallback::OffMesh),
+            ..
+        })
+    ));
+    // The server's open state alone is not a collision update. Until the
+    // drawn leaf leaves its shut pose, the same requested door must still block.
+    assert_eq!(
+        route.next(&world, feet, goal, 256, Duration::from_secs(100)),
+        RouteStep::OpenDoor(7)
+    );
+    world.set_door_obstacles(vec![(
+        7,
+        Arc::new(crate::movement::CollisionMesh::new(open).unwrap()),
+    )]);
+    // The leaf remains solid: the original straight approach is still blocked.
+    assert_eq!(
+        route.next(&world, feet, goal, 256, Duration::from_secs(101)),
+        RouteStep::OpenDoor(7)
+    );
+    route.reroute(&world, feet, goal, 7);
+    let (step, feet) = follow_to_door(&mut route, &world, feet, goal, 1000);
+    assert_eq!(route.detoured(), Some(true));
+    assert_eq!(route.planned(), Some(&Planned::Grid));
+    assert_eq!(step, RouteStep::Arrived);
+    assert!(!route.partial());
+    assert!(feet.z > 8., "{feet:?}");
+}
+
+#[test]
+fn an_off_mesh_grid_fallback_keeps_a_truly_blocking_open_leaf_solid() {
+    let (mut world, open) = wide_doorway((5., 15.));
+    let (mut route, start, goal) = off_mesh_door_route();
+    let (step, feet) = follow_to_door(&mut route, &world, start, goal, 0);
+    assert_eq!(step, RouteStep::OpenDoor(7));
+    assert!(matches!(
+        route.planned(),
+        Some(Planned::Mesh {
+            fallback: Some(super::super::Fallback::OffMesh),
+            ..
+        })
+    ));
+    world.set_door_obstacles(vec![(
+        7,
+        Arc::new(crate::movement::CollisionMesh::new(open).unwrap()),
+    )]);
+    route.reroute(&world, feet, goal, 7);
+    let (step, stopped) = follow_to_door(&mut route, &world, feet, goal, 1000);
+    assert_eq!(route.detoured(), Some(false));
+    assert_eq!(route.planned(), Some(&Planned::Grid));
+    assert_eq!(step, RouteStep::OpenDoor(7));
+    assert!(stopped.z < 0., "{stopped:?}");
+}
+
 #[test]
 fn a_door_that_swings_toward_the_walker_is_passed_around_its_open_leaf() {
     let (world0, leaf) = wide_doorway((10.0, 14.0));

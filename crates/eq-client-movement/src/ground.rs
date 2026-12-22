@@ -518,7 +518,7 @@ impl Headroom {
         world: &CollisionWorld,
         body: &PlayerBody,
         points: (Vec3, Vec3),
-        (seconds, linked): (f32, bool),
+        seconds: f32,
     ) -> bool {
         headroom::refused_probe(
             client,
@@ -526,7 +526,7 @@ impl Headroom {
             (body, self.stand),
             points,
             (false, self.mounted),
-            (self.probe, if linked { 0. } else { self.lift }, seconds),
+            (self.probe, self.lift, seconds),
         )
         .is_none()
     }
@@ -607,7 +607,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         let feet = origin - Vec3::Y * body.feet_offset;
         // An invalid starting room belongs to the existing posture controller,
         // even when known dry geometry would otherwise qualify native input.
-        if !headroom.allows(client, world, body, (feet, feet), (0., false)) {
+        if !headroom.allows(client, world, body, (feet, feet), 0.) {
             return false;
         }
         let shown = controls
@@ -814,7 +814,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
                 world,
                 body,
                 (current.motion.feet(), motion.feet()),
-                (seconds.as_secs_f32(), current.carrier.is_some()),
+                seconds.as_secs_f32(),
             ))
         .then_some(motion)
     });

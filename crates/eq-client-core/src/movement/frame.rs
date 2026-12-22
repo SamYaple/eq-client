@@ -1786,17 +1786,6 @@ pub const fn combines_diagonal(facts: DiagonalFacts) -> bool {
         && facts.supported
 }
 
-/// Whether feet at rest are in the air: no floor under them within the
-/// generation's ground tolerance, so they fall. The programs' on-ground test
-/// takes feet up to 0.5 + 0.001 over a floor as on it (R-s: Titanium
-/// 0x48a2f4, Mac-era 0x50ba07); past it a body at rest falls, as a rider
-/// a `#goto` left 1.9 over a ship's deck does (6.648). A client with no
-/// read physics keeps the grounded step's 2.
-#[must_use]
-pub fn unsupported(world: &CollisionWorld, feet: Vec3, tolerance: f32) -> bool {
-    world.support(feet).is_none() && world.ground(feet, 0.01, tolerance).is_none()
-}
-
 /// What [`airborne`] decides from, apart from the body and the world.
 #[allow(
     clippy::struct_excessive_bools,
@@ -1815,40 +1804,23 @@ pub struct AirborneFacts {
 }
 
 /// Whether the body is in the air this frame, so that the frame runs with
-/// no key held: a jump or fall keeps going after the keys are released, and
-/// a player who may fall starts to where no ground is under them, as the
-/// server can leave them after a move it makes. A body that does not fall
-/// here (no controller) is never in the air. The world is asked only for a
-/// body at rest on a lift that holds: one already rising or falling, on a
-/// lift that sinks, or just placed by the server is in the air whatever is
-/// under it.
+/// no key held: a jump or fall keeps going after the keys are released, a
+/// lift that sinks leaves the rider to fall, and a still body whose own next
+/// step would move it takes that step, as one the server left over a floor
+/// or one that stepped onto a deck a little lower than the dock does. `rests`
+/// is that step's answer ([`AirborneController::at_rest`]), asked only of a
+/// body nothing else already moves. A body that does not fall here (no
+/// controller) is never in the air.
 #[must_use]
 pub fn airborne(
     facts: AirborneFacts,
     body: Option<&AirborneController>,
-    world: &CollisionWorld,
-    feet: Vec3,
-    tolerance: f32,
+    rests: impl FnOnce(&AirborneController) -> bool,
 ) -> bool {
     !facts.placement_blocked
         && !facts.flying
         && !facts.swimming
-        && body.is_some_and(|body| {
-            body.velocity() != 0.0
-                || facts.sinking
-                || unplaced(body)
-                || unsupported(world, feet, tolerance)
-        })
-}
-
-/// Whether a body the server has just placed still owes the step that
-/// stands it on its floor. The program's step applies gravity and its floor
-/// clamp on every dry tick at rest, the near-floor test choosing only its
-/// coefficients (eqgame.exe 0x48a2f4, 0x48b6c5), so a body placed a little
-/// over a floor comes down onto it with no key held. A placement whose step
-/// was refused its room waits for the player to move.
-fn unplaced(body: &AirborneController) -> bool {
-    body.placement_probe().is_some() && body.body_refusal().is_none()
+        && body.is_some_and(|body| facts.sinking || !rests(body))
 }
 
 /// What [`launches`] decides from, apart from the body and the world.

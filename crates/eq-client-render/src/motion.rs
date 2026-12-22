@@ -120,7 +120,7 @@ use eq_client_core::{
     MovementMode, MovementRequest, Pace, Posture, StepCommand, StrafeSide, Support,
     hazards::Hazard,
     movement::{
-        AirborneController, CollisionWorld, Landing, PROVISIONAL_PHYSICS, frame,
+        AirborneController, CollisionWorld, Landing,
         frame::{SentYaw, arc},
         swim_speed,
     },

@@ -16,6 +16,8 @@ use super::{
 
 /// What a sample proposes to move by, and what it is tried in.
 pub(crate) struct Launched {
+    /// The walk's physics, and whether the body is off its floor.
+    pub moving: Moving,
     /// The travel the sample asks for, before collision.
     pub delta: Vec3,
     pub direction: Vec3,
@@ -112,6 +114,7 @@ pub(crate) fn launch(
     }
     let diagonal_heading = mouse_snapshot.unwrap_or(current_heading);
     Some(Launched {
+        moving,
         delta,
         direction,
         speed,

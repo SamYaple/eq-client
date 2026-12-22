@@ -87,7 +87,7 @@ fn carrier_walls_preserve_player_unknown_unclassified_and_default_queries() {
 }
 
 #[test]
-fn carrier_walls_keep_boom_headroom_and_vertical_landing() {
+fn carrier_walls_keep_vertical_landing_and_a_rise_under_a_boom() {
     let mut world = CollisionWorld::new(deck(-100.0)).unwrap();
     let mut triangles = deck(0.0);
     // An underside over the right half of the deck, within the standing body.
@@ -103,10 +103,7 @@ fn carrier_walls_keep_boom_headroom_and_vertical_landing() {
     .unwrap()
     .with_spawn_kind(SpawnKind::Npc);
     world.set_spawn_instances(vec![(8, instance)]);
-    let baseline = world.step(-Vec3::X * 3.0, Vec3::X * 6.0, 3.0);
-    assert!(baseline.x < 0.0);
     let world = world.with_titanium_walking(1.5);
-    assert!(world.step(-Vec3::X * 3.0, Vec3::X * 6.0, 3.0).x < 0.0);
     let under = Vec3::new(4.0, 0.0, 0.0);
     assert!(world.fall_sweep(under, 4.0, 1.0).unwrap().is_some());
     let above_deck = Vec3::new(-4.0, 5.0, 0.0);
@@ -239,98 +236,75 @@ fn carrier_walls_falling_past_an_unsupported_back_face_reaches_the_deck() {
     assert_eq!(walking.ground_spawn(feet, 0.01, 0.05), Some(8));
 }
 
+/// A coupled Titanium body on a ship's deck, with these faces over the
+/// deck's right half: feet offset 3.75, radius 1.5, lifted by 1.9.
+fn body_on_deck(overhead: Vec<[[f32; 3]; 3]>, origin: Vec3, rotation: Quat) -> CollisionWorld {
+    let mut world = CollisionWorld::new(deck(-100.0)).unwrap();
+    let mesh = CollisionMesh::new(deck(0.0).into_iter().chain(overhead)).unwrap();
+    world.set_spawn_instances(vec![(
+        8,
+        CollisionInstance::new(Arc::new(mesh), origin, rotation)
+            .unwrap()
+            .with_spawn_kind(SpawnKind::Npc),
+    )]);
+    world
+        .with_titanium_walking(3.75)
+        .with_body_sphere(BodySphere::new(1.5, 3.75, 1.9))
+        .with_body_room(
+            HeadroomProbe {
+                floor_radius: 0.375,
+                ceiling_radius: 1.5,
+                floor_bias: 0.001,
+                floor_offset: 0.0,
+                retreat: 0.001,
+                permits_missing_floor: false,
+                permits_missing_ceiling: true,
+            },
+            7.5,
+            0.5,
+        )
+}
+
 #[test]
-fn carrier_walls_ceiling_starts_at_actor_origin_and_keeps_the_boom_above_it() {
+fn carrier_walls_a_ships_overhead_stops_the_body_by_its_room_alone() {
+    let boom = |y: f32| {
+        vec![
+            [[0.0, y, -8.0], [8.0, y, -8.0], [8.0, y, 8.0]],
+            [[0.0, y, -8.0], [8.0, y, 8.0], [0.0, y, 8.0]],
+        ]
+    };
+    // A rail or shroud that leans a little over the deck, foot at 2.
+    let leaning = vec![
+        [[0.0, 2.0, -8.0], [0.01, 8.0, -8.0], [0.01, 8.0, 8.0]],
+        [[0.0, 2.0, -8.0], [0.01, 8.0, 8.0], [0.0, 2.0, 8.0]],
+    ];
     for (origin, rotation) in [
         (Vec3::ZERO, Quat::IDENTITY),
         (Vec3::new(30.0, 5.0, -20.0), Quat::from_rotation_y(0.7)),
     ] {
-        for (ceiling, blocked) in [(2.5, false), (6.5, true), (9.0, false)] {
-            let mut triangles = deck(0.0);
-            triangles.extend([
-                [
-                    [0.0, ceiling, -8.0],
-                    [8.0, ceiling, -8.0],
-                    [8.0, ceiling, 8.0],
-                ],
-                [
-                    [0.0, ceiling, -8.0],
-                    [8.0, ceiling, 8.0],
-                    [0.0, ceiling, 8.0],
-                ],
-            ]);
-            let mut world = CollisionWorld::new(deck(-100.0)).unwrap();
-            world.set_spawn_instances(vec![(
-                8,
-                CollisionInstance::new(
-                    Arc::new(CollisionMesh::new(triangles).unwrap()),
-                    origin,
-                    rotation,
-                )
-                .unwrap()
-                .with_spawn_kind(SpawnKind::Npc),
-            )]);
+        for (name, overhead, blocked) in [
+            // The probe starts at the raised origin, 5.65 over the feet
+            // (0x43a0a0), so a rope below it is no ceiling.
+            ("low rope", boom(2.5), false),
+            ("boom in the body", boom(7.0), true),
+            ("boom with room", boom(9.0), false),
+            // Only a face turned down is a ceiling (DLL 0x1018771c).
+            ("face turned up", deck(7.0), false),
+        ] {
+            let world = body_on_deck(overhead, origin, rotation);
             let start = origin - rotation * Vec3::X * 3.0;
-            let delta = rotation * Vec3::X * 6.0;
-            let baseline = rotation.inverse() * (world.step(start, delta, 6.677_319_5) - origin);
-            assert_eq!(baseline.x < 0.0, ceiling < 9.0, "{baseline:?}");
-            // S is the actor origin above its feet. At S=3.75 the upward
-            // sphere starts wholly above the low face at 2.5 (0x43a0a0).
-            let world = world.with_titanium_walking(3.75);
-            let end = world.step(start, delta, 6.677_319_5);
+            let end = world.step(start, rotation * Vec3::X * 6.0, 7.5);
             let local = rotation.inverse() * (end - origin);
-            assert_eq!(local.x < 0.0, blocked, "ceiling={ceiling}: {local:?}");
-            if !blocked {
-                assert!(local.abs_diff_eq(Vec3::X * 3.0, 0.001), "{local:?}");
-            }
-            assert_eq!(world.ground_spawn(end, 0.01, 0.05), Some(8));
+            assert_eq!(local.x < 0.0, blocked, "{name}: {local:?}");
+            assert_eq!(world.ground_spawn(end, 0.01, 0.05), Some(8), "{name}");
         }
-    }
-}
-
-#[test]
-fn carrier_walls_headroom_keeps_approaching_edges_and_authored_facing() {
-    for (overhead, blocked) in [
-        // Even its lower edge cannot make an exactly vertical panel a ceiling.
-        (
-            vec![
-                [[0.0, 2.0, -8.0], [0.0, 8.0, -8.0], [0.0, 8.0, 8.0]],
-                [[0.0, 2.0, -8.0], [0.0, 8.0, 8.0], [0.0, 2.0, 8.0]],
-            ],
-            false,
-        ),
-        // A slight inward lean gives the face a real underside at the same
-        // edge. The vertical-face rule has no slope tolerance.
-        (
-            vec![
-                [[0.0, 2.0, -8.0], [0.01, 8.0, -8.0], [0.01, 8.0, 8.0]],
-                [[0.0, 2.0, -8.0], [0.01, 8.0, 8.0], [0.0, 2.0, 8.0]],
-            ],
-            true,
-        ),
-        // Only the downward side is a ceiling; a single upward-facing
-        // floor above the walking reach must not acquire a solid underside.
-        (deck(3.0), false),
-        (
-            deck(3.0).into_iter().map(|[a, b, c]| [a, c, b]).collect(),
-            true,
-        ),
-    ] {
-        let mut world = CollisionWorld::new(deck(-100.0))
-            .unwrap()
-            .with_titanium_walking(1.5);
-        let mesh = CollisionMesh::new(deck(0.0).into_iter().chain(overhead)).unwrap();
-        world.set_spawn_instances(vec![(
-            8,
-            CollisionInstance::new(Arc::new(mesh), Vec3::ZERO, Quat::IDENTITY)
-                .unwrap()
-                .with_spawn_kind(SpawnKind::Npc),
-        )]);
-        let end = world.step(-Vec3::X * 3.0, Vec3::X * 6.0, 3.0);
-        assert_eq!(end.x < 0.0, blocked, "{end:?}");
-        if !blocked {
-            assert!(end.abs_diff_eq(Vec3::X * 3.0, 0.001), "{end:?}");
-        }
+        // The program's walk ignores a ship's faces, and past the rail the
+        // body has room again: nothing keeps a rider in.
+        let world = body_on_deck(leaning.clone(), origin, rotation);
+        let start = origin - rotation * Vec3::X * 3.0;
+        let end = world.step(start, rotation * Vec3::X * 6.0, 7.5);
+        let local = rotation.inverse() * (end - origin);
+        assert!(local.x > 2.9, "leaning rail: {local:?}");
     }
 }
 

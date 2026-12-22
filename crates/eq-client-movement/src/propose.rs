@@ -82,7 +82,7 @@ pub(crate) fn propose(
         since_sent, span, ..
     } = *before.aimed;
     let Led { melee_step, .. } = *led;
-    let Launched { speed, .. } = *launched;
+    let Launched { speed, moving, .. } = *launched;
     let world = launched.world(before.placed);
     let InputReads { online, .. } = reads;
     let position = if placement_blocked {
@@ -90,21 +90,24 @@ pub(crate) fn propose(
     } else {
         stop_at_zone_line(online.regions, origin, landing + Vec3::Y * body.feet_offset)
     };
-    // The program's keys neither move nor turn a seated player (eqgame.exe
-    // 0x4a1e42, 0x4a1e50): the body is not rested again. A seated player
-    // asked to go nowhere, whom no lift carries and who stood before the
-    // step and stands after it, keeps the point it has: on a boat that is
-    // where the boat has carried them, so the sample reports the boat's
-    // travel and nothing of their own. Off a boat the sample is a turn. One
-    // who falls is in the air before the step or after it, and goes on.
+    // A body at rest before the step and after it, asked to go nowhere and
+    // carried by no lift, keeps the point it has. Resting it again would only
+    // move it by the floor query's own rounding, a millimetre or two on a
+    // slope, and each such move owes a stop that makes the next. On a boat
+    // that point is where the boat has carried it, so the sample reports the
+    // boat's travel and nothing of the body's own.
     let still = delta == Vec3::ZERO
         && mode == MovementMode::Forward
         && ride.carried.is_none()
-        && !ride.sinking
-        && stands(launched.previous_airborne.as_ref())
-        && stands(controls.vertical.airborne.as_ref())
-        && seated(reads);
-    let turn = still && boat.is_none() && controls.seat_turns();
+        && !moving.airborne
+        && controls
+            .vertical
+            .airborne
+            .as_ref()
+            .is_none_or(|body| body.velocity() == 0.0 && body.peak().is_none());
+    // The program's keys neither move nor turn a seated player (eqgame.exe
+    // 0x4a1e42, 0x4a1e50), so off a boat a seated sample is a turn.
+    let turn = still && boat.is_none() && seated(reads) && controls.seat_turns();
     let position = if still { origin } else { position };
     if let Some(plan) = shore.as_mut()
         && position.distance_squared(landing + Vec3::Y * body.feet_offset) > 1e-8
@@ -149,16 +152,6 @@ pub(crate) fn propose(
         heading,
         turn,
     })
-}
-
-/// Whether a body stands on its floor. A body that can fall keeps its
-/// controller while it stands: it is in the air only while the controller
-/// has a peak since the feet left the ground, or a speed up or down. The
-/// speed along the ground is no sign of it: the controller keeps that of
-/// the last step while the feet are down, so a body that has just run
-/// stands as surely as one that never moved.
-fn stands(airborne: Option<&eq_client_core::movement::AirborneController>) -> bool {
-    airborne.is_none_or(|airborne| airborne.peak().is_none() && airborne.velocity() == 0.0)
 }
 
 /// Whether the player sits.

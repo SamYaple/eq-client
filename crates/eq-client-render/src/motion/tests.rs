@@ -13,6 +13,20 @@ use eq_client_core::{
     options::Level,
 };
 
+/// Whether a still Titanium body stays where it is with no key held.
+fn rests(
+    body: &eq_client_core::movement::AirborneController,
+    world: &eq_client_core::movement::CollisionWorld,
+    feet: Vec3,
+) -> bool {
+    let physics = climbing(
+        physics(InstalledClient::Titanium, None),
+        InstalledClient::Titanium,
+        &HUMAN,
+    );
+    body.at_rest(world, feet, physics, HUMAN.height, false)
+}
+
 #[test]
 fn a_rider_is_carried_up_through_an_overhead_surface_and_sinks_with_the_lift() {
     use eq_client_core::doors::{Door, DoorTable, DoorUpdate};
@@ -70,65 +84,26 @@ fn a_rider_is_carried_up_through_an_overhead_surface_and_sinks_with_the_lift() {
     let feet = Vec3::new(2.0, 72.0 + ride.rise, -1.0);
     world.set_door_obstacles_with(vec![(4, deck(90.0), solid)]);
     // Stood on the lift's floor at rest, with the surface in the body.
+    let still = eq_client_core::movement::AirborneController::default();
     assert!(world.clearance(feet, 6.0, 0.0).is_some_and(|c| c <= 0.0));
     assert_eq!(super::lift_support(&world, &reach.0, feet), Some(4));
-    assert!(!frame::unsupported(&world, feet, 0.501));
+    assert!(rests(&still, &world, feet));
     // When it returns the rider falls with it, past nothing of the
     // zone's, onto its floor below.
     let down = start + Duration::from_secs(31);
     let sinking = super::ride(Some(&reach.0), &doors, Some((4, top)), down);
     assert!(sinking.sinking);
     world.set_door_obstacles_with(vec![(4, deck(80.0), solid)]);
-    assert!(frame::unsupported(&world, feet, 0.501));
+    assert!(!rests(&still, &world, feet));
     let landing = Vec3::new(feet.x, 80.0, feet.z);
     assert_eq!(super::lift_support(&world, &reach.0, landing), Some(4));
 }
 
 #[test]
-fn feet_at_rest_over_the_ground_tolerance_fall_as_the_programs_do() {
-    // The programs take feet up to 0.5 + 0.001 over a floor as on it
-    // (R-s). A rider a `#goto` left 1.86 above its deck (the #631
-    // rerun, 6.648) is past that and falls; 0.3 over stays. A client
-    // with no read physics keeps the grounded step's 2.
-    let world = eq_client_core::movement::CollisionWorld::new([
-        [[-50.0, 0.0, -50.0], [50.0, 0.0, 50.0], [50.0, 0.0, -50.0]],
-        [[-50.0, 0.0, -50.0], [-50.0, 0.0, 50.0], [50.0, 0.0, 50.0]],
-    ])
-    .unwrap();
-    let titanium = physics(InstalledClient::Titanium, None).ground_tolerance;
-    let mac = physics(InstalledClient::EqMac, None).ground_tolerance;
-    for tolerance in [titanium, mac] {
-        assert!((tolerance - 0.501).abs() < 1e-6, "{tolerance}");
-        assert!(!frame::unsupported(
-            &world,
-            Vec3::new(0.0, 0.3, 0.0),
-            tolerance
-        ));
-        assert!(!frame::unsupported(
-            &world,
-            Vec3::new(0.0, 0.501, 0.0),
-            tolerance
-        ));
-        assert!(frame::unsupported(
-            &world,
-            Vec3::new(0.0, 1.86, 0.0),
-            tolerance
-        ));
-    }
-    let provisional = PROVISIONAL_PHYSICS.ground_tolerance;
-    assert!(!frame::unsupported(
-        &world,
-        Vec3::new(0.0, 1.86, 0.0),
-        provisional
-    ));
-}
-
-#[test]
 fn a_walk_up_and_down_stairs_and_across_a_slope_never_rests_in_the_air() {
-    // 6.648: with the programs' 0.501 ground tolerance, feet that an
-    // ordinary walk's step leaves on the ground count as on it at rest,
-    // and a walk that stops rests on a floor: nothing on stairs or a
-    // slope flickers between standing and falling.
+    // 6.648: feet that an ordinary walk's step leaves on the ground are on
+    // it at rest, and a walk that stops rests on a floor: nothing on stairs
+    // or a slope flickers between standing and falling.
     use eq_client_core::movement::{AirborneController, CollisionWorld};
     let titanium = climbing(
         physics(InstalledClient::Titanium, None),
@@ -194,7 +169,7 @@ fn a_walk_up_and_down_stairs_and_across_a_slope_never_rests_in_the_air() {
                 let grounded = airborne.velocity() == 0.0 && airborne.peak().is_none();
                 grounded_steps += usize::from(grounded);
                 assert!(
-                    !grounded || !frame::unsupported(&world, feet, titanium.ground_tolerance),
+                    !grounded || rests(&airborne, &world, feet),
                     "{name} {direction} step {step}: {feet:?}"
                 );
             }
@@ -214,7 +189,7 @@ fn a_walk_up_and_down_stairs_and_across_a_slope_never_rests_in_the_air() {
                 );
             }
             assert!(
-                !frame::unsupported(&world, feet, titanium.ground_tolerance),
+                rests(&airborne, &world, feet),
                 "{name} {direction} at rest: {feet:?}"
             );
         }

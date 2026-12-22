@@ -390,7 +390,7 @@ fn frame_uses_only_current_admission_owned_origin_before_region_selection() {
     );
 }
 #[test]
-fn water_and_ship_ownership_decline_dry_body_and_return_reuses_fresh_model() {
+fn water_and_a_lift_decline_the_dry_body_and_a_boat_keeps_it() {
     use eq_client_core::{
         GameDialect,
         movement::{Carriers, MovementOptions},
@@ -424,7 +424,9 @@ fn water_and_ship_ownership_decline_dry_body_and_return_reuses_fresh_model() {
         pose: report.pose(controls.now()),
         position: state.world().player().unwrap().position,
     });
-    assert!(source.frame(online(&state), &controls, current).is_none());
+    // The program's one move takes no notice of the boat link.
+    let aboard = source.frame(online(&state), &controls, current).unwrap();
+    assert_eq!(before.sphere, aboard.sphere);
     controls.carrier.boat = None;
     let after = source.frame(online(&state), &controls, current).unwrap();
     assert_eq!(before.sphere, after.sphere);

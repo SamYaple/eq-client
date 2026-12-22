@@ -351,7 +351,7 @@ impl State {
     }
 }
 
-/// Shared ordinary-walk probe lift; linked callers pass `raised = false`.
+/// Shared ordinary-walk probe lift.
 pub(crate) fn walking_lift(
     client: InstalledClient,
     world: &ClientWorld,
@@ -489,8 +489,8 @@ pub fn refused_probe(
         .body_sphere()
         .map_or(stand, eq_client_core::movement::BodySphere::origin_height);
     let probe = world.body_probe().unwrap_or(probe);
-    // A zero caller lift may be an explicitly unlifted/linked-carrier probe;
-    // preserve that existing policy. A named raised body uses its known basis.
+    // A zero caller lift may be an explicitly unlifted probe; preserve that
+    // existing policy. A named raised body uses its known basis.
     let lift = if lift > 0.0 {
         world.body_lift(ducking).unwrap_or(lift)
     } else {

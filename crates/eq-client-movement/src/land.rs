@@ -55,10 +55,10 @@ pub(crate) fn land(
     before: &Before,
     led: &Led,
     swum: &mut Swum,
-    moving: Moving,
     launched: &mut Launched,
 ) -> Option<Landed> {
     let InputWrites { controls, .. } = writes;
+    let moving = launched.moving;
     // A combined input keeps one body heading and both signed component
     // budgets. Run the usual sweep on a copy before selecting that sample.
     // A slide that spends one component on the other or a ledge that needs
@@ -439,7 +439,7 @@ fn room_refusal(
     let Placed {
         body,
         placement_blocked,
-        carry: Carry { linked, feet, .. },
+        carry: Carry { feet, .. },
         ..
     } = *before.placed;
     let InputReads {
@@ -485,14 +485,9 @@ fn room_refusal(
                         ),
                         {
                             let stand = super::stance::stand_height(client, online.world(), body);
-                            // Native 0x489a32 leaves a linked boat's probe at the
-                            // ordinary origin. Native frames share these exact terms.
-                            let lift = headroom::walking_lift(
-                                client,
-                                online.world(),
-                                body,
-                                raised && linked.is_none(),
-                            );
+                            // Native 0x489a32 reads no boat link: a rider's
+                            // probe is raised as any walker's.
+                            let lift = headroom::walking_lift(client, online.world(), body, raised);
                             (
                                 super::stance::headroom_probe(client, online.world(), stand),
                                 lift,

@@ -455,7 +455,6 @@ fn stand(reads: &InputReads, writes: &mut InputWrites, found: &Found, sent: &Sen
     let Placed {
         body,
         placement_blocked,
-        carry: Carry { linked, .. },
         ..
     } = *found.before.placed;
     let Aim { span, .. } = *found.before.aimed;
@@ -502,13 +501,12 @@ fn stand(reads: &InputReads, writes: &mut InputWrites, found: &Found, sent: &Sen
                 client,
                 online.world(),
                 body,
-                linked.is_none()
-                    && raised_walk(
-                        world,
-                        landing,
-                        body.height,
-                        Some(eq_client_core::PostureState::Standing),
-                    ),
+                raised_walk(
+                    world,
+                    landing,
+                    body.height,
+                    Some(eq_client_core::PostureState::Standing),
+                ),
             ),
         }),
     ) {

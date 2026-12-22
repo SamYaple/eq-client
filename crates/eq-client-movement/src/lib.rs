@@ -2914,15 +2914,7 @@ fn phases(reads: &InputReads, writes: &mut InputWrites) {
     let Some(mut launched) = launch::launch(reads, writes, &before, &swum, moving) else {
         return;
     };
-    let Some(landed) = land::land(
-        reads,
-        writes,
-        &before,
-        &led,
-        &mut swum,
-        moving,
-        &mut launched,
-    ) else {
+    let Some(landed) = land::land(reads, writes, &before, &led, &mut swum, &mut launched) else {
         return;
     };
     let Some(proposed) = propose::propose(reads, writes, &before, &led, &swum, &launched, landed)

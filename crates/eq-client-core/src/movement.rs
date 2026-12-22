@@ -1187,11 +1187,6 @@ impl CollisionWorld {
             if held > limit + 0.001 {
                 break;
             }
-            // Lateral NPC walls and overhead support are separate queries.
-            // Keep the last good stride when the body's headroom is refused.
-            if !self.carrier_headroom(next, height) {
-                break;
-            }
             let moved = next.distance_squared(position) > 1e-10;
             position = next;
             if !moved

@@ -137,23 +137,12 @@ fn a_running_jump_continues_across_the_forward_rigging() {
 #[ignore = "requires EQ_PROBE_INSTALL"]
 fn trace_grounded_steps_aft_through_the_reported_stall() {
     let (_, ship) = ship();
-    let world = ship.clone().with_titanium_walking(HUMAN.feet_offset);
+    let world = ship.with_titanium_walking(HUMAN.feet_offset);
     let start = deck(&world, 611.2, -1781.0);
     let aft = Vec3::from_array(eq_client_core::render_vector([0.0, -1.0, 0.0]));
-    println!("ordinary grounded travel");
     let (end, _) = travel(&world, start, aft * 0.64, false, 32);
-    // Differential control: raising only the carrier ceiling probe's start
-    // beyond its top bypasses that check, keeping wall and floor queries.
-    println!("diagnostic with carrier headroom bypassed");
-    let control = ship.with_titanium_walking(100.0);
-    let (other, _) = travel(&control, start, aft * 0.64, false, 32);
-    println!(
-        "aft progress ordinary={} no_carrier_headroom={}",
-        (end - start).dot(aft),
-        (other - start).dot(aft)
-    );
+    println!("aft progress {}", (end - start).dot(aft));
     assert_eq!(world.ground_spawn(end, 0.01, 0.05), Some(96));
-    assert_eq!(world.ground_spawn(other, 0.01, 0.05), Some(96));
 
     // Sample the independent posture gate at the same deck positions, even
     // beyond the point where the ordinary body stride stops. These are
