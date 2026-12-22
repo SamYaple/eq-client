@@ -6,7 +6,9 @@
 #      movement crate alone. Times each step.
 #   3. Build the release client and measure fixed offline scenes with --bench: frame times (mean, p95,
 #      p99, worst, hitches) and the process's peak memory, `repeats` runs each (nightly-config.json), median and slowest run kept.
-#   4. Compare with budgets.json and with the previous night, and write one short report.
+#   4. Compare with budgets.json, with the previous night and with a kept good build
+#      (perf-history.ps1): a scene that looks slower is measured again side by side with that build,
+#      and only a confirmed slowdown is reported, with the commits it can have come from.
 #   5. A smoke login on a local EQEmu test server (config smoke_login, off by default): log in with the
 #      release client in the background, enter the world, camp out, time it.
 #
@@ -34,7 +36,10 @@ param(
     [switch]$SkipBench,
     [switch]$SkipSupply,
     [switch]$SkipSmoke,
-    [switch]$NoFetch
+    [switch]$NoFetch,
+    # Take this scene's present speed as its new level, after a slowdown worth its price: writes one
+    # line to history.jsonl and runs nothing.
+    [string]$Accept
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -46,6 +51,13 @@ $Main = Join-Path $Workspace 'repos\eq-client'
 $Toolchain = '+1.99.0'
 $Config = Get-Content -LiteralPath (Join-Path $Here 'nightly-config.json') -Raw | ConvertFrom-Json
 . (Join-Path $Here 'nightly-lib.ps1')
+. (Join-Path $Here 'perf-history.ps1')
+if ($Accept) {
+    if (@($Config.scenes | ForEach-Object name) -cnotcontains $Accept) { throw "The config has no scene '$Accept'." }
+    Add-History ([ordered]@{ scene = $Accept; date = (Get-Date -Format 'yyyy-MM-dd'); verdict = 'accepted' })
+    "The next clean night sets the level of $Accept."
+    return
+}
 # The run's own worktree and its own target, under <workspace>\wt like every other task's
 # (never under repos\, whose cargo config points every build at one shared target).
 $WorktreeName = Get-Field $Config 'worktree' 'nightly'
@@ -141,6 +153,8 @@ try {
         } else {
             foreach ($scene in $Config.scenes) {
                 $runs = @()
+                Wait-Quiet | Out-Null
+                $load = Get-IdleLoad
                 for ($i = 1; $i -le $Config.repeats; $i++) {
                     $busy = Wait-Quiet
                     # Not $run: PowerShell names ignore case, and $Run once held the run folder.
@@ -151,10 +165,16 @@ try {
                         $measured = [ordered]@{ scene = $scene.name; run = $i; ok = $false; killed = $false
                             exit = ('error: {0}' -f $_.Exception.Message) }
                     }
+                    if (-not $busy) { $busy = Get-Busy }
                     if ($busy) { $measured.busy = $busy }
                     $runs += $measured
                 }
-                $Results.bench += Join-Scene $scene $runs
+                $joined = Join-Scene $scene $runs
+                if ($null -ne $load) { $joined.idle_load = $load }
+                $Results.bench += $joined
+            }
+            try { Test-Regressions $exe } catch {
+                Add-Problem ('the regression check stopped: {0} {1}' -f $_.Exception.Message, $_.InvocationInfo.PositionMessage)
             }
         }
     }

@@ -66,18 +66,23 @@ function Read-TestLog([string]$log) {
     [ordered]@{ passed = $passed; failed = $failed; ignored = $ignored; failures = @($names | Select-Object -Unique) }
 }
 
+# The names of other game clients and builds running now, or nothing.
+function Get-Busy {
+    $pattern = '^(eqgame|play-.*|eq-client|cargo|rustc|link|lld-link|rust-lld)$'
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match $pattern } |
+        ForEach-Object ProcessName | Select-Object -Unique) -join ', '
+}
+
 # Waits until no other game client or build runs, as long as $QuietDeadline allows; returns what
 # was still running when it gave up (and notes it), or nothing.
 function Wait-Quiet {
-    $pattern = '^(eqgame|play-.*|eq-client|cargo|rustc|link|lld-link|rust-lld)$'
     $started = Get-Date
     while ($true) {
-        $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match $pattern } |
-            ForEach-Object ProcessName | Select-Object -Unique)
-        if (-not $busy.Count) { break }
+        $busy = Get-Busy
+        if (-not $busy) { break }
         if ((Get-Date) -ge $script:QuietDeadline) {
-            $script:Results.busy_notes += ('measured anyway while {0} ran' -f ($busy -join ', '))
-            return ($busy -join ', ')
+            $script:Results.busy_notes += ('measured anyway while {0} ran' -f $busy)
+            return $busy
         }
         Start-Sleep -Seconds 30
     }
@@ -86,10 +91,13 @@ function Wait-Quiet {
 }
 
 # One --bench run of one scene: the client's frame-time figures plus the process's peak memory
-# (sampled from outside every half second) and how long it took to get going.
-function Measure-Scene([string]$exe, $scene, [int]$index) {
-    $name = '{0}-{1}' -f $scene.name, $index
+# (sampled from outside every half second) and how long it took to get going. $tag starts the names
+# of the run's files, to keep other measurements of a scene apart from the night's own.
+function Measure-Scene([string]$exe, $scene, [int]$index, [string]$tag = '') {
+    $name = '{0}{1}-{2}' -f $tag, $scene.name, $index
     $json = Join-Path $RunDir "bench-$name.json"
+    # An earlier run's figures must never pass for this one's.
+    Remove-Item -LiteralPath $json -Force -ErrorAction SilentlyContinue
     $settings = Join-Path $env:TEMP "eq-nightly-settings-$name"
     Remove-Item -LiteralPath $settings -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $settings | Out-Null
@@ -336,6 +344,8 @@ function Join-Scene($scene, $runs) {
         $joined.worst_run_hitches = $worst.hitches
         $joined.worst_frame_ms = [math]::Round([double]$worst.max_ms, 1)
         $joined.busy_runs = @($runs | Where-Object { $_.Contains('busy') }).Count
+        $joined.run_means = @($good | ForEach-Object { $_.mean_ms })
+        $joined.spread = Get-Spread $joined.run_means
         foreach ($one in $good) {
             if ($joined.Contains('fps') -and [double]$one.fps -lt $joined.fps / 2) {
                 Add-Problem ('{0}: run {1} stalled: {2:0} fps against a median of {3:0}, {4} hitches, worst frame {5:0} ms' -f
@@ -462,6 +472,10 @@ function Write-Report {
                 $scene.scene, $scene.fps, $scene.mean_ms, $scene.p95_ms, $scene.p99_ms, $scene.max_ms, $scene.hitches,
                 $worst, $scene.peak_private_mb, $scene.startup_s, $budget, $change))
         }
+        $lines.Add('')
+    }
+    if ($Results.Contains('regression_lines')) {
+        foreach ($line in $Results.regression_lines) { $lines.Add("- $line") }
         $lines.Add('')
     }
     if ($Results.smoke) { $lines.Add(('Smoke login: {0}' -f $Results.smoke)); $lines.Add('') }
