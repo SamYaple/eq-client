@@ -25,34 +25,75 @@ fn navigation_identity_tracks_planes_and_liquid_assignments() {
     assert_eq!(regions.liquid_fingerprint(), first);
 }
 
+/// The rules are those of eqgame.exe 0x435db5 and 0x489cc2. The tags are made
+/// up, in the forms installed zones have.
 #[test]
-fn reference_tags_do_not_guess_absolute_or_malformed_destinations() {
-    assert_eq!(
-        zone_line_tag("DRNTP00255000007_ZONE"),
-        Some(ZoneLine::Reference(7))
-    );
-    assert_eq!(
-        zone_line_tag("wtntp0025500000800000000000000_ZONE"),
-        Some(ZoneLine::Reference(8))
-    );
-    for tag in [
-        "DRNTP_ZONE",
-        "DRNTP00008000007_ZONE",
-        "DRNTP0025500000x_ZONE",
-        "WT_ZONE",
-        "DRNTP00255ééé",
-    ] {
-        assert_eq!(zone_line_tag(tag), None);
-    }
-    assert_eq!(
-        zone_line_tag("DRNTP00042-00012000034000056999_ZONE"),
+fn zone_line_tags_are_read_field_by_field_as_the_original_reads_them() {
+    let absolute = |zone_id, position, heading| {
         Some(ZoneLine::Absolute {
-            zone_id: 42,
-            // Written in WLD order, the world's Y first.
-            position: [34.0, -12.0, 56.0],
-            heading: 999.0
+            zone_id,
+            position,
+            heading,
         })
-    );
+    };
+    // Positions are written in WLD order, the world's Y first.
+    for (tag, line) in [
+        ("DRNTP00255000007_ZONE", Some(ZoneLine::Reference(7))),
+        (
+            "WTNTP0025500000800000000000000_ZONE",
+            Some(ZoneLine::Reference(8)),
+        ),
+        // Only the `TP` counts, whatever fills the region.
+        ("DRPTP00255000009_ZONE", Some(ZoneLine::Reference(9))),
+        ("DRNTP0025500000x_ZONE", Some(ZoneLine::Reference(0))),
+        (
+            "DRNTP00061-00012000034000056999_ZONE",
+            absolute(61, [34.0, -12.0, 56.0], 999.0),
+        ),
+        // A fraction takes the place of leading zeros, up to the next field.
+        (
+            "DRNTP00061-01234-145.6-00078999_ZONE",
+            absolute(61, [-145.6, -1234.0, -78.0], 999.0),
+        ),
+        (
+            "DRNTP000612345.6123.45-00078128_ZONE",
+            absolute(61, [123.45, 2345.6, -78.0], 128.0),
+        ),
+        (
+            "DRNTP000619999995047.2999999999_ZONE",
+            absolute(61, [5047.2, 999_999.0, 999_999.0], 999.0),
+        ),
+        // What is missing, or is no number, is zero.
+        ("DRNTP00061_ZONE", absolute(61, [0.0; 3], 0.0)),
+        (
+            "DRNTP000611.2.34 00045  0078",
+            absolute(61, [45.0, 1.2, 78.0], 0.0),
+        ),
+        // No zone is numbered zero, and no other tag is a zone line.
+        ("DRNTP_ZONE", None),
+        ("DRNTP00000000007_ZONE", None),
+        ("drntp00255000007_ZONE", None),
+        ("WT_ZONE", None),
+        ("DRP_ZONE", None),
+        ("ATP_01", None),
+    ] {
+        assert_eq!(zone_line_tag(tag), line, "{tag}");
+    }
+}
+
+/// A zone line that leads nowhere is named, for the log; other tags are not.
+#[test]
+fn a_zone_line_that_leads_nowhere_is_kept_for_the_log() {
+    let tags = [
+        "DRNTP00061-01234-145.6-00078999_ZONE",
+        "DRNTP_ZONE",
+        "WT_ZONE",
+        "DRP_ZONE",
+    ];
+    let world = crate::testing::tagged_world(&tags);
+    let regions = ZoneRegions::from_doc(&WldDoc::parse(&world).unwrap()).unwrap();
+    assert_eq!(regions.boundary_region_count(), 1);
+    assert_eq!(regions.dead_zone_lines(), ["DRNTP_ZONE"]);
 }
 
 fn leaf(region: usize) -> Node {
@@ -169,6 +210,7 @@ fn tree() -> ZoneRegions {
         media: BTreeMap::new(),
         kinds: BTreeMap::new(),
         boundaries_inclusive: false,
+        dead_lines: Vec::new(),
     }
 }
 
@@ -207,6 +249,7 @@ fn segment_detects_a_thin_boundary_that_both_endpoints_miss() {
         media: BTreeMap::new(),
         kinds: BTreeMap::new(),
         boundaries_inclusive: false,
+        dead_lines: Vec::new(),
     };
     let start = [9.0, 0.0, 0.0];
     let end = [11.0, 0.0, 0.0];
@@ -281,6 +324,7 @@ fn layers() -> ZoneRegions {
         media: BTreeMap::from([(1, Medium::Lava), (2, Medium::Water)]),
         kinds: BTreeMap::new(),
         boundaries_inclusive: false,
+        dead_lines: Vec::new(),
     }
 }
 
@@ -505,6 +549,7 @@ fn every_water_kind_keeps_forbidden_and_unknown_surface_exit_spans() {
             media: BTreeMap::from([(0, kind.medium()), (1, Medium::Lava)]),
             kinds: BTreeMap::from([(0, kind), (1, RegionKind::LAVA)]),
             boundaries_inclusive: false,
+            dead_lines: Vec::new(),
         }
         .with_titanium_liquids();
         let (wet, air) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
@@ -584,6 +629,7 @@ fn first_liquid_gap_follows_the_segment_and_ignores_wet_seams() {
         media: BTreeMap::new(),
         kinds: BTreeMap::new(),
         boundaries_inclusive: false,
+        dead_lines: Vec::new(),
     };
     let (a, b) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
     assert_eq!(
@@ -618,6 +664,7 @@ fn a_water_surface_exit_requires_resolved_air_and_no_other_medium() {
         media: BTreeMap::from([(1, Medium::Water)]),
         kinds: BTreeMap::new(),
         boundaries_inclusive: false,
+        dead_lines: Vec::new(),
     };
     let (water, air) = ([-1.0, -0.01, 0.0], [1.0, -0.01, 0.0]);
     assert!(regions.water_surface_exit(water, air));
@@ -654,6 +701,7 @@ fn a_water_surface_exit_cannot_skip_a_thin_other_medium() {
         media: BTreeMap::from([(0, Medium::Water), (1, Medium::OtherSubmerging)]),
         kinds: BTreeMap::new(),
         boundaries_inclusive: false,
+        dead_lines: Vec::new(),
     };
     for medium in [Medium::OtherSubmerging, Medium::Lava] {
         regions.media.insert(1, medium);
@@ -686,6 +734,7 @@ fn surface_motion_preserves_exact_kind_and_the_entire_bsp_path() {
             media: BTreeMap::from([(0, Medium::Water)]),
             kinds: BTreeMap::from([(0, water)]),
             boundaries_inclusive: false,
+            dead_lines: Vec::new(),
         };
         let (wet, air) = ([-1., 0., 0.], [1., 0., 0.]);
         assert_eq!(regions.surface_motion_region(wet), Some(water));
@@ -789,6 +838,7 @@ fn water_kind_alone_cannot_establish_the_same_water_region_below() {
         liquids: BTreeMap::from([(0, Liquid::Water), (1, Liquid::Water)]),
         kinds: BTreeMap::from([(0, RegionKind::WATER), (1, RegionKind::WATER)]),
         boundaries_inclusive: false,
+        dead_lines: Vec::new(),
         media: BTreeMap::from([(0, Medium::Water), (1, Medium::Water)]),
     };
     assert_eq!(

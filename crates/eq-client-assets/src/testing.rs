@@ -10,16 +10,26 @@ use std::path::Path;
 /// Writes a zone's classic archive whose world has only these numbered zone
 /// lines, a region each.
 pub fn write_zone_lines(install: &Path, zone: &str, lines: &[u32]) {
+    let tags: Vec<_> = lines
+        .iter()
+        .map(|line| format!("DRNTP00255{line:06}_ZONE"))
+        .collect();
+    let tags: Vec<_> = tags.iter().map(String::as_str).collect();
+    let files = [(&*format!("{zone}.wld"), tagged_world(&tags))];
+    write_archive(install, &format!("{zone}.s3d"), &files);
+}
+
+/// A zone's world that has only regions of these tags, one each.
+pub(crate) fn tagged_world(tags: &[&str]) -> Vec<u8> {
     let bytes = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let mut world = WorldFile::new(OLD_FORMAT);
     world.fragment(0x21, bytes(&[0, 1, 0, 0, 0, 0, 1, 0, 0]));
-    for (region, line) in (0..).zip(lines) {
-        let name = world.name(&format!("DRNTP00255{line:06}_ZONE"));
+    for (region, tag) in (0..).zip(tags) {
+        let name = world.name(tag);
         world.fragment(0x22, bytes(&[0; 12]));
         world.fragment(0x29, bytes(&[name.cast_unsigned(), 0, 1, region, 0]));
     }
-    let files = [(&*format!("{zone}.wld"), world.bytes())];
-    write_archive(install, &format!("{zone}.s3d"), &files);
+    world.bytes()
 }
 
 /// Writes two solid WLD faces: the clockwise face at x0 faces up, and

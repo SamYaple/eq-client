@@ -403,7 +403,8 @@ impl Entry {
     }
 }
 
-/// Logs what a zone's files hold that its scene leaves out or draws plain.
+/// Logs what a zone's files hold that its scene leaves out or draws plain,
+/// and the zone lines that lead nowhere.
 fn log_left_out(zone: &eq_client_assets::ZoneAsset) {
     if zone.objects_unplaced > 0 || zone.object_skins_skipped > 0 {
         info!(
@@ -415,6 +416,12 @@ fn log_left_out(zone: &eq_client_assets::ZoneAsset) {
         info!(
             "Zone {}: {} object placement colour tracks left out: not one colour per vertex of a one-mesh model",
             zone.short_name, zone.object_lights_skipped
+        );
+    }
+    for tag in zone.regions.dead_zone_lines() {
+        warn!(
+            "Zone {}: the zone line {tag:?} names no zone, so crossing it does nothing",
+            zone.short_name
         );
     }
     for material in &zone.pictureless {

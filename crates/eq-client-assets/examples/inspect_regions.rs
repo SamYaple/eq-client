@@ -1,14 +1,21 @@
-//! Inspect local zone tags without connecting to a game server.
+//! Inspect local zone tags without connecting to a game server. Without a zone
+//! it lists the zone lines that lead nowhere in every classic zone of the
+//! install, and the zones whose regions it refuses.
 use libeq::{
     pfs::PfsReader,
     wld::parser::{WldDoc, WorldTree, Zone},
 };
-use std::{fs::File, path::PathBuf};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let directory = PathBuf::from(args.next().ok_or("supply an EQ install directory")?);
-    let zone = args.next().ok_or("supply a zone short name")?;
+    let Some(zone) = args.next() else {
+        return list_dead_lines(&directory);
+    };
     if !zone.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err("invalid zone short name".into());
     }
@@ -43,5 +50,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             region.user_data
         );
     }
+    Ok(())
+}
+
+/// Names each classic zone with a zone line that leads nowhere, or with
+/// regions it refuses.
+fn list_dead_lines(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut zones: Vec<_> = std::fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter_map(|name| Some(name.to_lowercase().strip_suffix(".s3d")?.to_owned()))
+        .collect();
+    zones.sort();
+    let mut read = 0;
+    for zone in zones {
+        // Most archives are models and textures, without a world of their name.
+        let world = File::open(directory.join(format!("{zone}.s3d")))
+            .ok()
+            .and_then(|file| PfsReader::open(file).ok())
+            .and_then(|mut archive| archive.get(&format!("{zone}.wld")).ok()?);
+        let Some(world) = world else { continue };
+        let regions = WldDoc::parse(&world)
+            .map_err(|_| "invalid zone world".to_owned())
+            .and_then(|doc| {
+                eq_client_assets::regions::ZoneRegions::from_doc(&doc)
+                    .map_err(|error| error.to_string())
+            });
+        match regions {
+            Ok(regions) => {
+                read += 1;
+                for tag in regions.dead_zone_lines() {
+                    println!("{zone}: {tag}");
+                }
+            }
+            Err(error) => println!("{zone}: refused, {error}"),
+        }
+    }
+    println!("{read} zones read");
     Ok(())
 }

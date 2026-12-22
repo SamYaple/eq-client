@@ -200,6 +200,7 @@ pub struct ZoneRegions {
     liquids: BTreeMap<usize, Liquid>,
     media: BTreeMap<usize, Medium>,
     kinds: BTreeMap<usize, RegionKind>,
+    dead_lines: Vec<String>,
 }
 
 impl ZoneRegions {
@@ -349,6 +350,7 @@ impl ZoneRegions {
             kinds: BTreeMap::from([(1, kind)]),
             routes: BTreeMap::new(),
             boundaries_inclusive: false,
+            dead_lines: Vec::new(),
         }
     }
 
@@ -431,6 +433,7 @@ impl ZoneRegions {
         let mut liquids = BTreeMap::new();
         let mut media = BTreeMap::new();
         let mut kinds = BTreeMap::new();
+        let mut dead_lines = Vec::new();
         for zone in doc.fragment_iter::<Zone>() {
             let name = doc.get_string(zone.name_reference).unwrap_or_default();
             // As the water maps mark them, the last list naming a region
@@ -466,6 +469,9 @@ impl ZoneRegions {
                 &zone.user_data
             };
             let Some(route) = zone_line_tag(tag) else {
+                if marks_zone_line(tag) {
+                    dead_lines.push(tag.to_owned());
+                }
                 continue;
             };
             for region in &zone.regions {
@@ -486,7 +492,15 @@ impl ZoneRegions {
             media,
             kinds,
             boundaries_inclusive: false,
+            dead_lines,
         })
+    }
+
+    /// The tags that mark a zone line but name no zone, so that crossing
+    /// there does nothing.
+    #[must_use]
+    pub fn dead_zone_lines(&self) -> &[String] {
+        &self.dead_lines
     }
 
     /// The zone's boundaries, one for each region that has one.
@@ -1169,40 +1183,55 @@ pub(crate) fn titanium_kind(name: &str, user_data: &str) -> RegionKind {
     }
 }
 
-/// The 255 destination marker means the next six digits name a server route.
-pub(crate) fn zone_line_tag(tag: &str) -> Option<ZoneLine> {
-    let tag = tag.to_ascii_uppercase();
-    if !["DRNTP", "WTNTP", "LANTP"]
+/// Whether a tag marks a zone line: `TP` after three letters that say what
+/// fills the region, in capitals, as eqgame.exe 0x435db5 tests it. The tags
+/// that start with an `A` are the EQG's, which have a form of their own.
+fn marks_zone_line(tag: &str) -> bool {
+    !tag.starts_with('A') && tag.as_bytes().get(3..5) == Some(b"TP")
+}
+
+/// The number a field of a tag starts with, as C's `atol` and `atof` read it:
+/// up to the first letter that is not part of one, or zero without any.
+fn leading_number<T: std::str::FromStr + Default>(tag: &str, field: Range<usize>) -> T {
+    // The whole field has to be there, and only ASCII is ever part of a number.
+    let field = tag
+        .as_bytes()
+        .get(field)
+        .unwrap_or_default()
+        .trim_ascii_start();
+    let end = field
         .iter()
-        .any(|prefix| tag.starts_with(prefix))
-    {
+        .position(|letter| !matches!(letter, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E'))
+        .unwrap_or(field.len());
+    (1..=end)
+        .rev()
+        .find_map(|end| str::from_utf8(&field[..end]).ok()?.parse().ok())
+        .unwrap_or_default()
+}
+
+/// The zone line a tag gives, read as eqgame.exe 0x489cc2 reads it: fields of
+/// fixed widths, so that a fraction leaves out leading zeros and one field
+/// runs into the next (`DRNTP00061-01234-145.6-00078999_ZONE`). Zone 255 means
+/// the number in the first field is one of the server's list. Any other zone
+/// has its arrival in the tag, 999999 for a coordinate to keep. None for a tag
+/// that names no zone: the original asks its server for zone 0 there, leaving
+/// it to find the way, and this client can't ask that yet.
+pub(crate) fn zone_line_tag(tag: &str) -> Option<ZoneLine> {
+    if !marks_zone_line(tag) {
         return None;
     }
-    let zone_id: u16 = tag.get(5..10)?.parse().ok()?;
+    let zone_id = u16::try_from(leading_number::<i64>(tag, 5..10)).ok()?;
+    let coordinate = |field| leading_number::<f32>(tag, field);
     if zone_id == 255 {
-        let number = tag.get(10..16)?;
-        return number
-            .bytes()
-            .all(|value| value.is_ascii_digit())
-            .then(|| number.parse().ok().map(ZoneLine::Reference))
-            .flatten();
+        return u32::try_from(leading_number::<i64>(tag, 10..16))
+            .ok()
+            .map(ZoneLine::Reference);
     }
-    if zone_id == 0 {
-        return None;
-    }
-    let decimal = |start, end| -> Option<f32> {
-        let value = tag.get(start..end)?;
-        let digits = value.strip_prefix('-').unwrap_or(value);
-        if !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        value.parse().ok()
-    };
-    let wld = Vec3::new(decimal(10, 16)?, decimal(16, 22)?, decimal(22, 28)?);
-    Some(ZoneLine::Absolute {
+    let wld = Vec3::new(coordinate(10..16), coordinate(16..22), coordinate(22..28));
+    (zone_id != 0 && wld.is_finite()).then(|| ZoneLine::Absolute {
         zone_id,
         position: eq_client_axes::wld_to_world(wld).to_array(),
-        heading: decimal(28, 31)?,
+        heading: coordinate(28..31),
     })
 }
 

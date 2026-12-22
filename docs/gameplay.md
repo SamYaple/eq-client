@@ -397,9 +397,12 @@ updates remain separate observations.
 
 Installed WLD boundary regions supply zone-line detection. Numbered boundaries
 resolve through the server's destination table; older absolute boundaries carry
-their own destination. Crossing queues a request and the server decides whether
-to accept it. Arriving inside a boundary does not immediately retrigger it, and
-standing in a rejected boundary does not continuously resend requests.
+their own destination. Their tags are read field by field as `eqgame.exe`
+0x489cc2 reads them, a decimal point included; a boundary whose tag names no
+zone is logged when the zone loads, and crossing it does nothing. Crossing
+queues a request and the server decides whether to accept it. Arriving inside a
+boundary does not immediately retrigger it, and standing in a rejected boundary
+does not continuously resend requests.
 
 Server-directed transfers and death/bind offers suspend old-zone actions, use
 the world/zone handoff, and install a new admission with its own placement and

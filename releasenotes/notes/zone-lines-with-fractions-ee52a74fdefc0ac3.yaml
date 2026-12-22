@@ -1,0 +1,5 @@
+fixes:
+  - |-
+    Some zone exits did nothing when you walked into them, and now they take you
+    across. Examples are Lavastorm to Nektulos, West Karana to North Karana and,
+    with the 4X zone files, Nektulos to Lavastorm and East Commonlands.

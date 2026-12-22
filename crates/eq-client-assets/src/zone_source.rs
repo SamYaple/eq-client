@@ -168,7 +168,8 @@ pub struct ComparedLines {
 /// loads, whatever the player asked. The player's choice settles a tie, and a
 /// zone whose EQG has no numbered lines. A server that lists none of the EQG's,
 /// or nothing at all, gets the classic zone. A classic zone may have none of
-/// its own, as Nektulos has, and then one listed line of the EQG's is enough.
+/// its own, as the Nektulos that names its destinations itself, and then one
+/// listed line of the EQG's is enough.
 ///
 /// Only a zone installed both ways asks for the list.
 pub fn layout_on_server(
