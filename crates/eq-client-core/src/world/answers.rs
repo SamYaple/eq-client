@@ -301,7 +301,8 @@ impl ClientWorld {
         }
     }
 
-    /// The tasks an NPC offers, and a task request the session refused.
+    /// The tasks an NPC offers, the journal, and a task request the session
+    /// refused.
     pub(super) fn task_answer(&mut self, answer: &Admitted<TaskAnswer>, news: &mut Changes) {
         let Some(event) = self.admitted(answer, news) else {
             return;
@@ -317,14 +318,23 @@ impl ClientWorld {
             TaskAnswer::Refused { reason } => {
                 news.notices.push(Notice::TaskRefused(reason.clone()));
             }
-            // The journal waits for its window (6.567). Each still counts in
-            // the session's gap file, by kind.
-            TaskAnswer::Described { .. }
-            | TaskAnswer::StepUpdated { .. }
-            | TaskAnswer::Concluded { .. }
-            | TaskAnswer::Removed { .. }
-            | TaskAnswer::Completed { .. }
-            | TaskAnswer::History { .. } => news.unshown = Some("TaskAnswer"),
+            TaskAnswer::Described {
+                generation,
+                description,
+            } => self.task_journal.describe(*generation, description),
+            TaskAnswer::StepUpdated { activity } => self.task_journal.step(activity),
+            TaskAnswer::Concluded { completion } => {
+                if let Some(title) = self.task_journal.ended(completion) {
+                    news.notices.push(Notice::TaskEnded {
+                        title,
+                        outcome: completion.outcome,
+                        stage: completion.stage_completed,
+                    });
+                }
+            }
+            TaskAnswer::Removed { at } => self.task_journal.remove(*at),
+            TaskAnswer::Completed { list } => self.task_journal.finish(list),
+            TaskAnswer::History { history } => self.task_journal.remember(history),
         }
     }
 

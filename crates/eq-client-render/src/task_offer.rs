@@ -9,23 +9,28 @@
 //! - Accept takes the chosen task. Decline All, the close box and Escape all
 //!   hide the program's window, and hiding it answers with no task
 //!   (0x55bdc8), so each of them declines the offer here.
+//! - Twice a second the program looks for the giver, and hides the window
+//!   once they are gone or more than 60 units away, height left out
+//!   (0x55bb5e), which declines too. A quest on the player or on an item
+//!   offers in the player's own name, so they are the giver and never leave.
+//!   An offer in no spawn's name is declined at the first look.
 //! - The next offer replaces the window's, and starts again from its first
 //!   task. A press made on the earlier offer answers nothing: each answer
 //!   names the offer it was made on.
 //!
 //! Where the session takes no task requests, the offer is shown and its
 //! buttons are greyed out. The task's words are the server's and are shown
-//! here only, never logged.
+//! here only, never logged; each request logs its ids.
 use crate::{
     Slot,
     clicks::Clicks,
+    dialogs::stml,
     hud::messages::Messages,
     online::OnlineState,
     outbox::{Needs, Outbox},
     skinned::{Bound, Listing},
     spellbook::SpellNames,
-    task_words,
-    theme::{self, Size},
+    task_journal, task_words, theme,
     windows::{Shown, Stack, WindowId},
 };
 use bevy::{ecs::system::EntityCommands, prelude::*};
@@ -34,11 +39,17 @@ use eq_client_core::{
     tasks::{OfferedTask, TaskCommand, TaskOffer},
     world::ClientWorld,
 };
+use eq_client_script::parse::{TaskList, TaskRequest};
+use std::time::Duration;
 
 const WINDOW: WindowId = WindowId::TaskOffer;
 /// The string that names the zone a task begins in, with its own line breaks
 /// and color.
 const BEGINS_IN: u32 = 6029;
+
+/// How often the window looks for the giver, and how far away they may be.
+const LOOKS: Duration = Duration::from_millis(500);
+const REACH: f32 = 60.0;
 
 /// The offer the window shows, and the task chosen in it.
 #[derive(Resource, Debug, Default)]
@@ -47,6 +58,8 @@ pub(crate) struct Choice {
     opened: Option<(u64, u64)>,
     /// The chosen task's place in the offer.
     index: usize,
+    /// When the window next looks for the giver.
+    looks: Duration,
 }
 
 impl Choice {
@@ -72,9 +85,30 @@ pub(crate) enum Answer {
     Decline,
 }
 
+/// A task's row in either task window by its list and its place there, for a
+/// script's click.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TaskRow {
+    pub(crate) list: TaskList,
+    pub(crate) index: usize,
+}
+
 /// A row of the window's list: an offered task, by its place in the offer.
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Row(usize);
+
+/// Sends one task request, from either task window or a script, and logs it
+/// by its ids. A refusal is said in chat.
+pub(crate) fn send(
+    world: &ClientWorld,
+    outbox: &Outbox,
+    command: TaskCommand,
+) -> Result<(), crate::outbox::Refusal> {
+    let request = format!("{command:?}");
+    outbox.post(world, |stamp| ClientCommand::Task(stamp.on(command)))?;
+    info!(request, "Task request sent");
+    Ok(())
+}
 
 /// Sends an answer to this offer, and closes it here once sent. A refusal is
 /// said in chat and leaves the offer open.
@@ -84,9 +118,7 @@ pub(crate) fn answer(
     generation: u64,
     command: TaskCommand,
 ) -> Result<(), crate::outbox::Refusal> {
-    outbox.post(online.world(), |stamp| {
-        ClientCommand::Task(stamp.on(command))
-    })?;
+    send(online.world(), outbox, command)?;
     online.close_task_offer(generation);
     Ok(())
 }
@@ -126,8 +158,19 @@ fn buttons(
     let _ = answer(&mut online, &outbox, generation, command);
 }
 
+/// Whether the one who made this offer is still by the player.
+fn giver_near(world: &ClientWorld, offer: &TaskOffer) -> bool {
+    let Some((giver, player)) = u16::try_from(offer.offers.giver).ok().zip(world.player()) else {
+        return false;
+    };
+    giver == player.spawn_id
+        || world.spawn(giver).is_some_and(|giver| {
+            eq_client_core::entities::within_level(player.position, giver.state.position, REACH)
+        })
+}
+
 /// Keeps the window with the offer: a new offer opens it on its first task,
-/// and it closes once the offer is gone. Closing the window declines the
+/// and it closes once the offer or its giver is gone. Closing the window declines the
 /// offer, as in the program; where the session takes no answer, it only puts
 /// the offer away.
 fn window(
@@ -135,20 +178,26 @@ fn window(
     outbox: ResMut<Outbox>,
     (mut shown, mut stack): (ResMut<Shown>, ResMut<Stack>),
     mut choice: ResMut<Choice>,
+    time: Res<Time<Real>>,
 ) {
     let world = online.world();
-    let offered = world
-        .task_offer()
-        .map(|offer| (offer.session_id, offer.generation));
+    let now = time.elapsed();
+    let offer = world.task_offer();
+    let offered = offer.map(|offer| (offer.session_id, offer.generation));
     match offered {
         Some((_, generation)) if offered == choice.opened => {
             if shown.is_open(WINDOW) {
-                return;
+                if now < choice.looks {
+                    return;
+                }
+                choice.looks = now + LOOKS;
+                if offer.is_some_and(|offer| giver_near(world, offer)) {
+                    return;
+                }
+                shown.close(WINDOW);
             }
             if world.can(Capability::Tasks) {
-                let _ = outbox.post(world, |stamp| {
-                    ClientCommand::Task(stamp.on(TaskCommand::DeclineAll { generation }))
-                });
+                let _ = send(world, &outbox, TaskCommand::DeclineAll { generation });
             }
             online.close_task_offer(generation);
             *choice = Choice::default();
@@ -157,6 +206,7 @@ fn window(
             *choice = Choice {
                 opened: offered,
                 index: 0,
+                looks: now + LOOKS,
             };
             shown.open(WINDOW);
             stack.raise(WINDOW);
@@ -169,31 +219,39 @@ fn window(
     }
 }
 
-/// A script's answer to the offer of the current admission.
+/// A script's answer to the offer of the current admission, or its request
+/// about the journal.
 pub(crate) fn script_answer(
-    request: eq_client_script::parse::TaskRequest,
+    request: TaskRequest,
     admission: Option<u64>,
     outbox: &Outbox,
     online: &mut OnlineState,
 ) -> Result<(), String> {
-    use eq_client_script::parse::TaskRequest;
+    let accepted = match request {
+        TaskRequest::Accept(task_id) => Some(task_id),
+        TaskRequest::Decline => None,
+        TaskRequest::Remove(task_id) => {
+            return task_journal::script_remove(task_id, admission, outbox, online.world());
+        }
+        TaskRequest::History(task_id) => {
+            return task_journal::script_history(task_id, admission, outbox, online.world());
+        }
+    };
     let offer = online
         .world()
         .task_offer()
         .filter(|offer| admission.is_none_or(|admission| offer.session_id == admission))
         .ok_or("no NPC offers a task now")?;
     let generation = offer.generation;
-    let command = match request {
-        TaskRequest::Accept(task_id) => {
-            if offer.task(task_id).is_none() {
-                return Err("the current offer doesn't have this task".into());
-            }
-            TaskCommand::Accept {
-                generation,
-                task_id,
-            }
+    let command = match accepted {
+        Some(task_id) if offer.task(task_id).is_none() => {
+            return Err("the current offer doesn't have this task".into());
         }
-        TaskRequest::Decline => TaskCommand::DeclineAll { generation },
+        Some(task_id) => TaskCommand::Accept {
+            generation,
+            task_id,
+        },
+        None => TaskCommand::DeclineAll { generation },
     };
     answer(online, &outbox.for_script(admission), generation, command)
         .map_err(|refusal| refusal.text().to_owned())
@@ -229,6 +287,11 @@ pub(crate) fn duration(seconds: u32, code: u32, messages: &Messages) -> String {
         };
         return messages.text(id, fallback);
     }
+    clock(seconds)
+}
+
+/// Seconds as the task windows write them: hours, minutes and seconds.
+pub(crate) fn clock(seconds: u32) -> String {
     let (minutes, seconds) = (seconds / 60, seconds % 60);
     format!("{:02}:{:02}:{seconds:02}", minutes / 60, minutes % 60)
 }
@@ -275,6 +338,10 @@ fn fill(
                 .spawn((
                     Button,
                     Row(index),
+                    TaskRow {
+                        list: TaskList::Offered,
+                        index,
+                    },
                     Node {
                         height: px(ROW_HEIGHT),
                         flex_shrink: 0.0,
@@ -357,18 +424,10 @@ fn details(
         if let Ok(mut scroll) = scrolls.get_mut(parent.parent()) {
             scroll.0 = Vec2::ZERO;
         }
-        commands.entity(entity).despawn_children();
         let markup = task.map_or_else(String::new, |task| {
             markup(task, &messages, spells.as_deref())
         });
-        for (words, color) in crate::dialogs::stml::Document::parse(&markup).runs() {
-            commands.spawn((
-                TextSpan::new(words),
-                theme::font(Size::Body),
-                TextColor(color),
-                ChildOf(entity),
-            ));
-        }
+        stml::show(&mut commands, entity, stml::Source::Task, &markup);
     }
 }
 

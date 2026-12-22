@@ -65,6 +65,8 @@ pub enum Command {
     Compass,
     /// Opens or closes the Story window.
     Story,
+    /// Opens or closes the Quest Journal.
+    QuestJournal,
     /// Opens or closes the Music Player window.
     MusicPlayer,
     /// Brings the chase view closer while held.
@@ -470,7 +472,7 @@ pub const TITANIUM: &[DefaultKey] = &[
     modified(Command::CombatAbilities, ScanKey::alt(0x2e)),
     reserved(213, false, 0x2c, 4),
     reserved(214, false, 0x19, 1),
-    reserved(215, false, 0x10, 4),
+    modified(Command::QuestJournal, ScanKey::alt(0x10)), // 215: Alt+Q
     reserved(216, false, 0x19, 0),
     modified(Command::StopCast, ScanKey::shift(0x1f)), // 217: Shift+S
     reserved(218, false, 0x2f, 1),

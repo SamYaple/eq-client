@@ -73,20 +73,24 @@ pub(super) fn dialog_control(
     }
 }
 
-/// Whether a control of the track window or the skills picker is the one
-/// a click names: a row of either list, or Track.
+/// Whether a control of the track window, the skills picker or the task
+/// windows is the one a click names: a row of a list, or Track.
 pub(super) fn tracking_control(
     target: ClickTarget,
-    (row, track, pick): (
+    (row, track, pick, task): (
         Option<&crate::tracking::TrackRow>,
         bool,
         Option<&crate::abilities::picker::PickRow>,
+        Option<&crate::task_offer::TaskRow>,
     ),
 ) -> bool {
     match target {
         ClickTarget::TrackRow(index) => row.is_some_and(|row| row.index == index),
         ClickTarget::Track => track,
         ClickTarget::SkillRow(index) => pick.is_some_and(|row| row.index == index),
+        ClickTarget::TaskRow(list, index) => {
+            task == Some(&crate::task_offer::TaskRow { list, index })
+        }
         _ => false,
     }
 }
@@ -295,9 +299,10 @@ pub(super) fn find(target: ClickTarget, buttons: &Buttons, layout: &Layout) -> O
             }),
             ClickTarget::RaidNotesRow(index) => raid_row
                 .is_some_and(|row| row.list == crate::raid::RaidList::Notes && row.index == index),
-            ClickTarget::TrackRow(_) | ClickTarget::Track | ClickTarget::SkillRow(_) => {
-                tracking_control(target, tracking)
-            }
+            ClickTarget::TrackRow(_)
+            | ClickTarget::Track
+            | ClickTarget::SkillRow(_)
+            | ClickTarget::TaskRow(..) => tracking_control(target, tracking),
             ClickTarget::Buff(long, index) => effects_button(shows, long, index),
             ClickTarget::Button(key, id) => {
                 skin_id.is_some_and(|skin| skin.id == id && skin.window.key() == key)

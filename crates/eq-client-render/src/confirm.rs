@@ -85,6 +85,13 @@ pub(crate) enum Question {
     /// `/guilddelete`'s question to the guild's leader
     /// ([`crate::guild::Disbanding`] holds when it was asked).
     GuildDisband,
+    /// Whether to remove this entry from the journal
+    /// ([`crate::task_journal`]).
+    RemoveTask {
+        session_id: u64,
+        /// Which of the admission's entries it is.
+        generation: u64,
+    },
     /// The bug report window's question before its report goes
     /// ([`crate::report_windows`]): every answer sends.
     BugReport,
@@ -155,6 +162,7 @@ impl Question {
                     messages.official(crate::guild::DISBAND_QUESTION, &[], ours)
                 })
             }
+            Self::RemoveTask { .. } => crate::task_journal::question(online.world(), self, messages),
             Self::BugReport => {
                 // The program asks with its own string (read R49-52b).
                 let ours = "Send your system information with this bug report?";

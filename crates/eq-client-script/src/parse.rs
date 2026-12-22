@@ -53,14 +53,30 @@ pub enum AaRequest {
     Split(u8),
 }
 
-/// A script's answer to the tasks an NPC offers (checklist 6.560): the same
-/// request the window's button makes, for the offer held as the step runs.
+/// A script's request about tasks (checklist 6.560, 6.567): what the task
+/// windows' buttons send, for the offer or the journal as the step runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskRequest {
     /// `accept_task(TASK_ID)`: take this task from the current offer.
     Accept(u32),
     /// `decline_tasks()`: decline the current offer.
     Decline,
+    /// `remove_task(TASK_ID)`: remove this task from the journal, without
+    /// the window's question.
+    Remove(u32),
+    /// `task_history(TASK_ID)`: ask for the steps of this finished task.
+    History(u32),
+}
+
+/// Which of the task windows' lists a row is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskList {
+    /// The tasks an NPC offers.
+    Offered,
+    /// The tasks and quests the journal holds.
+    Held,
+    /// The quests finished.
+    Finished,
 }
 
 /// A spellbook ordering or deletion button: move the chosen spell one slot
@@ -141,7 +157,7 @@ pub enum Step {
     /// Asks the session for one AA request, in this client's own script words
     /// (checklist 6.569): no official slash form is read yet (R49-40b).
     AlternateAdvancement(AaRequest),
-    /// Answers the tasks an NPC offers, as the window does.
+    /// Asks something of the player's tasks, as the task windows do.
     Task(TaskRequest),
     /// Edit or run a social via the ordinary chat controls in a local session.
     Social(String),
@@ -508,6 +524,8 @@ pub enum ClickTarget {
     TrackRow(usize),
     /// A row of the skills picker's list, from zero.
     SkillRow(usize),
+    /// A task's row in one of the task windows' lists, from zero.
+    TaskRow(TaskList, usize),
     /// The track window's Track button, the skin's or the client's own.
     Track,
     /// A Raid window button that acts for the member chosen, or for the
@@ -850,6 +868,8 @@ pub const COMMANDS: &[&str] = &[
     "aa_split",
     "accept_task",
     "decline_tasks",
+    "remove_task",
+    "task_history",
     "social",
     "gm",
     "chat",
@@ -980,12 +1000,9 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
         ("boat", [intent @ ("acquire" | "release")]) => Step::Slash(format!("/boat {intent}")),
         ("train_aa", [id]) => Step::AlternateAdvancement(AaRequest::Train(rank_id(id)?)),
         ("activate_aa", [id]) => Step::AlternateAdvancement(AaRequest::Activate(rank_id(id)?)),
-        ("accept_task", [id]) => Step::Task(TaskRequest::Accept(
-            id.parse::<u32>()
-                .ok()
-                .filter(|id| *id != 0)
-                .ok_or("expected a task id from 1")?,
-        )),
+        ("accept_task", [id]) => Step::Task(TaskRequest::Accept(task_id(id)?)),
+        ("remove_task", [id]) => Step::Task(TaskRequest::Remove(task_id(id)?)),
+        ("task_history", [id]) => Step::Task(TaskRequest::History(task_id(id)?)),
         ("decline_tasks", []) => Step::Task(TaskRequest::Decline),
         ("aa_split", [percent]) => Step::AlternateAdvancement(AaRequest::Split(
             percent
@@ -1286,6 +1303,14 @@ fn slash_click(window: &str, words: &[&str]) -> Result<ClickTarget, String> {
 }
 
 /// A numeric click argument, with the existing target-specific parse error.
+/// A task's id, which is never 0.
+fn task_id(text: &str) -> Result<u32, &'static str> {
+    text.parse()
+        .ok()
+        .filter(|id| *id != 0)
+        .ok_or("expected a task id from 1")
+}
+
 fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T, String> {
     text.parse().map_err(|_| format!("expected {what}"))
 }
@@ -1418,8 +1443,7 @@ fn parse_click(words: &[&str]) -> Result<ClickTarget, String> {
                 .ok_or("expected an option, by its name in a file")?,
         ),
         ["attack"] => ClickTarget::Attack,
-        ["tracking", row] => ClickTarget::TrackRow(ordinal(row, "a row")?),
-        ["skill_select", row] => ClickTarget::SkillRow(ordinal(row, "a row")?),
+        [list, row] if LISTS.contains(list) => list_row(list, ordinal(row, "a row")?),
         ["track"] => ClickTarget::Track,
         ["answer", answer @ ("yes" | "no")] => ClickTarget::Answer(*answer == "yes"),
         ["page", way @ ("next" | "back")] => ClickTarget::Page(*way == "next"),
@@ -1593,6 +1617,26 @@ fn chat_tab(label: &str) -> Result<ClickTarget, String> {
         .ok_or_else(|| String::from("expected a chat tab by its label"))
 }
 
+/// The lists [`list_row`] reads a row of, by their click words.
+const LISTS: [&str; 5] = [
+    "tracking",
+    "skill_select",
+    "task_offer",
+    "journal",
+    "journal_done",
+];
+
+/// A row of a window's list, by the list's click word, one of [`LISTS`].
+fn list_row(list: &str, row: usize) -> ClickTarget {
+    match list {
+        "tracking" => ClickTarget::TrackRow(row),
+        "skill_select" => ClickTarget::SkillRow(row),
+        "task_offer" => ClickTarget::TaskRow(TaskList::Offered, row),
+        "journal" => ClickTarget::TaskRow(TaskList::Held, row),
+        _ => ClickTarget::TaskRow(TaskList::Finished, row),
+    }
+}
+
 /// A character's button of the skin's character list, from 1 to 8.
 fn character(number: &str) -> Result<ClickTarget, String> {
     number
@@ -1763,7 +1807,7 @@ pub fn gm_command(words: &[&str]) -> Result<String, String> {
 
 /// The windows a script may name, by the keys the client's window registry
 /// gives them and in its order. The client holds the two lists equal.
-pub const WINDOW_KEYS: [&str; 65] = [
+pub const WINDOW_KEYS: [&str; 66] = [
     "status",
     "target",
     "player",
@@ -1806,6 +1850,7 @@ pub const WINDOW_KEYS: [&str; 65] = [
     "server-dialog",
     "player-inspection",
     "task-offer",
+    "quest-journal",
     "note",
     "bug-report",
     "feedback",

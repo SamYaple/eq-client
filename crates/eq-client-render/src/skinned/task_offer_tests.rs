@@ -26,12 +26,16 @@ const XML: &str = r#"<XML>
 <Screen item="TaskSelectWnd"><Style_Sizable>true</Style_Sizable><Size><CX>320</CX><CY>260</CY></Size><Pieces>Stack</Pieces><Pieces>Accept</Pieces><Pieces>Decline</Pieces></Screen>
 </XML>"#;
 
-fn offered(session_id: u64, generation: u64, tasks: &[u32]) -> WorldEvent {
+pub(crate) fn offered(session_id: u64, generation: u64, tasks: &[u32]) -> WorldEvent {
+    offered_by(77, session_id, generation, tasks)
+}
+
+fn offered_by(giver: u32, session_id: u64, generation: u64, tasks: &[u32]) -> WorldEvent {
     let event = TaskAnswer::Offered {
         generation,
         offers: TaskOffers {
             kind: TaskKind::Quest,
-            giver: 77,
+            giver,
             tasks: tasks
                 .iter()
                 .map(|task_id| OfferedTask {
@@ -59,6 +63,44 @@ fn offered(session_id: u64, generation: u64, tasks: &[u32]) -> WorldEvent {
 }
 
 fn app(answers: bool) -> (App, mpsc::Receiver<ClientCommand>) {
+    let (mut app, received) = fixture("TaskSelectWnd", XML, answers);
+    app.add_plugins(TaskOfferPlugin);
+    giver(&mut app, [0.0; 3]);
+    app.update();
+    (app, received)
+}
+
+/// Puts the NPC the offers come from this far from the player.
+fn giver(app: &mut App, away: [f32; 3]) {
+    let at = testing::player(7).position;
+    let mut spawn = testing::pet(77, 0);
+    spawn.position.x = at.x + away[0];
+    spawn.position.y = at.y + away[1];
+    spawn.position.z = at.z + away[2];
+    hear(app, WorldEvent::Spawns(vec![spawn]));
+}
+
+/// Lets half a second pass, and the window look for the giver.
+fn half_second(app: &mut App) {
+    pass(app, 500);
+}
+
+/// Lets this many milliseconds pass.
+pub(super) fn pass(app: &mut App, milliseconds: u64) {
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_millis(milliseconds));
+    app.update();
+    app.update();
+}
+
+/// An app that draws this window's synthetic screen, with the player admitted
+/// in session 5, where tasks take answers or not.
+pub(super) fn fixture(
+    window: &'static str,
+    xml: &str,
+    answers: bool,
+) -> (App, mpsc::Receiver<ClientCommand>) {
     let mut app = crate::testing::app();
     let (sender, received) = mpsc::sync_channel(8);
     let directory = PathBuf::from("synthetic");
@@ -72,13 +114,12 @@ fn app(answers: bool) -> (App, mpsc::Receiver<ClientCommand>) {
     let mut screens = Screens::default();
     let key = (directory, "synthetic".to_owned());
     screens.libraries.insert(key.clone(), None);
-    screens.screens.insert(
-        (key, "TaskSelectWnd"),
-        Some(library.screen(XML, "TaskSelectWnd").unwrap()),
-    );
+    screens
+        .screens
+        .insert((key, window), Some(library.screen(xml, window).unwrap()));
     app.insert_resource(screens);
     crate::systems::configure_stages(&mut app);
-    app.add_plugins(TaskOfferPlugin).add_systems(
+    app.add_systems(
         Update,
         (items::frames, apply, show, buttons)
             .chain()
@@ -106,11 +147,10 @@ fn app(answers: bool) -> (App, mpsc::Receiver<ClientCommand>) {
         );
         testing::connect(&mut online, true);
     }
-    app.update();
     (app, received)
 }
 
-fn hear(app: &mut App, event: WorldEvent) {
+pub(super) fn hear(app: &mut App, event: WorldEvent) {
     testing::news(&mut app.world_mut().resource_mut::<OnlineState>(), [event]);
     for _ in 0..3 {
         app.update();
@@ -177,7 +217,7 @@ fn details(app: &mut App) -> String {
 }
 
 /// What was posted, for the current admission.
-fn posted(received: &mpsc::Receiver<ClientCommand>) -> Option<TaskCommand> {
+pub(super) fn posted(received: &mpsc::Receiver<ClientCommand>) -> Option<TaskCommand> {
     received.try_recv().ok().map(|command| {
         let ClientCommand::Task(command) = command else {
             panic!("expected a task command: {command:?}");
@@ -285,6 +325,52 @@ fn declining_and_closing_the_window_both_decline_once() {
     app.update();
     assert_eq!((posted(&received), posted(&received)), (declined(2), None));
     assert!(!is_open(&app));
+}
+
+#[test]
+fn walking_away_from_the_giver_declines_whatever_the_height() {
+    let (mut app, received) = app(true);
+    hear(&mut app, offered(5, 1, &[1000]));
+    giver(&mut app, [60.0, 0.0, 500.0]);
+    half_second(&mut app);
+    assert!(is_open(&app));
+    giver(&mut app, [48.0, 37.0, 0.0]);
+    assert!(is_open(&app), "it looks only twice a second");
+    half_second(&mut app);
+    assert!(!is_open(&app));
+    let declined = Some(TaskCommand::DeclineAll { generation: 1 });
+    assert_eq!((posted(&received), posted(&received)), (declined, None));
+}
+
+#[test]
+fn an_offer_in_the_players_own_name_stays_and_one_in_no_name_is_declined() {
+    let (mut app, received) = app(true);
+    hear(&mut app, offered_by(7, 5, 1, &[1000]));
+    half_second(&mut app);
+    half_second(&mut app);
+    assert!(is_open(&app));
+    assert_eq!(posted(&received), None);
+    for (giver, generation) in [(0, 2), (78, 3), (0x1_0007, 4)] {
+        hear(&mut app, offered_by(giver, 5, generation, &[1000]));
+        assert!(is_open(&app));
+        half_second(&mut app);
+        assert!(!is_open(&app), "{giver}");
+        let declined = Some(TaskCommand::DeclineAll { generation });
+        assert_eq!((posted(&received), posted(&received)), (declined, None));
+    }
+}
+
+#[test]
+fn a_script_names_each_row() {
+    use crate::task_offer::TaskRow;
+    use eq_client_script::parse::TaskList;
+    let (mut app, _received) = app(true);
+    hear(&mut app, offered(5, 1, &[1000, 1001]));
+    let named = rows(&mut app)
+        .into_iter()
+        .map(|(row, ..)| app.world().get::<TaskRow>(row).copied().unwrap());
+    let list = TaskList::Offered;
+    assert!(named.eq([0, 1].map(|index| TaskRow { list, index })));
 }
 
 #[test]

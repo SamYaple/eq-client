@@ -346,6 +346,8 @@ pub struct ClientWorld {
     reading: Option<crate::books::BookText>,
     /// The tasks an NPC offers, until the player answers.
     task_offer: Option<crate::tasks::TaskOffer>,
+    /// The tasks and quests the player holds and has finished.
+    task_journal: crate::tasks::TaskJournal,
     /// The tradeskill container whose combine waits for the server.
     combining: Option<crate::inventory::InventorySlot>,
     /// The player's group, its invitation and a join on the way.
@@ -1834,6 +1836,7 @@ impl ClientWorld {
         self.target = Target::default();
         self.reading = None;
         self.task_offer = None;
+        self.task_journal = crate::tasks::TaskJournal::default();
         self.consents.withdraw();
         self.popup.withdraw();
         self.player_inspection = None;

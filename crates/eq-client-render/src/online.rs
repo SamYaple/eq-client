@@ -177,7 +177,13 @@ type Wording<'a> = (
 );
 
 impl Panels<'_> {
-    fn visual_effects(&mut self, changes: &Changes, world: &ClientWorld, now: std::time::Instant) {
+    fn visual_effects(
+        &mut self,
+        changes: &Changes,
+        world: &ClientWorld,
+        messages: Option<&hud::messages::Messages>,
+        now: std::time::Instant,
+    ) {
         use eq_client_core::effects::Effect;
         if let Some((shake, (duration, intensity))) = self.shake.as_mut().zip(changes.camera_shake)
         {
@@ -189,6 +195,20 @@ impl Panels<'_> {
         }
         if let Some((banners, marquee)) = self.marquee.as_mut().zip(changes.marquee.as_ref()) {
             banners.receive(marquee, now);
+        }
+        // The program also shows a task's step or end over the scene.
+        if let Some(banners) = self.marquee.as_mut() {
+            for notice in &changes.notices {
+                if let eq_client_core::world::Notice::TaskEnded {
+                    title,
+                    outcome,
+                    stage,
+                } = notice
+                {
+                    let said = super::notices::task_ended(title, *outcome, *stage, messages);
+                    banners.receive(&super::marquee::brief(said), now);
+                }
+            }
         }
         match changes.spawn_effect.as_ref() {
             Some(effect @ Effect::Nimbus { .. }) => {
@@ -229,7 +249,7 @@ impl Panels<'_> {
     ) {
         // Capture received facts here; action/draw systems apply the current
         // character's options after its profile has loaded for this frame.
-        self.visual_effects(changes, state.world(), now);
+        self.visual_effects(changes, state.world(), wording.0, now);
         self.trade.killed(state.world(), &changes.kills, now);
         if let Some(text) = self.combat_text.as_mut() {
             text.hear(state.world(), &changes.damage, true);

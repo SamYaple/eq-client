@@ -282,7 +282,9 @@ fn dialog(commands: &mut Commands, offer: &PopupOffer) -> Entity {
         windows::title_bar_with_label(body, panel, WindowId::ServerDialog, title);
         body.spawn(scroller())
             .insert((windows::KeepsPress, bevy::ui::FocusPolicy::Block))
-            .with_children(|body| stml::Document::parse(&popup.text).spawn(body));
+            .with_children(|body| {
+                stml::Document::parse(stml::Source::Popup, &popup.text).spawn(body);
+            });
         body.spawn(Node {
             column_gap: px(8),
             justify_content: JustifyContent::End,

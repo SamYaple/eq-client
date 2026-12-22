@@ -1290,6 +1290,7 @@ type Buttons<'w, 's> = Query<
                         Option<&'static super::tracking::TrackRow>,
                         Has<super::tracking::TrackButton>,
                         Option<&'static super::abilities::picker::PickRow>,
+                        Option<&'static super::task_offer::TaskRow>,
                     ),
                     Option<&'static super::report_windows::ReportBox>,
                 ),

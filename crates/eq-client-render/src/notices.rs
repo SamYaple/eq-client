@@ -1033,6 +1033,11 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
         },
         Notice::Roll(roll) => in_chat(roll_lines(roll, messages)),
         Notice::Raid(notice) => in_chat(raid_lines(notice, messages)),
+        Notice::TaskEnded {
+            title,
+            outcome,
+            stage,
+        } => in_chat(vec![task_ended(title, *outcome, *stage, messages)]),
         Notice::Duel(notice) => in_chat(duel_line(notice, messages).into_iter().collect()),
         Notice::YellForHelp { name, bearing } => chat(yell_line(name, *bearing, messages)),
         Notice::QuestReward { coins, giver } => {
@@ -1042,6 +1047,24 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
         Notice::OthersStatChanged { lowered } => chat(others_stat_line(*lowered, messages)),
         Notice::Reward(coins) => chat(Said::own(reward_line(*coins))),
     }
+}
+
+/// The program's line for a task's step or a whole task that ended, in the
+/// color it prints it (the case for the server's message in 0x433887). The
+/// fallbacks are this client's words.
+pub(crate) fn task_ended(
+    title: &str,
+    outcome: eq_client_core::tasks::Outcome,
+    stage: bool,
+    messages: Option<&Messages>,
+) -> Said {
+    use eq_client_core::tasks::Outcome;
+    let (id, fallback, color) = match (stage, outcome) {
+        (true, _) => (0x1775, format!("A step of {title} is done."), 0xf),
+        (false, Outcome::Failed) => (0x1774, format!("You failed {title}."), 0xd),
+        (false, Outcome::Completed) => (0x1773, format!("You finished {title}."), 0xe),
+    };
+    official(Some(id), &[title.to_owned()], &fallback, messages).typed(color)
 }
 
 /// News of a duel, in the program's line for it where the installation has

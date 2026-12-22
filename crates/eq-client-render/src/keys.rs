@@ -472,6 +472,7 @@ const fn act_for(command: eq_client_assets::keys::Command) -> Option<Act> {
         Command::BazaarSearch => Act::Toggle(WindowId::BazaarSearch),
         Command::Compass => Act::Toggle(WindowId::Compass),
         Command::Story => Act::Toggle(WindowId::Story),
+        Command::QuestJournal => Act::Toggle(WindowId::TaskJournal),
         Command::MusicPlayer => Act::Toggle(WindowId::MusicPlayer),
         Command::Map => Act::Toggle(WindowId::Map),
         Command::SitStand => Act::SitStand,

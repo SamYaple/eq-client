@@ -686,6 +686,13 @@ impl ClientWorld {
             .filter(|offer| self.in_world() && self.accepts_reply(offer.session_id))
     }
 
+    /// The tasks and quests the player holds and has finished, as this
+    /// admission's server told them.
+    #[must_use]
+    pub const fn task_journal(&self) -> &crate::tasks::TaskJournal {
+        &self.task_journal
+    }
+
     /// The supported window for the current reading text.
     #[must_use]
     pub fn reading_window(&self) -> Option<crate::books::ReadingWindow> {

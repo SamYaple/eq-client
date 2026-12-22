@@ -190,6 +190,16 @@ Save and Apply are independent.
   `close_box skill-select` or Escape closes it with no change. The
   `Script ability report` line names each button's choice and, while the
   picker is open, its rows.
+- `task_offer row`: a row of the task window an NPC's offer opens, counted from 1.
+  Its key is `task-offer`: `button task-offer AcceptButton` takes the chosen
+  task, and `button task-offer DeclineButton` or `close_box task-offer` declines
+  them all. The `task_offer` [fields](language.md#current-client-observations)
+  read the rows.
+- `journal row` or `journal_done row`: a row of the Quest Journal's held or
+  finished list, counted from 1 without the blank row between tasks and quests.
+  Its key is `quest-journal`: `button quest-journal TASK_AbandonButton` asks
+  before it removes the chosen entry, which `answer yes` or `answer no` settles,
+  and `tab number` turns its pages.
 - `training row`: a training row counted from 1; ordinary skills and languages
   share the installed trainer list.
 - `training_skill id` or `training_skill "name"`: the currently offered ordinary

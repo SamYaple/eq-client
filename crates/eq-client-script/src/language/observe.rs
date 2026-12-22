@@ -9,6 +9,8 @@ const GROUP_PLACES: u8 = 5;
 /// The most effects a script can name by place, more than any effects
 /// window shows.
 const BUFF_PLACES: u8 = 50;
+/// The most tasks one offer holds, and more than the journal does.
+const TASK_PLACES: u8 = 40;
 /// The carried pack slots, numbered from 1 by `pack` and the inventory
 /// readings.
 pub const PACKS: u8 = 8;
@@ -156,6 +158,17 @@ pub enum Field {
     PackPriority,
     /// `packs.status`: the result or guidance below the pack selection.
     PackStatus,
+    /// `task_offer.count`: how many tasks the NPC's offer holds.
+    OfferedCount,
+    /// `task_offer.generation`: which of the admission's offers it is.
+    OfferedGeneration,
+    /// `task_offer1.id` to `task_offer40.duration`: an offered task in the
+    /// task window's order.
+    Offered(u8, TaskPart),
+    /// `journal.count`: how many tasks and quests the journal holds.
+    JournalCount,
+    /// `journal1.id` and the rest: an entry in the Quest Journal's order.
+    Journal(u8, TaskPart),
     // The inventory and bag windows. The places are read by the
     // `item_name(...)` family, whose numbers may be expressions.
     /// `inventory.open`: whether the inventory window is open.
@@ -302,6 +315,18 @@ pub enum TimePart {
     Year,
 }
 
+/// One part of a task in the offers window or the Quest Journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskPart {
+    /// `.id`: the task's number, which the task steps take.
+    Id,
+    /// `.title`.
+    Title,
+    /// `task_offer1.duration` or `journal1.time_left`: how many seconds it
+    /// may take, or has left.
+    Seconds,
+}
+
 /// A coin in the purse, as the inventory window shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coin {
@@ -373,10 +398,14 @@ impl Field {
             "inventory.open" => Some(Self::InventoryOpen),
             "cursor.name" => Some(Self::CursorName),
             "cursor.count" => Some(Self::CursorCount),
+            "task_offer.count" => Some(Self::OfferedCount),
+            "task_offer.generation" => Some(Self::OfferedGeneration),
+            "journal.count" => Some(Self::JournalCount),
             _ => Self::filter(name)
                 .or_else(|| Self::gem(name))
                 .or_else(|| Self::member(name))
-                .or_else(|| Self::buff(name)),
+                .or_else(|| Self::buff(name))
+                .or_else(|| Self::task(name)),
         }
     }
 
@@ -397,6 +426,25 @@ impl Field {
     fn buff(name: &str) -> Option<Self> {
         let place = name.strip_prefix("buff")?.strip_suffix(".spell")?;
         numbered(place, BUFF_PLACES).map(Self::BuffSpell)
+    }
+
+    /// `task_offer1.id` to `task_offer40.duration`, and `journal1.id` to
+    /// `journal40.time_left`, in their windows' order.
+    fn task(name: &str) -> Option<Self> {
+        let (window, part) = name.split_once('.')?;
+        let (field, place, seconds): (fn(u8, TaskPart) -> Self, _, _) =
+            if let Some(place) = window.strip_prefix("task_offer") {
+                (Self::Offered, place, "duration")
+            } else {
+                (Self::Journal, window.strip_prefix("journal")?, "time_left")
+            };
+        let part = match part {
+            "id" => TaskPart::Id,
+            "title" => TaskPart::Title,
+            part if part == seconds => TaskPart::Seconds,
+            _ => return None,
+        };
+        numbered(place, TASK_PLACES).map(|place| field(place, part))
     }
 
     /// Whether the field reads words someone sent the player. Its value
@@ -461,6 +509,8 @@ impl Field {
             | Self::PackPriority
             | Self::PackStatus
             | Self::CursorName
+            | Self::Offered(_, TaskPart::Title)
+            | Self::Journal(_, TaskPart::Title)
             | Self::ItemName(_) => Kind::Text,
             Self::MeleeTarget
             | Self::Level
@@ -482,6 +532,11 @@ impl Field {
             | Self::BuffCount
             | Self::CursorCount
             | Self::TargetDistance
+            | Self::OfferedCount
+            | Self::OfferedGeneration
+            | Self::Offered(..)
+            | Self::JournalCount
+            | Self::Journal(..)
             | Self::ItemCount(_)
             | Self::BagSize(_) => Kind::Int,
         }
@@ -533,6 +588,11 @@ mod tests {
             "buff51.spell",
             "buff1.ticks",
             "buffs.spell",
+            "task_offer0.id",
+            "task_offer41.id",
+            "task_offer1.time_left",
+            "journal1.duration",
+            "journal.id",
             // Swarm pets' deaths have no row on the Filters page.
             "filter.swarm_pet_death",
             "filter.loud",
@@ -556,6 +616,11 @@ mod tests {
             ("packs.name", Kind::Text),
             ("packs.priority", Kind::Text),
             ("packs.status", Kind::Text),
+            ("task_offer1.title", Kind::Text),
+            ("journal40.title", Kind::Text),
+            ("task_offer.generation", Kind::Int),
+            ("task_offer40.duration", Kind::Int),
+            ("journal1.time_left", Kind::Int),
             ("melee.target_id", Kind::Int),
             ("player.platinum", Kind::Int),
             ("gem1.ready", Kind::Bool),

@@ -742,3 +742,43 @@ fn chat_lines_count_for_seen_text_only_past_the_mark() {
         "worn off"
     ));
 }
+
+#[test]
+fn task_fields_read_the_offer_and_the_journal_in_their_windows_order() {
+    use crate::skinned::{
+        task_journal_tests::{TASK, described, quest},
+        task_offer_tests::offered,
+    };
+    let mut online = OnlineState::new(true);
+    session::admit(&mut online, 5, session::player(PLAYER));
+    assert_eq!(read(&online, "task_offer.count"), Value::Int(0));
+    assert_eq!(read(&online, "task_offer.generation"), Value::Unknown);
+    assert_eq!(read(&online, "journal.count"), Value::Int(0));
+    session::news(
+        &mut online,
+        [
+            offered(5, 4, &[1000, 1001]),
+            described(1, quest(0), "Zebra", false),
+            described(2, quest(1), "Apple", false),
+            described(3, TASK, "Work", false),
+        ],
+    );
+    for (name, value) in [
+        ("task_offer.count", Value::Int(2)),
+        ("task_offer.generation", Value::Int(4)),
+        ("task_offer1.id", Value::Int(1000)),
+        ("task_offer2.title", Value::Text("Task 1001".into())),
+        // The first shows a word for its time, the second its seconds.
+        ("task_offer1.duration", Value::Unknown),
+        ("task_offer2.duration", Value::Int(3_725)),
+        ("task_offer3.id", Value::Unknown),
+        ("journal.count", Value::Int(3)),
+        ("journal1.title", Value::Text("Work".into())),
+        ("journal2.title", Value::Text("Apple".into())),
+        ("journal3.id", Value::Int(1001)),
+        ("journal1.time_left", Value::Unknown),
+        ("journal4.id", Value::Unknown),
+    ] {
+        assert_eq!(read(&online, name), value, "{name}");
+    }
+}

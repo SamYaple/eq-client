@@ -181,6 +181,7 @@ mod story;
 mod surname;
 mod target;
 mod targeted;
+mod task_journal;
 mod task_offer;
 mod task_words;
 mod theme;

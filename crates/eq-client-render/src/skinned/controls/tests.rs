@@ -544,7 +544,7 @@ fn the_filters_names_choose_their_groups_and_all_chooses_none() {
 }
 
 /// Every list the client fills, by the window and the name the skin gives it.
-const LISTS: [(WindowId, &str); 24] = [
+const LISTS: [(WindowId, &str); 28] = [
     (WindowId::BazaarSearch, "BZR_ItemList"),
     (WindowId::Options, "OFP_FilterList"),
     (WindowId::Options, "OCP_ColorChooseList"),
@@ -567,6 +567,10 @@ const LISTS: [(WindowId, &str); 24] = [
     (WindowId::Story, "StoryList"),
     (WindowId::FileSelection, "FileList"),
     (WindowId::TaskOffer, "TaskList"),
+    (WindowId::TaskJournal, "TASK_TaskList"),
+    (WindowId::TaskJournal, "TASK_TaskElementList"),
+    (WindowId::TaskJournal, "QUEST_TaskList"),
+    (WindowId::TaskJournal, "QUEST_TaskElementList"),
     (WindowId::Options, "FilterList"),
     (WindowId::Options, "ColorChooseList"),
 ];

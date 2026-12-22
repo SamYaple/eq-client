@@ -2,7 +2,7 @@
 
 use eq_client_core::world::ClientWorld;
 
-use super::language::{Coin, Field, Observe, TimePart, Value};
+use super::language::{Coin, Field, Observe, TaskPart, TimePart, Value};
 
 /// What the player's windows draw on: the world, the installation's spell
 /// names and linked timers, the installed client's clock and the moment.
@@ -129,6 +129,11 @@ impl Observe for Sight<'_> {
             Field::BuffCount | Field::BuffSpell(_) => buff_of(field, sight),
             Field::LastTell | Field::LastTellFrom => tell(field, sight),
             Field::LastLine => last_line(sight),
+            Field::OfferedCount
+            | Field::OfferedGeneration
+            | Field::Offered(..)
+            | Field::JournalCount
+            | Field::Journal(..) => task(field, world),
             Field::Filter(category) => filter_mode(category, sight),
             Field::InventoryOpen
             | Field::CursorName
@@ -139,6 +144,46 @@ impl Observe for Sight<'_> {
             | Field::BagSize(_)
             | Field::BagOpen(_) => inventory(field, sight),
         }
+    }
+}
+
+/// The task windows: the offer the player hasn't answered and the journal's
+/// entries, in the order their lists show. No offer counts 0 tasks; a row
+/// past the last is unknown, and so is the time of a task whose window shows
+/// a word in its place.
+fn task(field: Field, world: &ClientWorld) -> Value {
+    let int = |value: Option<u64>| {
+        value
+            .and_then(|value| i64::try_from(value).ok())
+            .map_or(Value::Unknown, Value::Int)
+    };
+    let part = |part, id: u32, title: &str, seconds: Option<u64>| match part {
+        TaskPart::Id => Value::Int(i64::from(id)),
+        TaskPart::Title => Value::Text(title.into()),
+        TaskPart::Seconds => int(seconds),
+    };
+    let offer = world.task_offer();
+    let journal = world.task_journal();
+    match field {
+        Field::OfferedCount => {
+            int(u64::try_from(offer.map_or(0, |offer| offer.offers.tasks.len())).ok())
+        }
+        Field::OfferedGeneration => int(offer.map(|offer| offer.generation)),
+        Field::Offered(place, wanted) => offer
+            .and_then(|offer| offer.offers.tasks.get(usize::from(place)))
+            .map_or(Value::Unknown, |task| {
+                let seconds = Some(u64::from(task.duration_seconds)).filter(|&seconds| seconds > 0);
+                part(wanted, task.task_id, &task.title, seconds)
+            }),
+        Field::JournalCount => int(u64::try_from(journal.entries().len()).ok()),
+        Field::Journal(place, wanted) => crate::task_journal::ordered(journal)
+            .get(usize::from(place))
+            .map_or(Value::Unknown, |entry| {
+                let left = entry.seconds_left(crate::task_journal::unix_now());
+                let task = &entry.description;
+                part(wanted, task.task_id, &task.title, left)
+            }),
+        _ => Value::Unknown,
     }
 }
 

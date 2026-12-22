@@ -10,9 +10,20 @@ pub(crate) fn text(
     cells: impl IntoIterator<Item = String>,
     widths: impl IntoIterator<Item = f32>,
 ) {
+    colored(commands, row, cells, widths, theme::INK_BRIGHT);
+}
+
+/// [`text`] in this ink.
+pub(crate) fn colored(
+    commands: &mut Commands,
+    row: Entity,
+    cells: impl IntoIterator<Item = String>,
+    widths: impl IntoIterator<Item = f32>,
+    ink: Color,
+) {
     for (words, width) in cells.into_iter().zip(widths) {
         commands.spawn((
-            theme::text(words, Size::Small, theme::INK_BRIGHT),
+            theme::text(words, Size::Small, ink),
             TextLayout::new(Justify::Left, LineBreak::NoWrap),
             Node {
                 width: px(width),

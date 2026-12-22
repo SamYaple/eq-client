@@ -180,6 +180,19 @@ fn opacity(banner: &Marquee, elapsed: Duration) -> f32 {
     ))
 }
 
+/// A line of the client's own over the scene, as the program shows a task's
+/// end (0x407dc9): in over half a second, held as long, and out over three.
+pub(super) fn brief(said: crate::chat::Said) -> Marquee {
+    Marquee {
+        message_type: said.message_type.unwrap_or_default(),
+        priority: 255,
+        fade_in: Duration::from_millis(500),
+        fade_out: Duration::from_secs(3),
+        duration: Duration::from_millis(500),
+        text: said.words.text,
+    }
+}
+
 #[derive(Component)]
 pub(super) struct BannerNode;
 

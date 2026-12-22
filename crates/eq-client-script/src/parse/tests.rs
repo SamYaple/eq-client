@@ -61,10 +61,16 @@ fn task_steps_name_a_task_or_decline_the_offer() {
     use super::TaskRequest;
     let base = Path::new("private");
     assert_eq!(
-        parse("accept_task(1000)\ndecline_tasks()\n", base).unwrap(),
+        parse(
+            "accept_task(1000)\ndecline_tasks()\nremove_task(7)\ntask_history(7)\n",
+            base
+        )
+        .unwrap(),
         [
             Step::Task(TaskRequest::Accept(1000)),
             Step::Task(TaskRequest::Decline),
+            Step::Task(TaskRequest::Remove(7)),
+            Step::Task(TaskRequest::History(7)),
         ]
     );
     for bad in [
@@ -73,6 +79,8 @@ fn task_steps_name_a_task_or_decline_the_offer() {
         "accept_task(-1)",
         "accept_task(1, 2)",
         "decline_tasks(1)",
+        "remove_task(0)",
+        "task_history()",
     ] {
         assert!(parse(bad, base).is_err(), "{bad}");
     }
@@ -1181,17 +1189,20 @@ fn a_script_may_make_and_command_a_pet() {
 }
 
 #[test]
-fn a_script_may_choose_and_follow_a_tracked_spawn() {
+fn a_script_may_click_a_list_row_and_follow_a_tracked_spawn() {
     let base = Path::new("private");
     assert_eq!(
         parse(
-            "click(\"tracking\", 2)\nclick(\"skill_select\", 3)\nclick(\"track\")\nclick(\"done\", \"tracking\")\n",
+            "click(\"tracking\", 2)\nclick(\"skill_select\", 3)\nclick(\"task_offer\", 1)\nclick(\"journal\", 2)\nclick(\"journal_done\", 3)\nclick(\"track\")\nclick(\"done\", \"tracking\")\n",
             base
         )
         .unwrap(),
         [
             Step::Click(ClickTarget::TrackRow(1)),
             Step::Click(ClickTarget::SkillRow(2)),
+            Step::Click(ClickTarget::TaskRow(TaskList::Offered, 0)),
+            Step::Click(ClickTarget::TaskRow(TaskList::Held, 1)),
+            Step::Click(ClickTarget::TaskRow(TaskList::Finished, 2)),
             Step::Click(ClickTarget::Track),
             Step::Click(ClickTarget::Done("tracking")),
         ]

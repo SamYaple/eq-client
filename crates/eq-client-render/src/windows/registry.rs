@@ -114,6 +114,8 @@ pub(crate) enum WindowId {
     /// The skin's task select window: the tasks an NPC offers, open until
     /// the player answers.
     TaskOffer,
+    /// The skin's Quest Journal: the tasks held and the quests finished.
+    TaskJournal,
     /// The skin's note window: a note or scroll being read.
     Note,
     /// The skin's bug report window, which `/bugreport` opens (read R49-23).
@@ -450,7 +452,7 @@ impl WindowId {
     /// Every singleton window, in the order the selector lists the toggled ones.
     /// Bags are left out: there is one for each slot that can hold a bag
     /// (see [`WindowId::bags`]), and none of them is toggled.
-    pub(crate) const ALL: [Self; 65] = [
+    pub(crate) const ALL: [Self; 66] = [
         Self::Status,
         Self::Target,
         Self::Player,
@@ -493,6 +495,7 @@ impl WindowId {
         Self::ServerDialog,
         Self::PlayerInspection,
         Self::TaskOffer,
+        Self::TaskJournal,
         Self::Note,
         Self::BugReport,
         Self::Feedback,
@@ -557,6 +560,7 @@ impl WindowId {
             Self::Item => &crate::items::Skin,
             Self::Training => &crate::training::Skin,
             Self::TaskOffer => &crate::task_offer::Skin,
+            Self::TaskJournal => &crate::task_journal::Skin,
             Self::Confirmation => &crate::confirm::Skin,
             Self::PetInfo => &crate::pet::Skin,
             Self::Group => &crate::group::Skin,
@@ -610,6 +614,7 @@ impl WindowId {
                 | Self::AdvancedDisplay
                 | Self::Training
                 | Self::TaskOffer
+                | Self::TaskJournal
                 | Self::Skills
                 | Self::LoadSkin
                 | Self::Confirmation
@@ -684,6 +689,7 @@ impl WindowId {
             Self::AdvancedDisplay => Some("AdvancedDisplayOptionsWindow"),
             Self::Training => Some("TrainWindow"),
             Self::TaskOffer => Some("TaskSelectWnd"),
+            Self::TaskJournal => Some("TaskWnd"),
             Self::Tracking => Some("TrackingWnd"),
             Self::SkillSelect => Some("SkillsSelectWindow"),
             Self::LoadSkin => Some("LoadskinWnd"),
@@ -796,6 +802,7 @@ impl WindowId {
             Self::ServerDialog => "server-dialog",
             Self::PlayerInspection => "player-inspection",
             Self::TaskOffer => "task-offer",
+            Self::TaskJournal => "quest-journal",
             Self::Note => "note",
             Self::BugReport => "bug-report",
             Self::Feedback => "feedback",
@@ -1053,6 +1060,10 @@ impl WindowId {
             Self::Training => floating("TRAINING", Placement::TopLeft(120.0, 20.0), false, &[]),
             // Where the skin places it; an NPC's offer opens it.
             Self::TaskOffer => floating("TASKS", Placement::TopLeft(120.0, 25.0), false, &[]),
+            // Where the skin places it. Whether its Show is kept is unread.
+            Self::TaskJournal => {
+                floating("QUEST JOURNAL", Placement::TopLeft(20.0, 25.0), true, &[])
+            }
             // Where the skin places it; the Tracking press opens it.
             Self::Tracking => floating("TRACKING", Placement::TopLeft(0.0, 20.0), false, &[]),
             // Both installed skins put it here, overlapping the Actions window.

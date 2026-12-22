@@ -148,6 +148,14 @@ pub fn within(from: WorldPosition, to: WorldPosition, range: f32) -> bool {
     distance.is_finite() && distance <= range
 }
 
+/// Whether `to` lies within `range` of `from` with height left out, as the
+/// Titanium program measures with no height scale (0x439d16).
+#[must_use]
+pub fn within_level(from: WorldPosition, to: WorldPosition, range: f32) -> bool {
+    let distance = (to.x - from.x).hypot(to.y - from.y);
+    distance.is_finite() && distance <= range
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

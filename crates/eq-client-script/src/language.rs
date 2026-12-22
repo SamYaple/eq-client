@@ -6,7 +6,7 @@ mod run;
 
 pub(crate) use compile::Builder;
 pub use compile::Code;
-pub use observe::{BAG_CELLS, Coin, Field, Observe, PACKS, Place, TimePart};
+pub use observe::{BAG_CELLS, Coin, Field, Observe, PACKS, Place, TaskPart, TimePart};
 pub use run::{Run, Tick};
 
 use std::{fmt, ops::Range, sync::Arc};

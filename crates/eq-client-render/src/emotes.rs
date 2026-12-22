@@ -131,9 +131,8 @@ pub(crate) fn decide(
         .filter(|id| *id != player.spawn_id)
         .and_then(|id| world.spawn(id));
     if let Some(target) = target {
-        // Origin to origin, level only (0x439d16 with no height scale).
         let (from, to) = (player.position, target.state.position);
-        if (to.x - from.x).hypot(to.y - from.y) > emotes::RANGE {
+        if !eq_client_core::entities::within_level(from, to, emotes::RANGE) {
             return Outcome::Refused(Refusal::TooFar);
         }
     }

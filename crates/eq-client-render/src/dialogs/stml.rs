@@ -1,4 +1,4 @@
-//! Inert server-popup STML. Table cells follow the native grid structure.
+//! Inert STML from the server: its popups and its tasks' words. Table cells follow the native grid structure.
 //! Equal flexible columns are a usable approximation: native width/height
 //! solving, backgrounds and borders have not been established.
 use bevy::prelude::*;
@@ -38,14 +38,31 @@ struct Cell {
     blocks: Vec<Block>,
 }
 
+/// Whose words a document holds, which names the markup it can't show.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Source {
+    Popup,
+    Task,
+}
+
+impl Source {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Popup => "Server popup",
+            Self::Task => "Task text",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Document {
+    source: Source,
     blocks: Vec<Block>,
     gaps: Vec<String>,
 }
 
 impl Document {
-    pub(crate) fn parse(markup: &str) -> Self {
+    pub(crate) fn parse(source: Source, markup: &str) -> Self {
         let mut parser = Parser {
             rest: markup,
             colors: Vec::new(),
@@ -53,6 +70,7 @@ impl Document {
         };
         let blocks = parser.blocks(&[], 0);
         Self {
+            source,
             blocks,
             gaps: parser.gaps,
         }
@@ -60,7 +78,7 @@ impl Document {
 
     /// The document's text in reading order, each run with its color, for a
     /// box that holds one text: a table's cells follow one another, each row
-    /// on its own line.
+    /// on its own line. Reports markup it can't show, as [`Self::spawn`] does.
     pub(crate) fn runs(&self) -> Vec<(String, Color)> {
         fn read(blocks: &[Block], runs: &mut Vec<(String, Color)>) {
             for block in blocks {
@@ -83,16 +101,35 @@ impl Document {
                 }
             }
         }
+        self.report();
         let mut runs = Vec::new();
         read(&self.blocks, &mut runs);
         runs
     }
 
-    pub(super) fn spawn(&self, parent: &mut ChildSpawnerCommands) {
+    /// Reports the markup this reader doesn't show.
+    fn report(&self) {
         for gap in &self.gaps {
-            eq_client_core::gaps::unshown(gap);
+            eq_client_core::gaps::unshown(&format!("{} STML {gap}", self.source.name()));
         }
+    }
+
+    pub(super) fn spawn(&self, parent: &mut ChildSpawnerCommands) {
+        self.report();
         spawn_blocks(parent, &self.blocks);
+    }
+}
+
+/// Shows this markup in a text's own runs, in place of what it showed.
+pub(crate) fn show(commands: &mut Commands, text: Entity, source: Source, markup: &str) {
+    commands.entity(text).despawn_children();
+    for (words, color) in Document::parse(source, markup).runs() {
+        commands.spawn((
+            TextSpan::new(words),
+            theme::font(Size::Body),
+            TextColor(color),
+            ChildOf(text),
+        ));
     }
 }
 
@@ -347,9 +384,8 @@ impl Parser<'_> {
     }
 
     fn gap(&mut self, reason: &str) {
-        let name = format!("Server popup STML {reason}");
-        if !self.gaps.contains(&name) {
-            self.gaps.push(name);
+        if !self.gaps.iter().any(|gap| gap == reason) {
+            self.gaps.push(reason.to_owned());
         }
     }
 }
