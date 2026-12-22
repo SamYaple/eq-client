@@ -138,13 +138,13 @@ fn guild_management_cancel_and_confirmation_send_only_the_frozen_canonical_targe
     let mut state = selected(&online);
     let mut asked = Asked::default();
     let (outbox, sent) = queue();
-    state.begin(online.world(), &mut asked, Action::Remove);
-    assert!(state.question(state.serial).contains("Remove Namedmember"));
+    state.begin(online.world(), &mut asked, Action::Remove, Instant::now());
+    assert!(asked.words().unwrap().contains("Remove Namedmember"));
     assert!(sent.try_recv().is_err());
     asked.give(false);
     state.answer(online.world(), &mut asked, &outbox, Instant::now());
     assert!(sent.try_recv().is_err());
-    state.begin(online.world(), &mut asked, Action::Remove);
+    state.begin(online.world(), &mut asked, Action::Remove, Instant::now());
     asked.give(true);
     state.answer(online.world(), &mut asked, &outbox, Instant::now());
     assert!(
@@ -152,7 +152,7 @@ fn guild_management_cancel_and_confirmation_send_only_the_frozen_canonical_targe
     );
     assert!(state.note.contains("queued"));
     assert!(state.pending.is_some());
-    state.begin(online.world(), &mut asked, Action::Remove);
+    state.begin(online.world(), &mut asked, Action::Remove, Instant::now());
     assert!(asked.question().is_none());
     assert!(sent.try_recv().is_err());
 }
@@ -162,14 +162,16 @@ fn guild_management_cannot_override_another_question_or_use_a_stale_actor_rank()
     let mut online = online(GuildRank::Leader, GuildRank::Member);
     let mut state = selected(&online);
     let mut asked = Asked::default();
-    assert!(asked.ask(Question::Surname));
-    state.begin(online.world(), &mut asked, Action::Remove);
+    asked
+        .ask(Question::Surname, online.world(), Instant::now())
+        .unwrap();
+    state.begin(online.world(), &mut asked, Action::Remove, Instant::now());
     assert_eq!(asked.question(), Some(Question::Surname));
     assert!(state.asking.is_none());
     asked.give(true);
-    state.begin(online.world(), &mut asked, Action::Remove);
+    state.begin(online.world(), &mut asked, Action::Remove, Instant::now());
     assert!(state.asking.is_none());
-    assert_eq!(asked.answer(Question::Surname), Some(true));
+    assert_eq!(asked.answer(Question::Surname), Some(Answer::Yes));
     rank(&mut online, "Example", GuildRank::Member);
     let state = selected(&online);
     assert!(state.reason(online.world(), Action::Remove).is_err());
@@ -182,7 +184,7 @@ fn guild_management_changed_membership_rank_actor_admission_and_close_withdraw_i
         let mut state = selected(&online);
         let mut asked = Asked::default();
         let (outbox, sent) = queue();
-        state.begin(online.world(), &mut asked, Action::Remove);
+        state.begin(online.world(), &mut asked, Action::Remove, Instant::now());
         asked.give(true);
         match boundary {
             0 => {
@@ -242,7 +244,7 @@ fn guild_management_waits_for_received_effect_and_keeps_refusal_timeout_unconfir
         let mut asked = Asked::default();
         let (outbox, _sent) = queue();
         let now = Instant::now();
-        state.begin(online.world(), &mut asked, action);
+        state.begin(online.world(), &mut asked, action, Instant::now());
         asked.give(true);
         state.answer(online.world(), &mut asked, &outbox, now);
         // Queue acceptance and unrelated roster traffic do not establish an effect.
@@ -272,7 +274,7 @@ fn guild_management_waits_for_received_effect_and_keeps_refusal_timeout_unconfir
         let mut asked = Asked::default();
         let (outbox, _sent) = queue();
         let now = Instant::now();
-        state.begin(online.world(), &mut asked, Action::Remove);
+        state.begin(online.world(), &mut asked, Action::Remove, Instant::now());
         asked.give(true);
         state.answer(online.world(), &mut asked, &outbox, now);
         // A foreign admission's refusal must not alter this request.

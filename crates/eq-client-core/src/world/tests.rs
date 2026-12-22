@@ -152,7 +152,7 @@ fn door(id: u8) -> Door {
     }
 }
 
-fn game(world: &mut ClientWorld, event: WorldEvent) -> Changes {
+pub(super) fn game(world: &mut ClientWorld, event: WorldEvent) -> Changes {
     world.apply(&WorldUpdate::Game(event), Instant::now(), &NoSpells)
 }
 
@@ -309,12 +309,12 @@ fn discipline_and_linked_reuse_are_separate_and_reset_on_admission() {
         Some(Duration::from_secs(20))
     );
     assert_eq!(
-        world.casting().spell_wait(300, Some(1), now),
-        Duration::from_secs(42)
+        world.casting().gem_wait(0, 300, Some(1), now),
+        Some(Duration::from_secs(42))
     );
     assert_eq!(
-        world.casting().spell_wait(300, Some(2), now),
-        Duration::ZERO
+        world.casting().gem_wait(0, 300, Some(2), now),
+        Some(Duration::ZERO)
     );
     assert_eq!(world.casting().active_discipline(), Active::Unknown);
     apply(
@@ -496,7 +496,7 @@ fn connection(world: &mut ClientWorld, connected: bool, terminal: bool) -> Chang
     )
 }
 
-fn entered(session_id: u64) -> WorldEvent {
+pub(super) fn entered(session_id: u64) -> WorldEvent {
     WorldEvent::Entered {
         capabilities: Vec::new(),
         choices: Vec::new(),
@@ -511,7 +511,7 @@ fn entered(session_id: u64) -> WorldEvent {
 
 /// Player 9 admitted in session 1, with a rat (5), a door (3) and a ground
 /// item in the zone.
-fn admitted() -> ClientWorld {
+pub(super) fn admitted() -> ClientWorld {
     let mut world = ClientWorld::default();
     world.plan_inventory_as(Some(crate::inventory::MoveRules::EqEmu));
     game(&mut world, entered(1));
@@ -933,7 +933,7 @@ fn death_bind_has_no_packet_or_corpse_details_and_clears_on_admission() {
             (&[], &[], session_id + 1),
             ("synthetic", 0, None, None),
             &player,
-            Instant::now(),
+            (Instant::now(), &NoSpells),
         );
         assert!(!world.is_dead());
         assert!(world.death().is_none());
@@ -1445,13 +1445,27 @@ fn only_the_players_lasting_effects_wait_for_a_slot_and_a_fade_clears_them() {
     assert!(world.buffs().effects().is_empty());
 }
 
+/// How long the gem that holds this spell waits, or any gem for a spell in
+/// none. The program's shared recovery is over only just after its end.
+fn gem_remaining(world: &ClientWorld, spell: u32, now: Instant) -> std::time::Duration {
+    let gem = world.gems().iter().position(|held| *held == Some(spell));
+    let gem = u8::try_from(gem.unwrap_or(7)).unwrap();
+    let wait = world.casting().gem_wait(gem, spell, None, now).unwrap();
+    if wait == std::time::Duration::from_nanos(1) {
+        std::time::Duration::ZERO
+    } else {
+        wait
+    }
+}
+
 #[test]
 fn a_silent_song_stop_releases_only_its_local_cast_hold() {
     let mut world = admitted();
     game(&mut world, WorldEvent::BuffSnapshot(vec![Some(buff(10))]));
     let buff_revision = world.buffs().revision();
     let now = Instant::now();
-    world.casting.cooldowns.restore(
+    world.casting.gems = super::gems::Gems::restore(
+        super::gems::Rule::Spell,
         &[Some(43), None, None, None, None, None, None, None],
         Some([3000, 0, 0, 0, 0, 0, 0, 0]),
         now,
@@ -1521,9 +1535,9 @@ fn a_silent_song_stop_releases_only_its_local_cast_hold() {
         assert_eq!(world.buffs().revision(), buff_revision);
         assert_eq!(world.buffs().slots().unwrap()[&0].duration_ticks, 10);
         assert_eq!(world.player().unwrap().mana, 0);
-        assert!(world.casting().cooldowns.remaining(42, now).is_zero());
+        assert!(gem_remaining(&world, 42, now).is_zero());
         assert_eq!(
-            world.casting().cooldowns.remaining(43, now),
+            gem_remaining(&world, 43, now),
             std::time::Duration::from_secs(3),
         );
     }
@@ -1682,11 +1696,11 @@ fn a_song_stop_for_this_admission_resets_the_gems_with_no_recast() {
     // Another admission's stop changes nothing.
     world.apply(&stopped(7), now, &SongFortyTwo);
     world.tick(now, &SongFortyTwo);
-    assert_eq!(world.casting().cooldowns.remaining(42, now), five);
+    assert_eq!(gem_remaining(&world, 42, now), five);
     world.apply(&stopped(1), now, &SongFortyTwo);
     world.tick(now, &SongFortyTwo);
-    assert!(world.casting().cooldowns.remaining(42, now).is_zero());
-    assert_eq!(world.casting().cooldowns.remaining(43, now), five);
+    assert!(gem_remaining(&world, 42, now).is_zero());
+    assert_eq!(gem_remaining(&world, 43, now), five);
 }
 
 #[test]
@@ -1724,7 +1738,7 @@ fn titanium_bards_use_native_recovery_while_other_dialects_keep_capability_polic
         );
         world.tick(now, &SongFortyTwo);
         // Spell 43 is in no gem here: only the shared recovery holds it.
-        world.casting().cooldowns.remaining(43, now)
+        gem_remaining(&world, 43, now)
     };
     let offered = vec![crate::Capability::BardRefreshTimers];
     let recovery = std::time::Duration::from_millis(1500);
@@ -2398,7 +2412,7 @@ fn the_profile_restores_gem_timers_and_vitals_at_admission() {
         &NoSpells,
     );
     assert_eq!(
-        world.casting().cooldowns.remaining(42, now),
+        gem_remaining(&world, 42, now),
         std::time::Duration::from_secs(5)
     );
     assert_eq!(world.vitals().mana, Some(30));
@@ -5466,12 +5480,7 @@ fn language_training_updates_its_bank_and_retains_unknown_points() {
     );
     game(
         &mut world,
-        WorldEvent::Training(TrainingUpdate::Practice(
-            crate::training::PracticeUpdate::OutcomeUnknown {
-                skill: 105,
-                estimated_cost: 10,
-            },
-        )),
+        WorldEvent::Training(TrainingUpdate::PointsUncertain),
     );
     assert_eq!(
         world.training_points(),
@@ -9078,7 +9087,7 @@ fn a_melody_sees_the_local_song_stop_as_it_sees_a_server_stop() {
             }]
         );
         let melody = world.casting().melody.clone();
-        let gems = [42, 43].map(|spell| world.casting().cooldowns.remaining(spell, now));
+        let gems = [42, 43].map(|spell| gem_remaining(&world, spell, now));
         let step = world.take_melody_step();
         (melody, gems, step)
     };

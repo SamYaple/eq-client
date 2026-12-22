@@ -357,7 +357,11 @@ pub(super) fn schedule(app: &mut App) {
                 .chain(),
             // Consume the drop answer in the click's frame, including the
             // last input of an unfocused script.
-            (confirm::buttons, inventory::ground_drop::input)
+            (
+                confirm::settle,
+                confirm::buttons,
+                inventory::ground_drop::input,
+            )
                 .chain()
                 .in_set(Slot::Buttons),
             (

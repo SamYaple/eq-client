@@ -436,8 +436,24 @@ The button has an eleven-second wait. The client tracks your bandages and
 the result of your attempt regardless of who receives the bandage. If an
 attempt expires, the notice distinguishes missing stock evidence from a
 missing bandaging result after stock was received.
-A missing result holds the next P99 bandage request until the reply arrives
-or you re-enter the zone. Unrelated inventory actions can continue.
+A missing result holds the next P99 bandage request until the reply arrives,
+or for about 10 seconds more. Unrelated inventory actions can continue.
+
+### Requests the server never answers
+
+A server can refuse a request without a word. Practicing, spellbook edits,
+buying and selling, crafting stations, combines, `/assist` on Project 1999,
+bandages, poisons, begging and picking pockets each wait a limited time for the
+answer, between 3 and 30 seconds, and then let you go on. None needs you to
+leave the zone. Where asking twice could spend coins, use an item up or act
+twice, the same request can go again only about 10 seconds later, and the
+client says so if you try. An answer that comes late still counts, but a late
+`/assist` answer selects nothing. The client never sends a request again by
+itself, and an outage of the connection doesn't count as a missing answer.
+
+The original Titanium client keeps spells and items on hold after a beg or a
+pick pocket until the answer comes, however long that takes. This client ends
+that hold after 10 seconds.
 
 ## Inventory and banking
 
@@ -618,14 +634,14 @@ example `slash("melody 1 2")`.
 
 Spellbook operations wait for matching answers one at a time. After 30
 seconds without a matching reply, the session reports the edit as unconfirmed
-and allows edits whose replies it can tell apart. Re-enter the zone to retry
-an edit with an indistinguishable reply. An interruption can leave the
+and allows edits whose replies it can tell apart. The same edit can go again
+about 10 seconds later. An interruption can leave the
 client waiting for the session's result on the same admission. Late updates
 still change the affected slots as reported by the server. The skinned
 spellbook reports a worker timeout as unconfirmed and keeps a pending receipt
 across a temporary link interruption in the same admission. A timed-out scribe
 holds inventory actions until a received cursor update accounts for the
-scroll or you leave the zone. Deletion confirmation is invalidated when its
+scroll, or for about 10 seconds more. Deletion confirmation is invalidated when its
 selection or admission changes.
 
 Click **Search spells** in the book to filter learned spells by name. The
@@ -1165,9 +1181,11 @@ one unit is available; a single unit goes directly through the same checked
 submission. The picker starts at one and is bounded by the received stack,
 stock and known purse. The selected name and quote follow its count. Cancel,
 closing the merchant or changing its catalog, inventory or admission discards
-the selection. Only one merchant action can be pending. An unanswered action
-shows an unknown outcome and is never retried automatically; received items
-and coin updates remain the session's responsibility.
+the selection. Only one merchant action can be pending. An action unanswered
+for 3 seconds shows an unknown outcome and leaves the purse unknown until the
+server answers after all, states the coins, or stays silent for about 10 seconds
+more, which means that it refused. The window lets another trade go meanwhile,
+but not the same one. It is never retried automatically.
 
 Selecting a carried item for a merchant keeps its inventory square highlighted
 when the pointer leaves. Titanium shows its local sale quote before submission;
@@ -1211,12 +1229,10 @@ points. Gameplay validation of this change remains separate from unit/CI checks.
 
 EQEmu retains its existing point and purse projection after a matching received
 skill or language increase. The update contains no point or cost receipt;
-re-entering the zone supplies fresh profile balances for verification. A language
-practice that times out or loses its trainer leaves points unknown and also
-withdraws the purse when coins may have been spent. Free practice uncertainty
-preserves known coins. Expired or invalidated unanswered openings require a
-fresh admission before that trainer can be asked again. An already answered
-offer can reopen after invalidation through a fresh request and received offer.
+re-entering the zone supplies fresh profile balances for verification. A
+practice left unanswered for 5 seconds keeps its point and its cost back from
+other practices for about 10 seconds more, and the balances shown stay as they
+are. A guildmaster who doesn't answer can be asked again after 5 seconds.
 Silence never reports success.
 
 Grouping, raids, pets, training, reading and consent dialogs have separate

@@ -24,7 +24,7 @@
 use crate::{
     Slot,
     clicks::Clicks,
-    confirm::{Asked, Question},
+    confirm::{Answer, Asked, Question},
     dialogs::stml,
     hud::messages::Messages,
     online::OnlineState,
@@ -42,11 +42,9 @@ use eq_client_core::{
     world::ClientWorld,
 };
 use eq_client_script::parse::TaskList;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const WINDOW: WindowId = WindowId::TaskJournal;
-/// How long Remove's question waits for an answer (inferred).
-const QUESTION_WAITS: Duration = Duration::from_secs(10);
 /// How long after one request for a finished quest's steps the next may go:
 /// over the second the session keeps between two.
 const ASKS_EVERY: Duration = Duration::from_millis(1500);
@@ -113,7 +111,7 @@ pub(crate) struct Selection {
     /// When any finished task's steps were last asked for.
     asked: Option<Duration>,
     /// Remove's question, and when it was asked.
-    removing: Option<(Question, Instant)>,
+    removing: Option<Question>,
 }
 
 /// The finished list the world holds now.
@@ -507,7 +505,7 @@ fn buttons(
     mut dialog: ResMut<Asked>,
     rows: Query<(&Interaction, &Row), Changed<Interaction>>,
     remove: Clicks<RemoveButton>,
-    time: Res<Time<Real>>,
+    (time, real): (Res<Time<Real>>, crate::real_clock::RealClock),
 ) {
     let world = online.world();
     for (interaction, row) in &rows {
@@ -530,33 +528,33 @@ fn buttons(
             session_id,
             generation,
         };
-        if dialog.ask(question) {
-            selection.removing = Some((question, Instant::now()));
+        if dialog.ask(question, world, real.now()).is_ok() {
+            selection.removing = Some(question);
         }
     }
 }
 
 /// Removes the entry once the player says Yes. The question goes with its
-/// entry, and after its ten seconds.
+/// entry.
 fn answer(
     online: Res<OnlineState>,
     outbox: ResMut<Outbox>,
     mut selection: ResMut<Selection>,
     mut dialog: ResMut<Asked>,
 ) {
-    let Some((question, since)) = selection.removing else {
+    let Some(question) = selection.removing else {
         return;
     };
     let entry = asked_entry(online.world(), question);
-    if let Some(yes) = dialog.answer(question) {
+    if let Some(answer) = dialog.answer(question) {
         selection.removing = None;
-        if yes && let Some(entry) = entry {
+        if answer == Answer::Yes
+            && let Some(entry) = entry
+        {
             let _ = remove(online.world(), &outbox, entry);
         }
-    } else if dialog.question() != Some(question) {
-        selection.removing = None;
-    } else if entry.is_none() || since.elapsed() >= QUESTION_WAITS {
-        dialog.withdraw();
+    } else if entry.is_none() {
+        dialog.withdraw(question);
         selection.removing = None;
     }
 }

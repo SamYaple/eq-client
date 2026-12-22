@@ -523,7 +523,7 @@ fn melee_orbit_typing_casting_and_question_suspensions_do_not_bank_held_strafe()
             ),
             _ => {
                 let mut asked = crate::confirm::Asked::default();
-                assert!(asked.ask(crate::confirm::Question::BugReport));
+                asked.put(crate::confirm::Question::BugReport);
                 scene.app.insert_resource(asked);
             }
         }

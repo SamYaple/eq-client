@@ -549,8 +549,6 @@ pub enum Notice {
         /// Common tongue naming selector, if available.
         common_alternate: Option<bool>,
     },
-    /// A training request or projection from the current admission.
-    TrainingPractice(crate::training::PracticeUpdate),
     /// An answer to a resurrection was not sent, and why.
     ResurrectionRefused(String),
     /// An answer to a translocate was not sent, and why.

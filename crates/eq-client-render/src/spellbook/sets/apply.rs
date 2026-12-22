@@ -2,7 +2,7 @@
 use super::{AdmissionGems, Gems};
 use crate::{
     hud::action_bar::{ActionRequests, BookChange},
-    outbox::{BOOK_TIMEOUT as STEP_TIMEOUT, BookEditReceipt, Outbox, Stamp},
+    outbox::{BookEditReceipt, Outbox, Stamp},
 };
 use eq_client_core::{
     BookActionStatus, ClientCommand, PostureState, SpellBook, world::ClientWorld,
@@ -77,7 +77,6 @@ impl Step {
 struct Pending {
     step: Step,
     receipt: BookEditReceipt,
-    since: Instant,
 }
 
 impl Apply {
@@ -87,7 +86,6 @@ impl Apply {
         target: Gems,
         world: &ClientWorld,
         outbox: &Outbox,
-        now: Instant,
     ) -> anyhow::Result<Self> {
         use anyhow::{Context, ensure};
         let seen = world.gems();
@@ -103,7 +101,7 @@ impl Apply {
                 ),
             "Wait until your character can act"
         );
-        outbox.begin_spell_set(world, now)?;
+        outbox.begin_spell_set(world)?;
         Ok(Self {
             name,
             target,
@@ -198,7 +196,7 @@ impl Apply {
             self.stop("Character actions were interrupted.");
         }
         self.posture = posture;
-        if !self.settle(&actual, now) {
+        if !self.settle(&actual) {
             return None;
         }
         if actual != self.seen {
@@ -215,7 +213,6 @@ impl Apply {
                 self.pending = Some(Pending {
                     step,
                     receipt: receipt.clone(),
-                    since: now,
                 });
                 if let Step::Memorize(gem, spell) = step {
                     super::super::note(
@@ -234,7 +231,7 @@ impl Apply {
     }
 
     /// Advances only when this step's reply and the current layout agree.
-    fn settle(&mut self, actual: &Gems, now: Instant) -> bool {
+    fn settle(&mut self, actual: &Gems) -> bool {
         let Some(pending) = &self.pending else {
             return true;
         };
@@ -247,9 +244,7 @@ impl Apply {
             Some(BookActionStatus::Cancelled(reason) | BookActionStatus::Rejected(reason)) => {
                 Some(reason.clone())
             }
-            _ if reply == Some(BookActionStatus::Unconfirmed)
-                || now.saturating_duration_since(pending.since) >= STEP_TIMEOUT =>
-            {
+            Some(BookActionStatus::Unconfirmed) => {
                 Some(format!("No confirmation for gem {}.", slot + 1))
             }
             _ => None,

@@ -71,9 +71,8 @@ impl Press {
         if !self.current(world) {
             return Err("cursor or session changed after declining drop");
         }
-        if asked.is_none_or(|owner| {
-            owner.has_pending_answer() || owner.question().is_some() || owner.presented().is_some()
-        }) || shown.is_open(crate::windows::WindowId::Confirmation)
+        if asked.is_none_or(|owner| owner.busy() || owner.presented().is_some())
+            || shown.is_open(crate::windows::WindowId::Confirmation)
             || find(ClickTarget::Answer(false), buttons, layout).is_some()
         {
             return Err("drop confirmation remained visible or was replaced");

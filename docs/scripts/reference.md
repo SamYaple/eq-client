@@ -349,6 +349,13 @@ or occluded. The counters are independent of damage and inventory.
   `pet_ownership` reports the current pet and owner IDs, zone admission ID and
   pet identity revision as JSON. It is null when the session has no resolved
   pet identity.
+  `cooldowns` gives, for each spell gem, the milliseconds until it can be cast
+  again, with the shared recovery, linked timers and the hold after a press
+  counted. It is empty for a gem that is empty or whose recovery isn't known.
+  `waits` lists the kinds of request the server hasn't answered yet:
+  `Waiting` while the session still waits, `Late` once it stopped waiting
+  but the server may yet act on the request. An empty list means that none is
+  open.
   The companion `Script economy report` event contains versioned JSON with
   the admission, merchant identity and catalog revision, up to 80 stock rows, the current
   selection and displayed single-unit quote, and up to 32 corpse rows.

@@ -133,6 +133,7 @@ mod output_file;
 mod player_notes;
 mod purchases;
 pub(crate) use eq_client_state::real_clock;
+pub(crate) use eq_client_state::told;
 mod tips;
 pub use eq_client_state::options::initial_player_trade;
 mod button_trace;

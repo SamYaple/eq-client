@@ -251,11 +251,8 @@ fn merchant_quantity_refusal_and_uncertainty_preserve_holdings_and_never_retry()
             price: 20,
         })),
     );
-    assert!(
-        trade
-            .quantity_limit(online.world(), Goods::Ware(3))
-            .is_err()
-    );
+    // The session knows which trades may go again; the window blocks none.
+    assert!(trade.quantity_limit(online.world(), Goods::Ware(3)).is_ok());
     assert!(rx.try_recv().is_err());
     let _ = receive(
         &mut online,

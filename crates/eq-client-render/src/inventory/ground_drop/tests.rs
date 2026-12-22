@@ -191,7 +191,7 @@ fn full_and_closed_queues_roll_back_only_local_drop_presentation() {
         }
     }
 }
-use std::{num::NonZeroU32, sync::mpsc};
+use std::{num::NonZeroU32, sync::mpsc, time::Duration};
 
 fn cursor(serial: u32) -> InventoryItem {
     let mut item = crate::preview::items().into_iter().next().unwrap();
@@ -452,7 +452,7 @@ fn world_question_expires_and_a_late_yes_cannot_answer_a_fresh_attempt() {
     let mut app = crate::testing::app();
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(tx)))
-        .add_systems(Update, input);
+        .add_systems(Update, (crate::confirm::settle, input).chain());
     app.world_mut()
         .resource_mut::<InventoryState>()
         .request_world_drop(request.clone());
@@ -463,14 +463,11 @@ fn world_question_expires_and_a_late_yes_cannot_answer_a_fresh_attempt() {
             .resource::<crate::windows::Shown>()
             .is_open(crate::windows::WindowId::Inventory)
     );
+    let wait = first.wait().unwrap();
+    assert_eq!(wait, Duration::from_secs(20));
+    app.world_mut().resource_mut::<Asked>().age(wait);
+    app.update();
     app.world_mut().resource_mut::<Asked>().give(true);
-    app.world_mut()
-        .resource_mut::<InventoryState>()
-        .ground_drop
-        .selected
-        .as_mut()
-        .unwrap()
-        .deadline = Instant::now();
     app.update();
     assert!(rx.try_recv().is_err());
     app.world_mut()

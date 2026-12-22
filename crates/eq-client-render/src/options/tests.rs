@@ -409,7 +409,7 @@ fn meal_preferences_wait_for_support_and_survive_admission_changes() {
     }
     assert!(rx.try_recv().is_err());
     let state = app.world().resource::<OptionsState>();
-    assert_eq!(state.told(), None);
+    assert_eq!(state.told_auto_eat(), None);
     assert_eq!(state.options.text(), saved);
     assert_eq!(
         Options::read(&saved, Options::default()).auto_eat(),
@@ -454,7 +454,7 @@ fn a_full_queue_retries_the_current_meal_preference() {
         })),
     ));
     app.update();
-    assert_eq!(app.world().resource::<OptionsState>().told(), None);
+    assert_eq!(app.world().resource::<OptionsState>().told_auto_eat(), None);
     rx.try_recv().unwrap();
     app.update();
     assert_eq!(meal(&rx), (4, AutoEat::Plain));

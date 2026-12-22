@@ -1,6 +1,9 @@
 //! The player's options: loaded for whoever is playing, saved as they
 //! change, and told to the session where it acts on them.
-use crate::profile_files::{CharacterProfile, FileKind, Found, Store};
+use crate::{
+    profile_files::{CharacterProfile, FileKind, Found, Store},
+    told::Told,
+};
 use bevy::prelude::*;
 use eq_client_core::food::FoodCommand;
 use eq_client_core::options::{Options, Toggle};
@@ -22,15 +25,15 @@ pub struct OptionsState {
     /// What a character with no options of their own starts with.
     defaults: Options,
     store: Store,
-    /// The admission and auto-eat options last accepted by the command queue.
-    told: Option<(u64, AutoEat)>,
-    /// The admission and Show My Helm as the session last knew it.
-    helm: Option<(u64, bool)>,
-    /// The trade policy last accepted by the worker's command queue.
-    told_trade: Option<(u64, PlayerTrade)>,
-    /// The admission and the server filters the session keeps, as far as
-    /// this client told it; none once a character list is back.
-    filters: Option<(u64, eq_client_core::filters::ServerFilters)>,
+    /// What the session was told it may eat and drink on its own.
+    auto_eat: Told<AutoEat>,
+    /// Show My Helm, as the session last knew it.
+    helm: Told<bool>,
+    /// The trade policy the session was told.
+    trade: Told<PlayerTrade>,
+    /// The server filters the session keeps, as far as this client told it;
+    /// none once a character list is back.
+    filters: Told<eq_client_core::filters::ServerFilters>,
     /// The server filters given at the character list for the character
     /// entering, which its first admission starts from.
     chosen: Option<eq_client_core::filters::ServerFilters>,
@@ -64,10 +67,10 @@ impl OptionsState {
             options: *defaults,
             defaults: *defaults,
             store: Store::default(),
-            told: None,
-            helm: None,
-            told_trade: None,
-            filters: None,
+            auto_eat: Told::default(),
+            helm: Told::default(),
+            trade: Told::default(),
+            filters: Told::default(),
             chosen: None,
             track_filter: defaults.track_filter,
             forced_qol: Vec::new(),
@@ -111,10 +114,10 @@ impl OptionsState {
         self.store.profile = profile;
     }
 
-    /// For a test: the automatic eating last told to an admission.
+    /// For a test: the automatic eating the session was last told.
     #[cfg(any(test, feature = "testing"))]
-    pub const fn told(&self) -> Option<(u64, AutoEat)> {
-        self.told
+    pub fn told_auto_eat(&self) -> Option<AutoEat> {
+        self.auto_eat.last().copied()
     }
 
     /// Whether `fix` is kept on for every character, whatever their saved
@@ -145,7 +148,7 @@ impl OptionsState {
     /// character entering, or none where none were given: the session then
     /// keeps its configured set.
     pub fn choose_filters(&mut self, chosen: Option<eq_client_core::filters::ServerFilters>) {
-        self.filters = None;
+        self.filters = Told::default();
         self.chosen = chosen;
     }
 
@@ -261,8 +264,9 @@ fn persisted(
     options
 }
 
-/// Tells each admission what the session may eat and drink on its own, and
-/// tells it again when the player changes that.
+/// Tells each admission the choices the session acts on: what it may eat and
+/// drink on its own, the trade policy, Show My Helm and the server filters.
+/// Each is told again when the player changes it.
 pub fn tell_admission(
     world: &eq_client_core::world::ClientWorld,
     outbox: &crate::outbox::Outbox,
@@ -271,32 +275,31 @@ pub fn tell_admission(
     let Some(session_id) = outbox.peek(world).map(|stamp| stamp.session_id) else {
         return;
     };
+    // What the session was told is no change of the options to save.
+    let state = state.bypass_change_detection();
     tell_helm(world, outbox, state, session_id);
-    let trade = state.options.player_trade;
-    if state.told_trade != Some((session_id, trade))
-        && crate::outbox::offered(world, eq_client_core::Capability::Giving)
-        && outbox.tell(
-            world,
-            eq_client_core::ClientCommand::Trade(
-                Stamp::now(session_id).on(TradeCommand::SetPolicy { policy: trade }),
-            ),
-        )
-    {
-        state.bypass_change_detection().told_trade = Some((session_id, trade));
+    if crate::outbox::offered(world, eq_client_core::Capability::Giving) {
+        let policy = state.options.player_trade;
+        state.trade.tell(session_id, &policy, || {
+            outbox.tell(
+                world,
+                eq_client_core::ClientCommand::Trade(
+                    Stamp::now(session_id).on(TradeCommand::SetPolicy { policy }),
+                ),
+            )
+        });
     }
     tell_filters(world, outbox, state, session_id);
-    if !crate::outbox::offered(world, eq_client_core::Capability::Meals) {
-        return;
-    }
-    let auto_eat = state.options.auto_eat();
-    if state.told == Some((session_id, auto_eat)) {
-        return;
-    }
-    let command = eq_client_core::ClientCommand::Food(
-        Stamp::now(session_id).on(FoodCommand::AutoEat { auto_eat }),
-    );
-    if outbox.tell(world, command) {
-        state.told = Some((session_id, auto_eat));
+    if crate::outbox::offered(world, eq_client_core::Capability::Meals) {
+        let auto_eat = state.options.auto_eat();
+        state.auto_eat.tell(session_id, &auto_eat, || {
+            outbox.tell(
+                world,
+                eq_client_core::ClientCommand::Food(
+                    Stamp::now(session_id).on(FoodCommand::AutoEat { auto_eat }),
+                ),
+            )
+        });
     }
 }
 
@@ -308,26 +311,22 @@ pub fn tell_admission(
 fn tell_helm(
     world: &eq_client_core::world::ClientWorld,
     outbox: &crate::outbox::Outbox,
-    state: &mut ResMut<OptionsState>,
+    state: &mut OptionsState,
     session_id: u64,
 ) {
     let show = state.on(Toggle::ShowHelm);
-    let told = match state.helm {
-        Some((seen, before)) if seen == session_id && before != show => {
-            !crate::outbox::offered(world, eq_client_core::Capability::ShowingHelm)
-                || outbox.tell(
-                    world,
-                    eq_client_core::ClientCommand::Setting(
-                        Stamp::now(session_id).on(SettingCommand::ShowHelm { show }),
-                    ),
-                )
-        }
-        Some((seen, _)) if seen == session_id => false,
-        _ => true,
-    };
-    if told {
-        state.bypass_change_detection().helm = Some((session_id, show));
+    if !state.helm.told(session_id) {
+        state.helm.starts_with(session_id, show);
     }
+    state.helm.tell(session_id, &show, || {
+        !crate::outbox::offered(world, eq_client_core::Capability::ShowingHelm)
+            || outbox.tell(
+                world,
+                eq_client_core::ClientCommand::Setting(
+                    Stamp::now(session_id).on(SettingCommand::ShowHelm { show }),
+                ),
+            )
+    });
 }
 
 /// Tells the session the character's server filters when they differ from
@@ -339,26 +338,24 @@ fn tell_helm(
 fn tell_filters(
     world: &eq_client_core::world::ClientWorld,
     outbox: &crate::outbox::Outbox,
-    state: &mut ResMut<OptionsState>,
+    state: &mut OptionsState,
     session_id: u64,
 ) {
+    if !state.filters.told(session_id) {
+        // A zone crossing keeps the set the session already had.
+        let kept = state.filters.last().cloned();
+        let kept = kept.unwrap_or_else(|| state.chosen.clone().unwrap_or_default());
+        state.filters.starts_with(session_id, kept);
+    }
     let wanted = state.options.chat_filters.for_session(world.generation());
-    // A zone crossing keeps the set the session already had.
-    let held = match &state.filters {
-        Some((_, held)) => held.clone(),
-        None => state.chosen.clone().unwrap_or_default(),
-    };
-    let told = held == wanted
-        || outbox.tell(
+    state.filters.tell(session_id, &wanted, || {
+        outbox.tell(
             world,
             eq_client_core::ClientCommand::Setting(Stamp::now(session_id).on(
                 SettingCommand::ServerFilters {
                     filters: wanted.clone(),
                 },
             )),
-        );
-    let known = if told { wanted } else { held };
-    if state.filters.as_ref() != Some(&(session_id, known.clone())) {
-        state.bypass_change_detection().filters = Some((session_id, known));
-    }
+        )
+    });
 }

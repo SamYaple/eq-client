@@ -215,14 +215,19 @@ fn p99_policy_does_not_change_other_dialects_or_ignore_received_profile_reuse() 
         let world = caster(now, dialect);
         assert!(!world.casting().p99_gem_start());
     }
-    let mut state = super::super::p99_gems::Gems::restore(&[Some(42); 8], Some([10_000; 8]), now);
-    state.resolve(&Catalog, true);
+    let mut state = super::super::gems::Gems::restore(
+        super::super::gems::Rule::EarlyStart,
+        &[Some(42); 8],
+        Some([10_000; 8]),
+        now,
+    );
+    state.resolve(&Catalog);
     assert_eq!(
-        state.wait(42, now + Duration::from_millis(5999)),
+        state.wait(0, 42, now + Duration::from_millis(5999), true),
         Some(Duration::from_millis(1))
     );
     assert_eq!(
-        state.wait(42, now + Duration::from_secs(6)),
+        state.wait(0, 42, now + Duration::from_secs(6), true),
         Some(Duration::ZERO)
     );
 }

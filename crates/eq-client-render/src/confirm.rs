@@ -13,7 +13,11 @@ use crate::{
     windows::{Shown, WindowId},
 };
 use bevy::prelude::*;
-use eq_client_core::confirmations::{ConsentId, ConsentKind};
+use eq_client_core::{
+    confirmations::{ConsentId, ConsentKind},
+    world::ClientWorld,
+};
+use std::time::{Duration, Instant};
 
 /// The confirmation dialog's Yes (true) or No (false).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,14 +67,13 @@ pub(crate) enum Question {
         spell: u32,
     },
     /// Whether to join a guild, or take a higher rank in it, as the player
-    /// was invited ([`crate::guild::Invitations`] holds the words).
+    /// was invited ([`crate::guild::Invitations`]).
     GuildInvite,
     /// Frozen guild-window target/action owned by its management controller.
     GuildManagement { request_id: u64 },
     /// An exact received offer and the price presented before submission.
     Purchase(crate::purchases::OfferKey),
-    /// Whether to send the surname named ([`crate::surname::Pending`] holds
-    /// the word).
+    /// Whether to send the surname named ([`crate::surname::Pending`]).
     Surname,
     /// Whether to loot a NO DROP item from this place on this corpse
     /// ([`crate::trade::no_drop`]).
@@ -82,8 +85,7 @@ pub(crate) enum Question {
         /// Retain the button's destination while the question is open.
         auto: bool,
     },
-    /// `/guilddelete`'s question to the guild's leader
-    /// ([`crate::guild::Disbanding`] holds when it was asked).
+    /// `/guilddelete`'s question to the guild's leader.
     GuildDisband,
     /// Whether to remove this entry from the journal
     /// ([`crate::task_journal`]).
@@ -98,6 +100,30 @@ pub(crate) enum Question {
 }
 
 impl Question {
+    /// How long the dialog waits for an answer, as the program's own timed
+    /// dialog (`eqgame.exe` 0x548460) is given where a time is cited. A
+    /// question without a time stays until it is answered.
+    pub(crate) const fn wait(self) -> Option<Duration> {
+        let seconds = match self {
+            // Reads R49-11 b and R49-33 d. The surname's is the same, and the
+            // journal's is inferred.
+            Self::DestroyCoins { .. }
+            | Self::GuildInvite
+            | Self::Surname
+            | Self::RemoveTask { .. } => 10,
+            // Reads R45b (0x52b9d5) and 0x49c472. The ground drop's is the same.
+            Self::LootNoDrop { .. } | Self::GuildDisband | Self::DropItem { .. } => 20,
+            // 0xea60 ms (0x4ea552).
+            Self::BugReport => 60,
+            Self::DeleteCharacter { .. }
+            | Self::DestroyItem { .. }
+            | Self::DeleteSpell { .. }
+            | Self::GuildManagement { .. }
+            | Self::Purchase(_) => return None,
+        };
+        Some(Duration::from_secs(seconds))
+    }
+
     /// What the dialog says: the program's words where the installation
     /// has them and a read names them, else the client's own.
     pub(crate) fn text(
@@ -152,7 +178,7 @@ impl Question {
                     names.label(spell)
                 )
             }
-            // The invitation's and the surname's own words; see [`show`].
+            // Asked in words of their own ([`Asked::ask_in`]).
             Self::GuildInvite | Self::GuildManagement { .. } | Self::Surname => String::new(),
             Self::LootNoDrop { .. } => crate::trade::no_drop::text(online.world(), self, messages),
             Self::Purchase(key) => crate::purchases::question(online.world(), key, titles),
@@ -174,12 +200,62 @@ impl Question {
     }
 }
 
+/// What the dialog's owner of a question is told when another is still open.
+pub(crate) const BUSY: &str = "Answer the question that is open first.";
+
+/// The dialog is still taken by another question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Busy;
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(BUSY)
+    }
+}
+
+impl std::error::Error for Busy {}
+
+/// How a question ended. Whoever asked is told once, unless they took the
+/// question back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Yes,
+    No,
+    /// Nobody answered within [`Question::wait`].
+    TimedOut,
+    /// The session it was asked in ended.
+    SessionEnded,
+}
+
+/// A question on the dialog.
+struct Open {
+    question: Question,
+    /// What the dialog says, for a question that does not say it itself.
+    words: Option<String>,
+    since: Instant,
+    /// The admission it was asked in, if any.
+    session: Option<u64>,
+}
+
+/// An answer whoever asked has not taken yet.
+struct Given {
+    question: Question,
+    answer: Answer,
+    /// Whether the dialog has run since.
+    aged: bool,
+}
+
 /// The client's own question waiting for Yes or No, and the answer given,
 /// until whoever asked takes it.
+///
+/// The dialog follows a question from its asking to its end: it takes one at
+/// a time, ends it when its time or its session does, and keeps the answer
+/// for whoever asked. They keep what the question is about, and look at how
+/// it ended once a frame.
 #[derive(Resource, Default)]
 pub(crate) struct Asked {
-    question: Option<Question>,
-    answer: Option<(Question, bool)>,
+    open: Option<Open>,
+    given: Option<Given>,
     presented: Option<ConsentId>,
     /// Words the dialog shows with only its Ok, as the program's message
     /// boxes do (0x548460 with buttons 1): waiting behind any question.
@@ -187,30 +263,144 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
-    /// Asks the question, unless another waits: false then.
-    #[must_use = "another question may be waiting"]
-    pub(crate) fn ask(&mut self, question: Question) -> bool {
-        if self.question.is_some() {
-            return false;
+    /// Asks the question. Asking the one that is open already changes
+    /// nothing.
+    ///
+    /// # Errors
+    /// Another question is open, or its answer still waits for whoever asked.
+    pub(crate) fn ask(
+        &mut self,
+        question: Question,
+        world: &ClientWorld,
+        now: Instant,
+    ) -> Result<(), Busy> {
+        self.open(question, None, world, now)
+    }
+
+    /// [`Self::ask`], with the words the dialog says.
+    pub(crate) fn ask_in(
+        &mut self,
+        words: String,
+        question: Question,
+        world: &ClientWorld,
+        now: Instant,
+    ) -> Result<(), Busy> {
+        self.open(question, Some(words), world, now)
+    }
+
+    fn open(
+        &mut self,
+        question: Question,
+        words: Option<String>,
+        world: &ClientWorld,
+        now: Instant,
+    ) -> Result<(), Busy> {
+        let same = |open: &Open| open.question == question && open.words == words;
+        if self.open.as_ref().is_some_and(same) {
+            return Ok(());
         }
-        self.question = Some(question);
-        self.answer = None;
-        true
+        if self.busy() {
+            return Err(Busy);
+        }
+        self.open = Some(Open {
+            question,
+            words,
+            since: now,
+            session: session(world),
+        });
+        Ok(())
     }
 
     /// The question waiting for an answer, if any.
-    pub(crate) const fn question(&self) -> Option<Question> {
-        self.question
+    pub(crate) fn question(&self) -> Option<Question> {
+        self.open.as_ref().map(|open| open.question)
     }
 
-    /// An answered question still belongs to its owner until taken.
-    pub(crate) const fn has_pending_answer(&self) -> bool {
-        self.answer.is_some()
+    /// Whether a question is open, or its answer still waits for whoever
+    /// asked.
+    pub(crate) const fn busy(&self) -> bool {
+        self.open.is_some() || self.given.is_some()
     }
 
     /// The server offer whose question the confirmation window last drew.
     pub(crate) const fn presented(&self) -> Option<ConsentId> {
         self.presented
+    }
+
+    /// Takes this question back, or its answer: whoever asked no longer
+    /// wants it.
+    pub(crate) fn withdraw(&mut self, question: Question) {
+        self.open.take_if(|open| open.question == question);
+        self.given.take_if(|given| given.question == question);
+    }
+
+    /// Takes the answer to the question, once it has one.
+    pub(crate) fn answer(&mut self, question: Question) -> Option<Answer> {
+        self.given
+            .take_if(|given| given.question == question)
+            .map(|given| given.answer)
+    }
+
+    /// Answers the waiting question as Yes or No would.
+    #[cfg(test)]
+    pub(crate) fn give(&mut self, yes: bool) {
+        self.close(if yes { Answer::Yes } else { Answer::No });
+    }
+
+    /// Asks the question where no session is played.
+    #[cfg(test)]
+    pub(crate) fn put(&mut self, question: Question) {
+        self.ask(question, &ClientWorld::default(), Instant::now())
+            .unwrap();
+    }
+
+    /// Whether an answer waits for whoever asked.
+    #[cfg(test)]
+    pub(crate) const fn answered(&self) -> bool {
+        self.given.is_some()
+    }
+
+    /// The words the open question was asked in, where it was asked in any.
+    #[cfg(test)]
+    pub(crate) fn words(&self) -> Option<&str> {
+        self.open.as_ref()?.words.as_deref()
+    }
+
+    /// Makes the open question this much older.
+    #[cfg(test)]
+    pub(crate) fn age(&mut self, by: Duration) {
+        let open = self.open.as_mut().expect("no question is open");
+        open.since = open.since.checked_sub(by).unwrap();
+    }
+
+    fn close(&mut self, answer: Answer) {
+        if let Some(open) = self.open.take() {
+            self.given = Some(Given {
+                question: open.question,
+                answer,
+                aged: false,
+            });
+        }
+    }
+
+    /// Ends a question whose time or session is over, once a frame. An answer
+    /// nobody took for a whole frame is dropped, so that no question can lock
+    /// the dialog.
+    fn settle(&mut self, session: Option<u64>, now: Instant) {
+        if self.given.as_ref().is_some_and(|given| given.aged) {
+            self.given = None;
+        }
+        if let Some(given) = &mut self.given {
+            given.aged = true;
+        }
+        if let Some(open) = &self.open {
+            let waited = now.saturating_duration_since(open.since);
+            if open.session != session {
+                self.close(Answer::SessionEnded);
+            } else if open.question.wait().is_some_and(|wait| waited >= wait) {
+                self.close(Answer::TimedOut);
+            }
+        }
     }
 
     /// Shows these words with only Ok, after any question or notice
@@ -222,26 +412,6 @@ impl Asked {
     /// The notice the dialog shows when no question waits.
     pub(crate) fn notice(&self) -> Option<&str> {
         self.notices.front().map(String::as_str)
-    }
-
-    /// Takes back the waiting question, unanswered.
-    pub(crate) fn withdraw(&mut self) {
-        self.question = None;
-    }
-
-    /// Answers the waiting question as Yes or No would.
-    #[cfg(test)]
-    pub(crate) fn give(&mut self, yes: bool) {
-        if let Some(question) = self.question.take() {
-            self.answer = Some((question, yes));
-        }
-    }
-
-    /// Takes the answer to the question, once given: Yes (true) or No.
-    pub(crate) fn answer(&mut self, question: Question) -> Option<bool> {
-        self.answer
-            .take_if(|(answered, _)| *answered == question)
-            .map(|(_, yes)| yes)
     }
 }
 
@@ -275,7 +445,7 @@ fn duel_card(options: Option<&crate::options::OptionsState>) -> bool {
 /// duel card is on. With it off, a challenge is only the program's chat
 /// line, answered with `/duel` (read R49-6a).
 pub(crate) fn consent_in(
-    world: &eq_client_core::world::ClientWorld,
+    world: &ClientWorld,
     duel_card: bool,
     sacrifice: bool,
 ) -> Option<ConsentId> {
@@ -311,7 +481,7 @@ pub(crate) fn window(
         settings.as_ref().map(|s| s.0.installed_client),
     )
     .is_some()
-        || asked.question.is_some()
+        || asked.open.is_some()
         || !asked.notices.is_empty();
     if asking != shown.is_open(WindowId::Confirmation) {
         if asking {
@@ -319,6 +489,24 @@ pub(crate) fn window(
         } else {
             shown.close(WindowId::Confirmation);
         }
+    }
+}
+
+/// The session a question is asked in. A connection that ended for good has
+/// none, though the world keeps its number until the next one.
+fn session(world: &ClientWorld) -> Option<u64> {
+    world.session_id().filter(|_| !world.ended())
+}
+
+/// Ends the client's own question when its time or its session has run out,
+/// before the frame's clicks: a Yes on the frame it ends comes too late.
+pub(crate) fn settle(
+    online: Res<OnlineState>,
+    mut asked: ResMut<Asked>,
+    real: crate::real_clock::RealClock,
+) {
+    if asked.busy() {
+        asked.settle(session(online.world()), real.now());
     }
 }
 
@@ -344,7 +532,7 @@ pub(crate) fn buttons(
             Some(settings.0.installed_client),
         )
         .is_none()
-        && asked.question.is_none()
+        && asked.open.is_none()
     {
         asked.notices.pop_front();
     }
@@ -385,21 +573,9 @@ pub(crate) fn buttons(
             }
         }
         Some((id, ConsentKind::Duel)) => super::duel::answer(&mut online, &outbox, id, yes),
-        None => {
-            if let Some(question) = asked.question.take() {
-                asked.answer = Some((question, yes));
-            }
-        }
+        None => asked.close(if yes { Answer::Yes } else { Answer::No }),
     }
 }
-
-/// Those who hold the words of a question of the client's own.
-type Holders<'w> = (
-    Option<Res<'w, crate::guild::Invitations>>,
-    Option<Res<'w, crate::surname::Pending>>,
-    Option<Res<'w, crate::guild::management::State>>,
-    Option<Res<'w, crate::purchases::Titles>>,
-);
 
 /// Shows the dialog's question.
 pub(crate) fn show(
@@ -409,10 +585,10 @@ pub(crate) fn show(
         Res<crate::ViewerSettings>,
         Option<Res<crate::options::OptionsState>>,
     ),
-    (messages, names, (invitations, surname, guild_management, titles)): (
+    (messages, names, titles): (
         Option<Res<crate::hud::messages::Messages>>,
         Res<crate::spellbook::SpellNames>,
-        Holders,
+        Option<Res<crate::purchases::Titles>>,
     ),
     mut texts: Query<&mut Text, With<QuestionText>>,
     controls: Query<Entity, With<AnswerButton>>,
@@ -458,19 +634,11 @@ pub(crate) fn show(
             settings.0.installed_client.duel_offer(),
             messages.as_deref(),
         ),
-        None => match asked.question {
-            Some(Question::GuildInvite) => invitations
-                .map(|invitations| invitations.question())
-                .unwrap_or_default(),
-            Some(Question::Surname) => surname
-                .map(|surname| surname.question(messages.as_deref()))
-                .unwrap_or_default(),
-            Some(Question::GuildManagement { request_id }) => guild_management
-                .map(|state| state.question(request_id))
-                .unwrap_or_default(),
-            Some(question) => {
-                question.text(&names, &online, messages.as_deref(), titles.as_deref())
-            }
+        None => match &asked.open {
+            Some(open) => open.words.clone().unwrap_or_else(|| {
+                open.question
+                    .text(&names, &online, messages.as_deref(), titles.as_deref())
+            }),
             None => asked.notice().unwrap_or_default().to_owned(),
         },
     };
@@ -499,7 +667,7 @@ pub(crate) fn faces(
         settings.as_ref().map(|s| s.0.installed_client),
     )
     .is_none()
-        && asked.question.is_none()
+        && asked.open.is_none()
         && !asked.notices.is_empty();
     let shown = |on: bool| {
         if on {
@@ -745,10 +913,13 @@ mod tests {
             .add_systems(Update, (buttons, window, show).chain());
         let text = app.world_mut().spawn((QuestionText, Text::default())).id();
         let question = Question::DeleteSpell { slot: 3, spell: 0 };
-        assert!(app.world_mut().resource_mut::<Asked>().ask(question));
+        app.world_mut().resource_mut::<Asked>().put(question);
         // One question at a time.
         let other = Question::DeleteSpell { slot: 4, spell: 0 };
-        assert!(!app.world_mut().resource_mut::<Asked>().ask(other));
+        let world = ClientWorld::default();
+        let now = Instant::now();
+        let mut asked = app.world_mut().resource_mut::<Asked>();
+        assert_eq!(asked.ask(other, &world, now), Err(Busy));
         app.update();
         let open = |app: &App| {
             app.world()
@@ -774,11 +945,75 @@ mod tests {
         let mut asked = app.world_mut().resource_mut::<Asked>();
         assert_eq!(asked.question(), None);
         assert_eq!(asked.answer(other), None);
-        assert_eq!(asked.answer(question), Some(false));
+        // Another question can't take the place of an answer nobody took.
+        assert_eq!(asked.ask(other, &world, now), Err(Busy));
+        assert_eq!(asked.answer(question), Some(Answer::No));
         assert_eq!(asked.answer(question), None);
         // A question taken back goes unanswered.
-        assert!(asked.ask(question));
-        asked.withdraw();
+        asked.put(question);
+        asked.withdraw(other);
+        assert_eq!(asked.question(), Some(question));
+        asked.withdraw(question);
+        assert!(!asked.busy());
+        // So does its answer.
+        asked.put(question);
+        asked.give(true);
+        asked.withdraw(question);
+        assert_eq!(asked.answer(question), None);
+        assert!(!asked.busy());
+    }
+
+    #[test]
+    fn a_question_ends_with_its_time_and_with_its_session() {
+        let world = ClientWorld::default();
+        let start = Instant::now();
+        let timed = Question::GuildDisband;
+        let wait = timed.wait().unwrap();
+        assert_eq!(wait, Duration::from_secs(20));
+        let mut asked = Asked::default();
+        asked.ask(timed, &world, start).unwrap();
+        asked.settle(None, start + wait.saturating_sub(Duration::from_millis(1)));
+        // Asked again meanwhile, it does not start over.
+        asked.ask(timed, &world, start + wait).unwrap();
+        assert_eq!(asked.question(), Some(timed));
+        asked.settle(None, start + wait);
         assert_eq!(asked.question(), None);
+        assert_eq!(asked.answer(timed), Some(Answer::TimedOut));
+
+        let untimed = Question::DeleteSpell { slot: 3, spell: 0 };
+        asked.ask(untimed, &world, start).unwrap();
+        asked.settle(None, start + wait * 100);
+        assert_eq!(asked.question(), Some(untimed));
+        asked.settle(Some(5), start);
+        assert_eq!(asked.answer(untimed), Some(Answer::SessionEnded));
+    }
+
+    #[test]
+    fn a_connection_that_ended_for_good_ends_the_question() {
+        use crate::online::testing;
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 7, testing::player(9));
+        let untimed = Question::DeleteSpell { slot: 3, spell: 0 };
+        let now = Instant::now();
+        let mut asked = Asked::default();
+        asked.ask(untimed, online.world(), now).unwrap();
+        asked.settle(session(online.world()), now);
+        assert_eq!(asked.question(), Some(untimed));
+        testing::link(&mut online, eq_client_core::world::Link::Ended);
+        asked.settle(session(online.world()), now);
+        assert_eq!(asked.answer(untimed), Some(Answer::SessionEnded));
+    }
+
+    #[test]
+    fn an_answer_nobody_takes_frees_the_dialog_after_a_whole_frame() {
+        let now = Instant::now();
+        let mut asked = Asked::default();
+        asked.put(Question::BugReport);
+        asked.give(true);
+        asked.settle(None, now);
+        assert!(asked.busy());
+        asked.settle(None, now);
+        assert!(!asked.busy());
+        assert_eq!(asked.answer(Question::BugReport), None);
     }
 }

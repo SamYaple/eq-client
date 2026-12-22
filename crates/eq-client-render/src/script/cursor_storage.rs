@@ -55,9 +55,7 @@ impl Storage {
         if now.saturating_sub(*self.started.get_or_insert(now)) >= Duration::from_secs(60) {
             return Err("cursor_timeout");
         }
-        if asked.is_none_or(|q| {
-            q.question().is_some() || q.presented().is_some() || q.has_pending_answer()
-        }) {
+        if asked.is_none_or(|asked| asked.busy() || asked.presented().is_some()) {
             return Err("cursor_prompt");
         }
         let inventory = world.worker_inventory();

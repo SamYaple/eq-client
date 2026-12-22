@@ -440,7 +440,7 @@ pub(crate) fn input(
     }
     if std::mem::take(&mut sets.panel.typed) {
         // The same start, and so the same refusals, as the Apply button.
-        if let Err(error) = start(&mut sets, world, &outbox, real.now()) {
+        if let Err(error) = start(&mut sets, world, &outbox) {
             chat.refuse(error.to_string());
             sets.status = error.to_string();
         }
@@ -467,7 +467,7 @@ pub(crate) fn input(
                 .unwrap_or_else(str::to_owned),
             Action::Rename => sets.rename(real.now()).unwrap_or_else(str::to_owned),
             Action::Delete => sets.delete(confirm, real.now()),
-            Action::Apply => match start(&mut sets, world, &outbox, real.now()) {
+            Action::Apply => match start(&mut sets, world, &outbox) {
                 Ok(()) => String::new(),
                 Err(error) => error.to_string(),
             },
@@ -481,12 +481,11 @@ fn start(
     sets: &mut Sets,
     world: &eq_client_core::world::ClientWorld,
     outbox: &Outbox,
-    now: Instant,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     let selected = sets.panel.selected.as_ref().context("Choose a spell set")?;
     let target = *sets.saved.get(selected).context("Choose a spell set")?;
-    sets.active = Some(Apply::start(selected.clone(), target, world, outbox, now)?);
+    sets.active = Some(Apply::start(selected.clone(), target, world, outbox)?);
     Ok(())
 }
 

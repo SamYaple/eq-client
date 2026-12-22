@@ -19,7 +19,7 @@
 //! the server sent, spelled as the list spells them, before they say their
 //! line, the rule the session applies before it sends (6.411).
 use crate::chat::{ChatState, Said, system_line};
-use crate::confirm::{Asked as Dialog, Question};
+use crate::confirm::{Answer, Asked as Dialog, Question};
 use crate::contacts::abbreviates;
 use crate::hud::messages::Messages;
 use crate::online::OnlineState;
@@ -32,20 +32,12 @@ use eq_client_core::{
     world::{ClientWorld, GuildInvitation},
 };
 use eq_client_core::{guild::GuildCommand, stamp::Stamp};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub(crate) mod management;
 pub(crate) mod notes;
 pub(crate) mod roster;
 
-/// How long the official client's invitation dialog waits: 10000 ms from
-/// 0x548460 (read R49-33 d). Its result 0x499e28 answers 5 for anything but
-/// Yes, so the wait running out declines (inferred that the timeout
-/// reaches it; checklist 6.633).
-const DIALOG_WAIT: Duration = Duration::from_secs(10);
-/// How long `/guilddelete`'s question waits: 20000 ms (0x49c472); No or
-/// the wait running out sends nothing.
-const DISBAND_WAIT: Duration = Duration::from_secs(20);
 /// `/guilddelete`'s question to the leader, by `eqstr_us.txt` number.
 pub(crate) const DISBAND_QUESTION: u32 = 0x2364;
 
@@ -97,20 +89,10 @@ mod lines {
     pub(super) const DISBANDED: u32 = 0x2365;
 }
 
-/// The invitation the dialog asks about, since when, and its words.
+/// The invitation the dialog asks about.
 #[derive(Resource, Default)]
 pub(crate) struct Invitations {
-    asking: Option<(GuildInvitation, Instant, Said)>,
-}
-
-impl Invitations {
-    /// What the dialog asks.
-    pub(crate) fn question(&self) -> String {
-        self.asking
-            .as_ref()
-            .map(|(_, _, said)| said.words.text.clone())
-            .unwrap_or_default()
-    }
+    asking: Option<GuildInvitation>,
 }
 
 /// A rank's number as the official client compares ranks.
@@ -222,22 +204,19 @@ pub(crate) fn invitations(
 ) {
     let empty = Messages::default();
     let messages = messages.as_deref().unwrap_or(&empty);
-    if let Some((invitation, since, _)) = &pending.asking {
-        if let Some(yes) = dialog.answer(Question::GuildInvite) {
-            let answer = if yes {
-                InviteAnswer::Accept
-            } else {
-                InviteAnswer::Decline
-            };
+    if let Some(answer) = dialog.answer(Question::GuildInvite)
+        && let Some(invitation) = pending.asking.take()
+    {
+        let answer = match answer {
+            Answer::Yes => Some(InviteAnswer::Accept),
+            // The program's result 0x499e28 answers 5 for anything but Yes,
+            // so the wait running out declines (inferred that the timeout
+            // reaches it; checklist 6.633).
+            Answer::No | Answer::TimedOut => Some(InviteAnswer::Decline),
+            Answer::SessionEnded => None,
+        };
+        if let Some(answer) = answer {
             send(&online, &outbox, &invitation.inviter, answer);
-            pending.asking = None;
-        } else if real.now().saturating_duration_since(*since) >= DIALOG_WAIT {
-            // The wait running out answers as No does ([`DIALOG_WAIT`]).
-            if dialog.question() == Some(Question::GuildInvite) {
-                dialog.withdraw();
-            }
-            send(&online, &outbox, &invitation.inviter, InviteAnswer::Decline);
-            pending.asking = None;
         }
     }
     while let Some(invitation) = online.take_guild_invitation() {
@@ -249,8 +228,10 @@ pub(crate) fn invitations(
         let busy = pending.asking.is_some();
         match handling(&invitation, online.world(), (busy, receive), messages) {
             Handling::Ask(said) => {
-                if dialog.ask(Question::GuildInvite) {
-                    pending.asking = Some((invitation, real.now(), said));
+                let words = said.words.text.clone();
+                let asked = dialog.ask_in(words, Question::GuildInvite, online.world(), real.now());
+                if asked.is_ok() {
+                    pending.asking = Some(invitation);
                 } else {
                     // The dialog asks something of the client's own: busy,
                     // as while another invitation is asked about (6.412).
@@ -554,13 +535,6 @@ fn invite(
     ))
 }
 
-/// `/guilddelete`'s question while it waits: the admission it was asked
-/// in, and since when.
-#[derive(Resource, Default)]
-pub(crate) struct Disbanding {
-    asking: Option<(u64, Instant)>,
-}
-
 /// `/guilddelete` as the program runs it (0x49c472, Yes 0x499a49): anyone
 /// but the guild's leader hears 9059 and nothing is asked; the leader is
 /// asked 9060 for 20 seconds, and Yes sends the disband and says 9061 at
@@ -568,38 +542,24 @@ pub(crate) struct Disbanding {
 /// admission ending sends nothing.
 fn disband(
     (online, outbox, chat): (&OnlineState, &Outbox, &mut ChatState),
-    (dialog, pending): (&mut Dialog, &mut Disbanding),
+    dialog: &mut Dialog,
     messages: &Messages,
     (asked, now): (bool, Instant),
 ) {
     let world = online.world();
-    if let Some((session_id, since)) = pending.asking {
-        // The wait is checked first, so a Yes given on the frame it runs out
-        // comes too late, like one given after.
-        if now.saturating_duration_since(since) >= DISBAND_WAIT
-            || world.session_id() != Some(session_id)
-        {
-            dialog.answer(Question::GuildDisband);
-            if dialog.question() == Some(Question::GuildDisband) {
-                dialog.withdraw();
-            }
-            pending.asking = None;
-        } else if let Some(yes) = dialog.answer(Question::GuildDisband) {
-            pending.asking = None;
-            if yes
-                && outbox
-                    .send(
-                        world,
-                        ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Disband)),
-                    )
-                    .is_ok()
-            {
-                chat.history.push(system_line(messages.said_text(
-                    lines::DISBANDED,
-                    "Your guild has been disbanded!  All members will be removed.",
-                )));
-            }
-        }
+    if dialog.answer(Question::GuildDisband) == Some(Answer::Yes)
+        && let Some(session_id) = world.session_id()
+        && outbox
+            .send(
+                world,
+                ClientCommand::Guild(Stamp::now(session_id).on(GuildCommand::Disband)),
+            )
+            .is_ok()
+    {
+        chat.history.push(system_line(messages.said_text(
+            lines::DISBANDED,
+            "Your guild has been disbanded!  All members will be removed.",
+        )));
     }
     if !asked {
         return;
@@ -616,15 +576,8 @@ fn disband(
         )));
         return;
     }
-    if pending.asking.is_some() {
-        return;
-    }
-    if dialog.ask(Question::GuildDisband) {
-        pending.asking = Some((world.session_id().unwrap_or_default(), now));
-    } else {
-        chat.history.push(system_line(Said::own(
-            "Answer the question that is open first.",
-        )));
+    if let Err(busy) = dialog.ask(Question::GuildDisband, world, now) {
+        chat.history.push(system_line(Said::own(busy.to_string())));
     }
 }
 
@@ -634,7 +587,7 @@ pub(crate) fn commands(
     outbox: ResMut<Outbox>,
     mut chat: ResMut<ChatState>,
     messages: Option<Res<Messages>>,
-    (mut dialog, mut disbanding): (ResMut<Dialog>, ResMut<Disbanding>),
+    mut dialog: ResMut<Dialog>,
     real: crate::real_clock::RealClock,
 ) {
     let empty = Messages::default();
@@ -642,7 +595,7 @@ pub(crate) fn commands(
     let asked = chat.guild_asked.take();
     disband(
         (&online, &outbox, &mut chat),
-        (&mut dialog, &mut disbanding),
+        &mut dialog,
         messages,
         (asked == Some(Command::Disband), real.now()),
     );
@@ -665,7 +618,6 @@ pub(crate) fn commands(
 /// The guild's state, without its systems.
 pub(crate) fn state(app: &mut App) {
     app.init_resource::<Invitations>()
-        .init_resource::<Disbanding>()
         .init_resource::<management::State>()
         .init_resource::<notes::State>();
 }
@@ -859,20 +811,21 @@ mod tests {
         testing::admit(&mut online, 1, testing::player(7));
         app.insert_resource(online)
             .insert_resource(Outbox::new(Some(tx)))
-            .init_resource::<Dialog>()
             .init_resource::<ChatState>()
             .insert_resource(Invitations {
-                asking: Some((
-                    GuildInvitation {
-                        inviter: "Inviter".into(),
-                        guild_id: 3,
-                        rank: GuildRank::Member,
-                    },
-                    Instant::now().checked_sub(DIALOG_WAIT).unwrap(),
-                    Said::own("asked"),
-                )),
+                asking: Some(GuildInvitation {
+                    inviter: "Inviter".into(),
+                    guild_id: 3,
+                    rank: GuildRank::Member,
+                }),
             })
-            .add_systems(Update, invitations);
+            .add_systems(Update, (crate::confirm::settle, invitations).chain());
+        let mut dialog = Dialog::default();
+        let now = Instant::now();
+        let world = app.world().resource::<OnlineState>().world();
+        dialog.ask(Question::GuildInvite, world, now).unwrap();
+        dialog.age(Question::GuildInvite.wait().unwrap());
+        app.insert_resource(dialog);
         app.update();
         let sent: Vec<_> = rx.try_iter().collect();
         assert!(

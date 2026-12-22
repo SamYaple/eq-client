@@ -57,7 +57,7 @@
 use crate::keys::Holder;
 use crate::{
     chat::ChatState,
-    confirm::{Asked, Question},
+    confirm::{Answer, Asked, Question},
     keys::{Typing, search},
     online::OnlineState,
     outbox::Outbox,
@@ -80,9 +80,6 @@ use eq_client_core::{
 const BUG_CANCELLED: u32 = 0x22af;
 /// The Titanium program's question before a bug report goes (0x4ea552).
 pub(crate) const SYSTEM_INFO_QUESTION: u32 = 0x1aa3;
-/// How long the question waits before it answers as No (0xea60 ms,
-/// 0x548460).
-const QUESTION_WAITS: std::time::Duration = std::time::Duration::from_secs(60);
 /// This client's line where the program would add the machine's details.
 pub(crate) const NO_SYSTEM_INFO: &str =
     "This client sends no system information with a bug report; it went without it.";
@@ -269,62 +266,11 @@ pub(crate) struct ReportWindows {
     pub(crate) feedback: String,
     /// The box that has the keyboard.
     pub(crate) editing: Option<Report>,
-    /// When the bug report's question answers itself, while it is up.
-    pub(crate) asking: Option<std::time::Duration>,
-    /// The session the question was asked in.
-    pub(crate) asked_in: Option<u64>,
+    /// Whether the bug report's question is up.
+    pub(crate) asking: bool,
     /// Whether the installation sends system information without asking
     /// (`[Defaults] SendSystemInfo=1`), as read at the last Send.
     pub(crate) sends_system_info: bool,
-}
-
-/// What becomes of the bug report's question this frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
-    /// It waits.
-    Wait,
-    /// The dialog no longer holds it: nothing is sent.
-    Drop,
-    /// It is answered: Yes (true) or No.
-    Answer(bool),
-}
-
-/// What becomes of the bug report's question: answered when a button
-/// answers it, as No at its deadline, whether or not its window still
-/// shows (read R49-52c); dropped where the dialog lost it, or where the
-/// session it was asked in has ended.
-///
-/// The program closes every question at once in a sweep (0x548256, from
-/// 0x437bcd), answering as No (reads R49-52d, R49-52e). On every way out of
-/// the world (zoning, a camp, a server drop, `/quit`) the old connection
-/// is already closed when the sweep runs, so the report is lost, though
-/// the program still clears the words and says its sent line 0x22ae.
-/// This client takes the question back unanswered when the session it was
-/// asked in ends, so nothing goes either; it keeps the words and says no
-/// sent line for a report that never went (labelled departure `lost-report-kept`). The
-/// program's other sweeps (a UI reload, a change of screen size or display
-/// mode) have no counterpart here, so the question stays up.
-fn outcome(
-    deadline: std::time::Duration,
-    now: std::time::Duration,
-    answer: Option<bool>,
-    waiting: bool,
-    same_session: bool,
-) -> Outcome {
-    if !same_session {
-        return Outcome::Drop;
-    }
-    if let Some(yes) = answer {
-        return Outcome::Answer(yes);
-    }
-    if !waiting {
-        return Outcome::Drop;
-    }
-    if now >= deadline {
-        Outcome::Answer(false)
-    } else {
-        Outcome::Wait
-    }
 }
 
 impl ReportWindows {
@@ -433,7 +379,7 @@ impl ReportWindows {
                     }
                 };
             }
-            ReportButton::Send(Report::Bug) if self.asking.is_some() => {}
+            ReportButton::Send(Report::Bug) if self.asking => {}
             ReportButton::Send(Report::Bug) if !self.sends_system_info => return Pressed::Ask,
             ReportButton::Send(report) => {
                 shown.close(window_of(report));
@@ -447,7 +393,7 @@ impl ReportWindows {
     /// Whether a press needs the installation's `SendSystemInfo`: only the
     /// bug report's Send, when no question is up.
     fn reads_system_info(&self, button: ReportButton) -> bool {
-        button == ReportButton::Send(Report::Bug) && self.asking.is_none()
+        button == ReportButton::Send(Report::Bug) && !self.asking
     }
 
     /// The bug report's question, answered: the program's send, the same
@@ -460,7 +406,7 @@ impl ReportWindows {
         stamp: Option<crate::outbox::Stamp>,
         shown: &mut Shown,
     ) -> (Pressed, bool) {
-        self.asking = None;
+        self.asking = false;
         shown.close(WindowId::BugReport);
         self.release(Report::Bug);
         let pressed = self.send(Report::Bug, world, stamp);
@@ -569,16 +515,12 @@ pub(crate) fn open(
 /// Does what the windows' buttons do.
 pub(crate) fn buttons(
     clicks: crate::clicks::Clicks<ReportButton>,
-    (time, online, outbox, settings): (
-        Res<Time>,
-        Res<OnlineState>,
-        ResMut<Outbox>,
-        Res<crate::ViewerSettings>,
-    ),
+    (online, outbox, settings): (Res<OnlineState>, ResMut<Outbox>, Res<crate::ViewerSettings>),
     mut asked: ResMut<Asked>,
     mut shown: ResMut<Shown>,
     mut chat: ResMut<ChatState>,
     mut windows: ResMut<ReportWindows>,
+    real: crate::real_clock::RealClock,
 ) {
     let world = online.world();
     for button in clicks.iter() {
@@ -589,9 +531,11 @@ pub(crate) fn buttons(
         let stamp = outbox.stamp(world).ok();
         let pressed = windows.press(*button, world, stamp, &mut shown);
         if pressed == Pressed::Ask {
-            if asked.ask(Question::BugReport) {
-                windows.asking = Some(time.elapsed() + QUESTION_WAITS);
-                windows.asked_in = world.session_id();
+            match asked.ask(Question::BugReport, world, real.now()) {
+                Ok(()) => windows.asking = true,
+                Err(busy) => chat
+                    .history
+                    .push(crate::chat::system_line(busy.to_string())),
             }
             continue;
         }
@@ -638,38 +582,38 @@ fn deliver(
     }
 }
 
-/// Settles the bug report's question: an answer, or its deadline, runs the
-/// send, with the window open or not.
+/// Settles the bug report's question: an answer, or its time running out as
+/// No does, runs the send, with the window open or not (read R49-52c).
+///
+/// The program closes every question at once in a sweep (0x548256, from
+/// 0x437bcd), answering as No (reads R49-52d, R49-52e). On every way out of
+/// the world (zoning, a camp, a server drop, `/quit`) the old connection
+/// is already closed when the sweep runs, so the report is lost, though
+/// the program still clears the words and says its sent line 0x22ae.
+/// This client ends the question unanswered when the session it was asked in
+/// does, so nothing goes either; it keeps the words and says no sent line for
+/// a report that never went (labelled departure `lost-report-kept`). The
+/// program's other sweeps (a UI reload, a change of screen size or display
+/// mode) have no counterpart here, so the question stays up.
 pub(crate) fn question(
-    (time, online, outbox): (Res<Time>, Res<OnlineState>, ResMut<Outbox>),
+    (online, outbox): (Res<OnlineState>, ResMut<Outbox>),
     mut asked: ResMut<Asked>,
     mut shown: ResMut<Shown>,
     mut chat: ResMut<ChatState>,
     mut windows: ResMut<ReportWindows>,
 ) {
-    let Some(deadline) = windows.asking else {
-        return;
-    };
-    let answer = asked.answer(Question::BugReport);
-    let waiting = asked.question() == Some(Question::BugReport);
-    let same_session = online
-        .world()
-        .session_id()
-        .is_some_and(|session| windows.asked_in == Some(session));
-    let outcome = outcome(deadline, time.elapsed(), answer, waiting, same_session);
-    if outcome != Outcome::Wait && waiting {
-        asked.withdraw();
-    }
-    match outcome {
-        Outcome::Wait => {}
-        Outcome::Drop => windows.asking = None,
-        Outcome::Answer(yes) => {
-            let world = online.world();
-            let stamp = outbox.stamp(world).ok();
-            let (pressed, note) = windows.answered(yes, world, stamp, &mut shown);
-            deliver(pressed, note, world, &outbox, &mut chat);
+    let yes = match asked.answer(Question::BugReport) {
+        None => return,
+        Some(Answer::SessionEnded) => {
+            windows.asking = false;
+            return;
         }
-    }
+        Some(answer) => answer == Answer::Yes,
+    };
+    let world = online.world();
+    let stamp = outbox.stamp(world).ok();
+    let (pressed, note) = windows.answered(yes, world, stamp, &mut shown);
+    deliver(pressed, note, world, &outbox, &mut chat);
 }
 
 /// Gives a window's box the keyboard when it is clicked, and takes it back
@@ -812,7 +756,7 @@ impl ReportWindows {
             feedback_shown: shown.displayed(WindowId::Feedback),
             feedback_text: self.feedback.clone(),
             editing: self.editing,
-            question_up: self.asking.is_some(),
+            question_up: self.asking,
         }
     }
 }

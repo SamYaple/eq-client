@@ -340,37 +340,18 @@ fn the_list_names_each_skill_the_guildmaster_teaches_with_its_cost() {
 }
 
 #[test]
-fn p99_spend_withdraws_displayed_points_until_fresh_admission() {
-    use eq_client_core::training::PracticeUpdate;
-
+fn uncertain_points_are_not_shown_until_the_next_admission() {
     let mut online = OnlineState::new(true);
     let mut player = testing::player(7);
     player.practice_points = Some(3);
     testing::admit(&mut online, 1, player);
     assert_eq!(practice_points(online.world()), "3");
-    let practice = |update| WorldEvent::Training(TrainingUpdate::Practice(update));
     testing::news(
         &mut online,
-        [practice(PracticeUpdate::Requested {
-            skill: 30,
-            estimated_cost: 0,
-        })],
-    );
-    assert_eq!(practice_points(online.world()), "");
-    testing::news(
-        &mut online,
-        [practice(PracticeUpdate::SkillRaised {
-            skill: 30,
-            value: 13,
-        })],
+        [WorldEvent::Training(TrainingUpdate::PointsUncertain)],
     );
     assert_eq!(practice_points(online.world()), "");
     assert_eq!(online.world().player().unwrap().practice_points, Some(3));
-    testing::news(
-        &mut online,
-        [practice(PracticeUpdate::Unanswered { skill: 30 })],
-    );
-    assert_eq!(practice_points(online.world()), "");
     let mut next = testing::player(7);
     next.practice_points = Some(2);
     testing::admit(&mut online, 2, next);

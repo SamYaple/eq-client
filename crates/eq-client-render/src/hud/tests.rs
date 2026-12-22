@@ -1519,13 +1519,9 @@ fn gem_clicks_cast_or_forget_without_predicting_slots_and_chat_blocks_actions() 
         };
         testing::news_at(&mut state, [WorldEvent::Spell(refresh(74))], now);
         state.tick(now, &names);
-        assert!(
-            state
-                .world()
-                .casting()
-                .cooldowns
-                .remaining(73, now)
-                .is_zero()
+        assert_eq!(
+            state.world().casting().gem_wait(0, 73, None, now),
+            Some(std::time::Duration::ZERO)
         );
         testing::news_at(&mut state, [WorldEvent::Spell(refresh(73))], now);
         state.tick(now, &names);
@@ -1552,12 +1548,11 @@ fn gem_clicks_cast_or_forget_without_predicting_slots_and_chat_blocks_actions() 
     assert!(rx.try_recv().is_err());
     // A dropped connection forgets the gem timers.
     testing::connect(&mut online(&mut app), false);
-    assert!(
+    assert_eq!(
         world(&app)
             .casting()
-            .cooldowns
-            .remaining(73, std::time::Instant::now())
-            .is_zero()
+            .gem_wait(0, 73, None, std::time::Instant::now()),
+        Some(std::time::Duration::ZERO)
     );
     // Requests go out only while the player is in the world.
     testing::connect(&mut online(&mut app), true);

@@ -874,7 +874,7 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
             ))
         }
         // Local bookkeeping is diagnostic state, not a server message.
-        Notice::TrainingPractice(_) | Notice::EntryRefused { .. } => Vec::new(),
+        Notice::EntryRefused { .. } => Vec::new(),
         Notice::Channel(line) => chat(channel_line(line)),
         Notice::ChannelRefused { reason } => chat(Said::own(format!("{reason}."))),
         Notice::ConsentExpired(kind) => {

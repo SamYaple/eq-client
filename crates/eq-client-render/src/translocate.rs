@@ -185,11 +185,9 @@ mod tests {
     fn an_offer_while_the_dialog_asks_something_else_is_declined_at_once() {
         let (mut app, sent) = app(InstalledClient::EqMac);
         let question = crate::confirm::Question::DeleteSpell { slot: 0, spell: 0 };
-        assert!(
-            app.world_mut()
-                .resource_mut::<crate::confirm::Asked>()
-                .ask(question)
-        );
+        app.world_mut()
+            .resource_mut::<crate::confirm::Asked>()
+            .put(question);
         let revision = app
             .world()
             .resource::<crate::chat::ChatState>()

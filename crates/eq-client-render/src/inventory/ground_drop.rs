@@ -1,21 +1,17 @@
 //! Explicit ground drop from the ordinary inventory panel.
 use super::InventoryState;
 use crate::{
-    confirm::{Asked, Question},
+    confirm::{Answer, Asked, Question},
     online::OnlineState,
     outbox::{DropPublication, DropReceipt, Outbox},
 };
 use bevy::prelude::*;
 use eq_client_core::options::NoSafeDrop;
 use eq_client_core::{Capability, inventory::InventoryDrop, stamp::Stamped};
-use std::time::{Duration, Instant};
-
-const QUESTION_LIFETIME: Duration = Duration::from_secs(20);
 
 struct Selection {
     request: Stamped<InventoryDrop>,
     question: Question,
-    deadline: Instant,
     from_world: bool,
     coins: Option<eq_client_core::Coins>,
     cursor_coins: Option<eq_client_core::Coins>,
@@ -33,7 +29,7 @@ pub(crate) struct DropButton;
 #[derive(Default)]
 pub(super) struct State {
     selected: Option<Selection>,
-    // Only a consumed No qualifies. Expiry can also remove a pending answer.
+    // Only a No qualifies, not the question ending in another way.
     declined: Option<Question>,
     queued: Option<Queued>,
     requested: Option<Stamped<InventoryDrop>>,
@@ -201,7 +197,6 @@ pub(crate) fn input(
     if state.ground_drop.declined.is_some() {
         state.ground_drop.declined = None;
     }
-    let now = real.now();
     let on_carrier = controls
         .as_ref()
         .is_some_and(|controls| controls.carrier_support().is_some());
@@ -225,7 +220,6 @@ pub(crate) fn input(
         if !online.enabled
             || on_carrier
             || !selected.from_world && !open
-            || now >= selected.deadline
             || online.world().check_cursor_drop(&selected.request).is_err()
             || online.world().coins().copied() != selected.coins
             || online
@@ -236,16 +230,13 @@ pub(crate) fn input(
             || keys.input.just_pressed(KeyCode::Escape)
         {
             state.ground_drop.selected = None;
-            if asked.question() == Some(prompt) {
-                asked.withdraw();
-            }
-            let _ = asked.answer(prompt);
-        } else if let Some(yes) = asked.answer(prompt) {
+            asked.withdraw(prompt);
+        } else if let Some(answer) = asked.answer(prompt) {
             let selected = state.ground_drop.selected.take().expect("selected drop");
-            if !yes {
+            if answer == Answer::No {
                 state.ground_drop.declined = Some(prompt);
             }
-            if yes
+            if answer == Answer::Yes
                 && let Err(error) = state.submit_ground_drop(
                     &online,
                     &outbox,
@@ -260,12 +251,9 @@ pub(crate) fn input(
         }
         return;
     }
-    if matches!(asked.question(), Some(Question::DropItem { .. })) {
-        asked.withdraw();
-    }
     let requested = state.ground_drop.requested.take();
     let from_world = requested.is_some();
-    if !visible || asked.question().is_some() || asked.has_pending_answer() {
+    if !visible || asked.busy() {
         return;
     }
     let request = match requested {
@@ -313,14 +301,13 @@ pub(crate) fn input(
                 return;
             };
             let prompt = question(&request, request_id);
-            if asked.ask(prompt) {
+            if asked.ask(prompt, online.world(), real.now()).is_ok() {
                 state.ground_drop.next_id = request_id;
                 state.actions.auto_store = false;
                 state.actions.split = None;
                 state.ground_drop.selected = Some(Selection {
                     request,
                     question: prompt,
-                    deadline: now + QUESTION_LIFETIME,
                     from_world,
                     coins,
                     cursor_coins,

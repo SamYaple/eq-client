@@ -135,17 +135,17 @@ pub(super) fn state(
         let spawn = &online.world().spawn(player.spawn_id)?.state;
         Some((spawn.race, spawn.gender, spawn.size))
     });
-    // Milliseconds until each memorized gem can be cast again.
-    let cooldowns = gems.map(|spell| {
-        spell.map(|spell| {
-            online
-                .world()
-                .casting()
-                .cooldowns
-                .remaining(spell, now)
-                .as_millis()
+    // Milliseconds until each memorized gem can be cast again; none for a gem
+    // whose recovery the client can't time yet.
+    let cooldowns: Vec<Option<u128>> = (0u8..)
+        .zip(gems)
+        .map(|(gem, spell)| {
+            let spell = spell?;
+            let linked = spells.and_then(|spells| spells.linked_timer(spell));
+            let wait = online.world().casting().gem_wait(gem, spell, linked, now);
+            wait.map(|wait| wait.as_millis())
         })
-    });
+        .collect();
     info!(label, state = %economy::state(online.world(), trade), "Script economy report");
     info!(label, state = %bazaar::state(online.world(), now), "Script Bazaar search report");
     info!(
@@ -333,6 +333,7 @@ pub(super) fn state(
         readable = ?readable(online),
         containers = ?containers(online),
         combining = ?online.world().combining(),
+        waits = ?online.world().waits().collect::<Vec<_>>(),
         purse = ?online.world().coins(),
         load = ?carried(online, spells),
         cursor_coins = ?online.world().coins_in(eq_client_core::money::CoinPlace::Cursor),

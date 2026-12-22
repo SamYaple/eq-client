@@ -1934,8 +1934,7 @@ fn scripted_drop_world_release_asks_only_for_a_verified_cursor_stack() {
 
 fn cursor_script(world_gesture: bool, answer: &str, expected: DropAnswer, cursor: CursorItem) {
     use crate::{
-        confirm::{Asked, Question},
-        inventory::ground_drop::input,
+        confirm::Question,
         online::{OnlineState, testing},
     };
     use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
@@ -1988,14 +1987,7 @@ fn cursor_script(world_gesture: bool, answer: &str, expected: DropAnswer, cursor
     }
     let (sender, receiver) = std::sync::mpsc::sync_channel(4);
     app.insert_resource(online)
-        .insert_resource(crate::outbox::Outbox::new(Some(sender)))
-        .init_resource::<Asked>()
-        .add_systems(
-            Update,
-            (crate::confirm::buttons, input, crate::confirm::window)
-                .chain()
-                .after(guard_scope),
-        );
+        .insert_resource(crate::outbox::Outbox::new(Some(sender)));
     drop_input(&mut app, world_gesture);
     let prompt = Question::DropItem {
         request_id: 1,
@@ -2041,6 +2033,17 @@ fn drop_input(app: &mut App, world_gesture: bool) {
         windows::{Shown, WindowId},
     };
 
+    app.init_resource::<crate::confirm::Asked>().add_systems(
+        Update,
+        (
+            crate::confirm::settle,
+            crate::confirm::buttons,
+            input,
+            crate::confirm::window,
+        )
+            .chain()
+            .after(guard_scope),
+    );
     if world_gesture {
         app.init_resource::<crate::entities::NearbyEntities>()
             .add_systems(
@@ -2180,7 +2183,7 @@ fn run_drop_answer(
     let waits = expected == DropAnswer::WrongName;
     let owner = app.world().resource::<Asked>();
     assert_eq!(owner.question(), waits.then_some(prompt));
-    assert!(!owner.has_pending_answer());
+    assert!(!owner.answered());
     assert_eq!(showing(app), waits);
 }
 
@@ -2298,7 +2301,7 @@ fn press_dialog(
     app.insert_resource(online)
         .init_resource::<Asked>()
         .add_systems(Update, crate::confirm::buttons.after(guard_scope));
-    assert!(app.world_mut().resource_mut::<Asked>().ask(question));
+    app.world_mut().resource_mut::<Asked>().put(question);
     app.world_mut()
         .resource_mut::<crate::windows::Shown>()
         .open(crate::windows::WindowId::Confirmation);
@@ -2374,7 +2377,7 @@ fn answer_receipts(status: &RunStatus) -> Vec<&str> {
 
 #[test]
 fn scripted_answer_delivery_requires_a_real_click_and_a_separate_owner_result() {
-    use crate::confirm::{Asked, Question};
+    use crate::confirm::{Answer, Asked, Question};
     for yes in [false, true] {
         let (mut app, entity) = pressed_answer(yes);
         frame_at(&mut app, 270);
@@ -2387,7 +2390,7 @@ fn scripted_answer_delivery_requires_a_real_click_and_a_separate_owner_result() 
             app.world_mut()
                 .resource_mut::<Asked>()
                 .answer(Question::BugReport),
-            Some(yes)
+            Some(if yes { Answer::Yes } else { Answer::No })
         );
         for ms in [280, 300, 500] {
             frame_at(&mut app, ms);
@@ -2396,7 +2399,7 @@ fn scripted_answer_delivery_requires_a_real_click_and_a_separate_owner_result() 
                     .resource::<crate::clicks::LeftButton>()
                     .clicked(entity)
             );
-            assert!(!app.world().resource::<Asked>().has_pending_answer());
+            assert!(!app.world().resource::<Asked>().answered());
         }
         let status = app.world().resource::<RunStatus>();
         assert_eq!(status.phase(), Phase::Completed);
@@ -2420,7 +2423,7 @@ fn missed_answer(app: &mut App, entity: Entity, question: crate::confirm::Questi
         );
         let asked = app.world().resource::<Asked>();
         assert_eq!(asked.question(), Some(question));
-        assert!(!asked.has_pending_answer());
+        assert!(!asked.answered());
     }
     let status = app.world().resource::<RunStatus>();
     assert_eq!(status.phase(), Phase::Failed);
@@ -2464,8 +2467,8 @@ fn scripted_answer_delivery_rechecks_the_question_after_receive_before_answering
         Update,
         (|mut asked: ResMut<Asked>| {
             if asked.question() == Some(Question::BugReport) {
-                asked.withdraw();
-                assert!(asked.ask(Question::GuildDisband));
+                asked.withdraw(Question::BugReport);
+                asked.put(Question::GuildDisband);
             }
         })
         .before(guard_scope),

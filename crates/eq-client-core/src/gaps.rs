@@ -112,6 +112,9 @@ pub enum Kind {
         /// Why, in fixed words.
         reason: String,
     },
+    /// No message at all: the server never answered the player's request,
+    /// whose opcode, length and kind the entry names.
+    Unanswered,
     /// News the client heard but does not show yet.
     Unshown,
     /// Arrivals past the session's [`MAX_ENTRIES`], counted together.
@@ -135,6 +138,7 @@ impl Kind {
             Self::UnknownKind { kind } => format!("unknown_kind:{kind}"),
             Self::Unreadable { part, .. } => format!("unreadable:{part}"),
             Self::Dropped { reason } => format!("dropped:{reason}"),
+            Self::Unanswered => "unanswered".to_owned(),
             Self::Unshown => UNSHOWN.to_owned(),
             Self::Overflow => OVERFLOW.to_owned(),
             Self::Other => "other".to_owned(),
@@ -153,6 +157,7 @@ impl Kind {
             | Self::UnknownKind { .. }
             | Self::Unreadable { .. }
             | Self::Dropped { .. }
+            | Self::Unanswered
             | Self::Unshown
             | Self::Overflow
             | Self::Other => true,
@@ -170,7 +175,11 @@ impl Kind {
             Self::Unreadable { error, .. } => error.clone(),
             Self::UnknownKind { kind } => format!("kind {kind}"),
             Self::Overflow => format!("past the {MAX_ENTRIES} entries a session keeps"),
-            Self::Unlisted | Self::ReadElsewhere | Self::Unshown | Self::Other => String::new(),
+            Self::Unlisted
+            | Self::ReadElsewhere
+            | Self::Unanswered
+            | Self::Unshown
+            | Self::Other => String::new(),
         }
     }
 }

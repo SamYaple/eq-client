@@ -312,11 +312,9 @@ fn raid_row_confirmation_at_capture_or_consume_discards_the_request() {
     for at_capture in [false, true] {
         let (mut app, row, receiver) = fixture(RaidList::Grouped);
         let ask = |world: &mut World| {
-            assert!(
-                world
-                    .resource_mut::<crate::confirm::Asked>()
-                    .ask(crate::confirm::Question::DeleteSpell { slot: 0, spell: 1 })
-            );
+            world
+                .resource_mut::<crate::confirm::Asked>()
+                .put(crate::confirm::Question::DeleteSpell { slot: 0, spell: 1 });
         };
         if at_capture {
             ask(app.world_mut());

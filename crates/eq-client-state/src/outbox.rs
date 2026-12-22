@@ -10,7 +10,7 @@ mod book;
 mod cursor_drop;
 pub use cursor_drop::{DropPublication, DropReceipt};
 
-pub use self::book::{BOOK_TIMEOUT, BookEditReceipt};
+pub use self::book::BookEditReceipt;
 use self::book::{BookQueue, Expected};
 use bevy::prelude::*;
 use eq_client_core::CastCommand;
@@ -412,9 +412,9 @@ impl Outbox {
     ///
     /// # Errors
     /// Refuses while a book edit or a cast is pending.
-    pub fn begin_spell_set(&self, world: &ClientWorld, now: Instant) -> Result<(), Refusal> {
+    pub fn begin_spell_set(&self, world: &ClientWorld) -> Result<(), Refusal> {
         let mut book = lock(&self.book);
-        book.can_edit(world.session_id(), false, now)?;
+        book.can_edit(world.session_id(), false)?;
         if crate::book_holds::action_pending(world) {
             return Err(Refusal::BookPending);
         }
@@ -592,12 +592,12 @@ impl Outbox {
                 return Ok(());
             }
             let mut book = (edit.is_some() || interrupt).then(|| lock(&self.book));
-            let edit = edit.map(|expected| (expected, command.session_id(), Instant::now()));
-            if let (Some((_, session, now)), Some(book)) = (edit, book.as_mut()) {
+            let edit = edit.map(|expected| (expected, command.session_id()));
+            if let (Some((_, session)), Some(book)) = (edit, book.as_mut()) {
                 if session != world.session_id() {
                     return Err(Refusal::Away);
                 }
-                book.can_edit(session, matches!(dispatch, Dispatch::SpellSet), now)?;
+                book.can_edit(session, matches!(dispatch, Dispatch::SpellSet))?;
             }
             queue.try_send(command).map_err(|error| match error {
                 TrySendError::Full(_) => Refusal::Busy,
@@ -613,8 +613,8 @@ impl Outbox {
                 self.sent_chat.store(true, Ordering::Relaxed);
             }
             if let Some(book) = book.as_mut() {
-                if let Some((expected, session, now)) = edit {
-                    book.sent(expected, session, now, receipt.cloned());
+                if let Some((expected, session)) = edit {
+                    book.sent(expected, session, receipt.cloned());
                 }
                 book.interrupted |= book.applying && interrupt;
             }

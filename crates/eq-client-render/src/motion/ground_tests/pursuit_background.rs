@@ -162,7 +162,7 @@ fn pursuit_6716_background_typing_question_cast_stun_and_script_gates_remain() {
             }
             1 => {
                 let mut asked = crate::confirm::Asked::default();
-                assert!(asked.ask(crate::confirm::Question::BugReport));
+                asked.put(crate::confirm::Question::BugReport);
                 scene.app.insert_resource(asked);
             }
             2 => crate::online::testing::news(

@@ -136,6 +136,12 @@ mod tests {
                 reason: "a repeat".into()
             }
         );
+        let mut unanswered = library_record();
+        unanswered["kind"] = serde_json::json!({"type": "unanswered"});
+        assert_eq!(
+            network_gap(&unanswered).unwrap().kind,
+            gaps::Kind::Unanswered
+        );
         let mut newer = library_record();
         newer["kind"] = serde_json::json!({"type": "something_new", "x": 1});
         assert_eq!(network_gap(&newer).unwrap().kind, gaps::Kind::Other);

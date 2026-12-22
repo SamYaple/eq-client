@@ -94,6 +94,8 @@ fn hide_feedback(id: u32) -> Notice {
 
 impl ClientWorld {
     /// Whether Titanium input is waiting for an ability reply in the current zone.
+    /// The session ends that wait after 10 seconds, where the program's lasts
+    /// until the answer (labelled departure `skill-reply-limit`).
     #[must_use]
     pub fn ability_reply_pending(&self) -> bool {
         crate::generations::dialect(self.generation).waits_for_ability_reply

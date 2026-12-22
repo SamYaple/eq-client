@@ -1,7 +1,9 @@
 //! News about the session's course: the worlds and characters on offer,
 //! admissions, the motion the session allows, transfers between zones, and
 //! camping.
-use super::{Changes, ClientWorld, Ignored, MotionGrant, Moved, Notice, Reset, Vitals};
+use super::{
+    Changes, ClientWorld, Ignored, MotionGrant, Moved, Notice, Reset, SpellCatalog, Vitals,
+};
 use crate::{
     CampStatus, Capability, CharacterChoice, PlayerState, WorldPosition, ZoneOffer, ZoneRejection,
     servers::{ServerChoice, ServerRefusal},
@@ -87,7 +89,7 @@ impl ClientWorld {
         (capabilities, choices, session_id): (&[Capability], &[Capability], u64),
         (zone, zone_id, far_clip, spell_landing_flag): (&str, u16, Option<f32>, Option<u8>),
         player: &PlayerState,
-        now: Instant,
+        (now, spells): (Instant, &dyn SpellCatalog),
     ) -> Changes {
         let roster = if self.guild_follows_transfer(player, zone_id, session_id) {
             self.guild.take_roster()
@@ -116,19 +118,18 @@ impl ClientWorld {
             endurance: player.endurance,
             ..Vitals::default()
         };
-        self.casting
-            .cooldowns
-            .restore(&player.memorized_spells, player.spell_refresh_ms, now);
         let titanium = crate::generations::dialect(self.generation).keeps_gem_clocks;
-        self.casting.gem_clocks = titanium.then(|| {
-            super::gem_timing::GemClocks::restore(
-                &player.memorized_spells,
-                player.spell_refresh_ms,
-                now,
-            )
-        });
-        self.casting.p99_gems =
-            super::p99_gems::Gems::restore(&player.memorized_spells, player.spell_refresh_ms, now);
+        let rule = match (titanium, spells.p99_gem_start()) {
+            (true, true) => super::gems::Rule::EarlyStart,
+            (true, false) => super::gems::Rule::Program,
+            (false, _) => super::gems::Rule::Spell,
+        };
+        self.casting.gems = super::gems::Gems::restore(
+            rule,
+            &player.memorized_spells,
+            player.spell_refresh_ms,
+            now,
+        );
         // Titanium Bards use the program's recovery rule. Other dialects
         // retain the existing session capability policy.
         self.casting.bard_refresh = player.class == Some(super::casting::BARD)

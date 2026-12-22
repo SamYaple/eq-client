@@ -13,6 +13,7 @@ use crate::{
     merchant::{MerchantAnswer, MerchantUpdate},
     stamp::{Admitted, Stamp},
 };
+use eq_network_game::waits::{WaitState, WaitedRequest};
 use std::time::Instant;
 
 /// Something the player asked for.
@@ -125,9 +126,13 @@ pub enum Stage {
 pub enum TradeNews {
     /// It was answered, and nothing waits any more.
     Answered,
-    /// The session gave up on an answer. The trade still holds the next one
-    /// back, since nobody knows whether it happened.
+    /// The session waits no more. The trade holds nothing back, though the
+    /// session refuses the same one for a while: nobody knows whether it
+    /// happened, and an answer still counts.
     Unanswered,
+    /// The server stayed silent, which is how it refuses: no more is said of
+    /// the trade.
+    GivenUp,
 }
 
 /// One request that waits.
@@ -220,6 +225,15 @@ impl ClientWorld {
         self.requests.ask(request, stamp);
     }
 
+    /// Whether a purchase or sale holds the next one back. One the session
+    /// waits for no more does not.
+    #[must_use]
+    pub fn trade_pending(&self) -> bool {
+        self.requests
+            .get(Asked::Trade)
+            .is_some_and(|waiting| waiting.stage != Stage::Unanswered)
+    }
+
     /// The merchant asked to trade who has not answered yet. A merchant out
     /// of the server's reach never does, so this holds until some shop opens
     /// or the admission ends.
@@ -242,7 +256,7 @@ impl ClientWorld {
     pub fn busy(&self) -> bool {
         self.loot().is_some()
             || self.merchant().is_some()
-            || self.requests.get(Asked::Trade).is_some()
+            || self.trade_pending()
             || self.exchange().is_some()
             || self.container().is_some()
             || self.pending_container_open().is_some()
@@ -292,6 +306,17 @@ impl ClientWorld {
             return None;
         };
         let answered = match update {
+            WorldUpdate::Game(WorldEvent::RequestWait(Admitted { session_id, event })) => {
+                // An earlier trade's silence says nothing of one made since.
+                let over = *session_id == waiting.stamp.session_id
+                    && event.request == WaitedRequest::MerchantTrade
+                    && event.state == WaitState::Settled
+                    && waiting.stage == Stage::Unanswered;
+                return over.then(|| {
+                    self.requests.end(Asked::Trade);
+                    TradeNews::GivenUp
+                });
+            }
             WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted { session_id, event }))
                 if *session_id == waiting.stamp.session_id =>
             {

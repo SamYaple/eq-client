@@ -52,11 +52,7 @@ impl Input<'_> {
             });
         let locked = self.safe_lock.as_ref().is_some_and(|lock| lock.0);
         if let Some(pending) = self.pending.as_deref_mut() {
-            pending.0 = if self
-                .asked
-                .as_ref()
-                .is_some_and(|asked| asked.question().is_some() || asked.has_pending_answer())
-            {
+            pending.0 = if self.asked.as_ref().is_some_and(|asked| asked.busy()) {
                 None
             } else {
                 Request::current(online, name, rule, locked)

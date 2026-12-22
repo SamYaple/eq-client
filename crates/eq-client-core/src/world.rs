@@ -27,7 +27,7 @@ mod consents;
 mod control;
 mod corpse_consent;
 mod dying;
-mod gem_timing;
+mod gems;
 mod group;
 mod guild;
 mod held_models;
@@ -42,7 +42,6 @@ mod merchant_limits;
 mod motions;
 mod moving;
 mod notice;
-mod p99_gems;
 mod pet_buffs;
 mod phase;
 mod place;
@@ -59,6 +58,7 @@ mod tracking;
 mod trade;
 mod transfers;
 mod vitals;
+mod waits;
 mod who;
 mod zone;
 
@@ -66,7 +66,7 @@ pub use attack::AutoAttack;
 pub use bazaar::{BazaarRequest, BazaarSearch, BazaarStatus};
 pub use buying::{Purchase, PurchaseEnd};
 pub use cast_begin::{BeginSpell, OtherCastBegin};
-pub use casting::{CastNews, Casting, Cooldowns, NoSpells, SpellCatalog, SpellTiming};
+pub use casting::{CastNews, Casting, NoSpells, SpellCatalog, SpellTiming};
 pub use changes::{Changes, Ignored, Moved, Reply, Reset};
 pub use group::{Group, GroupNotice};
 pub use guild::GuildInvitation;
@@ -352,6 +352,8 @@ pub struct ClientWorld {
     task_journal: crate::tasks::TaskJournal,
     /// The tradeskill container whose combine waits for the server.
     combining: Option<crate::inventory::InventorySlot>,
+    /// How the requests stand that the session waits for an answer to.
+    waits: waits::Waits,
     /// The player's group, its invitation and a join on the way.
     groups: group::Groups,
     /// The target the server's answer to an assist names, until the player
@@ -477,14 +479,7 @@ impl ClientWorld {
         self.zone.doors.close_due(now);
         self.zone.pet_buffs.expire_early(now);
         self.bazaar.tick(now);
-        self.casting.cooldowns.resolve(spells, now);
-        if let Some(clocks) = &mut self.casting.gem_clocks {
-            clocks.resolve(spells);
-        }
-        self.casting.p99_gems.resolve(
-            spells,
-            crate::generations::dialect(self.generation).resolves_gem_lockouts,
-        );
+        self.casting.gems.resolve(spells);
         self.expire_casts(now);
     }
 
@@ -720,7 +715,7 @@ impl ClientWorld {
             return;
         }
         self.zone.object_clicks.supersede();
-        self.zone.asked_container = Some(drop_id);
+        self.zone.asked_container = Some(waits::AskedContainer::new(drop_id));
     }
 
     /// The player closed the world container open for them; the server puts
@@ -859,7 +854,7 @@ impl ClientWorld {
                     (capabilities, choices, *session_id),
                     (zone, *zone_id, *far_clip, *spell_landing_flag),
                     player,
-                    now,
+                    (now, spells),
                 );
             }
             WorldEvent::MotionAnswer(answer) => self.motion_answer(answer, news),
@@ -1403,6 +1398,13 @@ impl ClientWorld {
                 };
             }
             WorldEvent::CombineAnswer(answer) => self.combine_answer(answer, news),
+            WorldEvent::RequestWait(wait) => {
+                if self.session_id == Some(wait.session_id) {
+                    self.wait_news(wait.event);
+                } else {
+                    news.ignore(Ignored::Earlier);
+                }
+            }
             // News of groups, and a group request the session would not send.
             WorldEvent::Group(update) => {
                 let notice = self.groups.apply(update, self.player.as_ref());
@@ -1959,6 +1961,7 @@ impl ClientWorld {
         self.reading = None;
         self.popup.forget_serial();
         self.combining = None;
+        self.waits.forget();
         self.groups.forget();
         self.guild.forget();
         self.auto_split = None;

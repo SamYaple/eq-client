@@ -59,7 +59,7 @@ pub(crate) fn admitted(now: Instant, names: &SpellNames) -> OnlineState {
     let mut player = testing::player(7);
     player.class = Some(2);
     player.memorized_spells[..3].copy_from_slice(&[Some(73), Some(74), Some(73)]);
-    testing::admit(&mut online, 8, player);
+    testing::admit_with(&mut online, 8, player, names);
     online.tick(now, names);
     assert!(online.world().casting().p99_gem_start());
     online

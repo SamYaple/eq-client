@@ -185,7 +185,7 @@ pub(super) fn input(
         world_drop.cancel();
         return;
     }
-    if asked.question().is_some() || asked.has_pending_answer() {
+    if asked.busy() {
         door_clicks.cancel();
         world_drop.cancel();
         return;
@@ -265,8 +265,7 @@ pub(super) fn input(
             && !mouse.just_released(MouseButton::Right)
             && !keys.pressed(Act::Use)
             && look.as_ref().is_none_or(|look| !look.held && !look.left)
-            && asked.question().is_none()
-            && !asked.has_pending_answer()
+            && !asked.busy()
     });
     let native_spawn = world_cursor
         .and_then(|cursor| scene.pick(&online, cursor, false))

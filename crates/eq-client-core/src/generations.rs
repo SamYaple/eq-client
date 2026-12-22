@@ -59,7 +59,8 @@ pub(crate) struct Dialect {
     /// An interruption the server names is printed as the program's `OP_InterruptCast` tail
     /// does (0x45e233, reads R49-51 and R49-51b).
     pub(crate) interrupt_print_read: bool,
-    /// Gem refresh clocks are restored at admission and kept.
+    /// Each gem has a clock of its own, as in the Titanium program, or P99's early start
+    /// where the spell data selects it.
     pub(crate) keeps_gem_clocks: bool,
     /// Looting continues from the item-taken reply; elsewhere a receipt only retires a view.
     pub(crate) loot_continues_on_reply: bool,
@@ -81,8 +82,6 @@ pub(crate) struct Dialect {
     pub(crate) prints_reward_lines: bool,
     /// The session's alternate advancement answers are read; `RoF2` sends none yet (6.565).
     pub(crate) reads_advancement: bool,
-    /// The gem lockouts kept for P99's recast rule resolve each tick.
-    pub(crate) resolves_gem_lockouts: bool,
     /// A language practice the program resolves itself is said by this client (6.597).
     pub(crate) says_language_practice: bool,
     /// The own spawn's level is distinct from the character's gate level.
@@ -144,7 +143,6 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     prints_hazard_lines: true,
     prints_reward_lines: true,
     reads_advancement: true,
-    resolves_gem_lockouts: true,
     says_language_practice: false,
     separate_spawn_level: false,
     shows_bind_and_gm_notices: true,
@@ -187,7 +185,6 @@ const DIALECT_EQMAC: Dialect = Dialect {
     prints_hazard_lines: false,
     prints_reward_lines: false,
     reads_advancement: true,
-    resolves_gem_lockouts: false,
     says_language_practice: true,
     separate_spawn_level: true,
     shows_bind_and_gm_notices: false,
@@ -230,7 +227,6 @@ const DIALECT_ROF2: Dialect = Dialect {
     prints_hazard_lines: false,
     prints_reward_lines: false,
     reads_advancement: false,
-    resolves_gem_lockouts: false,
     says_language_practice: false,
     separate_spawn_level: false,
     shows_bind_and_gm_notices: false,

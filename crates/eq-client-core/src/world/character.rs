@@ -147,7 +147,7 @@ impl ClientWorld {
         update: &crate::training::TrainingUpdate,
         changes: &mut Changes,
     ) {
-        use crate::training::{PracticeUpdate, TrainingUpdate};
+        use crate::training::TrainingUpdate;
         if !self.connected {
             changes.ignore(self.unlinked().unwrap_or(Ignored::Unexpected));
             return;
@@ -222,19 +222,8 @@ impl ClientWorld {
                     }
                 }
             }
-            TrainingUpdate::Practice(update) => {
-                if matches!(
-                    update,
-                    PracticeUpdate::Requested { .. }
-                        | PracticeUpdate::Unanswered { .. }
-                        | PracticeUpdate::OutcomeUnknown { .. }
-                        | PracticeUpdate::PointsUncertain
-                ) {
-                    self.zone.training_points_uncertain = true;
-                }
-                changes
-                    .notices
-                    .push(super::Notice::TrainingPractice(*update));
+            TrainingUpdate::PointsUncertain => {
+                self.zone.training_points_uncertain = true;
             }
             TrainingUpdate::Ended => {
                 if self.zone.training.take().is_some() {

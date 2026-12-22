@@ -1,4 +1,5 @@
 //! Runtime option synchronization with the current admission's worker.
+use crate::told::Told;
 use bevy::prelude::*;
 use eq_client_core::movement::MotionCommand;
 use eq_client_core::settings::SettingCommand;
@@ -9,7 +10,7 @@ use eq_client_core::{
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-// The worker refuses a queued setting after one second. Leave time to hear
+// The worker refuses queued movement options after one second. Leave time to hear
 // that result before resubmitting an absolute policy on the same command queue.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -230,23 +231,18 @@ impl MovementSync {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Told {
-    polls: Option<(u64, bool)>,
-}
-
 pub(crate) fn tell(
     state: Res<super::OptionsState>,
     mut online: ResMut<crate::online::OnlineState>,
     outbox: ResMut<crate::outbox::Outbox>,
     mut movement_sync: ResMut<MovementSync>,
-    mut told: Local<Told>,
+    mut polls: Local<Told<bool>>,
     real: crate::real_clock::RealClock,
 ) {
     let world = online.world();
     let Some(session_id) = world.session_id().filter(|_| world.connected()) else {
         movement_sync.invalidate();
-        *told = Told::default();
+        *polls = Told::default();
         return;
     };
     // Where the session offers no departures the official movement is wanted,
@@ -262,16 +258,15 @@ pub(crate) fn tell(
     );
     let world = online.world();
     let enabled = state.options.qol.on(Fix::AnswerListPolls);
-    if world.can(Capability::AnsweringListPolls)
-        && told.polls != Some((session_id, enabled))
-        && outbox.tell(
-            world,
-            ClientCommand::Setting(
-                Stamp::now(session_id).on(SettingCommand::ListPolls { enabled }),
-            ),
-        )
-    {
-        told.polls = Some((session_id, enabled));
+    if world.can(Capability::AnsweringListPolls) {
+        polls.tell(session_id, &enabled, || {
+            outbox.tell(
+                world,
+                ClientCommand::Setting(
+                    Stamp::now(session_id).on(SettingCommand::ListPolls { enabled }),
+                ),
+            )
+        });
     }
     if let Some(command) =
         online.casting_options_request(state.options.qol.on(Fix::ActWhileCasting), now)

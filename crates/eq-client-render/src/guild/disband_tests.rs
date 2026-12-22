@@ -7,7 +7,7 @@ use crate::{
 };
 use eq_client_core::chat::ChatTab;
 use eq_client_core::stamp::Stamped;
-use std::sync::mpsc::Receiver;
+use std::{sync::mpsc::Receiver, time::Duration};
 
 /// Installed lines in a made-up wording, by the ids the program reads.
 const STRINGS: &str = "EQST0002
@@ -31,11 +31,17 @@ fn app(rank: Option<GuildRank>) -> (App, Receiver<ClientCommand>, [Entity; 3]) {
         .insert_resource(Outbox::new(Some(sender)))
         .init_resource::<ChatState>()
         .init_resource::<Dialog>()
-        .init_resource::<Disbanding>()
         .insert_resource(Messages::parse(STRINGS))
         .add_systems(
             Update,
-            (confirm::buttons, commands, confirm::window, confirm::show).chain(),
+            (
+                confirm::settle,
+                confirm::buttons,
+                commands,
+                confirm::window,
+                confirm::show,
+            )
+                .chain(),
         );
     let yes = app
         .world_mut()
@@ -67,6 +73,10 @@ fn lines(app: &App) -> Vec<String> {
 
 fn question(app: &App) -> Option<Question> {
     app.world().resource::<Dialog>().question()
+}
+
+fn age(app: &mut App, by: Duration) {
+    app.world_mut().resource_mut::<Dialog>().age(by);
 }
 
 #[test]
@@ -127,7 +137,7 @@ fn no_the_twenty_seconds_running_out_and_the_session_ending_send_nothing() {
     clicks::click(&mut app, no);
     app.update();
     assert_eq!(question(&app), None);
-    assert!(app.world().resource::<Disbanding>().asking.is_none());
+    assert!(!app.world().resource::<Dialog>().busy());
     assert!(receiver.try_recv().is_err());
     assert_eq!(lines(&app), Vec::<String>::new());
 
@@ -135,15 +145,14 @@ fn no_the_twenty_seconds_running_out_and_the_session_ending_send_nothing() {
     let (mut app, receiver, [yes, ..]) = self::app(Some(GuildRank::Leader));
     typed(&mut app, "/guilddelete");
     app.update();
-    let mut disbanding = app.world_mut().resource_mut::<Disbanding>();
     // A second short of the wait, so the real clock's own progress between
     // here and the next update (a busy parallel test run) cannot run it out.
-    disbanding.asking.as_mut().unwrap().1 -=
-        DISBAND_WAIT.checked_sub(Duration::from_secs(1)).unwrap();
+    let wait = Question::GuildDisband.wait().unwrap();
+    let second = Duration::from_secs(1);
+    age(&mut app, wait.checked_sub(second).unwrap());
     app.update();
     assert_eq!(question(&app), Some(Question::GuildDisband), "not yet");
-    let mut disbanding = app.world_mut().resource_mut::<Disbanding>();
-    disbanding.asking.as_mut().unwrap().1 -= Duration::from_secs(1);
+    age(&mut app, second);
     app.update();
     assert_eq!(question(&app), None);
     clicks::click(&mut app, yes);
@@ -154,12 +163,11 @@ fn no_the_twenty_seconds_running_out_and_the_session_ending_send_nothing() {
     // A Yes on the very frame the wait runs out is too late as well.
     let (mut app, receiver, [yes, ..]) = self::app(Some(GuildRank::Leader));
     typed(&mut app, "/guilddelete");
-    let mut disbanding = app.world_mut().resource_mut::<Disbanding>();
-    disbanding.asking.as_mut().unwrap().1 -= DISBAND_WAIT;
+    age(&mut app, wait);
     clicks::click(&mut app, yes);
     app.update();
     assert_eq!(question(&app), None);
-    assert!(app.world().resource::<Disbanding>().asking.is_none());
+    assert!(!app.world().resource::<Dialog>().busy());
     assert!(receiver.try_recv().is_err());
     assert_eq!(lines(&app), Vec::<String>::new());
 

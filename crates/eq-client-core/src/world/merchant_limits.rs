@@ -1,7 +1,7 @@
 //! How many of something one merchant trade takes, and why one doesn't go.
 //! The rules read what the server listed and what the player holds. What a
 //! ware costs is the installed client's rule, so the caller prices it.
-use super::{Asked, ClientWorld, Goods};
+use super::{ClientWorld, Goods};
 use crate::inventory::{InventoryItem, InventorySlot};
 use crate::no_drop::is_no_drop;
 use std::collections::BTreeMap;
@@ -63,7 +63,7 @@ impl ClientWorld {
                 TradeRefused::SaleHeld
             });
         }
-        if self.requests().get(Asked::Trade).is_some() {
+        if self.trade_pending() {
             return Err(if buying {
                 TradeRefused::Silent
             } else {

@@ -156,7 +156,7 @@ fn reads<'a>(
         question: params
             .asked
             .as_deref()
-            .is_some_and(|asked| asked.question().is_some() || asked.has_pending_answer()),
+            .is_some_and(crate::confirm::Asked::busy),
         spawned: params
             .players
             .single()

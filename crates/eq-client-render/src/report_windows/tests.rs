@@ -435,29 +435,6 @@ fn a_scripts_report_reads_what_the_windows_show() {
 }
 
 #[test]
-fn the_question_answers_as_no_at_its_deadline() {
-    use std::time::Duration;
-    let deadline = Duration::from_secs(60);
-    let at = |seconds| Duration::from_secs(seconds);
-    assert_eq!(outcome(deadline, at(59), None, true, true), Outcome::Wait);
-    assert_eq!(
-        outcome(deadline, at(60), None, true, true),
-        Outcome::Answer(false)
-    );
-    assert_eq!(
-        outcome(deadline, at(1), Some(true), false, true),
-        Outcome::Answer(true)
-    );
-    // Lost by the dialog, or its session ended: nothing goes.
-    assert_eq!(outcome(deadline, at(1), None, false, true), Outcome::Drop);
-    assert_eq!(
-        outcome(deadline, at(1), Some(true), false, false),
-        Outcome::Drop
-    );
-    assert_eq!(outcome(deadline, at(60), None, true, false), Outcome::Drop);
-}
-
-#[test]
 fn with_send_system_info_set_the_report_goes_at_once_and_a_second_send_waits() {
     let (online, stamp) = world(None);
     let world = online.world();
@@ -465,14 +442,14 @@ fn with_send_system_info_set_the_report_goes_at_once_and_a_second_send_waits() {
     let mut windows = ReportWindows::default();
     windows.open(Report::Bug, world, &mut shown);
     windows.bug.text = "words".into();
-    windows.asking = Some(std::time::Duration::from_secs(60));
+    windows.asking = true;
     let send = ReportButton::Send(Report::Bug);
     assert_eq!(
         windows.press(send, world, Some(stamp), &mut shown),
         Pressed::Done
     );
     assert!(shown.displayed(WindowId::BugReport));
-    windows.asking = None;
+    windows.asking = false;
     windows.sends_system_info = true;
     assert!(matches!(
         windows.press(send, world, Some(stamp), &mut shown),
@@ -489,18 +466,25 @@ fn asking() -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     app.insert_resource(online)
         .insert_resource(Outbox::new(Some(sender)))
         .init_resource::<ChatState>()
-        .add_systems(Update, question);
+        .add_systems(Update, (crate::confirm::settle, question).chain());
     let world = app.world_mut();
     let mut windows = ReportWindows::default();
     let online = world.resource::<OnlineState>();
     let mut shown = Shown::default();
     windows.open(Report::Bug, online.world(), &mut shown);
     windows.bug.text = "the words".into();
-    windows.asking = Some(std::time::Duration::from_secs(60));
-    windows.asked_in = online.world().session_id();
+    windows.asking = true;
+    let mut asked = Asked::default();
+    asked
+        .ask(
+            Question::BugReport,
+            online.world(),
+            std::time::Instant::now(),
+        )
+        .unwrap();
+    world.insert_resource(asked);
     world.insert_resource(windows);
     world.insert_resource(shown);
-    assert!(world.resource_mut::<Asked>().ask(Question::BugReport));
     (app, receiver)
 }
 
@@ -521,7 +505,7 @@ fn after_cancel_the_question_stays_and_its_answer_sends_the_kept_words() {
     world.insert_resource(online);
     app.update();
     assert!(receiver.try_recv().is_err());
-    assert!(app.world().resource::<ReportWindows>().asking.is_some());
+    assert!(app.world().resource::<ReportWindows>().asking);
     assert_eq!(
         app.world().resource::<Asked>().question(),
         Some(Question::BugReport)
@@ -537,7 +521,7 @@ fn after_cancel_the_question_stays_and_its_answer_sends_the_kept_words() {
     };
     assert_eq!(report.text, "the words");
     let windows = app.world().resource::<ReportWindows>();
-    assert_eq!(windows.asking, None);
+    assert!(!windows.asking);
     assert_eq!(windows.bug.text, "");
 }
 
@@ -564,7 +548,9 @@ fn yes_sends_the_report_with_this_clients_line_and_the_deadline_sends_it_quietly
     );
 
     let (mut app, receiver) = asking();
-    app.world_mut().resource_mut::<ReportWindows>().asking = Some(std::time::Duration::ZERO);
+    let wait = Question::BugReport.wait().unwrap();
+    assert_eq!(wait, std::time::Duration::from_secs(60));
+    app.world_mut().resource_mut::<Asked>().age(wait);
     app.update();
     assert!(receiver.try_recv().is_ok());
     assert!(!history(&app).contains(NO_SYSTEM_INFO));
@@ -575,10 +561,11 @@ fn yes_sends_the_report_with_this_clients_line_and_the_deadline_sends_it_quietly
 fn nothing_goes_once_the_session_it_was_asked_in_is_gone() {
     let (mut app, receiver) = asking();
     app.insert_resource(OnlineState::new(true));
+    app.update();
     app.world_mut().resource_mut::<Asked>().give(true);
     app.update();
     assert!(receiver.try_recv().is_err());
-    assert_eq!(app.world().resource::<ReportWindows>().asking, None);
+    assert!(!app.world().resource::<ReportWindows>().asking);
 }
 
 #[test]
@@ -593,7 +580,7 @@ fn only_a_send_that_would_ask_reads_send_system_info() {
     ] {
         assert!(!windows.reads_system_info(button), "{button:?}");
     }
-    windows.asking = Some(std::time::Duration::ZERO);
+    windows.asking = true;
     assert!(!windows.reads_system_info(ReportButton::Send(Report::Bug)));
 }
 

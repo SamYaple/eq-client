@@ -182,6 +182,21 @@ pub fn enter<S: Send + Sync + 'static>(
     );
 }
 
+/// Admits this player in this session, connected, with this spell data, as
+/// the receiver does with the loaded spell file.
+pub fn admit_with<S: Send + Sync + 'static>(
+    state: &mut OnlineState<S>,
+    session_id: u64,
+    player: PlayerState,
+    spells: &dyn eq_client_core::world::SpellCatalog,
+) {
+    state.plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
+    let capabilities = eq_client_core::Capability::ALL.to_vec();
+    let entered = entered(session_id, player, None, capabilities);
+    news_with(state, [entered], spells);
+    connect(state, true);
+}
+
 /// Admits this player in this session, connected, with the capabilities
 /// a server type's session lists.
 pub fn enter_with<S: Send + Sync + 'static>(
@@ -192,20 +207,26 @@ pub fn enter_with<S: Send + Sync + 'static>(
     capabilities: Vec<eq_client_core::Capability>,
 ) {
     state.plan_inventory_as(Some(eq_client_core::inventory::MoveRules::EqEmu));
-    news(
-        state,
-        [WorldEvent::Entered {
-            capabilities,
-            choices: Vec::new(),
-            session_id,
-            zone: "qeytoqrg".into(),
-            player: Box::new(player),
-            far_clip,
-            spell_landing_flag: None,
-            zone_id: 0,
-        }],
-    );
+    news(state, [entered(session_id, player, far_clip, capabilities)]);
     connect(state, true);
+}
+
+fn entered(
+    session_id: u64,
+    player: PlayerState,
+    far_clip: Option<f32>,
+    capabilities: Vec<eq_client_core::Capability>,
+) -> WorldEvent {
+    WorldEvent::Entered {
+        capabilities,
+        choices: Vec::new(),
+        session_id,
+        zone: "qeytoqrg".into(),
+        player: Box::new(player),
+        far_clip,
+        spell_landing_flag: None,
+        zone_id: 0,
+    }
 }
 
 /// Puts spawns in the zone.

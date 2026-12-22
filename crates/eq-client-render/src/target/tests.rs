@@ -3262,10 +3262,10 @@ fn common_escape_confirmation_and_pending_answer_keep_the_target() {
         let (mut app, received) = common_escape_app(None);
         {
             let mut asked = app.world_mut().resource_mut::<Asked>();
-            assert!(asked.ask(Question::DeleteSpell {
+            asked.put(Question::DeleteSpell {
                 slot: 0,
-                spell: 202
-            }));
+                spell: 202,
+            });
             if answered {
                 asked.give(false);
             }
@@ -3274,7 +3274,7 @@ fn common_escape_confirmation_and_pending_answer_keep_the_target() {
         assert_eq!(common_escape_target(&app), Some(2));
         assert!(received.try_recv().is_err());
         let asked = app.world().resource::<Asked>();
-        assert_eq!(asked.has_pending_answer(), answered);
+        assert_eq!(asked.answered(), answered);
         assert_eq!(asked.question().is_some(), !answered);
     }
 }

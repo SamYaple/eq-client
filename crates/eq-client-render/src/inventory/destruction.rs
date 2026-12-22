@@ -4,8 +4,8 @@
 //! With coins on the cursor and no item, the same control destroys the coins
 //! (checklist 6.512), as the Titanium program's Destroy button does
 //! (`eqgame.exe` 0x517dc3 and 0x4be5fe, read R49-11):
-//! - It asks first, with the installation's string 0x80d, for 10 s; no
-//!   answer in that time is a No. The program skips the question when its
+//! - It asks first, with the installation's string 0x80d, for 10 s
+//!   ([`Question::wait`]); no answer in that time is a No. The program skips the question when its
 //!   ini `Destroy` key is set; this client keeps the coin question separate from Fast Item Destroy.
 //! - On Yes it destroys the first kind on the cursor, in the order platinum,
 //!   gold, silver, copper, whole: one command, as the program sends one move.
@@ -14,7 +14,7 @@
 //!   keeps those shown, as the server still holds them.
 use super::InventoryState;
 use crate::{
-    confirm::{Asked, Question},
+    confirm::{Answer, Asked, Question},
     online::OnlineState,
     outbox::Outbox,
 };
@@ -30,7 +30,7 @@ use eq_client_core::{
     money::CoinCommand,
     stamp::{Stamp, Stamped},
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -52,13 +52,7 @@ pub(super) struct Destruction {
 struct CursorCoins {
     session_id: u64,
     coins: Coins,
-    /// When the question was asked, for its timeout ([`QUESTION_WAIT`]).
-    asked_at: Instant,
 }
-
-/// How long the program's destroy question waits for an answer: a timed
-/// dialog of 10 s (`eqgame.exe` 0x548460, read R49-11 b).
-const QUESTION_WAIT: Duration = Duration::from_secs(10);
 
 /// The kind the program destroys from these coins, whole: the first one
 /// there, the most valuable first (`eqgame.exe` 0x4be5fe, read R49-11 d).
@@ -95,7 +89,7 @@ impl CursorCoins {
 /// The coins on the cursor when no item is there: what the Destroy control
 /// destroys instead of an item. None with an item on the cursor (it goes as
 /// it always has) or no coins.
-fn cursor_coins(world: &ClientWorld, now: Instant) -> Option<CursorCoins> {
+fn cursor_coins(world: &ClientWorld) -> Option<CursorCoins> {
     let coins = world.coins_in(CoinPlace::Cursor)?;
     let item = world
         .inventory()
@@ -104,7 +98,6 @@ fn cursor_coins(world: &ClientWorld, now: Instant) -> Option<CursorCoins> {
     (!item && !coins.is_empty()).then_some(CursorCoins {
         session_id: world.session_id()?,
         coins,
-        asked_at: now,
     })
 }
 
@@ -199,21 +192,11 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands) {
 
 impl InventoryState {
     fn cancel_destruction(&mut self, asked: &mut Asked) {
-        if self
-            .destruction
-            .selected
-            .take()
-            .is_some_and(|request| asked.question() == Some(question(&request)))
-        {
-            asked.withdraw();
+        if let Some(request) = self.destruction.selected.take() {
+            asked.withdraw(question(&request));
         }
-        if self
-            .destruction
-            .coins
-            .take()
-            .is_some_and(|coins| asked.question() == Some(coins.question()))
-        {
-            asked.withdraw();
+        if let Some(coins) = self.destruction.coins.take() {
+            asked.withdraw(coins.question());
         }
     }
 
@@ -223,15 +206,13 @@ impl InventoryState {
         coins: CursorCoins,
         online: &OnlineState,
         asked: &mut Asked,
+        now: Instant,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             online.world().can(Capability::DestroyingCoins),
             COINS_UNOFFERED
         );
-        anyhow::ensure!(
-            asked.ask(coins.question()),
-            "Answer the current confirmation first"
-        );
+        asked.ask(coins.question(), online.world(), now)?;
         self.actions.auto_store = false;
         self.actions.split = None;
         self.actions.message = coins_question(coins.coins);
@@ -251,9 +232,7 @@ impl InventoryState {
         outbox: &Outbox,
         asked: &mut Asked,
     ) -> anyhow::Result<()> {
-        if asked.question() == Some(coins.question()) {
-            asked.withdraw();
-        }
+        asked.withdraw(coins.question());
         anyhow::ensure!(
             coins.current(online.world()),
             "The coins on the cursor changed; select them again"
@@ -305,7 +284,6 @@ impl InventoryState {
         asked: &mut Asked,
         now: Instant,
     ) -> anyhow::Result<()> {
-        use anyhow::ensure;
         if action == Action::Cancel {
             self.cancel_destruction(asked);
             self.actions.message.clear();
@@ -322,8 +300,8 @@ impl InventoryState {
         match action {
             Action::Select => {
                 self.cancel_destruction(asked);
-                if let Some(coins) = cursor_coins(online.world(), now) {
-                    return self.ask_coin_destroy(coins, online, asked);
+                if let Some(coins) = cursor_coins(online.world()) {
+                    return self.ask_coin_destroy(coins, online, asked, now);
                 }
                 if !online
                     .world()
@@ -343,10 +321,7 @@ impl InventoryState {
                     return Ok(());
                 }
                 let request = online.world().prepare_cursor_destruction()?;
-                ensure!(
-                    asked.ask(question(&request)),
-                    "Answer the current confirmation first"
-                );
+                asked.ask(question(&request), online.world(), now)?;
                 self.actions.auto_store = false;
                 self.actions.split = None;
                 self.actions.message.clear();
@@ -361,9 +336,7 @@ impl InventoryState {
                     .selected
                     .take()
                     .context("Select Destroy cursor item first")?;
-                if asked.question() == Some(question(&request)) {
-                    asked.withdraw();
-                }
+                asked.withdraw(question(&request));
                 request.stamp.created = std::time::Instant::now();
                 online.world().check_cursor_destruction(&request)?;
                 outbox.send(
@@ -397,13 +370,6 @@ pub(crate) fn input(
     mut buttons: Query<(&Action, &mut Node)>,
     real: crate::real_clock::RealClock,
 ) {
-    if state.destruction.selected.is_none()
-        && matches!(asked.question(), Some(Question::DestroyItem { .. }))
-        || state.destruction.coins.is_none()
-            && matches!(asked.question(), Some(Question::DestroyCoins { .. }))
-    {
-        asked.withdraw();
-    }
     // Any revision change cancels consent, even a same-definition replacement.
     let invalid = state
         .destruction
@@ -423,20 +389,16 @@ pub(crate) fn input(
         state.revision = state.revision.wrapping_add(1);
     }
     let mut action = clicks.iter().next().copied();
-    if let Some(request) = &state.destruction.selected
-        && let Some(yes) = asked.answer(question(request))
-    {
-        action = Some(if yes { Action::Confirm } else { Action::Cancel });
-    }
-    if let Some(coins) = state.destruction.coins {
-        if let Some(yes) = asked.answer(coins.question()) {
-            action = Some(if yes { Action::Confirm } else { Action::Cancel });
-        } else if action.is_none()
-            && real.now().saturating_duration_since(coins.asked_at) >= QUESTION_WAIT
-        {
-            // The program's dialog closes unanswered after 10 s, as a No.
-            action = Some(Action::Cancel);
-        }
+    let open = match (&state.destruction.selected, state.destruction.coins) {
+        (Some(request), _) => Some(question(request)),
+        (None, coins) => coins.map(CursorCoins::question),
+    };
+    if let Some(answer) = open.and_then(|question| asked.answer(question)) {
+        // The program's dialog closes unanswered after its time, as a No.
+        action = Some(match answer {
+            Answer::Yes => Action::Confirm,
+            Answer::No | Answer::TimedOut | Answer::SessionEnded => Action::Cancel,
+        });
     }
     if !invalid && let Some(action) = action {
         let result = state.destroy_action(action, &online, &outbox, &mut asked, real.now());

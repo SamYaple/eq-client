@@ -1,16 +1,12 @@
 //! Local arbitration for the worker's untagged spellbook results.
+//!
+//! The worker ends every edit it took, with the server's answer or without
+//! one, and a new admission ends the rest. So an edit has no time limit here.
 use super::Refusal;
 use eq_client_core::locks::lock;
 use eq_client_core::{BookActionStatus, ClientCommand, SpellUpdate, WorldEvent};
 use eq_client_core::{SpellbookCommand, stamp::Stamped};
-use std::{
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
-
-/// Local overdue threshold, including any preparation before submission.
-/// The worker releases its hold and reports Unconfirmed at its 30-second deadline.
-pub const BOOK_TIMEOUT: Duration = Duration::from_secs(40);
+use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub struct BookQueue {
@@ -145,7 +141,6 @@ impl BookEditReceipt {
 struct Pending {
     expected: Expected,
     session: Option<u64>,
-    since: Instant,
     unconfirmed: bool,
     acknowledged: bool,
     observed: bool,
@@ -153,23 +148,13 @@ struct Pending {
 }
 
 impl BookQueue {
-    pub fn can_edit(
-        &mut self,
-        session: Option<u64>,
-        set_step: bool,
-        now: Instant,
-    ) -> Result<(), Refusal> {
+    pub fn can_edit(&mut self, session: Option<u64>, set_step: bool) -> Result<(), Refusal> {
         if self.applying != set_step {
             return Err(Refusal::SpellSet);
         }
         self.pending.take_if(|pending| pending.session != session);
         match &self.pending {
-            Some(pending)
-                if pending.unconfirmed
-                    || now.saturating_duration_since(pending.since) >= BOOK_TIMEOUT =>
-            {
-                Err(Refusal::BookUnconfirmed)
-            }
+            Some(pending) if pending.unconfirmed => Err(Refusal::BookUnconfirmed),
             Some(_) => Err(Refusal::BookPending),
             None => Ok(()),
         }
@@ -179,13 +164,11 @@ impl BookQueue {
         &mut self,
         expected: Expected,
         session: Option<u64>,
-        now: Instant,
         receipt: Option<BookEditReceipt>,
     ) {
         self.pending = Some(Pending {
             expected,
             session,
-            since: now,
             unconfirmed: false,
             acknowledged: false,
             observed: false,

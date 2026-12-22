@@ -10,7 +10,7 @@
 //! ([`Fix::AskBeforeDeletingSpells`]).
 use super::{BookView, ScribeRefusal, SpellNames, note, prepare_scribe};
 use crate::chat::{ChatState, Said, system_line};
-use crate::confirm::{Asked, Question};
+use crate::confirm::{Answer, Asked, Question};
 use crate::hud::action_bar::{ActionRequests, BookChange};
 use crate::outbox::BookEditReceipt;
 use crate::windows::WindowId;
@@ -222,6 +222,7 @@ pub(crate) fn clicks(
             (world, &outbox),
             (requests.as_deref_mut(), &mut chat),
             &options.options.qol,
+            real.now(),
         );
     }
     // A right click lands on the place under the pointer.
@@ -470,11 +471,12 @@ fn delete_key(
     (world, outbox): (&eq_client_core::world::ClientWorld, &crate::outbox::Outbox),
     (requests, chat): (Option<&mut ActionRequests>, &mut ChatState),
     qol: &eq_client_core::qol::Settings,
+    now: std::time::Instant,
 ) {
     let refusal = if qol.on(Fix::AskBeforeDeletingSpells)
         && crate::outbox::offered(world, Capability::DeletingSpells)
     {
-        ask_deleting(hand, world, asked)
+        ask_deleting(hand, world, asked, now)
     } else {
         delete(hand, world, outbox, requests)
     };
@@ -490,15 +492,14 @@ fn ask_deleting(
     hand: &BookHand,
     world: &eq_client_core::world::ClientWorld,
     asked: &mut Asked,
+    now: std::time::Instant,
 ) -> Option<Said> {
     let chosen = hand.chosen?;
     if super::book_edit_pending(world) {
         return Some(Said::own(BUSY));
     }
-    // A question already waiting stays: this one, as when Delete is pressed
-    // again, or another, which the dialog shows until it is answered.
-    let _ = asked.ask(chosen.deleting());
-    None
+    let refusal = asked.ask(chosen.deleting(), world, now).err()?;
+    Some(Said::own(refusal.to_string()))
 }
 
 /// Follows the question whether to delete the chosen spell: takes it back
@@ -514,18 +515,18 @@ fn follow_deleting(
     if let Some(question @ Question::DeleteSpell { .. }) = asked.question()
         && hand.chosen.map(Entry::deleting) != Some(question)
     {
-        asked.withdraw();
+        asked.withdraw(question);
     }
     match hand
         .chosen
         .and_then(|chosen| asked.answer(chosen.deleting()))
     {
-        Some(true) => {
+        Some(Answer::Yes) => {
             if let Some(refusal) = delete(hand, world, outbox, requests) {
                 chat.refuse(refusal);
             }
         }
-        Some(false) => hand.chosen = None,
+        Some(_) => hand.chosen = None,
         None => (),
     }
 }

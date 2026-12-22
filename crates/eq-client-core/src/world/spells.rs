@@ -139,9 +139,9 @@ impl ClientWorld {
                     player.memorized_spells.get(usize::from(gem)) == Some(&Some(spell))
                 })
             {
-                self.casting.gem_submitted(gem, spell, now);
+                self.casting.gems.submitted(Some(gem), spell, now);
             } else if let Some(spell) = spell_id.filter(|_| gem.is_none()) {
-                self.casting.other_submitted(spell);
+                self.casting.gems.submitted(None, spell, now);
             }
             self.casting.pend(spell_id);
         } else {

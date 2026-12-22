@@ -15,6 +15,7 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | --- | --- | --- |
 | `camera-through-no-hit` | Permissive | The camera passes through placed models the player walks through; the original's camera stops at them |
 | `carried-light-floor` | Permissive | Indoors, with infravision or ultravision, carrying a light does not dim the vision's own light |
+| `skill-reply-limit` | Permissive | A beg or pick pocket the server never answers holds spells and items for 10 seconds at most; the original holds them until the answer |
 | `unread-resist-left-out` | Stricter | Lava and cold damage is worked out without a resist change the client cannot read: more damage than the original's where that is a bonus, less where it is a penalty; each time is counted in the gap log |
 | `rune-absorbs-unmodelled` | Stricter | Cold damage is reported without taking rune absorbs off; the server applies its own |
 | `report-words-sent` | Permissive | `/bugreport` and `/feedback` with words send them at once; the original opens the window and ignores the words |

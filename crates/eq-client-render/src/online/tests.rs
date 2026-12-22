@@ -220,7 +220,7 @@ fn a_resumed_admission_keeps_manual_book_ownership_until_the_worker_result() {
     }
 
     assert_eq!(
-        outbox.begin_spell_set(state.world(), std::time::Instant::now()),
+        outbox.begin_spell_set(state.world()),
         Err(Refusal::BookUnconfirmed)
     );
     apply(
@@ -230,10 +230,7 @@ fn a_resumed_admission_keeps_manual_book_ownership_until_the_worker_result() {
         &NoSpells,
         Some(&outbox),
     );
-    assert_eq!(
-        outbox.begin_spell_set(state.world(), std::time::Instant::now()),
-        Ok(())
-    );
+    assert_eq!(outbox.begin_spell_set(state.world()), Ok(()));
 }
 
 #[test]
@@ -1368,8 +1365,8 @@ fn only_own_death_disables_targeting_and_zone_entry_clears_death() {
     assert!(notices[0].1.message.text.contains("server code -7"));
     assert_eq!(world(&app).spell_book().unwrap().slots()[0], Some(42));
     assert_eq!(
-        world(&app).casting().cooldowns.remaining(42, now),
-        std::time::Duration::from_secs(10)
+        world(&app).casting().gem_wait(0, 42, None, now),
+        Some(std::time::Duration::from_secs(10))
     );
     for (current, maximum, percent) in [(34, 34, 100), (17, 34, 50), (35, 34, 100)] {
         sender

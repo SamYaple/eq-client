@@ -45,6 +45,7 @@ fn app_queued(level: u8, room: usize) -> (App, Receiver<ClientCommand>, [Entity;
         .add_systems(
             Update,
             (
+                confirm::settle,
                 confirm::buttons,
                 command,
                 crate::outbox::show,
@@ -250,9 +251,8 @@ fn no_the_time_running_out_and_the_session_ending_send_nothing() {
     ask(&mut app, "/surname Exemplum");
     app.update();
     assert_eq!(question(&app), Some(Question::Surname));
-    let mut pending = app.world_mut().resource_mut::<Pending>();
-    let asked = &mut pending.asking.as_mut().unwrap().2;
-    *asked -= QUESTION_WAIT;
+    let wait = Question::Surname.wait().unwrap();
+    app.world_mut().resource_mut::<Asked>().age(wait);
     app.update();
     assert_eq!(question(&app), None);
     clicks::click(&mut app, yes);
@@ -277,8 +277,8 @@ fn one_question_at_a_time() {
     ask(&mut app, "/surname Exemplum");
     ask(&mut app, "/surname Other");
     assert_eq!(
-        app.world().resource::<Pending>().asking.as_ref().unwrap().0,
-        "Exemplum"
+        app.world().resource::<Pending>().asking.as_deref(),
+        Some("Exemplum")
     );
     assert_eq!(lines(&app).len(), 1);
     assert!(receiver.try_recv().is_err());

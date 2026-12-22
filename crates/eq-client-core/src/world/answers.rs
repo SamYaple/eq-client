@@ -1019,14 +1019,7 @@ impl ClientWorld {
             } => {
                 if self.connected {
                     // The stop also resets the gems' timers (6.542).
-                    if let Some(player) = &self.player {
-                        self.casting
-                            .cooldowns
-                            .song_stopped(&player.memorized_spells);
-                        if let Some(clocks) = &mut self.casting.gem_clocks {
-                            clocks.song_stopped(spells);
-                        }
-                    }
+                    self.casting.gems.song_stopped(spells);
                     news.notices.push(Notice::SongStopped {
                         spell_id: *spell_id,
                         string_id: *string_id,

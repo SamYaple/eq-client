@@ -12,7 +12,6 @@ struct Harness {
     online: OnlineState,
     outbox: Outbox,
     sent: Receiver<ClientCommand>,
-    now: Instant,
 }
 
 impl Harness {
@@ -35,18 +34,11 @@ impl Harness {
             online,
             outbox: Outbox::new(Some(queue)),
             sent,
-            now: Instant::now(),
         }
     }
 
     fn start(&self, target: Gems) -> anyhow::Result<Apply> {
-        Apply::start(
-            "Travel".into(),
-            target,
-            self.online.world(),
-            &self.outbox,
-            Instant::now(),
-        )
+        Apply::start("Travel".into(), target, self.online.world(), &self.outbox)
     }
 
     fn tick(&self, active: &mut Apply) -> Option<String> {
@@ -55,7 +47,7 @@ impl Harness {
             &self.outbox,
             None,
             &SpellNames::default(),
-            self.now,
+            Instant::now(),
         );
         if result.is_some() {
             self.outbox.end_spell_set();
@@ -231,7 +223,7 @@ fn refusal_timeout_and_resets_end_without_another_mutation() {
                 "Server refused"
             }
             "silence" => {
-                h.now += STEP_TIMEOUT;
+                h.status(BookActionStatus::Unconfirmed);
                 "No confirmation for gem 2."
             }
             "reset" => {
@@ -331,9 +323,8 @@ fn manual_forgets_serialize_and_apply_waits_for_the_exact_gem() {
 }
 
 #[test]
-fn an_expired_forget_still_blocks_edits_until_the_late_reply_or_admission() {
+fn a_forget_the_broken_link_left_open_still_blocks_edits_until_the_late_reply_or_admission() {
     use crate::outbox::Refusal;
-    use std::time::Duration;
     for new_admission in [false, true] {
         let mut h = Harness::new(layout(Some(42), Some(73), None));
         let target = layout(None, None, Some(42));
@@ -345,11 +336,9 @@ fn an_expired_forget_still_blocks_edits_until_the_late_reply_or_admission() {
         if !new_admission {
             h.update(3, 42, 2);
         }
+        h.outbox.interrupt_book(h.online.world().session_id());
         assert_eq!(
-            h.outbox.begin_spell_set(
-                h.online.world(),
-                h.now + STEP_TIMEOUT + Duration::from_secs(1)
-            ),
+            h.outbox.begin_spell_set(h.online.world()),
             Err(Refusal::BookUnconfirmed),
         );
         h.quiet();

@@ -2,7 +2,7 @@
 //! and confirmation bind the canonical member, actor, guild and admission;
 //! only a subsequent received roster change establishes an effect.
 use crate::{
-    confirm::{Asked, Question},
+    confirm::{Answer, Asked, Question},
     online::OnlineState,
     outbox::Outbox,
     theme::{self, Size},
@@ -25,6 +25,21 @@ pub(crate) enum Action {
 }
 
 impl Action {
+    /// What the dialog asks before it is done to this member.
+    fn question(self, name: &str) -> String {
+        match self {
+            Self::Remove => format!(
+                "Remove {name} from your guild? Choose Yes to request removal of this exact member, or No to cancel."
+            ),
+            Self::Promote => format!(
+                "Offer {name} the Officer rank? They must accept the promotion. Choose Yes to send the offer, or No to cancel."
+            ),
+            Self::Demote => format!(
+                "Demote {name} from Officer to Member? Choose Yes to request this rank change, or No to cancel."
+            ),
+        }
+    }
+
     const fn label(self) -> &'static str {
         match self {
             Self::Remove => "Remove member",
@@ -150,23 +165,12 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub(crate) fn question(&self, id: u64) -> String {
-        self.asking.as_ref().filter(|ticket| ticket.id == id).map_or_else(String::new, |ticket| {
-            let name = &ticket.selected.member;
-            match ticket.action {
-                Action::Remove => format!("Remove {name} from your guild? Choose Yes to request removal of this exact member, or No to cancel."),
-                Action::Promote => format!("Offer {name} the Officer rank? They must accept the promotion. Choose Yes to send the offer, or No to cancel."),
-                Action::Demote => format!("Demote {name} from Officer to Member? Choose Yes to request this rank change, or No to cancel."),
-            }
-        })
-    }
-
     fn reason(&self, world: &ClientWorld, action: Action) -> Result<(), &'static str> {
         if self.pending.is_some() {
             return Err("Waiting for the previous guild request; no retry is sent.");
         }
         if self.asking.is_some() {
-            return Err("Answer the current confirmation first.");
+            return Err(crate::confirm::BUSY);
         }
         let selected = self
             .selected
@@ -180,10 +184,7 @@ impl State {
             let question = Question::GuildManagement {
                 request_id: ticket.id,
             };
-            if asked.question() == Some(question) {
-                asked.withdraw();
-            }
-            let _ = asked.answer(question);
+            asked.withdraw(question);
         }
     }
 
@@ -231,23 +232,25 @@ impl State {
         }
     }
 
-    fn begin(&mut self, world: &ClientWorld, asked: &mut Asked, action: Action) {
+    fn begin(&mut self, world: &ClientWorld, asked: &mut Asked, action: Action, now: Instant) {
         if let Err(reason) = self.reason(world, action) {
             self.note = reason.into();
             return;
         }
+        let selected = self.selected.clone().expect("eligible selection");
         self.serial = self.serial.wrapping_add(1);
         let question = Question::GuildManagement {
             request_id: self.serial,
         };
-        if asked.has_pending_answer() || !asked.ask(question) {
-            self.note = "Answer the existing question first.".into();
+        let words = action.question(&selected.member);
+        if let Err(busy) = asked.ask_in(words, question, world, now) {
+            self.note = busy.to_string();
             return;
         }
         self.asking = Some(Ticket {
             id: self.serial,
             action,
-            selected: self.selected.clone().expect("eligible selection"),
+            selected,
         });
         self.note = "Confirm the named member and action, or choose No to cancel.".into();
     }
@@ -256,13 +259,13 @@ impl State {
         let Some(ticket) = &self.asking else {
             return;
         };
-        let Some(yes) = asked.answer(Question::GuildManagement {
+        let Some(answer) = asked.answer(Question::GuildManagement {
             request_id: ticket.id,
         }) else {
             return;
         };
         let ticket = self.asking.take().expect("answer owns ticket");
-        if !yes {
+        if answer != Answer::Yes {
             self.note = "Cancelled; no guild request sent.".into();
             return;
         }
@@ -418,7 +421,7 @@ pub(crate) fn input(
         }
     }
     for action in actions.iter() {
-        state.begin(world, &mut asked, *action);
+        state.begin(world, &mut asked, *action, now);
     }
     state.answer(world, &mut asked, &outbox, now);
 }

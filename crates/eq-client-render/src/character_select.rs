@@ -84,13 +84,13 @@ pub(super) fn update(
                 .map(crate::character_delete::question)
                 != Some(question))
     {
-        asked.withdraw();
+        asked.withdraw(question);
     }
     if let Some(request) = online.deletion.prompt().cloned() {
         if !visible {
             online.deletion.cancel(&request);
-        } else if let Some(yes) = asked.answer(crate::character_delete::question(&request)) {
-            if yes {
+        } else if let Some(answer) = asked.answer(crate::character_delete::question(&request)) {
+            if answer == crate::confirm::Answer::Yes {
                 if let Err(error) =
                     online.submit_character_deletion(&request, request.name(), &outbox)
                 {
@@ -197,8 +197,12 @@ pub(super) fn update(
     if ask_delete && !editor.active() {
         match online.prepare_character_deletion() {
             Ok(request) => {
-                if !asked.ask(crate::character_delete::question(&request)) {
+                let question = crate::character_delete::question(&request);
+                if let Err(busy) = asked.ask(question, online.world(), clock.now()) {
                     online.deletion.cancel(&request);
+                    if let Some(selection) = online.selection.as_mut() {
+                        selection.message = busy.to_string();
+                    }
                 }
             }
             Err(error) => {

@@ -211,26 +211,6 @@ fn received_sale_rounding_to_zero_keeps_the_numeric_formatter() {
 }
 
 #[test]
-fn practice_bookkeeping_does_not_invent_chat() {
-    use eq_client_core::training::PracticeUpdate;
-    for update in [
-        PracticeUpdate::Requested {
-            skill: 0,
-            estimated_cost: 0,
-        },
-        PracticeUpdate::SkillRaised { skill: 0, value: 1 },
-        PracticeUpdate::Unanswered { skill: 0 },
-        PracticeUpdate::OutcomeUnknown {
-            skill: 100,
-            estimated_cost: 10,
-        },
-        PracticeUpdate::PointsUncertain,
-    ] {
-        assert_eq!(wording(&Notice::TrainingPractice(update), None), Vec::new());
-    }
-}
-
-#[test]
 fn mac_language_training_says_the_programs_lines() {
     // Synthetic stand-ins for 0x327d, 0x327e, 0x2f21, 0x2f22, 0x2f23,
     // language 5's name (0xc84) and the common tongue's two (0xc29,

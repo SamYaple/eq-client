@@ -27,7 +27,7 @@
 //! same flow runs there (inferred).
 use crate::{
     chat::{ChatState, Said, system_line},
-    confirm::{Asked, Question},
+    confirm::{Answer, Asked, Question},
     hud::messages::Messages,
     online::OnlineState,
     outbox::Outbox,
@@ -35,7 +35,6 @@ use crate::{
 use bevy::prelude::*;
 use eq_client_core::{Capability, ClientCommand};
 use eq_client_core::{names::NameCommand, stamp::Stamp};
-use std::time::{Duration, Instant};
 
 /// The level under which the program refuses.
 const LEVEL: u8 = 20;
@@ -43,8 +42,6 @@ const LEVEL: u8 = 20;
 const TOO_LONG: usize = 0x20;
 /// The longest word the program's 20-byte buffer keeps.
 const LONGEST: usize = 19;
-/// How long the question stays open.
-pub(crate) const QUESTION_WAIT: Duration = Duration::from_secs(10);
 /// The colour of the program's surname lines.
 const LINE_TYPE: u32 = 15;
 /// Under level 20.
@@ -99,20 +96,15 @@ fn cut(word: &str) -> &str {
 /// The surname the question asks about, waiting for its answer.
 #[derive(Resource, Default)]
 pub(crate) struct Pending {
-    /// The word, the admission it was asked in, and when.
-    pub(crate) asking: Option<(String, u64, Instant)>,
+    /// The word.
+    pub(crate) asking: Option<String>,
 }
 
-impl Pending {
-    /// What the question says: 0x235a with the word.
-    pub(crate) fn question(&self, messages: Option<&Messages>) -> String {
-        let Some((word, ..)) = &self.asking else {
-            return String::new();
-        };
-        messages
-            .and_then(|messages| messages.formatted(QUESTION, std::slice::from_ref(word)))
-            .unwrap_or_else(|| format!("Take {word} as your surname?"))
-    }
+/// What the question says: 0x235a with the word.
+fn question(word: &String, messages: Option<&Messages>) -> String {
+    messages
+        .and_then(|messages| messages.formatted(QUESTION, std::slice::from_ref(word)))
+        .unwrap_or_else(|| format!("Take {word} as your surname?"))
 }
 
 /// What a `/surname` does, by the program's order.
@@ -156,33 +148,22 @@ pub(crate) fn command(
 ) {
     let messages = messages.as_deref();
     let world = online.world();
-    // The question's answer, its time running out, or its session ending.
-    if let Some((word, session_id, since)) = pending.asking.clone() {
-        if let Some(yes) = dialog.answer(Question::Surname) {
-            pending.asking = None;
-            if yes && world.session_id() == Some(session_id) {
-                let sent = outbox.send(
-                    world,
-                    ClientCommand::Name(
-                        Stamp::now(session_id).on(NameCommand::SetSurname { surname: word }),
-                    ),
-                );
-                if sent.is_ok() {
-                    chat.history.push(system_line(line(
-                        SENT,
-                        "Your surname request was sent.",
-                        messages,
-                    )));
-                }
-            }
-        } else if real.now().saturating_duration_since(since) >= QUESTION_WAIT
-            || world.session_id() != Some(session_id)
-        {
-            if dialog.question() == Some(Question::Surname) {
-                dialog.withdraw();
-            }
-            pending.asking = None;
-        }
+    if let Some(answer) = dialog.answer(Question::Surname)
+        && let Some(surname) = pending.asking.take()
+        && answer == Answer::Yes
+        && let Some(session_id) = world.session_id()
+        && outbox
+            .send(
+                world,
+                ClientCommand::Name(Stamp::now(session_id).on(NameCommand::SetSurname { surname })),
+            )
+            .is_ok()
+    {
+        chat.history.push(system_line(line(
+            SENT,
+            "Your surname request was sent.",
+            messages,
+        )));
     }
     let Some(words) = chat.surname_asked.take() else {
         return;
@@ -206,13 +187,10 @@ pub(crate) fn command(
             .history
             .push(system_line(Said::own(said).typed(LINE_TYPE))),
         Outcome::Ask(surname) => {
-            let Some(session_id) = world.session_id() else {
-                return;
-            };
-            if pending.asking.is_none() && dialog.ask(Question::Surname) {
-                pending.asking = Some((surname, session_id, real.now()));
-            } else {
-                chat.refuse(Said::own("Answer the open question first."));
+            let words = question(&surname, messages);
+            match dialog.ask_in(words, Question::Surname, world, real.now()) {
+                Ok(()) => pending.asking = Some(surname),
+                Err(busy) => chat.refuse(Said::own(busy.to_string())),
             }
         }
     }

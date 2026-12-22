@@ -16,7 +16,7 @@ use eq_client_core::{
 };
 
 use crate::{
-    confirm::{Asked, Question},
+    confirm::{Answer, Asked, Question},
     online::OnlineState,
     options::OptionsState,
     outbox::Outbox,
@@ -472,17 +472,15 @@ pub(crate) fn input(
     if let Some(key) = purchases.asking {
         let question = Question::Purchase(key);
         let open = shown.displayed(sold_in(key.purchase));
-        if let Some(confirmed) = asked.answer(question) {
+        if let Some(answer) = asked.answer(question) {
             purchases.asking = None;
-            if confirmed && open {
+            if answer == Answer::Yes && open {
                 purchases.submit(&mut online, &outbox, key, real.now());
             }
             return;
         }
         if !open || !current(online.world(), key) {
-            if asked.question() == Some(question) {
-                asked.withdraw();
-            }
+            asked.withdraw(question);
             purchases.asking = None;
         }
     }
@@ -496,8 +494,14 @@ pub(crate) fn input(
     {
         if options.on(unasked(key.purchase)) {
             purchases.submit(&mut online, &outbox, key, real.now());
-        } else if asked.ask(Question::Purchase(key)) {
-            purchases.asking = Some(key);
+        } else {
+            match asked.ask(Question::Purchase(key), online.world(), real.now()) {
+                Ok(()) => purchases.asking = Some(key),
+                Err(busy) => {
+                    let window = sold_in(key.purchase);
+                    purchases.feedback = Some((key.session, window, busy.to_string()));
+                }
+            }
         }
     }
 }

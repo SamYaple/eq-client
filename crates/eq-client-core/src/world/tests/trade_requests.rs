@@ -4,7 +4,10 @@ use crate::{
     merchant::{MerchantAnswer, MerchantUpdate},
     world::{Asked, Goods, Request, Stage, TradeNews},
 };
-use eq_network_game::stamp::{Admitted, Stamp};
+use eq_network_game::{
+    stamp::{Admitted, Stamp},
+    waits::{RequestWait, WaitState, WaitedRequest},
+};
 
 const MERCHANT: u16 = 8;
 
@@ -135,7 +138,7 @@ fn only_the_answer_to_a_trade_ends_it() {
 }
 
 #[test]
-fn an_unanswered_trade_holds_the_next_back_and_can_still_be_answered() {
+fn an_unanswered_trade_holds_nothing_back_and_can_still_be_answered() {
     let mut world = trading(Goods::Ware(3));
     let silence = || MerchantAnswer::Unanswered {
         reason: "unknown".into(),
@@ -147,12 +150,54 @@ fn an_unanswered_trade_holds_the_next_back_and_can_still_be_answered() {
         Some(TradeNews::Unanswered)
     );
     assert_eq!(stage(&world, Asked::Trade), Some(Stage::Unanswered));
-    assert!(world.busy());
+    assert!(!world.trade_pending());
     assert_eq!(
         game(&mut world, bought(3, 2)).merchant_trade,
         Some(TradeNews::Answered)
     );
     assert_eq!(stage(&world, Asked::Trade), None);
+}
+
+#[test]
+fn a_trade_the_session_gives_up_is_over_but_not_one_made_since() {
+    let settled = |session_id| {
+        WorldEvent::RequestWait(Admitted {
+            session_id,
+            event: RequestWait {
+                request: WaitedRequest::MerchantTrade,
+                state: WaitState::Settled,
+            },
+        })
+    };
+    let silent = || {
+        let mut world = trading(Goods::Ware(3));
+        let silence = MerchantAnswer::Unanswered {
+            reason: "unknown".into(),
+        };
+        game(&mut world, answer(1, silence));
+        world
+    };
+    let mut world = silent();
+    assert_eq!(game(&mut world, settled(9)).merchant_trade, None);
+    assert_eq!(stage(&world, Asked::Trade), Some(Stage::Unanswered));
+    assert_eq!(
+        game(&mut world, settled(1)).merchant_trade,
+        Some(TradeNews::GivenUp)
+    );
+    assert_eq!(stage(&world, Asked::Trade), None);
+
+    // The word on the first trade comes while the next one waits.
+    let mut world = silent();
+    world.asked(
+        Stamp::now(1),
+        Request::Trade {
+            merchant_id: MERCHANT,
+            goods: Goods::Carried(23),
+            quantity: 1,
+        },
+    );
+    assert_eq!(game(&mut world, settled(1)).merchant_trade, None);
+    assert!(world.trade_pending());
 }
 
 #[test]
