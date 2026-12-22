@@ -26,6 +26,9 @@ struct BaseLight {
 // Bindless: every surface's values in one array, found through the
 // material's slot, so the surfaces draw in batches.
 struct BaseLightIndices {
+    // The standard material's entries, in the table only so that they are
+    // freed (BaseLight in rich_light.rs).
+    standard: array<u32, 50>,
     material: u32,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<storage> base_light_indices: array<BaseLightIndices>;

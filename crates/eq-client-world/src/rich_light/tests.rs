@@ -6,6 +6,8 @@ use eq_client_core::{
 };
 use eq_client_state::online::testing as session;
 
+mod release;
+
 #[test]
 fn the_base_lifts_every_vertex_by_a_little_of_the_zone_ambient() {
     let inputs = lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None);

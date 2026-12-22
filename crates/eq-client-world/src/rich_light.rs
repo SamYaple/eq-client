@@ -150,9 +150,15 @@ pub type RichMaterial = ExtendedMaterial<StandardMaterial, BaseLight>;
 /// The rich material's own values. Bindless where the GPU allows, as
 /// Bevy's standard material is, so the zone's thousands of surfaces draw
 /// in batches rather than one by one (each surface keeps its own material).
+///
+/// The index table also covers the standard material's bindings (0 to 49),
+/// although only the last entry is this type's own. Bevy 0.19 frees a
+/// material's textures by searching the tables in the wrong direction, which
+/// finds only what the last table covers. With a table of 50 alone, no
+/// texture of a rich material ever left the GPU, so each zone's stayed.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 #[data(50, BaseLightUniform, binding_array(101))]
-#[bindless(index_table(range(50..51), binding(100)))]
+#[bindless(index_table(range(0..51), binding(100)))]
 pub struct BaseLight {
     /// The base light's tint.
     pub tint: LinearRgba,

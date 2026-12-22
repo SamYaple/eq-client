@@ -1,0 +1,1 @@
+- Free a zone's textures from graphics memory when leaving it with Rich Lighting on. Each zone change had kept them, about 110 MB each time.

@@ -400,6 +400,20 @@ loose or archived cue and starting its decoder. Missing cues count as reads
 only. Parallel jobs can span several frames and their sum can exceed frame
 time. These measurements exclude playback, queuing and the initial bank scan.
 
+To look for leaks in a long session, set `EQ_COUNTERS` to a new file in an
+existing directory before starting the viewer. The viewer appends one JSON
+line a minute, or every `EQ_COUNTERS_SECONDS` whole seconds. Each line holds
+the time, the zone and the frame times since the line before. It counts the
+entities of the main and render worlds by component, the assets in each
+collection and the GPU objects the viewer still holds, and gives the GPU
+memory allocated and reserved. A null value marks an unavailable count.
+Compare lines from equal situations, such as the same place in the same zone
+after equal loading, since a first visit fills caches. Process memory and
+handles are not included: sample them from outside and join the rows by
+`unix_ms`. Counting walks every entity type once per line and shows in that
+frame's time. The file contains no chat, names of characters or packet
+contents.
+
 These choices take effect in the current session. Controls are unavailable where
 their required session feature is absent. Walk While Winded, Move While
 Feigned, Stay Sitting When Hit, Memorize Without Sitting, Run a Little

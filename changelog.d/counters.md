@@ -1,0 +1,1 @@
+- Set `EQ_COUNTERS` to a new file to record entity, asset, GPU object and GPU memory counts once a minute, to find leaks in long sessions.
