@@ -1,7 +1,7 @@
 //! Installed or explicitly local precipitation for the gameplay camera. Zone authority lives in
 //! [`ClientWorld`]. This module only chooses how to draw it.
 use super::{OrbitCamera, SceneInfo, online::OnlineState, options::OptionsState};
-use bevy::{mesh::Indices, prelude::*};
+use bevy::prelude::*;
 use eq_client_assets::precipitation::KINDS;
 mod installed;
 use eq_client_core::{clock::Weather, qol::Fix, world::ClientWorld};
@@ -101,41 +101,6 @@ impl Default for Field {
 }
 
 pub(super) use eq_client_world::weather::Cover;
-
-#[derive(Default)]
-struct Quads {
-    positions: Vec<[f32; 3]>,
-    colors: Vec<[f32; 4]>,
-    indices: Vec<u32>,
-    uvs: Vec<[f32; 2]>,
-}
-
-impl Quads {
-    /// One sprite from its corners: top left, top right, bottom right and
-    /// bottom left, as the texture sits on it.
-    fn push_corners(
-        &mut self,
-        corners: [Vec3; 4],
-        color: [f32; 4],
-        [left, top, right, bottom]: [f32; 4],
-    ) {
-        self.uvs
-            .extend([[left, top], [right, top], [right, bottom], [left, bottom]]);
-        let first = u32::try_from(self.positions.len()).expect("bounded weather mesh");
-        self.positions
-            .extend(corners.map(|corner| corner.to_array()));
-        self.colors.extend([color; 4]);
-        self.indices
-            .extend([0, 1, 2, 0, 2, 3].map(|index| first + index));
-    }
-
-    fn write(self, mesh: &mut Mesh) {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.colors);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
-        mesh.insert_indices(Indices::U32(self.indices));
-    }
-}
 
 /// Keep native emission rules for both installed sprites and the explicitly
 /// local absent-install presentation, with one lifecycle and one particle pool.

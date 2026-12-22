@@ -1,4 +1,4 @@
-use super::Drawn;
+use crate::sprites::Sprites;
 use bevy::prelude::debug;
 
 /// Report state changes only; a waiting or visible particle spans many frames.
@@ -22,8 +22,8 @@ impl EffectReport {
     }
 }
 
-pub(super) fn draw_decision(mesh: Option<&Drawn>, particles: usize) -> &'static str {
-    if mesh.is_some_and(|m| m.shown) {
+pub(super) fn draw_decision(mesh: Option<&Sprites>, particles: usize) -> &'static str {
+    if mesh.is_some_and(Sprites::shown) {
         "mesh_visible"
     } else if particles > 0 {
         "particles_without_visible_mesh"

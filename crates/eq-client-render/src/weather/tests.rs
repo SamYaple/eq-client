@@ -197,6 +197,33 @@ fn weather_mesh_follows_scene_option_and_server_lifetime_whatever_the_sky() {
     assert_eq!(meshes(&mut app), Vec::<Handle<Mesh>>::new());
 }
 
+/// Drops out of view, or the last of a shower, leave particles but nothing
+/// to draw.
+#[test]
+fn rain_out_of_view_hides_without_emptying_its_mesh() {
+    let mut app = weather_app();
+    app.add_systems(Update, update);
+    news(
+        &mut app,
+        WorldEvent::Weather(Weather::Rain { intensity: 100 }),
+    );
+    let mut look = |far| {
+        let world = app.world_mut();
+        *world.query::<&mut Projection>().single_mut(world).unwrap() =
+            Projection::Perspective(PerspectiveProjection { far, ..default() });
+        app.update();
+        let world = app.world_mut();
+        let (mesh, shown) = world
+            .query::<(&Mesh3d, Option<&Visibility>)>()
+            .single(world)
+            .unwrap();
+        let mesh = world.resource::<Assets<Mesh>>().get(&mesh.0).unwrap();
+        assert!(mesh.count_vertices() > 0, "an empty mesh is extracted");
+        shown != Some(&Visibility::Hidden)
+    };
+    assert_eq!([1000.0, 1.0, 1000.0].map(&mut look), [true, false, true]);
+}
+
 #[test]
 fn rejected_transfer_in_one_receive_batch_discards_the_old_weather_layer() {
     use crate::online::{Updates, receive};

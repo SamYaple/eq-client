@@ -7,7 +7,7 @@ use crate::{
     character,
     online::{OnlineState, testing},
 };
-use bevy::ecs::system::RunSystemOnce;
+use bevy::{camera::visibility::NoFrustumCulling, ecs::system::RunSystemOnce};
 use eq_client_core::{
     Death, SpawnKind, SpellEffect, WorldEvent,
     combat::{Damage, DamageOutcome},

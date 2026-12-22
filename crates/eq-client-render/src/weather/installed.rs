@@ -1,11 +1,12 @@
 //! Installed precipitation, scoped to the current scene/admission.
+use super::COLORS;
 use super::emission::{Particles, Request};
-use super::{COLORS, Quads};
-use crate::{SceneInfo, ViewerSettings, background::Background};
-use bevy::{
-    asset::RenderAssetUsages, camera::visibility::NoFrustumCulling, light::NotShadowCaster,
-    mesh::PrimitiveTopology, picking::Pickable, prelude::*,
+use crate::{
+    SceneInfo, ViewerSettings,
+    background::Background,
+    sprites::{Quads, Sprites},
 };
+use bevy::{asset::RenderAssetUsages, light::NotShadowCaster, picking::Pickable, prelude::*};
 use eq_client_assets::precipitation::{self, Appearance, Definitions, Falling, Kind};
 use eq_client_core::movement::CollisionWorld;
 use std::path::{Path, PathBuf};
@@ -22,8 +23,8 @@ pub(super) struct Runtime {
     read: Background<std::io::Result<Option<Definitions>>>,
     state: State,
     particles: Particles,
-    drawn: Vec<Drawn>,
-    materials: Vec<Handle<StandardMaterial>>,
+    /// Each texture's material, and its sprites once it has any.
+    batches: Vec<(Handle<StandardMaterial>, Option<Sprites>)>,
 }
 #[derive(Default)]
 enum State {
@@ -33,21 +34,13 @@ enum State {
     Ready(Box<Definitions>),
     Failed,
 }
-struct Drawn {
-    entity: Entity,
-    mesh: Handle<Mesh>,
-    texture: usize,
-}
 
 impl Runtime {
     pub(super) fn clear(&mut self, commands: &mut Commands) {
-        self.hide(commands);
-        *self = Self::default();
-    }
-    fn hide(&mut self, commands: &mut Commands) {
-        for drawn in self.drawn.drain(..) {
-            commands.entity(drawn.entity).despawn();
+        for sprites in self.batches.drain(..).filter_map(|(_, drawn)| drawn) {
+            commands.entity(sprites.entity).despawn();
         }
+        *self = Self::default();
     }
     fn prepare(
         &mut self,
@@ -126,19 +119,20 @@ impl Runtime {
         let State::Ready(definitions) = &self.state else {
             return;
         };
-        if self.materials.is_empty() {
-            self.materials = definitions
+        if self.batches.is_empty() {
+            self.batches = definitions
                 .textures
                 .iter()
                 .map(|pixels| {
                     let image = images.add(image(pixels));
-                    materials.add(StandardMaterial {
+                    let material = materials.add(StandardMaterial {
                         base_color_texture: Some(image),
                         alpha_mode: AlphaMode::Blend,
                         cull_mode: None,
                         unlit: true,
                         ..default()
-                    })
+                    });
+                    (material, None)
                 })
                 .collect();
         }
@@ -148,44 +142,19 @@ impl Runtime {
         let scalar = forward.x.atan2(-forward.z) * 512.0 / std::f32::consts::TAU;
         self.particles
             .step(definitions, request, camera.translation, scalar, world, dt);
-        if self.particles.active.is_empty() {
-            self.hide(commands);
-            return;
-        }
-        let batches = geometry(&self.particles, definitions, camera, projection, pixels);
-        for (texture, quads) in batches.into_iter().enumerate() {
-            let Some(material) = self.materials.get(texture) else {
-                continue;
-            };
-            if let Some(old) = self.drawn.iter().find(|old| old.texture == texture) {
-                if let Some(mut mesh) = meshes.get_mut(&old.mesh) {
-                    quads.write(&mut mesh);
-                }
-                commands
-                    .entity(old.entity)
-                    .insert(Transform::from_translation(camera.translation));
-            } else if !quads.indices.is_empty() {
-                let mut mesh = Mesh::new(
-                    PrimitiveTopology::TriangleList,
-                    RenderAssetUsages::default(),
-                );
-                quads.write(&mut mesh);
-                let mesh = meshes.add(mesh);
-                let entity = commands
-                    .spawn((
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(material.clone()),
-                        Transform::from_translation(camera.translation),
-                        NoFrustumCulling,
-                        NotShadowCaster,
-                        Pickable::IGNORE,
-                    ))
-                    .id();
-                self.drawn.push(Drawn {
-                    entity,
-                    mesh,
-                    texture,
-                });
+        let quads = geometry(&self.particles, definitions, camera, projection, pixels);
+        let place = Transform::from_translation(camera.translation);
+        for ((material, drawn), quads) in self.batches.iter_mut().zip(quads) {
+            Sprites::draw(drawn, quads, commands, meshes, || {
+                Some((
+                    MeshMaterial3d(material.clone()),
+                    place,
+                    NotShadowCaster,
+                    Pickable::IGNORE,
+                ))
+            });
+            if let Some(sprites) = drawn {
+                commands.entity(sprites.entity).insert(place);
             }
         }
     }
@@ -252,11 +221,12 @@ fn geometry(
         let Some(color) = COLORS.get(drop.kind).copied() else {
             continue;
         };
-        batch.push_corners(
+        let [left, top, right, bottom] = appearance.uv(drop.age);
+        batch.push(
             corners(appearance, camera, drop.position, pixels)
                 .map(|corner| corner - camera.translation),
+            [[left, top], [right, top], [right, bottom], [left, bottom]],
             color,
-            appearance.uv(drop.age),
         );
     }
     batches

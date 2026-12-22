@@ -4,11 +4,12 @@
 //! 6.224 and 6.226). Each running emitter is one mesh of camera-facing
 //! quads, rebuilt every frame from particles kept on the CPU. Nothing here
 //! sends anything.
-use bevy::{asset::RenderAssetUsages, camera::visibility::NoFrustumCulling, prelude::*};
+use bevy::{asset::RenderAssetUsages, prelude::*};
 use eq_client_assets::spells::effects::{Emitter, ImageFamily, Placement, SpellEffects};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use super::background::Background;
+use super::sprites::{Quads, Sprites};
 
 pub(super) mod actor;
 pub(super) mod ambient;
@@ -131,18 +132,7 @@ struct Spray {
     until: Option<f32>,
     particles: Particles,
     /// The entity drawing it, once its image is ready and it has a particle.
-    drawn: Option<Drawn>,
-}
-
-/// A spray's entity and mesh.
-struct Drawn {
-    entity: Entity,
-    mesh: Handle<Mesh>,
-    /// Whether it shows. A spray with no particles is hidden rather than
-    /// emptied: Bevy 0.19's mesh allocator skips a mesh with no vertex data
-    /// (`bevy_render` `mesh/allocator.rs:374`) but still copies it
-    /// (`allocator.rs:423`), logging a use-after-free error each frame.
-    shown: bool,
+    drawn: Option<Sprites>,
 }
 
 /// Loads the installation's effect files off the frame thread, once.
@@ -534,86 +524,14 @@ fn draw(
     (opacity, near): (f32, Option<(Vec3, f32)>),
 ) {
     let quads = spray.particles.quads(&spray.emitter, facing, opacity, near);
-    let Some(drawn) = &mut spray.drawn else {
-        if let Some(material) =
-            particles.material(spray.family, &spray.emitter.image, materials, images)
-            && let Some(mesh) = spray_mesh(quads)
-        {
-            let mesh = meshes.add(mesh);
-            let entity = commands
-                .spawn((
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(material),
-                    Transform::IDENTITY,
-                    // The mesh moves every frame, so its first bounds say nothing.
-                    NoFrustumCulling,
-                    layers.clone(),
-                ))
-                .id();
-            spray.drawn = Some(Drawn {
-                entity,
-                mesh,
-                shown: true,
-            });
-        }
-        return;
-    };
-    let frame = Frame::of(drawn.shown, !quads.indices.is_empty());
-    if frame.rewrite
-        && let Some(mut mesh) = meshes.get_mut(&drawn.mesh)
-    {
-        rewrite(&mut mesh, quads);
-    }
-    if let Some(visibility) = frame.visibility {
-        drawn.shown = visibility != Visibility::Hidden;
-        commands.entity(drawn.entity).insert(visibility);
-    }
-}
-
-/// What a drawn spray does this frame.
-#[derive(Debug, PartialEq)]
-struct Frame {
-    /// Whether its mesh takes this frame's particles.
-    rewrite: bool,
-    /// Its new visibility, when that changes.
-    visibility: Option<Visibility>,
-}
-
-impl Frame {
-    /// With particles it draws them, showing again if hidden; with none it
-    /// keeps its last mesh and hides, so no empty mesh is ever extracted.
-    fn of(shown: bool, particles: bool) -> Self {
-        Self {
-            rewrite: particles,
-            visibility: match (shown, particles) {
-                (false, true) => Some(Visibility::Inherited),
-                (true, false) => Some(Visibility::Hidden),
-                _ => None,
-            },
-        }
-    }
-}
-
-/// A spray's mesh, None while it has no particles. It is rewritten every
-/// frame, so it keeps its data in the main world too: a render-world-only
-/// mesh gives its data up at extraction and the next rewrite would panic.
-fn spray_mesh(quads: Quads) -> Option<Mesh> {
-    if quads.indices.is_empty() {
-        return None;
-    }
-    let mut mesh = Mesh::new(
-        bevy::mesh::PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    );
-    rewrite(&mut mesh, quads);
-    Some(mesh)
-}
-
-fn rewrite(mesh: &mut Mesh, quads: Quads) {
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, quads.positions);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, quads.uvs);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, quads.colors);
-    mesh.insert_indices(bevy::mesh::Indices::U32(quads.indices));
+    Sprites::draw(&mut spray.drawn, quads, commands, meshes, || {
+        let material = particles.material(spray.family, &spray.emitter.image, materials, images)?;
+        Some((
+            MeshMaterial3d(material),
+            Transform::IDENTITY,
+            layers.clone(),
+        ))
+    });
 }
 
 impl SpellParticles {
@@ -696,14 +614,6 @@ struct Particles {
     owed: f32,
     /// A small random sequence, seeded per emitter.
     seed: u32,
-}
-
-/// One frame's mesh data.
-struct Quads {
-    positions: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
-    colors: Vec<[f32; 4]>,
-    indices: Vec<u32>,
 }
 
 impl Particles {
@@ -790,13 +700,7 @@ impl Particles {
         opacity: f32,
         near: Option<(Vec3, f32)>,
     ) -> Quads {
-        let count = self.live.len();
-        let mut quads = Quads {
-            positions: Vec::with_capacity(count * 4),
-            uvs: Vec::with_capacity(count * 4),
-            colors: Vec::with_capacity(count * 4),
-            indices: Vec::with_capacity(count * 6),
-        };
+        let mut quads = Quads::default();
         let half = emitter.size * 0.5;
         let [start, end] = emitter
             .colors
@@ -827,22 +731,17 @@ impl Particles {
             let frame = ((life * (side * side) as f32) as u32).min(side * side - 1);
             #[allow(clippy::cast_precision_loss)] // A cell number below 16.
             let (u, v) = ((frame % side) as f32 * cell, (frame / side) as f32 * cell);
-            #[allow(clippy::cast_possible_truncation)] // Capped well below u32.
-            let first = quads.positions.len() as u32;
-            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let corner = particle.position + (right * x + up * y) * half;
-                quads.positions.push(corner.to_array());
-                quads.uvs.push([
-                    u + if x > 0.0 { cell } else { 0.0 },
-                    v + if y > 0.0 { 0.0 } else { cell },
-                ]);
-                quads
-                    .colors
-                    .push([color.x, color.y, color.z, fade * opacity]);
-            }
-            quads
-                .indices
-                .extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+            let corner = |x, y| particle.position + (right * x + up * y) * half;
+            quads.push(
+                [
+                    corner(-1.0, -1.0),
+                    corner(1.0, -1.0),
+                    corner(1.0, 1.0),
+                    corner(-1.0, 1.0),
+                ],
+                [[u, v + cell], [u + cell, v + cell], [u + cell, v], [u, v]],
+                [color.x, color.y, color.z, fade * opacity],
+            );
         }
         quads
     }
@@ -1062,48 +961,5 @@ mod tests {
         assert!(late.uvs[0][1] >= 0.75);
         assert!(late.colors[0][3] < 0.5);
         assert!(late.colors[0][0] < late.colors[0][2]);
-    }
-
-    #[test]
-    fn a_spray_mesh_takes_a_rewrite_after_each_extraction() {
-        let emitter = emitter(10.0, 1.0);
-        let mut particles = Particles::new(6);
-        let mut room = TOTAL_CAP;
-        particles.step(&emitter, Vec3::ZERO, 0.5, 1.0, &mut room);
-        let empty = Particles::new(7);
-        assert!(spray_mesh(empty.quads(&emitter, (Vec3::X, Vec3::Y), 1.0, None)).is_none());
-        let mut mesh = spray_mesh(particles.quads(&emitter, (Vec3::X, Vec3::Y), 1.0, None))
-            .expect("it has particles");
-        assert!(mesh.get_vertex_buffer_size() > 0);
-        for _ in 0..2 {
-            rewrite(
-                &mut mesh,
-                particles.quads(&emitter, (Vec3::X, Vec3::Y), 1.0, None),
-            );
-            // What extraction does each frame: a render-world-only mesh
-            // gives its data up, any other is copied.
-            if mesh.asset_usage == RenderAssetUsages::RENDER_WORLD {
-                mesh.take_gpu_data().expect("the first extraction");
-            }
-        }
-        assert_eq!(mesh.count_vertices(), 4 * particles.len());
-    }
-
-    #[test]
-    fn a_spray_without_particles_hides_instead_of_emptying_its_mesh() {
-        let frame = |rewrite, visibility| Frame {
-            rewrite,
-            visibility,
-        };
-        assert_eq!(Frame::of(true, true), frame(true, None));
-        assert_eq!(
-            Frame::of(true, false),
-            frame(false, Some(Visibility::Hidden))
-        );
-        assert_eq!(Frame::of(false, false), frame(false, None));
-        assert_eq!(
-            Frame::of(false, true),
-            frame(true, Some(Visibility::Inherited))
-        );
     }
 }

@@ -174,6 +174,7 @@ mod spell_effects;
 mod spell_icons;
 mod spell_info;
 mod spellbook;
+mod sprites;
 mod story;
 mod surname;
 mod target;
