@@ -3224,9 +3224,10 @@ fn past_climb(
     }
 }
 
-struct Pool {
-    top: f32,
-    liquid: Liquid,
+#[derive(Clone)]
+pub(crate) struct Pool {
+    pub(crate) top: f32,
+    pub(crate) liquid: Liquid,
 }
 
 impl Liquids for Pool {
@@ -3249,31 +3250,34 @@ impl Liquids for Pool {
     fn liquid_surface(&self, top: Vec3, bottom: f32) -> Option<(f32, Liquid)> {
         (top.y > self.top && bottom < self.top).then_some((self.top, self.liquid))
     }
-    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn Liquids>> {
-        None
+    fn within(&self, low: Vec3, _: Vec3) -> Option<Box<dyn Liquids>> {
+        (low.y <= self.top).then(|| Box::new(self.clone()) as _)
     }
 }
 
 /// Water below 0 on the near side of a rim at x = 0, as a zone's pool
-/// region stops at its wall.
+/// region stops at its wall, and as far as this from it.
 #[derive(Clone)]
-struct RimPool;
+pub(crate) struct RimPool(pub f32);
 
 impl RimPool {
-    fn wet(point: Vec3) -> bool {
-        point.y < 0.0 && point.x < 0.0
+    fn wet(&self, point: Vec3) -> bool {
+        point.y < 0.0 && self.holds(point.x)
+    }
+    fn holds(&self, x: f32) -> bool {
+        x < 0.0 && x > -self.0
     }
 }
 
 impl Liquids for RimPool {
     fn body_region(&self, origin: Vec3) -> Option<u8> {
-        Some(if Self::wet(origin) { 5 } else { 0 })
+        Some(if self.wet(origin) { 5 } else { 0 })
     }
     fn surface_water_identity(&self, origin: Vec3) -> Option<usize> {
-        Self::wet(origin).then_some(0)
+        self.wet(origin).then_some(0)
     }
     fn surface_region(&self, point: Vec3) -> Option<SurfaceRegion> {
-        Some(if Self::wet(point) {
+        Some(if self.wet(point) {
             SurfaceRegion::Water
         } else {
             SurfaceRegion::Air
@@ -3289,17 +3293,17 @@ impl Liquids for RimPool {
         _: SurfaceRegion,
         _: usize,
     ) -> Option<f32> {
-        (origin.x < 0.0 && origin.y > 0.0 && bottom < 0.0).then_some(0.0)
+        (self.holds(origin.x) && origin.y > 0.0 && bottom < 0.0).then_some(0.0)
     }
     fn liquid_at(&self, point: Vec3) -> Option<Liquid> {
-        Self::wet(point).then_some(Liquid::Water)
+        self.wet(point).then_some(Liquid::Water)
     }
     fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
         true
     }
     fn passes_through(&self, from: Vec3, to: Vec3, liquid: Liquid) -> bool {
         liquid == Liquid::Water
-            && (0..=256_u16).any(|i| Self::wet(from.lerp(to, f32::from(i) / 256.0)))
+            && (0..=256_u16).any(|i| self.wet(from.lerp(to, f32::from(i) / 256.0)))
     }
     fn first_outside(&self, from: Vec3, to: Vec3, liquid: Liquid) -> Option<std::ops::Range<f64>> {
         if liquid != Liquid::Water {
@@ -3307,14 +3311,14 @@ impl Liquids for RimPool {
         }
         (0..=1024)
             .map(|i| f64::from(i) / 1024.0)
-            .find(|&t| !Self::wet(from.as_dvec3().lerp(to.as_dvec3(), t).as_vec3()))
+            .find(|&t| !self.wet(from.as_dvec3().lerp(to.as_dvec3(), t).as_vec3()))
             .map(|t| t..1.0)
     }
     fn water_surface_exit(&self, from: Vec3, to: Vec3) -> bool {
-        Self::wet(from) && !Self::wet(to) && to.y >= 0.0
+        self.wet(from) && !self.wet(to) && to.y >= 0.0
     }
     fn liquid_surface(&self, top: Vec3, bottom: f32) -> Option<(f32, Liquid)> {
-        (top.x < 0.0 && top.y > 0.0 && bottom < 0.0).then_some((0.0, Liquid::Water))
+        (self.holds(top.x) && top.y > 0.0 && bottom < 0.0).then_some((0.0, Liquid::Water))
     }
     fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn Liquids>> {
         Some(Box::new(self.clone()))
@@ -3344,7 +3348,7 @@ fn rim_pool(rim: f32) -> CollisionWorld {
     ));
     CollisionWorld::new(triangles)
         .unwrap()
-        .with_liquids(RimPool)
+        .with_liquids(RimPool(f32::INFINITY))
         .with_swim_origin(3.75)
 }
 
@@ -4083,7 +4087,7 @@ fn the_look_keys_steer_a_swimmer_in_the_chase_view_within_the_level_speed() {
     }
 }
 
-const WET_SWIMMER: eq_client_core::movement::SwimCalibration =
+pub(crate) const WET_SWIMMER: eq_client_core::movement::SwimCalibration =
     eq_client_core::movement::SwimCalibration {
         forward: 1.7,
         walk: 1.46,

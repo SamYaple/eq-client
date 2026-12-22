@@ -14,9 +14,10 @@ use eq_client_assets::{
 use eq_client_core::{
     WorldPosition,
     movement::{
-        CollisionWorld, GridNavigator, Navigator, PathProgress, Route, Scope as SearchScope,
-        SearchRequest,
+        CollisionWorld, Ducked, GridNavigator, Navigator, PathProgress, Route,
+        Scope as SearchScope, SearchRequest,
         navmesh::{MeshNavigator, NavMesh},
+        water::WetCaps,
     },
 };
 use std::sync::{
@@ -37,6 +38,8 @@ mod lifts_tests;
 mod pads_tests;
 #[cfg(test)]
 pub(super) mod tests;
+#[cfg(test)]
+mod water_tests;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Scope {
@@ -118,6 +121,28 @@ const EXIT_POINTS: usize = 64;
 const FALL: f32 = 1000.0;
 /// How long a walker stands in a zone line for the server to take them on.
 pub(super) const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The share of a full breath a walk counts on, for the turns it makes under
+/// water and the strokes a wall takes.
+const BREATH: f32 = 0.6;
+
+/// How far a walk may take the player with the head under water in one go;
+/// None where the session doesn't swim as the program does.
+pub(super) fn swims(
+    online: &OnlineState,
+    controls: &crate::motion::Controls,
+    spells: Option<&crate::spellbook::SpellNames>,
+) -> Option<f32> {
+    let swim = controls.granted.swim?;
+    let speed = [swim.set, swim.slower]
+        .map(|set| WetCaps::new(set, swim.forward, 0.0).horizontal)
+        .into_iter()
+        .fold(f32::MAX, f32::min);
+    Some(
+        crate::breath::seconds(online.world(), spells?)
+            .map_or(f32::MAX, |held| held * speed * BREATH),
+    )
+}
 
 /// The zone line a step walks into, if it is a walk to one.
 pub(super) const fn exit_of(step: &Step) -> Option<PlaceDestination> {
@@ -214,6 +239,7 @@ pub(super) fn prepare(
     meshes: Option<&ZoneNavMesh>,
     models: Option<&crate::doors::Models>,
     falls: bool,
+    swims: Option<f32>,
     range: f32,
 ) -> Result<bool, String> {
     // How far down it may step off a ledge. One that hurts would be held back
@@ -225,6 +251,7 @@ pub(super) fn prepare(
     } else {
         eq_client_movement::harmless_drop(client, online.world())
     };
+    let ducks = crate::motion::stance::ducked(client, online.world(), &body);
     // A zone line is walked into, not up to.
     let range = exit_of(step).map_or(range, |_| range.min(EXIT_REACH));
     let scope = Scope::capture(online)?;
@@ -342,7 +369,8 @@ pub(super) fn prepare(
                     landing(world, &ways, from, body.height),
                     body.height,
                 );
-                same_floor(mesh, from, goal, &ways)?
+                let water = swims.map(|_| (world, body.height));
+                same_floor(mesh, from, goal, &ways, water)?
             }
             exit => {
                 if script.place_lookup.is_none() {
@@ -370,16 +398,22 @@ pub(super) fn prepare(
                             &|| cancellation.load(Ordering::Relaxed),
                         );
                         points.extend(mesh_points(mesh.as_deref(), &regions, body, keep));
+                        if swims.is_some() {
+                            for point in &mut points {
+                                *point = shallowest(&snapshot, &regions, body, *point, keep);
+                            }
+                        }
                         choose_exit(
                             points,
                             &snapshot,
                             mesh,
                             from,
-                            body.height,
+                            (body.height, ducks),
                             range,
                             &doors,
                             &ways,
                             drops,
+                            swims,
                             &cancellation,
                         )
                     });
@@ -450,6 +484,10 @@ pub(super) fn prepare(
     if exit_of(step).is_some() {
         route = route.with_walk_to_goal();
     }
+    if let Some(breath) = swims {
+        route = route.with_swimming(breath);
+    }
+    route = route.with_ducking(ducks);
     if let Some(mesh) = mesh {
         if mesh.locate(standing).is_none() {
             script.progress.event(
@@ -489,24 +527,39 @@ pub(super) fn prepare(
 
 /// At the requested XY, prefer the floor closest in elevation to the player
 /// among the polygons connected to their standing surface, or else among
-/// those the zone's pads and lifts lead to from there.
+/// those the zone's pads and lifts lead to from there. Where neither has one,
+/// a swimmer takes the nearest floor or water there.
 fn same_floor(
     mesh: &eq_client_core::movement::navmesh::NavMesh,
     from: Vec3,
     goal: Vec3,
     ways: &Ways,
+    water: Option<(&CollisionWorld, f32)>,
 ) -> Result<Vec3, &'static str> {
-    let (source, height) = mesh
-        .locate(from)
-        .ok_or("no mapped floor under your feet to start from")?;
-    let endpoint = Vec3::new(goal.x, height, goal.z);
-    let y = mesh
-        .floor_among(endpoint, |polygon| mesh.connected(source, polygon))
-        .or_else(|| {
-            let islands = mesh.islands_carried(source, &ways.pads, &ways.lifts);
-            mesh.floor_among(endpoint, |polygon| {
-                islands.contains(&mesh.island_of(polygon))
+    let source = mesh.locate(from);
+    if source.is_none() && water.is_none() {
+        return Err("no mapped floor under your feet to start from");
+    }
+    let level = source.map_or(from.y, |(_, height)| height);
+    let endpoint = Vec3::new(goal.x, level, goal.z);
+    let dry = source.and_then(|(source, _)| {
+        mesh.floor_among(endpoint, |polygon| mesh.connected(source, polygon))
+            .or_else(|| {
+                let islands = mesh.islands_carried(source, &ways.pads, &ways.lifts);
+                mesh.floor_among(endpoint, |polygon| {
+                    islands.contains(&mesh.island_of(polygon))
+                })
             })
+    });
+    let y = dry
+        .or_else(|| {
+            let (world, height) = water?;
+            let floor = mesh.floor_among(endpoint, |_| true);
+            let afloat = world.swimmer_at(endpoint, height).map(|at| at.y);
+            floor
+                .into_iter()
+                .chain(afloat)
+                .min_by(|a, b| (a - level).abs().total_cmp(&(b - level).abs()))
         })
         .ok_or("no floor there can be reached from where you stand")?;
     Ok(Vec3::new(goal.x, y, goal.z))
@@ -588,6 +641,28 @@ fn mesh_points(
         .collect()
 }
 
+/// The highest place over `floor` in the zone lines `keep` takes that is all
+/// water from there up, where a swimmer needs no deeper dive; `floor` itself
+/// out of water.
+fn shallowest(
+    world: &CollisionWorld,
+    regions: &ZoneRegions,
+    body: PlayerBody,
+    floor: [f32; 3],
+    keep: impl Fn(ZoneLine) -> bool,
+) -> [f32; 3] {
+    let mut at = Vec3::from_array(floor);
+    let within = |feet: Vec3| {
+        let origin = feet + Vec3::Y * body.feet_offset;
+        world.in_swimmable_water(feet, body.height)
+            && regions.zone_line_at(origin.to_array()).is_some_and(&keep)
+    };
+    while within(at + Vec3::Y) {
+        at += Vec3::Y;
+    }
+    at.to_array()
+}
+
 /// Candidate selection is background route work, not a second mesh bake.
 /// No nearby point is guessed to be reachable, since a wall may stand before it.
 /// The nearest few of each part of the mesh are tried, those of the parts that
@@ -603,11 +678,12 @@ fn choose_exit(
     world: &CollisionWorld,
     mesh: Option<Arc<NavMesh>>,
     from: Vec3,
-    height: f32,
+    (height, ducks): (f32, Option<Ducked>),
     range: f32,
     doors: &[u8],
     ways: &Ways,
     drops: f32,
+    swims: Option<f32>,
     cancelled: &AtomicBool,
 ) -> Result<Vec3, String> {
     if points.is_empty() {
@@ -618,9 +694,10 @@ fn choose_exit(
         .into_iter()
         .map(Vec3::from_array)
         .filter(|point| {
-            opened.support(*point).is_some()
+            (opened.support(*point).is_some()
+                || swims.is_some() && opened.in_swimmable_water(*point, height))
                 && opened
-                    .clearance(*point, height, 0.0)
+                    .clearance(*point, ducks.map_or(height, |ducked| ducked.height), 0.0)
                     .is_none_or(|distance| distance >= 0.0)
         })
         .collect();
@@ -672,6 +749,8 @@ fn choose_exit(
             pads: Arc::clone(&ways.pads),
             lifts: Arc::clone(&ways.lifts),
             drops,
+            swims,
+            ducks,
             scope: SearchScope::Whole,
             goal_height: Some(range.min(eq_client_core::movement::MAX_GROUNDED_STEP)),
         });

@@ -374,6 +374,7 @@ pub(crate) fn walking_lift(
 /// A pointless duck at a wall must not arm an automatic posture cycle. Use
 /// the same intended displacement and a disposable ordinary ducked step;
 /// neither its position nor its vertical state is submitted or installed.
+/// The step has to get more than `least` along `delta`, as their product.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn duck_step_passes(
     client: InstalledClient,
@@ -382,6 +383,7 @@ pub(crate) fn duck_step_passes(
     body: &PlayerBody,
     feet: Vec3,
     delta: Vec3,
+    least: f32,
     seconds: f32,
     airborne: Option<&eq_client_core::movement::AirborneController>,
     mounted: bool,
@@ -417,7 +419,7 @@ pub(crate) fn duck_step_passes(
     } else {
         ducked.step(feet, delta, body.height)
     };
-    (candidate - feet).dot(Vec3::new(delta.x, 0.0, delta.z)) > 0.0
+    (candidate - feet).dot(Vec3::new(delta.x, 0.0, delta.z)) > least
         && refused_probe(
             client,
             &ducked,

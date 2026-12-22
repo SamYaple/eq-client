@@ -79,11 +79,12 @@ const fn pointer(aim: &MouseAim) -> Pointer {
     }
 }
 
-/// What a frame sees of the camera.
-fn viewing((camera, detached): (&OrbitCamera, bool)) -> Viewing {
+/// What a frame sees of the camera, or of the look a swimming route strokes
+/// with in its place.
+fn viewing((camera, detached): (&OrbitCamera, bool), stroke: Option<f32>) -> Viewing {
     Viewing {
         yaw: camera.yaw,
-        look: camera.look_pitch(),
+        look: stroke.unwrap_or_else(|| camera.look_pitch()),
         first_person: camera.is_first_person(),
         detached,
     }
@@ -162,7 +163,11 @@ fn reads<'a>(
             .single()
             .ok()
             .map(|(body, drawn, _)| (*body, drawn_of(drawn))),
-        viewing: params.cameras.single().ok().map(viewing),
+        viewing: params
+            .cameras
+            .single()
+            .ok()
+            .map(|camera| viewing(camera, params.keys.scripted_stroke())),
         client: params.settings.0.installed_client,
         resources: params.hud.as_deref().and_then(|hud| hud.resource_estimate),
         look: params.look.as_deref().copied().map(look),

@@ -104,6 +104,8 @@ pub(super) fn aim(
         // A chase takes no lift.
         None,
         airborne.is_some() && (script.allow_drops || script.chase_edges == Edges::WithDrops),
+        // Nor does it swim.
+        None,
         range,
     )? {
         return Ok(None);

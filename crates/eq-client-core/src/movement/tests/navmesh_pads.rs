@@ -52,6 +52,8 @@ fn search(
         pads: pads.into(),
         lifts: Arc::default(),
         drops: 0.0,
+        swims: None,
+        ducks: None,
         scope: Scope::Whole,
         goal_height: Some(1.0),
     });

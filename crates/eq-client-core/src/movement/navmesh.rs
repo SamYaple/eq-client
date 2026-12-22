@@ -18,6 +18,7 @@ mod pads;
 mod plain;
 mod route;
 mod seams;
+mod water;
 
 use super::CollisionWorld;
 pub use build::{BuildReport, RefusedTile};
@@ -25,7 +26,8 @@ use glam::{Vec2, Vec3};
 pub use navigator::MeshNavigator;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use water::Shores;
 
 /// How a mesh is built.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,11 +51,10 @@ pub struct Settings {
     /// name): the build asks each size for its height plus this much
     /// headroom, as the capsule's top stands that high.
     pub lift: f32,
-    /// The floor-to-ceiling room the generation's own headroom test asks of
-    /// each size standing, over its capsule's (Titanium 0x48bb83, read R1d;
-    /// checklist 6.504): a span fits a size when its headroom is at least
-    /// the larger of the two. 0 asks nothing more than the capsule.
-    pub standing_room: [f32; 3],
+    /// The floor-to-ceiling room each size passes in, for a generation that
+    /// ducks where its own headroom test refuses it upright; 0 for the
+    /// capsule's.
+    pub room: [f32; 3],
     /// How far over its feet the program raises a walking body, so what
     /// stands lower never stops it; 0 when it walks as the capsule.
     pub steps_over: f32,
@@ -90,11 +91,12 @@ impl Settings {
             height,
             sizes: [height; 3],
             lift: super::LIFT,
-            standing_room: [0.0; 3],
+            room: [0.0; 3],
             steps_over: 0.0,
             climb: super::MAX_GROUNDED_STEP,
-            // The collision's own floor limit.
-            floor_normal_y: 0.7,
+            // What the walk's own steps are sure to get up: `climb` in every
+            // unit, 63 degrees. The collision has no limit of its own.
+            floor_normal_y: 0.45,
         }
     }
 
@@ -116,30 +118,31 @@ impl Settings {
         }
     }
 
-    /// These settings with each size's standing room set by `room`, given
-    /// the size's height: the room the generation's headroom test asks.
+    /// These settings with the room each size passes in set by `room`, given
+    /// the size's height.
     ///
     /// # Panics
     ///
     /// When the room isn't shortest first, as the sizes are.
     #[must_use]
-    pub fn with_standing_room(self, room: impl Fn(f32) -> f32) -> Self {
-        let standing_room = self.sizes.map(room);
+    pub fn with_room(self, room: impl Fn(f32) -> f32) -> Self {
+        let room = self.sizes.map(room);
         assert!(
-            standing_room[0] <= standing_room[1] && standing_room[1] <= standing_room[2],
-            "standing room shortest first: {standing_room:?}"
+            room[0] <= room[1] && room[1] <= room[2],
+            "room shortest first: {room:?}"
         );
-        Self {
-            standing_room,
-            ..self
-        }
+        Self { room, ..self }
     }
 
-    /// The headroom a span needs to fit size `index`: its capsule's top, or
-    /// the generation's standing room where that is more.
+    /// The headroom a span needs to fit size `index`: the room set for it, or
+    /// else its capsule's top.
     #[must_use]
     pub fn clearance(&self, index: usize) -> f32 {
-        (self.sizes[index] + self.lift).max(self.standing_room[index])
+        if self.room[index] > 0.0 {
+            self.room[index]
+        } else {
+            self.sizes[index] + self.lift
+        }
     }
 }
 
@@ -288,6 +291,8 @@ pub struct NavMesh {
     /// The islands each island reaches by its drops, directly, and how deep
     /// the least of the drops to each is.
     drops_to: Vec<Vec<(u32, f32)>>,
+    /// The shores for each height of body a search went through water with.
+    shores: Mutex<HashMap<u32, Arc<Shores>>>,
 }
 
 /// A stretch of the mesh's outline, and the polygon whose edge it is.
@@ -437,6 +442,7 @@ impl NavMesh {
         let (outline, walls) = walls(&polygons);
         Self {
             roomy: polygons.iter().map(|_| OnceLock::new()).collect(),
+            shores: Mutex::default(),
             polygons,
             incomplete: false,
             island,
@@ -711,26 +717,55 @@ impl NavMesh {
     /// the same island, or one that drops no deeper than `drops` lead down to.
     #[must_use]
     pub fn island_reaches(&self, from: u32, to: u32, drops: f32) -> bool {
-        if from == to {
-            return true;
-        }
+        self.leads(Some(from), Some(to), drops, &[], None)
+    }
+
+    /// Whether anything at all leads from island `from` to island `to`: drops
+    /// no deeper than `drops`, a way of `links`, from one island to another, or
+    /// the water between `shores`, taken for one. An end that is None is in
+    /// the water itself.
+    fn leads(
+        &self,
+        from: Option<u32>,
+        to: Option<u32>,
+        drops: f32,
+        links: &[(u32, u32)],
+        shores: Option<&Shores>,
+    ) -> bool {
         let mut seen = vec![false; self.islands];
+        let mut swum = false;
         let mut stack = vec![from];
-        seen[from as usize] = true;
         while let Some(at) = stack.pop() {
-            for &(next, depth) in &self.drops_to[at as usize] {
-                if depth > drops {
-                    continue;
-                }
-                if next == to {
-                    return true;
-                }
-                if !std::mem::replace(&mut seen[next as usize], true) {
-                    stack.push(next);
-                }
+            if at == to {
+                return true;
             }
+            let Some(at) = at else {
+                if !std::mem::replace(&mut swum, true) {
+                    stack.extend(shores.into_iter().flat_map(|s| &s.out).map(|&on| Some(on)));
+                }
+                continue;
+            };
+            if std::mem::replace(&mut seen[at as usize], true) {
+                continue;
+            }
+            if shores.is_some_and(|shores| shores.into.contains(&at)) {
+                stack.push(None);
+            }
+            let down = self.drops_to[at as usize].iter();
+            stack.extend(down.filter(|way| way.1 <= drops).map(|way| Some(way.0)));
+            let over = links.iter().filter(|link| link.0 == at);
+            stack.extend(over.map(|link| Some(link.1)));
         }
         false
+    }
+
+    /// The shores for a body `height` tall in this mesh's zone.
+    fn shores(&self, world: &CollisionWorld, height: f32) -> Arc<Shores> {
+        let mut known = crate::locks::lock(&self.shores);
+        let shores = known
+            .entry(height.to_bits())
+            .or_insert_with(|| Arc::new(Shores::of(self, world, height)));
+        Arc::clone(shores)
     }
 
     /// Two points far apart on the largest island, on its floor: from any of

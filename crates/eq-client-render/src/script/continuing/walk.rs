@@ -137,6 +137,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 observed.6.as_deref(),
                 observed.14.7.as_deref(),
                 observed.3.vertical.airborne.is_some(),
+                walking::swims(&*online, &observed.3, observed.7.as_deref()),
                 range,
             ) {
                 Ok(true) => {
@@ -262,8 +263,10 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 route.next_with(world, (feet, falling), goal, SEARCH_BUDGET, now)
             };
             let call = call.elapsed();
+            let stroke = route.stroke(world, feet, goal);
             if let RouteStep::Toward(toward) = step {
                 if !falling
+                    && stroke.is_none()
                     && script.following.is_none_or(|last| last.toward != toward)
                     && let Err(reason) = drops::leg(
                         &solid.clone().with_collision_height(height),
@@ -538,6 +541,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     }
                     let to = next - feet;
                     script.guidance = Some(eq_client_core::world_heading(to.x.atan2(to.z)));
+                    script.stroke = stroke;
                     let advance = falling
                         || online.world().player().is_some_and(|player| {
                             route.can_advance_facing(

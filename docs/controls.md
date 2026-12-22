@@ -382,7 +382,8 @@ your character walks there. **Walk** beside **Target** goes to the pinned
 character, and **Walk to selected** in **Landmarks** goes to the selected one.
 
 The walk takes the same way a script's `walk_to` does: around walls, through
-doors, and by lifts and teleporter pads. The map draws it as a yellow line. A
+doors, and by lifts and teleporter pads. Where no dry way leads there your
+character swims, no longer under water than their breath lasts. The map draws it as a yellow line. A
 right-click on a place with several floors picks one you can walk to, nearest
 your own height. A character is walked up to where they stood as the walk
 began; it does not follow them.

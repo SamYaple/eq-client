@@ -57,6 +57,8 @@ fn search(
         pads: Arc::default(),
         lifts: Arc::default(),
         drops: 0.0,
+        swims: None,
+        ducks: None,
         scope: Scope::Whole,
         goal_height: None,
     });
@@ -292,6 +294,8 @@ fn an_exact_place_does_not_arrive_on_the_floor_under_its_goal() {
         pads: Arc::default(),
         lifts: Arc::default(),
         drops: 0.0,
+        swims: None,
+        ducks: None,
         scope: Scope::Local,
         goal_height: Some(1.0),
     });

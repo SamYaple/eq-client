@@ -358,6 +358,7 @@ fn start(
     guide.planned = Some(reported);
     guide.generation = meshes.map(ZoneNavMesh::generation);
     let body_height = body.height;
+    let ducks = crate::motion::stance::ducked(client, world, body);
     guide.job.start(admission, move || {
         plan(
             navigator.as_ref(),
@@ -372,6 +373,8 @@ fn start(
                 pads: std::sync::Arc::default(),
                 lifts: std::sync::Arc::default(),
                 drops: 0.0,
+                swims: None,
+                ducks,
                 scope: Scope::Whole,
             },
             &cancel,

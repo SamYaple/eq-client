@@ -1391,6 +1391,11 @@ impl Keys<'_> {
         self.script.as_ref().and_then(|script| script.facing())
     }
 
+    /// The look a running script's route swims with, whatever the camera's.
+    pub(crate) fn scripted_stroke(&self) -> Option<f32> {
+        self.script.as_ref()?.stroke()
+    }
+
     /// Desired guidance is distinct from a mouse/camera orientation write.
     pub(crate) fn scripted_guidance(&self) -> Option<(f32, std::sync::Arc<()>)> {
         let script = self.script.as_ref()?;

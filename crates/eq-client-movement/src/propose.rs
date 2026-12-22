@@ -263,10 +263,17 @@ fn duck(
         delta,
         jumped,
         refused,
+        landing,
+        ref shore,
         ..
     } = *landed;
     let Entered { client, .. } = *before.entered;
-    let Ready { posture, now, .. } = *before.settled;
+    let Ready {
+        posture,
+        swimming,
+        now,
+        ..
+    } = *before.settled;
     let Placed {
         body,
         carry: Carry { feet, .. },
@@ -297,29 +304,49 @@ fn duck(
     } else {
         *auto_stand
     };
+    let ducking = posture == Some(eq_client_core::PostureState::Ducking);
+    let across = delta.with_y(0.0);
+    let ducked_step_gains = |least: f32| {
+        headroom::duck_step_passes(
+            client,
+            online.world(),
+            world,
+            body,
+            feet,
+            delta,
+            least,
+            span,
+            previous_airborne.as_ref(),
+            *mounted,
+        )
+    };
+    // What hangs lower than the body itself stops it before its headroom is
+    // asked. A walk along a route knows that the way goes on there, and ducks
+    // where that gets it further by most of a step.
+    let gained = (landing - feet).dot(across) + across.length_squared() / 2.0;
+    let hung = || {
+        reads.keys.script_routing()
+            && refused.is_none()
+            && !swimming
+            && shore.is_none()
+            && !jumped
+            && !ducking
+            && across != Vec3::ZERO
+            && gained < across.length_squared()
+            && ducked_step_gains(gained)
+    };
     if frame::arms_auto_duck(
         frame::AutoDuckFacts {
             allowed: ducks,
             refused: refused.is_some(),
             jumped,
-            moves: Vec3::new(delta.x, 0.0, delta.z) != Vec3::ZERO,
+            moves: across != Vec3::ZERO,
             tests_step: tests_duck_step,
-            ducking: posture == Some(eq_client_core::PostureState::Ducking),
+            ducking,
         },
-        || {
-            headroom::duck_step_passes(
-                client,
-                online.world(),
-                world,
-                body,
-                feet,
-                delta,
-                span,
-                previous_airborne.as_ref(),
-                *mounted,
-            )
-        },
-    ) {
+        || ducked_step_gains(0.0),
+    ) || hung()
+    {
         let effective_posture = if jump_posture == JumpPosture::StandIfDucked {
             Some(eq_client_core::PostureState::Standing)
         } else {
@@ -333,31 +360,39 @@ fn duck(
             now,
         );
         if controls.vertical.headroom_retry {
-            // The current grant is still standing here. Retain its observed
-            // rate envelope before Duck replaces it with half-walk rates.
-            // This extends posture queries only; the worker remains the sole
-            // authority for every subsequent movement speed and sample.
-            let factor = controls
-                .choices
-                .movement_options
-                .run_speed_multiplier
-                .factor();
-            let grant = online.world().motion().unwrap_or_else(|| controls.speeds());
-            let rate = [
-                grant.units_per_second.map(|rate| rate * factor),
-                grant.walk_units_per_second.map(|rate| rate * factor),
-                grant.backward_units_per_second,
-                grant.strafe_units_per_second,
-                grant.strafe_walk_units_per_second,
-                Some(speed),
-            ]
-            .into_iter()
-            .flatten()
-            .filter(|rate| rate.is_finite() && *rate >= 0.0)
-            .fold(0.0_f32, f32::max);
+            let rate = standing_rate(reads, controls, speed);
             controls.vertical.headroom.remember_standing_rate(rate);
         }
     }
+}
+
+/// The fastest the player goes standing. The current grant is still standing
+/// here. Its observed rate envelope is kept before Duck replaces it with
+/// half-walk rates. This extends posture queries only; the worker remains the
+/// sole authority for every subsequent movement speed and sample.
+fn standing_rate(reads: &InputReads, controls: &Controls, speed: f32) -> f32 {
+    let factor = controls
+        .choices
+        .movement_options
+        .run_speed_multiplier
+        .factor();
+    let grant = reads
+        .online
+        .world()
+        .motion()
+        .unwrap_or_else(|| controls.speeds());
+    [
+        grant.units_per_second.map(|rate| rate * factor),
+        grant.walk_units_per_second.map(|rate| rate * factor),
+        grant.backward_units_per_second,
+        grant.strafe_units_per_second,
+        grant.strafe_walk_units_per_second,
+        Some(speed),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|rate| rate.is_finite() && *rate >= 0.0)
+    .fold(0.0_f32, f32::max)
 }
 
 /// The heading the body faces and the heading the sample sends: the turn

@@ -46,6 +46,7 @@ mod lift;
 pub(crate) mod melee_gate;
 pub(crate) mod rest;
 pub(crate) mod session;
+mod swim;
 mod underworld;
 
 /// The session the bench admits the player in.

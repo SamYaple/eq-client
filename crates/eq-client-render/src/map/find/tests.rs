@@ -93,6 +93,8 @@ fn a_find_guide_plans_supported_ground_without_a_fall_or_partial_route() {
         pads: std::sync::Arc::default(),
         lifts: std::sync::Arc::default(),
         drops: 0.0,
+        swims: None,
+        ducks: None,
         scope: Scope::Whole,
     };
     let stop = AtomicBool::new(false);

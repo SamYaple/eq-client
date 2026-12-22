@@ -24,13 +24,11 @@ fn profile() -> Settings {
 }
 
 #[test]
-fn measured_collision_uses_a_profile_covering_both_native_room_and_capsule() {
+fn a_body_takes_the_least_profile_it_passes_ducked() {
+    let titanium = Some(Headroom::TITANIUM);
     let settings = profile();
-    assert_eq!(
-        profile_size(body(), &settings, Some(Headroom::TITANIUM)),
-        Some(6.0)
-    );
-    // Drawn size, native standing need, and capsule need are independent guards.
+    assert_eq!(profile_size(body(), &settings, titanium), Some(6.0));
+    // Drawn size and what the body needs ducked are independent guards.
     for large in [
         PlayerBody {
             size: 9.0,
@@ -40,39 +38,32 @@ fn measured_collision_uses_a_profile_covering_both_native_room_and_capsule() {
             feet_offset: 3.8,
             ..body()
         },
-        PlayerBody {
-            height: 7.2,
-            ..body()
-        },
     ] {
-        assert_eq!(
-            profile_size(large, &settings, Some(Headroom::TITANIUM)),
-            Some(9.0)
-        );
+        assert_eq!(profile_size(large, &settings, titanium), Some(9.0));
     }
-    assert_eq!(
-        profile_size(
-            PlayerBody {
-                height: 12.0,
-                ..body()
-            },
-            &settings,
-            Some(Headroom::TITANIUM)
-        ),
-        None
-    );
-    assert_eq!(
-        profile_size(
-            PlayerBody {
-                size: 3.0,
-                height: 6.8,
-                feet_offset: 2.0
-            },
-            &settings,
-            Some(Headroom::TITANIUM)
-        ),
-        Some(6.0)
-    );
+    let huge = PlayerBody {
+        feet_offset: 12.0,
+        ..body()
+    };
+    assert_eq!(profile_size(huge, &settings, titanium), None);
+    // A tall model ducks as low as its stand height lets it.
+    let tall = PlayerBody {
+        height: 12.0,
+        ..body()
+    };
+    assert_eq!(profile_size(tall, &settings, titanium), Some(6.0));
+    // One that never ducks needs its whole height.
+    let upright = Settings::sized(settings.sizes);
+    let short = PlayerBody {
+        height: 5.5,
+        ..body()
+    };
+    assert_eq!(profile_size(short, &upright, None), Some(6.0));
+    let taller = PlayerBody {
+        height: 7.2,
+        ..body()
+    };
+    assert_eq!(profile_size(taller, &upright, None), Some(9.0));
 }
 
 fn quad(a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]) -> Vec<[[f32; 3]; 3]> {
@@ -136,6 +127,8 @@ fn a_long_roofed_doorway_keeps_mesh_routing_for_the_body_that_fits() {
                     pads: std::sync::Arc::default(),
                     lifts: std::sync::Arc::default(),
                     drops: 0.0,
+                    swims: None,
+                    ducks: None,
                     scope: Scope::Whole,
                     goal_height: Some(0.5),
                 });
@@ -185,6 +178,8 @@ fn a_coordinate_beyond_the_authored_floor_stays_unreachable() {
         pads: std::sync::Arc::default(),
         lifts: std::sync::Arc::default(),
         drops: 0.0,
+        swims: None,
+        ducks: None,
         scope: Scope::Whole,
         goal_height: Some(0.5),
     });

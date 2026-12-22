@@ -267,6 +267,9 @@ fn a_route_opens_every_door_that_moves_out_of_the_way() {
     // A slide, a portcullis that rises, one that sinks, and both at once.
     for (open_type, slide, rise) in [
         (15, 10.0, None),
+        (12, 8.0, None),
+        (17, 10.0, None),
+        (26, 22.0, None),
         (65, 0.0, Some(10.0)),
         (120, 0.0, Some(-10.0)),
         (78, 22.0, Some(22.0)),
@@ -286,8 +289,16 @@ fn a_route_opens_every_door_that_moves_out_of_the_way() {
     // It is open once every motion of its own is done.
     let both = passage_fraction(&of(78), GameDialect::Titanium, 0.0, (22.0, Some(5.5)));
     assert_eq!(both, Some(0.25));
-    // A lift carries the player, and these don't move in any way known.
+    // One that is a floor in its zone still slides away.
+    assert!(route_usable(
+        &of(26),
+        Solidity::of(26, 212),
+        GameDialect::Titanium
+    ));
+    // A lift carries the player, a button gives by a unit, and the rest
+    // don't move in any way known.
     assert!(!usable(&of(59), GameDialect::Titanium));
+    assert!(!usable(&of(45), GameDialect::Titanium) && !usable(&of(109), GameDialect::Titanium));
     for open_type in [9, 54, 58, 255] {
         let door = of(open_type);
         assert!(!usable(&door, GameDialect::Titanium), "{open_type}");

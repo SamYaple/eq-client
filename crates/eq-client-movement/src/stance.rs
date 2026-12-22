@@ -2,7 +2,7 @@
 //! a move is tested with, and whether a jump stands a ducked player up.
 use super::PlayerBody;
 use eq_client_assets::ui::InstalledClient;
-use eq_client_core::{Posture, PostureState, world::ClientWorld};
+use eq_client_core::{Posture, PostureState, movement::Ducked, world::ClientWorld};
 
 /// One decision at launch for every host jump source. Both programs attempt
 /// a tested stand while ducked, then launch even if it fails (read 2026-11-24).
@@ -93,14 +93,21 @@ pub fn movement_height(
     if posture != Some(PostureState::Ducking) {
         return body.height;
     }
-    let Some(rule) = client.headroom() else {
-        return body.height;
-    };
+    ducked(client, world, body).map_or(body.height, |ducked| ducked.height)
+}
+
+/// What the player's body is ducked, and the room it stands upright in, where
+/// the program ducks it; None where it tests no headroom.
+pub fn ducked(client: InstalledClient, world: &ClientWorld, body: &PlayerBody) -> Option<Ducked> {
+    let rule = client.headroom()?;
     let stand = stand_height(client, world, body);
-    eq_client_core::movement::ducked_height(
-        stand,
-        rule.room(stand, true, false),
-        eq_client_assets::falls::sphere_radius(stand),
-        body.height,
-    )
+    Some(Ducked {
+        height: eq_client_core::movement::ducked_height(
+            stand,
+            rule.room(stand, true, false),
+            eq_client_assets::falls::sphere_radius(stand),
+            body.height,
+        ),
+        room: rule.room(stand, false, false),
+    })
 }

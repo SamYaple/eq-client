@@ -5,6 +5,7 @@
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, block_on, poll_once};
 use eq_client_assets::ZoneLayout;
+use eq_client_assets::falls::Headroom;
 use eq_client_core::movement::CollisionWorld;
 use eq_client_core::movement::navmesh::{self, Settings, SizedMeshes, cache};
 use std::path::PathBuf;
@@ -421,12 +422,13 @@ impl ZoneNavMesh {
 fn profile_size(
     body: eq_client_movement::PlayerBody,
     settings: &Settings,
-    headroom: Option<eq_client_assets::falls::Headroom>,
+    headroom: Option<Headroom>,
 ) -> Option<f32> {
-    let native = headroom.map_or(0.0, |rule| rule.room(body.feet_offset, false, false));
-    // The same voxel guard used when native standing room tags the build.
-    // No profile may offer less than this body's capsule or standing need.
-    let required = (body.height + settings.lift).max(native) + settings.cell_height;
+    // What the build tagged its sizes with, for this body.
+    let room = headroom.map_or(body.height + settings.lift, |rule| {
+        ducked_room(rule, settings, body.feet_offset)
+    });
+    let required = room + settings.cell_height;
     settings
         .sizes
         .iter()
@@ -476,10 +478,10 @@ pub fn walker_sizes() -> [f32; 3] {
 
 /// What a zone's mesh is built with for `client`: the three walker sizes,
 /// each needing the room the generation's headroom test asks of it
-/// standing, with S the stand height a size is drawn at (Titanium
+/// ducked, with S the stand height a size is drawn at (Titanium
 /// 0x48bb83, reads R1d and R49-9, with its 0.5 margin; checklist 6.504).
-/// Ducking asks less than the capsule already does, and walkers don't
-/// mount, so neither is asked. The mesh asks one cell height more than the
+/// A walk ducks where it has no room upright, and a search prefers the ways
+/// that have it. The mesh asks one cell height more than the
 /// test: a span's headroom is counted in whole cells, so a span the voxel
 /// rounding makes look up to a cell taller still never leads a walker to a
 /// refused move (reviewer N1). In a zone whose header sets the classic model
@@ -515,12 +517,23 @@ pub fn settings(
                     .fold(0.0_f32, f32::max)
             });
             Settings {
-                standing_room: stands.map(|stand| rule.room(stand, false, false) + guard),
+                room: stands.map(|stand| ducked_room(rule, &sized, stand) + guard),
                 ..sized
             }
         }
         None => sized,
     }
+}
+
+/// The headroom a body that stands `stand` high passes in, ducked where the
+/// program has it duck.
+fn ducked_room(rule: Headroom, settings: &Settings, stand: f32) -> f32 {
+    eq_client_core::movement::ducked_height(
+        stand,
+        rule.room(stand, true, false),
+        eq_client_assets::falls::sphere_radius(stand),
+        stand,
+    ) + settings.lift
 }
 
 /// Frees `value` on the pool rather than the frame: a large zone's mesh
@@ -653,7 +666,7 @@ pub fn report(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_titanium_mesh_asks_each_size_for_twice_its_stand_height_and_the_margin() {
+    fn a_mesh_asks_each_size_for_the_room_its_program_ducks_in() {
         use eq_client_assets::{scale::ZoneScale, ui::InstalledClient};
         let titanium = settings(InstalledClient::Titanium, ZoneScale::default());
         let eqmac = settings(InstalledClient::EqMac, ZoneScale::default());
@@ -664,7 +677,6 @@ mod tests {
                 classic_reduced: true,
             },
         );
-        let lift = eqmac.lift;
         assert_eq!(
             eqmac,
             settings(
@@ -679,18 +691,19 @@ mod tests {
         assert!((titanium.steps_over - 1.9).abs() < 1e-6 && eqmac.steps_over == 0.0);
         let alike = Settings {
             steps_over: titanium.steps_over,
+            room: titanium.room,
             ..eqmac
         };
         assert_eq!(alike, titanium);
         for (index, size) in walker_sizes().into_iter().enumerate() {
-            let room =
-                2.0 * eq_client_core::drawn_feet_offset(size * 0.2) + 0.5 + titanium.cell_height;
-            assert!((titanium.clearance(index) - room.max(size + lift)).abs() < 1e-5);
-            assert!((eqmac.clearance(index) - room.max(size + lift)).abs() < 1e-5);
-            let small = 2.0 * eq_client_core::drawn_feet_offset(size * 0.2 / 1.3)
-                + 0.5
-                + titanium.cell_height;
-            assert!((reduced.clearance(index) - small.max(size + lift)).abs() < 1e-5);
+            let stand = eq_client_core::drawn_feet_offset(size * 0.2);
+            let guard = titanium.cell_height;
+            // Titanium's test asks S + 1 and its margin, Mac's S and its.
+            assert!((titanium.clearance(index) - (stand + 1.5 + guard)).abs() < 1e-5);
+            let mac = 0.5_f32.max(eq_client_assets::falls::sphere_radius(stand));
+            assert!((eqmac.clearance(index) - (stand + mac + guard)).abs() < 1e-5);
+            let small = eq_client_core::drawn_feet_offset(size * 0.2 / 1.3);
+            assert!((reduced.clearance(index) - (small + 1.5 + guard)).abs() < 1e-5);
         }
     }
 

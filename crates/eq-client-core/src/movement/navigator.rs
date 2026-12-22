@@ -46,6 +46,8 @@ pub enum Passage {
     /// A ride on a lift to this end of its travel, where this position is
     /// where the walker stands.
     Ride(LiftEnd),
+    /// A stretch of water, swum straight to the position at its own height.
+    Swim,
 }
 
 impl Passage {
@@ -55,7 +57,7 @@ impl Passage {
     pub const fn whole(self) -> bool {
         matches!(
             self,
-            Self::Pad | Self::Board(_) | Self::Ride(_) | Self::Alight(_)
+            Self::Pad | Self::Board(_) | Self::Ride(_) | Self::Alight(_) | Self::Swim
         )
     }
 
@@ -65,6 +67,15 @@ impl Passage {
     pub const fn carries(self) -> bool {
         matches!(self, Self::Pad | Self::Ride(_))
     }
+}
+
+/// A body that ducks by itself where it can't pass upright.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ducked {
+    /// Its collision height ducked.
+    pub height: f32,
+    /// How far over its floor a ceiling has to be for it to walk upright.
+    pub room: f32,
 }
 
 /// What a route asks a search for.
@@ -80,6 +91,9 @@ pub struct SearchRequest {
     pub goal_height: Option<f32>,
     /// The walker's collision height.
     pub height: f32,
+    /// What the walker is ducked, for one who ducks where they can't pass
+    /// upright.
+    pub ducks: Option<Ducked>,
     /// Closed doors the path may pass by opening them.
     pub doors: Vec<u8>,
     /// Teleporter pads the path may take.
@@ -88,8 +102,25 @@ pub struct SearchRequest {
     pub lifts: Arc<Lifts>,
     /// How far down the path may step off a ledge; 0 for not at all.
     pub drops: f32,
+    /// How far the path may go with the walker's head under water in one go,
+    /// where only a way through deep water leads there; None for one who keeps
+    /// out of it.
+    pub swims: Option<f32>,
     /// How far the search looks.
     pub scope: Scope,
+}
+
+impl SearchRequest {
+    /// The height the walker passes under things at.
+    #[must_use]
+    pub fn low_height(&self) -> f32 {
+        low_height(self.height, self.ducks)
+    }
+}
+
+/// The height a walker `height` tall passes under things at.
+pub(super) fn low_height(height: f32, ducks: Option<Ducked>) -> f32 {
+    ducks.map_or(height, |ducked| ducked.height.min(height))
 }
 
 /// A search in progress, advanced a budget at a time, on the caller's thread
@@ -191,10 +222,15 @@ pub struct GridNavigator;
 
 impl Navigator for GridNavigator {
     fn search(&self, request: SearchRequest) -> Box<dyn RouteSearch> {
-        let search = PathSearch::new(request.start, request.goal, request.reach, request.height)
-            .with_goal_height(request.goal_height)
-            .with_drops(request.drops)
-            .with_doors(request.doors);
+        let search = PathSearch::new(
+            request.start,
+            request.goal,
+            request.reach,
+            request.low_height(),
+        )
+        .with_goal_height(request.goal_height)
+        .with_drops(request.drops)
+        .with_doors(request.doors);
         Box::new(match request.scope {
             Scope::Whole => search.with_weight(SEARCH_WEIGHT),
             Scope::Local => search.with_max_expansions(LOCAL_EXPANSIONS),
@@ -282,6 +318,8 @@ mod tests {
                     pads: Arc::default(),
                     lifts: Arc::default(),
                     drops: crate::movement::HARMLESS_DROP,
+                    swims: None,
+                    ducks: None,
                     scope,
                     goal_height: None,
                 });

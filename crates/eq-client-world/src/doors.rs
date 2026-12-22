@@ -489,15 +489,18 @@ pub fn swings(door: &Door, generation: GameDialect) -> bool {
 
 /// Whether a route may open this door: any whose motion out of the way is
 /// drawn, whether it swings, slides, rises or sinks. Lifts, which carry the
-/// player instead, and mechanisms whose motion isn't known remain obstacles.
+/// player instead, buttons, which only give a little, and mechanisms whose
+/// motion isn't known remain obstacles.
 pub fn route_usable(door: &Door, solidity: Solidity, generation: GameDialect) -> bool {
+    /// How far a button gives (types 45 and 109), which opens no way.
+    const NUDGE: f32 = 1.0;
     if swings(door, generation) {
         return true;
     }
+    let slides = || Slide::of(door).is_some_and(|slide| slide.distance > NUDGE);
     eq_client_state::generations::dialect(generation).routes_through_moved_doors
-        && !solidity.floor
         && endpoint(door, generation).is_some()
-        && (Slide::of(door).is_some() || Vertical::of(door).is_some())
+        && (slides() || !solidity.floor && Vertical::of(door).is_some())
 }
 
 /// How far a passage door is drawn from its placed pose toward its open one,
@@ -523,8 +526,8 @@ fn passage_fraction(
     slid.into_iter().chain(risen).reduce(f32::min)
 }
 
-/// Titanium's slides (type 15, and 78-81, which also rise or sink) move along
-/// one horizontal axis chosen by the heading, at 0.35 a 50 ms step
+/// Titanium's slides move along one horizontal axis chosen by the heading,
+/// some of them rising or sinking as they do
 /// (0x4366e8; [`eq_client_core::doors::Slide`]). Like the hinge, the renderer
 /// caps each frame's step at 100 ms.
 fn slide_pose(
@@ -540,11 +543,17 @@ fn slide_pose(
     else {
         return (0.0, Vec3::ZERO);
     };
-    let target = endpoint(door, generation).map(|active| if active { slide.distance } else { 0.0 });
+    let target = endpoint(door, generation).map(|active| {
+        if active {
+            (slide.distance, slide.open_speed)
+        } else {
+            (0.0, slide.close_speed)
+        }
+    });
     let distance = match (previous, target) {
-        (Some(current), Some(target)) => advance_toward(current, target, seconds, slide.speed),
+        (Some(current), Some((target, speed))) => advance_toward(current, target, seconds, speed),
         (Some(current), None) => current,
-        (None, target) => target.unwrap_or(0.0),
+        (None, target) => target.map_or(0.0, |(target, _)| target),
     };
     (
         distance,

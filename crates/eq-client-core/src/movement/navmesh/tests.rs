@@ -56,6 +56,28 @@ fn joined(mesh: &NavMesh, a: Vec3, b: Vec3) -> bool {
     mesh.connected(a, b)
 }
 
+#[test]
+fn a_bank_is_floor_where_the_walks_own_steps_get_up_it() {
+    // A bank 12 high: 56 degrees steep, then 85.
+    for (long, climbs) in [(8.0, true), (1.0, false)] {
+        let ground: Vec<_> = [
+            ([-40.0, 0.0], [0.0, 0.0]),
+            ([0.0, 0.0], [long, 12.0]),
+            ([long, 12.0], [40.0, 12.0]),
+        ]
+        .into_iter()
+        .flat_map(|([a, ay], [b, by])| {
+            quad([a, ay, -20.0], [a, ay, 20.0], [b, by, 20.0], [b, by, -20.0])
+        })
+        .collect();
+        let world = CollisionWorld::new(ground.clone()).unwrap();
+        let (foot, top) = (Vec3::new(-10.0, 0.0, 0.0), Vec3::new(20.0, 12.0, 0.0));
+        let up = crate::movement::path::walk(&world, foot, glam::Vec2::new(top.x, top.z), 6.0);
+        assert_eq!(up.is_some(), climbs, "{long}");
+        assert_eq!(joined(&build(&ground).0, foot, top), climbs, "{long}");
+    }
+}
+
 /// A rolling field from -96 to 96 with a trunk near each of `trunks`, and
 /// tiles that are cut in four twice.
 fn field(trunks: &[(f32, f32)]) -> (Vec<[[f32; 3]; 3]>, Settings) {
@@ -1012,6 +1034,8 @@ mod routes {
             pads: Arc::default(),
             lifts: Arc::default(),
             drops: 0.0,
+            swims: None,
+            ducks: None,
             scope: Scope::Whole,
             goal_height: None,
         }
@@ -2396,6 +2420,8 @@ mod sizes {
             pads: Arc::default(),
             lifts: Arc::default(),
             drops: 0.0,
+            swims: None,
+            ducks: None,
             scope: Scope::Whole,
             goal_height: None,
         });
@@ -2570,9 +2596,12 @@ mod headroom {
     //! sides here, so a change to either breaks these.
 
     use super::{block, floor, settings};
-    use crate::movement::navmesh::{NavMesh, Settings};
-    use crate::movement::{CollisionWorld, LIFT};
+    use crate::movement::navmesh::{MeshNavigator, NavMesh, Settings};
+    use crate::movement::{
+        CollisionWorld, Ducked, LIFT, Navigator, PathProgress, Scope, SearchRequest,
+    };
     use glam::Vec3;
+    use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
     const HEIGHT: f32 = 6.0;
@@ -2623,23 +2652,20 @@ mod headroom {
     }
 
     #[test]
-    fn a_generations_standing_room_takes_floor_the_capsule_alone_keeps() {
-        // Sizes 4, 6 and 9 drawn at S = 0.625 x size need 2 x S standing:
-        // 5, 7.5 and 11.25 (R1d), over their capsules' 4.85, 6.85 and 9.85
-        // (checklist 6.504).
+    fn a_set_room_takes_the_place_of_the_capsule_s() {
         let plain = Settings {
             cell_size: 0.25,
             tile: 16.0,
             ..Settings::sized([4.0, HEIGHT, 9.0])
         };
-        let ruled = plain.with_standing_room(|size| 2.0 * 0.625 * size);
-        assert_eq!(plain.standing_room, [0.0; 3]);
+        let ruled = plain.with_room(|size| 0.8 * size);
+        assert_eq!(plain.room, [0.0; 3]);
         for (index, size) in plain.sizes.iter().enumerate() {
             assert!((plain.clearance(index) - (size + LIFT)).abs() < 1e-6);
         }
-        assert!((ruled.clearance(0) - 5.0).abs() < 1e-6);
-        assert!((ruled.clearance(1) - 7.5).abs() < 1e-6);
-        assert!((ruled.clearance(2) - 11.25).abs() < 1e-6);
+        assert!((ruled.clearance(0) - 3.2).abs() < 1e-6);
+        assert!((ruled.clearance(1) - 0.8 * HEIGHT).abs() < 1e-6);
+        assert!((ruled.clearance(2) - 7.2).abs() < 1e-6);
         let under = Vec3::new(0.0, 0.0, 0.0);
         let fits = |settings: &Settings, low: f32, height: f32| {
             NavMesh::build(&under_slab(low), settings, 2, &AtomicBool::new(false))
@@ -2651,17 +2677,70 @@ mod headroom {
                 .locate(under)
                 .is_some()
         };
-        // A ceiling at 7: the capsule fits under it, the rule doesn't.
-        assert!(fits(&plain, 7.0, HEIGHT));
-        assert!(!fits(&ruled, 7.0, HEIGHT));
-        assert!(fits(&ruled, 7.0, 4.0));
-        assert!(fits(&ruled, 7.6, HEIGHT));
+        // A ceiling at 5.5: the capsule doesn't fit under it, the room does.
+        assert!(!fits(&plain, 5.5, HEIGHT));
+        assert!(fits(&ruled, 5.5, HEIGHT));
+        assert!(!fits(&ruled, 5.5, 9.0));
+        assert!(!fits(&ruled, 4.0, HEIGHT));
         // The cache can't serve one build for the other.
-        let triangles = under_slab(7.0);
+        let triangles = under_slab(5.5);
         assert_ne!(
             crate::movement::navmesh::cache::key(&triangles, None, &plain),
             crate::movement::navmesh::cache::key(&triangles, None, &ruled)
         );
+    }
+
+    /// The way from x -17 to x 17 past a low ceiling between x -15 and x 15
+    /// that ends at z `side`, for a walker who may duck.
+    fn past_a_low_ceiling(side: f32, ducks: Option<Ducked>) -> Option<Vec<Vec3>> {
+        let low = 5.5;
+        let mut triangles = floor(0.0, -20.0, 20.0);
+        triangles.extend(block([-15.0, low, -20.0], [15.0, low + 1.0, side]));
+        // Facing down.
+        triangles.push([[-15.0, low, -20.0], [15.0, low, -20.0], [15.0, low, side]]);
+        triangles.push([[-15.0, low, -20.0], [15.0, low, side], [-15.0, low, side]]);
+        let settings = Settings {
+            cell_size: 0.25,
+            tile: 16.0,
+            ..Settings::walker(HEIGHT)
+        }
+        .with_room(|_| 5.35);
+        let (mesh, _) = NavMesh::build(&triangles, &settings, 2, &AtomicBool::new(false)).unwrap();
+        let world = CollisionWorld::new(triangles).unwrap();
+        let mut search = MeshNavigator::new(Arc::new(mesh)).search(SearchRequest {
+            start: Vec3::new(-17.0, 0.0, 0.0),
+            goal: Vec3::new(17.0, 0.0, 0.0),
+            reach: 1.0,
+            goal_height: None,
+            height: HEIGHT,
+            ducks,
+            doors: Vec::new(),
+            pads: Arc::default(),
+            lifts: Arc::default(),
+            drops: 0.0,
+            swims: None,
+            scope: Scope::Whole,
+        });
+        loop {
+            match search.advance(&world, 500) {
+                PathProgress::Searching => (),
+                PathProgress::Found(path) => return Some(path),
+                PathProgress::Failed => return None,
+            }
+        }
+    }
+
+    #[test]
+    fn a_walker_who_ducks_goes_under_a_low_ceiling_only_where_no_way_round_is_near() {
+        let ducked = Some(Ducked {
+            height: 4.4,
+            room: 8.0,
+        });
+        let across = |path: Vec<Vec3>| path.iter().map(|at| at.z.abs()).fold(0.0, f32::max);
+        assert!(past_a_low_ceiling(20.0, None).is_none());
+        assert!(across(past_a_low_ceiling(20.0, ducked).unwrap()) < 2.0);
+        assert!(across(past_a_low_ceiling(4.0, ducked).unwrap()) > 4.0);
+        assert!(across(past_a_low_ceiling(4.0, None).unwrap()) > 4.0);
     }
 
     #[test]
@@ -2815,3 +2894,5 @@ fn a_small_solid_s_hole_in_a_wide_tile_keeps_its_tile() {
 mod navmesh_lifts;
 #[path = "../tests/navmesh_pads.rs"]
 mod navmesh_pads;
+#[path = "../tests/navmesh_water.rs"]
+mod navmesh_water;

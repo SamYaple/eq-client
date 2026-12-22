@@ -59,7 +59,7 @@ pub use lift::{Lift, LiftEnd, LiftLink, Lifts};
 use liquids::LiquidGuard;
 pub use liquids::{GuardView, Liquid, Liquids, SurfaceRegion};
 pub use navigator::{
-    Fallback, GridNavigator, Navigator, Passage, Planned, Refusals, RouteSearch, Scope,
+    Ducked, Fallback, GridNavigator, Navigator, Passage, Planned, Refusals, RouteSearch, Scope,
     SearchRequest,
 };
 pub use pace::{ANIMATION_UNITS_PER_SECOND, record_speed, runs};

@@ -149,6 +149,8 @@ pub struct Script {
     facing: Option<f32>,
     /// A route's desired bearing, consumed by the normal turn owner.
     guidance: Option<f32>,
+    /// How a route's swimmer looks up or down, in radians.
+    stroke: Option<f32>,
     /// The mouse button a scripted click holds down until the next frame.
     clicked: Option<MouseButton>,
     /// A bounded semantic gesture captured over visible world space.
@@ -348,6 +350,7 @@ impl Script {
             acts: Vec::new(),
             facing: None,
             guidance: None,
+            stroke: None,
             clicked: None,
             world_gesture: None,
             resize: None,
@@ -707,6 +710,11 @@ impl Script {
         self.facing
     }
 
+    /// The look a route's swimmer strokes with.
+    pub(crate) const fn stroke(&self) -> Option<f32> {
+        self.stroke
+    }
+
     pub(crate) fn guidance(&self) -> Option<f32> {
         self.guidance.or(self.facing)
     }
@@ -916,6 +924,7 @@ impl Script {
         self.acts.clear();
         self.facing = None;
         self.guidance = None;
+        self.stroke = None;
         // The scene reads the real pointer again from the next frame
         // (`lease_scene`).
         self.scene = None;

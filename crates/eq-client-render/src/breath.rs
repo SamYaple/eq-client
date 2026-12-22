@@ -292,6 +292,25 @@ fn submerged(
     Ok((Sample::Submerged(capacity), maximum_hp))
 }
 
+/// How many seconds a full breath lasts the player under water; None for one
+/// who breathes there. What is not known counts as the shortest any has.
+pub(super) fn seconds(
+    world: &eq_client_core::world::ClientWorld,
+    spells: &SpellNames,
+) -> Option<f32> {
+    const SHORTEST: u16 = 10;
+    let sample = world
+        .player()
+        .and_then(|player| submerged(world, spells, player).ok());
+    match sample {
+        Some((Sample::CanBreathe, _)) => None,
+        Some((Sample::Submerged(ticks), _)) => {
+            Some(f32::from(u16::try_from(ticks.get()).unwrap_or(u16::MAX)))
+        }
+        Some((Sample::Unknown, _)) | None => Some(f32::from(SHORTEST)),
+    }
+}
+
 /// A small meter for skins without a usable `BreathWindow`.
 #[derive(Component)]
 pub(super) struct Fallback;

@@ -244,6 +244,41 @@ fn a_standing_player_who_only_turns_still_sends_frames() {
     assert!(steps > 0, "the turn is sent");
 }
 
+/// A human walks ahead for a while: the postures they asked for, each granted
+/// at once, and where they got to.
+fn walk_ahead(world: &CollisionWorld, walk: ScriptWalk) -> (Vec<Posture>, Vec3) {
+    let mut bench = Bench::new(world.clone(), Vec3::new(0.0, 3.75, 0.0), 384.0);
+    bench.body = PlayerBody {
+        feet_offset: 3.75,
+        height: 6.677_319_5,
+        size: 6.0,
+    };
+    bench.script.walk = walk;
+    let told = |posture| WorldEvent::Posture {
+        spawn_id: PLAYER,
+        posture,
+    };
+    bench.news([told(PostureState::Standing)]);
+    // A body that falls keeps its controller while it stands.
+    bench.controls.vertical.airborne = Some(AirborneController::default());
+    bench.hold(&[Act::Forward]);
+    let mut asked = Vec::new();
+    for _ in 0..360 {
+        let commands = bench.frame(Duration::from_micros(16_667));
+        for posture in postures(&commands) {
+            asked.push(posture);
+            bench.news([told(match posture {
+                Posture::Ducking => PostureState::Ducking,
+                _ => PostureState::Standing,
+            })]);
+        }
+        for request in commands.into_iter().filter_map(moved) {
+            bench.accept(&request);
+        }
+    }
+    (asked, bench.origin())
+}
+
 /// A rock stands behind the player and leans over them: standing they lack the
 /// room even to step away from it, ducked they have it.
 #[test]
@@ -271,40 +306,14 @@ fn a_walk_along_a_route_ducks_out_from_under_a_leaning_rock_and_stands_up_again(
             0.5,
         );
     for walk in [ScriptWalk::Own, ScriptWalk::Routed] {
-        let mut bench = Bench::new(rock.clone(), Vec3::new(0.0, 3.75, 0.0), 384.0);
-        bench.body = PlayerBody {
-            feet_offset: 3.75,
-            height: 6.677_319_5,
-            size: 6.0,
-        };
-        bench.script.walk = walk;
-        let told = |posture| WorldEvent::Posture {
-            spawn_id: PLAYER,
-            posture,
-        };
-        bench.news([told(PostureState::Standing)]);
-        bench.hold(&[Act::Forward]);
-        let mut asked = Vec::new();
-        for _ in 0..240 {
-            let commands = bench.frame(Duration::from_micros(16_667));
-            for posture in postures(&commands) {
-                asked.push(posture);
-                bench.news([told(match posture {
-                    Posture::Ducking => PostureState::Ducking,
-                    _ => PostureState::Standing,
-                })]);
-            }
-            for request in commands.into_iter().filter_map(moved) {
-                bench.accept(&request);
-            }
-        }
+        let (asked, end) = walk_ahead(&rock, walk);
         // The player's own keys duck by themselves only where that is chosen.
         if walk == ScriptWalk::Routed {
             assert_eq!(asked, [Posture::Ducking, Posture::Standing]);
-            assert!(bench.origin().z > 10.0, "{}", bench.origin());
+            assert!(end.z > 10.0, "{end}");
         } else {
             assert!(asked.is_empty(), "{asked:?}");
-            assert!(bench.origin().z < 0.1, "{}", bench.origin());
+            assert!(end.z < 0.1, "{end}");
         }
     }
 }
@@ -374,4 +383,58 @@ fn a_rise_a_leaning_rock_turns_aside_goes_no_faster_than_the_walk() {
     }
     let feet = bench.origin().y - 3.75;
     assert!(feet.abs() < 0.1, "onto the ground from {start}: {feet}");
+}
+
+/// A passage ahead lower than the player asks upright, whether by a hair or
+/// by more than their own height: a walk along a route goes through it ducked
+/// and stands up beyond it, and the player's own keys stop at it.
+#[test]
+fn a_walk_along_a_route_goes_through_a_low_passage_ducked() {
+    let radius = 1.78;
+    for ceiling in [7.9, 5.5] {
+        // Twelve long, from 14 ahead of the player on.
+        let ahead = |[x, _, z]: [f32; 3], y: f32| [x, y, z * 0.3 + 20.0];
+        let mut faces: Vec<_> = super::floor(0.0).to_vec();
+        faces.extend(
+            plane(ceiling, false)
+                .into_iter()
+                .map(|face| face.map(|at| ahead(at, ceiling))),
+        );
+        let front = |x: f32, y: f32| [x, y, 14.0];
+        faces.extend([
+            [
+                front(-20.0, ceiling),
+                front(20.0, 30.0),
+                front(20.0, ceiling),
+            ],
+            [front(-20.0, ceiling), front(-20.0, 30.0), front(20.0, 30.0)],
+        ]);
+        let passage = CollisionWorld::new(faces)
+            .unwrap()
+            .with_titanium_walking(3.75)
+            .with_body_sphere(BodySphere::new(radius, 3.75, 1.9))
+            .with_body_room(
+                HeadroomProbe {
+                    floor_radius: 0.375,
+                    ceiling_radius: radius,
+                    floor_bias: 0.001,
+                    floor_offset: 0.0,
+                    retreat: 0.001,
+                    permits_missing_floor: false,
+                    permits_missing_ceiling: true,
+                },
+                7.5,
+                0.5,
+            );
+        for walk in [ScriptWalk::Own, ScriptWalk::Routed] {
+            let (asked, end) = walk_ahead(&passage, walk);
+            if walk == ScriptWalk::Routed {
+                assert_eq!(asked, [Posture::Ducking, Posture::Standing], "{ceiling}");
+                assert!(end.z > 30.0, "{ceiling}: {end}");
+            } else {
+                assert!(asked.is_empty(), "{ceiling}: {asked:?}");
+                assert!(end.z < 15.0, "{ceiling}: {end}");
+            }
+        }
+    }
 }

@@ -1,0 +1,4 @@
+---
+fixes:
+  - "Many sliding doors now open on screen and let you through, such as the entrance to the Temple of Solusek Ro and side rooms in Neriak. Before, they stayed drawn shut and stopped you."
+  - "Walks now go through those doors too."
