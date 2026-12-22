@@ -215,13 +215,10 @@ fn drop_permission_changes_in_the_driver_and_resets_on_stop_and_replacement() {
         saw_true && saw_false,
         "the explicit permission command never ran"
     );
-    app.insert_resource(
-        Script::new(vec![
-            Step::WithDrops(true),
-            Step::Walk(1.0, Duration::from_secs(1)),
-        ])
-        .input_mode(InputMode::Background),
-    );
+    app.insert_resource(Script::new(vec![
+        Step::WithDrops(true),
+        Step::Walk(1.0, Duration::from_secs(1)),
+    ]));
     let old_identity = std::sync::Arc::clone(&app.world().resource::<Script>().progress.identity);
     let mut failed = false;
     for ms in (200..500).step_by(10) {
@@ -244,9 +241,7 @@ fn drop_permission_changes_in_the_driver_and_resets_on_stop_and_replacement() {
         std::time::Instant::now(),
         "old run drop refusal",
     ));
-    app.insert_resource(
-        Script::new(vec![Step::Wait(Duration::from_secs(1))]).input_mode(InputMode::Background),
-    );
+    app.insert_resource(Script::new(vec![Step::Wait(Duration::from_secs(1))]));
     for ms in (500..600).step_by(10) {
         frame_at(&mut app, ms);
         let script = app.world().resource::<Script>();
@@ -840,9 +835,7 @@ fn headroom_bank_route_waits_for_auto_duck_then_follows_with_ducked_height() {
         );
         online.select_target(Some(9));
     }
-    let mut script = Script::new(Vec::new())
-        .offline_preview(true)
-        .input_mode(InputMode::Background);
+    let mut script = Script::new(Vec::new()).offline_preview(true);
     script.current = Some((Step::Walk(1.0, Duration::from_secs(30)), Duration::ZERO));
     script.route = Some(Route::new(from, goal, 1.0, body.height));
     script.acts = vec![FORWARD];
@@ -990,8 +983,8 @@ fn a_scripted_escape_closes_the_chat_line_as_a_real_one_does() {
 }
 
 #[test]
-fn mixed_enter_events_attribute_submission_to_the_actual_submitting_key() {
-    for scripted_first in [false, true] {
+fn a_scripts_enter_never_submits_a_social_command_and_the_players_does() {
+    for scripted in [false, true] {
         let mut app = scripted_keyboard();
         let command = [
             KeyCode::Slash,
@@ -1023,47 +1016,24 @@ fn mixed_enter_events_attribute_submission_to_the_actual_submitting_key() {
             "/social cancel"
         );
         assert!(!app.world().resource::<crate::keys::Typing>().composing);
-        app.init_resource::<AuthoredInput>().add_systems(
-            Update,
-            (move |mut keyboard: Keyboard, mut ran: Local<bool>| {
-                if std::mem::replace(&mut *ran, true) {
-                    return;
-                }
-                for scripted in [scripted_first, !scripted_first] {
-                    if scripted {
-                        keyboard.press(KeyCode::Enter);
-                        keyboard.release(KeyCode::Enter);
-                    } else {
-                        for state in [
-                            bevy::input::ButtonState::Pressed,
-                            bevy::input::ButtonState::Released,
-                        ] {
-                            keyboard.typed.write(bevy::input::keyboard::KeyboardInput {
-                                key_code: KeyCode::Enter,
-                                logical_key: bevy::input::keyboard::Key::Enter,
-                                state,
-                                text: None,
-                                repeat: false,
-                                window: Entity::PLACEHOLDER,
-                            });
-                        }
-                    }
-                }
-            })
-            .before(crate::chat::input),
-        );
-        app.update();
+        app.world_mut()
+            .resource_mut::<crate::outbox::Outbox>()
+            .issue_for(if scripted {
+                Issuer::Script(Some(1))
+            } else {
+                Issuer::Player
+            });
+        // Enter opens the line again, and Enter submits it.
+        for _ in 0..2 {
+            run_keys(&mut app, &[(KeyCode::Enter, true), (KeyCode::Enter, false)]);
+        }
         let chat = app.world().resource::<crate::chat::ChatState>();
-        let native_cancel = chat
+        let cancelled = chat
             .socials
             .request
             .as_ref()
             .is_some_and(|queued| matches!(queued.request, crate::socials::Request::Cancel));
-        assert_eq!(native_cancel, scripted_first);
-        assert_eq!(
-            app.world().resource::<crate::keys::Typing>().composing,
-            !scripted_first
-        );
+        assert_eq!(cancelled, !scripted);
     }
 }
 
@@ -1983,7 +1953,7 @@ fn cursor_script(world_gesture: bool, answer: &str, expected: DropAnswer, cursor
     let source = format!("{start}\nwait({wait})\n{answer}\n");
     let program = Program::parse(&source, Path::new(".")).unwrap();
     let (mut app, _) = background(Vec::new());
-    app.insert_resource(Script::from_program(program).input_mode(InputMode::Background));
+    app.insert_resource(Script::from_program(program));
     let mut online = OnlineState::new(true);
     testing::admit(&mut online, 7, testing::player(9));
     testing::empty_carried_coins(&mut online);
@@ -2298,7 +2268,7 @@ fn drop_answer_frame(app: &mut App, at: u64, prompt: crate::confirm::Question) -
     // unanswered stays, though the window is behind others.
     let script = app.world().resource::<Script>();
     assert_eq!(script.status().phase(), Phase::Failed);
-    assert!(!script.unattended());
+    assert!(!script.owns_input);
     assert_eq!(app.world().resource::<Asked>().question(), Some(prompt));
     assert!(
         app.world()
@@ -2739,8 +2709,8 @@ pub(super) fn background(steps: Vec<Step>) -> (App, Entity) {
             .after(bevy::input::InputSystems)
             .before(drive),
     );
-    crate::install_script(&mut app, (None, None), true, InputMode::Background);
-    app.insert_resource(Script::new(steps).input_mode(InputMode::Background));
+    crate::install_script(&mut app, (None, None), true);
+    app.insert_resource(Script::new(steps));
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<PrimaryWindow>>()
@@ -2811,10 +2781,10 @@ fn background_runs_use_public_permissions_and_do_not_repeat_held_input() {
     )]);
     set_focus(&mut app, window, true);
     frame_at(&mut app, 0);
-    assert!(app.world().resource::<Script>().unattended());
+    assert!(app.world().resource::<Script>().owns_input);
     assert!(!app.world().resource::<Script>().local);
     assert!(!app.world().resource::<Script>().offline);
-    assert!(app.world().resource::<Script>().pointer_owned());
+    assert!(app.world().resource::<Script>().background_owns_input());
     assert!(
         app.world_mut()
             .run_system_once(|keys: crate::keys::Keys| keys.has_keyboard())
@@ -2863,7 +2833,6 @@ fn background_runs_use_public_permissions_and_do_not_repeat_held_input() {
             .count(),
         1
     );
-    assert_eq!(*app.world().resource::<InputMode>(), InputMode::Background);
 }
 
 #[test]
@@ -2872,24 +2841,28 @@ fn a_run_that_fails_stops_autorun_once_and_a_relatched_autorun_stays_on() {
     // while the finished run stays loaded; the stop acts only when the
     // run first reads Failed.
     let autorun = |app: &App| app.world().resource::<crate::motion::Controls>().autorun();
-    let (mut app, window) = background(Vec::new());
+    let (mut app, _) = background(Vec::new());
     app.init_resource::<crate::motion::Controls>().add_systems(
         Update,
         crate::motion::stop_autorun_after_failed_script.after(observe),
     );
-    app.insert_resource(Script::new(vec![Step::Hold(
-        vec![KeyCode::KeyW],
-        Duration::from_secs(1),
-    )]));
+    // Nothing to hover: the run fails there.
+    app.insert_resource(Script::new(vec![
+        Step::Wait(Duration::from_millis(15)),
+        Step::Hover(ClickTarget::Give),
+    ]));
     app.world_mut()
         .resource_mut::<crate::motion::Controls>()
         .set_autorun(true);
-    set_focus(&mut app, window, true);
     frame_at(&mut app, 0);
     frame_at(&mut app, 10);
     assert!(autorun(&app), "the run is under way");
-    set_focus(&mut app, window, false);
-    frame_at(&mut app, 20);
+    for ms in 20..30 {
+        frame_at(&mut app, ms);
+        if app.world().resource::<RunStatus>().phase() == Phase::Failed {
+            break;
+        }
+    }
     assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Failed);
     assert!(
         app.world().get_resource::<Script>().is_some(),
@@ -2905,7 +2878,6 @@ fn a_run_that_fails_stops_autorun_once_and_a_relatched_autorun_stays_on() {
     assert!(autorun(&app), "the player's latch after the run stays on");
     // A run that completes leaves the latch.
     app.insert_resource(Script::new(vec![Step::Wait(Duration::from_millis(10))]));
-    set_focus(&mut app, window, true);
     for ms in (210..=400).step_by(10) {
         frame_at(&mut app, ms);
     }
@@ -2917,32 +2889,26 @@ fn a_run_that_fails_stops_autorun_once_and_a_relatched_autorun_stays_on() {
 }
 
 #[test]
-fn default_public_runs_still_wait_for_focus_and_cancel_on_focus_loss() {
-    let (mut app, window) = background(Vec::new());
-    app.insert_resource(Script::new(vec![Step::Hold(
+fn a_public_run_holds_its_keys_through_a_loss_of_focus() {
+    let (mut app, window) = background(vec![Step::Hold(
         vec![KeyCode::KeyW],
         Duration::from_secs(1),
-    )]));
-    frame_at(&mut app, 0);
-    assert_eq!(
-        app.world().resource::<RunStatus>().phase(),
-        Phase::WaitingForFocus
-    );
-    set_focus(&mut app, window, true);
-    frame_at(&mut app, 10);
-    assert!(
-        app.world()
-            .resource::<ButtonInput<KeyCode>>()
-            .pressed(KeyCode::KeyW)
-    );
-    set_focus(&mut app, window, false);
-    frame_at(&mut app, 20);
-    assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Failed);
-    assert!(
-        !app.world()
-            .resource::<ButtonInput<KeyCode>>()
-            .pressed(KeyCode::KeyW)
-    );
+    )]);
+    for (ms, focused) in [(0, false), (10, true), (20, false), (30, false)] {
+        set_focus(&mut app, window, focused);
+        frame_at(&mut app, ms);
+        assert_eq!(
+            app.world().resource::<RunStatus>().phase(),
+            Phase::Running,
+            "{ms}"
+        );
+        assert!(
+            app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyW),
+            "{ms}"
+        );
+    }
 }
 
 #[test]
@@ -2959,7 +2925,7 @@ fn background_waits_for_native_ownership_and_rechecks_before_the_first_action() 
         app.world().resource::<RunStatus>().phase(),
         Phase::WaitingForInput
     );
-    assert!(!app.world().resource::<Script>().pointer_owned());
+    assert!(!app.world().resource::<Script>().background_owns_input());
     frame_at(&mut app, 10);
     assert_eq!(
         app.world().resource::<RunStatus>().phase(),
@@ -3023,7 +2989,7 @@ fn background_held_native_key_allows_wait_report_and_target_push_in_order() {
     frame_at(&mut app, 2499);
     let run = app.world().resource::<Script>();
     assert!(matches!(run.current, Some((Step::Wait(_), Duration::ZERO))));
-    assert!(!run.pointer_owned());
+    assert!(!run.background_owns_input());
     assert!(
         run.social_dispatch(
             &run.progress.identity,
@@ -3049,7 +3015,7 @@ fn background_held_native_key_allows_wait_report_and_target_push_in_order() {
         let run = app.world().resource::<Script>();
         assert_eq!(run.progress.phase, Phase::WaitingForInput);
         assert_eq!(run.steps.len(), 2);
-        assert!(!run.pointer_owned());
+        assert!(!run.background_owns_input());
         assert!(
             app.world()
                 .resource::<ButtonInput<KeyCode>>()
@@ -3103,7 +3069,7 @@ fn background_native_activity_allows_new_observations_but_queues_aliases() {
         let run = app.world().resource::<Script>();
         assert_eq!(run.progress.phase, Phase::WaitingForInput);
         assert_eq!(run.steps.len(), 2);
-        assert!(!run.pointer_owned());
+        assert!(!run.background_owns_input());
     }
 }
 
@@ -3112,7 +3078,7 @@ fn background_single_step_executes_a_deferred_language_action_once() {
     let source = "press(\"A\")\nif True:\n    report(\"later\")\n";
     let program = Program::parse(source, std::path::Path::new(".")).unwrap();
     let (mut app, window) = background(Vec::new());
-    let mut run = Script::from_program(program).input_mode(InputMode::Background);
+    let mut run = Script::from_program(program);
     assert!(run.language.is_some());
     run.mode = RunMode::OneStep;
     app.insert_resource(run);
@@ -3153,7 +3119,7 @@ fn passive_background_observation_keeps_wait_select_and_reports_running() {
         for ms in [0, 10] {
             frame_at(&mut app, ms);
             let script = app.world().resource::<Script>();
-            assert!(script.pointer_owned());
+            assert!(script.background_owns_input());
             assert!(matches!(script.current, Some((Step::WaitSelect, _))));
             assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Running);
         }
@@ -3194,7 +3160,7 @@ fn a_paused_background_run_yields_its_pointer_until_explicitly_resumed() {
     frame_at(&mut app, 10);
     frame_at(&mut app, 20);
     assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Paused);
-    assert!(!app.world().resource::<Script>().pointer_owned());
+    assert!(!app.world().resource::<Script>().background_owns_input());
     set_focus(&mut app, window, true);
     frame_at(&mut app, 30);
     assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Paused);
@@ -3398,23 +3364,16 @@ fn background_clicks_keep_real_geometry_and_coverage_checks() {
 }
 
 #[test]
-fn viewer_factory_preserves_mode_and_separates_local_offline_permissions() {
-    for mode in [InputMode::Attended, InputMode::Background] {
-        for online in [false, true] {
-            let config = crate::ViewerConfig {
-                script_input_mode: mode,
-                ..default()
-            };
-            let run = Script::for_viewer(
-                Program::parse("wait(10)", Path::new(".")).unwrap(),
-                &config,
-                online,
-            );
-            assert_eq!(run.input_mode, mode);
-            assert!(!run.local);
-            assert_eq!(run.offline, !online);
-            assert!(!run.owns_input);
-        }
+fn viewer_factory_separates_local_and_offline_permissions() {
+    for online in [false, true] {
+        let run = Script::for_viewer(
+            Program::parse("wait(10)", Path::new(".")).unwrap(),
+            &crate::ViewerConfig::default(),
+            online,
+        );
+        assert!(!run.local);
+        assert_eq!(run.offline, !online);
+        assert!(!run.owns_input);
     }
 }
 
@@ -3424,44 +3383,6 @@ pub(super) fn frame_at(app: &mut App, ms: u64) {
     let startup = time.startup();
     time.update_with_instant(startup + Duration::from_millis(ms));
     app.update();
-}
-
-#[test]
-fn regaining_focus_during_a_wait_preserves_a_requested_boundary_pause() {
-    use bevy::window::WindowFocused;
-
-    let steps = vec![
-        Step::Wait(Duration::from_secs(1)),
-        Step::Press(vec![KeyCode::KeyA]),
-    ];
-    let mut app = pointing(Vec::new());
-    app.insert_resource(Script::new(steps))
-        .init_resource::<RunControl>();
-    let window = app
-        .world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())
-        .unwrap();
-    for (ms, focused, expected) in [
-        (0, true, Phase::Running),
-        (10, false, Phase::WaitingForFocus),
-        (20, true, Phase::Pausing),
-    ] {
-        if expected == Phase::Pausing {
-            app.world_mut()
-                .resource_mut::<RunControl>()
-                .request(Request::Pause);
-        }
-        app.world_mut()
-            .write_message(WindowFocused { window, focused });
-        frame_at(&mut app, ms);
-        assert_eq!(app.world().resource::<Script>().status().phase(), expected);
-    }
-    frame_at(&mut app, 1_000);
-    assert_eq!(
-        app.world().resource::<Script>().status().phase(),
-        Phase::Paused
-    );
 }
 
 #[test]
@@ -4297,6 +4218,91 @@ fn scale_script(line: &str, start: u16) -> (Vec<u16>, Phase) {
         app.world().resource::<Changes>().0.clone(),
         app.world().resource::<RunStatus>().phase(),
     )
+}
+
+#[test]
+fn a_scripts_click_reaches_both_ends_of_a_slider() {
+    use crate::{
+        inventory::InventoryState,
+        online::{OnlineState, testing},
+        options::OptionsState,
+        skinned::{Sets, SkinSlider, slide},
+    };
+    use bevy::ui::RelativeCursorPosition;
+    use eq_client_core::{WorldEvent, inventory::InventoryUpdate, options::Level};
+
+    let quantity = |app: &App| {
+        app.world()
+            .resource::<InventoryState>()
+            .picked()
+            .map_or(0, |(amount, _)| u16::try_from(amount).unwrap())
+    };
+    for (name, sets, low, high) in [
+        ("ui_scale", Sets::Level(Level::UiScale), 50, 200),
+        ("run_boost", Sets::Level(Level::RunSpeed), 100, 140),
+        ("quantity", Sets::Quantity, 1, 20),
+    ] {
+        let value = |app: &App| match sets {
+            Sets::Level(level) => app.world().resource::<OptionsState>().options.level(level),
+            _ => quantity(app),
+        };
+        for (percent, expected) in [(0, low), (100, high)] {
+            let mut online = OnlineState::new(true);
+            testing::news(
+                &mut online,
+                [WorldEvent::Entered {
+                    capabilities: Level::RunSpeed.needs().into_iter().collect(),
+                    choices: Vec::new(),
+                    session_id: 9,
+                    zone: "qeytoqrg".into(),
+                    player: Box::new(testing::player(7)),
+                    far_clip: None,
+                    spell_landing_flag: None,
+                    zone_id: 0,
+                }],
+            );
+            testing::connect(&mut online, true);
+            let mut stack = crate::preview::items().remove(0);
+            stack.stack_count = Some(20);
+            let slot = stack.slot;
+            testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![stack]));
+            let (mut app, _) = background(Vec::new());
+            let line = format!("click(\"slider\", \"{name}\", {percent})");
+            app.insert_resource(Script::from_program(
+                Program::parse(&line, Path::new(".")).unwrap(),
+            ))
+            .add_systems(Update, slide);
+            let world = app.world_mut();
+            world
+                .resource_mut::<InventoryState>()
+                .select_split(slot, online.world().inventory());
+            // Neither end is where the slider starts.
+            world.resource_mut::<InventoryState>().slide_amount(0.5);
+            if let Sets::Level(level) = sets {
+                world
+                    .resource_mut::<OptionsState>()
+                    .options
+                    .set_level(level, level.at(0.5));
+            }
+            app.insert_resource(online);
+            app.world_mut().spawn((
+                Button,
+                SkinSlider::test(sets),
+                RelativeCursorPosition::default(),
+                laid_out(Vec2::new(240.0, 360.0), 80.0, 1),
+            ));
+            assert!(value(&app) != low && value(&app) != high, "{name}");
+            for ms in (0..=600).step_by(10) {
+                frame_at(&mut app, ms);
+            }
+            assert_eq!(
+                app.world().resource::<RunStatus>().phase(),
+                Phase::Completed,
+                "{line}"
+            );
+            assert_eq!(value(&app), expected, "{line}");
+        }
+    }
 }
 
 #[test]
@@ -5288,77 +5294,6 @@ fn a_row_the_list_cannot_scroll_to_stops_the_script() {
     // It stopped at the list's edge, never gliding to the row.
     assert_eq!(script_pointer(&app), Some(Vec2::new(640.0, 476.0)));
     assert!(app.world().resource::<Script>().scrolling.is_none());
-}
-
-#[test]
-fn attended_scripts_wait_for_a_reported_focus() {
-    assert!(!may_run(false, None, true));
-    assert!(!may_run(false, Some(false), false));
-    assert!(may_run(false, Some(true), true));
-    assert!(may_run(true, None, true) && may_run(true, Some(false), false));
-}
-
-#[test]
-fn workbench_runs_keep_focus_observed_before_the_script_existed() {
-    use bevy::window::WindowFocused;
-
-    let mut app = pointing(Vec::new());
-    app.world_mut().remove_resource::<Script>();
-    let window = app
-        .world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())
-        .unwrap();
-    app.world_mut().write_message(WindowFocused {
-        window,
-        focused: true,
-    });
-    // Let the startup event expire before Run creates its first script.
-    for ms in [0, 10, 20] {
-        frame_at(&mut app, ms);
-    }
-    for ms in [30, 40] {
-        app.insert_resource(Script::new(vec![Step::Wait(Duration::from_secs(1))]));
-        frame_at(&mut app, ms);
-        assert_eq!(
-            app.world().resource::<Script>().status().phase,
-            Phase::Running
-        );
-    }
-
-    app.world_mut().remove_resource::<Script>();
-    app.world_mut().write_message(WindowFocused {
-        window,
-        focused: false,
-    });
-    frame_at(&mut app, 50);
-    app.insert_resource(Script::new(vec![Step::Wait(Duration::from_secs(1))]));
-    frame_at(&mut app, 60);
-    assert_eq!(
-        app.world().resource::<Script>().status().phase,
-        Phase::WaitingForFocus
-    );
-
-    // A different window cannot satisfy the attended-run requirement.
-    let other = app.world_mut().spawn_empty().id();
-    app.world_mut().write_message(WindowFocused {
-        window: other,
-        focused: true,
-    });
-    frame_at(&mut app, 70);
-    assert_eq!(
-        app.world().resource::<Script>().status().phase,
-        Phase::WaitingForFocus
-    );
-    app.world_mut().write_message(WindowFocused {
-        window,
-        focused: true,
-    });
-    frame_at(&mut app, 80);
-    assert_eq!(
-        app.world().resource::<Script>().status().phase,
-        Phase::Running
-    );
 }
 
 #[test]

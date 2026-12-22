@@ -622,10 +622,6 @@ pub(super) fn actions(
     bar_clicks: crate::clicks::Clicks<hotbar::Slot>,
     bindings: Res<hotbar::Bindings>,
     options: Option<Res<crate::options::OptionsState>>,
-    (script, authored): (
-        Option<Res<crate::script::Script>>,
-        Option<Res<crate::script::AuthoredInput>>,
-    ),
     definitions: (
         Res<super::spellbook::SpellNames>,
         Res<messages::Messages>,
@@ -720,8 +716,7 @@ pub(super) fn actions(
     run_hotbar_command(
         bar_action,
         &liquid,
-        (&keys, &bar_clicks),
-        (script.as_deref(), authored.as_deref(), options.as_deref()),
+        options.as_deref(),
         (&mut online, &outbox, &mut chat),
     );
     let flying = flight_uses_duck(options.as_deref(), online.world());
@@ -748,12 +743,7 @@ pub(super) fn actions(
 fn run_hotbar_command(
     action: Option<hotbar::Action>,
     liquid: &crate::motion::Liquid<'_, '_>,
-    (keys, clicks): (&super::keys::Keys, &crate::clicks::Clicks<hotbar::Slot>),
-    (script, authored, options): (
-        Option<&crate::script::Script>,
-        Option<&crate::script::AuthoredInput>,
-        Option<&crate::options::OptionsState>,
-    ),
+    options: Option<&crate::options::OptionsState>,
     (online, outbox, chat): (
         &mut crate::online::OnlineState,
         &crate::outbox::Outbox,
@@ -776,23 +766,10 @@ fn run_hotbar_command(
         return;
     }
     let qol = options.map_or_else(Default::default, |options| options.options.qol);
-    let synthetic = authored.is_some_and(|input| {
-        hotbar::requested_slot(keys, clicks).is_some_and(|(_, key)| {
-            key.map_or(input.left_button, |act| {
-                keys.map.keys(act).any(|key| input.keys.contains(&key))
-            })
-        })
-    });
-    let admission = if synthetic {
-        script.and_then(super::script::Script::chat_admission)
-    } else {
-        None
-    };
-    let dispatch = outbox.for_script(admission);
     if let Some(command) = command {
-        super::chat::run_game_command(command, online, &dispatch, chat, &qol);
-    } else if admission.is_none_or(|id| online.world().session_id() == Some(id)) {
-        super::group::accept(online.world(), &dispatch);
+        super::chat::run_game_command(command, online, outbox, chat, &qol);
+    } else if outbox.current(online.world()) {
+        super::group::accept(online.world(), outbox);
     }
 }
 

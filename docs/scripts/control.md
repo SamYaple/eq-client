@@ -176,8 +176,7 @@ mean an action ran or a server accepted it. A stop receipt also precedes the
 executor's terminal result. Check the matching request ID and then the matching
 run ID; CLI and workbench runs have their own run IDs with origin `other`.
 
-Run phases are `queued`, `running`, `waiting_for_focus`, `waiting_for_pointer`,
-`pausing`, `paused`, `following`, `completed`, `stopped` and `failed`. The source
+Run phases are `queued`, `running`, `waiting_for_input`, `pausing`, `paused`, `following`, `completed`, `stopped` and `failed`. The source
 line and bounded final message identify an error without copying the script into
 status. A terminal result remains available after the active executor is removed.
 

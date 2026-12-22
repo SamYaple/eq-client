@@ -41,6 +41,7 @@ fn position_lock_rejects_new_drags_and_cancels_active_drags() {
         inverse_scale: 1.0,
         inverse: bevy::math::Affine2::IDENTITY,
         cursor_physical: Vec2::ZERO,
+        scripted: false,
         basis: Mat2::IDENTITY,
         size: Vec2::splat(200.0),
         edges: None,

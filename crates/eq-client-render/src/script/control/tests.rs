@@ -47,10 +47,6 @@ fn frame(app: &mut App, ms: u64) {
 fn background_app() -> (App, Entity) {
     let mut app = app();
     app.world_mut()
-        .resource_mut::<crate::ViewerSettings>()
-        .0
-        .script_input_mode = super::super::InputMode::Background;
-    app.world_mut()
         .resource_mut::<crate::online::OnlineState>()
         .enabled = true;
     app.add_message::<bevy::input::keyboard::KeyboardFocusLost>()
@@ -64,7 +60,7 @@ fn background_app() -> (App, Entity) {
             )
                 .in_set(bevy::input::InputSystems),
         );
-    super::super::install_input(&mut app, super::super::InputMode::Background);
+    super::super::install_input(&mut app);
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
@@ -102,10 +98,6 @@ fn background_control_reports_native_ownership_wait_before_taking_input() {
         "stop_requested"
     );
     assert!(!app.world().contains_resource::<Script>());
-    assert_eq!(
-        *app.world().resource::<super::super::InputMode>(),
-        super::super::InputMode::Background
-    );
 }
 
 #[test]
@@ -150,12 +142,8 @@ fn background_control_can_be_passively_watched_through_selection_and_report() {
 }
 
 #[test]
-fn explicit_control_recovery_preserves_background_mode_without_replaying_failed_input() {
+fn explicit_control_recovery_does_not_replay_failed_input() {
     let (mut app, _) = background_app();
-    assert_eq!(
-        *app.world().resource::<super::super::InputMode>(),
-        super::super::InputMode::Background
-    );
     assert_eq!(
         start(&mut app, 1, "hold(\"W\", 1000)\npress(\"B\")\n").run_id,
         Some(1)
@@ -183,7 +171,6 @@ fn explicit_control_recovery_preserves_background_mode_without_replaying_failed_
 
     assert_eq!(start(&mut app, 2, "press(\"A\")\n").run_id, Some(2));
     let recovered = app.world().resource::<Script>();
-    assert_eq!(recovered.input_mode, super::super::InputMode::Background);
     assert!(!recovered.local && !recovered.offline);
     assert!(!Arc::ptr_eq(&failed_identity, &recovered.status().identity));
     assert!(
@@ -212,10 +199,6 @@ fn explicit_control_recovery_preserves_background_mode_without_replaying_failed_
             .any(|run| run.id == 1 && run.phase == Phase::Failed)
     );
     assert_eq!(bridge.history.back().unwrap().phase, Phase::Completed);
-    assert_eq!(
-        *app.world().resource::<super::super::InputMode>(),
-        super::super::InputMode::Background
-    );
 }
 
 fn request(app: &mut App, id: u64, fields: Value) -> Receipt {
@@ -584,7 +567,7 @@ fn a_followed_run_still_accepts_complete_appended_lines_but_rejects_replacement(
 }
 
 #[test]
-fn public_control_runs_use_the_existing_focus_gate_and_stop_without_focus() {
+fn public_control_runs_start_and_stop_without_focus() {
     let mut app = app();
     app.world_mut()
         .resource_mut::<crate::online::OnlineState>()
@@ -595,18 +578,23 @@ fn public_control_runs_use_the_existing_focus_gate_and_stop_without_focus() {
         .single(app.world())
         .unwrap();
     app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    start(&mut app, 1, "press(\"W\")\n");
+    start(&mut app, 1, "hold(\"W\", 1000)\n");
     assert_eq!(
         app.world().resource::<Script>().status().phase(),
-        Phase::WaitingForFocus
+        Phase::Running
     );
     assert!(
-        !app.world()
+        app.world()
             .resource::<ButtonInput<KeyCode>>()
             .pressed(KeyCode::KeyW)
     );
     request(&mut app, 2, json!({"op":"stop","run_id":1}));
     assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Stopped);
+    assert!(
+        !app.world()
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::KeyW)
+    );
 }
 
 #[test]

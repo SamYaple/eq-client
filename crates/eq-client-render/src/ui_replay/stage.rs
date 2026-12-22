@@ -556,12 +556,7 @@ fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<Client
     crate::loading::install(&mut app);
     crate::device_pixels::install(&mut app);
     crate::install_overlays(&mut app);
-    crate::install_script(
-        &mut app,
-        (None, None),
-        true,
-        crate::script::InputMode::Attended,
-    );
+    crate::install_script(&mut app, (None, None), true);
     app
 }
 

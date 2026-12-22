@@ -4,7 +4,7 @@ use super::tests::{pending_walk, walker_mesh};
 use super::*;
 use crate::doors::{Model, Models, model_key};
 use crate::online::testing;
-use crate::script::{FORWARD, InputMode, Phase, tests::frame_at};
+use crate::script::{FORWARD, Phase, tests::frame_at};
 use bevy::prelude::*;
 use eq_client_core::ClientCommand;
 use eq_client_core::doors::{Door, DoorCommand, DoorUpdate};
@@ -67,8 +67,7 @@ impl Trip {
                 range: 2.0,
                 duration: Duration::from_secs(600),
             }])
-            .offline_preview(true)
-            .input_mode(InputMode::Background),
+            .offline_preview(true),
         );
         app.insert_resource(crate::Collision(Some(
             CollisionWorld::new(zone_floors()).unwrap(),

@@ -10,7 +10,6 @@ use crate::{
 use bevy::{
     input::keyboard::{Key, KeyboardInput},
     prelude::*,
-    window::PrimaryWindow,
 };
 use eq_client_core::CastCommand;
 use eq_client_core::LeaveCommand;
@@ -1021,7 +1020,7 @@ impl ChatState {
 pub(super) struct Panel;
 /// The chat surface a control or text box belongs to.
 #[derive(Component, Clone, Copy)]
-pub(super) struct InGroup(WindowId);
+pub(super) struct InGroup(pub(super) WindowId);
 
 fn group(marker: Option<&InGroup>) -> WindowId {
     marker.map_or(WindowId::Chat, |group| group.0)
@@ -1416,6 +1415,28 @@ fn typing_box(parent: &mut ChildSpawnerCommands, id: WindowId, node: Node) {
         });
 }
 
+/// Whether a script opened the chat line that is open.
+#[derive(Default)]
+pub(super) struct LineOpener {
+    /// Whether the last frame's input was a script's.
+    last: bool,
+    opened: Option<bool>,
+}
+
+impl LineOpener {
+    /// Notes the frame and answers for the line. One that opened between two
+    /// frames is the script's only where both were.
+    fn see(&mut self, open: bool, scripted: bool) -> bool {
+        let last = std::mem::replace(&mut self.last, scripted);
+        if open {
+            *self.opened.get_or_insert(last && scripted)
+        } else {
+            self.opened = None;
+            false
+        }
+    }
+}
+
 /// Routes tab presses and wheel input, reserving the wheel from the camera over chat.
 #[allow(
     clippy::too_many_arguments,
@@ -1431,15 +1452,11 @@ pub(super) fn input(
     ),
     mut typing: ResMut<crate::keys::Typing>,
     (mut keyboard, mouse): (MessageReader<KeyboardInput>, Res<ButtonInput<MouseButton>>),
-    (keys, authored, script): (
-        Option<Res<ButtonInput<Key>>>,
-        Option<Res<crate::script::AuthoredInput>>,
-        Option<Res<crate::script::Script>>,
-    ),
+    keys: Option<Res<ButtonInput<Key>>>,
     mut clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
-    mut paste: Local<paste::Paste>,
-    (windows, pointer): (
-        Query<&Window, With<PrimaryWindow>>,
+    (mut paste, mut opener): (Local<paste::Paste>, Local<LineOpener>),
+    (pointer, ui): (
+        super::windows::pointer::Pointer,
         super::windows::pointer::PointerUi,
     ),
     panels: Query<(Entity, Option<&InGroup>), With<Panel>>,
@@ -1482,15 +1499,14 @@ pub(super) fn input(
         state.hovered = false;
         return;
     }
-    let cursor = windows
-        .single()
-        .ok()
-        .and_then(Window::physical_cursor_position);
-    let top = cursor.and_then(|cursor| pointer.top_at(cursor));
+    let scripted = outbox.scripted();
+    let opened_by_script = opener.see(typing.composing, scripted);
+    let cursor = pointer.point().map(|point| point.at);
+    let top = cursor.and_then(|cursor| ui.top_at(cursor));
     let pointed_group = top.and_then(|hit| {
         panels
             .iter()
-            .find(|(panel, _)| pointer.descends_from(hit, *panel))
+            .find(|(panel, _)| ui.descends_from(hit, *panel))
             .map(|(_, marker)| group(marker))
     });
     state.hovered = drag.as_deref().is_some_and(TabDrag::dragging) || pointed_group.is_some();
@@ -1504,8 +1520,10 @@ pub(super) fn input(
     // A click on the game, anywhere outside the chat window, acts as any
     // click does and gives the keyboard back to the game; the line keeps
     // what was typed, which Enter brings back (Titanium per Adam, 10-19;
-    // EQMac inferred, recording checklist 6.243).
+    // EQMac inferred, recording checklist 6.243). A script's click leaves
+    // the line the player is typing in open.
     if typing.composing
+        && super::windows::pointer::yields(opened_by_script, scripted)
         && !state.hovered
         && mouse.any_just_pressed([MouseButton::Left, MouseButton::Right])
     {
@@ -1524,7 +1542,7 @@ pub(super) fn input(
         input_box
             .iter()
             .find(|(entity, _, marker, bounds, visibility)| {
-                pointer.descends_from(top, *entity)
+                ui.descends_from(top, *entity)
                     || (pointed_group == Some(marker.0)
                         && visibility.is_none_or(|value| value.get())
                         && bounds.is_some_and(|(node, transform)| {
@@ -1570,39 +1588,27 @@ pub(super) fn input(
     let qol = options
         .as_ref()
         .map_or_else(Settings::default, |options| options.options.qol);
-    let mut submit =
-        |state: &mut ChatState, typing: &mut crate::keys::Typing, index: Option<usize>| {
-            if state.draft.text().trim().is_empty() {
-                // Enter on an empty line closes the input, as in the official client.
-                typing.composing = false;
+    let mut submit = |state: &mut ChatState, typing: &mut crate::keys::Typing| {
+        if state.draft.text().trim().is_empty() {
+            // Enter on an empty line closes the input, as in the official client.
+            typing.composing = false;
+        } else {
+            // The program keeps the line as the box submits it, before
+            // any command handling, so a refused line is kept too
+            // (read R34 (c)); the installed password command is not
+            // (eqstr 14193).
+            state.remember_submitted(
+                messages
+                    .as_deref()
+                    .and_then(|messages| messages.argument_free(WITHHELD_FROM_RECALL)),
+            );
+            if scripted && super::socials::Request::parse(state.draft.text().trim()).is_some() {
+                state.refuse("Use a named social step in a script.");
             } else {
-                // The program keeps the line as the box submits it, before
-                // any command handling, so a refused line is kept too
-                // (read R34 (c)); the installed password command is not
-                // (eqstr 14193).
-                state.remember_submitted(
-                    messages
-                        .as_deref()
-                        .and_then(|messages| messages.argument_free(WITHHELD_FROM_RECALL)),
-                );
-                let scripted_submit = authored.as_ref().is_some_and(|authored| {
-                    index.map_or(authored.left_button, |index| authored.typed(ids[index]))
-                });
-                if scripted_submit
-                    && super::socials::Request::parse(state.draft.text().trim()).is_some()
-                {
-                    state.refuse("Use a named social step in a script.");
-                } else {
-                    let admission = if scripted_submit {
-                        script.as_ref().and_then(|script| script.chat_admission())
-                    } else {
-                        None
-                    };
-                    let dispatch = outbox.for_script(admission);
-                    submit_draft(state, typing, &mut online, &dispatch, &qol);
-                }
+                submit_draft(state, typing, &mut online, &outbox, &qol);
             }
-        };
+        }
+    };
     let empty = ButtonInput::default();
     let mut claimed = Vec::new();
     compose(
@@ -1612,11 +1618,11 @@ pub(super) fn input(
         keys.as_deref().unwrap_or(&empty),
         (clipboard.as_deref_mut(), &mut paste),
         session,
-        |state, typing, index| submit(state, typing, Some(index)),
+        &mut submit,
     );
     if send {
         paste.clear();
-        submit(&mut state, &mut typing, None);
+        submit(&mut state, &mut typing);
     }
     typing
         .chat_events
@@ -1685,7 +1691,7 @@ fn compose(
     keys: &ButtonInput<Key>,
     (mut clipboard, paste): (Option<&mut bevy::clipboard::Clipboard>, &mut paste::Paste),
     session: Option<u64>,
-    mut submit: impl FnMut(&mut ChatState, &mut crate::keys::Typing, usize),
+    mut submit: impl FnMut(&mut ChatState, &mut crate::keys::Typing),
 ) {
     let modifiers = crate::keys::modifiers::snapshots(events, keys);
     for (index, (event, held)) in events.iter().zip(modifiers).enumerate() {
@@ -1733,7 +1739,7 @@ fn compose(
                 if !event.repeat {
                     if typing.composing {
                         paste.clear();
-                        submit(state, typing, index);
+                        submit(state, typing);
                     } else {
                         typing.composing = true;
                     }

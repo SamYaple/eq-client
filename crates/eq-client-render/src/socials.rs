@@ -464,7 +464,6 @@ pub(super) fn update(
     clicks: crate::clicks::Clicks<Slot>,
     (outbox, options): (ResMut<Outbox>, Res<crate::options::OptionsState>),
     script: Option<Res<crate::script::Script>>,
-    authored: Option<Res<crate::script::AuthoredInput>>,
     (time, messages, mut carry): (
         Res<Time<Real>>,
         Option<Res<crate::hud::messages::Messages>>,
@@ -519,15 +518,10 @@ pub(super) fn update(
                 Err(error) => chat.refuse(error),
             }
         }
-    } else if let Some((slot, key)) = hotbar::action_slot(online.world(), &keys, &clicks)
+    } else if let Some((slot, _)) = hotbar::action_slot(online.world(), &keys, &clicks)
         && let Some(Action::Social(id)) = bindings.0.get(slot).copied().flatten()
     {
-        let synthetic = authored.as_ref().is_some_and(|authored| {
-            key.map_or(authored.left_button, |act| {
-                keys.map.keys(act).any(|code| authored.keys.contains(&code))
-            })
-        });
-        if synthetic {
+        if outbox.scripted() {
             chat.refuse("Use a named social step in a script.");
         } else {
             let result = state.require_profile().and_then(|()| {

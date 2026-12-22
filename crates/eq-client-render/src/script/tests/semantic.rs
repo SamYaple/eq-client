@@ -663,8 +663,6 @@ fn stopping_or_pausing_a_script_retires_its_social_before_the_next_line() {
 
 #[test]
 fn native_takeover_cancels_a_background_scripts_social() {
-    use crate::script::InputMode;
-
     let (mut app, window) = super::background(Vec::new());
     let mut online = OnlineState::new(true);
     session::admit(&mut online, ADMISSION, session::player(7));
@@ -674,11 +672,7 @@ fn native_takeover_cancels_a_background_scripts_social() {
     install_socials(&mut app);
     frame_at(&mut app, 0);
     let program = Program::parse("social(\"play Test\")\nwait(1000)", Path::new(".")).unwrap();
-    app.insert_resource(
-        Script::from_program(program)
-            .local_session(true)
-            .input_mode(InputMode::Background),
-    );
+    app.insert_resource(Script::from_program(program).local_session(true));
     frame_at(&mut app, 10);
     assert_eq!(
         rx.try_recv().unwrap(),

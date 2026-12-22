@@ -841,7 +841,7 @@ fn late_scope_refusal_cancels_only_the_owned_pending_or_just_released_click() {
     use bevy::{ecs::system::RunSystemOnce, ui::RelativeCursorPosition};
     for released_in_preupdate in [false, true] {
         let mut app = admitted();
-        super::super::super::install_input(&mut app, super::super::super::InputMode::Attended);
+        super::super::super::install_input(&mut app);
         scoped(&mut app, "wait(1000)\n");
         let own = app
             .world_mut()
@@ -908,7 +908,7 @@ fn receiving_a_new_world_after_preupdate_cancels_that_frames_synthetic_edges() {
         }
     }
     let mut app = admitted();
-    super::super::super::install_input(&mut app, super::super::super::InputMode::Attended);
+    super::super::super::install_input(&mut app);
     app.init_resource::<Change>()
         .add_systems(Update, change.before(super::super::super::guard_scope));
     scoped(&mut app, "wait(1)\npress(\"A\")\n");
@@ -1018,7 +1018,7 @@ fn controlled_gm_and_chat_queue_the_originating_admission() {
 fn synthetic_enter_stamps_its_draft_without_changing_native_chat() {
     use eq_client_core::ClientCommand;
     let mut app = admitted();
-    super::super::super::install_input(&mut app, super::super::super::InputMode::Attended);
+    super::super::super::install_input(&mut app);
     let (queue, received) = std::sync::mpsc::sync_channel(4);
     app.insert_resource(crate::outbox::Outbox::new(Some(queue)))
         .add_systems(
@@ -1064,6 +1064,75 @@ fn a_scripted_hail_key_queues_a_current_admission_message() {
             command: ChatCommand::InAdmission { .. }
         }))
     ));
+}
+
+#[test]
+fn the_outbox_answers_for_the_script_only_while_its_input_is_the_scripts() {
+    /// The admission each frame's sends are bound to.
+    #[derive(Resource, Default)]
+    struct Issued(Vec<Option<u64>>);
+    fn note(
+        online: Res<OnlineState>,
+        outbox: ResMut<crate::outbox::Outbox>,
+        mut issued: ResMut<Issued>,
+    ) {
+        issued.0.push(
+            outbox
+                .script_world(online.world())
+                .map(|world| world.admission_id),
+        );
+    }
+    #[derive(Resource, Default)]
+    struct Change(bool);
+    fn change(mut change: ResMut<Change>, mut online: ResMut<OnlineState>) {
+        if std::mem::take(&mut change.0) {
+            enter(&mut online, 8, "samplezone");
+        }
+    }
+    let mut app = admitted();
+    super::super::super::install_input(&mut app);
+    let (queue, _received) = std::sync::mpsc::sync_channel(4);
+    app.insert_resource(crate::outbox::Outbox::new(Some(queue)))
+        .init_resource::<Issued>()
+        .init_resource::<Change>()
+        .add_systems(
+            Update,
+            (
+                change.before(super::super::super::guard_scope),
+                note.after(super::super::super::guard_scope),
+            ),
+        );
+    let last = |app: &App| *app.world().resource::<Issued>().0.last().unwrap();
+    frame(&mut app, 1);
+    assert_eq!(last(&app), None, "no script runs");
+    scoped(&mut app, "wait(1000)\n");
+    frame(&mut app, 2);
+    assert_eq!(last(&app), Some(7), "a key or click here is the script's");
+    // The player holds a key: what is sent now is the player's.
+    for (ms, state, expected) in [
+        (3, bevy::input::ButtonState::Pressed, None),
+        (4, bevy::input::ButtonState::Released, None),
+        (5, bevy::input::ButtonState::Released, Some(7)),
+    ] {
+        if ms < 5 {
+            app.world_mut()
+                .write_message(bevy::input::keyboard::KeyboardInput {
+                    key_code: KeyCode::KeyK,
+                    logical_key: bevy::input::keyboard::Key::Character("k".into()),
+                    state,
+                    text: None,
+                    repeat: false,
+                    window: Entity::PLACEHOLDER,
+                });
+        }
+        frame(&mut app, ms);
+        assert_eq!(last(&app), expected, "{ms}");
+    }
+    // The client's own sends for a new admission are not the old run's.
+    app.world_mut().resource_mut::<Change>().0 = true;
+    frame(&mut app, 6);
+    refused(&app);
+    assert_eq!(last(&app), None);
 }
 
 #[test]

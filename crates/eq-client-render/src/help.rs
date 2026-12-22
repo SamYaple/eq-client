@@ -546,7 +546,7 @@ pub(crate) fn draw<R: Shows, P: Component>(
 #[allow(clippy::type_complexity)]
 pub(crate) fn click<P: Component, M: Message + From<String>>(
     mouse: Res<ButtonInput<MouseButton>>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    pointer: crate::windows::pointer::Pointer,
     pages: Query<
         (
             Entity,
@@ -561,27 +561,23 @@ pub(crate) fn click<P: Component, M: Message + From<String>>(
     >,
     links: Query<&Link>,
     mut clicked: MessageWriter<M>,
-    pointer: crate::windows::pointer::PointerUi,
+    ui: crate::windows::pointer::PointerUi,
 ) {
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    let Some(cursor) = windows
-        .single()
-        .ok()
-        .and_then(Window::physical_cursor_position)
-    else {
+    let Some(cursor) = pointer.point().map(|point| point.at) else {
         return;
     };
     // Only the window in front of the pointer takes the click.
-    let Some(front) = pointer.top_at(cursor) else {
+    let Some(front) = ui.top_at(cursor) else {
         return;
     };
     for (page, transform, node, layout, block, visible, clip) in &pages {
         if !visible.get()
             || node.is_empty()
             || clip.is_some_and(|c| !c.clip.contains(cursor))
-            || !pointer.descends_from(page, front)
+            || !ui.descends_from(page, front)
         {
             continue;
         }

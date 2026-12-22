@@ -1,11 +1,15 @@
 //! Context actions on a window's background or title bar. Controls inside
 //! the frame retain their own secondary-click actions.
-use super::{DragHandle, Frame, KeepsPress, Layouts, Minimize, WindowId, pointer::PointerUi};
+use super::{
+    DragHandle, Frame, KeepsPress, Layouts, Minimize, WindowId,
+    pointer::{Point, Pointer, PointerUi},
+};
 use crate::{clicks::Clicks, escape::Escape, options::OptionsState, theme};
 use bevy::{prelude::*, window::PrimaryWindow};
 
 #[derive(Resource, Default)]
-pub(crate) struct ContextMenu(Option<(Entity, Entity)>);
+/// The open menu, its window, and the pointer that opened it.
+pub(crate) struct ContextMenu(Option<(Entity, Entity, Point)>);
 
 impl ContextMenu {
     pub(crate) const fn is_open(&self) -> bool {
@@ -18,7 +22,7 @@ struct ResetPosition;
 #[derive(Component)]
 struct Dismiss;
 
-pub(super) fn install(app: &mut App) {
+pub(crate) fn install(app: &mut App) {
     app.init_resource::<ContextMenu>().add_systems(
         Update,
         input
@@ -30,25 +34,28 @@ pub(super) fn install(app: &mut App) {
 fn input(
     mut commands: Commands,
     (options, escape, scale): (Res<OptionsState>, Res<Escape>, Option<Res<UiScale>>),
-    (mouse, pointer): (Res<ButtonInput<MouseButton>>, PointerUi),
+    (mouse, pointer, ui): (Res<ButtonInput<MouseButton>>, Pointer, PointerUi),
     windows: Query<&Window, With<PrimaryWindow>>,
     (handles, frames): (Query<&DragHandle>, Query<(&WindowId, &Frame, &Node)>),
     (reset, dismiss): (Clicks<ResetPosition>, Clicks<Dismiss>),
     mut menu: ResMut<ContextMenu>,
 ) {
     let window = windows.single().ok();
-    if let Some((panel, frame)) = menu.0 {
+    let point = pointer.point();
+    if let Some((panel, frame, opener)) = menu.0 {
         let visible = frames
             .get(frame)
             .is_ok_and(|(_, _, node)| node.display != Display::None);
         if reset.any() && visible && options.options.context_menus && window.is_some() {
             commands.queue(move |world: &mut World| reset_position(world, frame));
         }
+        // A script's press elsewhere leaves a menu the player opened.
+        let dismisses = opener.yields_to(point);
         let outside = mouse.just_pressed(MouseButton::Left)
-            && window
-                .and_then(Window::physical_cursor_position)
-                .and_then(|p| pointer.top_at(p))
-                .is_none_or(|hit| !pointer.descends_from(hit, panel));
+            && dismisses
+            && point
+                .and_then(|point| ui.top_at(point.at))
+                .is_none_or(|hit| !ui.descends_from(hit, panel));
         if reset.any()
             || dismiss.any()
             || outside
@@ -56,7 +63,7 @@ fn input(
             || window.is_none()
             || !visible
             || *escape == Escape::ContextMenu
-            || mouse.just_pressed(MouseButton::Right)
+            || dismisses && mouse.just_pressed(MouseButton::Right)
         {
             commands.entity(panel).despawn();
             menu.0 = None;
@@ -69,11 +76,11 @@ fn input(
     let Some(window) = window else {
         return;
     };
-    let Some(point) = window.physical_cursor_position() else {
+    let Some(point) = point else {
         return;
     };
-    let Some(frame) = pointer
-        .top_at(point)
+    let Some(frame) = ui
+        .top_at(point.at)
         .and_then(|hit| handles.get(hit).ok())
         .map(|handle| handle.0)
     else {
@@ -86,7 +93,7 @@ fn input(
         return;
     }
     let ui_scale = scale.as_deref().map_or(1.0, |scale| scale.0);
-    let logical = point / (window.scale_factor() * ui_scale);
+    let logical = point.at / (window.scale_factor() * ui_scale);
     let bounds = Vec2::new(window.width(), window.height()) / ui_scale;
     let panel = commands
         .spawn((
@@ -125,7 +132,7 @@ fn input(
             }
         })
         .id();
-    menu.0 = Some((panel, frame));
+    menu.0 = Some((panel, frame, point));
 }
 
 fn reset_position(world: &mut World, entity: Entity) {

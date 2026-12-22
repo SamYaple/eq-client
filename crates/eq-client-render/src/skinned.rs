@@ -1652,10 +1652,6 @@ pub(crate) fn slash(
         Option<ResMut<crate::motion::Controls>>,
     ),
     mut guide: Option<ResMut<crate::map::find::Guide>>,
-    (script, authored): (
-        Option<Res<crate::script::Script>>,
-        Option<Res<crate::script::AuthoredInput>>,
-    ),
 ) {
     let mut buttons = buttons.iter().peekable();
     let mut actions = actions.iter().peekable();
@@ -1665,12 +1661,6 @@ pub(crate) fn slash(
     let qol = options
         .as_ref()
         .map_or_else(Default::default, |options| options.options.qol);
-    let admission = if authored.as_ref().is_some_and(|input| input.left_button) {
-        script.as_ref().and_then(|script| script.chat_admission())
-    } else {
-        None
-    };
-    let dispatch = outbox.for_script(admission);
     for SlashButton(command) in buttons {
         if crate::tracking::skin::filter_bit(command).is_some()
             && !crate::tracking::skin::Select::Sort.available(online.world())
@@ -1678,16 +1668,16 @@ pub(crate) fn slash(
             continue;
         }
 
-        super::chat::run_game_command(command, &mut online, &dispatch, &mut chat, &qol);
+        super::chat::run_game_command(command, &mut online, &outbox, &mut chat, &qol);
     }
     for action in actions {
-        if admission.is_some_and(|id| online.world().session_id() != Some(id)) {
+        if !outbox.current(online.world()) {
             break;
         }
         actions_main::activate(
             *action,
             &mut online,
-            &dispatch,
+            &outbox,
             &mut chat,
             &qol,
             (controls.as_deref_mut(), guide.as_deref_mut()),

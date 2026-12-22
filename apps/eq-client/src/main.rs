@@ -592,8 +592,7 @@ fn launch_preset(
 
 /// A script on a stock server (`EQEmu` or TAKP) is a local test run: its
 /// session refuses every server outside this machine's network, and only then
-/// may a `gm` step's fixture helpers run and the script run without anyone
-/// watching the window. P99 and Quarm scripts stay attended.
+/// may a `gm` step's fixture helpers run.
 fn local_session(script: bool, protocol: Option<ServerProtocol>) -> bool {
     script && protocol.is_some_and(ServerProtocol::is_stock)
 }
@@ -1141,9 +1140,6 @@ fn viewer_config(
         },
         script,
         script_follow,
-        // Scripts run without the window's focus on every server, and end
-        // only when the player's own movement keys take the character.
-        script_input_mode: eq_client_render::script::InputMode::Background,
         script_start_unfocused: arguments.script_background,
         script_run_length: arguments.script_run_length,
         script_control: arguments.script_control,
@@ -1210,7 +1206,7 @@ fn script_input(arguments: &Arguments) -> ScriptInput {
     )
 }
 
-/// Reads and validates an attended key script, exiting on any invalid line;
+/// Reads and validates a key script, exiting on any invalid line;
 /// also returns how many bytes were read, where following resumes. A followed
 /// script is read only through its last complete line, since its writer may be
 /// partway through the next.

@@ -5,37 +5,32 @@ use bevy::input_focus::FocusCause;
 
 #[test]
 fn workbench_startup_opens_only_when_the_editor_is_explicitly_requested() {
-    use crate::script::{InputMode, Program};
+    use crate::script::Program;
     for editor in [false, true] {
-        for mode in [InputMode::Attended, InputMode::Background] {
-            for controlled in [false, true] {
-                for scripted in [false, true] {
-                    let mut app = crate::testing::app();
-                    app.world_mut().resource_mut::<crate::ViewerSettings>().0 =
-                        crate::ViewerConfig {
-                            script_editor: editor,
-                            script_input_mode: mode,
-                            script_control: controlled.then(|| PathBuf::from("new-control")),
-                            script: scripted.then(|| {
-                                Program::parse("wait(1)\n", std::path::Path::new(".")).unwrap()
-                            }),
-                            script_path: scripted.then(|| PathBuf::from("scenario.eqscript")),
-                            ..default()
-                        };
-                    // Production construction, without running native graphics or input.
-                    seed(&mut app);
+        for controlled in [false, true] {
+            for scripted in [false, true] {
+                let mut app = crate::testing::app();
+                app.world_mut().resource_mut::<crate::ViewerSettings>().0 = crate::ViewerConfig {
+                    script_editor: editor,
+                    script_control: controlled.then(|| PathBuf::from("new-control")),
+                    script: scripted
+                        .then(|| Program::parse("wait(1)\n", std::path::Path::new(".")).unwrap()),
+                    script_path: scripted.then(|| PathBuf::from("scenario.eqscript")),
+                    ..default()
+                };
+                // Production construction, without running native graphics or input.
+                seed(&mut app);
+                assert_eq!(
+                    app.world().resource::<Shown>().displayed(WindowId::Scripts),
+                    editor,
+                    "editor={editor}, control={controlled}, script={scripted}"
+                );
+                if scripted {
                     assert_eq!(
-                        app.world().resource::<Shown>().displayed(WindowId::Scripts),
-                        editor,
-                        "editor={editor}, mode={mode:?}, control={controlled}, script={scripted}"
+                        app.world().resource::<Workbench>().document.text,
+                        "wait(1)\n"
                     );
-                    if scripted {
-                        assert_eq!(
-                            app.world().resource::<Workbench>().document.text,
-                            "wait(1)\n"
-                        );
-                        assert_eq!(app.world().resource::<Workbench>().tab, Tab::Execution);
-                    }
+                    assert_eq!(app.world().resource::<Workbench>().tab, Tab::Execution);
                 }
             }
         }

@@ -79,7 +79,7 @@ pub(crate) fn press(
     online: Res<OnlineState>,
     mut chat: ResMut<crate::chat::ChatState>,
     script: Option<Res<crate::script::Script>>,
-    authored: Option<Res<crate::script::AuthoredInput>>,
+    outbox: ResMut<crate::outbox::Outbox>,
 ) {
     let Some(id) = clicks.iter().find_map(|control| match control {
         Control::Slot(slot) => state.cell(*slot).map(|(id, ..)| id),
@@ -87,10 +87,7 @@ pub(crate) fn press(
     }) else {
         return;
     };
-    let owner = if authored
-        .as_ref()
-        .is_some_and(|authored| authored.left_button)
-    {
+    let owner = if outbox.scripted() {
         let Some(script) = script.as_deref() else {
             return;
         };

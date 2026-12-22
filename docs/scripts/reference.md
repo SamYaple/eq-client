@@ -114,7 +114,7 @@ Run a script from the workbench while logged in to act on your current character
   admission still gate it. An ordinary cursor drop uses the existing
   confirmation and saved drop preference.
 - `click("spawn", admission, id, revision)`, `click("object", admission, drop_id)` and `click("door", admission, id)`, with `right_click` and `click_with` for a spawn: click a thing in the world, by the ids a fresh `report()` gives. The click obeys what is on screen: it acts only where the scene's own pick names that thing right now, so a thing a person couldn't click from here refuses the step and nothing is sent. A door takes a person's two clicks. See [World](targets.md#world).
-- `hold_click(milliseconds, target...)`: hold the left button on a control.
+- `hold_click(milliseconds, target...)`: hold the left button on a control. Holding a gem, a worn or carried item with a click effect, an Actions button or a hotbutton for more than 750 ms puts its hotkey on the cursor, and a click on a hotbutton puts it down there: `hold_click(1000, "slot", 22)`, then `click("hot_button", 1)`. An item picked up onto the cursor is not a hotkey.
 - `drag(window, x, y)` drags a visible window by a reachable handle to the requested logical top-left position, within the screen. Locked or inaccessible windows fail the step.
 - `resize("chat", "bottom_right", 48, 24)` drags a visible, resizable window's
   edge or corner. Choose `left`, `right`, `top`, `bottom`, `top_left`, `top_right`,

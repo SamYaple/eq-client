@@ -88,7 +88,7 @@ fn setup(fixture: &mut Fixture, directory: &Directory, source: &str) -> Action {
     app.world_mut()
         .run_system_once(crate::profile_files::follow)
         .unwrap();
-    crate::install_script(app, (None, None), true, crate::script::InputMode::Attended);
+    crate::install_script(app, (None, None), true);
     let window = app
         .world_mut()
         .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
@@ -130,18 +130,14 @@ fn start(fixture: &mut Fixture) {
 
 fn right(fixture: &mut Fixture) {
     fixture.pointer(Vec2::new(30.0, 60.0), None);
+    fixture.button(MouseButton::Right, true);
+    fixture.app.update();
+    fixture.button(MouseButton::Right, false);
     fixture
         .app
         .world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
-        .press(MouseButton::Right);
-    fixture.app.update();
-    let mut mouse = fixture
-        .app
-        .world_mut()
-        .resource_mut::<ButtonInput<MouseButton>>();
-    mouse.release(MouseButton::Right);
-    mouse.clear();
+        .clear();
 }
 
 fn view(app: &App, binding: Action) -> View {
@@ -162,11 +158,7 @@ fn view(app: &App, binding: Action) -> View {
 )]
 pub(crate) fn run_controls(mut fixture: Fixture) {
     let directory = Directory::new();
-    let binding = setup(
-        &mut fixture,
-        &directory,
-        "key_down(\"W\")\nwait(100)\nkey_up(\"W\")\nwait(500)\n",
-    );
+    let binding = setup(&mut fixture, &directory, "wait(100)\nwait(500)\n");
     let button = fixture
         .app
         .world_mut()
@@ -183,13 +175,6 @@ pub(crate) fn run_controls(mut fixture: Fixture) {
     start(&mut fixture);
     tick(&mut fixture.app, 10);
     tick(&mut fixture.app, 20);
-    assert!(
-        fixture
-            .app
-            .world()
-            .resource::<ButtonInput<KeyCode>>()
-            .pressed(KeyCode::KeyW)
-    );
     let identity = fixture
         .app
         .world()
@@ -209,13 +194,6 @@ pub(crate) fn run_controls(mut fixture: Fixture) {
     assert_eq!(
         fixture.app.world().get::<Outline>(button).unwrap().color,
         Color::srgb(1.0, 0.72, 0.25)
-    );
-    assert!(
-        !fixture
-            .app
-            .world()
-            .resource::<ButtonInput<KeyCode>>()
-            .pressed(KeyCode::KeyW)
     );
     assert!(
         fixture
@@ -559,4 +537,35 @@ fn a_second_press_while_loading_pauses_that_run_at_its_first_boundary() {
         }
     }
     assert_eq!(view(&fixture.app, binding), View::Paused);
+}
+
+/// What a player does to put something on the action bar: hold it until its
+/// hotkey is on the cursor, then click the hotbutton.
+#[test]
+fn a_script_puts_a_hotkey_on_a_hotbutton_as_a_player_does() {
+    use eq_client_script::parse::{ClickTarget, Step};
+    let mut fixture = super::super::carry::pointer_tests::ordinary();
+    let directory = Directory::new();
+    let binding = setup(&mut fixture, &directory, "wait(1)\n");
+    fixture.app.insert_resource(Script::new(vec![
+        Step::HoldClick(ClickTarget::HotButton(0), Duration::from_secs(1)),
+        Step::Click(ClickTarget::HotButton(8)),
+    ]));
+    assert_eq!(fixture.binding(0), Some(binding));
+    let start = Instant::now();
+    for ms in (0..4_000).step_by(16) {
+        // The hold reads the real clock.
+        let now = start + Duration::from_millis(ms);
+        fixture.app.insert_resource(crate::real_clock::TestNow(now));
+        fixture
+            .app
+            .world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        tick(&mut fixture.app, ms);
+    }
+    let status = fixture.app.world().resource::<crate::script::RunStatus>();
+    assert_eq!(status.phase(), Phase::Completed, "{status:?}");
+    assert_eq!(fixture.binding(0), None);
+    assert_eq!(fixture.binding(8), Some(binding));
 }

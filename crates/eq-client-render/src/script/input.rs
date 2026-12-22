@@ -1,9 +1,7 @@
-//! Explicit background ownership of the existing in-client input paths.
+//! How a script shares the client's input paths with the player.
 pub(super) mod world;
 
 use std::collections::HashSet;
-
-pub use eq_client_state::InputMode;
 
 use bevy::{
     ecs::message::MessageId,
@@ -53,7 +51,6 @@ pub(super) fn independent(step: &super::Step) -> bool {
 pub(crate) struct AuthoredInput {
     pub(super) typed: HashSet<MessageId<KeyboardInput>>,
     pub(crate) keys: HashSet<KeyCode>,
-    pub(crate) left_button: bool,
     pub(super) buttons: HashSet<MouseButton>,
     pub(super) pointer_targets: HashSet<(MouseButton, Entity)>,
     /// Every key the script sent a press or a release of this frame.
@@ -96,19 +93,16 @@ fn after_replay(mut replayed: ResMut<Replayed>, mut keys: ResMut<ButtonInput<Key
 }
 
 impl AuthoredInput {
+    /// Whether the script pressed or let go of a button this frame.
+    pub(crate) fn points(&self) -> bool {
+        !self.buttons.is_empty()
+    }
+
     /// The UI target of the current left edge. Scene clicks have none.
-    pub(crate) fn left_control(&self) -> Option<Entity> {
+    pub(super) fn left_control(&self) -> Option<Entity> {
         self.pointer_targets
             .iter()
             .find_map(|&(button, entity)| (button == MouseButton::Left).then_some(entity))
-    }
-
-    /// Only the control that received this frame's button edge can use
-    /// the script pointer, including on release.
-    pub(crate) fn left_at(&self, entity: Entity, pointer: super::ScriptPointer) -> Option<Vec2> {
-        self.pointer_targets
-            .contains(&(MouseButton::Left, entity))
-            .then_some(pointer.0)
     }
 
     pub(crate) fn button(&self, button: MouseButton) -> bool {
@@ -123,7 +117,7 @@ impl AuthoredInput {
 /// Native activity is observed separately from the script's typed messages.
 /// The authored IDs live for one frame, not for the lifetime of a followed run.
 #[derive(Default, Resource)]
-pub(super) struct BackgroundInput {
+pub(crate) struct BackgroundInput {
     authored: HashSet<MessageId<KeyboardInput>>,
     pub(super) keys: HashSet<KeyCode>,
     pub(super) buttons: HashSet<MouseButton>,
@@ -135,14 +129,20 @@ impl BackgroundInput {
         self.authored.insert(id);
     }
 
-    pub(super) fn busy(&self) -> bool {
+    /// Whether the player gives input this frame or holds a key or button.
+    pub(crate) fn busy(&self) -> bool {
         self.activity || !self.keys.is_empty() || !self.buttons.is_empty()
     }
 }
 
-/// Only an explicitly enabled process observes background input ownership.
-pub(crate) fn install(app: &mut App, mode: InputMode) {
-    app.insert_resource(mode)
+/// Observes the player's own input, so a script can yield to it.
+pub(crate) fn install(app: &mut App) {
+    app.add_message::<KeyboardInput>()
+        .add_message::<KeyboardFocusLost>()
+        .add_message::<MouseButtonInput>()
+        .add_message::<MouseWheel>()
+        .add_message::<MouseMotion>()
+        .add_message::<WindowFocused>()
         .init_resource::<AuthoredInput>()
         .init_resource::<world::WorldInput>()
         .init_resource::<Replayed>()
@@ -154,25 +154,22 @@ pub(crate) fn install(app: &mut App, mode: InputMode) {
                     .after(bevy::input::InputSystems)
                     .before(super::drive),
             ),
+        )
+        .init_resource::<BackgroundInput>()
+        .configure_sets(PreUpdate, bevy::ui::UiSystems::Focus.run_if(native_focus))
+        .add_systems(
+            PreUpdate,
+            (
+                observe
+                    .after(bevy::input::InputSystems)
+                    .before(crate::camera::look)
+                    .before(bevy::ui::UiSystems::Focus),
+                isolate_ui
+                    .after(bevy::ui::UiSystems::Focus)
+                    .before(crate::items::link_input)
+                    .before(super::drive),
+            ),
         );
-    if mode == InputMode::Background {
-        app.add_message::<MouseMotion>()
-            .init_resource::<BackgroundInput>()
-            .configure_sets(PreUpdate, bevy::ui::UiSystems::Focus.run_if(native_focus))
-            .add_systems(
-                PreUpdate,
-                (
-                    observe
-                        .after(bevy::input::InputSystems)
-                        .before(crate::camera::look)
-                        .before(bevy::ui::UiSystems::Focus),
-                    isolate_ui
-                        .after(bevy::ui::UiSystems::Focus)
-                        .before(crate::items::link_input)
-                        .before(super::drive),
-                ),
-            );
-    }
 }
 
 /// Physical UI hit testing resumes before the frame that takes native input.
@@ -190,7 +187,7 @@ fn native_focus(
 /// A passive poll has no pointer of its own. Leave the physical hover in place
 /// through independent steps and the pacing gap between statements. An explicitly
 /// parked script pointer (including a hover followed by a wait) keeps its target.
-fn owns_ui_focus(script: &super::Script) -> bool {
+pub(super) fn owns_ui_focus(script: &super::Script) -> bool {
     let step = script
         .current
         .as_ref()
@@ -297,8 +294,7 @@ pub(super) fn observe(
             .as_ref()
             .is_some_and(|script| script.world_gesture.is_some());
     if let Some(mut script) = script {
-        script.owns_input = script.input_mode == InputMode::Background
-            && script.progress.phase.active()
+        script.owns_input = script.progress.phase.active()
             && !matches!(script.mode, super::RunMode::Paused(_))
             && (script.walking() || !state.busy());
     }
@@ -306,8 +302,8 @@ pub(super) fn observe(
 
 /// Runs after text fields consume native input and before locomotion reads acts.
 /// The player's own movement keys take the character back from a walk, and
-/// from any step of a background run. Other native input makes a background
-/// run wait, or ends it where the script has a key or press of its own held.
+/// from any other step. Other native input makes a run wait, or ends it where
+/// the script has a key or press of its own held.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn interrupt_walk(
     mut commands: Commands,
@@ -316,15 +312,12 @@ pub(crate) fn interrupt_walk(
     map: Res<crate::keys::KeyMap>,
     typing: Res<crate::keys::Typing>,
     navigation: Res<crate::navigation::NavigationKeys>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     look: Option<Res<crate::camera::MouseLook>>,
     cameras: Query<Has<crate::camera::FreeCamera>, With<crate::OrbitCamera>>,
 ) {
     let Some(mut script) = script else { return };
-    if !(script.walking() || script.input_mode == InputMode::Background)
-        || !script.progress.phase.active()
+    if !script.progress.phase.active()
         || matches!(script.mode, super::RunMode::Paused(_))
-        || !windows.single().is_ok_and(|window| window.focused)
         || cameras.single().is_ok_and(|detached| detached)
     {
         return;
@@ -406,7 +399,7 @@ mod tests {
                     }
                 },
             );
-        install(&mut app, InputMode::Attended);
+        install(&mut app);
         app.update();
         app.update();
         let keys = app.world().resource::<ButtonInput<KeyCode>>();

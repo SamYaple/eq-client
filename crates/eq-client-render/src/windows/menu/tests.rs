@@ -350,39 +350,10 @@ fn menu_frame(app: &mut App, ms: u64) {
     app.update();
 }
 
-fn hand_off_pointer(app: &mut App, window: Entity) {
-    menu_frame(app, 0);
-    // A focused Window flag alone is not an attended focus report.
-    // Let the actual driver observe the matching backend event next frame.
-    assert_eq!(
-        app.world().resource::<crate::script::RunStatus>().phase(),
-        crate::script::Phase::WaitingForFocus
-    );
-    assert!(
-        app.world_mut()
-            .write_message(bevy::window::WindowFocused {
-                window,
-                focused: true,
-            })
-            .is_some()
-    );
-    menu_frame(app, 1);
-    menu_frame(app, 42_000);
-    assert_eq!(
-        app.world().resource::<crate::script::RunStatus>().phase(),
-        crate::script::Phase::WaitingForPointer
-    );
-    assert!(!app.world().resource::<Menu>().open);
-    assert!(
-        !app.world()
-            .resource::<ButtonInput<MouseButton>>()
-            .pressed(MouseButton::Left)
-    );
-    app.world_mut()
-        .get_mut::<Window>(window)
-        .unwrap()
-        .set_physical_cursor_position(None);
-    for ms in [42_001, 42_251, 42_252] {
+/// Starts the script's click on the entry, whose first half is the menu's own
+/// button, while the real pointer rests in the window.
+fn click_launcher(app: &mut App) {
+    for ms in [42_000, 42_001, 42_251, 42_252] {
         menu_frame(app, ms);
     }
 }
@@ -407,13 +378,13 @@ fn consecutive_scripted_window_clicks_reopen_the_menu_after_the_previous_release
         "click(\"window\", \"spellbook\")\nclick(\"window\", \"options\")\n",
         "hold_click(1, \"window\", \"spellbook\")\nclick(\"window\", \"options\")\n",
     ] {
-        let (mut app, window, _) = scripted_menu();
+        let (mut app, ..) = scripted_menu();
         let program = crate::script::Program::parse(source, std::path::Path::new(".")).unwrap();
         app.insert_resource(crate::script::Script::from_program(program));
         app.world_mut()
             .resource_mut::<Shown>()
             .open(WindowId::Spellbook);
-        hand_off_pointer(&mut app, window);
+        click_launcher(&mut app);
         for ms in (42_253..=44_253).step_by(16) {
             menu_frame(&mut app, ms);
         }
@@ -489,9 +460,9 @@ fn the_combat_abilities_script_key_toggles_the_real_window_without_the_menu() {
 }
 
 #[test]
-fn a_scripted_menu_entry_survives_pointer_wait_and_observes_release_before_delivery() {
-    let (mut app, window, _) = scripted_menu();
-    hand_off_pointer(&mut app, window);
+fn a_scripted_menu_entry_observes_release_before_delivery() {
+    let (mut app, ..) = scripted_menu();
+    click_launcher(&mut app);
     // The real handler opens it in Update, after the driver's PreUpdate
     // release. The old queued timestamp failed the run earlier that frame
     // even though this menu is now visible.
@@ -526,11 +497,11 @@ fn a_scripted_menu_entry_survives_pointer_wait_and_observes_release_before_deliv
 
 #[test]
 fn an_unhandled_menu_opener_still_fails_one_second_after_its_release() {
-    let (mut app, window, launcher) = scripted_menu();
+    let (mut app, _, launcher) = scripted_menu();
     // It remains a reachable matching button, but no menu handler owns
     // it. Releasing input must not count as opening the menu.
     app.world_mut().entity_mut(launcher).remove::<Launcher>();
-    hand_off_pointer(&mut app, window);
+    click_launcher(&mut app);
     for ms in [42_253, 43_251] {
         menu_frame(&mut app, ms);
         assert!(
@@ -562,7 +533,7 @@ fn an_unhandled_menu_opener_still_fails_one_second_after_its_release() {
 
 #[test]
 fn a_covered_menu_opener_still_refuses_the_scripted_click() {
-    let (mut app, window, _) = scripted_menu();
+    let (mut app, ..) = scripted_menu();
     app.world_mut().spawn((
         Node::default(),
         bevy::ui::FocusPolicy::Block,
@@ -574,7 +545,7 @@ fn a_covered_menu_opener_still_refuses_the_scripted_click() {
         UiGlobalTransform::from_xy(1200.0, 680.0),
         bevy::ui::ComputedStackIndex(20),
     ));
-    hand_off_pointer(&mut app, window);
+    click_launcher(&mut app);
     let status = app.world().resource::<crate::script::RunStatus>();
     assert_eq!(status.phase(), crate::script::Phase::Failed);
     assert_eq!(
@@ -752,7 +723,7 @@ fn advanced_display_is_listed_and_toggles_from_menu_keys_and_typed_requests() {
 
 #[test]
 fn advanced_display_script_window_key_reaches_the_normal_menu_entry() {
-    let (mut app, primary, _) = scripted_menu();
+    let (mut app, ..) = scripted_menu();
     let program = crate::script::Program::parse(
         r#"click("window", "advanced_display")"#,
         std::path::Path::new("."),
@@ -770,7 +741,7 @@ fn advanced_display_script_window_key_reaches_the_normal_menu_entry() {
         Entry(WindowId::AdvancedDisplay),
         super::super::SelectorButton(WindowId::AdvancedDisplay),
     ));
-    hand_off_pointer(&mut app, primary);
+    click_launcher(&mut app);
     for ms in [42_253, 42_254, 42_504, 42_505, 42_506] {
         menu_frame(&mut app, ms);
     }

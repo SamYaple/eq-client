@@ -2,7 +2,7 @@
 use super::tests::{pending_walk, walker_mesh};
 use super::*;
 use crate::online::testing;
-use crate::script::{InputMode, Phase, tests::frame_at};
+use crate::script::{Phase, tests::frame_at};
 use bevy::prelude::*;
 use eq_client_assets::regions::{ZoneLine, ZoneRegions};
 use eq_client_core::{LocalPadCrossing, WorldEvent, ZoningAnswer, stamp::Admitted};
@@ -72,8 +72,7 @@ fn walk(zone: (u16, u16), floor: bool) -> App {
             range: 1.0,
             duration: Duration::from_secs(20),
         }])
-        .offline_preview(true)
-        .input_mode(InputMode::Background),
+        .offline_preview(true),
     );
     app.insert_resource(crate::Collision(Some(
         CollisionWorld::new(two_floors()).unwrap(),

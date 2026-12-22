@@ -63,7 +63,7 @@ pub struct ViewerConfig {
     pub entity_distance: Option<f32>,
     /// Optional read-only live validation action.
     pub validation: Option<ValidationAction>,
-    /// Optional attended key script driven through the normal input paths.
+    /// Optional key script driven through the normal input paths.
     pub script: Option<eq_client_script::Program>,
     /// Open the script workbench at launch without starting a scenario.
     pub script_editor: bool,
@@ -71,9 +71,6 @@ pub struct ViewerConfig {
     pub script_path: Option<PathBuf>,
     /// Script file and byte offset to keep reading appended steps from.
     pub script_follow: Option<(PathBuf, usize)>,
-    /// Explicit input ownership for CLI scripts and later opt-in recovery runs.
-    /// Background mode requests an initially non-activating window.
-    pub script_input_mode: InputMode,
     /// Ask for a window that does not take focus as it opens
     /// (`--script-background`).
     pub script_start_unfocused: bool,
@@ -159,19 +156,4 @@ pub struct BenchConfig {
     pub warmup: Duration,
     /// Seconds to measure; the camera makes one whole turn in this time.
     pub measure: Duration,
-}
-
-/// How a script shares the primary window with genuine user input.
-///
-/// This resource also records the launch policy between runs. Creating a new
-/// the renderer's `Script` still requires explicitly applying it with `input_mode`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Resource)]
-pub enum InputMode {
-    /// Require focus on public servers; retain offline/local test behavior.
-    #[default]
-    Attended,
-    /// Yield to genuine keyboard, button or wheel input, and end when the
-    /// player's own movement keys take the character. Passive window focus
-    /// and pointer presence do not interrupt a background run.
-    Background,
 }

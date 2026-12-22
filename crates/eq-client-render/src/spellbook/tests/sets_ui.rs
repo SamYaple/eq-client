@@ -134,15 +134,11 @@ fn key(app: &mut App, key_code: KeyCode, logical_key: Key, text: Option<&str>) {
 }
 
 fn install_background_book_script(app: &mut App, source: &str) -> (Entity, Entity) {
-    use crate::script::{InputMode, Program};
+    use crate::script::Program;
     use bevy::window::PrimaryWindow;
 
     let program = Program::parse(source, std::path::Path::new(".")).unwrap();
     let world = app.world_mut();
-    world
-        .resource_mut::<crate::ViewerSettings>()
-        .0
-        .script_input_mode = InputMode::Background;
     let window = world
         .query_filtered::<Entity, With<PrimaryWindow>>()
         .single(world)
@@ -197,7 +193,7 @@ fn install_background_book_script(app: &mut App, source: &str) -> (Entity, Entit
                 .chain()
                 .after(search::input),
         );
-    crate::install_script(app, (Some(program), None), true, InputMode::Background);
+    crate::install_script(app, (Some(program), None), true);
     (window, field)
 }
 
@@ -285,7 +281,11 @@ fn background_script_types_in_both_book_fields_and_the_player_goes_on_in_the_ope
         script_frame(&mut app, ms);
         let world = app.world();
         assert_eq!(world.resource::<RunStatus>().phase(), Phase::Running);
-        assert!(!world.resource::<crate::script::Script>().pointer_owned());
+        assert!(
+            !world
+                .resource::<crate::script::Script>()
+                .background_owns_input()
+        );
         let typing = world.resource::<Typing>();
         assert!(typing.has(Holder::SpellSearch) && !typing.has(Holder::SpellSetName));
         assert!(

@@ -1,7 +1,6 @@
-//! Dragging a window or an edge with the script pointer. Window input alone applies
-//! the samples and acknowledges them after capture, movement and release.
-use std::sync::Arc;
-
+//! Dragging a window or an edge with the script pointer. The window input
+//! follows that pointer as it follows the player's, and the script checks
+//! each frame that the drag it began is the one held.
 use super::*;
 use crate::windows::{WindowId, resize::Edges};
 
@@ -14,18 +13,15 @@ pub(crate) struct DragPath {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Stage {
-    Press,
+enum Stage {
     Hold,
     Final,
     Release,
 }
 
-#[derive(Clone)]
 pub(crate) struct Gesture {
-    pub(crate) path: Arc<DragPath>,
-    pub(crate) stage: Stage,
-    pub(crate) at: Vec2,
+    path: DragPath,
+    stage: Stage,
     began: Duration,
 }
 
@@ -39,29 +35,38 @@ impl Gesture {
             commands,
             buttons,
             now,
+            window,
             ..
         } = frame;
         if keys.native_button(MouseButton::Left) {
             return Err("native input interrupted the drag");
         }
         let owner = aim.drag.as_deref().ok_or("window input is missing")?;
-        if !owner
-            .scripted
-            .as_ref()
-            .is_some_and(|(last, _)| self.accepted(last))
-        {
+        let path = &self.path;
+        let ours = match self.stage {
+            Stage::Hold | Stage::Final => {
+                owner.held() == Some((path.frame, path.edges))
+                    && aim.owns(path.handle, path.frame)
+                    && window
+                        .is_some_and(|window| path.to.cmplt(window.physical_size().as_vec2()).all())
+            }
+            Stage::Release => owner.dropped().is_some_and(|dropped| {
+                (dropped.frame, dropped.edges, dropped.changed) == (path.frame, path.edges, true)
+            }),
+        };
+        if !ours {
             return Err("window drag was refused or interrupted");
         }
         match self.stage {
-            Stage::Press | Stage::Hold => {
+            Stage::Hold => {
                 let held = now.saturating_sub(self.began);
-                self.at = pointer::glide_at(self.path.from, self.path.to, held);
+                let at = pointer::glide_at(path.from, path.to, held);
                 self.stage = if held >= pointer::GLIDE {
                     Stage::Final
                 } else {
                     Stage::Hold
                 };
-                aim.place(commands, self.at / scale);
+                aim.place(commands, at / scale);
             }
             Stage::Final => {
                 // A drag's release must not also activate a button.
@@ -69,26 +74,10 @@ impl Gesture {
                 script.release_button(keys, mouse);
                 self.stage = Stage::Release;
             }
-            Stage::Release if owner.dragging() => return Err("window drag did not release"),
             Stage::Release => return Ok(true),
         }
         script.resize = Some(self);
         Ok(false)
-    }
-
-    pub(crate) fn follows(&self, previous: &Self) -> bool {
-        Arc::ptr_eq(&self.path, &previous.path)
-            && match self.stage {
-                Stage::Press => false,
-                Stage::Hold | Stage::Final => matches!(previous.stage, Stage::Press | Stage::Hold),
-                Stage::Release => previous.stage == Stage::Final,
-            }
-    }
-
-    fn accepted(&self, previous: &Self) -> bool {
-        Arc::ptr_eq(&self.path, &previous.path)
-            && self.stage == previous.stage
-            && self.at == previous.at
     }
 }
 
@@ -102,13 +91,6 @@ pub(super) fn advance(
     let window = frame.window.ok_or("no window for the drag")?;
     if elapsed > MAX_WAIT {
         return Err("window drag timed out");
-    }
-    if !frame.script.background_owns_input() && window.cursor_position().is_some() {
-        if frame.script.resize.is_some() {
-            return Err("the pointer returned during the drag");
-        }
-        frame.script.progress.phase = Phase::WaitingForPointer;
-        return Ok(false);
     }
     let scale = window.scale_factor();
     if let Some(drag) = frame.script.resize.take() {
@@ -163,9 +145,8 @@ pub(super) fn advance(
     script.clicked = Some(MouseButton::Left);
     script.pressed = Some(handle);
     script.resize = Some(Gesture {
-        at: path.from,
-        path: Arc::new(path),
-        stage: Stage::Press,
+        path,
+        stage: Stage::Hold,
         began: now,
     });
     Ok(false)

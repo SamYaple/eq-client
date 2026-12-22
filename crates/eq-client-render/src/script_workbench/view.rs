@@ -669,9 +669,7 @@ fn phase_text(phase: Phase) -> &'static str {
     match phase {
         Phase::Idle => "Ready",
         Phase::Running => "Running",
-        Phase::WaitingForFocus => "Waiting for the client to regain focus",
         Phase::WaitingForInput => "Waiting for native input to clear",
-        Phase::WaitingForPointer => "Move the real pointer outside the window to continue",
         Phase::Pausing => "Pausing after the current action",
         Phase::Paused => "Paused between actions",
         Phase::Following => "Waiting for appended lines",

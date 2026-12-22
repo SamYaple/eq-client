@@ -389,12 +389,7 @@ mod tests {
         crate::systems::schedule(&mut app);
         crate::bazaar::install(&mut app);
         crate::script_workbench::install(&mut app);
-        crate::install_script(
-            &mut app,
-            (None, None),
-            true,
-            crate::script::InputMode::Background,
-        );
+        crate::install_script(&mut app, (None, None), true);
         // Build actual graphs without running scene systems or opening a native
         // window. A cyclic ordering must fail here, not at a gameplay launch.
         app.world_mut()

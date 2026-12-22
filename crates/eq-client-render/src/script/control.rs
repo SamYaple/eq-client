@@ -123,9 +123,7 @@ fn phase_name(phase: Phase) -> &'static str {
     match phase {
         Phase::Idle => "idle",
         Phase::Running => "running",
-        Phase::WaitingForFocus => "waiting_for_focus",
         Phase::WaitingForInput => "waiting_for_input",
-        Phase::WaitingForPointer => "waiting_for_pointer",
         Phase::Pausing => "pausing",
         Phase::Paused => "paused",
         Phase::Following => "following",

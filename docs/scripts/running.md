@@ -85,7 +85,7 @@ When the script holds no controls, waits use their normal deadlines. Observation
 
 During a routed destination walk, you can type chat, click UI controls, orbit the camera and zoom while the character keeps walking. A bound movement input or mouse steering that turns the character interrupts the walk. Detaching Free Camera pauses travel. Reattaching it replans the route from the character’s current position.
 
-A run can minimize and restore the Runbook through its ordinary window controls; dragging and resizing still need real window focus.
+A run can minimize, restore, drag and resize the Runbook through its ordinary window controls.
 
 Bounded `wheel("world", …)` and `look("world", …)` gestures use the script's drawn pointer
 and the ordinary world camera path. While one is active, native mouse motion

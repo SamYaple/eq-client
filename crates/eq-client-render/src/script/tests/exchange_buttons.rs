@@ -4,7 +4,7 @@ use crate::{
     give::{self, GiveButton},
     online::{OnlineState, testing},
     outbox::{Needs, Outbox},
-    script::{InputMode, Phase, Program, RunStatus, Script},
+    script::{Phase, Program, RunStatus, Script},
     skinned::{Closes, SkinId},
     windows::{Shown, WindowId},
 };
@@ -64,10 +64,9 @@ fn fixture(control: Control, source: &str) -> (App, mpsc::Receiver<ClientCommand
         .insert_resource(Outbox::new(Some(sender)))
         .init_resource::<crate::inventory::InventoryState>()
         .init_resource::<crate::escape::Escape>()
-        .insert_resource(
-            Script::from_program(Program::parse(source, Path::new(".")).unwrap())
-                .input_mode(InputMode::Background),
-        )
+        .insert_resource(Script::from_program(
+            Program::parse(source, Path::new(".")).unwrap(),
+        ))
         .add_systems(
             Update,
             (crate::skinned::close, give::buttons, give::window).chain(),

@@ -17,7 +17,6 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
         aim,
         scene,
         now,
-        window,
         ..
     } = frame;
     match step {
@@ -26,14 +25,8 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 script.stop(
                     &mut *keys,
                     &mut *mouse,
-                    "the pointer stayed over the window",
+                    "the click took too long to reach its control",
                 );
-                return false;
-            }
-            if !script.background_owns_input()
-                && window.is_some_and(|window| window.cursor_position().is_some())
-            {
-                script.progress.phase = Phase::WaitingForPointer;
                 return false;
             }
             if matches!(target, ClickTarget::MapLabel(_))
@@ -138,14 +131,8 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     script.stop(
                         &mut *keys,
                         &mut *mouse,
-                        "the pointer stayed over the window",
+                        "the click took too long to reach its control",
                     );
-                    return false;
-                }
-                if !script.background_owns_input()
-                    && window.is_some_and(|window| window.cursor_position().is_some())
-                {
-                    script.progress.phase = Phase::WaitingForPointer;
                     return false;
                 }
                 let entity = match aim_click(
@@ -195,18 +182,14 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             true
         }
         Step::Hover(target) => {
-            // The real pointer coming back over the window ends the glide
-            // where it is, and the hover rests on the control as it would
-            // without one; a glide that ends over another control stops
-            // the script, as a click's does.
+            // A glide that ends over another control stops the script, as a
+            // click's does.
             let target_entity = script
                 .glide
                 .filter(|_| script.scrolling.is_none())
                 .map(|glide| glide.target)
                 .or_else(|| find(*target, &*buttons, layout));
-            let inside = !script.background_owns_input()
-                && window.is_some_and(|window| window.cursor_position().is_some());
-            if let Some(entity) = target_entity.filter(|_| !inside) {
+            if let Some(entity) = target_entity {
                 match scroll_to(
                     script,
                     (entity, now),
@@ -222,7 +205,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 }
             }
             let ended_over = match target_entity {
-                Some(entity) if !inside => match glide(
+                Some(entity) => match glide(
                     script,
                     (entity, now),
                     (&mut *aim, &mut *commands),
@@ -231,7 +214,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     Glided::Moving => return false,
                     Glided::Over(over) => Some(over),
                 },
-                _ => None,
+                None => None,
             };
             script.glide = None;
             script.scrolling = None;

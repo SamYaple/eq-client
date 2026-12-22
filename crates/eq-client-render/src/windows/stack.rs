@@ -2,9 +2,12 @@
 //! in the order the player last clicked or opened them, Escape closes the top
 //! one, and the windows the player opens and closes do so from the selector
 //! or their key, the same way for each.
-use super::registry::{Layer, Toggle, WindowId};
+use super::{
+    pointer::{Point, Pointer},
+    registry::{Layer, Toggle, WindowId},
+};
 use crate::theme;
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 use std::collections::BTreeSet;
 
 /// The floating windows from the back to the front.
@@ -216,9 +219,7 @@ pub(super) struct SelectorLabel(pub(super) WindowId);
 /// open floating windows the pointer is over.
 pub(crate) fn raise(
     mouse: Res<ButtonInput<MouseButton>>,
-    authored: Option<Res<crate::script::AuthoredInput>>,
-    parents: Query<&ChildOf>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    pointer: Pointer,
     frames: Query<
         (
             &WindowId,
@@ -234,25 +235,7 @@ pub(crate) fn raise(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    // The script hit-tested its own pointer before pressing the control.
-    // The desktop pointer may be over another window, or outside the client.
-    if let Some(input) = authored.filter(|input| input.left_button) {
-        if let Some(target) = input.left_control()
-            && let Some((id, node, ..)) = std::iter::once(target)
-                .chain(parents.iter_ancestors(target))
-                .find_map(|entity| frames.get(entity).ok())
-            && id.describe().layer.stacked()
-            && node.display != Display::None
-        {
-            stack.raise(*id);
-        }
-        return;
-    }
-    let Some(cursor) = windows
-        .single()
-        .ok()
-        .and_then(Window::physical_cursor_position)
-    else {
+    let Some(Point { at: cursor, .. }) = pointer.point() else {
         return;
     };
     let front = frames

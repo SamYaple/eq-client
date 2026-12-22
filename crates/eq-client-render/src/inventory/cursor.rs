@@ -141,7 +141,7 @@ pub(crate) fn update(
             scripted
                 .0
                 .as_ref()
-                .is_some_and(|script| script.pointer_owned())
+                .is_some_and(|script| script.background_owns_input())
         })
         .map(|pointer| pointer.0 / factor);
     let primary = window.primary.single().ok();

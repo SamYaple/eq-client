@@ -141,6 +141,13 @@ pub(crate) struct Aim<'w, 's> {
 }
 
 impl Aim<'_, '_> {
+    /// Whether this handle still drags this window.
+    pub(super) fn owns(&self, handle: Entity, frame: Entity) -> bool {
+        self.handles
+            .get(handle)
+            .is_ok_and(|(_, owner)| owner.0 == frame)
+    }
+
     /// Resolve a press on the measured frame, allowing a border handle that
     /// belongs to that same frame. Both ends are in physical canvas pixels.
     pub(super) fn drag_path(
@@ -669,8 +676,10 @@ pub(crate) fn draw(
     }
     let factor = view.scale.as_ref().map_or(1.0, |scale| scale.0);
     let window = view.windows.single().ok();
-    let scripted =
-        script.as_ref().is_some_and(|script| script.pointer_owned()) && pointer.is_some();
+    let scripted = script
+        .as_ref()
+        .is_some_and(|script| script.background_owns_input())
+        && pointer.is_some();
     let at = if scripted {
         pointer
             .filter(|_| !view.settings.0.hide_script_pointer)
@@ -815,8 +824,10 @@ mod tests {
     #[test]
     fn the_skins_cursor_points_with_its_hotspot_else_the_own_arrow_with_its_tip() {
         let mut app = crate::testing::app();
+        let mut script = super::super::Script::new(Vec::new());
+        script.owns_input = true;
         app.init_resource::<SkinCursors>()
-            .insert_resource(super::super::Script::new(Vec::new()))
+            .insert_resource(script)
             .insert_resource(ScriptPointer(Vec2::new(100.0, 50.0)))
             .add_systems(Startup, spawn)
             .add_systems(Update, draw);

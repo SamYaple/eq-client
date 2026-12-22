@@ -748,23 +748,17 @@ fn scripted_resize_rejects_unreachable_or_ineligible_edges_without_moving() {
 }
 
 #[test]
-fn scripted_resize_requires_owner_capture_and_stops_on_loss_of_focus_or_layout() {
+fn scripted_resize_goes_on_without_focus_and_stops_on_a_changed_layout_or_lock() {
     for case in ["focus", "layout", "lock"] {
         let (mut app, frame) = resize_script(1.0, r#"resize("chat", "right", 70, 0)"#);
         let mut interrupted = false;
         for ms in (0..=960).step_by(16) {
             resize_tick(&mut app, ms);
-            let world = app.world_mut();
-            if !interrupted && world.resource::<DragState>().active.is_some() {
+            if !interrupted && app.world().resource::<DragState>().active.is_some() {
+                let world = app.world_mut();
                 interrupted = true;
                 match case {
-                    "focus" => {
-                        world
-                            .query::<&mut Window>()
-                            .single_mut(world)
-                            .unwrap()
-                            .focused = false;
-                    }
+                    "focus" => crate::keys::testing::lose_window(&mut app),
                     "layout" => world.get_mut::<Frame>(frame).unwrap().layout_revision += 1,
                     _ => {
                         world.entity_mut(frame).insert(PositionLocked);
@@ -773,8 +767,86 @@ fn scripted_resize_requires_owner_capture_and_stops_on_loss_of_focus_or_layout()
             }
         }
         assert!(interrupted, "{case}");
-        resize_finished(&app, crate::script::Phase::Failed);
-        assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(400));
+        let (phase, width) = if case == "focus" {
+            (crate::script::Phase::Completed, 470)
+        } else {
+            (crate::script::Phase::Failed, 400)
+        };
+        resize_finished(&app, phase);
+        assert_eq!(app.world().get::<Node>(frame).unwrap().width, px(width));
+    }
+}
+
+/// Where the pointer was each frame.
+#[derive(Default, Resource)]
+struct Points(Vec<Option<super::super::pointer::Point>>);
+
+#[test]
+fn a_press_by_the_player_ends_a_scripted_resize_and_is_at_the_players_own_pointer() {
+    use super::super::{
+        context::{self, ContextMenu},
+        pointer::{Point, Pointer},
+    };
+    // The right button would open the menu of a window under the pointer.
+    for button in [MouseButton::Left, MouseButton::Right] {
+        let (mut app, frame) = resize_script(1.0, r#"resize("chat", "right", 70, 0)"#);
+        crate::script::install_input(&mut app);
+        context::install(&mut app);
+        app.init_resource::<Points>().add_systems(
+            Update,
+            |pointer: Pointer, mut points: ResMut<Points>| {
+                points.0.push(pointer.point());
+            },
+        );
+        let world = app.world_mut();
+        let window = world
+            .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+            .single(world)
+            .unwrap();
+        let width = |app: &App| app.world().get::<Node>(frame).unwrap().width;
+        let mut ms = 0;
+        while width(&app) == px(400) {
+            resize_tick(&mut app, ms);
+            ms += 16;
+            assert!(ms < 960);
+        }
+        let before = width(&app);
+        // The player's pointer is far from the edge the script holds.
+        let own = Vec2::new(5.0, 5.0);
+        let world = app.world_mut();
+        world
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(own));
+        world.write_message(bevy::input::mouse::MouseButtonInput {
+            button,
+            state: bevy::input::ButtonState::Pressed,
+            window,
+        });
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(button);
+        world.resource_mut::<Points>().0.clear();
+        for _ in 0..5 {
+            resize_tick(&mut app, ms);
+            ms += 16;
+            assert_eq!(width(&app), before);
+            assert!(app.world().resource::<DragState>().active.is_none());
+            assert!(!app.world().resource::<ContextMenu>().is_open());
+        }
+        let own = Point {
+            at: own,
+            scripted: false,
+        };
+        assert_eq!(
+            app.world().resource::<Points>().0,
+            [Some(own); 5],
+            "{button:?}"
+        );
+        assert_eq!(
+            app.world().resource::<crate::script::RunStatus>().phase(),
+            crate::script::Phase::Failed
+        );
     }
 }
 

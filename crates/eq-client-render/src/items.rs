@@ -688,16 +688,12 @@ fn hit_sections(runs: &[bevy::text::RunGeometry], point: Vec2) -> impl Iterator<
 
 /// Whether the pointer is over the panel, which keeps the camera still.
 pub(super) fn hover(
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    pointer: super::windows::pointer::Pointer,
     panels: Query<(&UiGlobalTransform, &ComputedNode), With<ItemPanel>>,
     mut state: ResMut<ItemState>,
 ) {
     state.hovered = false;
-    let Some(cursor) = windows
-        .single()
-        .ok()
-        .and_then(Window::physical_cursor_position)
-    else {
+    let Some(cursor) = pointer.point().map(|point| point.at) else {
         return;
     };
     if state.selected.is_none() {

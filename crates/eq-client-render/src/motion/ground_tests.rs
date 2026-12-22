@@ -2033,16 +2033,6 @@ fn script_speed_scene() -> Scene {
         .single(world)
         .unwrap();
     assert!(world.get::<Window>(window).unwrap().focused);
-    // The attended driver requires the backend report as well as the flag;
-    // it records this event even before an executor is installed.
-    assert!(
-        world
-            .write_message(bevy::window::WindowFocused {
-                window,
-                focused: true,
-            })
-            .is_some()
-    );
     scene.speed_trace = Some(Vec::new());
     scene
 }

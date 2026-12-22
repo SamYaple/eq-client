@@ -7,7 +7,7 @@ use super::{Field, Form};
 use crate::keys::Holder;
 use crate::{
     keys::{Typing, modifiers},
-    windows::{Shown, WindowId},
+    windows::{Shown, WindowId, pointer::Pointer},
 };
 use bevy::{
     clipboard::Clipboard,
@@ -18,7 +18,6 @@ use bevy::{
         EditableText, EditableTextFilter, FontCx, LayoutCx, LineBreak, TextEdit, TextLayoutInfo,
     },
     ui::{ContentSize, widget::TextScroll},
-    window::PrimaryWindow,
 };
 
 type Scope = Option<(u64, Option<u64>)>;
@@ -209,7 +208,6 @@ type Geometry<'w, 's> = Query<
     (
         &'static ComputedNode,
         &'static UiGlobalTransform,
-        &'static ComputedUiRenderTargetInfo,
         &'static TextScroll,
     ),
 >;
@@ -217,17 +215,13 @@ type Geometry<'w, 's> = Query<
 fn pointer_edit(
     entity: Entity,
     extend: bool,
-    windows: &Query<&Window, With<PrimaryWindow>>,
+    pointer: &Pointer<'_, '_>,
     geometry: &Geometry<'_, '_>,
-    ui_scale: f32,
 ) -> Option<TextEdit> {
-    let point = windows.single().ok()?.cursor_position()?;
-    let (node, transform, target, scroll) = geometry.get(entity).ok()?;
-    let local = transform
-        .try_inverse()?
-        .transform_point2(point * target.scale_factor() / ui_scale)
-        - node.content_box().min
-        + scroll.0;
+    let point = pointer.point()?.at;
+    let (node, transform, scroll) = geometry.get(entity).ok()?;
+    let local =
+        transform.try_inverse()?.transform_point2(point) - node.content_box().min + scroll.0;
     Some(if extend {
         TextEdit::ExtendSelectionToPoint(local)
     } else {
@@ -240,9 +234,8 @@ pub(super) fn edit(
     mut messages: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<Key>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    pointer: Pointer,
     geometry: Geometry,
-    ui_scale: Option<Res<UiScale>>,
     mut form: ResMut<Form>,
     mut typing: ResMut<Typing>,
     mut lines: Query<(Entity, &mut Line, &mut EditableText)>,
@@ -278,9 +271,8 @@ pub(super) fn edit(
         && let Some(point) = pointer_edit(
             entity,
             !mouse.just_pressed(MouseButton::Left),
-            &windows,
+            &pointer,
             &geometry,
-            ui_scale.as_ref().map_or(1.0, |scale| scale.0),
         )
     {
         edit.queue_edit(point);

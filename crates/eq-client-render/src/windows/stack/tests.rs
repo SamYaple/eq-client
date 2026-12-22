@@ -1,5 +1,6 @@
 use super::*;
 use crate::keys::Holder;
+use bevy::window::PrimaryWindow;
 
 #[test]
 fn titanium_window_keys_control_hud_visibility_and_open_floating_windows() {

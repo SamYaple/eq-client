@@ -28,12 +28,6 @@ fn pursuit_with_speed(known: bool, bridge: bool, speed: f32) -> Scene {
         crate::keys::Chord::key(KeyCode::F10),
     );
     if bridge {
-        scene
-            .app
-            .world_mut()
-            .resource_mut::<crate::ViewerSettings>()
-            .0
-            .script_input_mode = crate::script::InputMode::Background;
         crate::script::control::Bridge::install_idle_test_receiver(&mut scene.app);
     }
     {

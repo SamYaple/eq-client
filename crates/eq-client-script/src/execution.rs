@@ -14,12 +14,8 @@ pub enum Phase {
     Idle,
     /// Executing an action or waiting for its expected result.
     Running,
-    /// Waiting for the attended client to regain focus.
-    WaitingForFocus,
-    /// Waiting for an explicitly background run to have exclusive input.
+    /// Waiting for the player to let go of the keyboard and mouse.
     WaitingForInput,
-    /// Waiting for the physical pointer to leave before injecting a click.
-    WaitingForPointer,
     /// Finishing the current action before pausing.
     Pausing,
     /// Paused between actions, with no synthetic input held.
@@ -40,13 +36,7 @@ impl Phase {
     pub const fn active(self) -> bool {
         matches!(
             self,
-            Self::Running
-                | Self::WaitingForFocus
-                | Self::WaitingForInput
-                | Self::WaitingForPointer
-                | Self::Pausing
-                | Self::Paused
-                | Self::Following
+            Self::Running | Self::WaitingForInput | Self::Pausing | Self::Paused | Self::Following
         )
     }
 }

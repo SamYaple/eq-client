@@ -815,7 +815,7 @@ pub(super) fn feedback(
 
 /// Whether the pointer is over the drawer, which keeps the camera still.
 pub(super) fn hover(
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    pointer: super::windows::pointer::Pointer,
     panels: Query<(&UiGlobalTransform, &ComputedNode), With<Panel>>,
     shown: Res<super::windows::Shown>,
     mut state: ResMut<InventoryState>,
@@ -824,11 +824,7 @@ pub(super) fn hover(
     if !shown.is_open(super::windows::WindowId::Inventory) {
         return;
     }
-    let Some(cursor) = windows
-        .single()
-        .ok()
-        .and_then(Window::physical_cursor_position)
-    else {
+    let Some(cursor) = pointer.point().map(|point| point.at) else {
         return;
     };
     for (transform, node) in &panels {

@@ -2,7 +2,7 @@
 use super::*;
 use crate::online::testing;
 use crate::script::{
-    FORWARD, InputMode, Phase,
+    FORWARD, Phase,
     tests::{background, frame_at},
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -27,8 +27,7 @@ fn an_unsupported_coordinate_refuses_before_off_mesh_fallback_can_move() {
             range: 3.0,
             duration: Duration::from_secs(20),
         }])
-        .offline_preview(true)
-        .input_mode(InputMode::Background),
+        .offline_preview(true),
     );
     let mesh = NavMesh::build(
         &floor(),
@@ -79,8 +78,7 @@ fn a_supported_coordinate_still_walks_when_the_mesh_goal_needs_grid_fallback() {
             range: 1.0,
             duration: Duration::from_secs(20),
         }])
-        .offline_preview(true)
-        .input_mode(InputMode::Background),
+        .offline_preview(true),
     );
     let left = vec![
         [[-30.0, 0.0, -30.0], [-30.0, 0.0, 30.0], [0.0, 0.0, 30.0]],
@@ -275,8 +273,7 @@ fn place_walk(mesh_pending: bool) -> App {
             range: 1.0,
             duration: Duration::from_secs(20),
         }])
-        .offline_preview(true)
-        .input_mode(InputMode::Background),
+        .offline_preview(true),
     );
     app
 }
@@ -383,7 +380,7 @@ fn explicit_camera_only_face_keeps_its_existing_instant_view_semantics() {
             })],
         );
     }
-    app.insert_resource(Script::new(vec![Step::Face]).input_mode(InputMode::Background));
+    app.insert_resource(Script::new(vec![Step::Face]));
     frame_at(&mut app, 0);
     let script = app.world().resource::<Script>();
     assert!(script.guidance().is_none());
@@ -579,8 +576,7 @@ fn exit_app(destination: PlaceDestination, mapped: bool) -> App {
             range: 1.,
             duration: Duration::from_secs(20),
         }])
-        .offline_preview(true)
-        .input_mode(InputMode::Background),
+        .offline_preview(true),
     );
     let mesh = NavMesh::build(
         &floor(),
@@ -823,11 +819,7 @@ fn crossing_589_drops_an_active_exit_walk_at_transfer_and_never_replays_it() {
         std::path::Path::new("."),
     )
     .unwrap();
-    app.insert_resource(
-        Script::from_program(program)
-            .offline_preview(true)
-            .input_mode(InputMode::Background),
-    );
+    app.insert_resource(Script::from_program(program).offline_preview(true));
     finish_lookup(&mut app, false);
     let admission = app
         .world()

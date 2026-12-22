@@ -84,8 +84,13 @@ impl SkinSlider {
 
     #[cfg(test)]
     pub(crate) const fn test_level(level: Level) -> Self {
+        Self::test(Sets::Level(level))
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn test(sets: Sets) -> Self {
         Self {
-            sets: Sets::Level(level),
+            sets,
             width: 150.0,
             thumb: 15.0,
             held: None,

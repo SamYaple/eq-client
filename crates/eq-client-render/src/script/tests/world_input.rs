@@ -85,11 +85,7 @@ fn explicit_key_hold_spans_wait_and_world_rmb_look_until_key_up() {
         Path::new("."),
     )
     .unwrap();
-    app.insert_resource(
-        Script::from_program(program)
-            .offline_preview(true)
-            .input_mode(InputMode::Background),
-    );
+    app.insert_resource(Script::from_program(program).offline_preview(true));
     let mut saw_look = false;
     let mut saw_wait_after_look = false;
     for ms in (0..=400).step_by(10) {
@@ -366,6 +362,31 @@ fn native_motion_reclaims_only_a_focused_client_world_gesture() {
 }
 
 #[test]
+fn a_scripts_look_turns_as_far_when_another_window_comes_to_the_front() {
+    let turned = [false, true].map(|leave| {
+        let (mut app, window, camera) = fixture(vec![look(200)]);
+        set_focus(&mut app, window, true);
+        let mut looking = 0;
+        for ms in (0..=800).step_by(10) {
+            frame(&mut app, ms);
+            looking += u8::from(app.world().resource::<MouseLook>().held);
+            if leave && looking == 5 {
+                crate::keys::testing::lose_window(&mut app);
+            }
+        }
+        assert_eq!(
+            app.world().resource::<RunStatus>().phase(),
+            Phase::Completed
+        );
+        released(&app);
+        let camera = app.world().get::<crate::OrbitCamera>(camera).unwrap();
+        (camera.yaw, camera.pitch, looking)
+    });
+    assert!(turned[0].0 != 0.0 && turned[0].2 > 5, "{turned:?}");
+    assert_eq!(turned[0], turned[1]);
+}
+
+#[test]
 fn native_right_press_survives_script_look_cancellation() {
     let (mut app, window, _) = fixture(vec![look(1000)]);
     frame(&mut app, 0);
@@ -433,27 +454,20 @@ fn a_gesture_binds_its_own_admission_and_releases_on_transfer_or_session_end() {
 }
 
 #[test]
-fn fully_covered_world_and_attended_gestures_are_refused() {
-    for covered in [false, true] {
-        let (mut app, _, _) = fixture(vec![look(1000)]);
-        if covered {
-            app.world_mut().spawn((
-                crate::windows::Frame::default(),
-                ComputedNode {
-                    size: Vec2::splat(100_000.0),
-                    ..default()
-                },
-                UiGlobalTransform::default(),
-            ));
-        } else {
-            let mut script = app.world_mut().resource_mut::<Script>();
-            script.input_mode = InputMode::Attended;
-        }
-        frame(&mut app, 0);
-        frame(&mut app, 10);
-        assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Failed);
-        released(&app);
-    }
+fn gestures_in_a_fully_covered_world_are_refused() {
+    let (mut app, _, _) = fixture(vec![look(1000)]);
+    app.world_mut().spawn((
+        crate::windows::Frame::default(),
+        ComputedNode {
+            size: Vec2::splat(100_000.0),
+            ..default()
+        },
+        UiGlobalTransform::default(),
+    ));
+    frame(&mut app, 0);
+    frame(&mut app, 10);
+    assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Failed);
+    released(&app);
 }
 
 #[test]

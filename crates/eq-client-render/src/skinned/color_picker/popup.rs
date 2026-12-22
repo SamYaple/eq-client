@@ -4,7 +4,10 @@ use crate::{
     options::OptionsState,
     profile_files::{CharacterProfile, Profile},
     theme,
-    windows::{Shown, WindowId},
+    windows::{
+        Shown, WindowId,
+        pointer::{Point, Pointer},
+    },
 };
 use bevy::{
     ecs::system::SystemParam,
@@ -122,6 +125,8 @@ pub(crate) struct Open {
     anchor: Entity,
     panel: Entity,
     profile: Option<CharacterProfile>,
+    /// The pointer that opened it.
+    opener: Point,
 }
 
 type Anchors<'w, 's> = Query<
@@ -141,6 +146,7 @@ type Anchors<'w, 's> = Query<
 #[derive(SystemParam)]
 pub(crate) struct Inputs<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    pointer: Pointer<'w, 's>,
     anchors: Anchors<'w, 's>,
     shown: Res<'w, Shown>,
     profile: Res<'w, Profile>,
@@ -169,6 +175,7 @@ pub(crate) fn manage(
         })
         .flatten()
     });
+    let point = input.pointer.point();
     let previous = open.as_ref().map(|o| o.anchor);
     if let Some(active) = open.as_ref() {
         let anchor = input.anchors.get(active.anchor).ok();
@@ -180,16 +187,17 @@ pub(crate) fn manage(
             Ok((mut panel, pn, pt)),
         ) = (window, anchor, panels.get_mut(active.panel))
         {
-            let inside = w
-                .physical_cursor_position()
-                .is_some_and(|p| crate::windows::contains(p, pt, pn));
+            let inside = point.is_some_and(|p| crate::windows::contains(p.at, pt, pn));
+            // A script's press elsewhere leaves a picker the player opened.
+            let outside = clicked && !inside && active.opener.yields_to(point);
             keep = input.shown.displayed(swatch.owner)
                 && vis.get()
                 && node.size().min_element() > 0.0
                 && clip.is_none_or(|c| c.clip.contains(transform.translation))
                 && active.profile.as_ref() == input.profile.key_ref()
                 && !escaped
-                && (!clicked || (inside && trigger.is_none()));
+                && !outside
+                && trigger.is_none();
             if keep {
                 let at = position(w, node, transform);
                 if panel.left != px(at.x) || panel.top != px(at.y) {
@@ -211,7 +219,8 @@ pub(crate) fn manage(
             return;
         }
     }
-    if let (Some(w), Some((id, swatch, _, node, transform, ..))) = (window, trigger)
+    if let (Some(w), Some(opener), Some((id, swatch, _, node, transform, ..))) =
+        (window, point, trigger)
         && Some(id) != previous
     {
         let p = position(w, node, transform);
@@ -241,6 +250,7 @@ pub(crate) fn manage(
             anchor: id,
             panel,
             profile: input.profile.key(),
+            opener,
         });
     }
 }

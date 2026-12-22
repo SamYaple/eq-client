@@ -8,7 +8,7 @@ use crate::{
 use bevy::{
     app::{HierarchyPropagatePlugin, PropagateSet},
     camera::RenderTarget,
-    input::touch::Touches,
+    input::{ButtonState, mouse::MouseButtonInput, touch::Touches},
     math::{Affine2, DVec2},
     ui::{FocusPolicy, UiStack, ui_focus_system, update::propagate_ui_target_cameras},
     window::PrimaryWindow,
@@ -59,7 +59,12 @@ pub(crate) fn app() -> App {
         .add_plugins(HierarchyPropagatePlugin::<ComputedUiRenderTargetInfo>::new(
             PostUpdate,
         ))
-        .add_systems(PreUpdate, ui_focus_system.before(crate::clicks::track))
+        .add_systems(
+            PreUpdate,
+            ui_focus_system
+                .in_set(bevy::ui::UiSystems::Focus)
+                .before(crate::clicks::track),
+        )
         .add_systems(
             Update,
             (
@@ -168,6 +173,11 @@ pub(crate) fn finish(mut app: App) -> Fixture {
     for root in roots {
         walk(world, root, &mut stack);
     }
+    for (index, entity) in (0..).zip(&stack) {
+        world
+            .entity_mut(*entity)
+            .insert(bevy::ui::ComputedStackIndex(index));
+    }
     let length = stack.len();
     *world.resource_mut::<UiStack>() = UiStack {
         partition: std::iter::once(0..length).collect(),
@@ -204,18 +214,38 @@ impl Fixture {
             .unwrap()
             .set_physical_cursor_position(Some(DVec2::new(f64::from(at.x), f64::from(at.y))));
         if let Some(down) = down {
-            let mut mouse = world.resource_mut::<ButtonInput<MouseButton>>();
-            if down {
-                mouse.press(MouseButton::Left);
-            } else {
-                mouse.release(MouseButton::Left);
-            }
+            self.button(MouseButton::Left, down);
         }
         self.app.update();
         self.app
             .world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .clear();
+    }
+
+    /// The player's own button, with the message that tells it from a
+    /// script's.
+    pub(crate) fn button(&mut self, button: MouseButton, down: bool) {
+        let world = self.app.world_mut();
+        let window = world
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(world)
+            .unwrap();
+        let mut mouse = world.resource_mut::<ButtonInput<MouseButton>>();
+        let state = if down {
+            mouse.press(button);
+            ButtonState::Pressed
+        } else {
+            mouse.release(button);
+            ButtonState::Released
+        };
+        if let Some(mut messages) = world.get_resource_mut::<Messages<MouseButtonInput>>() {
+            messages.write(MouseButtonInput {
+                button,
+                state,
+                window,
+            });
+        }
     }
 
     pub(crate) fn press(&mut self, slot: usize) {

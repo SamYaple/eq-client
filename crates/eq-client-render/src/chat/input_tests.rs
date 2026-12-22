@@ -4,6 +4,7 @@ use super::*;
 use crate::keys::Holder;
 use crate::keys::{Act, Chord, Keys};
 use bevy::input::{ButtonState, InputPlugin};
+use bevy::window::PrimaryWindow;
 
 #[derive(Default, Resource, Debug, PartialEq, Eq)]
 struct GameInput {

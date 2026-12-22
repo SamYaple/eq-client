@@ -169,20 +169,7 @@ pub(super) fn ownership(app: &mut App) {
         .set_cursor_position(Some(point));
     app.world_mut().resource_mut::<RaidChoice>().0 = None;
     start(app, "click(\"raid_row\", \"grouped\", 1)");
-    for _ in 0..40 {
-        tick(app);
-    }
-    assert_eq!(
-        app.world().resource::<crate::script::RunStatus>().phase(),
-        crate::script::Phase::WaitingForPointer
-    );
-    assert_eq!(app.world().resource::<RaidChoice>().0, None);
-    // Resume the same attended script only after the simulated real pointer
-    // leaves. No background ownership opt-in or bypass is supplied.
-    app.world_mut()
-        .get_mut::<Window>(window)
-        .unwrap()
-        .set_cursor_position(None);
+    // The real pointer stays over the row; the script's own one clicks it.
     for _ in 0..240 {
         tick(app);
     }

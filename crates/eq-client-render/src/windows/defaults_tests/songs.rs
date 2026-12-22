@@ -289,6 +289,7 @@ fn measured_songs_leave_an_active_drag_and_an_invisible_song_alone() {
         inverse_scale: 1.0,
         inverse: bevy::math::Affine2::IDENTITY,
         cursor_physical: Vec2::ZERO,
+        scripted: false,
         basis: Mat2::IDENTITY,
         size,
         edges: None,

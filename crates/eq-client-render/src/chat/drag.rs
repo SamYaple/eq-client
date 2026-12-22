@@ -3,7 +3,10 @@ use super::{ChatState, TabButton, TabStrip, groups::Insert};
 use crate::{
     clicks::LeftButton,
     theme::{self, Size},
-    windows::{Layouts, WindowId, logical_rect, pointer::PointerUi},
+    windows::{
+        Layouts, WindowId, logical_rect,
+        pointer::{Pointer, PointerUi},
+    },
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use eq_client_core::chat::ChatTab;
@@ -30,6 +33,8 @@ struct Press {
     start: Vec2,
     inverse_scale: f32,
     dragged: bool,
+    /// Which pointer holds it.
+    scripted: bool,
 }
 
 struct Preview {
@@ -111,8 +116,8 @@ impl Drop {
     }
 }
 
-/// Claims a native tab press only once it crosses the drag threshold.
-/// Scripted clicks still use the ordinary release-click tracker.
+/// Claims a tab press only once it crosses the drag threshold.
+/// A shorter one stays with the ordinary release-click tracker.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drag_tabs(
     mut drag: ResMut<TabDrag>,
@@ -122,20 +127,23 @@ pub(crate) fn drag_tabs(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    pointer: PointerUi,
+    (pointer, ui): (Pointer, PointerUi),
     tabs: TabHit,
     strips: StripHit,
-    script: Option<Res<crate::script::Script>>,
     profile: Option<Res<crate::profile_files::Profile>>,
     skin: Option<Res<crate::skin::UiSkin>>,
 ) {
     drag.escaped = drag.press.is_some() && keys.just_pressed(KeyCode::Escape);
     drag.preview = None;
-    let Some((window, cursor)) = windows
+    let held = drag.press.as_ref().map(|press| press.scripted);
+    let Some((window, point)) = windows
         .single()
         .ok()
-        .and_then(|window| Some((window, window.physical_cursor_position()?)))
-        .filter(|_| !script.as_ref().is_some_and(|script| script.pointer_owned()))
+        .zip(pointer.point())
+        .filter(|(_, point)| {
+            mouse.just_pressed(MouseButton::Left)
+                || held.is_none_or(|scripted| scripted == point.scripted)
+        })
         // A button let go of without a release ends the drag where it began.
         .filter(|_| mouse.pressed(MouseButton::Left) || mouse.just_released(MouseButton::Left))
     else {
@@ -144,7 +152,8 @@ pub(crate) fn drag_tabs(
         }
         return;
     };
-    let hit = pointer.top_at(cursor);
+    let cursor = point.at;
+    let hit = ui.top_at(cursor);
     if mouse.just_pressed(MouseButton::Left)
         && let Some(entity) = hit
         && let Ok((TabButton(tab, source), node, _, Interaction::Pressed)) = tabs.get(entity)
@@ -156,6 +165,7 @@ pub(crate) fn drag_tabs(
             start: cursor,
             inverse_scale: node.inverse_scale_factor(),
             dragged: false,
+            scripted: point.scripted,
         });
     }
     let Some(mut press) = drag.press.take() else {

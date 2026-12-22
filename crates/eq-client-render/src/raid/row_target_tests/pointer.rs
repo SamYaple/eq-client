@@ -468,22 +468,12 @@ fn raid_row_script_hold_and_release_do_not_duplicate_the_press_request() {
 }
 
 #[test]
-fn raid_row_script_waits_for_real_pointer_before_the_same_left_route() {
-    let (mut app, row, receiver) = fixture(RaidList::Grouped);
-    let point = center(&app, row);
-    pointer(&mut app, Some(point));
+fn raid_row_script_click_ignores_the_real_pointer_over_the_window() {
+    let (mut app, _, receiver) = fixture(RaidList::Grouped);
     app.insert_resource(Script::from_program(
         Program::parse(r#"click("raid_row", "grouped", 1)"#, Path::new(".")).unwrap(),
     ));
-    for _ in 0..40 {
-        tick(&mut app);
-    }
-    assert_eq!(
-        app.world().resource::<RunStatus>().phase(),
-        Phase::WaitingForPointer
-    );
-    assert!(receiver.try_recv().is_err());
-    pointer(&mut app, None);
+    pointer(&mut app, Some(Vec2::splat(5.0)));
     for _ in 0..160 {
         tick(&mut app);
     }

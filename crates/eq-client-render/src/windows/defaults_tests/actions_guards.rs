@@ -179,6 +179,7 @@ fn measured_actions_wait_for_a_drag_and_preserve_its_completed_placement() {
         inverse_scale: 1.0,
         inverse: bevy::math::Affine2::IDENTITY,
         cursor_physical: Vec2::ZERO,
+        scripted: false,
         basis: Mat2::IDENTITY,
         size,
         edges: None,

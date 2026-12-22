@@ -430,7 +430,7 @@ impl InventoryState {
     }
 
     /// Opens a quantity picker bound to the current inventory revision.
-    pub(super) fn select_split(&mut self, slot: InventorySlot, inventory: &Inventory) {
+    pub(crate) fn select_split(&mut self, slot: InventorySlot, inventory: &Inventory) {
         self.actions.auto_store = false;
         self.actions.split = None;
         let count = inventory
