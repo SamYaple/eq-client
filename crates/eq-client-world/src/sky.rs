@@ -71,6 +71,8 @@ struct Frame {
     backdrop: Vec3,
     horizon: Vec3,
     cloud_phase: Option<f32>,
+    /// Whether the camera is under water or lava, whose haze is the horizon.
+    under: bool,
 }
 
 /// Registers the sky and its refresh after the day's light is set.
@@ -98,12 +100,13 @@ pub fn refresh_sky(
             Option<&DistanceFog>,
             Option<&Skybox>,
             Option<&Exposure>,
+            Has<crate::underwater::UnderwaterView>,
         ),
         With<OrbitCamera>,
     >,
     (mut state, mut images): (ResMut<Sky>, ResMut<Assets<Image>>),
 ) {
-    let Ok((camera, projection, fog, current, exposure)) = view.single() else {
+    let Ok((camera, projection, fog, current, exposure, under)) = view.single() else {
         state.active = false;
         return;
     };
@@ -139,6 +142,7 @@ pub fn refresh_sky(
         // Quarter-second sky animation steps keep the background visible
         // and moving independently of the water's reflection cadence.
         cloud_phase: (mode == 2).then(|| (clock.elapsed_secs_wrapped() * 4.0).floor() / 88.0),
+        under,
     };
     let background = state.background.update(DISPLAY_SIZE, frame, &mut images);
     // Bevy's sky shader multiplies the cubemap by physical camera exposure.
@@ -159,11 +163,9 @@ pub fn refresh_sky(
     }
     if state.active {
         let now = clock.elapsed_secs_f64();
-        let fresh = state
-            .reflection
-            .frame
-            .is_none_or(|previous| previous.admission != frame.admission)
-            || state.reflection.size != size;
+        let fresh = state.reflection.frame.is_none_or(|previous| {
+            previous.admission != frame.admission || previous.under != frame.under
+        }) || state.reflection.size != size;
         if fresh || now - state.last_reflection >= settings.reflection_interval() {
             state.reflection.update(size, frame, &mut images);
             state.last_reflection = now;
@@ -286,6 +288,7 @@ mod tests {
             backdrop: Vec3::new(0.4, 0.5, 0.7),
             horizon: Vec3::new(0.5, 0.6, 0.8),
             cloud_phase: None,
+            under: false,
         };
         let first = cube.update(32, simple, &mut images);
         assert_eq!(

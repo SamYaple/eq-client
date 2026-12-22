@@ -286,6 +286,11 @@ fn centroid_key(point: Vec3) -> [i64; 3] {
 pub fn register(app: &mut App) {
     material(app);
     crate::underwater::register(app);
+    systems(app);
+}
+
+/// Dresses the water for the frame, once the day's light and the sky are set.
+fn systems(app: &mut App) {
     app.add_systems(
         Update,
         (
@@ -293,17 +298,16 @@ pub fn register(app: &mut App) {
             even_light,
             depth,
             animate,
+            // The haze is the camera's fog, whose colour the sky's horizon and
+            // the surface both take: either in the zone's fog would stand out
+            // as a pale band from below. The surface mirrors the sky.
+            underwater
+                .after(crate::daylight::update)
+                .before(crate::sky::refresh_sky),
             weather.after(crate::sky::refresh_sky),
             rich_lit,
         )
             .chain()
-            .in_set(eq_client_state::Slot::Ahead),
-    )
-    .add_systems(
-        Update,
-        underwater
-            .after(crate::daylight::update)
-            .after(weather)
             .in_set(eq_client_state::Slot::Ahead),
     );
 }
@@ -932,7 +936,9 @@ fn underwater(
     } else {
         let shallow = Vec3::new(0.08, 0.26, 0.3);
         let deep = Vec3::new(0.02, 0.07, 0.11);
-        let color = shallow.lerp(deep, down);
+        // Whole steps of colour, so the sky, which takes it, is not redrawn
+        // for every inch a diver sinks.
+        let color = (shallow.lerp(deep, down) * 255.0).round() / 255.0;
         DistanceFog {
             color: Color::srgb(color.x, color.y, color.z),
             directional_light_color: Color::NONE,
@@ -1494,6 +1500,147 @@ pub(crate) mod tests {
                     .is_some()
             );
         }
+    }
+
+    /// The zone's fog in [`diver`]'s scene.
+    const PALE: [u8; 3] = [204, 204, 230];
+
+    /// An outdoor zone in pale fog with a sheet of water at height 0, a sky
+    /// over it, and the camera 20 under it.
+    fn diver() -> (App, Entity) {
+        use eq_client_core::clock::{Fog, ZoneSky};
+        use eq_client_state::online::testing;
+
+        let mut online = crate::online::OnlineState::new(true);
+        testing::admit(&mut online, 1, testing::player(1));
+        let fog = Fog {
+            color: PALE,
+            near: 50.0,
+            far: 600.0,
+        };
+        testing::news(
+            &mut online,
+            [eq_client_core::WorldEvent::Sky(ZoneSky {
+                sky: 1,
+                time_type: 2,
+                fog: [fog; 4],
+            })],
+        );
+        let mut options = eq_client_state::options::OptionsState::default();
+        options.options.qol.set(Fix::BetterWater, true);
+        // The clock stands still, so a reflection that waited for its next
+        // second would keep the colour it had on the other side.
+        options
+            .options
+            .presentation
+            .select(eq_client_core::options::DisplayChoice::SkyUpdateInterval, 4);
+        let floor = eq_client_core::movement::CollisionWorld::new([[
+            [-9.0, -90.0, -9.0],
+            [-9.0, -90.0, 9.0],
+            [9.0, -90.0, 0.0],
+        ]])
+        .expect("a floor")
+        .with_liquids(crate::scene_collision::ZoneLiquids(
+            ZoneRegions::test_liquid_surface(0.0, Liquid::Water),
+        ));
+        let pale = Color::srgb_u8(PALE[0], PALE[1], PALE[2]);
+        let mut plain = Assets::<StandardMaterial>::default();
+        let material = plain.add(StandardMaterial::default());
+        let mut app = App::new();
+        app.insert_resource(online)
+            .insert_resource(options)
+            .insert_resource(crate::scene_collision::Collision(Some(floor)))
+            .insert_resource(ClearColor(pale))
+            .insert_resource(plain)
+            .insert_resource(Assets::<WaterMaterial>::default())
+            .init_resource::<Assets<Image>>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Time>();
+        crate::sky::install(&mut app);
+        systems(&mut app);
+        app.add_systems(
+            Update,
+            // As the day's light does each frame.
+            (move |mut fogs: Query<&mut DistanceFog>| {
+                for mut fog in &mut fogs {
+                    fog.color = pale;
+                }
+            })
+            .before(crate::sky::refresh_sky)
+            .before(underwater),
+        );
+        app.world_mut().spawn((
+            WaterSurface::new(
+                Liquid::Water,
+                vec![Handle::default()],
+                std::num::NonZeroU32::new(250),
+            ),
+            MeshMaterial3d(material),
+        ));
+        let camera = app
+            .world_mut()
+            .spawn((
+                crate::camera::OrbitCamera {
+                    focus: Vec3::ZERO,
+                    radius: 120.0,
+                    yaw: 0.0,
+                    pitch: -0.5,
+                    pulled: None,
+                    view: default(),
+                    look: 0.0,
+                },
+                GlobalTransform::from_xyz(0.0, -20.0, 0.0),
+                DistanceFog::default(),
+                Projection::default(),
+            ))
+            .id();
+        (app, camera)
+    }
+
+    /// The colours of what a far view fades to: the camera's fog, the
+    /// water's surface, the sky's horizon and the reflection's.
+    fn far_colours(app: &mut App, camera: Entity) -> [(&'static str, [u8; 3]); 4] {
+        for _ in 0..3 {
+            app.update();
+        }
+        let world = app.world();
+        // Straight down, below any cloud, a sky is its horizon's colour.
+        let horizon = |sky: Option<&Handle<Image>>| {
+            let images = world.resource::<Assets<Image>>();
+            let image = images.get(sky.expect("a sky")).expect("a drawn sky");
+            let face = (image.width() * image.width() * 4) as usize;
+            let texels = image.data.as_ref().expect("its texels");
+            std::array::from_fn(|channel| texels[face * 3 + channel])
+        };
+        let fog = world.get::<DistanceFog>(camera).expect("the camera's fog");
+        let sky = world.get::<bevy::light::Skybox>(camera).expect("a sky");
+        let looks = world.resource::<Assets<WaterMaterial>>();
+        let (_, look) = looks.iter().next().expect("the surface wears a look");
+        let surface = look.extension.params.sky;
+        let surface = Color::linear_rgb(surface.x, surface.y, surface.z);
+        [
+            ("fog", fog.color.to_srgba().to_u8_array_no_alpha()),
+            ("surface", surface.to_srgba().to_u8_array_no_alpha()),
+            ("sky", horizon(sky.image.as_ref())),
+            ("reflection", horizon(look.extension.reflection.as_ref())),
+        ]
+    }
+
+    /// From below everything far off fades to the haze, though the day
+    /// writes the zone's pale fog afresh each frame: a part in the zone's
+    /// colour stands out as a pale band. Above, all take the zone's again.
+    #[test]
+    fn the_sky_and_the_surface_take_the_haze_from_below_and_the_zones_fog_from_above() {
+        let (mut app, camera) = diver();
+        let below = far_colours(&mut app, camera);
+        let haze = below[0].1;
+        assert_ne!(haze, PALE);
+        assert_eq!(below.map(|(part, _)| (part, haze)), below);
+        app.world_mut()
+            .entity_mut(camera)
+            .insert(GlobalTransform::from_xyz(0.0, 20.0, 0.0));
+        let above = far_colours(&mut app, camera);
+        assert_eq!(above.map(|(part, _)| (part, PALE)), above);
     }
 
     #[test]
