@@ -110,7 +110,7 @@ pub(crate) struct Selection {
     asks: u8,
     /// When any finished task's steps were last asked for.
     asked: Option<Duration>,
-    /// Remove's question, and when it was asked.
+    /// Remove's question, while it waits for its answer.
     removing: Option<Question>,
 }
 

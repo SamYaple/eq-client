@@ -300,6 +300,17 @@ fn merchant_quantity_matching_received_result_releases_only_its_action() {
     }
 }
 
+/// The session's word on the trade that an echo of nothing refuses, which
+/// comes with the echo.
+fn session_refuses() -> WorldUpdate {
+    WorldUpdate::Game(WorldEvent::MerchantAnswer(Admitted {
+        session_id: 1,
+        event: MerchantAnswer::Refused {
+            reason: "refused".into(),
+        },
+    }))
+}
+
 #[test]
 fn merchant_quantity_zero_result_or_received_close_releases_ui_without_delivery() {
     for (chosen, result) in [
@@ -326,6 +337,9 @@ fn merchant_quantity_zero_result_or_received_close_releases_ui_without_delivery(
         let selection = choose(&mut trade, online.world(), chosen);
         submit(&mut trade, &mut online, &outbox, selection, 2).unwrap();
         rx.try_recv().unwrap();
+        if !matches!(result, MerchantUpdate::Closed) {
+            let _ = receive(&mut online, &mut trade, &session_refuses());
+        }
         let _ = receive(
             &mut online,
             &mut trade,
@@ -770,6 +784,8 @@ fn titanium_eligible_zero_value_sale_waits_for_the_server() {
                         quantity,
                     },
                 );
+            } else {
+                let _ = receive(&mut online, &mut trade, &session_refuses());
             }
             assert_eq!(
                 receive(&mut online, &mut trade, &reply),

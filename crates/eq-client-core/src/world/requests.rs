@@ -333,13 +333,13 @@ impl ClientWorld {
             }
             WorldUpdate::Game(WorldEvent::Merchant(update)) => match update {
                 MerchantUpdate::Closed => true,
+                // An echo of nothing refuses some trade without saying which.
+                // The session knows, and answers when it is this one.
                 MerchantUpdate::Bought { slot, quantity, .. } => {
-                    matches!(goods, Goods::Ware(place) if *quantity == 0 || place == *slot)
-                        && *quantity <= asked
+                    goods == Goods::Ware(*slot) && (1..=asked).contains(quantity)
                 }
                 MerchantUpdate::Sold { slot, quantity, .. } => {
-                    matches!(goods, Goods::Carried(place) if *slot < 0 || place == *slot)
-                        && *quantity <= asked
+                    goods == Goods::Carried(*slot) && (1..=asked).contains(quantity)
                 }
                 _ => false,
             },

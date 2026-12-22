@@ -64,13 +64,16 @@ fn only_the_answer_to_a_trade_ends_it() {
     for (goods, news, ends) in [
         (ware, bought(3, 2), true),
         (ware, bought(3, 1), true),
-        // Nothing bought names no ware.
-        (ware, bought(0, 0), true),
+        // An echo of nothing may refuse an earlier trade: the session says.
+        (ware, bought(0, 0), false),
+        (ware, bought(3, 0), false),
         (ware, bought(4, 2), false),
         (ware, bought(3, 3), false),
         (ware, sold(3, 2), false),
         (carried, sold(23, 2), true),
-        (carried, sold(-1, 0), true),
+        (carried, sold(-1, 0), false),
+        (carried, sold(-1, 1), false),
+        (carried, sold(23, 0), false),
         (carried, sold(24, 1), false),
         (carried, bought(23, 2), false),
         (ware, WorldEvent::Merchant(MerchantUpdate::Closed), true),
