@@ -1,0 +1,3 @@
+fixes:
+  - "After you land from a jump, or let go of a strafe key while running, turning and stopping are as precise as before it. Until now that only came back once you stood still."
+  - "When your speed changes while you run, from a buff or a snare, you speed up or slow down smoothly over a few frames, as in Titanium."

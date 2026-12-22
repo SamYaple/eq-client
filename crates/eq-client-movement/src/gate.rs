@@ -2,9 +2,10 @@
 //! frame builds one.
 
 use super::enter::Entered;
+use super::frames::Passed;
 use super::ready::Ready;
 use super::{
-    Duration, Held, InputReads, InputWrites, JUMP_CYCLE_DURATION, LiquidBasis,
+    Duration, Held, InputReads, InputWrites, JUMP_CYCLE_DURATION, LiquidBasis, MAX_CYCLE_DURATION,
     START_CYCLE_DURATION, melee, report_fall,
 };
 
@@ -18,6 +19,7 @@ pub(crate) fn gate(
     writes: &mut InputWrites,
     entered: &Entered,
     settled: &Ready,
+    passed: &Passed,
 ) -> Option<Duration> {
     let Entered {
         trace_melee,
@@ -54,6 +56,15 @@ pub(crate) fn gate(
             melee::held("sample_gate");
         }
         controls.sample.held = Some(Held::Gate);
+        return None;
+    }
+    // The ground frames take the player on once the last sample is drawn,
+    // which is no longer than the session counts between two samples.
+    if passed.ground == super::ground::STILL_DRAWN
+        && controls.sample.moving
+        && elapsed < MAX_CYCLE_DURATION
+    {
+        controls.sample.held = Some(Held::Waiting);
         return None;
     }
     if !settle_fall(reads, writes) {

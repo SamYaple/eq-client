@@ -131,7 +131,6 @@ states! {
     /// The run speed option is not at the program's own speed.
     OtherSpeed: [Ground, Surface, Stride],
     /// A speed grant arrived inside the span and is not yet applied whole.
-    GrantArriving: [Ground],
     /// A speed grant arrived inside the span and has not replaced the speeds.
     GrantUnapplied: [Swim],
     /// A movement key went down and up between two frames.

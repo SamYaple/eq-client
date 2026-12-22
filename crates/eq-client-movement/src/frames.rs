@@ -503,7 +503,9 @@ fn ground_intent(
     let yaw = controls.turn.mouse_heading.map_or(camera.yaw, |heading| {
         super::behind(eq_client_core::render_heading(heading))
     });
-    controls.intent(
+    // A frame is over at once, so a new speed counts from the next one.
+    controls.intent_at(
+        &controls.granted.latest(),
         &physical,
         scripted,
         focused && !orbit_input_paused,
@@ -542,8 +544,7 @@ fn on_foot(
             reads.levitating
                 || !entered.client.owns_ground_frames()
                 || !crate::generations::dialect(online.world().generation()).ground_frames_read,
-        )
-        .with(State::GrantArriving, controls.granted.straddle.is_some());
+        );
     #[cfg(any(test, feature = "testing"))]
     let states = states.with(State::GroundUnread, controls.test.suppress_ground);
     states

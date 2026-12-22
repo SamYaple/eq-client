@@ -210,8 +210,9 @@ fn pursuit_6716_background_typing_question_cast_stun_and_script_gates_remain() {
             (0, 0),
             "background bypassed gate {reason}"
         );
+        // No more than the glide out of the step the attack began with.
         assert!(
-            travel < 0.001,
+            travel < 0.02,
             "background leaked travel past gate {reason}: {travel}"
         );
     }

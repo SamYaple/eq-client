@@ -127,6 +127,7 @@ pub struct CarrierFloor {
 
 /// What the session grants: the speeds and rates, and a grant still
 /// coming into force.
+#[derive(Clone)]
 pub struct GrantedControls {
     /// The run speed, in units a second.
     pub speed: Option<f32>,
@@ -174,6 +175,38 @@ impl Default for GrantedControls {
 }
 
 impl GrantedControls {
+    /// The speeds and rates of a grant, and nothing else.
+    fn set(&mut self, grant: eq_client_core::world::MotionGrant) {
+        self.speed = grant.units_per_second;
+        self.backward_speed = grant.backward_units_per_second;
+        self.walk_speed = grant.walk_units_per_second;
+        self.strafe_speed = grant.strafe_units_per_second;
+        self.strafe_walk_speed = grant.strafe_walk_units_per_second;
+        self.swim_backward_speed = grant.swim_backward_units_per_second;
+        self.swim = grant.swim;
+        self.diagonal_rates = grant.diagonal;
+        self.jump_factor = if grant.jump_factor.is_finite() {
+            grant.jump_factor.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+    }
+
+    /// Whether the session takes a diagonal.
+    const fn diagonals(&self) -> bool {
+        self.diagonal_rates.run.is_some() || self.diagonal_rates.walk.is_some()
+    }
+
+    /// These with the latest grant whole, where it is still coming into
+    /// force for the sample under way.
+    pub(crate) fn latest(&self) -> Self {
+        let mut latest = self.clone();
+        if let Some((_, grant)) = latest.straddle.take() {
+            latest.set(grant);
+        }
+        latest
+    }
+
     /// The strafe speed at `pace`: walking has its own where the session
     /// grants one, and strafes at the running speed otherwise.
     fn strafe(&self, pace: Pace) -> Option<f32> {
@@ -364,6 +397,9 @@ pub struct SampleControls {
     /// The request stamp of the latest sample that went out. Unlike
     /// `last_sent`, a step that is not told yet does not move it.
     pub told: Option<Instant>,
+    /// How fast the latest sample that went out took the player across the
+    /// ground, in the scene's units a second.
+    pub pace: Vec3,
     /// When a sample was last answered, accepted or refused.
     pub last_answer: Option<Instant>,
     /// Why the latest frame sent no sample; None when it sent one.
@@ -386,6 +422,7 @@ impl Default for SampleControls {
             recent: RecentMotion::default(),
             last_sent: None,
             told: None,
+            pace: Vec3::ZERO,
             last_answer: None,
             held: None,
         }
@@ -1105,6 +1142,19 @@ impl Controls {
         (yaw, heading): (f32, f32),
         look: Option<&Look>,
     ) -> MotionInput {
+        self.intent_at(&self.granted, keys, scripted, focused, (yaw, heading), look)
+    }
+
+    /// The same at these speeds.
+    pub(crate) fn intent_at(
+        &self,
+        granted: &GrantedControls,
+        keys: &Keyboard,
+        scripted: ActSet,
+        focused: bool,
+        (yaw, heading): (f32, f32),
+        look: Option<&Look>,
+    ) -> MotionInput {
         let focused = focused && !self.choices.stunned;
         let looking = look.filter(|look| focused && look.held);
         let looking_ahead = looking.is_some_and(|look| look.left);
@@ -1127,13 +1177,13 @@ impl Controls {
             ),
             yaw,
             heading,
-            self.granted.speed.unwrap_or(0.0),
-            self.granted.backward_speed,
+            granted.speed.unwrap_or(0.0),
+            granted.backward_speed,
             turn,
         );
         if self.choices.walking && intent.mode == MovementMode::Forward {
             intent.mode = MovementMode::Walk;
-            intent.speed = self.granted.walk_speed.unwrap_or(0.0);
+            intent.speed = granted.walk_speed.unwrap_or(0.0);
         }
         // Only physical turn bindings change meaning while looking.
         let sideways = |replace_turn| {
@@ -1141,16 +1191,19 @@ impl Controls {
             f32::from(strafing(Act::StrafeRight, Act::TurnRight))
                 - f32::from(strafing(Act::StrafeLeft, Act::TurnLeft))
         };
-        let diagonal_available =
-            self.granted.diagonal_rates.run.is_some() || self.granted.diagonal_rates.walk.is_some();
+        let diagonal_available = granted.diagonals();
         if diagonal_available
             && focused
             && turn == 0.0
             && !self.choices.movement_options.fly
             && !self.choices.stun_active
         {
-            intent.diagonal =
-                self.diagonal(&intent, heading, looking_ahead, sideways(looking.is_some()));
+            intent.diagonal = self.diagonal(
+                granted,
+                &intent,
+                (heading, looking_ahead),
+                sideways(looking.is_some()),
+            );
         }
         // Retain the existing cardinal choice as the collision/fall fallback.
         let sideways =
@@ -1164,12 +1217,14 @@ impl Controls {
         if focused && sideways != 0.0 {
             let radians = eq_client_core::render_heading(heading);
             let right = Vec3::new(radians.sin(), 0.0, radians.cos()).cross(Vec3::Y) * sideways;
-            let strafe = self.granted.strafe(self.choices.pace());
+            let strafe = granted.strafe(self.choices.pace());
             if self.choices.movement_options.fly
                 && intent.direction != Vec3::ZERO
                 && (longitudinal_key || looking_ahead || self.choices.autorun)
             {
-                if let Some(diagonal) = self.diagonal(&intent, heading, looking_ahead, sideways) {
+                if let Some(diagonal) =
+                    self.diagonal(granted, &intent, (heading, looking_ahead), sideways)
+                {
                     intent.direction = diagonal.velocity / diagonal.longitudinal;
                 } else if let Some(rate) = strafe
                     && intent.speed > 0.0
@@ -1210,9 +1265,9 @@ impl Controls {
     /// Composes granted longitudinal and lateral ground motion as independent components.
     fn diagonal(
         &self,
+        granted: &GrantedControls,
         intent: &MotionInput,
-        heading: f32,
-        looking_ahead: bool,
+        (heading, looking_ahead): (f32, bool),
         sideways: f32,
     ) -> Option<DiagonalIntent> {
         if sideways == 0.0 || intent.direction == Vec3::ZERO || intent.speed <= 0.0 {
@@ -1240,7 +1295,7 @@ impl Controls {
             StrafeSide::Right
         };
         let request = GroundedDiagonal { along, side };
-        let lateral = self.granted.diagonal_rates.for_mode(request)?;
+        let lateral = granted.diagonal_rates.for_mode(request)?;
         let longitudinal = if along == DiagonalAlong::Run {
             intent.speed * self.choices.movement_options.run_speed_multiplier.factor()
         } else {
@@ -1564,6 +1619,9 @@ impl Controls {
             // It arrives after the session's stamp, so this is never faster.
             let lower = lower_speeds(self.speeds(), grant);
             self.set_speeds(lower);
+            if let Some(stride) = self.stride.as_mut() {
+                stride.slow(&self.granted);
+            }
             // On the controller's clock, which a span's start is measured
             // on (`settle`).
             self.granted.straddle = Some((self.now(), grant));
@@ -1684,7 +1742,13 @@ impl Controls {
         // Keep the boundary in clock units: a float round trip can move it
         // before an equal grant/send stamp, or after a grant inside the span.
         let span = self.next_elapsed(now).min(self.span_limit());
-        let start = now.checked_sub(span);
+        // A stride's steps go into one word, which names one speed for all.
+        let start = match self.stride.as_ref() {
+            Some(stride) => stride.all_told(),
+            // The next sample starts from the one that waits, however long.
+            None if self.sample.pending.is_some() => self.sample.last_sent,
+            None => now.checked_sub(span),
+        };
         if start.is_some_and(|start| start >= arrived) {
             self.set_speeds(grant);
             self.granted.straddle = None;
@@ -1724,19 +1788,7 @@ impl Controls {
             // but old calibration cannot commit a continuation snapshot.
             self.water.surface = surface::Control::default();
         }
-        self.granted.speed = grant.units_per_second;
-        self.granted.backward_speed = grant.backward_units_per_second;
-        self.granted.walk_speed = grant.walk_units_per_second;
-        self.granted.strafe_speed = grant.strafe_units_per_second;
-        self.granted.strafe_walk_speed = grant.strafe_walk_units_per_second;
-        self.granted.swim_backward_speed = grant.swim_backward_units_per_second;
-        self.granted.swim = grant.swim;
-        self.granted.diagonal_rates = grant.diagonal;
-        self.granted.jump_factor = if grant.jump_factor.is_finite() {
-            grant.jump_factor.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+        self.granted.set(grant);
     }
 
     /// A server's move: prediction starts afresh where it put the player,
@@ -1906,6 +1958,7 @@ impl Controls {
         self.display.preview = None;
         self.clear_poses();
         self.sample.moving = false;
+        self.sample.pace = Vec3::ZERO;
     }
 
     /// Takes the worker's local result for the player's move: whichever of
@@ -2220,6 +2273,7 @@ impl Controls {
             self.water.swim_owner.invalidate_reset("submitted_motion");
             self.water.floor_swim.invalidate_reset();
             self.sample.told = Some(created);
+            self.sample.pace = Vec3::ZERO;
         }
         self.sample.pending = session_id.map(|session_id| Pending {
             session_id,
@@ -2892,7 +2946,7 @@ fn travel(
     let Some(passed) = frames::frames(reads, writes, entered, settled, &steered) else {
         return;
     };
-    let Some(elapsed) = gate::gate(reads, writes, entered, settled) else {
+    let Some(elapsed) = gate::gate(reads, writes, entered, settled, &passed) else {
         return;
     };
     let Some(placed) = place::place(reads, writes, entered, settled) else {

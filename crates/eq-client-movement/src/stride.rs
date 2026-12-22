@@ -19,10 +19,10 @@
 use super::enter::Entered;
 use super::ready::Ready;
 use super::{
-    Controls, DiagonalIntent, Drawn, Duration, Held, InputReads, InputWrites, Instant,
-    JUMP_CYCLE_DURATION, Landing, LiquidBasis, MAX_CYCLE_DURATION, MovementMode, MovementRequest,
-    PendingKind, START_CYCLE_DURATION, Segment, SentYaw, Stamp, StepCommand, Support, Vec3,
-    VerticalPhysics, VisualMotion, boats, gate, observe_landing,
+    Controls, DiagonalAlong, DiagonalIntent, Drawn, Duration, GrantedControls, Held, InputReads,
+    InputWrites, Instant, JUMP_CYCLE_DURATION, Landing, LiquidBasis, MAX_CYCLE_DURATION,
+    MovementMode, MovementRequest, PendingKind, START_CYCLE_DURATION, Segment, SentYaw, Stamp,
+    StepCommand, Support, Vec3, VerticalPhysics, VisualMotion, boats, gate, observe_landing,
 };
 use eq_client_core::movement::{CarrierSample, MAX_GROUNDED_STEP, climb_reach, program_steps};
 use eq_client_core::{ClientCommand, HeadingUpdate, WorldPosition, render_position};
@@ -70,6 +70,36 @@ impl Name {
             speed,
             lateral,
         }
+    }
+
+    /// The same at the slower of its speeds and the granted ones. The run's
+    /// own speed is asked for apart.
+    fn slowed(self, granted: &GrantedControls) -> Self {
+        let (speed, lateral) = match self.mode {
+            MovementMode::Walk => (granted.walk_speed, None),
+            MovementMode::Backward => (granted.backward_speed, None),
+            MovementMode::Strafe(pace) => (granted.strafe(pace), None),
+            MovementMode::GroundedDiagonal(diagonal) => (
+                match diagonal.along {
+                    DiagonalAlong::Run => granted.speed,
+                    DiagonalAlong::Walk => granted.walk_speed,
+                    DiagonalAlong::Backward { .. } => granted.backward_speed,
+                },
+                granted.diagonal_rates.for_mode(diagonal),
+            ),
+            _ => (granted.speed, None),
+        };
+        let slower = |had: f32, granted: Option<f32>| granted.map_or(had, |rate| had.min(rate));
+        Self {
+            speed: slower(self.speed, speed),
+            lateral: slower(self.lateral, lateral),
+            ..self
+        }
+    }
+
+    /// The fastest it goes across the ground.
+    pub(crate) fn fastest(self) -> f32 {
+        self.speed.hypot(self.lateral)
     }
 }
 
@@ -141,6 +171,8 @@ pub struct Stride {
     landing: Option<Landing>,
     /// The last step ended where another owner takes over.
     arrived: bool,
+    /// How fast the last step went across the ground.
+    speed: f32,
 }
 
 fn across(from: WorldPosition, to: WorldPosition) -> f32 {
@@ -200,12 +232,47 @@ impl Stride {
             untold: None,
             landing: None,
             arrived: false,
+            speed: 0.0,
         }
     }
 
     /// When the session was last told where the player is.
     fn told(&self) -> Option<Instant> {
         self.bases.last().map(|basis| basis.at)
+    }
+
+    /// When the session was told of the place the player is at, where they
+    /// go on from it on the way they had.
+    pub(crate) fn all_told(&self) -> Option<Instant> {
+        self.told()
+            .filter(|_| self.untold.is_none() && !self.arrived)
+    }
+
+    /// How fast a word told now by this name has the player go across the
+    /// ground: as the last step did, and no faster than the name goes and
+    /// the session measures from any place it may have them at.
+    fn pace(&self, mode: MovementMode, run: f32, now: Instant) -> Vec3 {
+        let fastest = self
+            .untold
+            .iter()
+            .flat_map(|untold| &untold.names)
+            .find(|name| name.mode == mode)
+            .map_or(run, |name| name.fastest());
+        self.bases
+            .iter()
+            .map(|basis| {
+                let seconds = now.saturating_duration_since(basis.at).as_secs_f32();
+                (self.scene() - Vec3::from_array(render_position(basis.place))).with_y(0.0)
+                    / seconds.max(f32::EPSILON)
+            })
+            .min_by(|one, other| one.length().total_cmp(&other.length()))
+            .unwrap_or(Vec3::ZERO)
+            .clamp_length_max(self.speed.min(fastest))
+    }
+
+    /// Where the player is, in the scene.
+    fn scene(&self) -> Vec3 {
+        Vec3::from_array(render_position(self.place))
     }
 
     /// Whether every place the session may have the player at has this
@@ -324,8 +391,9 @@ impl Stride {
     }
 
     /// Takes a step.
-    fn take(&mut self, step: &Taken) {
+    fn take(&mut self, step: &Taken, seconds: f32) {
         self.place = step.to;
+        self.speed = (self.scene() - step.from).with_y(0.0).length() / seconds.max(f32::EPSILON);
         self.arrived |= step.entered || step.boat.is_some();
         let untold = self.untold.get_or_insert_with(|| Untold {
             names: Vec::new(),
@@ -357,6 +425,13 @@ impl Stride {
                 });
             untold.names.retain(|name| name.mode != step.name.mode);
             untold.names.push(slower);
+        }
+    }
+
+    /// Names what was done by speeds the session may already have taken back.
+    pub(crate) fn slow(&mut self, granted: &GrantedControls) {
+        for name in self.untold.iter_mut().flat_map(|untold| &mut untold.names) {
+            *name = name.slowed(granted);
         }
     }
 
@@ -539,6 +614,9 @@ pub(crate) fn gate(
 
 /// A frame with nothing to move ends the stride, once the session has it all.
 pub(crate) fn rest(controls: &mut Controls, now: Instant) {
+    if let Some(stride) = controls.stride.as_mut() {
+        stride.speed = 0.0;
+    }
     if controls.sample.pending.is_none()
         && let Some(told) = controls
             .stride
@@ -563,7 +641,7 @@ pub(crate) fn take(
     let Some(stride) = controls.stride.as_mut() else {
         return;
     };
-    stride.take(step);
+    stride.take(step, controls.sample.sent_span);
     let delta = delta.unwrap_or(Duration::ZERO).as_secs_f32();
     let waits = if stride.arrived {
         let since = stride
@@ -649,7 +727,7 @@ pub(crate) fn report(
         said,
         ..
     } = writes;
-    let position = request.position;
+    let (position, mode) = (request.position, request.mode);
     let sent = outbox.post(reads.online.world(), |stamp| {
         ClientCommand::Step(
             Stamp {
@@ -668,6 +746,7 @@ pub(crate) fn report(
     let Some(stride) = controls.stride.as_mut() else {
         return;
     };
+    controls.sample.pace = stride.pace(mode, run, now);
     let untold = stride.untold.take();
     // One that says the player moved is owed another that says they stopped.
     let moves = stride.bases.iter().any(|told| told.place != position)

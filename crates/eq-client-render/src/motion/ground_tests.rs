@@ -1670,12 +1670,7 @@ impl Scene {
                 .try_send_ground_sample(request.as_ref(), state, now, |_| Ok(()));
         if matches!(independent, Ok(GroundSampleResult::WaitingForInterval)) {
             self.independent_owner
-                .observe_ground_input(
-                    request.stamp.session_id,
-                    request.stamp.created,
-                    state.forward(),
-                    now,
-                )
+                .observe_ground_input(request.stamp, request.command.mode, state.held(), now)
                 .unwrap();
         }
         let witness = self.send_witness(
@@ -1693,12 +1688,7 @@ impl Scene {
         assert_eq!(self.owner.sampled(), self.independent_owner.sampled());
         if matches!(result, Ok(GroundSampleResult::WaitingForInterval)) {
             self.owner
-                .observe_ground_input(
-                    request.stamp.session_id,
-                    request.stamp.created,
-                    state.forward(),
-                    now,
-                )
+                .observe_ground_input(request.stamp, request.command.mode, state.held(), now)
                 .unwrap();
             SpeedOutcome::Waiting
         } else if let Err(error) = result {
@@ -1846,7 +1836,7 @@ impl Scene {
             focus,
             camera,
             owned: current.map_or(Vec3::ZERO, |frame| frame.motion.velocity()),
-            forward: current.is_some_and(|frame| frame.state.forward()),
+            forward: current.is_some_and(|frame| frame.state.held()),
             accepted_before_commands,
             accepted: self.owner.position(),
             ordinary_bridge: self
@@ -2057,7 +2047,8 @@ fn script_speed_frame(scene: &mut Scene, held: bool) -> Row {
 }
 
 fn script_speed_grant(scene: &mut Scene, (run, walk): (f32, f32)) {
-    let at = scene.now() + SPEED_FRAME;
+    // The session has the new speed before the client hears of it.
+    let at = scene.now() + SPEED_FRAME.saturating_sub(Duration::from_millis(1));
     let calibration = eq_client_core::MotionCalibration {
         units_per_second: run,
         velocity_scale: 1.,
@@ -2139,6 +2130,7 @@ fn speed_leg_result(scene: &Scene, origin: SpeedOrigin, walking: bool, last: Row
     let mut ordinary_span = 0.;
     let mut ground_samples = 0;
     for sample in scene.speed_trace.as_ref().unwrap() {
+        assert_ne!(sample.outcome, SpeedOutcome::Refused, "{sample:?}");
         let distance = speed_distance(sample.from, sample.accepted);
         if distance > 0.000_1 {
             assert_eq!(sample.mode, expected);
@@ -2396,79 +2388,6 @@ fn parsed_forward_grant_crossing_settles_in_the_running_leg() {
             assert!(!row.straddling && (row.rate - SPEED_AFTER.0).abs() < 0.000_1);
         }
     }
-}
-
-#[test]
-fn native_ground_a_grant_hands_ordinary_motion_only_the_unspent_accepted_interval() {
-    let mut scene = script_speed_scene();
-    settle_script_speed(&mut scene, SPEED_BEFORE);
-    for _ in 0..30 {
-        script_speed_frame(&mut scene, true);
-    }
-    assert!(scene.app.world().resource::<Controls>().ground.active());
-    let accepted = scene.owner.position();
-    let sampled = scene.owner.sampled();
-    let first = scene.speed_trace.as_ref().unwrap().len();
-    script_speed_grant(&mut scene, SPEED_AFTER);
-    script_speed_frame(&mut scene, true);
-    let controls = scene.app.world().resource::<Controls>();
-    assert!(!controls.ground.active());
-    assert!(controls.granted.straddle.is_some());
-    assert_eq!(controls.granted.speed, Some(SPEED_BEFORE.0));
-    assert!(!controls.choices.walking);
-    let mut ordinary = None;
-    for frame in 0..5 {
-        if frame != 0 {
-            script_speed_frame(&mut scene, true);
-        }
-        let speed_samples = scene.speed_trace.as_ref().unwrap();
-        for (index, sample) in speed_samples.iter().enumerate().skip(first) {
-            if sample.ordinary_span.is_some() {
-                ordinary = Some(index);
-                break;
-            }
-            // Posting a completed frame is not a new local acceptance.
-            println!("ordinary-handoff pre-Move {sample:?}");
-            assert_eq!(sample.outcome, SpeedOutcome::Waiting, "{sample:?}");
-            assert_eq!(sample.accepted_at, sample.sampled);
-            assert_eq!(sample.accepted, sample.from);
-        }
-        if ordinary.is_some() {
-            break;
-        }
-        assert_eq!(scene.owner.position(), accepted);
-        assert_eq!(scene.owner.sampled(), sampled);
-    }
-    let handoff = &scene.speed_trace.as_ref().unwrap()
-        [ordinary.expect("the first ordinary Move must be produced within 100 ms")];
-    let controls = scene.app.world().resource::<Controls>();
-    assert!(!controls.ground.active());
-    assert!(controls.granted.straddle.is_some());
-    assert_eq!(controls.granted.speed, Some(SPEED_BEFORE.0));
-    assert!(!controls.choices.walking);
-    assert_eq!(handoff.outcome, SpeedOutcome::Accepted);
-    let interval = handoff.stamp.created.duration_since(sampled).as_secs_f32();
-    assert!(interval > 0.0 && interval < 0.25);
-    assert_eq!(handoff.from, accepted);
-    assert_eq!(handoff.sampled, sampled);
-    assert_eq!(handoff.accepted_at, handoff.stamp.created);
-    assert_eq!(handoff.mode, MovementMode::Forward);
-    // The ordinary path goes on from the place shown, so the sample holds what
-    // the frames before it showed and its own steps, and none of it twice.
-    let gone = speed_distance(accepted, handoff.accepted);
-    assert!(gone <= SPEED_BEFORE.0 * interval + 0.01);
-    assert!(gone >= SPEED_BEFORE.0 * (interval - 1. / 60.), "{gone}");
-    for _ in 0..20 {
-        script_speed_frame(&mut scene, true);
-    }
-    let controls = scene.app.world().resource::<Controls>();
-    assert!(controls.granted.straddle.is_none());
-    assert_eq!(controls.granted.speed, Some(SPEED_AFTER.0));
-    assert!(!controls.choices.walking);
-    for _ in 0..30 {
-        script_speed_frame(&mut scene, false);
-    }
-    assert_eq!(scene.refusals, 0);
 }
 
 /// A held key ends with the window. What the player set going does not.

@@ -2,9 +2,9 @@
 use super::choice::Why;
 use super::stride::{Basis, Stride};
 use super::{
-    Controls, Drawn, Held, LiquidBasis, MOVE_RESULT_WAIT, MotionInput, PlayerBody,
-    START_CYCLE_DURATION, TURN_RATE, TapBuffer, arc, boats, headroom, pose, stop_at_zone_line,
-    turn_cap, turn_toward,
+    Controls, Drawn, Held, LiquidBasis, MOVE_RESULT_WAIT, MotionInput, PendingKind, PlayerBody,
+    START_CYCLE_DURATION, TURN_RATE, TapBuffer, VisualMotion, arc, boats, headroom, pose,
+    stop_at_zone_line, turn_cap, turn_toward,
 };
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::movement::MotionCommand;
@@ -175,7 +175,7 @@ impl Frame {
         let from = accepted.position;
         let to = self.position;
         if self.state == accepted.state
-            && !self.state.forward()
+            && !self.state.held()
             && self.state.velocity() == [0.; 2]
             && !self.follows
             && self.support.is_none()
@@ -196,7 +196,7 @@ impl Frame {
         let mut request = MovementRequest::new(MovementMode::Forward, self.position);
         request.heading = self.heading;
         request.support = self.support.map(eq_client_core::Support::Spawn);
-        request.asked = self.state.forward();
+        request.asked = self.state.held();
         Stamp {
             session_id: session,
             created: self.at,
@@ -261,6 +261,19 @@ impl Control {
         self.cold_handback = false;
         self.ordinary = false;
         self.observe(Some(rest));
+    }
+
+    /// Goes on from a word another owner told the session at this frame's
+    /// time, which these frames wait for where it is still unanswered. The
+    /// session may also have some of the frames before it to take.
+    fn resume(&mut self, session: u64, told: &Frame, position: WorldPosition, unanswered: bool) {
+        let retired = self.retired;
+        self.start_at(session, told, position);
+        self.retired = retired;
+        self.last_posted = Some(told.at);
+        if unanswered && let Some(frame) = self.accepted.take() {
+            self.sent.push_back(Sent { session, frame });
+        }
     }
 
     fn observe(&mut self, frame: Option<&Frame>) {
@@ -363,20 +376,18 @@ impl Control {
             .filter(|frame| {
                 last.saturating_duration_since(frame.at) <= ORDINARY_OBSERVATION_INTERVAL + CLOCK
             })
-            .map(|frame| {
-                let (from, to) = (frame.position, current.position);
-                Basis {
-                    at: frame.at,
-                    place: from,
-                    // The frames ran at the speed they were granted.
-                    ran: (run * current.at.saturating_duration_since(frame.at).as_secs_f32())
-                        .max((to.x - from.x).hypot(to.y - from.y)),
-                    until: current.at,
-                }
+            .map(|frame| Basis {
+                at: frame.at,
+                place: frame.position,
+                // The frames may have gone faster, out of a diagonal or
+                // before a slower grant. The run has to catch up with them.
+                ran: run * current.at.saturating_duration_since(frame.at).as_secs_f32(),
+                until: current.at,
             })
             .collect();
+        let retired = self.retired.unwrap_or(epoch);
         self.retire();
-        self.retired = Some(epoch);
+        self.retired = Some(retired);
         Some(Stride::new(current.position, bases))
     }
 
@@ -508,7 +519,7 @@ impl Control {
         self.sent.drain(..=index);
         if !refused
             && position == sent.frame.position
-            && self.current.is_none()
+            && (self.current.is_none() || self.epoch.is_some_and(|epoch| sent.frame.at < epoch))
             && self.retired.is_some_and(|epoch| sent.frame.at >= epoch)
         {
             // Another owner goes on from the last of these frames. The
@@ -596,6 +607,112 @@ pub(crate) struct Context<'a> {
     pub headroom: Headroom,
 }
 
+/// Why the ground frames do not start yet: the last sample is told, and is
+/// still being drawn.
+pub(crate) const STILL_DRAWN: Why = Why::Declined("the last step is still drawn");
+
+/// Starts the ground frames at the last place the session was told, with the
+/// speed the player has there.
+fn start(controls: &mut Controls, context: &Context<'_>, speed: f32) -> Result<(), Why> {
+    let Context {
+        client,
+        online,
+        world,
+        body,
+        drawn,
+        now,
+        physics,
+        headroom,
+        ..
+    } = *context;
+    let (Some(player), Some(session)) = (online.world().player(), online.world().session_id())
+    else {
+        return Err(Why::State(State::NotReady));
+    };
+    if controls.counts_jump(physics) {
+        return Err(Why::Declined("the session still counts a jump"));
+    }
+    // A stride has the player drawn where it last told the session they are,
+    // when it did. The next frame goes on from there, answered or not.
+    if controls
+        .sample
+        .pending
+        .is_some_and(|pending| controls.stride.is_none() || pending.kind != PendingKind::Move)
+    {
+        return Err(Why::Declined("the last sample has not ended"));
+    }
+    let (at, place) = if let Some(stride) = controls.stride.as_ref() {
+        stride
+            .all_told()
+            .filter(|told| controls.sample.last_sent == Some(*told))
+            .map(|told| (told, stride.place))
+            .ok_or(Why::Declined("the ordinary path goes on"))?
+    } else {
+        (now, player.position)
+    };
+    let origin = Vec3::from_array(eq_client_core::render_position(place));
+    let feet = origin - Vec3::Y * body.feet_offset;
+    // An invalid starting room belongs to the existing posture controller,
+    // even when known dry geometry would otherwise qualify native input.
+    if !headroom.allows(client, world, body, (feet, feet), 0.) {
+        return Err(Why::Declined("no headroom to start in"));
+    }
+    let Some(motion) = GroundMotion::new(feet) else {
+        return Err(Why::Declined("the place is no point to start from"));
+    };
+    // Establish the same positive geometry evidence even on an idle frame.
+    let Some(motion) = motion.frame_with_physics(
+        world,
+        body.height,
+        Vec3::ZERO,
+        speed,
+        false,
+        Duration::ZERO,
+        physics,
+    ) else {
+        return Err(Why::Declined("no clear ground to start on"));
+    };
+    // Only a start that nothing else stands in the way of is worth waiting for.
+    if controls.stride.is_none() {
+        let display = &controls.display;
+        let playing = |visual: &VisualMotion| !visual.finished();
+        if display.visual.as_ref().is_some_and(playing) || display.preview.is_some() {
+            return Err(STILL_DRAWN);
+        }
+        let shown = display.restored_translation.unwrap_or(drawn.translation);
+        if shown.distance_squared(origin) > 0.000_001 {
+            return Err(Why::Declined("the player is drawn away from their place"));
+        }
+    }
+    // The speed of the last word, where nothing else has moved them since.
+    let velocity = if controls.sample.told == controls.sample.last_sent {
+        controls.sample.pace
+    } else {
+        Vec3::ZERO
+    };
+    let Some(first) = motion.going(velocity).and_then(|motion| {
+        Frame::observed(
+            at,
+            motion,
+            body.feet_offset,
+            (place.heading, controls.turn.facing.unwrap_or(place.heading)),
+            false,
+            HeadingUpdate::Rate,
+            false,
+        )
+    }) else {
+        return Err(Why::Declined("the place is no point to start from"));
+    };
+    controls.sample.pace = Vec3::ZERO;
+    let unanswered = controls.sample.pending.take().is_some();
+    if controls.stride.take().is_some() {
+        controls.ground.resume(session, &first, place, unanswered);
+    } else {
+        controls.ground.start_at(session, &first, place);
+    }
+    Ok(())
+}
+
 /// Own only observed, collision-resolved ordinary ground frames. All other
 /// modes retain their existing controller after the displayed prefix settles.
 #[allow(
@@ -612,7 +729,6 @@ pub(crate) fn input(
         online,
         world,
         body,
-        drawn,
         outbox,
         now,
         first_span,
@@ -621,6 +737,7 @@ pub(crate) fn input(
         strides,
         mouse_heading,
         headroom,
+        ..
     } = context;
     if controls.ground.blocked {
         controls.ground.blocked = false;
@@ -642,72 +759,7 @@ pub(crate) fn input(
         if let Some(state) = against {
             return Err(Why::State(state));
         }
-        if controls.stride.is_some() {
-            return Err(Why::Declined("the ordinary path goes on"));
-        }
-        if controls.sample.moving || controls.sample.pending.is_some() {
-            return Err(Why::Declined("the last sample has not ended"));
-        }
-        if controls.counts_jump(physics) {
-            return Err(Why::Declined("the session still counts a jump"));
-        }
-        if controls
-            .display
-            .visual
-            .as_ref()
-            .is_some_and(|visual| !visual.finished())
-            || controls.display.preview.is_some()
-        {
-            return Err(Why::Declined("the last step is still drawn"));
-        }
-        let (Some(player), Some(session)) = (online.world().player(), online.world().session_id())
-        else {
-            return Err(Why::State(State::NotReady));
-        };
-        let origin = Vec3::from_array(eq_client_core::render_position(player.position));
-        let feet = origin - Vec3::Y * body.feet_offset;
-        // An invalid starting room belongs to the existing posture controller,
-        // even when known dry geometry would otherwise qualify native input.
-        if !headroom.allows(client, world, body, (feet, feet), 0.) {
-            return Err(Why::Declined("no headroom to start in"));
-        }
-        let shown = controls
-            .display
-            .restored_translation
-            .unwrap_or(drawn.translation);
-        if shown.distance_squared(origin) > 0.000_001 {
-            return Err(Why::Declined("the player is drawn away from their place"));
-        }
-        let Some(motion) = GroundMotion::new(origin - Vec3::Y * body.feet_offset) else {
-            return Err(Why::Declined("the place is no point to start from"));
-        };
-        // Establish the same positive geometry evidence even on an idle frame.
-        let Some(motion) = motion.frame_with_physics(
-            world,
-            body.height,
-            Vec3::ZERO,
-            intent.speed,
-            false,
-            Duration::ZERO,
-            physics,
-        ) else {
-            return Err(Why::Declined("no clear ground to start on"));
-        };
-        let Some(rest) = Frame::observed(
-            now,
-            motion,
-            body.feet_offset,
-            (
-                player.position.heading,
-                controls.turn.facing.unwrap_or(player.position.heading),
-            ),
-            false,
-            HeadingUpdate::Rate,
-            false,
-        ) else {
-            return Err(Why::Declined("the place is no point to start from"));
-        };
-        controls.ground.start_at(session, &rest, player.position);
+        start(controls, &context, intent.speed)?;
     }
     // Only an established native owner publishes its body reach. A restored
     // grant on unsupported geometry must not manufacture a setup command.

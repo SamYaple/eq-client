@@ -210,7 +210,7 @@ impl Play {
                 {
                     Ok(GroundSampleResult::WaitingForInterval) => {
                         self.session
-                            .observe_ground_input(SESSION, stamp.created, state.forward(), now)
+                            .observe_ground_input(stamp, request.command.mode, state.held(), now)
                             .unwrap();
                         return;
                     }
@@ -337,6 +337,12 @@ fn pacings() -> impl Iterator<Item = (u64, u64)> {
     [7, 16, 33]
         .into_iter()
         .flat_map(|frame| [0, 50, 200].map(|delay| (frame, delay)))
+}
+
+/// The same where ground frames run on. They pause where the session's answer
+/// is a quarter of a second late, and it takes one in twenty a second.
+fn ground_pacings() -> impl Iterator<Item = (u64, u64)> {
+    pacings().map(|(frame, delay)| (frame, delay.min(150)))
 }
 
 /// This ground over a lake whose surface is at 0.
@@ -501,7 +507,138 @@ fn a_new_speed_on_the_run_never_stops_it() {
             play.frames(count);
             let (low, high) = (factor.min(1.0) * RUN, factor.max(1.0) * RUN);
             assert_goes_on(&play, count, (low * 0.99, high), &note);
-            assert_goes_on(&play, count / 4, (factor * RUN * 0.99, factor * RUN), &note);
+            let steady = factor * RUN;
+            assert_goes_on(&play, count / 4, (steady * 0.99, steady * 1.01), &note);
+            play.settled(&note);
+        }
+    }
+}
+
+/// The frames go on as ground frames within this many milliseconds, and the
+/// run is at the speed it is granted by the end of them, coming to it evenly.
+fn assert_comes_back(play: &mut Play, within: u64, speed: f32, note: &str) {
+    let count = lasting(play, within);
+    play.frames(count);
+    let last = &play.shown[play.shown.len() - lasting(play, 100)..];
+    assert!(
+        last.iter()
+            .all(|shown| shown.physics == Some(Physics::Ground)),
+        "{note}: {:?}",
+        play.bench.controls.physics.last()
+    );
+    let near = |rate: f32| (speed * rate * 0.99, speed * rate * 1.001);
+    assert_goes_on(play, lasting(play, 50), near(1.0), note);
+}
+
+/// The frame whose step is the least of these many, as a speed.
+fn slowest(play: &Play, count: usize) -> f32 {
+    let steps = play.steps(count);
+    steps.into_iter().fold(f32::INFINITY, f32::min) / play.frame.as_secs_f32()
+}
+
+#[test]
+fn a_run_comes_back_to_the_ground_frames_after_a_jump() {
+    for (frame, delay) in ground_pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.run_up();
+        let ground = play.shown.last().unwrap().at.y;
+        play.hold(&[Act::Forward, Act::Jump]).frames(1);
+        play.hold(&[Act::Forward]).lasting(200);
+        let mut count = 0;
+        while (play.shown.last().unwrap().at.y - ground).abs() > 0.01 {
+            play.frames(1);
+            count += 1;
+            assert!(count < 400, "{note}");
+        }
+        let count = lasting(&play, 700);
+        assert_comes_back(&mut play, 700, RUN, &note);
+        assert!(slowest(&play, count) > RUN * 0.7, "{note}");
+        play.settled(&note);
+    }
+}
+
+#[test]
+fn a_run_begun_in_a_standing_jump_comes_to_the_ground_frames() {
+    for (frame, delay) in ground_pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.forgives = true;
+        play.hold(&[Act::Jump]).frames(1);
+        play.hold(&[]).lasting(300);
+        play.hold(&[Act::Forward]).lasting(1400);
+        assert_eq!(play.jumps, 1, "{note}");
+        assert_comes_back(&mut play, 400, RUN, &note);
+        let count = lasting(&play, 600);
+        assert!(slowest(&play, count) > RUN * 0.7, "{note}");
+        play.settled(&note);
+    }
+}
+
+#[test]
+fn a_strafe_let_go_on_the_run_leaves_it_to_the_ground_frames() {
+    for (frame, delay) in ground_pacings() {
+        let note = format!("{frame} ms frames, answers {delay} ms late");
+        let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+        play.run_up();
+        play.hold(&[Act::Forward, Act::StrafeLeft]).lasting(400);
+        play.hold(&[Act::Forward]);
+        let count = lasting(&play, 600);
+        assert_comes_back(&mut play, 600, RUN, &note);
+        assert!(slowest(&play, count) > RUN * 0.45, "{note}");
+        play.settled(&note);
+    }
+}
+
+/// The speed goes from the old to the new as the program's does, a part of
+/// the way each frame, and the ground frames never stop.
+#[test]
+fn a_new_speed_on_the_run_leaves_it_to_the_ground_frames() {
+    for (frame, delay) in ground_pacings() {
+        for factor in [0.4, 0.6, 1.4] {
+            let note =
+                format!("{frame} ms frames, answers {delay} ms late, {factor} times the speed");
+            let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+            play.run_up();
+            play.regrant(factor);
+            let from = play.shown.len();
+            assert_comes_back(&mut play, 400, RUN * factor, &note);
+            assert!(
+                play.shown[from..]
+                    .iter()
+                    .all(|shown| shown.physics == Some(Physics::Ground)),
+                "{note}"
+            );
+            let steps = play.steps(play.shown.len() - from);
+            assert!(
+                steps
+                    .windows(2)
+                    .all(|pair| (pair[1] - pair[0]) * (factor - 1.0) > -0.002),
+                "{note}: {steps:?}"
+            );
+            play.settled(&note);
+        }
+    }
+}
+
+/// Letting go while the older path moves the player is no reason to slide.
+#[test]
+fn keys_let_go_just_after_a_jump_leave_the_player_where_they_stand() {
+    for (frame, delay) in ground_pacings() {
+        for more in [0, 40, 90, 140] {
+            let note = format!("{frame} ms frames, answers {delay} ms late, {more} ms on");
+            let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+            play.run_up();
+            play.hold(&[Act::Forward, Act::Jump]).frames(1);
+            play.hold(&[Act::Forward]).lasting(900 + more);
+            let from = play.shown.len();
+            play.hold(&[]).lasting(800);
+            // Each step is shorter than the one before: no rest, then a slide.
+            let steps = play.steps(play.shown.len() - from);
+            assert!(
+                steps.windows(2).all(|pair| pair[1] <= pair[0] + 0.002),
+                "{note}: {steps:?}"
+            );
             play.settled(&note);
         }
     }
@@ -721,9 +858,20 @@ fn following_takes_over_from_a_run_and_a_strafe() {
 }
 
 /// A generated walk: keys, headings, frame lengths and delays at random, over
-/// steps, a ledge and level ground.
+/// steps, a ledge and level ground, with a new speed now and then or none.
 #[test]
 fn no_mix_of_keys_is_refused() {
+    generated_walks(false);
+}
+
+#[test]
+fn no_mix_of_keys_and_speeds_is_refused() {
+    generated_walks(true);
+}
+
+/// A new speed that comes while an answer is a fifth of a second late can put
+/// more into one word than any speed covers, and the session puts that right.
+fn generated_walks(speeds: bool) {
     let mut seed = 0x2545_f491_4f6c_dd1d_u64;
     let mut next = move |below: u64| {
         seed ^= seed << 13;
@@ -752,7 +900,7 @@ fn no_mix_of_keys_is_refused() {
             collision,
             3.0,
             5 + next(40),
-            [0, 50, 200][usize::try_from(next(3)).unwrap()],
+            [0, 50, if speeds { 120 } else { 200 }][usize::try_from(next(3)).unwrap()],
         );
         play.forgives = true;
         for change in 0..40 {
@@ -761,6 +909,9 @@ fn no_mix_of_keys_is_refused() {
                 .filter(|act| next(10) < if *act == Act::Forward { 7 } else { 2 })
                 .collect();
             play.frame = Duration::from_millis(5 + next(60));
+            if speeds && next(6) == 0 {
+                play.regrant([0.5, 0.7, 1.0, 1.3, 1.6][usize::try_from(next(5)).unwrap()]);
+            }
             play.hold(&held)
                 .frames(1 + usize::try_from(next(12)).unwrap());
             assert!(

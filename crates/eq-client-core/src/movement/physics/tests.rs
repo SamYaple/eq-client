@@ -72,7 +72,6 @@ fn a_ground_frame_runs_unless_one_of_these_holds() {
             Shoreline,
             GroundUnread,
             OtherSpeed,
-            GrantArriving,
             NotForward,
             Diagonal
         ]

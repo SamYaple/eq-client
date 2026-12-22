@@ -192,7 +192,7 @@ fn interrupts_apply(command: &ClientCommand) -> bool {
         ..
     }) = command
     {
-        return state.forward() || state.velocity().iter().any(|value| *value != 0.);
+        return state.held() || state.velocity().iter().any(|value| *value != 0.);
     }
     matches!(
         command,

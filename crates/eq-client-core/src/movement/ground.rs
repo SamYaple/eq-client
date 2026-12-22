@@ -37,6 +37,17 @@ impl GroundMotion {
         })
     }
 
+    /// The same body, going this fast across the ground. A player who was
+    /// moved by another physics comes to the ground frames with the speed
+    /// they have. None where the speed is no number.
+    #[must_use]
+    pub fn going(self, velocity: Vec3) -> Option<Self> {
+        velocity.is_finite().then_some(Self {
+            velocity: velocity.with_y(0.0),
+            ..self
+        })
+    }
+
     /// Latest collision-resolved feet, in the scene's render coordinates.
     #[must_use]
     pub fn feet(self) -> Vec3 {
@@ -200,14 +211,6 @@ impl GroundMotion {
                 if (*component * PROGRAM_STEP_SECONDS).abs() <= OWN_CLEAR {
                     *component = 0.0;
                 }
-            }
-        }
-        let magnitude = velocity.x.hypot(velocity.z);
-        if magnitude > speed {
-            velocity *= speed / magnitude;
-            // f32 normalization can round one ULP above the unchanged cap.
-            if velocity.x.hypot(velocity.z) > speed {
-                velocity *= 1.0 - f32::EPSILON;
             }
         }
         let seconds = elapsed.min(super::FRAME_CAP).as_secs_f32();

@@ -113,9 +113,9 @@ impl Run {
                 if sent == GroundSampleResult::WaitingForInterval {
                     self.session
                         .observe_ground_input(
-                            request.stamp.session_id,
-                            request.stamp.created,
-                            state.forward(),
+                            request.stamp,
+                            request.command.mode,
+                            state.held(),
                             now,
                         )
                         .unwrap();
@@ -331,7 +331,7 @@ const ANYWHERE: [(State, Enter); 10] = [
 ];
 
 /// The states only a player on land can be in.
-const ON_LAND: [(State, Enter); 11] = [
+const ON_LAND: [(State, Enter); 10] = [
     (State::Shoreline, wade),
     (State::BoatPending, |run| {
         run.bench.controls.carrier.boat_pending = Some((run.bench.now, None));
@@ -351,10 +351,6 @@ const ON_LAND: [(State, Enter); 11] = [
     }),
     (State::Crouching, |run| {
         run.bench.controls.vertical.crouch = Some(Crouch::Over);
-    }),
-    (State::GrantArriving, |run| {
-        let speeds = run.bench.controls.speeds();
-        run.bench.controls.granted.straddle = Some((run.bench.now, speeds));
     }),
     (State::OtherSpeed, |run| {
         run.bench.qol.run_speed_multiplier = eq_client_core::movement::RunSpeedMultiplier::MAX;

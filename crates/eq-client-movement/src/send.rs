@@ -814,6 +814,14 @@ fn preview(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Se
     }
     controls.sample.moving = moved;
     controls.wait_for(session_id, created, PendingKind::Move);
+    // The session measures the sample after one it refused from further back,
+    // so that one is told at no speed.
+    if controls.sample.refused.is_none() {
+        let seconds = found.before.aimed.since_sent.as_secs_f32();
+        let name = super::stride::Name::of(mode, found.launched.speed, found.swum.moved.diagonal);
+        controls.sample.pace = ((position - origin).with_y(0.0) / seconds.max(f32::EPSILON))
+            .clamp_length_max(name.fastest());
+    }
     // First-frame feedback uses the same resolved endpoint as the queued
     // request. Keep special transport/support frames on their existing
     // accepted-only path; none of their custody or physics is predicted here.
