@@ -616,10 +616,11 @@ mod apart {
         assert!(!world.get::<Frame>(effects).unwrap().placed());
     }
 
-    /// The gap that fits either Actions or the full Effects frame goes to
-    /// Actions when both are open, whichever of them held it before.
+    /// Velious at 800 by 600: one large gap has to hold both Actions and the
+    /// full Effects frame, beside the compass. The nearest place for Actions
+    /// would leave Effects lying on the chat window.
     #[test]
-    fn a_reopened_window_finds_the_place_it_had_when_it_first_opened() {
+    fn automatic_windows_leave_each_other_room_however_often_one_reopens() {
         const ACTIONS: Rect = Rect {
             min: Vec2::new(656., 413.),
             max: Vec2::new(800., 588.),
@@ -632,18 +633,28 @@ mod apart {
             Rect::new(184., 225., 384., 600.),
             1.,
         );
-        for (id, rect) in [
+        let compass = frame(
+            &mut world,
+            WindowId::Compass,
+            Rect::new(0., 24., 106., 56.),
+            1.,
+        );
+        let mut fixed = [
             (WindowId::Player, Rect::new(530., 0., 800., 65.)),
             (WindowId::Group, Rect::new(544., 138., 800., 353.)),
             (WindowId::Target, Rect::new(530., 362., 800., 427.)),
             (WindowId::Chat, Rect::new(175., 400., 596., 600.)),
             (WindowId::Actions, Rect::new(0., 290., 215., 505.)),
             (WindowId::Spells, Rect::new(0., 25., 130., 240.)),
-        ] {
+        ]
+        .map(|(id, rect)| {
             frame(&mut world, id, rect, 1.);
-        }
+            rect
+        })
+        .to_vec();
         let launcher = Rect::new(746., 546., 788., 588.);
         world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+        fixed.push(launcher);
         let settle = |world: &mut World, entities: &[Entity]| {
             for _ in 0..5 {
                 world.run_system_once(constrain).unwrap();
@@ -654,34 +665,53 @@ mod apart {
                 }
             }
         };
+        let clear = |rects: &[Rect]| {
+            for (index, rect) in rects.iter().enumerate() {
+                assert!(on_screen(*rect, viewport), "{rects:?}");
+                for other in rects[index + 1..].iter().chain(&fixed) {
+                    assert!(!overlaps(*rect, *other), "{rect:?} {other:?}");
+                }
+            }
+        };
 
         let mut actions = frame(&mut world, WindowId::ActionsWindow, ACTIONS, 1.);
-        settle(&mut world, &[effects, actions]);
-        let first = [effects, actions].map(|entity| projected(&world, entity, viewport));
-        assert!(!overlaps(first[1], launcher));
-        assert!(!overlaps(first[1], first[0]));
-        for _ in 0..2 {
+        settle(&mut world, &[effects, compass, actions]);
+        let first = [effects, compass, actions].map(|entity| projected(&world, entity, viewport));
+        clear(&first);
+        for hide_effects in [false, true, false] {
+            // Whatever moved while Actions was closed, the same windows open
+            // give the same layout, and nothing is saved as the player's.
             world.despawn(actions);
-            settle(&mut world, &[effects]);
-            // Alone, Effects takes the gap, which leaves Actions none.
-            let alone = projected(&world, effects, viewport);
-            assert!(overlaps(alone, first[1]));
+            if hide_effects {
+                world.entity_mut(effects).insert(Visibility::Hidden);
+            }
+            settle(&mut world, &[effects, compass]);
+            world.entity_mut(effects).insert(Visibility::Inherited);
+            clear(&[effects, compass].map(|entity| projected(&world, entity, viewport)));
             actions = frame(&mut world, WindowId::ActionsWindow, ACTIONS, 1.);
-            settle(&mut world, &[effects, actions]);
+            settle(&mut world, &[effects, compass, actions]);
             assert_eq!(
-                [effects, actions].map(|entity| projected(&world, entity, viewport)),
+                [effects, compass, actions].map(|entity| projected(&world, entity, viewport)),
                 first
             );
-            assert!(!world.get::<Frame>(effects).unwrap().placed());
+            for entity in [effects, compass, actions] {
+                assert!(!world.get::<Frame>(entity).unwrap().placed());
+            }
         }
 
-        // A place the player gave Effects is never taken back.
+        // A place the player gave Effects is never taken back. Here it covers
+        // every gap Actions could use, so Actions stays where it opens.
         world.despawn(actions);
-        settle(&mut world, &[effects]);
+        let chosen = Rect::new(216., 24., 416., 399.);
         world.get_mut::<Frame>(effects).unwrap().placed = true;
-        let chosen = projected(&world, effects, viewport);
+        {
+            let mut node = world.get_mut::<Node>(effects).unwrap();
+            node.left = px(chosen.min.x);
+            node.top = px(chosen.min.y);
+        }
+        settle(&mut world, &[effects, compass]);
         let actions = frame(&mut world, WindowId::ActionsWindow, ACTIONS, 1.);
-        settle(&mut world, &[effects, actions]);
+        settle(&mut world, &[effects, compass, actions]);
         assert_eq!(projected(&world, effects, viewport), chosen);
         assert_eq!(projected(&world, actions, viewport), ACTIONS);
     }

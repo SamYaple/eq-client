@@ -1,1 +1,1 @@
-- A window that opens automatically clear of the others now does so every time it is opened, not only the first time. In the Velious skin at 800x600 the Actions window no longer reopens on top of the EQ button.
+- Windows the client arranges itself now leave each other room, and the same windows open always give the same layout, however often one is closed and reopened. In the Velious skin at 800x600 the Actions window no longer reopens on top of the EQ button, and the Effects window no longer starts over the chat.
