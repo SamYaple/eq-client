@@ -2805,6 +2805,7 @@ dependencies = [
  "texpresso",
  "url",
  "webbrowser",
+ "winsafe",
  "zeroize",
 ]
 

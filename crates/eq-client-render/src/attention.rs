@@ -86,6 +86,25 @@ fn request(
             window.request_user_attention(asking.then(Default::default));
         }
     });
+    #[cfg(windows)]
+    if !asking {
+        stop_flashing();
+    }
+}
+
+/// Stops the taskbar button's flashing for good. `winit` does nothing for
+/// the window in front, which is the client's whenever a request is taken
+/// back, and Windows would then flash the button again each time the player
+/// left the client. Called on the window's thread, whose active window is
+/// the client's own.
+#[cfg(windows)]
+fn stop_flashing() {
+    if let Some(window) = winsafe::HWND::GetActiveWindow() {
+        let mut stop = winsafe::FLASHWINFO::default();
+        stop.hwnd = window;
+        stop.dwFlags = winsafe::co::FLASHW::STOP;
+        winsafe::FlashWindowEx(&stop);
+    }
 }
 
 #[cfg(test)]
@@ -150,6 +169,10 @@ mod tests {
         );
         // Focused, a tell asks nothing.
         assert_eq!(say(&mut app, ChannelName::Tell), None);
+        // Nor does leaving again ask for the tells already there.
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+        app.update();
+        assert_eq!(app.world().resource::<Attention>().request, None);
         // With the setting off, nor does one while the client is not
         // focused.
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;

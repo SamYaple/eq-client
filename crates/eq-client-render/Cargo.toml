@@ -29,6 +29,10 @@ linkify = "0.11.0"
 webbrowser = { version = "1.2.6", features = ["hardened"] }
 url = "2.5.8"
 
+[target.'cfg(windows)'.dependencies]
+# A safe call to stop the taskbar button's flashing after a tell.
+winsafe.workspace = true
+
 [dev-dependencies]
 eq-client-assets = { workspace = true, features = ["testing"] }
 eq-client-movement = { workspace = true, features = ["bevy", "testing"] }

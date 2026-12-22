@@ -1,0 +1,2 @@
+fixes:
+  - "After a tell, the taskbar button stops flashing for good once you return to the client. It used to flash again each time you switched to another application."
