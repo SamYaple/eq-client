@@ -376,9 +376,17 @@ fn watch(
         return;
     }
     let walk = map.end().expect("checked above");
-    // Crossing a zone line is where some walks go, and dying or leaving the
-    // world says so itself.
-    if !ours || !here || walk.replaced {
+    if !ours || walk.replaced {
+        return;
+    }
+    if !here {
+        // Dying and leaving the world say so themselves.
+        if !world.is_dead() && (world.pending_transfer().is_some() || world.zone() != walk.zone) {
+            chat.history.push(system_line(format!(
+                "You leave the zone, so your walk to {} ends.",
+                walk.name
+            )));
+        }
         return;
     }
     let reason = status

@@ -310,18 +310,43 @@ fn a_place_with_no_floor_says_why_the_walk_ended() {
 }
 
 #[test]
-fn another_zone_ends_the_walk_without_a_word() {
-    let mut walker = Walker::new();
-    walker.ask(Goal::Spot(SPOT));
-    walker.until(|walker| !walker.map().points().is_empty());
-    let said = walker.said();
-    testing::admit(
-        &mut walker.app.world_mut().resource_mut::<OnlineState>(),
-        2,
-        testing::player(7),
-    );
-    walker.until(|walker| !walker.map().active() && !walker.walking());
-    assert_eq!(walker.said(), said);
+fn a_zone_change_ends_the_walk_and_says_so_but_death_speaks_for_itself() {
+    for dead in [false, true] {
+        let mut walker = Walker::new();
+        walker.ask(Goal::Spot(SPOT));
+        walker.until(|walker| !walker.map().points().is_empty());
+        let before = walker.said();
+        let death = eq_client_core::WorldEvent::Death(eq_client_core::Death {
+            spawn_id: 7,
+            killer_id: 0,
+            corpse_id: 7,
+            bind_zone_id: 2,
+            corpse_name: None,
+        });
+        let transfer = eq_client_core::WorldEvent::ZoneTransfer(eq_client_core::ZoneOffer {
+            zone_id: 2,
+            instance_id: 0,
+            position: eq_client_core::WorldPosition::default(),
+            reason: 0,
+            to_bind: dead,
+            solicited: true,
+        });
+        testing::news(
+            &mut walker.app.world_mut().resource_mut::<OnlineState>(),
+            dead.then_some(death).into_iter().chain([transfer]),
+        );
+        walker.until(|walker| !walker.map().active() && !walker.walking());
+        let mut said = walker.said();
+        said.drain(..before.len());
+        if dead {
+            assert_eq!(said, [""; 0]);
+        } else {
+            assert_eq!(
+                said,
+                ["You leave the zone, so your walk to the spot you picked ends."]
+            );
+        }
+    }
 }
 
 /// The pinned character of the map a script clicks on.
