@@ -993,7 +993,7 @@ impl Plugin for AnimationPlugin {
             Update,
             (animate_terrain, animate_objects)
                 .chain()
-                .in_set(eq_client_state::Stage::Present),
+                .in_set(eq_client_state::Slot::Ahead),
         );
     }
 }

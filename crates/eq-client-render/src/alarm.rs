@@ -21,7 +21,7 @@
 //! character enters. `/played` tells the time this run has lasted and,
 //! while the alarm is armed, the time left ([`crate::whereabouts`]).
 use crate::controls_base::{Button, Interaction};
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     keys::{Typing, search},
     online::OnlineState,
@@ -356,18 +356,8 @@ fn show(alarm: Res<Alarm>, mut words: Query<(&Words, &mut Text)>) {
 /// Registers the alarm, counting this run from now.
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Alarm>()
-        .add_systems(
-            Update,
-            focus
-                .in_set(crate::Stage::Typing)
-                .before(crate::chat::input),
-        )
-        .add_systems(
-            Update,
-            keyboard
-                .in_set(crate::Stage::Typing)
-                .after(crate::chat::input),
-        )
+        .add_systems(Update, focus.in_set(Keyboard::Claims(Holder::Alarm)))
+        .add_systems(Update, keyboard.in_set(Keyboard::Reads(Holder::Alarm)))
         .add_systems(
             Update,
             (offer, buttons, ring).chain().in_set(crate::Slot::Buttons),

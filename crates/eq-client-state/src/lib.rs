@@ -35,4 +35,4 @@ pub use messages::Messages;
 pub use real_clock::RealClock;
 pub use said::Said;
 pub use spell_provider::SightProvider;
-pub use stages::{Slot, Stage};
+pub use stages::{InputPhase, Slot, Stage};

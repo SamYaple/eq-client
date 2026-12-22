@@ -297,13 +297,14 @@ pub fn register(app: &mut App) {
             rich_lit,
         )
             .chain()
-            .in_set(eq_client_state::Stage::Present),
+            .in_set(eq_client_state::Slot::Ahead),
     )
     .add_systems(
         Update,
         underwater
             .after(crate::daylight::update)
-            .in_set(eq_client_state::Stage::Present),
+            .after(weather)
+            .in_set(eq_client_state::Slot::Ahead),
     );
 }
 

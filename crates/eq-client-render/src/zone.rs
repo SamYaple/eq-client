@@ -3,8 +3,8 @@
 //! of the old zone lingers: its drawn scene, collision, terrain, regions and
 //! door models.
 use super::{
-    Collision, HudText, OrbitCamera, Player, SceneEntity, SceneInfo, TerrainSurface,
-    ViewerSettings, character, doors, hud, spawn_player_and_hud, zone_navmesh::ZoneNavMesh,
+    Collision, OrbitCamera, Player, SceneEntity, SceneInfo, TerrainSurface, ViewerSettings,
+    character, doors, hud, zone_navmesh::ZoneNavMesh,
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use eq_client_assets::regions::ZoneRegions;
@@ -14,6 +14,9 @@ use eq_client_world::staged::{Staged, Stages};
 pub(super) use eq_client_world::zone::{Entry, PreparedEntry, Preparing, layout, placement};
 
 /// What a zone's entry spawns: its scene, the player and the HUD.
+use crate::start_scene::spawn_player_and_hud;
+use crate::status_box::HudText;
+
 type Roots = Or<(With<SceneEntity>, With<HudText>, With<hud::HudRoot>)>;
 
 /// The zone shown, and what entering and leaving one builds and clears.

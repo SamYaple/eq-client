@@ -5,20 +5,23 @@
 )]
 
 use std::path::{Path, PathBuf};
-use theme::Size;
 
 mod camera;
+mod capture_request;
 mod carriers;
 mod cast_loot;
 pub(crate) use eq_client_world::gpu_assets;
 #[cfg(test)]
 mod object_material_tests;
+mod offline_walk;
 mod scene_collision;
+mod start_scene;
+mod status_box;
 mod systems;
 
-use camera::{
-    OrbitCamera, behind, camera_relative_direction, orbit_camera, spawn_camera, start_behind,
-};
+use camera::{OrbitCamera, behind, orbit_camera, start_behind};
+#[cfg(test)]
+use camera::{camera_relative_direction, spawn_camera};
 pub use eq_client_state::SightProvider;
 pub use eq_client_state::profile_files::packs;
 use eq_client_world::scene::{Player, SceneEntity, SceneInfo};
@@ -33,7 +36,7 @@ use motion::PlayerBody;
 #[cfg(test)]
 use scene_collision::object_transform;
 use scene_collision::{Collision, TerrainSurface, collision_triangles, collision_world};
-pub(crate) use systems::{Slot, Stage};
+pub(crate) use systems::{InputPhase, Slot, Stage};
 use systems::{features, init_presentation, install_overlays, scene, schedule};
 
 #[cfg(test)]
@@ -133,6 +136,8 @@ mod net_stats;
 mod notices;
 mod online;
 mod options;
+#[cfg(test)]
+mod order_tests;
 mod output_file;
 mod player_notes;
 mod purchases;
@@ -217,10 +222,9 @@ pub(crate) use eq_client_world::zone_navmesh;
 
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{Captured, Screenshot, save_to_disk};
 use eq_client_assets::ZoneAsset;
 use eq_client_assets::characters::CharacterAsset;
-use eq_client_core::{render_position, world_position};
+use eq_client_core::world_position;
 
 use eq_client_state::ViewerSettings;
 pub use eq_client_state::{ProjectionStyle, ValidationAction, ViewerConfig};
@@ -268,21 +272,6 @@ mod no_sound_tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }
-
-#[derive(Resource)]
-struct PendingZone {
-    zone: Option<ZoneAsset>,
-    character: Option<CharacterAsset>,
-}
-
-#[derive(Resource)]
-struct CaptureRequest {
-    path: PathBuf,
-    settle_timer: Timer,
-}
-
-#[derive(Component)]
-struct HudText;
 
 /// Seeds `option_defaults` from the official client's own settings, for characters
 /// with no choice of their own here; the client's defaults stay where it
@@ -478,7 +467,7 @@ fn assemble(
         config.eq_directory.as_deref(),
         config.installed_client,
     ));
-    app.insert_resource(PendingZone {
+    app.insert_resource(start_scene::PendingZone {
         zone: Some(zone),
         character,
     })
@@ -520,7 +509,7 @@ fn assemble(
     app.add_systems(
         Startup,
         (
-            setup_scene,
+            start_scene::setup_scene,
             navmesh_prebuild::offer,
             gpu_assets::note_compressed_support,
         ),
@@ -551,7 +540,7 @@ fn assemble(
     let final_status = script::control::install(&mut app)?;
     script_workbench::install(&mut app);
     if let Some(path) = screenshot {
-        app.insert_resource(CaptureRequest {
+        app.insert_resource(capture_request::CaptureRequest {
             path,
             settle_timer: Timer::from_seconds(screenshot_after, TimerMode::Once),
         });
@@ -750,24 +739,26 @@ fn install_script(
     app.add_systems(
         PreUpdate,
         (
-            script::drive
-                .after(bevy::ui::UiSystems::Focus)
-                .after(items::link_input)
+            script::drive.in_set(InputPhase::Script),
+            script::lease_scene
+                .in_set(InputPhase::Presses)
                 .before(clicks::track),
-            script::lease_scene.after(script::drive),
         ),
     )
     .add_systems(
         Update,
         (
-            (chat::guard_script_requests, script::guard_scope)
+            (
+                chat::guard_script_requests,
+                script::guard_scope.after(dialogs::note::sync),
+            )
                 .chain()
-                .after(Stage::Receive)
-                .before(Stage::Scene),
+                .in_set(Stage::Settings),
             script::observe.in_set(Stage::Receive),
-            script::pointer::draw,
+            script::pointer::draw.in_set(Stage::Begin),
             script::world_input
                 .before(windows::pointer::wheel)
+                .before(keys::Keyboard::Claims(keys::Holder::CharacterCreate))
                 .in_set(Stage::Typing),
         ),
     );
@@ -800,438 +791,6 @@ fn primary_window(
         resolution: size.map(window_size::resolution).unwrap_or_default(),
         ..default()
     }
-}
-
-fn setup_scene(
-    mut commands: Commands,
-    mut ambient_light: ResMut<GlobalAmbientLight>,
-    mut pending: ResMut<PendingZone>,
-    settings: Res<ViewerSettings>,
-    mut online: ResMut<online::OnlineState>,
-    mut scene: zone::Scene,
-) {
-    let zone = pending
-        .zone
-        .take()
-        .expect("startup only consumes the zone once");
-    let (bounds_min, bounds_max) = zone.bounds().unwrap_or(([-100.0; 3], [100.0; 3]));
-    let min = Vec3::from_array(bounds_min);
-    let max = Vec3::from_array(bounds_max);
-    let zone_center = (min + max) * 0.5;
-    let terrain_surface = TerrainSurface::from_primitives(&zone.primitives);
-    let requested_position = settings
-        .0
-        .start_position
-        .map(render_position)
-        .map_or(Vec3::ZERO, Vec3::from_array);
-    let start_x = requested_position.x.clamp(min.x, max.x);
-    let start_z = requested_position.z.clamp(min.z, max.z);
-    // A given height finds the floor under it, so a start inside a building
-    // is not put on its roof; without one, the highest surface is the guess.
-    let start_y = settings
-        .0
-        .start_height_known
-        .then(|| terrain_surface.height_below(start_x, start_z, requested_position.y + 5.0))
-        .flatten()
-        .or_else(|| terrain_surface.height_at(start_x, start_z))
-        .unwrap_or(zone_center.y);
-    let character = pending.character.take();
-    let height = character.as_ref().map_or(6.0, CharacterAsset::height);
-    let body = PlayerBody {
-        feet_offset: height * 0.5,
-        height,
-        size: 6.0,
-    };
-    let player_position = Vec3::new(start_x, start_y + body.feet_offset, start_z);
-    let default_radius = 120.0;
-    let radius = settings
-        .0
-        .camera_distance
-        .unwrap_or(default_radius)
-        .clamp(20.0, 20_000.0);
-    // The viewer faces the given heading (`--start-heading`), north if none.
-    let heading = settings.0.start_position.map_or(0.0, |start| start.heading);
-    let placed = Transform::from_translation(player_position).with_rotation(Quat::from_rotation_y(
-        eq_client_core::render_heading(heading),
-    ));
-    // Where the viewer stood, as /loc says it, so an offline view can be
-    // found again with `--start-x`, `--start-y` and `--start-z`.
-    let feet = world_position([start_x, start_y, start_z], heading);
-    info!(x = feet.x, y = feet.y, z = feet.z, heading, "Offline start");
-    let staged = scene.stage();
-    scene.enter(
-        &mut commands,
-        zone::Entry {
-            zone,
-            character,
-            placed,
-            body,
-            native_head: None,
-            native_body: None,
-            // The offline viewer stands its model at the mesh's own size,
-            // with no spawn to size it by.
-            scale: 1.0,
-            zone_scale: eq_client_assets::scale::ZoneScale::default(),
-        }
-        .prepare(
-            zone::Preparing {
-                navmesh: settings.0.navmesh,
-                titanium_swimming: false,
-                terrain_only: settings.0.terrain_only,
-            },
-            staged,
-        ),
-        &mut online.regions,
-    );
-    spawn_lighting(&mut commands, &mut ambient_light);
-    spawn_camera(&mut commands, placed, radius, settings.0.projection);
-}
-
-fn spawn_player_and_hud(
-    commands: &mut Commands,
-    player_position: Vec3,
-    placeholder: bool,
-    body: PlayerBody,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) -> Entity {
-    let player_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.1, 0.45, 0.95),
-        metallic: 0.15,
-        perceptual_roughness: 0.7,
-        ..default()
-    });
-    let player = commands
-        .spawn((
-            Player,
-            body,
-            SceneEntity,
-            Transform::from_translation(player_position),
-            Visibility::Inherited,
-        ))
-        .id();
-    if placeholder {
-        commands.entity(player).insert((
-            Mesh3d(meshes.add(Capsule3d::new(0.5, body.height - 1.0))),
-            MeshMaterial3d(player_material),
-            names::Overhead(body.height / 2.0),
-        ));
-    }
-
-    let status_panel = commands
-        .spawn((
-            HudText,
-            Text::new(""),
-            theme::font(Size::Label),
-            TextColor(theme::INK),
-            windows::placed(
-                windows::WindowId::Status,
-                Node {
-                    padding: UiRect::all(px(10)),
-                    ..default()
-                },
-            ),
-            BackgroundColor(theme::SCRIM),
-        ))
-        .id();
-    windows::passive(commands, status_panel);
-    windows::identify(commands, status_panel, windows::WindowId::Status);
-    hud::spawn(commands);
-    player
-}
-
-fn spawn_lighting(commands: &mut Commands, ambient_light: &mut GlobalAmbientLight) {
-    // The day's light; online, the time of day changes it.
-    commands.spawn((
-        DirectionalLight {
-            illuminance: daylight::DAY_SUN,
-            shadow_maps_enabled: true,
-            ..default()
-        },
-        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -1.0, -0.8, 0.0)),
-        daylight::Sun,
-    ));
-    *ambient_light = daylight::launch_ambient();
-}
-
-#[allow(clippy::too_many_arguments)] // Bevy system parameters are value wrappers.
-fn schedule_screenshot(
-    mut commands: Commands,
-    time: Res<Time>,
-    request: Option<ResMut<CaptureRequest>>,
-    (online, front): (Res<online::OnlineState>, Res<login::FrontEnd>),
-    loading: Option<Res<loading::Loading>>,
-    offline: Option<Res<preview::Switches>>,
-    selection: Res<select_preview::Preview>,
-    audit: Option<Res<select_preview::AuditCaptures>>,
-    scene: Res<SceneInfo>,
-    players: Query<(&Transform, &PlayerBody), With<Player>>,
-    cameras: Query<(&OrbitCamera, &Transform), Without<Player>>,
-) {
-    let covered = loading.is_some_and(|loading| loading.covered());
-    let auditing = offline
-        .as_ref()
-        .is_some_and(|switches| switches.0.selection.is_some());
-    // Character selection counts down from when its character stands in
-    // view, not from launch, so the picture doesn't depend on load time.
-    let selecting = auditing
-        || offline
-            .as_ref()
-            .is_some_and(|switches| switches.0.character_select);
-    if (selecting && !selection.showing()) || !screenshot_ready(&front, &online, covered) {
-        return;
-    }
-    let Some(mut request) = request else {
-        return;
-    };
-    if !request.settle_timer.tick(time.delta()).just_finished() {
-        return;
-    }
-
-    let path = request.path.clone();
-    if let Some(offline) = offline
-        .as_ref()
-        .and_then(|switches| switches.0.selection.as_ref())
-        && let Ok((player, body)) = players.single()
-        && let Ok((camera, transform)) = cameras.single()
-    {
-        let orbit = audit.as_ref().map_or(offline.orbit, |audit| audit.orbit());
-        let feet = player.translation - Vec3::Y * body.feet_offset;
-        let metadata = format!(
-            "zone={}\norbit_radians={orbit:.8}\nfeet={feet:.6}\ncamera={:.6}\nfocus={:.6}\nyaw={:.8}\npitch={:.8}\nradius={:.6}\n",
-            scene.zone_name,
-            transform.translation,
-            camera.focus,
-            camera.yaw,
-            camera.pitch,
-            camera.radius,
-        );
-        if let Err(error) = std::fs::write(path.with_extension("pose.txt"), metadata) {
-            warn!("Selection capture pose metadata could not be saved: {error}");
-        }
-    }
-    commands
-        .spawn(Screenshot::primary_window())
-        .observe(save_to_disk(path));
-    commands.remove_resource::<CaptureRequest>();
-}
-
-/// Whether a screenshot may count down: offline at once; online once a
-/// login screen, the list of worlds or the character list has settled, or
-/// once the player is in a zone with the loading screen lifted, as a
-/// script's wait for the zone has it. The screen stays up while the zone's
-/// scene loads, so the picture is the zone, not the cover.
-fn screenshot_ready(front: &login::FrontEnd, online: &online::OnlineState, covered: bool) -> bool {
-    !online.enabled || (front.settled(online) && !covered)
-}
-
-fn exit_after_screenshot(
-    captured: RemovedComponents<Captured>,
-    mut app_exit: MessageWriter<AppExit>,
-    online: Res<online::OnlineState>,
-    settings: Res<ViewerSettings>,
-    audit: Option<Res<select_preview::AuditCaptures>>,
-) {
-    if online.world().ended() && settings.0.screenshot.is_some() {
-        info!("The session ended before the screenshot, so the client is ending");
-        app_exit.write(AppExit::error());
-    }
-    // Scripted screenshots keep the session running; only `--screenshot` is one-shot.
-    if !captured.is_empty() && settings.0.screenshot.is_some() && audit.is_none() {
-        info!("The screenshot is taken, so the client is ending");
-        app_exit.write(AppExit::Success);
-    }
-}
-
-fn move_player(
-    keys: keys::Keys,
-    online: Res<online::OnlineState>,
-    time: Res<Time>,
-    collision: scene_collision::PlayerCollision,
-    mut airborne: Local<eq_client_core::movement::AirborneController>,
-    mut players: Query<(&mut Transform, &PlayerBody), With<Player>>,
-    mut cameras: Query<(&mut OrbitCamera, Has<camera::FreeCamera>)>,
-) {
-    // A selection preview is placed by its spot, including on passable
-    // drawn surfaces. The offline free viewer must not walk or drop it.
-    if online.enabled || online.selection.is_some() {
-        airborne.reset();
-        return;
-    }
-    let Ok((mut player, body)) = players.single_mut() else {
-        return;
-    };
-    let Ok((mut camera, free)) = cameras.single_mut() else {
-        return;
-    };
-    let accepts_input = keys.has_keyboard() && !free;
-    let (horizontal, vertical) = if accepts_input {
-        (
-            keys.map
-                .axis(&keys.input, keys::Act::CameraLeft, keys::Act::CameraRight),
-            keys.map
-                .axis(&keys.input, keys::Act::CameraBack, keys::Act::CameraForward),
-        )
-    } else {
-        (0.0, 0.0)
-    };
-    let direction = camera_relative_direction(horizontal, vertical, camera.yaw);
-    if direction != Vec3::ZERO {
-        player.rotation = Quat::from_rotation_y(direction.x.atan2(direction.z));
-    }
-    let view = collision.view(&online);
-    let Some(world) = view.as_deref() else {
-        return;
-    };
-    let feet = player.translation - Vec3::Y * body.feet_offset;
-    let delta = eq_client_core::movement::displacement(direction, 6.0, time.delta_secs());
-    // Preview tuning only: not a claim about EQ gravity, jump impulse or wire velocity.
-    let physics = eq_client_core::movement::VerticalPhysics {
-        gravity: 32.0,
-        terminal_speed: 40.0,
-        jump_speed: 10.0,
-        air_factor: 1.0,
-        frames_per_step: 1,
-        ground_tolerance: eq_client_core::movement::MAX_GROUNDED_STEP,
-        climb: eq_client_core::movement::MAX_GROUNDED_STEP,
-        edge_climb: None,
-        airborne_clear: 0.0,
-        steers_in_air: true,
-    };
-    player.translation = airborne.step(
-        world,
-        feet,
-        physics,
-        eq_client_core::movement::MotionStep {
-            horizontal: delta,
-            jump: accepts_input && keys.pressed(keys::Act::Jump),
-            seconds: time.delta_secs(),
-            height: body.height,
-        },
-    ) + Vec3::Y * body.feet_offset;
-    if let Some(landing) = airborne.take_landing() {
-        debug!(
-            fall_distance = landing.fall_distance,
-            impact_speed = landing.impact_speed,
-            damage =
-                world.landing_damage(player.translation - Vec3::Y * body.feet_offset, landing, 0),
-            "Offline landing; nothing is sent"
-        );
-    }
-    camera.focus = player.translation;
-}
-
-/// Shows the status line and what the player can use here, and the
-/// developer's readings (the zone's short name among them) only when the
-/// debug overlay is on. With nothing to show, the box hides.
-fn update_hud(
-    (motion, real): (Res<motion::Controls>, real_clock::RealClock),
-    (scene, settings, notices, map): (
-        Res<SceneInfo>,
-        Res<ViewerSettings>,
-        Res<notices::Lines>,
-        Res<keys::KeyMap>,
-    ),
-    nearby: Res<entities::NearbyEntities>,
-    online: Res<online::OnlineState>,
-    players: Query<&Transform, With<Player>>,
-    mut labels: Query<(&mut Text, &mut Visibility), With<HudText>>,
-    (free, options): (
-        Query<(), With<camera::FreeCamera>>,
-        Option<Res<options::OptionsState>>,
-    ),
-) {
-    let (Ok(player), Ok((mut label, mut visibility))) = (players.single(), labels.single_mut())
-    else {
-        return;
-    };
-    let mut lines = vec![notices.hud_status().to_owned()];
-    if !free.is_empty() {
-        lines.push(map.named(keys::Act::FreeCamera, "Free camera - return to character"));
-    }
-    let nearest = interact::nearest(&online, real.now());
-    // Where the key casts the centre ray, the nearest thing is not what it
-    // uses, so it is not offered (the program shows no such hint).
-    let by_ray = interact::by_ray(&online, &interact::qol(options.as_deref()));
-    lines.push(match nearest.as_ref().filter(|_| !by_ray) {
-        Some(interact::Use::Door(..)) => map.help(&[(keys::Act::Use, "use the door")]),
-        Some(interact::Use::Object(_)) => {
-            map.help(&[(keys::Act::Use, "pick up or open what is here")])
-        }
-        None => String::new(),
-    });
-    if settings.0.debug_overlay {
-        lines.push(scene.zone_name.clone());
-        let position = world_position(player.translation.to_array(), 0.0);
-        lines.push(format!(
-            "{:.0}, {:.0}, {:.0}",
-            position.x, position.y, position.z
-        ));
-        lines.push(movement_help(&online, &motion, &map));
-        lines.push(format!("Nearby entities: {}", nearby.rendered.len()));
-        if let Some(interact::Use::Door(id, model)) = nearest {
-            lines.push(format!("Door {id} ({model})"));
-        }
-    }
-    let text = lines
-        .into_iter()
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    // The official client has no such box, so it shows only while it has
-    // something to say.
-    let wanted = if text.is_empty() {
-        Visibility::Hidden
-    } else {
-        Visibility::Inherited
-    };
-    if *visibility != wanted {
-        *visibility = wanted;
-    }
-    if label.0 != text {
-        label.0 = text;
-    }
-}
-
-/// The movement mode and its keys, for the debug overlay.
-fn movement_help(
-    online: &online::OnlineState,
-    motion: &motion::Controls,
-    map: &keys::KeyMap,
-) -> String {
-    use keys::Act;
-    let moving = !online.enabled || motion.granted.speed.is_some();
-    let mode = if !online.enabled {
-        "Offline"
-    } else if motion.granted.speed.is_none() {
-        // Zoning, dead or rooted: the session grants movement again once
-        // it is over.
-        "Movement paused"
-    } else if motion.choices.walking {
-        "Walking"
-    } else {
-        "Running"
-    };
-    let mut acts = Vec::new();
-    if moving {
-        acts.push((Act::Jump, "jump"));
-    }
-    if online.enabled && motion.granted.walk_speed.is_some() {
-        acts.push((
-            Act::Walk,
-            if motion.choices.walking {
-                "run"
-            } else {
-                "walk"
-            },
-        ));
-    }
-    let keys = map.help(&acts);
-    [mode, &keys, "Right-drag: orbit", "Wheel: zoom"]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" | ")
 }
 
 #[cfg(test)]

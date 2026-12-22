@@ -425,7 +425,7 @@ in place. Start with an empty directory to avoid replaying old requests.
 Wait for the file to finish writing before exiting. Keep captures private.
 
 Each row covers elapsed wall time between consecutive starts of Bevy's
-`First` schedule. The six windows measure the ordered Update stages, including
+`First` schedule. The eight windows measure the ordered Update stages, including
 scheduling delays and concurrent work. `outside_stages_us` includes other work,
 trace overhead and waits between frames. The limiter and optional
 `EQ_FRAME_LOG` windows in `Last` can overlap within that remainder. Do not add

@@ -1,6 +1,6 @@
 //! Character creation is a local draft until the final Create button sends
 //! one typed request. The session owns name approval and the packet exchange.
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     character_select::Selection,
     login,
@@ -766,9 +766,8 @@ impl Plugin for CharacterCreatePlugin {
             Update,
             (claim, input)
                 .chain()
-                .after(crate::login::claim)
                 .before(crate::windows::pointer::wheel)
-                .in_set(crate::Stage::Typing),
+                .in_set(Keyboard::Claims(Holder::CharacterCreate)),
         )
         .add_systems(
             Update,

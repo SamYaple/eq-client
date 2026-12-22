@@ -22,6 +22,7 @@ mod show;
 mod skin_tests;
 mod stack;
 mod store;
+pub(crate) use layout::Constrained;
 pub(super) use layout::Layouts;
 pub(crate) use registry::{Layer, Opening, Placement, Toggle, WindowId};
 pub(crate) use show::ShownFiles;
@@ -63,12 +64,7 @@ pub(super) fn register_layout(app: &mut App) {
             .after(super::escape::route)
             .in_set(super::Stage::Route),
     );
-    app.add_systems(
-        Update,
-        store::persist
-            .before(super::chat::reconcile)
-            .in_set(super::Stage::Present),
-    );
+    app.add_systems(Update, store::persist.in_set(super::Slot::Ahead));
     // Once the profile follows the character playing and before anything
     // opens a window this frame, so a character's windows start as they
     // were left and a pet arriving with the character still opens its own.
@@ -76,9 +72,15 @@ pub(super) fn register_layout(app: &mut App) {
         Update,
         show::persist
             .after(crate::profile_files::follow)
-            .before(super::Stage::Scene),
+            .before(crate::dialogs::note::sync)
+            .in_set(super::Stage::Settings),
     );
-    app.add_systems(PostUpdate, block_clicks);
+    app.add_systems(
+        PostUpdate,
+        block_clicks
+            .after(layout::remember)
+            .before(layout::constrain),
+    );
     // Restore saved placement before reflowing a rebuilt window.
     app.add_systems(
         PostUpdate,

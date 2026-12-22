@@ -65,13 +65,19 @@ impl Layouts {
     }
 }
 
+/// The windows stand inside the screen, at the place this frame draws them.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Constrained;
+
 /// Consume current inherited visibility, including a frame's first visible
 /// update, without changing the existing post-layout projection contract.
 pub(super) fn install_constraint(app: &mut App) {
     app.add_systems(
         PostUpdate,
         constrain
+            .in_set(Constrained)
             .after(bevy::ui::UiSystems::Layout)
+            .after(crate::skinned::Fitted)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
     );
 }

@@ -59,12 +59,14 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             PostUpdate,
             surface::resize
-                .after(bevy::ui::UiSystems::Layout)
+                .after(crate::skinned::Fitted)
                 .before(bevy_egui::EguiPostUpdateSet::EndPass),
         )
         .add_systems(
             PostUpdate,
-            surface::platform.after(bevy_egui::input::process_ime_system),
+            surface::platform
+                .after(bevy_egui::input::process_ime_system)
+                .after(crate::windows::Constrained),
         )
         .add_systems(CodePass, draw);
     input::install(app);

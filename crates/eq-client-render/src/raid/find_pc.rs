@@ -2,7 +2,7 @@
 //! geometry and admission, never the selected entity or a request token.
 use super::{RaidChoice, find_player::admission};
 use crate::{
-    Slot, Stage,
+    Slot,
     chat::{ChatState, system_line},
     clicks::Clicks,
     find_path::{Action, PresentationSet, Status},
@@ -106,8 +106,8 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             request.in_set(Slot::Buttons).after(super::buttons),
-            forward.in_set(Stage::Present).before(PresentationSet),
-            reflect.in_set(Stage::Present).after(PresentationSet),
+            forward.in_set(Slot::Ahead),
+            reflect.in_set(Slot::Paths).after(PresentationSet),
         ),
     );
 }

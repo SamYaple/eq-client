@@ -109,7 +109,7 @@ pub(crate) fn run(password: &str, chat: &mut ChatState, admission: Option<u64>) 
 
 /// Keeps [`SafeLocked`] in step with the chat's lock, and lets a lock from
 /// an earlier zone entry go.
-fn mirror(
+pub(crate) fn mirror(
     mut chat: ResMut<ChatState>,
     online: Res<crate::online::OnlineState>,
     mut locked_now: ResMut<SafeLocked>,
@@ -129,8 +129,12 @@ pub(crate) struct SafeLockPlugin;
 
 impl Plugin for SafeLockPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SafeLocked>()
-            .add_systems(Update, mirror.in_set(crate::Stage::Route));
+        app.init_resource::<SafeLocked>().add_systems(
+            Update,
+            mirror
+                .in_set(crate::Stage::Route)
+                .before(crate::socials::prepare),
+        );
     }
 }
 

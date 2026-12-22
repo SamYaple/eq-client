@@ -186,7 +186,7 @@ impl Plugin for WeatherPlugin {
             update
                 .after(crate::orbit_camera)
                 .before(crate::camera::show_player)
-                .in_set(crate::Stage::Present),
+                .in_set(crate::Slot::Camera),
         );
     }
 }

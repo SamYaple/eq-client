@@ -14,7 +14,7 @@
 //!   box closes it and changes nothing.
 use super::labels::Dialog;
 use crate::controls_base::Interaction;
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     clicks::Clicks,
     keys::Typing,
@@ -412,15 +412,14 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             Update,
             focus
-                .in_set(crate::Stage::Typing)
-                .after(super::labels::focus)
-                .before(crate::chat::input),
+                .in_set(Keyboard::Claims(Holder::MapLabel))
+                .after(super::labels::focus),
         )
         .add_systems(
             Update,
             keyboard
-                .in_set(crate::Stage::Typing)
-                .after(crate::chat::input),
+                .in_set(Keyboard::Reads(Holder::MapLabel))
+                .after(super::labels::keyboard),
         )
         .add_systems(
             Update,

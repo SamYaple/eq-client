@@ -290,7 +290,8 @@ pub(crate) fn install_font_options(app: &mut App) {
         Update,
         accept_font
             .in_set(crate::Stage::Present)
-            .after(crate::skinned::drop_downs),
+            .after(crate::skinned::drop_downs)
+            .before(crate::Slot::Fill),
     )
     .add_systems(PostUpdate, draw_fonts.before(bevy::ui::UiSystems::Content));
 }

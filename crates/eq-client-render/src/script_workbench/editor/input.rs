@@ -25,16 +25,19 @@ pub(super) fn install(app: &mut App) {
     app.add_systems(
         PreUpdate,
         pointer
+            .in_set(crate::InputPhase::Claim)
             .after(EguiPreUpdateSet::InitContexts)
-            .after(bevy::input::InputSystems)
+            .after(super::super::release_running_editor)
             .before(EguiInputSet::InitReading)
             .before(super::super::input::forward),
     )
     .add_systems(
         PreUpdate,
         keyboard
+            .in_set(crate::InputPhase::Claim)
             .after(EguiInputSet::InitReading)
-            .before(EguiInputSet::WriteEguiEvents),
+            .after(super::super::input::forward)
+            .before(EguiInputSet::FocusContext),
     )
     .add_systems(
         PreUpdate,

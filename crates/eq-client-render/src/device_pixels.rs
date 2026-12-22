@@ -24,11 +24,11 @@ pub(crate) fn install(app: &mut App) {
     app.add_systems(
         Update,
         (
-            request.before(crate::skinned::apply),
-            fit.after(crate::loading::Shown),
+            request.in_set(crate::Slot::Ahead),
+            fit.after(crate::loading::Shown)
+                .in_set(crate::Stage::Present),
         )
-            .chain()
-            .in_set(crate::Stage::Present),
+            .chain(),
     );
 }
 

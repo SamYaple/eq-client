@@ -317,7 +317,7 @@ pub(crate) struct NamesPlugin;
 
 impl Plugin for NamesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, request.in_set(crate::Stage::Present));
+        app.add_systems(Update, request.in_set(crate::Slot::Ahead));
         app.add_systems(
             PostUpdate,
             update

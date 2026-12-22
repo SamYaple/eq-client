@@ -358,14 +358,15 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             PreUpdate,
             native_focus
-                .after(bevy::ui::UiSystems::Focus)
-                .before(crate::script::drive),
+                .after(crate::items::link_input)
+                .in_set(crate::InputPhase::Claim),
         )
         .add_systems(
             PostUpdate,
             present
                 .after(bevy::ui::UiSystems::Layout)
                 .after(bevy::ui::widget::update_editable_text_layout)
+                .after(crate::script_workbench::FieldsRead)
                 .in_set(bevy::ui::UiSystems::PostLayout),
         );
 }

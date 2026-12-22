@@ -1,7 +1,7 @@
 //! Explicit read-only Bazaar requests through the ordinary UI and outbox.
 //! Opening, resetting and refreshing the local trader list send nothing.
 use crate::controls_base::Button;
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     chat::ChatState,
     clicks::Clicks,
@@ -270,11 +270,20 @@ pub(super) fn install(app: &mut App) {
             Update,
             (focus, editor::synchronize, edit)
                 .chain()
-                .before(crate::chat::input)
-                .in_set(crate::Stage::Typing),
+                .in_set(Keyboard::Claims(Holder::Bazaar)),
         )
-        .add_systems(Update, open.in_set(crate::Stage::Route))
-        .add_systems(Update, reopen.in_set(crate::Stage::Input).before(input))
+        .add_systems(
+            Update,
+            open.in_set(crate::Stage::Route)
+                .before(crate::safe_lock::mirror),
+        )
+        .add_systems(
+            Update,
+            reopen
+                .in_set(crate::Stage::Input)
+                .after(crate::raid::capture_target)
+                .before(crate::dialogs::buttons),
+        )
         .add_systems(Update, input.in_set(crate::Slot::Buttons))
         .add_systems(Update, view::window.in_set(crate::Slot::Frames))
         .add_systems(

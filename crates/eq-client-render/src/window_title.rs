@@ -18,7 +18,7 @@ pub(super) fn install(app: &mut App, window: &mut Window, template: Option<&str>
         .add_systems(
             Update,
             refresh
-                .after(crate::resources::update)
+                .after(crate::Stage::Present)
                 .run_if(on_real_timer(Duration::from_secs(1))),
         );
 }

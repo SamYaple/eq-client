@@ -78,7 +78,11 @@ pub(crate) mod task_offer_tests;
 mod trade_accept_tests;
 pub(crate) use reflow::update as reflow_layout;
 mod pixel_edges;
+/// The laid-out frames are fitted to whole pixels and to their pictures.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Fitted;
 pub(crate) fn register_border_pixels(app: &mut App) {
+    app.configure_sets(PostUpdate, Fitted.after(bevy::ui::UiSystems::Layout));
     pixel_edges::register(app);
     bazaar_fit::register(app);
 }

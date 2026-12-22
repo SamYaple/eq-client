@@ -27,7 +27,7 @@ pub(crate) struct Attention {
 /// Watches the chat for tells, and has the window ask for attention.
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Attention>()
-        .add_systems(Update, (watch, request).chain());
+        .add_systems(Update, (watch, request).chain().in_set(crate::Stage::Begin));
 }
 
 /// Asks for the player's attention when a tell arrives while the client is

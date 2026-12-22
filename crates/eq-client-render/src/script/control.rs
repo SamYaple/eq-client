@@ -518,10 +518,10 @@ pub(crate) fn install(app: &mut App) -> std::io::Result<Option<std::sync::mpsc::
         .add_systems(
             PreUpdate,
             receive
-                .after(bevy::input::InputSystems)
+                .in_set(crate::InputPhase::Script)
                 .before(super::drive),
         )
-        .add_systems(PreUpdate, observe.after(super::drive))
+        .add_systems(PreUpdate, observe.in_set(crate::InputPhase::Presses))
         .add_systems(Last, publish);
     runbook::view::install(app);
     Ok(Some(receipt))

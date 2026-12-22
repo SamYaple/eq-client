@@ -801,7 +801,7 @@ impl Holding<'_> {
 }
 
 /// A box, other than the chat line, that can hold the keyboard.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Holder {
     /// The quantity window's number.
     Quantity,
@@ -844,6 +844,81 @@ pub(crate) enum Holder {
     Raid,
     /// The character creation form.
     CharacterCreate,
+}
+
+/// Where a box's systems stand around the chat line in
+/// [`Stage::Typing`](crate::Stage::Typing). [`order_keyboard`] gives every
+/// box its turn, so two boxes never answer the same key in either order.
+#[derive(bevy::ecs::schedule::SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Keyboard {
+    /// The box takes the keyboard or gives it back, before the chat line
+    /// reads.
+    Claims(Holder),
+    /// The box reads the keys it holds, after the chat line left them.
+    Reads(Holder),
+}
+
+impl Keyboard {
+    /// The boxes in the order they claim the keyboard.
+    const CLAIMS: [Holder; 17] = [
+        Holder::Raid,
+        Holder::Alarm,
+        Holder::Bazaar,
+        Holder::Notes,
+        Holder::FileName,
+        Holder::Social,
+        Holder::Inspect,
+        Holder::Script,
+        Holder::Rebinding,
+        Holder::Login,
+        Holder::CharacterCreate,
+        Holder::MapSearch,
+        Holder::ColorHex,
+        // The saved set's name has no turn of its own: one system claims
+        // for both of the spellbook's boxes.
+        Holder::SpellSearch,
+        Holder::GuildNote,
+        Holder::MapLabel,
+        Holder::Contacts,
+    ];
+    /// The boxes in the order they read their keys. Those of `CLAIMS` that
+    /// are not here read them as they claim. The quantity window and the
+    /// reports claim here, once the chat line has read its keys.
+    const READS: [Holder; 12] = [
+        Holder::MapLabel,
+        Holder::Alarm,
+        Holder::Notes,
+        Holder::FileName,
+        Holder::Social,
+        Holder::Script,
+        Holder::SpellSearch,
+        Holder::GuildNote,
+        Holder::Quantity,
+        Holder::ColorHex,
+        Holder::MapSearch,
+        Holder::Report,
+    ];
+}
+
+/// Gives every box its turn at the keyboard, around the chat line.
+pub(crate) fn order_keyboard(app: &mut App) {
+    fn chain(app: &mut App, sets: impl Iterator<Item = Keyboard>) {
+        let mut before = None;
+        for set in sets {
+            app.configure_sets(Update, set.in_set(crate::Stage::Typing));
+            if let Some(before) = before.replace(set) {
+                app.configure_sets(Update, set.after(before));
+            }
+        }
+    }
+    chain(app, Keyboard::CLAIMS.into_iter().map(Keyboard::Claims));
+    chain(app, Keyboard::READS.into_iter().map(Keyboard::Reads));
+    for holder in Keyboard::CLAIMS {
+        app.configure_sets(Update, Keyboard::Claims(holder).before(crate::chat::input));
+    }
+    for holder in Keyboard::READS {
+        app.configure_sets(Update, Keyboard::Reads(holder).after(crate::chat::input));
+    }
 }
 
 /// A set of [`Holder`]s.

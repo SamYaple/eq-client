@@ -45,7 +45,8 @@ fn a_controlled_delay_stays_with_its_stage_and_overlapping_work_is_separate() {
         let row = frame.json(start + ms(100));
         assert_eq!(row["wall_us"], 100_000);
         assert_eq!(row["stages_us"][*name], 75_000, "stage {index}");
-        assert_eq!(row["outside_stages_us"], 20_000);
+        let others = STAGES.len() as u64 - 1;
+        assert_eq!(row["outside_stages_us"], 1000 * (100 - 75 - others));
         assert_eq!(row["last_windows_us"]["frame_limit"], 9_000);
         assert_eq!(row["last_windows_us"]["frame_log"], 4_000);
         assert!(row["gpu_us"].is_null());
@@ -61,7 +62,7 @@ fn missing_or_overlapping_stage_bounds_do_not_invent_a_residual() {
         span.end = Some(now + ms(1));
     }
     assert!(frame.json(now + ms(10))["outside_stages_us"].is_null());
-    frame.stages[0].end = None;
+    frame.stages[Stage::Receive as usize].end = None;
     let row = frame.json(now + ms(10));
     assert!(row["stages_us"]["receive"].is_null());
     assert!(row["outside_stages_us"].is_null());

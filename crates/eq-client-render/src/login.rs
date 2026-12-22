@@ -234,6 +234,25 @@ struct Running {
     quick: bool,
 }
 
+impl Running {
+    /// A session at its start: no world list has come yet.
+    fn begun(
+        location_scope: Option<String>,
+        worker: Box<dyn Worker>,
+        login: Option<(usize, String)>,
+    ) -> Self {
+        Self {
+            location_scope,
+            worker,
+            login,
+            chose: None,
+            listed: None,
+            past_login: false,
+            quick: false,
+        }
+    }
+}
+
 impl FrontEnd {
     /// The connected profile, independent of edits to the login form.
     pub(crate) fn location_scope(&self) -> Option<&str> {
@@ -266,15 +285,7 @@ impl FrontEnd {
         let Some(session) = session else {
             return (front, None, None);
         };
-        front.session = Some(Running {
-            location_scope: session.location_scope,
-            worker: session.worker,
-            login: None,
-            chose: None,
-            listed: None,
-            past_login: false,
-            quick: false,
-        });
+        front.session = Some(Running::begun(session.location_scope, session.worker, None));
         (front, Some(session.updates), Some(session.commands))
     }
 
@@ -453,15 +464,11 @@ impl FrontEnd {
         online.restart();
         link.bind_spells(session.spell_provider);
         link.attach(Some(session.updates), Some(session.commands));
-        self.session = Some(Running {
-            location_scope: session.location_scope,
-            worker: session.worker,
+        self.session = Some(Running::begun(
+            session.location_scope,
+            session.worker,
             login,
-            chose: None,
-            listed: None,
-            past_login: false,
-            quick: false,
-        });
+        ));
         self.highlighted = None;
         self.status.clear();
         self.checking_files = None;

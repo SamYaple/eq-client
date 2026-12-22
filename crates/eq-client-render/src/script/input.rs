@@ -173,10 +173,10 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(
             PreUpdate,
             (
-                before_replay.before(bevy::input::InputSystems),
+                before_replay.in_set(crate::InputPhase::Devices),
                 after_replay
-                    .after(bevy::input::InputSystems)
-                    .before(super::drive),
+                    .in_set(crate::InputPhase::Player)
+                    .before(crate::keys::release_on_focus_loss),
             ),
         )
         .init_resource::<BackgroundInput>()
@@ -185,13 +185,12 @@ pub(crate) fn install(app: &mut App) {
             PreUpdate,
             (
                 observe
-                    .after(bevy::input::InputSystems)
-                    .before(crate::camera::look)
-                    .before(bevy::ui::UiSystems::Focus),
+                    .in_set(crate::InputPhase::Player)
+                    .after(after_replay)
+                    .before(crate::camera::look),
                 isolate_ui
-                    .after(bevy::ui::UiSystems::Focus)
-                    .before(crate::items::link_input)
-                    .before(super::drive),
+                    .in_set(crate::InputPhase::Claim)
+                    .before(crate::items::link_input),
             ),
         );
 }
@@ -413,6 +412,7 @@ mod tests {
                     }
                 },
             );
+        crate::systems::configure_input(&mut app);
         install(&mut app);
         app.update();
         app.update();

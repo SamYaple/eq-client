@@ -1,7 +1,7 @@
 //! Native Raid details: requests remain separate from received server state.
 use super::{RaidAction, RaidChoice};
 use crate::controls_base::Interaction;
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     online::OnlineState,
     outbox::Outbox,
@@ -412,20 +412,15 @@ pub(super) fn update_enabled(
 pub(crate) fn install(app: &mut App) {
     super::controls::install(app);
     app.init_resource::<InputFocus>();
-    app.add_systems(
-        Update,
-        focus
-            .in_set(crate::Stage::Typing)
-            .before(crate::chat::input),
-    )
-    .add_systems(
-        Update,
-        (buttons, follow)
-            .chain()
-            .after(super::buttons)
-            .in_set(crate::Slot::Buttons),
-    )
-    .add_systems(Update, (show, motd_surface).in_set(crate::Slot::Fill));
+    app.add_systems(Update, focus.in_set(Keyboard::Claims(Holder::Raid)))
+        .add_systems(
+            Update,
+            (buttons, follow)
+                .chain()
+                .after(super::buttons)
+                .in_set(crate::Slot::Buttons),
+        )
+        .add_systems(Update, (show, motd_surface).in_set(crate::Slot::Fill));
 }
 
 #[cfg(test)]

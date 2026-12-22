@@ -427,18 +427,24 @@ pub(crate) struct DialogsPlugin;
 
 impl Plugin for DialogsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, buttons.in_set(crate::Stage::Input))
-            .add_systems(
-                Update,
-                (
-                    crate::items::raise,
-                    present,
-                    crate::windows::restack_popups,
-                    inspect_button,
-                )
-                    .chain()
-                    .in_set(crate::Stage::Present),
-            );
+        app.add_systems(
+            Update,
+            buttons
+                .after(crate::inventory::destruction::input)
+                .before(crate::coins::input)
+                .in_set(crate::Stage::Input),
+        )
+        .add_systems(
+            Update,
+            (
+                crate::items::raise,
+                present,
+                crate::windows::restack_popups,
+                inspect_button,
+            )
+                .chain()
+                .in_set(crate::Slot::Ahead),
+        );
     }
 }
 

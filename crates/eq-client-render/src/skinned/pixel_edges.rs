@@ -87,7 +87,7 @@ pub(super) fn grid(
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        snap.after(bevy::ui::UiSystems::Layout)
+        snap.in_set(super::Fitted)
             .before(bevy::ui::UiSystems::PostLayout),
     );
 }

@@ -27,7 +27,7 @@
 //! box handling of Escape is not read).
 
 use crate::controls_base::{Button, Interaction};
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     keys::{Typing, search},
     windows::{Shown, Stack, WindowId},
@@ -558,18 +558,8 @@ fn show(files: Res<FileWindow>, mut words: Query<&mut Text, With<EntryWords>>) {
 /// Registers the file window.
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<FileWindow>()
-        .add_systems(
-            Update,
-            focus
-                .in_set(crate::Stage::Typing)
-                .before(crate::chat::input),
-        )
-        .add_systems(
-            Update,
-            keyboard
-                .in_set(crate::Stage::Typing)
-                .after(crate::chat::input),
-        )
+        .add_systems(Update, focus.in_set(Keyboard::Claims(Holder::FileName)))
+        .add_systems(Update, keyboard.in_set(Keyboard::Reads(Holder::FileName)))
         .add_systems(Update, buttons.in_set(crate::Slot::Buttons))
         .add_systems(Update, (fill, show).in_set(crate::Slot::Fill));
 }

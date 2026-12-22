@@ -11,7 +11,7 @@ struct Counts {
 }
 
 const CEILINGS: Counts = Counts {
-    apps: 151,
+    apps: 262,
     sleeps: 16,
     ignored: 116,
     deep: 0,
@@ -70,7 +70,10 @@ impl Counts {
                     || part.contains("capture")
             });
         // Some files keep their tests inline or use a topic name without "tests".
-        if (test_path || text.contains("#[test]")) && text.contains("App::new()") {
+        // The renderer's shared start builds an App too.
+        let builds = ["App::new()", "testing::app()"];
+        if (test_path || text.contains("#[test]")) && builds.iter().any(|call| text.contains(call))
+        {
             self.apps += 1;
         }
         self.sleeps += if test_path {
@@ -185,10 +188,14 @@ fn counts_test_kinds_with_both_line_endings() {
             Path::new("apps/b/src/client.rs"),
             "App::new(); thread::sleep(wait);",
         );
+        counts.add(
+            Path::new("crates/a/src/chat/tests.rs"),
+            "let mut app = crate::testing::app();",
+        );
         assert_eq!(
             counts,
             Counts {
-                apps: 2,
+                apps: 3,
                 sleeps: 4,
                 ignored: 2,
                 deep: 2

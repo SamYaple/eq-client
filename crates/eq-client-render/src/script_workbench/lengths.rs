@@ -4,6 +4,7 @@ use crate::controls_base::{Button, Interaction};
 use bevy::{input_focus::InputFocus, prelude::*, ui::FocusPolicy};
 
 use super::{Tab, Workbench, view};
+use crate::keys::{Holder, Keyboard};
 use crate::{
     script::RunLength,
     theme,
@@ -23,14 +24,8 @@ struct Menu;
 struct Open(Option<Entity>);
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Open>().add_systems(
-        Update,
-        input
-            .after(crate::chat::input)
-            .after(super::claim_keyboard)
-            .before(crate::escape::route)
-            .in_set(crate::Stage::Typing),
-    );
+    app.init_resource::<Open>()
+        .add_systems(Update, input.in_set(Keyboard::Reads(Holder::Script)));
 }
 
 pub(super) fn selector(commands: &mut Commands, tab: Tab, length: RunLength) -> Entity {

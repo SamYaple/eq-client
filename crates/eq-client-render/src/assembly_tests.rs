@@ -7,7 +7,7 @@ use bevy::render::{RenderPlugin, settings::WgpuSettings};
 
 /// The far ends of a session's channels and its thread. The session has ended
 /// once these are gone.
-type Far = (
+pub(crate) type Far = (
     std::sync::mpsc::SyncSender<eq_client_core::WorldUpdate>,
     std::sync::mpsc::Receiver<eq_client_core::ClientCommand>,
     login_testing::Thread,
@@ -15,7 +15,7 @@ type Far = (
 
 /// The launches a player can make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Launch {
+pub(crate) enum Launch {
     /// The offline viewer.
     Offline,
     /// The login screen, with no session yet.
@@ -47,7 +47,7 @@ fn session() -> (Session, Far) {
     (session, (news, queue, thread))
 }
 
-fn assembled(launch: Launch) -> (App, Option<Far>) {
+pub(crate) fn assembled(launch: Launch) -> (App, Option<Far>) {
     assembled_with(launch, ViewerConfig::default())
 }
 

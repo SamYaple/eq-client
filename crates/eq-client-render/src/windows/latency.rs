@@ -152,7 +152,12 @@ pub(super) fn install(app: &mut App) {
 
 fn enable(app: &mut App) {
     app.init_resource::<Trace>()
-        .add_systems(PreUpdate, observe.before(bevy::input::InputSystems))
+        .add_systems(
+            PreUpdate,
+            observe
+                .in_set(crate::InputPhase::Devices)
+                .after(crate::mouse::handedness),
+        )
         .add_systems(Last, finish);
 }
 

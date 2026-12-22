@@ -77,19 +77,15 @@ impl Plugin for RaidPlugin {
         colors::install(app);
         crate::find_path::register(app);
         find_pc::install(app);
-        app.add_systems(
-            Update,
-            find_player::snapshot
-                .in_set(crate::Stage::Present)
-                .before(crate::find_path::PresentationSet),
-        );
+        app.add_systems(Update, find_player::snapshot.in_set(crate::Slot::Ahead));
         app.add_systems(
             Update,
             (
                 window.in_set(Slot::Answers),
                 capture_target
                     .in_set(crate::Stage::Input)
-                    .before(crate::target::input),
+                    .after(crate::inventory::destruction::input)
+                    .before(crate::dialogs::buttons),
                 buttons.in_set(Slot::Buttons),
                 dump.in_set(Slot::Buttons),
                 fill.in_set(Slot::Fill),

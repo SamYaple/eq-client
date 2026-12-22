@@ -518,7 +518,7 @@ fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<Client
         .init_resource::<crate::hud::messages::Messages>()
         .init_resource::<crate::login::LoginStrings>()
         .insert_resource(crate::purchases::Titles::load(None, default()))
-        .insert_resource(crate::PendingZone {
+        .insert_resource(crate::start_scene::PendingZone {
             zone: Some(empty_zone()),
             character: None,
         })
@@ -546,7 +546,7 @@ fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<Client
     .init_asset::<bevy::audio::AudioSource>()
     .init_asset::<crate::zone_audio::MidiMusic>()
     .init_asset::<crate::sounds::realism::SpatialSound>();
-    app.add_systems(Startup, crate::setup_scene);
+    app.add_systems(Startup, crate::start_scene::setup_scene);
     crate::schedule(&mut app);
     crate::features(&mut app);
     crate::scene(&mut app);

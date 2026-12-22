@@ -79,7 +79,7 @@ pub fn install(app: &mut App) {
         Update,
         refresh_sky
             .after(crate::daylight::update)
-            .in_set(eq_client_state::Stage::Present),
+            .in_set(eq_client_state::Slot::Ahead),
     );
 }
 

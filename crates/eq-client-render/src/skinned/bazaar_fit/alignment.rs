@@ -12,6 +12,7 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(
         PostUpdate,
         align
+            .in_set(crate::skinned::Fitted)
             .after(pixel_edges::snap)
             .after(bevy::ui::UiSystems::Layout)
             .before(bevy::ui::UiSystems::PostLayout),

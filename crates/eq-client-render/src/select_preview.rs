@@ -54,11 +54,11 @@ impl AuditCaptures {
 /// updates and a second of collision-camera settling precede the next image.
 pub(super) fn next_capture(
     mut commands: Commands,
-    mut captured: RemovedComponents<super::Captured>,
+    mut captured: RemovedComponents<bevy::render::view::screenshot::Captured>,
     audit: Option<ResMut<AuditCaptures>>,
     mut preview: ResMut<Preview>,
     cameras: Query<&OrbitCamera>,
-    request: Option<Res<super::CaptureRequest>>,
+    request: Option<Res<crate::capture_request::CaptureRequest>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(mut audit) = audit else { return };
@@ -70,7 +70,7 @@ pub(super) fn next_capture(
         if request.is_none()
             && let Some(view) = audit.pending.take()
         {
-            commands.insert_resource(super::CaptureRequest {
+            commands.insert_resource(crate::capture_request::CaptureRequest {
                 path: view.output,
                 settle_timer: Timer::from_seconds(1.0, TimerMode::Once),
             });
@@ -217,7 +217,7 @@ pub(super) fn show(
     (front, settings): (Res<super::login::FrontEnd>, Res<ViewerSettings>),
     (offline, capture): (
         Option<Res<super::preview::Switches>>,
-        Option<Res<super::CaptureRequest>>,
+        Option<Res<crate::capture_request::CaptureRequest>>,
     ),
     (mut history, options): (ResMut<History>, Option<Res<crate::options::OptionsState>>),
     mut scene: super::zone::Scene,
@@ -641,33 +641,38 @@ mod tests {
         app.update();
         assert!(
             app.world()
-                .get_resource::<super::super::CaptureRequest>()
+                .get_resource::<crate::capture_request::CaptureRequest>()
                 .is_none()
         );
         assert!((camera_yaw(&app, camera) - 1.0).abs() < f32::EPSILON);
-        let captured = app.world_mut().spawn(super::super::Captured).id();
+        let captured = app
+            .world_mut()
+            .spawn(bevy::render::view::screenshot::Captured)
+            .id();
         app.world_mut()
             .entity_mut(captured)
-            .remove::<super::super::Captured>();
+            .remove::<bevy::render::view::screenshot::Captured>();
         app.update();
         // Completion schedules a frame, not an immediate screenshot with
         // the old camera transform. The normal turn system applies it.
         assert!(
             app.world()
-                .get_resource::<super::super::CaptureRequest>()
+                .get_resource::<crate::capture_request::CaptureRequest>()
                 .is_none()
         );
         for _ in 0..2 {
             app.update();
             assert!(
                 app.world()
-                    .get_resource::<super::super::CaptureRequest>()
+                    .get_resource::<crate::capture_request::CaptureRequest>()
                     .is_none()
             );
         }
         assert!((camera_yaw(&app, camera) - (1.0 + std::f32::consts::FRAC_PI_2)).abs() < 1e-5);
         app.update();
-        let request = app.world().resource::<super::super::CaptureRequest>();
+        let request = app
+            .world()
+            .resource::<crate::capture_request::CaptureRequest>();
         assert_eq!(request.path, std::path::PathBuf::from("next.png"));
         assert_eq!(
             request.settle_timer.duration(),
@@ -675,11 +680,14 @@ mod tests {
         );
         assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
         app.world_mut()
-            .remove_resource::<super::super::CaptureRequest>();
-        let captured = app.world_mut().spawn(super::super::Captured).id();
+            .remove_resource::<crate::capture_request::CaptureRequest>();
+        let captured = app
+            .world_mut()
+            .spawn(bevy::render::view::screenshot::Captured)
+            .id();
         app.world_mut()
             .entity_mut(captured)
-            .remove::<super::super::Captured>();
+            .remove::<bevy::render::view::screenshot::Captured>();
         app.update();
         assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 1);
     }

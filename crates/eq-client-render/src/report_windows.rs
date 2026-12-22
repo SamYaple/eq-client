@@ -55,7 +55,7 @@
 //! search does; a script clicks it (`click("report", "bug_text")`) and then
 //! types with `press(...)`.
 use crate::controls_base::{Button, Interaction};
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     chat::ChatState,
     confirm::{Answer, Asked, Question},
@@ -792,8 +792,7 @@ impl Plugin for ReportWindowsPlugin {
             Update,
             (focus, input)
                 .chain()
-                .after(crate::map::search_input)
-                .in_set(crate::Stage::Typing),
+                .in_set(Keyboard::Reads(Holder::Report)),
         );
     }
 }

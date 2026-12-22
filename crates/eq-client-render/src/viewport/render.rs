@@ -240,7 +240,7 @@ fn layout(
 
 pub(super) fn register(app: &mut App) {
     app.add_systems(Startup, hud)
-        .add_systems(Update, prepare.in_set(crate::Stage::Present))
+        .add_systems(Update, prepare.in_set(crate::Slot::Ahead))
         .add_systems(
             PostUpdate,
             finish

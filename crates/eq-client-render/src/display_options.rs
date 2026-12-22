@@ -46,7 +46,7 @@ impl FullscreenMaterial for DisplayGrade {
 fn install_gamma(app: &mut App) {
     embedded_asset!(app, "display_gamma.wesl");
     app.add_plugins(FullscreenMaterialPlugin::<DisplayGrade>::default())
-        .add_systems(Update, apply_display_grade.in_set(crate::Stage::Present));
+        .add_systems(Update, apply_display_grade.in_set(crate::Slot::Ahead));
 }
 
 pub(super) fn install(app: &mut App) {
@@ -56,7 +56,8 @@ pub(super) fn install(app: &mut App) {
         Update,
         clip_actors
             .in_set(crate::Stage::Scene)
-            .after(crate::entities::interpolate),
+            .after(crate::lighting::update)
+            .before(crate::rich_light::gather),
     );
 }
 

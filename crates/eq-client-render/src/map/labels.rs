@@ -14,7 +14,7 @@
 //!   so a map it was never asked to change is never written.
 use super::{MapMotion, MapView, Projection};
 use crate::controls_base::Interaction;
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     chat::ChatState,
     clicks::Clicks,
@@ -242,7 +242,7 @@ pub(super) fn focus(
 
 /// Typing in the text box, while it has the keyboard; Enter or Escape
 /// gives it back.
-fn keyboard(
+pub(super) fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     mut dialog: ResMut<Dialog>,
     mut typing: ResMut<Typing>,
@@ -309,26 +309,16 @@ fn say_saved(
 
 /// Registers the label dialog's systems.
 pub(super) fn install(app: &mut App) {
-    app.add_systems(
-        Update,
-        focus
-            .in_set(crate::Stage::Typing)
-            .before(crate::chat::input),
-    )
-    .add_systems(
-        Update,
-        keyboard
-            .in_set(crate::Stage::Typing)
-            .after(crate::chat::input),
-    )
-    .add_systems(
-        Update,
-        (buttons, follow)
-            .chain()
-            .after(super::buttons)
-            .in_set(crate::Slot::Buttons),
-    )
-    .add_systems(Update, (show, say_saved).in_set(crate::Slot::Fill));
+    app.add_systems(Update, focus.in_set(Keyboard::Claims(Holder::MapLabel)))
+        .add_systems(Update, keyboard.in_set(Keyboard::Reads(Holder::MapLabel)))
+        .add_systems(
+            Update,
+            (buttons, follow)
+                .chain()
+                .after(super::buttons)
+                .in_set(crate::Slot::Buttons),
+        )
+        .add_systems(Update, (show, say_saved).in_set(crate::Slot::Fill));
 }
 
 /// The point a label added or moved by the player goes to: the player's

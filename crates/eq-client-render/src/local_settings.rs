@@ -916,7 +916,7 @@ fn user_color_lines(
 pub(super) fn register(app: &mut App) {
     app.init_resource::<ParticleDensity>()
         .init_resource::<ReportedSettings>()
-        .add_systems(Update, apply.in_set(super::Stage::Present));
+        .add_systems(Update, apply.in_set(super::Slot::Ahead));
 }
 
 #[cfg(test)]

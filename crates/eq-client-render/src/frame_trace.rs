@@ -20,8 +20,10 @@ const CAPACITY: usize = 180;
 const MAX_AUTO: u64 = 8;
 const MAX_MANUAL: u64 = 4;
 const COOLDOWN: Duration = Duration::from_secs(15);
-pub(super) const STAGES: [(Stage, &str); 6] = [
+pub(super) const STAGES: [(Stage, &str); 8] = [
+    (Stage::Begin, "begin"),
     (Stage::Receive, "receive"),
+    (Stage::Settings, "settings"),
     (Stage::Scene, "scene"),
     (Stage::Typing, "typing"),
     (Stage::Route, "route"),

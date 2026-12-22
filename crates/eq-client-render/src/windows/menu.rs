@@ -36,7 +36,10 @@ pub(crate) fn install(app: &mut App) {
                 .after(super::stack::toggle)
                 .in_set(crate::Stage::Route),
         )
-        .add_systems(Update, (present, artwork).in_set(crate::Stage::Present));
+        .add_systems(
+            Update,
+            (present, artwork).chain().in_set(crate::Slot::Ahead),
+        );
 }
 
 /// Build a corner button and a menu whose outside-click shield prevents fallthrough.

@@ -3,7 +3,7 @@
 //! session uses, so the windows show it as they would a server's, and it
 //! never runs alongside a session. Everything it shows is synthetic and
 //! labelled so.
-use super::{Player, SceneInfo, Stage, TerrainSurface, setup_scene, world_position};
+use super::{Player, SceneInfo, Stage, TerrainSurface, world_position};
 use bevy::prelude::*;
 use eq_client_core::{
     CharacterChoice, Coins, SpawnKind, WorldEvent, WorldPosition, WorldUpdate,
@@ -190,7 +190,7 @@ pub(crate) fn install(app: &mut App, preview: Preview) -> Option<Receiver<WorldU
     app.insert_resource(News(sender))
         .configure_sets(Update, Shows.run_if(admitted).in_set(Stage::Scene));
     if preview.admits() {
-        app.add_systems(Startup, admit.after(setup_scene));
+        app.add_systems(Startup, admit.after(super::start_scene::setup_scene));
     }
     if preview.character_select || preview.selection.is_some() || preview.creation.is_some() {
         app.add_systems(Startup, characters);

@@ -1,7 +1,7 @@
 //! The skinned editor stages changes to one character's fixed social slot.
 use super::{State, page};
 use crate::controls_base::{Button, Interaction};
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     clicks::Clicks,
     keys::{Typing, search},
@@ -331,26 +331,17 @@ fn show(
 
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<Editor>()
-        .add_systems(
-            Update,
-            focus
-                .in_set(crate::Stage::Typing)
-                .before(crate::chat::input),
-        )
-        .add_systems(
-            Update,
-            keyboard
-                .in_set(crate::Stage::Typing)
-                .after(crate::chat::input),
-        )
+        .add_systems(Update, focus.in_set(Keyboard::Claims(Holder::Social)))
+        .add_systems(Update, keyboard.in_set(Keyboard::Reads(Holder::Social)))
         .add_systems(
             Update,
             (open, buttons)
                 .chain()
                 .in_set(crate::Stage::Route)
-                .after(super::prepare),
+                .after(super::prepare)
+                .before(super::page::turn),
         )
-        .add_systems(Update, show.in_set(crate::Stage::Present));
+        .add_systems(Update, show.in_set(crate::Slot::Ahead));
 }
 
 /// How the social editor binds its skin's buttons: each keeps the skin's

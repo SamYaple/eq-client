@@ -104,15 +104,18 @@ zone geometry and region adapters (`scene_collision`) belong to
 `eq-client-world`; the renderer re-exports them. Skin action bindings live
 in `skinned::bindings`, recursive container construction in `skinned::tree`,
 and world-to-label and gauge updates in
-`skinned::presentation`. The crate root composes startup and the shared scene.
+`skinned::presentation`. The crate root composes startup. The scene a run
+starts from is in `start_scene`, `--screenshot` in `capture_request`, the
+offline viewer's walking in `offline_walk` and the status box in `status_box`.
 These modules keep their helpers internal rather than expanding the public API.
 
 A feature registers itself. Its module holds a `Plugin` that adds its state
 and its systems, and each system joins a `Slot` of the frame: `Answers` and
-`Buttons` in `Stage::Input`, and `Opening`, `Frames` and `Fill` in
-`Stage::Present`. Systems in one slot run in no order among themselves, and
+`Buttons` in `Stage::Input`, and `Ahead`, `Opening`, `Frames` and `Fill` in
+`Stage::Present`. Features in one slot run in no order among themselves, and
 `systems::configure_stages` places each slot between the same neighbors its
-group has in the listing. A new window therefore adds one plugin to
+group has in the listing. Three more slots name a place others stand before or
+after: `Movement`, `Paths` and `Camera`. A new window therefore adds one plugin to
 `systems::features` and no line to the listing or to the resource list; a
 feature whose state the windows' tests need also lists its `state` function in
 `systems::FEATURE_STATE`. A system that must run before or after a named
@@ -186,11 +189,25 @@ The workbench clears text focus before injected
 input and uses the shared typing gate to keep editor input out of gameplay and
 login. The existing local-session restrictions and pointer ownership still apply.
 
-The frame stages run receive, scene, typing, routing, gameplay input, then
-presentation. Text entry must consume keys before gameplay acts on them; scene
-reconciliation must see the reduced world. Existing chains also order focus and
-deferred entity changes. Preserve these edges when extracting feature systems.
-Do not claim that removing a chain improves performance without measuring it.
+The frame stages (`Stage`, in `eq-client-state`) run begin, receive, settings,
+scene, typing, route, input, then present. Text entry must consume keys before
+gameplay acts on them; scene reconciliation must see the reduced world. Existing
+chains also order focus and deferred entity changes. Preserve these edges when
+extracting feature systems. Do not claim that removing a chain improves
+performance without measuring it.
+
+Raw input is ready before the stages. In `PreUpdate` the phases of `InputPhase`
+stand around Bevy's own systems: `Devices`, then Bevy reads the devices,
+`Player`, then Bevy finds what the pointer is over, `Claim`, `Script` and
+`Presses`. A box that can hold the keyboard has a `keys::Holder` and takes its
+turn through `keys::Keyboard`: `Claims` before the chat line reads, `Reads`
+after it. The order of the turns is the two lists beside that type.
+
+Two systems that share data and have no order between them can run either way
+round, on another PC or after an unrelated change. `order_tests.rs` counts those
+pairs in the assembled client. Its ceilings only go down, and it allows none in
+raw input, after layout, or over `keys::Typing`. Give a new system a slot, a
+turn, or an edge to the system it follows.
 
 Archive I/O and CPU decoding should run outside the frame consumer, and so
 should making images, meshes and materials from them: a job builds those into a

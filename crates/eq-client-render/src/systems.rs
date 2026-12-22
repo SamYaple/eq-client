@@ -1,21 +1,23 @@
 //! Presentation resources and explicit frame-order contracts.
 //! Keep shared-input and deferred-entity ordering visible at this composition boundary.
 use crate::{
-    abilities, buffs, character, character_create, character_select, chat, clicks, coins, combat,
-    combat_text, confirm, contacts, daylight, doors, entities, escape, exit_after_screenshot, give,
-    ground, group, guild, hud, interact, inventory, item_models, items, keys, login, logs, map,
-    motion, move_player, names, navigation, navmesh_prebuild, notices, online, options,
-    orbit_camera, outbox, outfit, paperdoll, pet, profile_files, projectiles, raid, reading,
-    resources, schedule_screenshot, select_preview, sharing, sheets, skills, skin, skinned, sounds,
-    speed, spell_effects, spell_icons, spellbook, surname, target, tooltip, tracking, trade,
-    tradeskills, training, translocate, update_hud, weather, whereabouts, who, windows, zone_audio,
+    abilities, buffs, capture_request, character, character_create, character_select, chat, clicks,
+    coins, combat, combat_text, confirm, contacts, daylight, doors, entities, escape, give, ground,
+    group, guild, hud, interact, inventory, item_models, items, keys, login, logs, map, motion,
+    names, navigation, navmesh_prebuild, notices, offline_walk, online, options, orbit_camera,
+    outbox, outfit, paperdoll, pet, profile_files, projectiles, raid, reading, resources,
+    select_preview, sharing, sheets, skills, skin, skinned, sounds, speed, spell_effects,
+    spell_icons, spellbook, status_box, surname, target, tooltip, tracking, trade, tradeskills,
+    training, translocate, weather, whereabouts, who, windows, zone_audio,
 };
 use bevy::prelude::*;
-pub(crate) use eq_client_state::{Slot, Stage};
+pub(crate) use eq_client_state::{InputPhase, Slot, Stage};
+use keys::{Holder, Keyboard};
 /// Starts the presentation state (HUD, windows, chat, targeting, inventory,
 /// trade, combat and motion) empty: every resource the windows keep, in one
 /// list that the tests' app starts from too.
 pub(super) fn init_presentation(app: &mut App) {
+    configure_input(app);
     crate::window_size::protect(app);
     crate::camera::shake::install(app);
     // Use the selected installation's bindings, or the Titanium fallback offline.
@@ -246,9 +248,7 @@ pub(super) fn scene(app: &mut App) {
 pub(super) fn schedule(app: &mut App) {
     app.add_systems(
         PreUpdate,
-        keys::presses::capture
-            .after(bevy::input::InputSystems)
-            .after(crate::script::drive),
+        keys::presses::capture.in_set(InputPhase::Presses),
     );
     configure_stages(app);
     app.add_systems(
@@ -291,28 +291,44 @@ pub(super) fn schedule(app: &mut App) {
                 (
                     keys::bindings::persist,
                     keys::bindings::reload,
-                    keys::bindings::capture,
+                    keys::bindings::capture.in_set(Keyboard::Claims(Holder::Rebinding)),
                 )
                     .chain(),
-                login::claim,
+                login::claim.in_set(Keyboard::Claims(Holder::Login)),
                 windows::pointer::wheel,
                 // A scrollbar's press scrolls its box as the wheel does.
                 skinned::scrollbar::scroll,
-                (map::search_focus, skinned::color_picker::focus).chain(),
+                (
+                    map::search_focus.in_set(Keyboard::Claims(Holder::MapSearch)),
+                    skinned::color_picker::focus.in_set(Keyboard::Claims(Holder::ColorHex)),
+                )
+                    .chain(),
                 spellbook::sets::follow,
-                (spellbook::search::focus, crate::guild::notes::focus).chain(),
-                spellbook::search::capture,
+                (
+                    spellbook::search::focus.in_set(Keyboard::Claims(Holder::SpellSearch)),
+                    crate::guild::notes::focus.in_set(Keyboard::Claims(Holder::GuildNote)),
+                )
+                    .chain(),
+                spellbook::search::capture.before(Keyboard::Claims(Holder::MapLabel)),
                 chat::drag_tabs,
                 chat::input,
-                chat::capture,
-                (spellbook::search::input, crate::guild::notes::edit).chain(),
+                chat::capture.after(Keyboard::Reads(Holder::Script)),
+                (
+                    spellbook::search::input.in_set(Keyboard::Reads(Holder::SpellSearch)),
+                    crate::guild::notes::edit.in_set(Keyboard::Reads(Holder::GuildNote)),
+                )
+                    .chain(),
                 spellbook::search::refresh,
                 login::depart,
-                skinned::type_amount,
+                skinned::type_amount.in_set(Keyboard::Reads(Holder::Quantity)),
                 (
-                    skinned::color_picker::manage,
-                    skinned::color_picker::edit_hex,
-                    map::search_input,
+                    (
+                        skinned::color_picker::manage,
+                        skinned::color_picker::edit_hex,
+                    )
+                        .chain()
+                        .in_set(Keyboard::Reads(Holder::ColorHex)),
+                    map::search_input.in_set(Keyboard::Reads(Holder::MapSearch)),
                 )
                     .chain(),
             )
@@ -423,7 +439,7 @@ pub(super) fn schedule(app: &mut App) {
             (
                 crate::camera::toggle_free,
                 crate::camera::turn,
-                move_player,
+                offline_walk::move_player,
                 options::toggle,
                 skinned::pack_options::update,
                 options::step_filters,
@@ -455,11 +471,15 @@ pub(super) fn schedule(app: &mut App) {
                     login::follow_highlight,
                 )
                     .chain(),
-                motion::interpolate,
-                (crate::camera::fly_camera, crate::camera::look_keys).chain(),
-                (select_preview::orbit_input, orbit_camera).chain(),
-                crate::camera::show_player,
-                update_hud,
+                (
+                    motion::interpolate,
+                    (crate::camera::fly_camera, crate::camera::look_keys).chain(),
+                    (select_preview::orbit_input, orbit_camera).chain(),
+                    crate::camera::show_player,
+                )
+                    .chain()
+                    .in_set(Slot::Camera),
+                status_box::update_hud,
                 // Opens the give, quantity and training windows before their
                 // frames are drawn.
                 (
@@ -492,7 +512,7 @@ pub(super) fn schedule(app: &mut App) {
                     (options::tell_session, options::corpse_auto_consent).chain(),
                     outfit::tell_model,
                 ),
-                (outbox::show, inventory::say_refusals),
+                (inventory::say_refusals, outbox::show).chain(),
                 (hud::action_bar::cast_window, hud::action_bar::update),
                 (skinned::frames, abilities::picker::frame).in_set(Slot::Frames),
                 (
@@ -512,21 +532,10 @@ pub(super) fn schedule(app: &mut App) {
                     skinned::buttons.after(hud::hotbar::scripts::presentation),
                 )
                     .chain(),
+                // A choice is taken before any window is filled, so each
+                // shows it in the click's frame.
+                skinned::drop_downs,
                 (
-                    skinned::contents,
-                    skinned::theirs,
-                    skinned::loot,
-                    (
-                        trade::fill_wares,
-                        trade::picture,
-                        items::icon,
-                        spellbook::book_frames,
-                        spellbook::book_present,
-                        spellbook::search::present,
-                        spellbook::sets::ui::present,
-                    ),
-                    (skinned::open_filters, skinned::tabs).chain(),
-                    abilities::present,
                     (
                         (
                             skinned::slide,
@@ -538,7 +547,6 @@ pub(super) fn schedule(app: &mut App) {
                                 .chain(),
                         )
                             .chain(),
-                        skinned::drop_downs,
                         skinned::light_choices,
                         skinned::show_sliders,
                         options::show_filters,
@@ -551,7 +559,21 @@ pub(super) fn schedule(app: &mut App) {
                         skinned::rewind,
                     )
                         .in_set(Slot::Fill),
-                ),
+                    (skinned::contents, skinned::theirs, skinned::loot).chain_ignore_deferred(),
+                    (trade::fill_wares, trade::picture, items::icon).chain_ignore_deferred(),
+                    (
+                        spellbook::book_frames,
+                        spellbook::book_present,
+                        spellbook::search::present,
+                        spellbook::sets::ui::present,
+                    )
+                        .chain_ignore_deferred(),
+                    (skinned::open_filters, skinned::tabs).chain(),
+                    abilities::present,
+                )
+                    // Each fills its own window, so none waits for another's
+                    // commands.
+                    .chain_ignore_deferred(),
                 (skinned::close, spellbook::cadence).chain(),
             )
                 .chain(),
@@ -566,8 +588,12 @@ pub(super) fn schedule(app: &mut App) {
                 target::marker::update,
                 crate::marquee::present,
                 login::silence::present,
-                (schedule_screenshot, select_preview::next_capture).chain(),
-                exit_after_screenshot,
+                (
+                    capture_request::schedule_screenshot,
+                    select_preview::next_capture,
+                )
+                    .chain(),
+                capture_request::exit_after_screenshot,
             )
                 .chain(),
         )
@@ -579,7 +605,8 @@ pub(super) fn schedule(app: &mut App) {
         (
             report_unread,
             finish_profiles.after(bevy::window::ExitSystems),
-        ),
+        )
+            .chain(),
     );
 }
 
@@ -645,7 +672,9 @@ pub(super) fn configure_stages(app: &mut App) {
     app.configure_sets(
         Update,
         (
+            Stage::Begin,
             Stage::Receive,
+            Stage::Settings,
             Stage::Scene,
             Stage::Typing,
             Stage::Route,
@@ -668,9 +697,26 @@ pub(super) fn configure_stages(app: &mut App) {
                 .after(speed::report)
                 .before(abilities::picker::right_click)
                 .before(skinned::slash),
+            Slot::Movement
+                .in_set(Stage::Input)
+                .after(options::step_filters)
+                .before(spellbook::sets::ui::input),
+            Slot::Ahead
+                .in_set(Stage::Present)
+                .after(inventory::update)
+                .before(inventory::feedback),
+            Slot::Paths
+                .in_set(Stage::Present)
+                .after(trade::present)
+                .before(login::login_screen),
+            crate::find_path::PresentationSet.in_set(Slot::Paths),
+            Slot::Camera
+                .in_set(Stage::Present)
+                .after(login::follow_highlight)
+                .before(status_box::update_hud),
             Slot::Opening
                 .in_set(Stage::Present)
-                .after(update_hud)
+                .after(status_box::update_hud)
                 .before(resources::update),
             Slot::Frames
                 .in_set(Stage::Present)
@@ -680,7 +726,38 @@ pub(super) fn configure_stages(app: &mut App) {
             Slot::Fill
                 .in_set(Stage::Present)
                 .after(skinned::buttons)
-                .before(skinned::close),
+                .after(skinned::drop_downs)
+                .before(skinned::contents),
+        ),
+    );
+    keys::order_keyboard(app);
+}
+
+/// Orders the phases of a frame's raw input around Bevy's own: the devices
+/// are read, then the pointer's hover is known, and the script's keys are in
+/// before a key reaches the box that holds the focus. What the box did with
+/// the key is known before the presses are captured.
+pub(crate) fn configure_input(app: &mut App) {
+    app.configure_sets(
+        PreUpdate,
+        (
+            InputPhase::Devices,
+            bevy::input::InputSystems,
+            InputPhase::Player,
+            bevy::ui::UiSystems::Focus,
+            InputPhase::Claim,
+            InputPhase::Script,
+            InputPhase::Presses,
+        )
+            .chain(),
+    )
+    .configure_sets(
+        PreUpdate,
+        (
+            InputPhase::Script.before(bevy::input_focus::InputFocusSystems::Dispatch),
+            InputPhase::Presses.after(
+                bevy::input_focus::dispatch_focused_input::<bevy::input::keyboard::KeyboardInput>,
+            ),
         ),
     );
 }
@@ -703,7 +780,7 @@ pub(super) fn liquid_and_movement()
         motion::spend_endurance,
     )
         .chain()
-        .in_set(Stage::Input)
+        .in_set(Slot::Movement)
 }
 
 /// Registers the startup work of the overlays and the windows' shared systems.
@@ -712,29 +789,28 @@ pub(super) fn install_overlays(app: &mut App) {
     app.add_observer(keys::boxes_keep_escape);
     app.init_resource::<chat::TabDrag>().add_systems(
         Update,
-        (crate::socials::page::present, chat::paint_drag).in_set(Stage::Present),
+        (crate::socials::page::present, chat::paint_drag).in_set(Slot::Ahead),
     );
     app.add_systems(Startup, tooltip::spawn);
     // Text spans need their shaped-run hit test before the click tracker,
     // just as controls need Bevy's focus and the script's pointer first.
     app.add_systems(
         PreUpdate,
-        (items::link_input, clicks::track)
-            .chain()
-            .after(bevy::ui::UiSystems::Focus),
+        (
+            items::link_input.in_set(InputPhase::Claim),
+            clicks::track.in_set(InputPhase::Presses),
+        ),
     );
     app.init_resource::<crate::mouse::Handedness>().add_systems(
         PreUpdate,
-        crate::mouse::handedness.before(bevy::input::InputSystems),
+        crate::mouse::handedness.in_set(InputPhase::Devices),
     );
     // The right button's look takes the mouse before the windows see it.
     app.add_systems(
         PreUpdate,
         (crate::keys::release_on_focus_loss, crate::camera::look)
             .chain()
-            .after(bevy::input::InputSystems)
-            .before(crate::script::drive)
-            .before(bevy::ui::UiSystems::Focus),
+            .in_set(InputPhase::Player),
     );
     crate::compass::register(app);
     windows::register_layout(app);
@@ -755,32 +831,29 @@ pub(super) fn install_overlays(app: &mut App) {
         Update,
         (profile_files::follow, map::follow_landmarks)
             .chain()
-            .after(Stage::Receive)
-            .before(Stage::Scene),
+            .in_set(Stage::Settings),
     );
     app.add_systems(
         Update,
         options::persist
             .after(profile_files::follow)
-            .before(Stage::Scene),
+            .in_set(Stage::Settings),
     );
     app.add_systems(
         Update,
         crate::dialogs::note::sync
-            .after(profile_files::follow)
-            .before(Stage::Scene),
+            .after(options::persist)
+            .in_set(Stage::Settings),
     );
     windows::pointer::register(app);
     app.add_systems(
         Update,
-        crate::dialogs::note::focus
-            .before(chat::input)
-            .in_set(Stage::Typing),
+        crate::dialogs::note::focus.in_set(Keyboard::Claims(Holder::Inspect)),
     );
     skin::register(app);
     crate::local_settings::register(app);
     skinned::register_border_pixels(app);
-    app.add_systems(PostUpdate, chat::scroll.after(bevy::ui::UiSystems::Layout));
+    app.add_systems(PostUpdate, chat::scroll.after(skinned::Fitted));
     // After everything that asks the session for something this frame, and
     // before the frame limit's wait in `Last`, which would hold the wake up
     // by most of a frame.

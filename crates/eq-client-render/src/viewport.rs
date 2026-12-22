@@ -90,7 +90,7 @@ pub(crate) fn register(app: &mut App) {
         Update,
         persist
             .after(crate::profile_files::follow)
-            .before(crate::Stage::Scene),
+            .in_set(crate::Stage::Settings),
     );
     render::register(app);
 }

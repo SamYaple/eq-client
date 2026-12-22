@@ -1,6 +1,6 @@
 //! Titanium Raid-window presentation, separate from the session's command gates.
 use super::{RaidChoice, details};
-use crate::{Slot, Stage, online::OnlineState, outbox::Needs, windows::Shown};
+use crate::{Stage, online::OnlineState, outbox::Needs, windows::Shown};
 use bevy::{prelude::*, text::EditableText};
 use eq_client_core::{SpawnKind, world::ClientWorld};
 
@@ -201,8 +201,8 @@ pub(super) fn install(app: &mut App) {
         Update,
         refresh
             .in_set(Stage::Input)
-            .after(Slot::Answers)
-            .before(Slot::Buttons),
+            .after(crate::trade::no_drop::command)
+            .before(crate::emotes::run),
     );
     app.add_systems(
         Update,

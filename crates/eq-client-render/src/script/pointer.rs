@@ -618,12 +618,15 @@ pub(crate) fn install(app: &mut App) {
     app.init_resource::<SkinCursors>()
         .init_resource::<LastPointer>()
         .add_systems(Startup, spawn)
-        .add_systems(PreUpdate, remember_pointer)
+        .add_systems(
+            PreUpdate,
+            remember_pointer
+                .in_set(crate::InputPhase::Devices)
+                .before(crate::mouse::handedness),
+        )
         .add_systems(
             Update,
-            read_cursors
-                .before(draw)
-                .before(crate::inventory::cursor::update),
+            read_cursors.before(draw).in_set(crate::Stage::Begin),
         );
 }
 

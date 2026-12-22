@@ -76,9 +76,7 @@ pub(crate) fn register(app: &mut App) {
             .in_set(crate::Stage::Present)
             .after(crate::map::control_actions)
             .after(crate::map::watch_alert)
-            .after(crate::camera::orbit_camera)
-            .after(crate::camera::fly_camera)
-            .after(crate::camera::show_player)
+            .after(crate::Slot::Camera)
             .after(crate::character::animate)
             .after(crate::viewport::prepare),
     );

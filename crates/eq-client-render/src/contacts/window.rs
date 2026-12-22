@@ -1,7 +1,7 @@
 //! The installed Friends window uses the same per-character lists as chat.
 use super::{Asked, answer};
 use crate::controls_base::{Button, Interaction};
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use crate::{
     chat::{ChatState, submit_typed_line, system_line},
     clicks::Clicks,
@@ -471,10 +471,14 @@ pub(super) fn install(app: &mut App) {
             Update,
             (focus, edit)
                 .chain()
-                .before(crate::chat::input)
-                .in_set(crate::Stage::Typing),
+                .in_set(Keyboard::Claims(Holder::Contacts)),
         )
-        .add_systems(Update, input.in_set(crate::Slot::Buttons))
+        .add_systems(
+            Update,
+            input
+                .in_set(crate::Slot::Buttons)
+                .after(crate::inventory::ground_drop::input),
+        )
         .add_systems(Update, fill.in_set(crate::Slot::Fill));
 }
 

@@ -138,7 +138,7 @@ fn step(
 ) {
     let now = time.elapsed();
     let covered = loading.is_some_and(|loading| loading.covered());
-    let ready = super::screenshot_ready(&front, &online, covered);
+    let ready = super::capture_request::screenshot_ready(&front, &online, covered);
     let Bench {
         config,
         deadline,

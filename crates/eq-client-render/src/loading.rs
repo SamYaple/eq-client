@@ -453,7 +453,7 @@ pub(crate) fn install(app: &mut App) {
                     .in_set(crate::Stage::Present)
                     .in_set(Shown)
                     .after(crate::character::animate),
-                fill.in_set(crate::Stage::Present),
+                fill.in_set(crate::Slot::Ahead),
             ),
         );
 }

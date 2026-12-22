@@ -12,7 +12,7 @@ mod lengths;
 mod library;
 mod view;
 
-use crate::keys::Holder;
+use crate::keys::{Holder, Keyboard};
 use std::path::PathBuf;
 
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText};
@@ -201,6 +201,10 @@ pub(crate) fn path_box(app: &mut App) -> Entity {
         .unwrap()
 }
 
+/// The workbench has read what was typed in its fields.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FieldsRead;
+
 /// Installs the workbench on every launch, independent of CLI script options.
 pub(crate) fn install(app: &mut App) {
     seed(app);
@@ -211,21 +215,16 @@ pub(crate) fn install(app: &mut App) {
             PreUpdate,
             (release_running_editor, input::forward)
                 .chain()
-                .after(bevy::input::InputSystems)
                 .after(crate::bazaar::native_focus)
-                .before(bevy::input_focus::InputFocusSystems::Dispatch)
-                .before(crate::script::drive),
+                .in_set(crate::InputPhase::Claim),
         )
         .add_systems(
             Update,
-            claim_keyboard
-                .before(crate::character_create::input)
-                .before(crate::chat::input)
-                .in_set(crate::Stage::Typing),
+            claim_keyboard.in_set(Keyboard::Claims(Holder::Script)),
         )
         .add_systems(
             PostUpdate,
-            (read_fields, library::actions, controls)
+            (read_fields.in_set(FieldsRead), library::actions, controls)
                 .chain()
                 .after(bevy::text::EditableTextSystems)
                 .after(bevy_egui::EguiPostUpdateSet::EndPass),
@@ -242,7 +241,7 @@ pub(crate) fn install(app: &mut App) {
                 library::rewind,
             )
                 .chain()
-                .in_set(crate::Stage::Present),
+                .in_set(crate::Slot::Ahead),
         );
 }
 

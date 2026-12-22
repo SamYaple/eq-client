@@ -26,6 +26,7 @@ fn app() -> App {
             PreUpdate,
             (receive, super::super::drive, observe)
                 .chain()
+                .in_set(crate::InputPhase::Script)
                 .before(crate::clicks::track),
         );
     app

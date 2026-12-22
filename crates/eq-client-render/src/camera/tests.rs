@@ -92,7 +92,13 @@ fn free_app() -> (App, Entity, Entity) {
         )))
         .add_systems(
             Update,
-            (toggle_free, crate::move_player, fly_camera, orbit_camera).chain(),
+            (
+                toggle_free,
+                crate::offline_walk::move_player,
+                fly_camera,
+                orbit_camera,
+            )
+                .chain(),
         );
     app.world_mut().spawn((
         Window {

@@ -210,7 +210,7 @@ fn capture() {
             let zone = eq_client_core::locks::lock(&zone).take().unwrap();
             StaticScene::build(zone, false, &mut *images, &mut *meshes, &mut *materials)
                 .spawn(&mut commands);
-            crate::spawn_lighting(&mut commands, &mut ambient);
+            crate::start_scene::spawn_lighting(&mut commands, &mut ambient);
             commands.spawn((
                 Player,
                 Transform::from_translation(feet),
