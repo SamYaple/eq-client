@@ -280,6 +280,26 @@ Difference: the client's current Titanium door classification keeps their
 walls. This remains a separate gap; the carrier filter does not change
 doors or lifts.
 
+## Walls with one side
+
+[R] The Titanium wall sweep (`EQGraphicsDX9.dll` `0x10185660`, visitor
+`0x10192400`) skips every face whose normal points along the move, whatever
+its material. The sphere test it hands the others to (`0x1019d160`) gives no
+hit for a face the sphere's centre is behind already and the move goes further
+behind. A move exactly along a face still meets it. So a wall drawn from one
+side only stops a walker from that side, and a walker whose middle is past it
+is not held by it. Howling Stones needs this: its four wings lie behind such
+walls.
+
+[I] Doors, placed objects and carriers go through the same sweep and follow
+the same rule.
+
+The body sweep (`movement/facing.rs`) offers a mover those faces alone, for the
+program's body sphere and for the raised capsule that checks a route's legs.
+[I] A face's normal comes from its corners' order, which the program's stored
+plane is taken to agree with. The older client's capsule still meets both
+sides: its program isn't read for this.
+
 ## 6.665 — other players as walls
 
 [R] `eqgame.exe` `0x42cf6e` includes a player only when model slot `+0x1c`

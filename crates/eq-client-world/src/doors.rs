@@ -702,9 +702,28 @@ pub fn click(
     }
 }
 
-/// Asks to use a door with no clicked point, as the Use key and scripts do:
-/// the session measures to the door's origin, which is stricter than the
-/// program; the Use key's own ray is unread (R49-19).
+/// Whether the player stands within reach of a [`click`] on a door at `point`,
+/// in the renderer's frame, as the session will judge it: from that point,
+/// within the player's size and 20, or on `EQMac` from the door's own place.
+pub fn reaches(door_id: u8, point: Vec3, state: &crate::online::OnlineState) -> bool {
+    let world = state.world();
+    let Some((door, player)) = world.doors().entries().get(&door_id).zip(world.player()) else {
+        return false;
+    };
+    let at = |position| Vec3::from_array(eq_client_core::render_position(position));
+    let (from, size) =
+        if eq_client_state::generations::dialect(world.generation()).clicks_door_point {
+            let size = world.player_form().map_or(0.0, |(_, _, size)| size);
+            (point, size.max(0.0))
+        } else {
+            (at(door.position), 0.0)
+        };
+    from.distance(at(player.position)) <= eq_client_core::doors::Doors::USE_DISTANCE + size
+}
+
+/// Asks to use a door with no clicked point, as the Use key and a call for a
+/// lift do: the session measures to the door's origin, which is stricter than
+/// the program; the Use key's own ray is unread (R49-19).
 pub fn open(
     door_id: u8,
     state: &crate::online::OnlineState,

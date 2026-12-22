@@ -460,16 +460,12 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 }
                 RouteStep::Arrived => (true, false),
                 RouteStep::OpenDoor(id) => {
-                    // Stand at the door: click it as the use key would, then wait.
+                    // Stand at the door: click its leaf, then wait.
                     script.release_step(&mut *keys, &mut *mouse);
                     let door = online.world().doors().entries().get(&id);
+                    let leaf = leaf(world, &*online, id);
                     let within_use =
-                        door.zip(online.world().player())
-                            .is_some_and(|(door, player)| {
-                                let at = |p| Vec3::from_array(eq_client_core::render_position(p));
-                                at(door.position).distance(at(player.position))
-                                    <= eq_client_core::doors::Doors::USE_DISTANCE
-                            });
+                        leaf.is_some_and(|leaf| crate::doors::reaches(id, leaf, &*online));
                     let mut wait = script
                         .door_wait
                         .filter(|wait| wait.id == id)
@@ -492,7 +488,9 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                                     "Script walk opening door"
                                 );
                             }
-                            crate::doors::open(id, &*online, &observed.1);
+                            if let Some(leaf) = leaf {
+                                crate::doors::click(id, leaf, &*online, &observed.1, real.now());
+                            }
                             script.door_wait = Some(wait);
                         }
                         DoorAction::Wait => script.door_wait = Some(wait),

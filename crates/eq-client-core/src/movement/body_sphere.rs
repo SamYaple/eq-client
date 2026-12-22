@@ -1,12 +1,12 @@
 //! Explicit per-query sphere geometry. A definition's raw field is not this type.
-use super::{CollisionWorld, Pose, Surface, Vec3};
+use super::{CollisionWorld, Pose, Surface, Vec3, facing::Facing};
 use parry3d::{
     math::Vector,
     query::{
         DefaultQueryDispatcher, PointQueryWithLocation, ShapeCastHit, ShapeCastOptions,
         ShapeCastStatus,
     },
-    shape::{CompositeShapeRef, SharedShape, TrianglePointLocation},
+    shape::{CompositeShape, CompositeShapeRef, SharedShape, TrianglePointLocation},
 };
 
 /// A validated world-space body sphere on a disposable movement snapshot.
@@ -53,7 +53,12 @@ impl BodySphere {
     ) -> Option<ShapeCastHit> {
         let relative = surface.pose.inv_mul(pose);
         let local_velocity = surface.pose.rotation.inverse() * velocity;
-        let (index, hit) = CompositeShapeRef(surface.mesh).cast_shape(
+        let facing = Facing {
+            mesh: surface.mesh,
+            from: relative.translation,
+            along: local_velocity,
+        };
+        let (index, hit) = CompositeShapeRef(&facing as &dyn CompositeShape).cast_shape(
             &DefaultQueryDispatcher,
             &relative,
             local_velocity,

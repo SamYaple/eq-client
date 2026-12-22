@@ -23,8 +23,8 @@ fn ledge(height: f32) -> Vec<[[f32; 3]; 3]> {
     let mut ground = floor(0.0, -40.0, 0.0).to_vec();
     ground.extend(floor(height, 0.0, 40.0));
     ground.extend([
-        [[0.0, 0.0, -20.0], [0.0, height, -20.0], [0.0, height, 20.0]],
-        [[0.0, 0.0, -20.0], [0.0, height, 20.0], [0.0, 0.0, 20.0]],
+        [[0.0, 0.0, -20.0], [0.0, height, 20.0], [0.0, height, -20.0]],
+        [[0.0, 0.0, -20.0], [0.0, 0.0, 20.0], [0.0, height, 20.0]],
     ]);
     ground
 }
@@ -97,4 +97,28 @@ fn a_routed_walk_strides_up_an_edge_no_higher_than_the_body_takes() {
     }
     let (start, goal) = ways[0];
     walk(5.0, start, goal.with_y(5.0)).unwrap_err();
+}
+
+#[test]
+fn a_walk_goes_through_a_wall_with_one_side_from_behind_alone() {
+    let wall = [
+        [[0.0, 0.0, -20.0], [0.0, 20.0, -20.0], [0.0, 20.0, 20.0]],
+        [[0.0, 0.0, -20.0], [0.0, 20.0, 20.0], [0.0, 0.0, 20.0]],
+    ];
+    // Its front is to +x.
+    for (from, heading, passes) in [(-10.0, 0.0, true), (10.0, 256.0, false)] {
+        let ground = super::floor(0.0).into_iter().chain(wall);
+        let world = with_body(CollisionWorld::new(ground).unwrap());
+        let mut bench = Bench::new(world, Vec3::new(from, 3.0, 1.0), heading);
+        bench.controls.vertical.airborne = Some(AirborneController::default());
+        bench.hold(&[Act::Forward]);
+        for _ in 0..300 {
+            for request in bench.frame(FRAME).into_iter().filter_map(moved) {
+                bench.accept(&request);
+            }
+        }
+        let x = bench.origin().x;
+        assert_eq!((x - from).abs() > 20.0, passes, "from {from} to {x}");
+        assert!(passes || x > 1.0, "from {from} to {x}");
+    }
 }

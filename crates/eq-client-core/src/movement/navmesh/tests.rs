@@ -1983,7 +1983,8 @@ mod routes {
         //! searches that ask for them.
 
         use super::super::super::ledges::{THINNING, over_outline, stretch_links};
-        use super::super::super::{LedgeLink, NavMesh};
+        use super::super::super::{LedgeLink, MeshNavigator, NavMesh, Settings};
+        use super::super::quad;
         use super::{block, floor, found, length, request, run, settings, zone};
         use crate::movement::path::{drop, walk};
         use crate::movement::{
@@ -2276,6 +2277,55 @@ mod routes {
                     let planned = (dropped, repaired, fallback);
                     assert_eq!(planned, (drops, 0, None), "{high} {slope}: {start}");
                 }
+            }
+        }
+
+        #[test]
+        fn a_wall_with_one_side_is_a_way_from_behind_alone() {
+            // Two rooms on one level, and between them a wall whose front
+            // faces the second; the same wall on a sill, and one the rooms
+            // are a fall apart at.
+            for (sill, fall) in [(0.0, 0.0), (1.5, 0.0), (0.0, 8.0)] {
+                let mut triangles = block([-20.0, -10.0, -30.0], [20.0, 0.0, 0.0]);
+                triangles.extend(block([-20.0, -20.0, 0.0], [20.0, -fall, 30.0]));
+                if sill > 0.0 {
+                    triangles.extend(block([-20.0, 0.0, -0.5], [20.0, sill, 0.5]));
+                }
+                triangles.extend(quad(
+                    [-20.0, sill, 0.0],
+                    [20.0, sill, 0.0],
+                    [20.0, 20.0, 0.0],
+                    [-20.0, 20.0, 0.0],
+                ));
+                let settings = Settings {
+                    steps_over: 1.9,
+                    ..settings()
+                };
+                let (mesh, _) =
+                    NavMesh::build(&triangles, &settings, 2, &AtomicBool::new(false)).unwrap();
+                let mesh = MeshNavigator::new(Arc::new(mesh));
+                let world = CollisionWorld::new(triangles)
+                    .unwrap()
+                    .with_low_clearance(1.9);
+                let behind = Vec3::new(3.0, 0.0, -15.0);
+                let before = Vec3::new(3.0, -fall, 15.0);
+                let search = |start, goal| {
+                    let mut search = mesh.search(SearchRequest {
+                        ledges: crate::movement::Ledges {
+                            down: crate::movement::HARMLESS_DROP,
+                            up: 4.0,
+                        },
+                        ..request(start, goal, Vec::new())
+                    });
+                    let progress = run(&mut *search, &world, 256).0;
+                    (progress, planned(&*search))
+                };
+                let (progress, (_, _, repaired, fallback)) = search(behind, before);
+                let path = found(progress);
+                assert_eq!((repaired, fallback), (0, None), "{sill} {fall}");
+                assert!(path.last().unwrap().distance(before) < 1.5, "{path:?}");
+                let (_, (.., fallback)) = search(before, behind);
+                assert_eq!(fallback, Some(Fallback::OtherIsland), "{sill} {fall}");
             }
         }
 

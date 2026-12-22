@@ -11,6 +11,7 @@ use carrier_filter::SweepPurpose;
 #[cfg(test)]
 mod carrier_walls;
 mod choices;
+mod facing;
 mod falls;
 mod flight;
 pub mod frame;
@@ -102,7 +103,7 @@ pub use eq_network_game::movement::{
 use glam::Vec3;
 use parry3d::{
     math::{Pose, Vector},
-    query::{Ray, ShapeCastOptions, cast_shapes, contact, intersection_test},
+    query::{PointQuery, Ray, ShapeCastOptions, cast_shapes, contact, intersection_test},
     shape::{Capsule, Shape, TriMesh},
 };
 use std::sync::Arc;
@@ -601,6 +602,15 @@ impl CollisionWorld {
             );
             (mins.cmple(high).all() && maxs.cmpge(low).all()).then_some(door)
         })
+    }
+
+    /// The point of a door's collider nearest to `at`, as the door stands now;
+    /// None where it has none here.
+    #[must_use]
+    pub fn door_point(&self, id: u8, at: Vec3) -> Option<Vec3> {
+        let (_, mesh, _) = self.obstacles.iter().find(|(door, ..)| *door == Some(id))?;
+        let near = mesh.mesh.project_local_point(at, false);
+        Some(near.point)
     }
 
     fn meshes(&self) -> impl Iterator<Item = Surface<'_>> {
@@ -1540,6 +1550,8 @@ impl CollisionWorld {
                 let height = self.body.height_or(height);
                 let (_, capsule) = body_from(feet, self.body.base(), height);
                 mesh.cast_descent(&pose, velocity, &capsule, options)?
+            } else if self.body.one_sided() {
+                mesh.cast_facing(&pose, velocity, shape.as_ref(), options)
             } else {
                 cast_shapes(
                     &pose,

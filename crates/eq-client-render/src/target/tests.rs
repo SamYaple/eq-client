@@ -2447,7 +2447,7 @@ fn a_door_clicked_out_of_reach_goes_to_the_session_to_judge() {
         panic!("a door click with its point");
     };
     assert_eq!(point, eq_client_core::world_position(drawn.to_array(), 0.0));
-    // The Use key's and a script's use name no point.
+    // The Use key's use, and a script's of a lift, name no point.
     super::super::doors::open(0, online, outbox);
     assert!(matches!(
         commands.try_recv().unwrap(),

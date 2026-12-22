@@ -107,6 +107,24 @@ impl DoorWait {
     }
 }
 
+/// Where a walk clicks a door, in the renderer's frame: the point of its leaf
+/// nearest to the player. A wide door's own place is the edge it hangs or
+/// slides from, which may be out of reach of someone in front of its middle.
+pub(super) fn leaf(
+    world: &eq_client_core::movement::CollisionWorld,
+    online: &crate::online::OnlineState,
+    id: u8,
+) -> Option<Vec3> {
+    let at = |position| Vec3::from_array(eq_client_core::render_position(position));
+    let door = online.world().doors().entries().get(&id)?;
+    let player = online.world().player()?;
+    Some(
+        world
+            .door_point(id, at(player.position))
+            .unwrap_or(at(door.position)),
+    )
+}
+
 /// Uses one lift may take for one end: enough to try each lever about it, and
 /// the likeliest again.
 pub(super) const LIFT_USES: u8 = 4;

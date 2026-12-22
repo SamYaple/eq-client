@@ -196,16 +196,20 @@ fn a_mesh_walk_replans_when_its_closed_passage_first_becomes_available() {
         );
         std::thread::yield_now();
     }
-    assert!(matches!(
-        receiver.try_recv().unwrap(),
-        eq_client_core::ClientCommand::Door(eq_client_core::stamp::Stamped {
-            stamp: eq_client_core::stamp::Stamp { session_id: 1, .. },
-            command: eq_client_core::doors::DoorCommand::Click {
+    let eq_client_core::ClientCommand::Door(eq_client_core::stamp::Stamped {
+        stamp: eq_client_core::stamp::Stamp { session_id: 1, .. },
+        command:
+            eq_client_core::doors::DoorCommand::Click {
                 door_id: 26,
-                point: None
-            }
-        })
-    ));
+                point: Some(point),
+            },
+    }) = receiver.try_recv().unwrap()
+    else {
+        panic!("the walk clicks the door's leaf");
+    };
+    // On the leaf itself, which lies along x -3.
+    let clicked = eq_client_core::render_position(point);
+    assert!((clicked[0] + 3.0).abs() < 1e-3, "{clicked:?}");
     assert!(receiver.try_recv().is_err());
 }
 

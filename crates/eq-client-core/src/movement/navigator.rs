@@ -99,10 +99,12 @@ impl Ledges {
         Self { down, up: 0.0 }
     }
 
-    /// Whether these take a way that rises `rise`, down below zero.
+    /// Whether these take a way that rises `rise`, down below zero. A step
+    /// either way is no ledge.
     #[must_use]
     pub fn take(self, rise: f32) -> bool {
-        (-self.down..=self.up).contains(&rise)
+        let step = super::MAX_GROUNDED_STEP;
+        (-self.down.max(step)..=self.up.max(step)).contains(&rise)
     }
 }
 

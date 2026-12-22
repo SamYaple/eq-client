@@ -329,8 +329,8 @@ fn walled(at: f32) -> CollisionWorld {
     use super::super::{BodySphere, HeadroomProbe};
     let radius = 1.78;
     CollisionWorld::new([
-        [[at, -50., -500.], [at, 50., -500.], [at, -50., 500.]],
-        [[at, 50., -500.], [at, 50., 500.], [at, -50., 500.]],
+        [[at, -50., -500.], [at, -50., 500.], [at, 50., -500.]],
+        [[at, 50., -500.], [at, -50., 500.], [at, 50., 500.]],
         [
             [-100., -900., -500.],
             [900., -900., 0.],

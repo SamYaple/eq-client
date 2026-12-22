@@ -37,7 +37,7 @@ pub(super) fn links(
         let fits = mesh.polygons[stretch.polygon as usize].fits;
         stretch_links(mesh, world, stretch, sizes[usize::from(fits.tallest())])
     })?;
-    let (ups, downs) = found.into_iter().partition(|link| link.rise() > 0.0);
+    let (ups, downs) = found.into_iter().partition(LedgeLink::climbs);
     let mut links = thin(downs);
     links.extend(thin(ups));
     Some((links, refused))
@@ -116,8 +116,8 @@ pub(super) fn stretch_links(
     }
     samples(stretch)
         .filter_map(|at| {
-            let ledge = ledge_at(world, at - Vec3::new(out.x, 0.0, out.y) * INSIDE, out)?;
-            drop_from(mesh, world, stretch.polygon, &ledge, height)
+            let at = at - Vec3::new(out.x, 0.0, out.y) * INSIDE;
+            way_out(mesh, world, stretch.polygon, (at, out), height)
         })
         .flat_map(|off| [Some(off), back_up(mesh, world, off, height)])
         .flatten()
@@ -135,46 +135,48 @@ pub(super) fn samples(stretch: &Outline) -> impl Iterator<Item = Vec3> + use<> {
     (0..count).map(move |k| a.lerp(b, (k as f32 + 0.5) / count as f32))
 }
 
-/// A point at a ledge: its floor, and where a grid cell out from it lies.
-struct Ledge {
-    top: Vec3,
-    target: Vec2,
-}
-
-/// The ledge at the mesh's point `at`, a grid cell out along `out`; None
-/// where the floor a cell out is a step or less down, or deeper than the
-/// drop limit. One ray rules most points out before the walker's drop is
-/// run.
-fn ledge_at(world: &CollisionWorld, at: Vec3, out: Vec2) -> Option<Ledge> {
-    // The floor under the mesh's point: the mesh sits a voxel or so above it.
-    let above = at + Vec3::Y * MAX_GROUNDED_STEP;
-    let top = above - Vec3::Y * world.ray_distance(above, -Vec3::Y, 2.0 * MAX_GROUNDED_STEP)?;
-    let target = Vec2::new(top.x, top.z) + out * CELL;
-    let probe = Vec3::new(target.x, top.y + MAX_GROUNDED_STEP, target.y);
-    let below = world.ray_distance(probe, -Vec3::Y, 2.0 * MAX_GROUNDED_STEP + MAX_DROP)?;
-    (below > 2.0 * MAX_GROUNDED_STEP).then_some(Ledge { top, target })
-}
-
-/// The walker's own drop off `ledge` from polygon `from`, where it lands
-/// more than a step lower on the mesh.
-fn drop_from(
+/// The way out of polygon `from` at the mesh's point `at`, straight along
+/// `out`: the walker's own steps over what is no part of the mesh, to where
+/// they first stand on it again, more than a step lower or on another island.
+/// A cell out is far enough off most ledges; a sill, or a wall with one side,
+/// takes a little more. None where the walker is stopped or would fall deeper
+/// than the drop limit. A ray and a look at the mesh rule most points out
+/// before the walker's steps are run.
+fn way_out(
     mesh: &NavMesh,
     world: &CollisionWorld,
     from: u32,
-    ledge: &Ledge,
+    (at, out): (Vec3, Vec2),
     height: f32,
 ) -> Option<LedgeLink> {
-    let landing = drop(world, ledge.top, ledge.target, height, MAX_DROP)?;
-    if ledge.top.y - landing.y <= MAX_GROUNDED_STEP {
-        return None;
+    // The floor under the mesh's point: the mesh sits a voxel or so above it.
+    let above = at + Vec3::Y * MAX_GROUNDED_STEP;
+    let start = above - Vec3::Y * world.ray_distance(above, -Vec3::Y, 2.0 * MAX_GROUNDED_STEP)?;
+    let lower = |floor: Vec3| start.y - floor.y > MAX_GROUNDED_STEP;
+    let island = mesh.island_of(from);
+    for cells in [1.0, 2.0, 3.0] {
+        let target = Vec2::new(start.x, start.z) + out * CELL * cells;
+        let probe = Vec3::new(target.x, start.y + MAX_GROUNDED_STEP, target.y);
+        let below = world.ray_distance(probe, -Vec3::Y, 2.0 * MAX_GROUNDED_STEP + MAX_DROP)?;
+        let floor = probe - Vec3::Y * below;
+        if !lower(floor) {
+            match mesh.locate(floor) {
+                Some((there, _)) if mesh.island_of(there) == island => return None,
+                Some(_) => (),
+                None => continue,
+            }
+        }
+        let end = drop(world, start, target, height, MAX_DROP)?;
+        if let Some((to, _)) = mesh.locate(end) {
+            return (lower(end) || mesh.island_of(to) != island).then_some(LedgeLink {
+                from,
+                to,
+                start,
+                end,
+            });
+        }
     }
-    let (to, _) = mesh.locate(landing)?;
-    Some(LedgeLink {
-        from,
-        to,
-        start: ledge.top,
-        end: landing,
-    })
+    None
 }
 
 /// The way back up the drop `off`, by a stride of a walker `height` tall, where
@@ -185,7 +187,7 @@ fn back_up(
     off: LedgeLink,
     height: f32,
 ) -> Option<LedgeLink> {
-    if mesh.island_of(off.from) == mesh.island_of(off.to) {
+    if mesh.island_of(off.from) == mesh.island_of(off.to) || -off.rise() <= MAX_GROUNDED_STEP {
         return None;
     }
     climb(world, off.end, off.start, height, MAX_CLIMB).map(|end| LedgeLink {

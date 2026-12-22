@@ -214,8 +214,8 @@ fn resolved_wall_contact_does_not_borrow_an_elevated_floor() {
     let faces = plane_at(0.0, -20.0)
         .into_iter()
         .chain([
-            [[10.0, 0.0, -20.0], [10.0, 30.0, -20.0], [10.0, 30.0, 20.0]],
-            [[10.0, 0.0, -20.0], [10.0, 30.0, 20.0], [10.0, 0.0, 20.0]],
+            [[10.0, 0.0, -20.0], [10.0, 30.0, 20.0], [10.0, 30.0, -20.0]],
+            [[10.0, 0.0, -20.0], [10.0, 0.0, 20.0], [10.0, 30.0, 20.0]],
         ])
         .collect();
     let world = body_world(faces);
@@ -331,12 +331,12 @@ fn raised_riser(height: f32, end: f32) -> CollisionWorld {
         ],
         [
             [10.0, 0.0, -20.0],
-            [10.0, height, -20.0],
             [10.0, height, 20.0],
+            [10.0, height, -20.0],
         ],
-        [[10.0, 0.0, -20.0], [10.0, height, 20.0], [10.0, 0.0, 20.0]],
-        [[end, 0.0, -20.0], [end, height, 20.0], [end, height, -20.0]],
-        [[end, 0.0, -20.0], [end, 0.0, 20.0], [end, height, 20.0]],
+        [[10.0, 0.0, -20.0], [10.0, 0.0, 20.0], [10.0, height, 20.0]],
+        [[end, 0.0, -20.0], [end, height, -20.0], [end, height, 20.0]],
+        [[end, 0.0, -20.0], [end, height, 20.0], [end, 0.0, 20.0]],
     ]);
     CollisionWorld::new(faces)
         .unwrap()

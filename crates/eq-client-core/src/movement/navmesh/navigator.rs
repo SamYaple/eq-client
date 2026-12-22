@@ -272,7 +272,7 @@ fn legs(
             Crossing::Swim { .. } => (),
             Crossing::Ledge { start, end } => {
                 legs.extend(stretch(from, start, &portals));
-                let up = end.y > start.y;
+                let up = end.y - start.y > MAX_GROUNDED_STEP;
                 legs.push(Leg {
                     to: end,
                     drop: !up,

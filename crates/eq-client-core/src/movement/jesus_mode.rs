@@ -216,8 +216,8 @@ mod tests {
     #[test]
     fn jesus_mode_native_sphere_keeps_walls_and_submerged_recovery() {
         let wall = [
-            [[3.0, -1.0, -8.0], [3.0, 8.0, -8.0], [3.0, 8.0, 8.0]],
-            [[3.0, -1.0, -8.0], [3.0, 8.0, 8.0], [3.0, -1.0, 8.0]],
+            [[3.0, -1.0, -8.0], [3.0, 8.0, 8.0], [3.0, 8.0, -8.0]],
+            [[3.0, -1.0, -8.0], [3.0, -1.0, 8.0], [3.0, 8.0, 8.0]],
         ];
         let world = native_body(
             CollisionWorld::new(banks().chain(wall))
@@ -363,8 +363,8 @@ mod tests {
     #[test]
     fn jesus_mode_keeps_solid_support_and_collision() {
         let wall = [
-            [[3.0, -1.0, -8.0], [3.0, 8.0, -8.0], [3.0, 8.0, 8.0]],
-            [[3.0, -1.0, -8.0], [3.0, 8.0, 8.0], [3.0, -1.0, 8.0]],
+            [[3.0, -1.0, -8.0], [3.0, 8.0, 8.0], [3.0, 8.0, -8.0]],
+            [[3.0, -1.0, -8.0], [3.0, -1.0, 8.0], [3.0, 8.0, 8.0]],
         ];
         let world = CollisionWorld::new(banks().chain(wall).chain(floor(5.0, 7.0, 3.0)))
             .unwrap()

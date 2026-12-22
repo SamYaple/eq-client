@@ -463,7 +463,7 @@ impl PolygonSearch {
     fn takes(&self, link: &LedgeLink) -> bool {
         let raised = link.start.with_y(link.end.y);
         self.ledges.take(link.rise())
-            && (link.rise() <= 0.0 || self.areas.ducked(raised, link.end) <= 0.0)
+            && (!link.climbs() || self.areas.ducked(raised, link.end) <= 0.0)
     }
 
     /// The moves off polygon `at` by other ways than its shared edges.

@@ -319,6 +319,11 @@ impl LedgeLink {
     fn rise(&self) -> f32 {
         self.end.y - self.start.y
     }
+
+    /// Whether it goes up more than a step.
+    fn climbs(&self) -> bool {
+        self.rise() > super::MAX_GROUNDED_STEP
+    }
 }
 
 /// A short walk from `start` on polygon `from` to `end` on polygon `to` over a
@@ -420,11 +425,11 @@ impl NavMesh {
             // off or climb, every size can, and each way is tried again from
             // the real feet.
             let (ledges, refused) =
-                ledges::links(&mesh, &world, settings.sizes, threads, cancelled)?;
+                ledges::links(&mesh, &walking, settings.sizes, threads, cancelled)?;
             report.refused_stretches += refused;
             links = ledges;
         }
-        report.climbs = links.iter().filter(|link| link.rise() > 0.0).count();
+        report.climbs = links.iter().filter(|link| link.climbs()).count();
         report.drop_links = links.len() - report.climbs;
         report.drop_elapsed = started.elapsed();
         report.elapsed += report.drop_elapsed;

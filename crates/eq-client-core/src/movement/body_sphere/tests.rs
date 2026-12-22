@@ -1,8 +1,8 @@
 use super::*;
 fn wall(x: f32) -> CollisionWorld {
     CollisionWorld::new([
-        [[x, -100.0, -100.0], [x, 100.0, -100.0], [x, 100.0, 100.0]],
-        [[x, -100.0, -100.0], [x, 100.0, 100.0], [x, -100.0, 100.0]],
+        [[x, -100.0, -100.0], [x, 100.0, 100.0], [x, 100.0, -100.0]],
+        [[x, -100.0, -100.0], [x, -100.0, 100.0], [x, 100.0, 100.0]],
     ])
     .unwrap()
 }
@@ -118,4 +118,43 @@ fn ordinary_clearance_uses_the_sphere_while_swim_keeps_its_existing_separate_sha
             .is_some_and(|distance| distance < 0.0)
     );
     assert!(world.swim_clearance(Vec3::X * 9.0, 7.0).is_none());
+}
+
+/// The wall at `x` with its front to the other side.
+fn wall_from_behind(x: f32) -> CollisionWorld {
+    let faces = [
+        [[x, -100.0, -100.0], [x, 100.0, -100.0], [x, 100.0, 100.0]],
+        [[x, -100.0, -100.0], [x, 100.0, 100.0], [x, -100.0, 100.0]],
+    ];
+    CollisionWorld::new(faces).unwrap()
+}
+
+#[test]
+fn a_wall_with_one_side_stops_the_program_s_body_from_that_side_alone() {
+    let sphere = |world: CollisionWorld| world.with_body_sphere(BodySphere::new(2.0, 3.0, 2.0));
+    let capsule = |world: CollisionWorld| world.with_low_clearance(1.9);
+    let on = Vec3::X * 20.0;
+    for body in [
+        &sphere as &dyn Fn(CollisionWorld) -> CollisionWorld,
+        &capsule,
+    ] {
+        let [front, behind] = [wall(10.0), wall_from_behind(10.0)].map(body);
+        assert!(front.first_contact(Vec3::ZERO, on, 7.0).is_some());
+        assert!(behind.first_contact(Vec3::ZERO, on, 7.0).is_none());
+        // The other way round, past it.
+        assert!(front.first_contact(on, -on, 7.0).is_none());
+        assert!(behind.first_contact(on, -on, 7.0).is_some());
+        // Its middle behind the face already, the rest of it still in front:
+        // nothing holds it on the way through, or on the way back.
+        for (world, from) in [(&front, 10.5), (&behind, 9.5)] {
+            let from = Vec3::X * from;
+            assert!(world.first_contact(from, on, 7.0).is_none());
+            assert!(world.first_contact(from, -on, 7.0).is_none());
+        }
+    }
+    // The capsule of the older client is this client's own body, and meets
+    // both sides.
+    let [front, behind] = [wall(10.0), wall_from_behind(10.0)];
+    assert!(front.first_contact(Vec3::ZERO, on, 7.0).is_some());
+    assert!(behind.first_contact(Vec3::ZERO, on, 7.0).is_some());
 }

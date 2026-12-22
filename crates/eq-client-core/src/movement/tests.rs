@@ -140,6 +140,15 @@ fn a_contact_names_the_nearest_door_carrier_or_nothing() {
 }
 
 #[test]
+fn a_doors_nearest_point_lies_on_its_leaf() {
+    let mut world = CollisionWorld::new(floor(0.0)).unwrap();
+    world.set_door_obstacles(vec![(7, wall(8.0))]);
+    let near = world.door_point(7, Vec3::new(3.0, 2.0, 1.0)).unwrap();
+    assert!(near.distance(Vec3::new(8.0, 2.0, 1.0)) < 1e-4, "{near}");
+    assert_eq!(world.door_point(8, Vec3::ZERO), None);
+}
+
+#[test]
 fn object_passthrough_filters_closed_doors_while_preserving_lifts_carriers_and_terrain() {
     let mut world = CollisionWorld::new(floor(0.0)).unwrap();
     world.set_door_obstacles(vec![(1, wall(4.0)), (2, wall(9.0))]);

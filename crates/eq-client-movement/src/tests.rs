@@ -3337,14 +3337,14 @@ fn rim_pool(rim: f32) -> CollisionWorld {
     triangles.extend(quad(
         [0.0, rim, -200.0],
         [0.0, rim, 200.0],
-        [200.0, rim, 200.0],
-        [200.0, rim, -200.0],
+        [300.0, rim, 200.0],
+        [300.0, rim, -200.0],
     ));
     triangles.extend(quad(
         [0.0, -8.0, -200.0],
-        [0.0, rim, -200.0],
-        [0.0, rim, 200.0],
         [0.0, -8.0, 200.0],
+        [0.0, rim, 200.0],
+        [0.0, rim, -200.0],
     ));
     CollisionWorld::new(triangles)
         .unwrap()
@@ -3550,6 +3550,8 @@ fn a_swimmer_with_the_programs_body_climbs_a_bank_it_meets_at_an_angle() {
     // not end its rise. The session bounds each push off the bank. The body
     // is dry on most frames of a slide, so the hop has to be tried on every
     // wet one: tried once a sample, some of these starts slid by for seconds.
+    // A swimmer who misses one meets the bank again some 15 samples on; the
+    // unluckiest of these starts needs a fifth.
     let radius = 1.78;
     let world = rim_pool(2.2)
         .with_body_sphere(eq_client_core::movement::BodySphere::new(radius, 3.75, 1.9))
@@ -3575,7 +3577,7 @@ fn a_swimmer_with_the_programs_body_climbs_a_bank_it_meets_at_an_angle() {
                     Vec3::new(-off, -3.9, 0.0),
                     heading,
                     (Some(WET_SWIMMER), pitch),
-                    60,
+                    75,
                 )
                 .unwrap_or_else(|error| panic!("{heading} {pitch} {off}: {error}"));
                 assert!(

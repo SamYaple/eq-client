@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Walls that can be walked through from behind in the original now let you through here too, as at the wings of Howling Stones. Scripted walks and the way to a place picked on the map use them as well."

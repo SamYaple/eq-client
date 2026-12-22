@@ -1,11 +1,14 @@
 //! Rigid placements of shared solid geometry; moving a placement keeps its BVH.
-use super::CollisionMesh;
+use super::{CollisionMesh, facing::Facing};
 use glam::{Quat, Vec3};
 use parry3d::{
     bounding_volume::Aabb,
     math::{Pose, Rotation, Vector},
-    query::{Ray, RayCast, ShapeCastHit, ShapeCastOptions, Unsupported, cast_shapes},
-    shape::{Capsule, Shape, TriMesh},
+    query::{
+        DefaultQueryDispatcher, Ray, RayCast, ShapeCastHit, ShapeCastOptions, Unsupported,
+        cast_shapes,
+    },
+    shape::{Capsule, CompositeShape, CompositeShapeRef, Shape, TriMesh},
 };
 use std::sync::Arc;
 
@@ -191,6 +194,27 @@ impl<'a> Surface<'a> {
         }
         Ok(nearest)
     }
+
+    /// The first face `shape` meets from its front.
+    pub(super) fn cast_facing(
+        self,
+        pose: &Pose,
+        velocity: Vector,
+        shape: &dyn Shape,
+        options: ShapeCastOptions,
+    ) -> Option<ShapeCastHit> {
+        let relative = self.pose.inv_mul(pose);
+        let along = self.pose.rotation.inverse() * velocity;
+        let facing = Facing {
+            mesh: self.mesh,
+            from: relative.translation,
+            along,
+        };
+        CompositeShapeRef(&facing as &dyn CompositeShape)
+            .cast_shape(&DefaultQueryDispatcher, &relative, along, shape, options)
+            .map(|(_, hit)| hit.swapped())
+    }
+
     pub(super) fn minimum_y(self) -> f32 {
         if self.pose == Pose::IDENTITY {
             return self.mesh.local_aabb().mins.y;

@@ -95,10 +95,11 @@ fn ordinary_moving_targets_keep_direct_pursuit_without_a_search() {
     }
 }
 
-/// Follow the actual production chase decision; use collision walking
-/// for the grounded fixture's samples, never teleport over a route leg.
+/// Follow the actual production chase decision; walk the grounded fixture's
+/// samples as the body the route is checked with, never teleport over a leg.
 fn follow(from: Vec3, goal: Vec3, limit: usize) -> (Vec3, f32, bool) {
     let collision = village(true);
+    let walker = eq_client_movement::body_model::route_world(InstalledClient::Titanium, &collision);
     let (mut online, mut script) = setup(from, goal);
     let target = online.world().spawn(9).unwrap().state.position;
     let mut feet = from;
@@ -125,7 +126,7 @@ fn follow(from: Vec3, goal: Vec3, limit: usize) -> (Vec3, f32, bool) {
         if let Some(toward) = toward {
             let toward = Vec3::from_array(eq_client_core::render_position(toward));
             let delta = (toward - feet).with_y(0.0).clamp_length_max(1.0);
-            feet = collision.step(feet, delta, BODY.height);
+            feet = walker.step(feet, delta, BODY.height);
             assert!(
                 collision.support(feet).is_some(),
                 "fixture stepped off support: {feet:?}"

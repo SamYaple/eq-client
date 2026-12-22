@@ -58,6 +58,12 @@ impl Body {
         self.clears.unwrap_or(super::LIFT)
     }
 
+    /// Whether it meets faces from their front alone: the program's own body,
+    /// or the capsule that stands for it.
+    pub(super) const fn one_sided(self) -> bool {
+        self.sphere.is_some() || self.clears.is_some()
+    }
+
     /// The height a capsule query and the carrier filter use.
     pub(super) fn height_or(self, given: f32) -> f32 {
         self.height.unwrap_or(given)
