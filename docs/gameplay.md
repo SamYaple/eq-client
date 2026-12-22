@@ -615,8 +615,8 @@ interrupt a cast. The cast timer estimates progress while the server reports
 the result. On P99 and Titanium EQEmu, Bards can type `/stopsong` during a
 song's cast or while the song is pulsing. The next gem or item can go at once,
 as in the original, without waiting for the server to answer the stop. If you
-stop a song, sing the same one again and miss a note right away, casting can
-stay held for up to a second. Song buffs and gem timers follow the
+stop a song, sing the same one again within a second and miss a note, the gems
+stay held for up to a second longer. Song buffs and gem timers follow the
 server's updates. On P99 and Titanium EQEmu, a song with no recast time can
 be played again when it stops. Stock Titanium clears shared recovery for Bard
 songs. When either server interrupts a Bard's song or cast, its line shows in the
