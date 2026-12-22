@@ -173,15 +173,18 @@ impl InventoryState {
         }
     }
 
-    /// An item used while a cast holds it back goes nowhere. The Titanium
-    /// program says so only to a Bard (0x51a2e1); for any other class it
-    /// returns with no line (0x51a2f5, 0x51a316).
+    /// An item used while a cast or a Bard's song holds it back goes
+    /// nowhere. The Titanium program says so only to a Bard (0x51a306); for
+    /// any other class it returns with no line (0x51a316).
     fn refuse_during_cast(
         &mut self,
         world: &eq_client_core::world::ClientWorld,
         slot: InventorySlot,
     ) {
-        info!("Item use in slot {} not sent: a cast is under way", slot.0);
+        info!(
+            "Item use in slot {} not sent: a cast or song is under way",
+            slot.0
+        );
         if world
             .player()
             .is_some_and(|player| player.class == Some(BARD))
@@ -197,13 +200,12 @@ impl InventoryState {
         (online, spells): (&OnlineState, &crate::spellbook::SpellNames),
         sender: &Outbox,
         target: Option<u16>,
-        casting: bool,
         before: impl FnOnce() -> Vec<eq_client_core::chat::ChatLine>,
     ) {
         if online.world().ability_reply_pending() {
             return;
         }
-        if casting {
+        if online.world().casting().holds_item_use() {
             self.refuse_during_cast(online.world(), slot);
             return;
         }

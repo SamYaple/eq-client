@@ -253,7 +253,8 @@ pub struct Casting {
     pub pending: Option<u32>,
     /// The song a Bard is singing, as the session tells it under the
     /// Titanium program's rules (`eq_network_game::spells::CastAnswer::Singing`, read R49-21).
-    /// While its own cast is the one under way, nothing else waits on it.
+    /// While its own cast is the one under way, only an item's click effect
+    /// waits on it ([`Casting::holds_item_use`]).
     pub singing: Option<u32>,
     /// A Bard's `/melody` list (read R49-33 c); each admission starts with
     /// none.
@@ -306,11 +307,19 @@ impl Casting {
 
     /// Whether a cast is under way that holds other actions back: one
     /// awaiting the server's answer, or one in progress that isn't the
-    /// song a Bard is singing. The program holds nothing because of a song
-    /// (read R49-21d); an item cast alongside one holds as any cast.
+    /// song a Bard is singing. The program holds none of these actions
+    /// because of a song (read R49-21d).
     #[must_use]
     pub fn holds_actions(&self) -> bool {
         self.unanswered() || self.casting_other_than_song()
+    }
+
+    /// Whether an item's click effect is held back: by whatever holds other
+    /// actions, and by a Bard's song for as long as it is up, between its
+    /// pulses too. The program tests for any spell held (0x51a2f5).
+    #[must_use]
+    pub fn holds_item_use(&self) -> bool {
+        self.holds_actions() || self.singing.is_some()
     }
 
     fn casting_other_than_song(&self) -> bool {

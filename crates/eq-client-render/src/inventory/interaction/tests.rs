@@ -161,7 +161,6 @@ fn an_item_use_carries_the_song_test_for_its_spell_and_the_players_class() {
             (online, &spells),
             &sender,
             None,
-            false,
             Vec::new,
         );
         let ClientCommand::Inventory(Stamped {
@@ -173,6 +172,23 @@ fn an_item_use_carries_the_song_test_for_its_spell_and_the_players_class() {
         };
         assert_eq!(request.installed_class_spell, class_spell, "{level:?}");
     }
+}
+
+/// The session settles a refused item use's own hold.
+fn use_settled(online: &mut OnlineState, request_id: u64) {
+    use eq_client_core::{CastAnswer, CastProducerKey, CastProducerOutcome, WorldEvent};
+    testing::news(
+        online,
+        [WorldEvent::CastAnswer(Admitted {
+            session_id: 9,
+            event: CastAnswer::ProducerSettled {
+                producer: CastProducerKey::ItemUse { request_id },
+                outcome: CastProducerOutcome::Refused {
+                    reason: "Synthetic rejection".into(),
+                },
+            },
+        })],
+    );
 }
 
 #[test]
@@ -201,23 +217,24 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     let (sender, receiver) = std::sync::mpsc::sync_channel(2);
     let sender = crate::outbox::Outbox::new(Some(sender));
     let spells = crate::spellbook::SpellNames::default();
-    let used = |state: &mut InventoryState, online: &OnlineState, target, casting| {
+    let used = |state: &mut InventoryState, online: &OnlineState, target| {
         state.use_slot(
             InventorySlot(13),
             (online, &spells),
             &sender,
             target,
-            casting,
             Vec::new,
         );
     };
-    used(state, online, None, true);
+    testing::pending_cast(online, Some(73));
+    used(state, online, None);
     assert!(receiver.try_recv().is_err());
     assert_eq!(state.refused, Vec::<String>::new());
     assert!(state.refused_line.is_none());
-    used(state, online, Some(65500), false);
+    testing::pending_cast(online, None);
+    used(state, online, Some(65500));
     assert!(receiver.try_recv().is_err());
-    used(state, online, None, false);
+    used(state, online, None);
     let ClientCommand::Inventory(Stamped {
         stamp,
         command: InventoryCommand::Use(request),
@@ -231,11 +248,11 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     assert_eq!(request.command.revision, before.revision());
     assert_eq!(request.command.target_id, own_id);
     assert_eq!(online.world().inventory(), &before);
-    used(state, online, None, false);
+    used(state, online, None);
     assert!(receiver.try_recv().is_err());
     // Elapsing the rate limit cannot replace a request awaiting worker feedback.
     state.actions.last_use = Instant::now().checked_sub(std::time::Duration::from_secs(2));
-    used(state, online, None, false);
+    used(state, online, None);
     assert!(receiver.try_recv().is_err());
     assert_eq!(
         state.actions.pending_use,
@@ -243,7 +260,7 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     );
     state.item_use_result(8, request.command.request_id, None, true);
     state.item_use_result(9, request.command.request_id + 1, None, true);
-    used(state, online, None, false);
+    used(state, online, None);
     assert!(receiver.try_recv().is_err());
     state.item_use_result(
         9,
@@ -251,7 +268,8 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
         Some("Synthetic rejection".into()),
         true,
     );
-    used(state, online, None, false);
+    use_settled(online, request.command.request_id);
+    used(state, online, None);
     let ClientCommand::Inventory(Stamped {
         command: InventoryCommand::Use(next),
         ..
@@ -266,12 +284,11 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
         (online, &spells),
         &crate::outbox::Outbox::new(None),
         None,
-        false,
         Vec::new,
     );
     assert!(state.actions.last_use.is_none());
     testing::connect(online, false);
-    used(state, online, None, false);
+    used(state, online, None);
     assert!(receiver.try_recv().is_err());
     assert_eq!(online.world().inventory(), &before);
 }

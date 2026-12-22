@@ -1546,7 +1546,8 @@ fn the_song_a_bard_sings_holds_nothing_back_but_another_cast_does() {
     );
     assert_eq!(world.casting().singing, Some(42));
     assert!(!world.casting().holds_actions());
-    // An item cast alongside the song holds as any cast.
+    assert!(world.casting().holds_item_use());
+    // Another cast alongside the song holds as any cast.
     game(
         &mut world,
         WorldEvent::CastAnswer(Admitted {

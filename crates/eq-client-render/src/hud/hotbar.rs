@@ -835,7 +835,6 @@ pub(crate) fn item_actions(
             (&online, &spells),
             &sender,
             online.world().target().selected,
-            online.world().casting().holds_actions(),
             || {
                 crate::invisibility::drop_before_cast(
                     online.world(),

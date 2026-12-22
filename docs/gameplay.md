@@ -558,6 +558,9 @@ server's updates. On P99 and Titanium EQEmu, a song with no recast time can
 be played again when it stops. Stock Titanium clears shared recovery for Bard
 songs. When either server interrupts a Bard's song or cast, its line shows in the
 song colour and follows the Bard songs filter, like the song stop line.
+While a song is up, using an item's click effect is refused with the official
+client's line about stopping the song. Food, drink, poison, books, bags and
+item moves still work.
 
 On P99 and Titanium EQEmu, a bash from a player, or a kick from a Warrior above
 level 54, can also stun you or interrupt your cast or song on your side alone,

@@ -2164,8 +2164,8 @@ fn usable_hotbuttons_keep_gem_and_item_cast_refusals_and_never_replay_them() {
 }
 
 #[test]
-fn a_bards_item_hotbutton_during_a_cast_says_to_stop_singing() {
-    for mouse in [false, true] {
+fn a_bards_item_hotbutton_during_a_cast_or_a_song_says_to_stop_singing() {
+    for (mouse, song) in [(false, false), (false, true), (true, false), (true, true)] {
         let (mut app, receiver, cell) = casting_hotbar_fixture(false, false);
         let mut bard = caster();
         bard.class = Some(8);
@@ -2178,6 +2178,16 @@ fn a_bards_item_hotbutton_during_a_cast_says_to_stop_singing() {
                 duration_ms: 10000,
             },
         );
+        if song {
+            testing::news(
+                &mut online(&mut app),
+                [WorldEvent::CastAnswer(Admitted {
+                    session_id: 8,
+                    event: CastAnswer::Singing { spell_id: Some(73) },
+                })],
+            );
+            assert!(!world(&app).casting().holds_actions());
+        }
         app.insert_resource(messages::Messages::parse(
             "EQST0002\n0 0\n12082 Synthetic song line\n",
         ))

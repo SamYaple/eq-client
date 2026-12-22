@@ -159,10 +159,9 @@ impl InventoryState {
         online: (&super::online::OnlineState, &crate::spellbook::SpellNames),
         sender: &crate::outbox::Outbox,
         target: Option<u16>,
-        casting: bool,
         before: impl FnOnce() -> Vec<eq_client_core::chat::ChatLine>,
     ) {
-        self.use_slot(slot, online, sender, target, casting, before);
+        self.use_slot(slot, online, sender, target, before);
     }
     /// Ends the split, and the bank's tab with the bank, as the bank opens or
     /// closes.
@@ -345,7 +344,7 @@ struct ProgramLine {
     colour: u32,
 }
 
-/// Said to a Bard who uses an item during a cast (0x51a2e1).
+/// Said to a Bard who uses an item during a cast or a song (0x51a306).
 const STOP_SINGING: ProgramLine = ProgramLine {
     string_id: 12082,
     words: "You must stop singing to cast this spell!",
@@ -532,13 +531,11 @@ fn use_clicked(
     spells: &crate::spellbook::SpellNames,
     settings: &crate::ViewerSettings,
 ) {
-    let casting = online.world().casting().holds_actions();
     state.use_slot(
         slot,
         (online, spells),
         sender,
         online.world().target().selected,
-        casting,
         || {
             super::invisibility::drop_before_cast(
                 online.world(),
@@ -577,7 +574,7 @@ fn right_click(
     } else if poison || meal {
         casting.holds_actions()
     } else {
-        // A click effect meets the same hold in `InventoryState::use_slot`,
+        // A click effect meets its own hold in `InventoryState::use_slot`,
         // which answers for it.
         false
     };
