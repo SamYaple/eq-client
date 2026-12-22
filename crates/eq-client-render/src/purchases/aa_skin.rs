@@ -75,6 +75,9 @@ impl Rows {
 #[derive(Clone, Copy, Component)]
 pub(crate) enum Words {
     Unspent,
+    /// The points spent, as the skin's own label beside it says (labelled
+    /// departure `aa-points-spent`: the original prints the character's
+    /// level there, 0x4d1484).
     Spent,
     Split,
     Description,
@@ -96,7 +99,7 @@ pub(crate) fn label(window: &mut ChildSpawnerCommands, label: &Label, inside: &A
         Some("TotalCount") => Words::Spent,
         Some("ExpCount") => Words::Split,
         // Monster missions and reuse countdowns have no presentation here.
-        Some("MonsterLabel" | "Timer") => return true,
+        Some("MonsterLabel" | "AAW_LoadSaveLabel" | "Timer") => return true,
         _ => return false,
     };
     skinned::aligned(
@@ -237,7 +240,7 @@ pub(crate) fn fill(
     for (field, mut text) in &mut fields {
         let value = match field {
             Words::Unspent => aa.unspent().map(|p| p.to_string()),
-            Words::Spent => aa.points().map(|p| p.aapoints_spent.to_string()),
+            Words::Spent => aa.spent().map(|p| p.to_string()),
             Words::Split => aa.progress().map(|p| format!("{}%", p.percentage)),
             Words::Description => {
                 let description = state
@@ -332,5 +335,13 @@ impl crate::skinned::SkinWindow for Skin {
             "DoneButton" => crate::skinned::closes(owner),
             _ => Bound::nothing(),
         })
+    }
+
+    /// Load and Save lie where the skin also has "Exp to AA" and its
+    /// buttons. The original shows them only while the player is a monster
+    /// in a mission, which this client has not, and the others only while
+    /// not (0x4d1484).
+    fn leaves_out(&self, id: &str) -> bool {
+        matches!(id, "AAW_LoadButton" | "AAW_SaveButton")
     }
 }

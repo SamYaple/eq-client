@@ -60,6 +60,8 @@ pub struct State {
     /// The latest unspent points, from the profile's points or the latest
     /// experience update, whichever came last.
     unspent: Option<u32>,
+    /// The points spent, from the profile or the latest list of owned ranks.
+    spent: Option<u32>,
     timers: BTreeMap<u32, Timer>,
     mac_ranks: Option<MacRanks>,
     mac_selections: Option<Vec<MacRank>>,
@@ -95,6 +97,14 @@ impl State {
                         selected.len() <= eq_network_game::alternate_advancement::SELECTION_SLOTS
                     })
                     .cloned();
+                // The profile's selections carry ranks, not costs, but its
+                // points follow them. After that each comes from
+                // `OP_RespondAA`, which gives every rank's total cost.
+                self.spent = self.selections.as_ref().map(|owned| {
+                    owned
+                        .iter()
+                        .fold(0, |sum, rank| rank.value.saturating_add(sum))
+                });
             }
             Update::Definition { id, rank } => {
                 self.definitions.remove(id);
@@ -114,6 +124,7 @@ impl State {
             // Points, experience and timers change none of the effects.
             Update::Points(points) => {
                 self.unspent = points.as_ref().map(|points| points.aapoints);
+                self.spent = points.as_ref().map(|points| points.aapoints_spent);
                 self.points.clone_from(points);
             }
             Update::Progress(progress) => {
@@ -378,6 +389,13 @@ impl State {
     #[must_use]
     pub const fn unspent(&self) -> Option<u32> {
         self.unspent
+    }
+
+    /// The points spent: the profile's count until the server lists the
+    /// owned ranks again, as after a purchase, then what those cost in all.
+    #[must_use]
+    pub const fn spent(&self) -> Option<u32> {
+        self.spent
     }
 
     /// The latest reuse timer of each timer id, as sent; no arithmetic.
@@ -844,6 +862,42 @@ mod tests {
         state.apply(&Update::DefinitionsUnknown);
         assert!(state.definition(10).is_none());
         assert_eq!(trainable(&state), [] as [u32; 0]);
+    }
+
+    #[test]
+    fn points_spent_follow_the_owned_ranks_the_server_lists_after_the_profile() {
+        let mut state = State::default();
+        assert_eq!(state.spent(), None);
+        let owned = |ranks: &[(u32, u32)]| {
+            Update::Selections(Some(
+                ranks
+                    .iter()
+                    .map(|&(id, value)| Selection { id, value })
+                    .collect(),
+            ))
+        };
+        // The profile's selections carry ranks. Its points come right after.
+        state.apply(&owned(&[(10, 3)]));
+        state.apply(&Update::Points(Some(Points {
+            aapoints_spent: 6,
+            aapoints: 5,
+            exp_aa: 0,
+        })));
+        assert_eq!(state.spent(), Some(6));
+        // A purchase brings the owned ranks with their total costs, then the
+        // points left.
+        state.apply(&owned(&[(12, 6), (40, 2)]));
+        assert_eq!(state.spent(), Some(8));
+        state.apply(&Update::Progress(Some(Progress {
+            experience: 0,
+            unspent: 3,
+            percentage: 100,
+        })));
+        assert_eq!((state.spent(), state.unspent()), (Some(8), Some(3)));
+        state.apply(&owned(&[]));
+        assert_eq!(state.spent(), Some(0));
+        state.apply(&Update::Selections(None));
+        assert_eq!(state.spent(), None);
     }
 
     #[test]

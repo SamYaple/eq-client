@@ -1112,9 +1112,10 @@ scope ends, the draft keeps its text and link labels as plain text.
 
 Click a rendered entity to target it, or press F1 for yourself. On Titanium
 servers Tab swaps between yourself and your last target: from another target it
-selects you, and from yourself it goes back. **Target Next** and **Target
-Previous** cycle the nearby rendered set. They have no default key on Titanium;
-on Mac-era servers Tab is Target Next. Escape clears the target after
+selects you, and from yourself it goes back to the one Tab last left, not one
+you left with F1 or a click. With no target it selects you. **Target Next** and
+**Target Previous** cycle the nearby rendered set. They have no default key on
+Titanium; on Mac-era servers Tab is Target Next. Escape clears the target after
 higher-priority UI actions. The target panel shows identity and known HP. The
 map's explicit Target button shares these checks; selecting alone does not
 attack or cast.

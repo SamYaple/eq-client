@@ -270,6 +270,69 @@ fn aa_train_caption_tracks_eligibility_and_confirmation_without_artwork() {
     exercise_train_appearance(app, &receiver);
 }
 
+/// Whether the skin's button with this id is drawn.
+fn drawn(app: &mut App, id: &str) -> bool {
+    app.world_mut()
+        .query::<&SkinId>()
+        .iter(app.world())
+        .any(|drawn| drawn.id == id)
+}
+
+fn no_monster_controls(app: &mut App) {
+    for id in ["LessExpButton", "MoreExpButton", "TrainButton"] {
+        assert!(drawn(app, id), "{id}");
+    }
+    assert!(words(app, "Exp to AA"));
+    for id in ["AAW_LoadButton", "AAW_SaveButton"] {
+        assert!(!drawn(app, id), "{id}");
+    }
+    for text in ["Load", "Save", "Monster Abilities", "Monster Points:"] {
+        assert!(!words(app, text), "{text}");
+    }
+}
+
+#[test]
+fn a_monster_s_controls_are_not_drawn_over_the_experience_ones() {
+    let mut xml = XML.to_owned();
+    let mut pieces = String::new();
+    for (id, text) in [
+        ("AAW_LoadButton", "Load"),
+        ("AAW_SaveButton", "Save"),
+        ("LessExpButton", "-"),
+        ("MoreExpButton", "+"),
+    ] {
+        xml = xml.replace("<Screen item", &format!(
+            r#"<Button item="{id}"><ScreenID>{id}</ScreenID><Size><CX>20</CX><CY>20</CY></Size><Text>{text}</Text></Button><Screen item"#
+        ));
+        pieces.extend(["<Pieces>", id, "</Pieces>"]);
+    }
+    for (id, text) in [
+        ("AAW_LoadSaveLabel", "Monster Abilities"),
+        ("MonsterLabel", "Monster Points:"),
+        ("PercentLabel", "Exp to AA"),
+    ] {
+        xml = xml.replace("<Screen item", &format!(
+            r#"<Label item="{id}"><ScreenID>{id}</ScreenID><Size><CX>90</CX><CY>20</CY></Size><Text>{text}</Text></Label><Screen item"#
+        ));
+        pieces.extend(["<Pieces>", id, "</Pieces>"]);
+    }
+    let xml = xml.replace("</Screen>", &(pieces + "</Screen>"));
+    let (mut app, _receiver) = fixture(
+        GameDialect::Titanium,
+        vec![Capability::AlternateAdvancement],
+    );
+    for screen in app
+        .world_mut()
+        .resource_mut::<Screens>()
+        .screens
+        .values_mut()
+    {
+        *screen = Some(self::screen(&xml));
+    }
+    app.update();
+    no_monster_controls(&mut app);
+}
+
 #[test]
 #[ignore = "requires EQ_PROBE_INSTALL with the default and Velious Titanium skins"]
 fn aa_train_caption_and_disabled_art_follow_eligibility_in_both_installed_skins() {
@@ -284,6 +347,8 @@ fn aa_train_caption_and_disabled_art_follow_eligibility_in_both_installed_skins(
             .0
             .eq_directory = Some(directory.clone());
         app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = skin.into();
+        app.update();
+        no_monster_controls(&mut app);
         exercise_train_appearance(app, &receiver);
     }
 }
