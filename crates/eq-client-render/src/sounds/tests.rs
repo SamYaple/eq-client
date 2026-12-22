@@ -81,25 +81,18 @@ fn a_sound_plays_to_its_end_with_or_without_an_audio_output() {
         numbers: "SoundAssets.txt",
     };
     let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin::default(),
-        bevy::audio::AudioPlugin::default(),
-        output::OutputPlugin,
-    ))
-    .init_asset::<SpatialSound>()
-    .init_asset::<crate::zone_audio::MidiMusic>()
-    // The client's clock stands still, so only the end of the sound itself
-    // lets go of its voice.
-    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
-    .insert_resource(Sounds {
-        bank: Some(Arc::new(Mutex::new(
-            SoundBank::open(&folder, files).unwrap(),
-        ))),
-        ..Sounds::default()
-    })
-    .init_resource::<super::super::options::OptionsState>()
-    .add_systems(Update, update);
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), output::OutputPlugin))
+        // The client's clock stands still, so only the end of the sound itself
+        // lets go of its voice.
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+        .insert_resource(Sounds {
+            bank: Some(Arc::new(Mutex::new(
+                SoundBank::open(&folder, files).unwrap(),
+            ))),
+            ..Sounds::default()
+        })
+        .init_resource::<super::super::options::OptionsState>()
+        .add_systems(Update, update);
     app.update();
     for _ in 0..2 {
         app.world_mut()

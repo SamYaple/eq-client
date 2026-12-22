@@ -81,7 +81,7 @@ servers offer the search; P99 does not.
 ## Loot, merchants and tradeskills
 
 - `loot place` uses the corpse item's server place number. Read `place` from the current loot report. If place 0 has been taken and the remaining item is at place 1, use `click("loot", 1)` for the cursor or `right_click("loot", 1)` for inventory. Both require an empty item cursor and retain the chosen destination through NO DROP confirmation.
-- `loot_all`: take all corpse items.
+- `loot_all`: the loot window's **Loot all** button, which takes the corpse's items one after another.
 - `loot_done`: end looting.
 - `merchant_row slot`: select a merchant row.
 - `buy slot` or `sell slot`: buy the merchant slot or sell the inventory slot.

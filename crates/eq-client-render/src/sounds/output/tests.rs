@@ -127,7 +127,7 @@ fn a_lost_device_gives_way_to_the_new_default_and_sounds_go_on() {
     let mut now = gone + TICK;
     while keeper.stream.is_none() {
         now += TICK;
-        assert!(now < start + LOOK + TICK, "no device was opened");
+        assert!(now < gone + LOOK + TICK * 2, "no device was opened");
         keeper.step(now);
     }
     assert_eq!(*desk.opened.borrow(), [1, 2]);
@@ -177,8 +177,35 @@ fn a_device_that_does_not_open_or_stay_is_tried_calmly() {
     let flaky = Desk::default();
     flaky.default.set(Some(1));
     flaky.flaky.set(true);
-    assert_eq!(five_minutes(&flaky), 150);
+    assert_eq!(five_minutes(&flaky), 8);
     assert_eq!(five_minutes(&Desk::default()), 0, "there is none to try");
+}
+
+#[test]
+fn a_lost_device_opens_the_new_default_at_once_and_only_once() {
+    let desk = Desk::default();
+    desk.default.set(Some(1));
+    let (mut keeper, start) = keeper(&desk);
+    let lose = |keeper: &Keeper<&Desk>| {
+        let speaker = keeper.stream.as_ref().unwrap();
+        speaker.lost.store(true, Ordering::Relaxed);
+    };
+    keeper.step(start);
+    // Lost between two looks at the default.
+    let gone = start + LOOK * 8 + TICK;
+    keeper.step(start + LOOK * 8);
+    lose(&keeper);
+    desk.default.set(Some(2));
+    keeper.step(gone);
+    assert_eq!(*desk.opened.borrow(), [1, 2]);
+    // The same device lost and back, as when its driver starts again.
+    let again = gone + LOOK * 8 + TICK;
+    keeper.step(gone + LOOK * 8);
+    lose(&keeper);
+    for tick in 0..200 {
+        keeper.step(again + TICK * tick);
+    }
+    assert_eq!(*desk.opened.borrow(), [1, 2, 2]);
 }
 
 #[test]

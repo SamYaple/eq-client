@@ -640,20 +640,19 @@ pub(crate) struct SoundsPlugin;
 
 impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(output::OutputPlugin)
-            .add_systems(
-                Update,
-                load.after(crate::spell_effects::load)
-                    .in_set(crate::Stage::Receive),
-            )
-            .add_systems(
-                Update,
-                (doors::tick, update, combat::ambient::update)
-                    .chain()
-                    .after(crate::spell_effects::actor::update)
-                    .before(crate::zone_audio::update)
-                    .in_set(crate::Stage::Present),
-            );
+        app.add_systems(
+            Update,
+            load.after(crate::spell_effects::load)
+                .in_set(crate::Stage::Receive),
+        )
+        .add_systems(
+            Update,
+            (doors::tick, update, combat::ambient::update)
+                .chain()
+                .after(crate::spell_effects::actor::update)
+                .before(crate::zone_audio::update)
+                .in_set(crate::Stage::Present),
+        );
     }
 }
 

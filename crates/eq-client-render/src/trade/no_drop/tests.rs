@@ -338,6 +338,10 @@ fn taking_all_leaves_an_item_that_asks_and_keeps_the_window() {
     let (mut app, sent) = app(item(true, false), LootNoDrop::AskUnusable);
     click(&mut app, Action::TakeAll);
     app.update();
+    app.update();
+    let said = lines(&app);
+    let left = said.iter().filter(|line| *line == super::super::ASKS_FIRST);
+    assert_eq!(left.count(), 1, "{said:?}");
     assert!(sent.try_recv().is_err());
     assert_eq!(asked(&app), None);
     assert!(!app.world().resource::<TradeState>().loot_all);

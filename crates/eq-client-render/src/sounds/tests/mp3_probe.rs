@@ -48,20 +48,15 @@ fn named_mp3_attaches_finishes_and_resets() {
     std::fs::write(folder.join("Probe.MP3"), mp3_silence(100)).unwrap();
 
     let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin::default(),
-        bevy::audio::AudioPlugin::default(),
-        output::OutputPlugin,
-    ))
-    .insert_resource(crate::ViewerSettings(crate::ViewerConfig {
-        eq_directory: Some(folder),
-        installed_client: eq_client_assets::ui::InstalledClient::Titanium,
-        ..default()
-    }))
-    .init_resource::<Sounds>()
-    .init_resource::<crate::options::OptionsState>()
-    .add_systems(Update, (load, update).chain());
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), output::OutputPlugin))
+        .insert_resource(crate::ViewerSettings(crate::ViewerConfig {
+            eq_directory: Some(folder),
+            installed_client: eq_client_assets::ui::InstalledClient::Titanium,
+            ..default()
+        }))
+        .init_resource::<Sounds>()
+        .init_resource::<crate::options::OptionsState>()
+        .add_systems(Update, (load, update).chain());
 
     app.update();
     let cue = Cue::File("PROBE.mp3".into());

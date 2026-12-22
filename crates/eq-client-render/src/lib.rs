@@ -493,14 +493,11 @@ fn assemble(
             .set(bevy::log::LogPlugin {
                 custom_layer: |app| Some(exit_log::log_layers(app)),
                 ..default()
-            }),
+            })
+            // Bevy's audio stays with the device it opened at the start.
+            .disable::<bevy::audio::AudioPlugin>()
+            .add(sounds::output::OutputPlugin),
     ));
-    // The zones' music plays through a synthesizer on the player's SoundFont.
-    {
-        use bevy::audio::AddAudioSource as _;
-        app.add_audio_source::<zone_audio::MidiMusic>()
-            .add_audio_source::<sounds::realism::SpatialSound>();
-    }
     if let Some(build) = app.world().resource::<ViewerSettings>().0.build_identity {
         info!(build, "Client build identity");
     }

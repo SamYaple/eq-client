@@ -17,7 +17,8 @@ No official program text or captured packets are fixtures.
 
 `LootContinuation` selects the supported reply boundary by client generation.
 Titanium retains the existing `TakenReply` loop. EQMac uses `Manual`: the
-generic window omits Loot all, the action entry refuses a bulk request, and
+generic window omits Loot all, the skinned one's says to take items one by
+one, the action entry refuses a bulk request, and
 the actual automatic command loop independently refuses it. Skinned or
 scripted UI actions pass through the same input guard. Individual item
 requests continue after a matching receipt, with delivery still unconfirmed

@@ -1259,3 +1259,42 @@ fn a_vertical_layout_box_stacks_its_pieces_and_the_last_takes_what_is_left() {
         );
     }
 }
+
+/// The files of a skin are one namespace: a window finds a picture that only
+/// another window's file defines, and the shared files win over both.
+#[test]
+fn a_window_finds_a_picture_another_window_of_the_skin_defines() {
+    let install = std::env::temp_dir().join(format!("eq-client-sidl-one-{}", std::process::id()));
+    let skin = install.join("uifiles").join("default");
+    std::fs::create_dir_all(&skin).unwrap();
+    let picture = |name: &str, texture: &str| {
+        format!(
+            r#"<Ui2DAnimation item="{name}"><Frames><Texture>{texture}</Texture><Location><X>0</X><Y>0</Y></Location><Size><CX>9</CX><CY>9</CY></Size></Frames></Ui2DAnimation>"#
+        )
+    };
+    let write = |file: &str, body: &str| {
+        std::fs::write(skin.join(file), format!("<XML>{body}</XML>")).unwrap();
+    };
+    write(
+        "EQUI.xml",
+        "<Composite><Include>EQUI_Animations.xml</Include><Include>EQUI_Shop.xml</Include>
+        <Include>EQUI_Broken.xml</Include><Include>EQUI_Gone.xml</Include></Composite>",
+    );
+    write("EQUI_Animations.xml", &picture("A_Both", "shared.tga"));
+    write("EQUI_Templates.xml", "");
+    write(
+        "EQUI_Shop.xml",
+        &(picture("A_ShopDone", "shop.tga") + &picture("A_Both", "shop.tga")),
+    );
+    write("EQUI_Broken.xml", "<Ui2DAnimation");
+    let library = Library::read(&install, "default").unwrap();
+    let texture = |name: &str| library.named_piece(name).map(|piece| piece.texture);
+    assert_eq!(texture("A_ShopDone").as_deref(), Some("shop.tga"));
+    assert_eq!(texture("A_Both").as_deref(), Some("shared.tga"));
+    // A skin without an index still has the shared files' pictures.
+    std::fs::remove_file(skin.join("EQUI.xml")).unwrap();
+    let library = Library::read(&install, "default").unwrap();
+    assert!(library.named_piece("A_Both").is_some());
+    assert_eq!(library.named_piece("A_ShopDone"), None);
+    std::fs::remove_dir_all(&install).unwrap();
+}

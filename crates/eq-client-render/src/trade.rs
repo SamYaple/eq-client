@@ -25,6 +25,7 @@ use eq_client_core::{
 use super::windows;
 
 mod auto_loot;
+mod loot_all;
 mod loot_clicks;
 pub(crate) mod loot_range;
 mod merchant;
@@ -38,6 +39,8 @@ pub(crate) use merchant::{
 
 /// Why nothing is looted while the cursor holds an item.
 const CURSOR_FULL: &str = "Your cursor must be empty to loot.";
+/// Said as Loot all ends with items on the corpse that it won't take.
+const ASKS_FIRST: &str = "The items left are NO DROP. Click one to loot it.";
 
 /// The open loot and merchant windows: what they show besides the world's
 /// lists, which say what is on the corpse and for sale.
@@ -927,6 +930,7 @@ pub(super) fn input(
         }
         Some((_, None, true)) => {
             trade.loot_all = false;
+            chat.history.push(super::chat::system_line(ASKS_FIRST));
         }
         Some((corpse_id, Some(place), _)) => {
             take_loot(
@@ -1292,13 +1296,21 @@ fn button(parent: &mut ChildSpawnerCommands, action: Action, label: &str) {
 }
 
 /// How the loot and merchant windows bind their skins' buttons: the loot
-/// window's Done ends the loot and Link All composes item links; the
-/// merchant window's Buy and Sell act on what is chosen, one shown at a
-/// time, and its box for the chosen item shows that item's picture. Every
-/// other button is one the client lacks.
+/// window's Done ends the loot, Loot all ([`loot_all`]) takes everything and
+/// Link All composes item links; the merchant window's Buy and Sell act on
+/// what is chosen, one shown at a time, and its box for the chosen item shows
+/// that item's picture. Every other button is one the client lacks.
 pub(crate) struct Skin;
 
 impl crate::skinned::SkinWindow for Skin {
+    /// The original has no Loot all, so its skins' loot windows gain one.
+    fn adapt(&self, screen: &mut eq_client_assets::sidl::Screen) -> bool {
+        if Some(screen.name.as_str()) == crate::windows::WindowId::Loot.official() {
+            loot_all::add(screen);
+        }
+        true
+    }
+
     /// A loot place shows the corpse's item there; a merchant place is a
     /// cell of the catalog. Any other slot in the merchant window is the
     /// player's own.
@@ -1389,6 +1401,7 @@ impl crate::skinned::SkinWindow for Skin {
                 ));
             }),
             (WindowId::Loot, "DoneButton") => acts(Action::EndLoot),
+            (WindowId::Loot, loot_all::ADDED | loot_all::AUTHORED) => acts(Action::TakeAll),
             (WindowId::Merchant, "MW_Buy_Button") => {
                 acts(Action::BuyChosen).twin(Some(Shows::WhileSelling(false)))
             }

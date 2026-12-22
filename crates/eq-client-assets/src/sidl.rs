@@ -744,14 +744,55 @@ pub struct Library {
 
 impl Library {
     /// Reads a skin's `EQUI_Animations.xml` and `EQUI_Templates.xml`, each from
-    /// the default skin when the skin has none of its own.
+    /// the default skin when the skin has none of its own, and the pictures the
+    /// skin's window files define. The official client reads them all into one
+    /// namespace, so a window may name a picture of another's: the Velious loot
+    /// window's Done is drawn with one of its merchant window's.
     ///
     /// # Errors
-    /// Rejects unsafe skin names and unreadable or malformed files.
+    /// Rejects unsafe skin names, and either of the two files unreadable or
+    /// malformed. A window file in that state gives no pictures.
     pub fn read(eq_directory: &Path, skin: &str) -> Result<Self, UiLayoutError> {
-        let animations = read_text(eq_directory, skin, "EQUI_Animations.xml")?;
-        let templates = read_text(eq_directory, skin, "EQUI_Templates.xml")?;
-        Self::parse(&animations, &templates)
+        const SHARED: [&str; 2] = ["EQUI_Animations.xml", "EQUI_Templates.xml"];
+        let [animations, templates] = SHARED.map(|file| read_text(eq_directory, skin, file));
+        let shared = Self::parse(&animations?, &templates?)?;
+        let mut library = Self::default();
+        for file in read_text(eq_directory, skin, GAME_SET)
+            .and_then(|index| included(&index))
+            .unwrap_or_default()
+            .iter()
+            .filter(|file| {
+                !SHARED
+                    .iter()
+                    .any(|shared| file.eq_ignore_ascii_case(shared))
+            })
+        {
+            // Most window files define no picture, and need no parsing.
+            if let Ok(text) = read_text(eq_directory, skin, file)
+                && text.contains("<Ui2DAnimation")
+                && let Ok(document) = roxmltree::Document::parse(&text)
+            {
+                library.add_pieces(&document);
+            }
+        }
+        library.replace_with(shared);
+        Ok(library)
+    }
+
+    /// Takes everything another library defines, in place of what this one
+    /// defines by the same names.
+    fn replace_with(&mut self, other: Self) {
+        for name in other.pieces.keys().chain(other.grids.keys()) {
+            self.pieces.remove(name);
+            self.grids.remove(name);
+        }
+        self.texture_sizes.extend(other.texture_sizes);
+        self.pieces.extend(other.pieces);
+        self.grids.extend(other.grids);
+        self.templates.extend(other.templates);
+        self.sliders.extend(other.sliders);
+        self.buttons.extend(other.buttons);
+        self.frames.extend(other.frames);
     }
 
     /// The library in these two files' texts.
@@ -1482,6 +1523,19 @@ fn stacked(mut pieces: Vec<(String, Element)>, spacing: f32) -> Vec<(String, Ele
 /// the others.
 pub const LOGIN_SET: &str = "EQLSUI.xml";
 
+/// The index of the files a skin draws the game's windows from.
+const GAME_SET: &str = "EQUI.xml";
+
+/// The files an index file names, in order.
+fn included(index: &str) -> Result<Vec<String>, UiLayoutError> {
+    Ok(roxmltree::Document::parse(index)?
+        .descendants()
+        .filter(|node| node.has_tag_name("Include"))
+        .filter_map(|node| node.text())
+        .map(|file| file.trim().to_owned())
+        .collect())
+}
+
 /// One of the installed client's sets of interface files, read whole, as
 /// the official client reads every file a set's index names into one
 /// namespace: a screen may list a piece another of the set's files defines,
@@ -1503,14 +1557,12 @@ impl InterfaceSet {
     /// # Errors
     /// Rejects unsafe names, and an unreadable or malformed index.
     pub fn read(eq_directory: &Path, skin: &str, index: &str) -> Result<Self, UiLayoutError> {
-        let index = read_text(eq_directory, skin, index)?;
-        let document = roxmltree::Document::parse(&index)?;
-        let files = document
-            .descendants()
-            .filter(|node| node.has_tag_name("Include"))
-            .filter_map(|node| node.text())
-            .map(str::trim)
-            .filter_map(|file| Some((file.to_owned(), read_text(eq_directory, skin, file).ok()?)))
+        let files = included(&read_text(eq_directory, skin, index)?)?
+            .into_iter()
+            .filter_map(|file| {
+                let text = read_text(eq_directory, skin, &file).ok()?;
+                Some((file, text))
+            })
             .collect();
         Ok(Self::parse(files))
     }

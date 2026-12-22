@@ -10,8 +10,7 @@
 //! still end, and what goes on is where it would have been.
 use bevy::{
     audio::{
-        AudioPlugin, AudioSink, AudioSinkPlayback, Decodable, PlaybackMode, SpatialAudioSink,
-        SpatialListener,
+        AudioSink, AudioSinkPlayback, Decodable, PlaybackMode, SpatialAudioSink, SpatialListener,
     },
     prelude::*,
 };
@@ -43,19 +42,20 @@ const USUAL_RATE: SampleRate = NonZero::new(48_000).unwrap();
 /// How often the output thread wakes: a lost device is noticed, and the mixer
 /// played to nobody, this often.
 const TICK: Duration = Duration::from_millis(50);
-/// How often the default device is looked up, and the least time between two
-/// attempts to open one.
+/// How often the default device is looked up. The first wait after a failure
+/// is twice as long.
 const LOOK: Duration = Duration::from_secs(2);
 /// The longest wait between two attempts while none succeeds. A change of the
 /// default device ends the wait.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+/// How long a device plays before its loss is no sign of a broken one.
+const SETTLED: Duration = Duration::from_secs(10);
 /// The most that is played to nobody at once, as after the PC slept.
 const LONGEST_GAP: Duration = Duration::from_secs(1);
 
 /// A sound to play as its [`PlaybackSettings`] say: the mode, the volume and
 /// the place. It has an [`AudioSink`], or a [`SpatialAudioSink`] when it has a
-/// place, once it is playing. Bevy's own `AudioPlayer` would play on Bevy's
-/// output, which ends with its device.
+/// place, once it is playing. Bevy's own `AudioPlayer` plays nothing here.
 #[derive(Component)]
 #[require(PlaybackSettings)]
 pub(crate) struct Play<T: Asset>(pub(crate) Handle<T>);
@@ -67,15 +67,15 @@ struct Output {
     _open: Mutex<Sender<()>>,
 }
 
-/// Plays every [`Play`]. An app without Bevy's audio, such as a test's hidden
-/// one, plays nothing and opens no device.
-pub(super) struct OutputPlugin;
+/// Plays every [`Play`], in place of Bevy's own audio plugin. An app without
+/// it, such as a test's hidden one, plays nothing and opens no device.
+pub(crate) struct OutputPlugin;
 
 impl Plugin for OutputPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<AudioPlugin>() {
-            return;
-        }
+        app.init_asset::<AudioSource>()
+            .init_asset::<super::SpatialSound>()
+            .init_asset::<crate::zone_audio::MidiMusic>();
         let (mixer, sound) = mixer(STEREO, usual_rate());
         let (open, closed) = channel();
         let thread = std::thread::Builder::new()
@@ -339,7 +339,8 @@ struct Keeper<D: Devices> {
     /// The default device when it was last looked up.
     default: Option<D::Id>,
     look_at: Instant,
-    /// When a device may be opened next, and the wait after a failure.
+    opened: Instant,
+    /// When a device may be opened next, and the wait after the last failure.
     open_at: Instant,
     wait: Duration,
     /// Up to when the mixer has played.
@@ -358,6 +359,7 @@ impl<D: Devices> Keeper<D> {
             lost: Arc::default(),
             default: None,
             look_at: now,
+            opened: now,
             open_at: now,
             wait: LOOK,
             played_to: now,
@@ -366,8 +368,16 @@ impl<D: Devices> Keeper<D> {
     }
 
     fn step(&mut self, now: Instant) {
-        if self.lost.load(Ordering::Relaxed) {
+        if self.stream.is_some() && self.lost.load(Ordering::Relaxed) {
             self.stream = None;
+            // Its loss often comes with another default.
+            self.look_at = now;
+            if now.saturating_duration_since(self.opened) < SETTLED {
+                self.wait_longer(now);
+            } else {
+                self.wait = LOOK;
+                self.open_at = now;
+            }
         }
         if now >= self.look_at {
             self.look_at = now + LOOK;
@@ -376,6 +386,7 @@ impl<D: Devices> Keeper<D> {
                 self.default = default;
                 if self.default.is_some() {
                     self.stream = None;
+                    self.wait = LOOK;
                     self.open_at = now;
                 }
             }
@@ -407,16 +418,20 @@ impl<D: Devices> Keeper<D> {
                 info!("Sounds play on the default output");
                 self.stream = Some(stream);
                 self.told = false;
-                self.wait = LOOK;
+                self.opened = now;
             }
             Err(error) => {
                 if !self.told {
                     warn!(%error, "No sound output opened; sounds come back once one does");
                     self.told = true;
                 }
-                self.wait = (self.wait * 2).min(LONGEST_WAIT);
+                self.wait_longer(now);
             }
         }
+    }
+
+    fn wait_longer(&mut self, now: Instant) {
+        self.wait = (self.wait * 2).min(LONGEST_WAIT);
         self.open_at = now + self.wait;
     }
 

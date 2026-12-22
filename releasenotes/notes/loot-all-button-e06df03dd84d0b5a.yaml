@@ -1,0 +1,5 @@
+features:
+  - "The skinned loot window has a **Loot all** button, which takes every item in turn. An item that would ask you before you loot it stays on the corpse, and chat says so."
+fixes:
+  - "The loot window of the Velious skin shows its **Done** button."
+  - "Bags in the Velious skin show a box behind each slot."
