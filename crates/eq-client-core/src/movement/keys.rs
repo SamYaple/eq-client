@@ -322,6 +322,27 @@ mod tests {
     }
 
     #[test]
+    fn releasing_lets_go_exactly_the_keys_of_those_commands() {
+        let both = ActSet::of(&[Act::Forward, Act::CameraForward]);
+        let mut keys = Keyboard::new([
+            key(&[Act::Forward], true, false),
+            key(&[Act::Forward, Act::CameraForward], true, false),
+            key(&[Act::Back], true, true),
+        ]);
+        keys.release(ActSet::of(&[Act::Forward]));
+        assert!(keys.held(Act::CameraForward), "the other key is still down");
+        keys.release(both);
+        assert!(!keys.held(Act::Forward) && !keys.held(Act::CameraForward));
+        assert!(keys.held(Act::Back));
+        keys.release(ActSet::of(&[Act::Back]));
+        assert!(!keys.held(Act::Back));
+        assert!(
+            keys.tapped(ActSet::of(&[Act::Back])),
+            "a press since the last frame still counts"
+        );
+    }
+
+    #[test]
     fn pressing_marks_a_key_fresh_only_when_it_was_up() {
         let mut keys = Keyboard::new([
             key(&[Act::Forward], true, false),

@@ -2,16 +2,19 @@
 //! of a swimmer, and the speed following and melee positioning leave.
 
 use super::aim::Aim;
+use super::choice::Why;
 use super::enter::Entered;
+use super::frames::{held, owned};
 use super::lead::Led;
 use super::place::{Carry, Placed};
 use super::ready::Ready;
 use super::{
     Act, Before, Capability, Controls, Fix, InputReads, InputWrites, Instant, MotionInput,
     MovementMode, PROGRAM_TICK_SECONDS, SURFACE_HOP_INTERVAL, SURFACE_HOP_PUSH, SURFACE_HOP_RISE,
-    SurfaceRollback, Vec2, Vec3, WATER_JUMP, debug, frame, owned_swim, stroke_pitch,
-    surface_hop_ground, swim_speed, swim_stroke, wet_stroke_rate,
+    SurfaceRollback, Vec2, Vec3, WATER_JUMP, debug, owned_swim, stroke_pitch, surface_hop_ground,
+    swim_speed, swim_stroke, wet_stroke_rate,
 };
+use eq_client_core::movement::physics::{Physics, State, States};
 use eq_client_core::movement::water::{WetCoefficients, WetInput};
 use eq_client_core::movement::{SurfaceDecline, SurfacePlan, SwimCalibration};
 
@@ -22,6 +25,8 @@ pub(crate) struct Swum {
     pub rollback: SurfaceRollback,
     /// The surface run's plan for this sample, where it has one.
     pub surface_plan: Option<SurfacePlan>,
+    /// Why the surface run has no plan, where it was not tried.
+    pub surface_against: Option<Why>,
     /// The travel the wet step gives, before collision.
     pub wet_travel: Option<Vec3>,
     /// The swim owner's view of the stroke.
@@ -65,7 +70,8 @@ pub(crate) fn wet(
         controls.test.sampling.motion_intent =
             Some((mode, direction, speed, turn, preserve_facing));
     }
-    let (rollback, surface_plan) = surface(reads, controls, before, led, surface_input);
+    let (rollback, surface_plan, surface_against) =
+        surface(reads, controls, before, led, surface_input);
     let Stroked {
         wet_travel,
         swim_capture,
@@ -90,6 +96,7 @@ pub(crate) fn wet(
     Swum {
         rollback,
         surface_plan,
+        surface_against,
         wet_travel,
         swim_capture,
         native_wet_input,
@@ -104,15 +111,19 @@ fn surface(
     before: &Before,
     led: &Led,
     surface_input: bool,
-) -> (SurfaceRollback, Option<SurfacePlan>) {
+) -> (SurfaceRollback, Option<SurfacePlan>, Option<Why>) {
     let surface_before_wet = controls.water.wet;
     let surface_before_airborne = controls.vertical.airborne.clone();
     let surface_before_hop = controls.water.surface_hop;
     let surface_before_hop_applied = controls.water.surface_hop_applied;
     let surface_before_water_jump = controls.water.water_jump;
-    let surface_eligible = eligible(reads, controls, before, led, surface_input);
+    let against = states(reads, controls, before, led, surface_input).against(Physics::Surface);
     #[cfg(any(test, feature = "testing"))]
-    let surface_eligible = surface_eligible && !controls.test.suppress_surface;
+    let against = against.or(controls.test.suppress_surface.then_some(State::WaterOff));
+    let rates = controls.granted.swim.is_some();
+    let against = against
+        .map(Why::State)
+        .or((!rates).then_some(Why::Declined("no swim rates are granted")));
     let rollback = SurfaceRollback {
         wet: surface_before_wet,
         airborne: surface_before_airborne,
@@ -120,73 +131,53 @@ fn surface(
         hop_applied: surface_before_hop_applied,
         water_jump: surface_before_water_jump,
     };
-    let surface_plan = plan(reads, controls, before, led, surface_eligible, &rollback);
-    (rollback, surface_plan)
+    let surface_plan = plan(reads, controls, before, led, against.is_none(), &rollback);
+    (rollback, surface_plan, against)
 }
 
-/// Whether the sample may continue a surface run.
-fn eligible(
+/// The states a surface trial meets.
+fn states(
     reads: &InputReads,
     controls: &Controls,
     before: &Before,
     led: &Led,
     surface_input: bool,
-) -> bool {
+) -> States {
     let MotionInput {
         mode, direction, ..
     } = led.intent;
-    let Entered {
-        flying, stunned, ..
-    } = *before.entered;
-    let Ready {
-        focused,
-        standing,
-        now,
-        water_enabled,
-        ..
-    } = *before.settled;
-    let Placed {
-        placement_blocked, ..
-    } = *before.placed;
-    let Led { follow_step, .. } = *led;
-    let InputReads {
-        keys, online, qol, ..
-    } = reads;
-    frame::surface_eligible(frame::SurfaceFacts {
-        water: water_enabled,
-        focused,
-        standing,
-        input: surface_input,
-        stunned,
-        placement_blocked,
-        flying,
-        travelling: matches!(
-            mode,
-            MovementMode::Forward
-                | MovementMode::Backward
-                | MovementMode::Walk
-                | MovementMode::Strafe(_)
-        ) && direction != Vec3::ZERO,
-        following: follow_step.is_some() || controls.following.is_some(),
-        script_routing: keys.script_routing(),
-        jumping: controls.vertical.jump.is_some(),
-        crouching: controls.vertical.crouch.is_some(),
-        boating: controls.carrier.boat.is_some() || controls.carrier.visual_boat.is_some(),
-        riding: controls.carrier.riding.is_some(),
-        shoreline: controls.water.shoreline.active(),
-        water_jump_recent: controls
-            .water
-            .water_jump
-            .is_some_and(|at| now.saturating_duration_since(at) < WATER_JUMP),
-        hop_recent: controls
-            .water
-            .surface_hop_applied
-            .is_some_and(|at| now.saturating_duration_since(at) < SURFACE_HOP_INTERVAL),
-        normal_speed: controls.choices.movement_options.run_speed_multiplier
-            == eq_client_core::movement::RunSpeedMultiplier::NORMAL,
-        walks_on_water: qol.on(Fix::JesusMode)
-            && online.world().can(Capability::GameplayDepartures),
-    })
+    let Ready { now, .. } = *before.settled;
+    let InputReads { online, qol, .. } = reads;
+    let water = &controls.water;
+    let recent =
+        |at: Option<Instant>, span| at.is_some_and(|at| now.saturating_duration_since(at) < span);
+    held(controls, before.entered, before.settled)
+        .and(owned(reads, controls, before.entered))
+        .with(State::PlacementHeld, before.placed.placement_blocked)
+        .with(State::Following, led.follow_step.is_some())
+        .with(State::WaterOff, !before.settled.water_enabled)
+        .with(
+            State::WalksOnWater,
+            qol.on(Fix::JesusMode) && online.world().can(Capability::GameplayDepartures),
+        )
+        .with(State::Shoreline, water.shoreline.active())
+        .with(State::WaterJumpRecent, recent(water.water_jump, WATER_JUMP))
+        .with(
+            State::HopRecent,
+            recent(water.surface_hop_applied, SURFACE_HOP_INTERVAL),
+        )
+        .with(State::SurfaceIdle, !surface_input)
+        .with(
+            State::NotTravelling,
+            direction == Vec3::ZERO
+                || !matches!(
+                    mode,
+                    MovementMode::Forward
+                        | MovementMode::Backward
+                        | MovementMode::Walk
+                        | MovementMode::Strafe(_)
+                ),
+        )
 }
 
 /// Tries the surface clock's plan for the stroke, or says why it declined.
@@ -219,7 +210,7 @@ fn plan(
     let Aim { sampled, .. } = before.aimed;
     let world = before.placed.world();
     let InputReads { keys, look, .. } = reads;
-    let scripted = keys.scripted();
+    let scripted = before.settled.scripted(keys);
     let mut surface_plan = None;
     if surface_eligible && let Some(swim) = controls.granted.swim {
         let radians = eq_client_core::render_heading(current_heading);
@@ -402,7 +393,7 @@ fn native(
         diagonal,
     } = led.intent;
     let Entered { session_id, .. } = *before.entered;
-    let Ready { focused, now, .. } = *before.settled;
+    let Ready { free, now, .. } = *before.settled;
     let Placed {
         camera, accepted, ..
     } = *before.placed;
@@ -410,7 +401,7 @@ fn native(
     let Aim { sampled, .. } = before.aimed;
     let Led { follow_step, .. } = *led;
     let InputReads { keys, look, .. } = reads;
-    let scripted = keys.scripted();
+    let scripted = before.settled.scripted(keys);
     // Residual water travel has no facing input of its own. Keep the
     // turn keys' facing when no horizontal stroke was requested.
     preserve_facing |= Vec2::new(direction.x, direction.z) == Vec2::ZERO;
@@ -427,12 +418,12 @@ fn native(
     let mut horizontal = Vec3::ZERO;
     let mut vertical = 0.0;
     let mut jump = false;
-    if controls.choices.stun_active || !(focused || follow_step.is_some()) {
+    if controls.choices.stun_active || !(free || follow_step.is_some()) {
         turn = 0.0;
         controls.water.water_jump = None;
     } else {
         horizontal = Vec3::new(direction.x, 0.0, direction.z).normalize_or_zero() * input;
-        if focused {
+        if free {
             if let Some((pitch, _)) = stroke_pitch(
                 direction,
                 mode,
@@ -592,12 +583,12 @@ fn ordinary(
         mut turn,
         ..
     } = led.intent;
-    let Ready { focused, now, .. } = *before.settled;
+    let Ready { free, now, .. } = *before.settled;
     let Placed { camera, .. } = *before.placed;
     let Aim { sampled, .. } = before.aimed;
     let Led { follow_step, .. } = *led;
     let InputReads { keys, look, .. } = reads;
-    let scripted = keys.scripted();
+    let scripted = before.settled.scripted(keys);
     // Titanium backs up in water only by the buffs' modifier (0x4a2bd8;
     // read R13 b), so not at all without one; the grant carries it. A
     // ducking player backs up on the land rule there (R23), which their
@@ -610,12 +601,12 @@ fn ordinary(
             .or(controls.granted.speed)
             .unwrap_or(0.0),
     );
-    // Focus gates manual strokes; following supplies its own horizontal
-    // input, as it does on land. A stun still stops every water stroke.
-    if controls.choices.stun_active || !(focused || follow_step.is_some()) {
+    // Following supplies its own horizontal input, as it does on land. A
+    // stun still stops every water stroke.
+    if controls.choices.stun_active || !(free || follow_step.is_some()) {
         direction = Vec3::ZERO;
         turn = 0.0;
-    } else if focused {
+    } else if free {
         direction = swim_stroke(
             direction,
             mode,

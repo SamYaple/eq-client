@@ -1,4 +1,5 @@
 //! Past completed held-input frames; no tentative XYZ enters presentation.
+use super::choice::Why;
 use super::{
     Controls, Duration, HeadingUpdate, Instant, MotionInput, MovementMode, MovementRequest,
     START_CYCLE_DURATION, Vec3, owned_swim,
@@ -7,7 +8,7 @@ use eq_client_core::{
     ClientCommand, StepCommand, WorldPosition,
     movement::{
         CollisionWorld, SwimBasis, SwimCalibration, SwimCollision, SwimControl, SwimControls,
-        SwimInput, SwimSceneHandle, SwimSceneMotion, water::WetVelocity,
+        SwimInput, SwimSceneHandle, SwimSceneMotion, physics::State, water::WetVelocity,
     },
     stamp::{Stamp, Stamped},
 };
@@ -214,7 +215,8 @@ pub(crate) struct Context<'a> {
     pub delta: Duration,
     pub height: f32,
     pub offset: f32,
-    pub eligible: bool,
+    /// The state that rules the swim frame out, where one does.
+    pub against: Option<State>,
     pub facing: f32,
     pub pitch: f32,
     pub body_pitch: f32,
@@ -257,7 +259,11 @@ pub(crate) fn supports(controls: &Controls, intent: &MotionInput, facing: f32, p
 /// prefix may have future completed frames, but only its matching acceptance
 /// enters presentation. Retry requires a matching unchanged worker receipt.
 #[allow(clippy::too_many_lines)]
-pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: MotionInput) -> bool {
+pub(crate) fn input(
+    controls: &mut Controls,
+    context: Context<'_>,
+    intent: MotionInput,
+) -> Result<(), Why> {
     let Context {
         world,
         online,
@@ -266,7 +272,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         delta,
         height,
         offset,
-        eligible,
+        against,
         facing,
         pitch,
         body_pitch,
@@ -282,7 +288,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
                 controls.granted.strafe_walk_speed,
             )
         });
-        let compatible = eligible
+        let compatible = against.is_none()
             && !delta.is_zero()
             && !owner.invalidated
             && observed.is_some()
@@ -295,7 +301,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             owner.invalidated = owner.active();
             owner.last_observed = Some(now);
             if owner.pending() {
-                return true;
+                return Ok(());
             }
             if owner.active() {
                 controls.water.wet = owner.accepted.as_ref().map_or(controls.water.wet, |f| {
@@ -304,19 +310,26 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
                 controls.water.swim_owner.withdraw();
                 owner.retire();
             }
-            return false;
+            return Err(against.map_or(
+                Why::Declined("the swim frames under way could not go on"),
+                Why::State,
+            ));
         }
         let Some((admission, at, basis)) = owner.basis else {
             // A result can precede its continuation receipt. Preserve observed
             // frames while waiting, never create a replacement basis.
-            return owner.active() || owner.pending();
+            return if owner.active() || owner.pending() {
+                Ok(())
+            } else {
+                Err(Why::Declined("no session point to start from"))
+            };
         };
         if session != Some(admission) {
             owner.retire();
-            return false;
+            return Err(Why::Declined("the session point is another session's"));
         }
         let Some((swim, strafe, walk)) = rates else {
-            return false;
+            return Err(Why::Declined("no swim rates are granted"));
         };
         if owner.current.is_none() {
             if !basis.is_reset()
@@ -324,19 +337,19 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
                 || controls.water.wet != WetVelocity::default()
                 || controls.sample.pending.is_some()
             {
-                return false;
+                return Err(Why::Declined("no untouched reset to start from"));
             }
             if online.world().player().is_none_or(|p| p.position != at) {
                 owner.retire();
-                return false;
+                return Err(Why::Declined("the player has left the session point"));
             }
             let origin = Vec3::from_array(eq_client_core::render_position(at));
             let Some(scene) = SwimCollision::new(world, origin, height, offset) else {
-                return false;
+                return Err(Why::Declined("no wet scene around the player"));
             };
             let handle = SwimSceneHandle::new(scene.clone());
             let Ok(motion) = SwimSceneMotion::at_reset(handle, [at.x, at.y, at.z]) else {
-                return false;
+                return Err(Why::Declined("no wet scene around the player"));
             };
             let rest = Frame {
                 at: basis.started_at(),
@@ -360,7 +373,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             owner.last_observed = Some(now);
             owner.epoch = Some(now);
             controls.water.swim_owner.withdraw();
-            return true;
+            return Ok(());
         }
         let (input, heading) = observed.expect("checked input");
         let last = owner.last_observed.replace(now).unwrap_or(now);
@@ -370,7 +383,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         if elapsed > eq_client_core::movement::FRAME_CAP {
             let stopped = owner.stall.map_or(last, |(start, _)| start);
             owner.stall = Some((stopped, now));
-            return true;
+            return Ok(());
         }
         let consumed: f32 = owner.frames.iter().map(|f| f.seconds).sum();
         if seconds > 1e-5 && consumed + seconds <= 0.24 && owner.frames.len() < 64 {
@@ -378,18 +391,18 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             let Ok(kind) = current.motion.kind() else {
                 if owner.pending() {
                     owner.invalidated = true;
-                    return true;
+                    return Ok(());
                 }
                 owner.retire();
-                return false;
+                return Err(Why::Declined("the water around the player is not read"));
             };
             let Ok(native) = input.wet_input(heading, pitch, swim, strafe, walk) else {
                 if owner.pending() {
                     owner.invalidated = true;
-                    return true;
+                    return Ok(());
                 }
                 owner.retire();
-                return false;
+                return Err(Why::Declined("the stroke is not one the frames follow"));
             };
             let (motion, frame) = match current.motion.frame(swim.set_for(kind), native, seconds) {
                 Ok(frame) => frame,
@@ -398,13 +411,13 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
                         "Physical swim keeps conservative fallback");
                     if owner.pending() {
                         owner.invalidated = true;
-                        return true;
+                        return Ok(());
                     }
                     controls.water.wet = owner.accepted.as_ref().map_or(controls.water.wet, |f| {
                         f.motion.velocity().quarter_turn(true)
                     });
                     owner.retire();
-                    return false;
+                    return Err(Why::Declined("the scene gave the stroke up"));
                 }
             };
             let from = Vec3::from_array(eq_client_core::render_position(current.position));
@@ -415,13 +428,13 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             {
                 if owner.pending() {
                     owner.invalidated = true;
-                    return true;
+                    return Ok(());
                 }
                 controls.water.wet = owner.accepted.as_ref().map_or(controls.water.wet, |f| {
                     f.motion.velocity().quarter_turn(true)
                 });
                 owner.retire();
-                return false;
+                return Err(Why::Declined("the stroke leaves the region"));
             }
             let [x, y, z] = frame.origin;
             let position = WorldPosition {
@@ -449,10 +462,10 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
         } else if consumed + seconds > 0.24 || owner.frames.len() >= 64 {
             owner.invalidated = true;
             if owner.pending() {
-                return true;
+                return Ok(());
             }
             owner.retire();
-            return false;
+            return Err(Why::Declined("the frames under way ran out of time"));
         }
         if owner.pending()
             || owner.awaiting_basis
@@ -464,7 +477,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             ) < START_CYCLE_DURATION
             || owner.frames.is_empty()
         {
-            return true;
+            return Ok(());
         }
         let frame = owner.current.as_ref().expect("current frame").clone();
         let mut until = Duration::ZERO;
@@ -484,7 +497,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             .collect();
         let Ok(pieces) = pieces else {
             owner.retire();
-            return false;
+            return Err(Why::Declined("the frames under way make no piece"));
         };
         let Ok(tape) = SwimControls::from_physical_frames(
             basis,
@@ -493,7 +506,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             frame.motion.scene().clone(),
         ) else {
             owner.retire();
-            return false;
+            return Err(Why::Declined("the frames under way make no path"));
         };
         let mut request = Stamp {
             session_id: admission,
@@ -547,7 +560,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             }))
         }) {
             controls.send_failed(reason);
-            return true;
+            return Ok(());
         }
         controls.display.sample_pose = Some(poses);
         controls.turn.sent_yaw = if controls.turn.mouse_heading.is_some() {
@@ -565,7 +578,7 @@ pub(crate) fn input(controls: &mut Controls, context: Context<'_>, intent: Motio
             seconds: until.as_secs_f32(),
             frame,
         });
-        true
+        Ok(())
     })();
     controls.water.floor_swim = owner;
     handled

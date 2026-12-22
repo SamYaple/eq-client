@@ -7,6 +7,10 @@
 //! The sender takes every command stamped in the current admission. The
 //! renderer's own outbox checks more (capabilities, the spell book); what
 //! it refuses is tested there.
+//!
+//! The keyboard here holds commands, not keys. Which key gives which command,
+//! remapped or throttled, is the renderer's key table, and the motion tests
+//! that stay in the renderer press real keys through it.
 use crate::{
     Attack, Controls, Drawn, FollowAsked, InputReads, KeyFacts, Look, PlayerBody, Pointer,
     StepOutput, StepState, Viewing, melee, step,
@@ -35,7 +39,7 @@ use std::{
 
 pub(crate) mod boat;
 mod duck;
-mod follow;
+pub(crate) mod follow;
 mod levitation;
 mod lift;
 mod melee_gate;
@@ -141,6 +145,18 @@ pub(crate) fn floor(height: f32) -> [[[f32; 3]; 3]; 2] {
     ]
 }
 
+/// A script's walk on the bench.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ScriptWalk {
+    /// None is under way.
+    #[default]
+    None,
+    /// It holds its own keys, even while a text field owns the player's.
+    Own,
+    /// It also steers by a route this client chose.
+    Routed,
+}
+
 /// What a running script holds on the bench.
 #[derive(Clone, Default)]
 pub(crate) struct BenchScript {
@@ -152,8 +168,8 @@ pub(crate) struct BenchScript {
     pub acts: ActSet,
     /// Its keys are only those melee positioning orbits by.
     pub orbit_keys: ActSet,
-    /// Its routed walk may move while a text field owns the keys.
-    pub walks: bool,
+    /// The walk it has under way.
+    pub walk: ScriptWalk,
     /// The heading its `face` step turns the player to.
     pub faces: Option<f32>,
     /// Which run it is.
@@ -202,9 +218,6 @@ pub(crate) struct Bench {
     pub auto: AutoPosture,
     /// Every line the frames said.
     pub said: Vec<eq_client_core::chat::Notice>,
-    /// Whether the window has the keyboard; a background window's keys are
-    /// let go.
-    pub focused: bool,
     /// Whether a text field has the keyboard.
     pub typing: bool,
     /// The HUD's estimate of mana and endurance, where it has one.
@@ -265,7 +278,6 @@ impl Bench {
             lifts: None,
             auto: AutoPosture::default(),
             said: Vec::new(),
-            focused: true,
             typing: false,
             resources: None,
             script: BenchScript::default(),
@@ -408,10 +420,9 @@ impl Bench {
                 board: self.keys.clone(),
                 scripted: self.script.acts,
                 pressed,
-                focused: self.focused && !self.typing,
-                automatic: !self.typing,
-                script_walk: self.script.walks,
-                script_routing: false,
+                focused: !self.typing,
+                script_walk: self.script.walk != ScriptWalk::None,
+                script_routing: self.script.walk == ScriptWalk::Routed,
                 script_active: self.script.active,
                 script_steers: self.script.steers,
                 script_orbit_keys: self.script.orbit_keys,

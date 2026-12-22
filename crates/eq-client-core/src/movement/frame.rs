@@ -92,13 +92,11 @@ pub const fn entry(facts: EntryFacts) -> Entry {
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeysFacts {
-    /// The window has the keyboard and no text field owns it.
+    /// The game has the keyboard: no text field owns it.
     pub native: bool,
-    /// A script's routed walk holds its own acts while the window has the
-    /// keyboard, even where a text field owns the native keys.
+    /// A script's routed walk holds its own acts, even where a text field
+    /// owns the native keys.
     pub script_walk: bool,
-    /// No text field owns the keys, whether or not the window has them.
-    pub automatic: bool,
     /// The camera is detached from the player.
     pub detached: bool,
     /// The player is stunned.
@@ -112,8 +110,13 @@ pub struct KeysFacts {
 pub struct Keys {
     /// The movement keys are the player's, or a script's walk's.
     pub focused: bool,
-    /// Automatic melee positioning may move the player. It runs in an
-    /// unfocused window too, so it asks only that no text field own the keys.
+    /// The player may move at all: the camera is with them, no stun holds
+    /// them and the server has granted a ground speed. Which physics moves
+    /// them goes by this, whoever has the keyboard, so a line typed in
+    /// chat changes nothing about it.
+    pub free: bool,
+    /// Automatic melee positioning may move the player: no text field owns
+    /// the keys.
     pub melee: bool,
 }
 
@@ -124,7 +127,8 @@ pub const fn keys(facts: KeysFacts) -> Keys {
     let free = !facts.detached && !facts.stunned && facts.granted;
     Keys {
         focused: (facts.native || facts.script_walk) && free,
-        melee: facts.automatic && free,
+        free,
+        melee: facts.native && free,
     }
 }
 
@@ -403,8 +407,8 @@ pub struct WaterFacts {
     pub flying: bool,
     /// The session offers swimming.
     pub offered: bool,
-    /// The movement keys are the player's this frame ([`Keys::focused`]).
-    pub focused: bool,
+    /// The player may move at all ([`Keys::free`]).
+    pub free: bool,
     /// A stun holds the player.
     pub stunned: bool,
 }
@@ -416,7 +420,7 @@ pub struct Water {
     /// water is unread or the session offers no swimming.
     pub enabled: bool,
     /// The wade at a shoreline goes on. It starts over when the player
-    /// cannot swim, when the keys are not theirs, and under a stun.
+    /// cannot swim, when they may not move at all, and under a stun.
     pub keeps_shoreline: bool,
 }
 
@@ -427,7 +431,7 @@ pub const fn water(facts: WaterFacts) -> Water {
     let enabled = facts.read && !facts.flying && facts.offered;
     Water {
         enabled,
-        keeps_shoreline: enabled && facts.focused && !facts.stunned,
+        keeps_shoreline: enabled && facts.free && !facts.stunned,
     }
 }
 
@@ -845,201 +849,6 @@ pub const fn surface_input(facts: SurfaceKeysFacts) -> bool {
     (facts.autorun || facts.mouse_run || facts.travel) && !facts.jump && !facts.duck
 }
 
-/// What a frame knows when it decides whether a run of surface trials goes
-/// on.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is one independent fact of the frame"
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SurfaceRunFacts {
-    /// The player may swim ([`Water::enabled`]).
-    pub water: bool,
-    /// The movement keys are the player's this frame ([`Keys::focused`]).
-    pub focused: bool,
-    /// The player stands ([`Posture::standing`]).
-    pub standing: bool,
-    /// A stun holds the player.
-    pub stunned: bool,
-    /// The held input is one clear surface motion follows
-    /// ([`surface_input`]).
-    pub input: bool,
-}
-
-/// Whether a run of surface trials goes on. It pauses when the player
-/// cannot swim, when the keys are not theirs, when they do not stand,
-/// while a stun holds them and without input it follows.
-#[must_use]
-pub const fn surface_continues(facts: SurfaceRunFacts) -> bool {
-    facts.water && facts.focused && facts.standing && !facts.stunned && facts.input
-}
-
-/// What a frame knows when it decides whether to try clear surface motion.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is one independent fact of the frame"
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SurfaceFacts {
-    /// The player may swim ([`Water::enabled`]).
-    pub water: bool,
-    /// The movement keys are the player's this frame ([`Keys::focused`]).
-    pub focused: bool,
-    /// The player stands ([`Posture::standing`]).
-    pub standing: bool,
-    /// The held input is one it follows ([`surface_input`]).
-    pub input: bool,
-    /// The world says the player is stunned.
-    pub stunned: bool,
-    /// A placement the server sent still holds the player.
-    pub placement_blocked: bool,
-    /// The player flies.
-    pub flying: bool,
-    /// The frame's move is forward, backward, a walk or a strafe, and it has
-    /// a direction.
-    pub travelling: bool,
-    /// A follow moves the player this frame, or one is under way.
-    pub following: bool,
-    /// A script's route moves the player.
-    pub script_routing: bool,
-    /// A jump is under way.
-    pub jumping: bool,
-    /// A jump's wind-up is under way or just ended.
-    pub crouching: bool,
-    /// The player is aboard a boat, by the wire or by sight.
-    pub boating: bool,
-    /// The player rides a lift.
-    pub riding: bool,
-    /// The player wades at a shoreline.
-    pub shoreline: bool,
-    /// A jump out of the water was too recent.
-    pub water_jump_recent: bool,
-    /// The last surface hop was too recent.
-    pub hop_recent: bool,
-    /// The run speed option is at the program's own speed.
-    pub normal_speed: bool,
-    /// The player walks on water by this client's option, where the session
-    /// allows departures.
-    pub walks_on_water: bool,
-}
-
-/// Whether the frame tries clear surface motion: a standing player who may
-/// swim, travelling by their own held input at the program's speed, held
-/// by no placement and carried by nothing else, neither too soon after a
-/// jump out of the water nor after the last surface hop.
-#[must_use]
-pub const fn surface_eligible(facts: SurfaceFacts) -> bool {
-    facts.water
-        && facts.focused
-        && facts.standing
-        && facts.input
-        && !facts.stunned
-        && !facts.placement_blocked
-        && !facts.flying
-        && facts.travelling
-        && !facts.following
-        && !facts.script_routing
-        && !facts.jumping
-        && !facts.crouching
-        && !facts.boating
-        && !facts.riding
-        && !facts.shoreline
-        && !facts.water_jump_recent
-        && !facts.hop_recent
-        && facts.normal_speed
-        && !facts.walks_on_water
-}
-
-/// What a frame knows when it decides whether the ground frame, the read
-/// recurrence of ordinary ground movement, runs it.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is one independent fact of the frame"
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GroundFrameFacts {
-    /// Melee positioning waits to move the player.
-    pub melee_waiting: bool,
-    /// The frame has a clock.
-    pub timed: bool,
-    /// The installed client's ground frames have a read recurrence, and the
-    /// session's generation is the one it was read for.
-    pub read: bool,
-    /// The movement keys are the player's this frame ([`Keys::focused`]).
-    pub focused: bool,
-    /// The player stands ([`Posture::standing`]).
-    pub standing: bool,
-    /// The player lies where the program holds a lying player still
-    /// ([`Posture::lying`]).
-    pub lying: bool,
-    /// The player flies.
-    pub flying: bool,
-    /// The player swims.
-    pub swimming: bool,
-    /// The player wades at a shoreline.
-    pub shoreline: bool,
-    /// A stun holds the player.
-    pub stunned: bool,
-    /// A speed grant arrived inside the span and is not yet applied whole.
-    pub straddling: bool,
-    /// A follow is under way.
-    pub following: bool,
-    /// A script's route moves the player.
-    pub script_routing: bool,
-    /// A script holds keys.
-    pub script_keys: bool,
-    /// A script faces the player.
-    pub script_faces: bool,
-    /// A landing's cost still waits to be told.
-    pub unreported: bool,
-    /// A jump is under way.
-    pub jumping: bool,
-    /// A jump's wind-up is under way or just ended.
-    pub crouching: bool,
-    /// A pad's landing is pending.
-    pub pad: bool,
-    /// The player rides a lift.
-    pub riding: bool,
-    /// The player is aboard a boat, by the wire or by sight, or a boat's
-    /// endpoint waits for its movement result.
-    pub boating: bool,
-    /// The player rises or falls, or has not yet landed from a peak.
-    pub airborne: bool,
-    /// The run speed option is at the program's own speed.
-    pub normal_speed: bool,
-}
-
-/// Whether the ground frame runs this frame: a standing player on the
-/// ground at the keys, moved by nothing but their own hands at the
-/// program's speed, where the recurrence is read and nothing is in flight
-/// between the client and the server that the ordinary path still owes.
-#[must_use]
-pub const fn ground_frame(facts: GroundFrameFacts) -> bool {
-    !facts.melee_waiting
-        && facts.timed
-        && facts.read
-        && facts.focused
-        && facts.standing
-        && !facts.lying
-        && !facts.flying
-        && !facts.swimming
-        && !facts.shoreline
-        && !facts.stunned
-        && !facts.straddling
-        && !facts.following
-        && !facts.script_routing
-        && !facts.script_keys
-        && !facts.script_faces
-        && !facts.unreported
-        && !facts.jumping
-        && !facts.crouching
-        && !facts.pad
-        && !facts.riding
-        && !facts.boating
-        && !facts.airborne
-        && facts.normal_speed
-}
-
 /// Who moves a followed player this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FollowTurn {
@@ -1373,8 +1182,8 @@ pub struct ReleaseFacts {
     /// The latest sent sample is an ordinary ground step of the player's
     /// own ([`own_ground_step`]).
     pub own_step: bool,
-    /// The movement keys are the player's this frame ([`Keys::focused`]).
-    pub focused: bool,
+    /// The player may move at all ([`Keys::free`]).
+    pub free: bool,
     /// A stun holds the player.
     pub stunned: bool,
     /// The player stands ([`Posture::standing`]).
@@ -1416,7 +1225,7 @@ pub struct ReleaseFacts {
 pub const fn release_safe(facts: ReleaseFacts) -> bool {
     facts.drawn
         && facts.own_step
-        && facts.focused
+        && facts.free
         && !facts.stunned
         && facts.standing
         && !facts.flying
@@ -1433,130 +1242,6 @@ pub const fn release_safe(facts: ReleaseFacts) -> bool {
         && !facts.mouse_turns
         && !facts.aim_acquired
         && !facts.airborne
-}
-
-/// What a frame knows when a swimmer's keys are not theirs.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is one independent fact of the frame"
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PassiveSwimFacts {
-    /// The camera flies free of the player.
-    pub detached: bool,
-    /// The world says the player is stunned.
-    pub stunned: bool,
-    /// The session grants a speed.
-    pub granted: bool,
-    /// The swim frames are established.
-    pub active: bool,
-    /// The frame's input neither moves nor turns the player.
-    pub idle: bool,
-}
-
-/// Whether the established swim frames go on without the keys: losing the
-/// keyboard stops new input, and the frames still observe idle frames and
-/// the body's passive sink.
-#[must_use]
-pub const fn passive_swim(facts: PassiveSwimFacts) -> bool {
-    !facts.detached && !facts.stunned && facts.granted && facts.active && facts.idle
-}
-
-/// What a frame knows when it decides whether the swim frames run it.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is one independent fact of the frame"
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SwimFrameFacts {
-    /// The session's generation is the one the swim frames were read for.
-    pub read: bool,
-    /// The movement keys are the player's this frame ([`Keys::focused`]).
-    pub focused: bool,
-    /// The established frames go on without the keys ([`passive_swim`]).
-    pub passive: bool,
-    /// A movement key went down and up between two frames.
-    pub tapped_between: bool,
-    /// The player is at a zone line.
-    pub at_line: bool,
-    /// A jump is under way.
-    pub jumping: bool,
-    /// A jump's wind-up is under way or just ended.
-    pub crouching: bool,
-    /// The frame's input is one the swim frames follow.
-    pub supported: bool,
-    /// The player stands ([`Posture::standing`]).
-    pub standing: bool,
-    /// The player swims.
-    pub swimming: bool,
-    /// The player flies.
-    pub flying: bool,
-    /// A placement the server sent still holds the player.
-    pub placement_blocked: bool,
-    /// A pad's landing is pending.
-    pub pad: bool,
-    /// The player rides a lift.
-    pub riding: bool,
-    /// The player is aboard a boat, by the wire or by sight.
-    pub boating: bool,
-    /// A stun holds the player.
-    pub stunned: bool,
-    /// The player wades at a shoreline.
-    pub shoreline: bool,
-    /// A speed grant arrived inside the span and is not yet applied whole.
-    pub straddling: bool,
-    /// A follow is under way.
-    pub following: bool,
-    /// A script's route moves the player.
-    pub script_routing: bool,
-    /// A script faces the player, other than a guided turn of established
-    /// frames.
-    pub script_faces: bool,
-    /// The jump key is held.
-    pub jump_key: bool,
-    /// The duck key is held.
-    pub duck_key: bool,
-    /// A jump out of the water is under way.
-    pub water_jump: bool,
-    /// A surface hop was applied and waits for its answer.
-    pub surface_hop: bool,
-    /// A ground frame is under way.
-    pub ground_frame: bool,
-    /// The fly option is on.
-    pub fly_option: bool,
-}
-
-/// Whether the swim frames run this frame: a standing swimmer at the keys
-/// (or passive without them), with input the frames follow, where the
-/// frames are read and nothing else holds, carries or moves the player.
-#[must_use]
-pub const fn swim_frame(facts: SwimFrameFacts) -> bool {
-    facts.read
-        && (facts.focused || facts.passive)
-        && !facts.tapped_between
-        && !facts.at_line
-        && !facts.jumping
-        && !facts.crouching
-        && facts.supported
-        && facts.standing
-        && facts.swimming
-        && !facts.flying
-        && !facts.placement_blocked
-        && !facts.pad
-        && !facts.riding
-        && !facts.boating
-        && !facts.stunned
-        && !facts.shoreline
-        && !facts.straddling
-        && !facts.following
-        && !facts.script_routing
-        && !facts.script_faces
-        && !facts.jump_key
-        && !facts.duck_key
-        && !facts.water_jump
-        && !facts.surface_hop
-        && !facts.ground_frame
-        && !facts.fly_option
 }
 
 /// Whether a boat or a lift may carry the player this frame: not one held
@@ -1588,7 +1273,7 @@ pub const fn releases_doors(placement_blocked: bool, flying: bool) -> bool {
 )]
 #[derive(Clone, Copy, Debug)]
 pub struct TurnOwnerFacts {
-    /// The window has the keyboard.
+    /// The game has the keyboard: no text field owns it.
     pub focused: bool,
     /// A stun holds the player.
     pub stunned: bool,
@@ -1600,7 +1285,7 @@ pub struct TurnOwnerFacts {
     pub mouse_heads: bool,
 }
 
-/// Whether a guide's goal turns the player this frame: the window has the
+/// Whether a guide's goal turns the player this frame: the game has the
 /// keyboard, nothing holds the player, and neither a follow nor the mouse
 /// has the heading.
 #[must_use]

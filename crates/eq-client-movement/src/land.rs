@@ -4,7 +4,9 @@
 //! jump is told.
 
 use super::aim::Aim;
+use super::choice::{Choice, Why};
 use super::enter::Entered;
+use super::frames::Passed;
 use super::idle::Moving;
 use super::launch::Launched;
 use super::lead::Led;
@@ -18,6 +20,7 @@ use super::{
     jump_endurance, pose, shoreline, stop_at_zone_line, trace, world_position,
 };
 use eq_client_core::movement::SurfacePlan;
+use eq_client_core::movement::physics::Physics;
 
 /// Where a sample's step lands.
 pub(crate) struct Landed {
@@ -616,4 +619,44 @@ fn jump(
             resources.map(|(_, endurance)| jump_endurance(endurance));
     }
     Some(())
+}
+
+/// What moved a player whose frame no completed-frame producer took: the
+/// surface run, or else the ordinary path, with the reason. No landing means
+/// the ordinary path kept them at rest.
+pub(crate) fn choice(
+    controls: &Controls,
+    settled: &Ready,
+    passed: &Passed,
+    swum: &Swum,
+    landed: Option<&Landed>,
+) -> Choice {
+    if landed.is_some_and(|landed| landed.surface_selected) {
+        return Choice::taken(Physics::Surface);
+    }
+    let (why, surface) = if settled.swimming {
+        let surface = if let Some(why) = swum.surface_against {
+            why
+        } else if swum.surface_plan.is_some()
+            || landed.is_some_and(|landed| landed.surface_plan.is_some())
+        {
+            Why::Declined("the stroke stays clear of the surface")
+        } else if landed.is_some_and(|landed| landed.refused.is_some()) {
+            Why::Declined("no headroom over the landing")
+        } else {
+            controls
+                .water
+                .surface
+                .last_decline
+                .map_or(Why::Declined("the landing leaves the region"), Why::Surface)
+        };
+        (passed.swim, Some(surface))
+    } else {
+        (passed.ground, None)
+    };
+    Choice {
+        physics: Physics::Ordinary,
+        why: Some(why),
+        surface,
+    }
 }

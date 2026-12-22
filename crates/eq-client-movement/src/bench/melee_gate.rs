@@ -156,10 +156,12 @@ fn approach(
 }
 
 #[test]
-fn melee_positioning_approaches_in_a_background_window() {
+fn melee_positioning_waits_while_a_line_is_typed() {
     let mut bench = attacking_ahead();
-    bench.focused = false;
-    let step = approach(&mut bench).expect("positioning moves with the window in the background");
+    bench.typing = true;
+    assert!(approach(&mut bench).is_none(), "a text field has the keys");
+    bench.typing = false;
+    let step = approach(&mut bench).expect("positioning goes on after the line");
     assert!(
         step.command.position.y > 0.0,
         "it steps toward the target: {step:?}"

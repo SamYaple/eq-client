@@ -1,30 +1,79 @@
 //! The input system's fourth phase: the producers of completed frames,
 //! swimming and walking, which take the frame where they own it.
 
+use super::choice::{Choice, Why};
 use super::enter::Entered;
 use super::ready::Ready;
 use super::steer::Steered;
 use super::{
-    Act, Controls, Duration, InputReads, InputWrites, Keyboard, MotionInput, Vec3, Viewing,
-    carrier_walking_world, frame, frame_swim, ground, melee, physics, raised_walk, stroke_pitch,
-    walking,
+    Act, Controls, Duration, InputReads, InputWrites, Keyboard, MotionInput, MovementMode, Vec3,
+    Viewing, carrier_walking_world, frame, frame_swim, ground, melee, physics, raised_walk,
+    stroke_pitch, walking,
 };
+use eq_client_core::movement::physics::{Physics, State, States};
 
 /// Runs the completed-frame producers in the order the system always had
 /// them: the surface keys, the swim frame, then the ground frame. None
 /// means one of them took the frame, or the swim frame waits on its world.
-/// Otherwise returns whether the keys keep a surface run going.
+/// Otherwise returns why each of them passed it on.
 pub(crate) fn frames(
     reads: &InputReads,
     writes: &mut InputWrites,
     entered: &Entered,
     settled: &Ready,
     steered: &Steered,
-) -> Option<bool> {
-    let surface_input = surface(reads, writes, settled, steered);
-    swim(reads, writes, entered, settled, steered)?;
-    ground(reads, writes, entered, settled, steered)?;
-    Some(surface_input)
+) -> Option<Passed> {
+    let surface_input = surface(reads, writes, entered, settled, steered);
+    let swim = swim(reads, writes, entered, settled, steered)?;
+    let ground = ground(reads, writes, entered, settled, steered)?;
+    Some(Passed {
+        surface_input,
+        swim,
+        ground,
+    })
+}
+
+/// A frame no completed-frame producer took.
+#[derive(Clone, Copy)]
+pub(crate) struct Passed {
+    /// Whether the held input is one a surface run follows.
+    pub surface_input: bool,
+    /// Why the swim frame did not take it.
+    pub swim: Why,
+    /// Why the ground frame did not take it.
+    pub ground: Why,
+}
+
+/// The states of what holds the player still.
+pub(crate) fn held(controls: &Controls, entered: &Entered, settled: &Ready) -> States {
+    States::default()
+        .with(State::Detached, entered.detached)
+        .with(State::Stunned, entered.stunned)
+        .with(State::NoGrant, controls.granted.speed.is_none())
+        .with(State::StunnedWalker, controls.choices.stun_active)
+        .with(State::NotStanding, !settled.standing)
+}
+
+/// The states of what moves or carries the player besides their own steps.
+pub(crate) fn owned(reads: &InputReads, controls: &Controls, entered: &Entered) -> States {
+    let choices = &controls.choices;
+    States::default()
+        .with(State::Flying, entered.flying)
+        .with(State::Following, controls.following.is_some())
+        .with(State::ScriptRoute, reads.keys.script_routing())
+        .with(State::OnLift, controls.carrier.riding.is_some())
+        .with(
+            State::OnBoat,
+            controls.carrier.boat.is_some() || controls.carrier.visual_boat.is_some(),
+        )
+        .with(State::Jumping, controls.vertical.jump.is_some())
+        .with(State::Crouching, controls.vertical.crouch.is_some())
+        .with(State::PadPending, controls.pad.is_some())
+        .with(
+            State::OtherSpeed,
+            choices.movement_options.run_speed_multiplier
+                != eq_client_core::movement::RunSpeedMultiplier::NORMAL,
+        )
 }
 
 /// Where a swim frame's stroke points.
@@ -50,19 +99,14 @@ struct Stroke<'a> {
 fn surface(
     reads: &InputReads,
     writes: &mut InputWrites,
+    entered: &Entered,
     settled: &Ready,
     steered: &Steered,
 ) -> bool {
-    let Ready {
-        focused,
-        standing,
-        water_enabled,
-        ..
-    } = *settled;
     let Steered { keyboard, .. } = steered;
     let InputReads { keys, look, .. } = reads;
     let InputWrites { controls, .. } = writes;
-    let scripted = keys.scripted();
+    let scripted = settled.scripted(keys);
     let held_surface = keyboard.holding(scripted);
     let surface_input = frame::surface_input(frame::SurfaceKeysFacts {
         autorun: controls.choices.autorun,
@@ -82,27 +126,24 @@ fn surface(
         jump: held_surface.held(Act::Jump),
         duck: held_surface.held(Act::Duck),
     });
-    if !frame::surface_continues(frame::SurfaceRunFacts {
-        water: water_enabled,
-        focused,
-        standing,
-        stunned: controls.choices.stun_active,
-        input: surface_input,
-    }) {
+    let states = held(controls, entered, settled)
+        .with(State::WaterOff, !settled.water_enabled)
+        .with(State::SurfaceIdle, !surface_input);
+    if states.against(Physics::SurfaceRun).is_some() {
         controls.water.surface.pause();
     }
     surface_input
 }
 
-/// Runs the swim frame. None where it took the frame, or where it waits on
-/// a world or body that is gone.
+/// Runs the swim frame, and says why where it did not take the frame. None
+/// where it did, or where it waits on a world or body that is gone.
 fn swim(
     reads: &InputReads,
     writes: &mut InputWrites,
     entered: &Entered,
     settled: &Ready,
     steered: &Steered,
-) -> Option<()> {
+) -> Option<Why> {
     let Ready { now, swimming, .. } = *settled;
     let Ready { own_world, .. } = settled;
     let InputReads {
@@ -120,7 +161,7 @@ fn swim(
         said,
         ..
     } = writes;
-    let scripted = keys.scripted();
+    let scripted = settled.scripted(keys);
     let moving_world = own_world.as_ref().or(*collision);
     if let (Some(delta), Some(world), Some(player), Some((body, _)), Some(camera)) = (
         *delta,
@@ -157,7 +198,7 @@ fn swim(
         if swimming && !at_line {
             controls.sample.boundary.observe(None);
         }
-        let eligible = swim_eligible(
+        let against = swim_states(
             reads,
             controls,
             entered,
@@ -171,10 +212,9 @@ fn swim(
                 at_line,
                 placement_blocked,
             },
-        );
-        #[cfg(any(test, feature = "testing"))]
-        let eligible = eligible && !controls.test.suppress_floor_swim;
-        if frame_swim::input(
+        )
+        .against(Physics::Swim);
+        let taken = frame_swim::input(
             controls,
             frame_swim::Context {
                 world,
@@ -184,22 +224,25 @@ fn swim(
                 delta,
                 height: body.height,
                 offset: body.feet_offset,
-                eligible,
+                against,
                 facing,
                 pitch,
                 body_pitch: camera.look_pitch(),
             },
             intent,
-        ) {
-            return None;
+        );
+        if taken.is_ok() {
+            controls.physics.observe(Choice::taken(Physics::Swim), now);
         }
-    } else if controls.water.floor_swim.active() || controls.water.floor_swim.pending() {
+        return taken.err();
+    }
+    if controls.water.floor_swim.active() || controls.water.floor_swim.pending() {
         controls.water.floor_swim.unavailable(now);
         if controls.water.floor_swim.pending() {
             return None;
         }
     }
-    Some(())
+    Some(Why::State(State::NotReady))
 }
 
 /// Where the held keys point a swim frame's stroke, with no taps counted.
@@ -214,7 +257,7 @@ fn swim_aim(
     let Ready { focused, .. } = *settled;
     let Steered { keyboard, .. } = steered;
     let InputReads { keys, look, .. } = reads;
-    let scripted = keys.scripted();
+    let scripted = settled.scripted(keys);
     let mut physical = keyboard.clone();
     physical.clear();
     let facing = controls
@@ -244,103 +287,76 @@ fn swim_aim(
     }
 }
 
-/// Whether the swim frame may take this frame, a tap between frames and a
-/// passive body counted.
-fn swim_eligible(
+/// The states a swim frame meets, a tap between frames counted.
+fn swim_states(
     reads: &InputReads,
     controls: &Controls,
     entered: &Entered,
     settled: &Ready,
     steered: &Steered,
     stroke: &Stroke,
-) -> bool {
+) -> States {
     let Stroke {
         intent,
         facing,
         pitch,
-        held,
+        held: keys_held,
         at_line,
         placement_blocked,
     } = *stroke;
-    let Entered {
-        detached,
-        flying,
-        stunned,
-        ..
-    } = *entered;
-    let Ready {
-        focused,
-        standing,
-        scripted_facing,
-        swimming,
-        ..
-    } = *settled;
-    let Steered {
-        shoreline_active,
-        guided_script_turn,
-        ..
-    } = *steered;
-    let Steered {
-        keyboard,
-        movement_keys,
-        ..
-    } = steered;
-    let InputReads { keys, online, .. } = reads;
-    let between_frame_tap = keyboard.tapped(*movement_keys);
-    // Losing keyboard ownership stops new input. The established wet
-    // controller still observes idle frames and the body's passive sink.
-    let passive = frame::passive_swim(frame::PassiveSwimFacts {
-        detached,
-        stunned,
-        granted: controls.granted.speed.is_some(),
-        active: controls.water.floor_swim.active(),
-        idle: intent.direction == Vec3::ZERO && intent.turn == 0.,
-    });
-    frame::swim_frame(frame::SwimFrameFacts {
-        read: crate::generations::dialect(online.world().generation()).swim_frames_read,
-        focused,
-        passive,
-        tapped_between: between_frame_tap,
-        at_line,
-        jumping: controls.vertical.jump.is_some(),
-        crouching: controls.vertical.crouch.is_some(),
-        supported: frame_swim::supports(controls, &intent, facing, pitch),
-        standing,
-        swimming,
-        flying,
-        placement_blocked,
-        pad: controls.pad.is_some(),
-        riding: controls.carrier.riding.is_some(),
-        boating: controls.carrier.boat.is_some() || controls.carrier.visual_boat.is_some(),
-        stunned: controls.choices.stun_active,
-        shoreline: shoreline_active,
-        straddling: controls
-            .granted
-            .straddle
-            .is_some_and(|(_, latest)| controls.speeds() != latest),
-        following: controls.following.is_some(),
-        script_routing: keys.script_routing(),
-        // A scripted face uses the achieved, rate-limited heading above.
-        // Keep replaying those frames from the established wet state.
-        script_faces: scripted_facing.is_some()
-            && !(controls.water.floor_swim.active() && guided_script_turn),
-        jump_key: held.held(Act::Jump),
-        duck_key: held.held(Act::Duck),
-        water_jump: controls.water.water_jump.is_some(),
-        surface_hop: controls.water.surface_hop_applied.is_some(),
-        ground_frame: controls.ground.current.is_some(),
-        fly_option: controls.choices.movement_options.fly,
-    })
+    let water = &controls.water;
+    // A scripted face uses the achieved, rate-limited heading above.
+    // Keep replaying those frames from the established wet state.
+    let guided = water.floor_swim.active() && steered.guided_script_turn;
+    let states = held(controls, entered, settled)
+        .and(owned(reads, controls, entered))
+        .with(State::PlacementHeld, placement_blocked)
+        .with(State::FlyOption, controls.choices.movement_options.fly)
+        .with(
+            State::ScriptTurnsSwimmer,
+            settled.scripted_facing.is_some() && !guided,
+        )
+        .with(State::Dry, !settled.swimming)
+        .with(State::Shoreline, steered.shoreline_active)
+        .with(State::WaterJump, water.water_jump.is_some())
+        .with(State::SurfaceHop, water.surface_hop_applied.is_some())
+        .with(State::GroundFrame, controls.ground.current.is_some())
+        .with(State::AtZoneLine, at_line)
+        .with(
+            State::SwimUnread,
+            !crate::generations::dialect(reads.online.world().generation()).swim_frames_read,
+        )
+        .with(
+            State::GrantUnapplied,
+            controls
+                .granted
+                .straddle
+                .is_some_and(|(_, latest)| controls.speeds() != latest),
+        )
+        .with(
+            State::TappedBetween,
+            steered.keyboard.tapped(steered.movement_keys),
+        )
+        .with(State::JumpHeld, keys_held.held(Act::Jump))
+        .with(State::DuckHeld, keys_held.held(Act::Duck))
+        .with(
+            State::StrokeUnread,
+            !frame_swim::supports(controls, &intent, facing, pitch),
+        );
+    #[cfg(any(test, feature = "testing"))]
+    let states = states.with(State::SwimUnread, controls.test.suppress_floor_swim);
+    states
 }
 
-/// Runs the ground frame. None where it took the frame.
+/// Runs the ground frame, and says why where it did not take the frame. None
+/// where it did.
 fn ground(
     reads: &InputReads,
     writes: &mut InputWrites,
     entered: &Entered,
     settled: &Ready,
     steered: &Steered,
-) -> Option<()> {
+) -> Option<Why> {
     let Entered {
         trace_melee,
         client,
@@ -376,9 +392,8 @@ fn ground(
         online.world().player(),
     ) {
         let intent = ground_intent(reads, controls, settled, steered, player, camera);
-        let eligible = ground_eligible(reads, controls, entered, settled, steered);
-        #[cfg(any(test, feature = "testing"))]
-        let eligible = eligible && !controls.test.suppress_ground;
+        let against = ground_states(reads, controls, entered, settled, steered, &intent)
+            .against(Physics::Ground);
         let first_span = delta
             .unwrap_or(Duration::ZERO)
             .min(now.saturating_duration_since(controls.sample.last_accepted));
@@ -398,7 +413,7 @@ fn ground(
             (raised, false),
         );
         let walking_world = carrier_walking_world(world, client, body.feet_offset, false, false);
-        if ground::input(
+        let taken = ground::input(
             controls,
             ground::Context {
                 client,
@@ -410,27 +425,32 @@ fn ground(
                 now,
                 first_span,
                 physics,
-                eligible,
+                against,
                 mouse_heading,
                 headroom: ground::Headroom::new(client, online.world(), body, *mounted, raised),
             },
             intent,
-        ) {
-            if trace_melee {
-                melee::held(if melee_waiting {
-                    "native_ground_handoff"
-                } else if manual {
-                    "native_ground_manual"
-                } else {
-                    "native_ground"
-                });
-            }
-            controls.water.swim_owner.invalidate_reset("ground_owner");
-            controls.water.floor_swim.invalidate_reset();
-            return None;
+        );
+        if let Err(why) = taken {
+            return Some(why);
         }
+        controls
+            .physics
+            .observe(Choice::taken(Physics::Ground), now);
+        if trace_melee {
+            melee::held(if melee_waiting {
+                "native_ground_handoff"
+            } else if manual {
+                "native_ground_manual"
+            } else {
+                "native_ground"
+            });
+        }
+        controls.water.swim_owner.invalidate_reset("ground_owner");
+        controls.water.floor_swim.invalidate_reset();
+        return None;
     }
-    Some(())
+    Some(Why::State(State::NotReady))
 }
 
 /// What the held keys ask of a ground frame, with no taps counted.
@@ -479,67 +499,50 @@ fn ground_intent(
     )
 }
 
-/// Whether the ground frame may take this frame.
-fn ground_eligible(
+/// The states a ground frame meets.
+fn ground_states(
     reads: &InputReads,
     controls: &Controls,
     entered: &Entered,
     settled: &Ready,
     steered: &Steered,
-) -> bool {
-    let Entered { client, flying, .. } = *entered;
-    let Ready {
-        focused,
-        standing,
-        lying,
-        scripted_facing,
-        swimming,
-        ..
-    } = *settled;
-    let Steered {
-        shoreline_active,
-        melee_waiting,
-        ..
-    } = *steered;
+    intent: &MotionInput,
+) -> States {
     let InputReads {
         keys,
         delta,
         online,
         ..
     } = reads;
-    let scripted = keys.scripted();
-    frame::ground_frame(frame::GroundFrameFacts {
-        melee_waiting,
-        timed: delta.is_some(),
-        read: !reads.levitating
-            && client.owns_ground_frames()
-            && crate::generations::dialect(online.world().generation()).ground_frames_read,
-        focused,
-        standing,
-        lying,
-        flying,
-        swimming,
-        shoreline: shoreline_active,
-        stunned: controls.choices.stun_active,
-        straddling: controls.granted.straddle.is_some(),
-        following: controls.following.is_some(),
-        script_routing: keys.script_routing(),
-        script_keys: !scripted.is_empty(),
-        script_faces: scripted_facing.is_some(),
-        unreported: controls.vertical.unreported.is_some(),
-        jumping: controls.vertical.jump.is_some(),
-        crouching: controls.vertical.crouch.is_some(),
-        pad: controls.pad.is_some(),
-        riding: controls.carrier.riding.is_some(),
-        boating: controls.carrier.boat.is_some()
-            || controls.carrier.boat_pending.is_some()
-            || controls.carrier.visual_boat.is_some(),
-        airborne: controls
-            .vertical
-            .airborne
-            .as_ref()
-            .is_some_and(|airborne| airborne.velocity() != 0. || airborne.peak().is_some()),
-        normal_speed: controls.choices.movement_options.run_speed_multiplier
-            == eq_client_core::movement::RunSpeedMultiplier::NORMAL,
-    })
+    let states = held(controls, entered, settled)
+        .and(owned(reads, controls, entered))
+        .with(State::NotReady, delta.is_none())
+        .with(State::Lying, settled.lying)
+        .with(State::ScriptKeys, !keys.scripted().is_empty())
+        .with(State::ScriptFaces, settled.scripted_facing.is_some())
+        .with(State::MeleeWaiting, steered.melee_waiting)
+        .with(State::BoatPending, controls.carrier.boat_pending.is_some())
+        .with(
+            State::Airborne,
+            controls
+                .vertical
+                .airborne
+                .as_ref()
+                .is_some_and(|airborne| airborne.velocity() != 0. || airborne.peak().is_some()),
+        )
+        .with(State::LandingUntold, controls.vertical.unreported.is_some())
+        .with(State::Swimming, settled.swimming)
+        .with(State::Shoreline, steered.shoreline_active)
+        .with(
+            State::GroundUnread,
+            reads.levitating
+                || !entered.client.owns_ground_frames()
+                || !crate::generations::dialect(online.world().generation()).ground_frames_read,
+        )
+        .with(State::GrantArriving, controls.granted.straddle.is_some())
+        .with(State::NotForward, intent.mode != MovementMode::Forward)
+        .with(State::Diagonal, intent.diagonal.is_some());
+    #[cfg(any(test, feature = "testing"))]
+    let states = states.with(State::GroundUnread, controls.test.suppress_ground);
+    states
 }

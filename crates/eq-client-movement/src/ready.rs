@@ -3,8 +3,8 @@
 
 use super::enter::Entered;
 use super::{
-    Act, Capability, CollisionWorld, Held, InputReads, InputWrites, InstalledClient, Instant,
-    MAX_CYCLE, MOUSE_WIRE_RATE, Vec3, frame,
+    Act, ActSet, Capability, CollisionWorld, Held, InputReads, InputWrites, InstalledClient,
+    Instant, KeyFacts, MAX_CYCLE, MOUSE_WIRE_RATE, Vec3, frame,
 };
 
 /// What a frame has settled when it comes to read the keys for a move.
@@ -13,10 +13,13 @@ use super::{
     reason = "each is one independent fact of the frame"
 )]
 pub(crate) struct Ready {
-    /// The window has the keyboard.
+    /// The game has the keyboard: no text field owns it.
     pub native_focused: bool,
     /// The movement keys are the player's, or a script's walk's.
     pub focused: bool,
+    /// The player may move at all, whoever has the keyboard
+    /// ([`frame::Keys::free`]).
+    pub free: bool,
     /// Automatic melee positioning may move the player.
     pub melee_available: bool,
     /// Melee positioning is on, asked for, and the session allows it.
@@ -60,6 +63,7 @@ pub(crate) fn ready(
     let Hold {
         native_focused,
         focused,
+        free,
         melee_available,
         melee_enabled,
     } = hold(reads, writes, entered);
@@ -71,7 +75,7 @@ pub(crate) fn ready(
         enabled: water_enabled,
         own_world,
         swimming,
-    } = water(reads, writes, entered, focused);
+    } = water(reads, writes, entered, free);
     headroom(reads, writes, entered.client, swimming, now)?;
     let Stance {
         posture,
@@ -86,6 +90,7 @@ pub(crate) fn ready(
     Some(Ready {
         native_focused,
         focused,
+        free,
         melee_available,
         melee_enabled,
         posture,
@@ -105,6 +110,17 @@ pub(crate) fn ready(
     })
 }
 
+impl Ready {
+    /// The acts a script holds, where its keys are read at all.
+    pub(crate) fn scripted(&self, keys: &KeyFacts) -> ActSet {
+        if self.focused {
+            keys.scripted()
+        } else {
+            ActSet::NONE
+        }
+    }
+}
+
 /// Whose the keys are.
 #[allow(
     clippy::struct_excessive_bools,
@@ -114,6 +130,7 @@ pub(crate) fn ready(
 struct Hold {
     native_focused: bool,
     focused: bool,
+    free: bool,
     melee_available: bool,
     melee_enabled: bool,
 }
@@ -163,11 +180,11 @@ fn hold(reads: &InputReads, writes: &mut InputWrites, entered: &Entered) -> Hold
     let native_focused = keys.focused();
     let frame::Keys {
         focused,
+        free,
         melee: melee_available,
     } = frame::keys(frame::KeysFacts {
         native: native_focused,
         script_walk: keys.script_walk_available(),
-        automatic: keys.automatic_input_available(),
         detached,
         stunned,
         granted: controls.granted.speed.is_some(),
@@ -184,6 +201,7 @@ fn hold(reads: &InputReads, writes: &mut InputWrites, entered: &Entered) -> Hold
     Hold {
         native_focused,
         focused,
+        free,
         melee_available,
         melee_enabled,
     }
@@ -377,7 +395,7 @@ fn settle(reads: &InputReads, writes: &mut InputWrites, entered: &Entered) -> (I
 
 /// The water the frame runs in: whether its rules apply, the world the
 /// player's own moves meet (lava and all), and whether they swim.
-fn water(reads: &InputReads, writes: &mut InputWrites, entered: &Entered, focused: bool) -> Water {
+fn water(reads: &InputReads, writes: &mut InputWrites, entered: &Entered, free: bool) -> Water {
     let Entered { client, flying, .. } = *entered;
     let InputReads {
         keys,
@@ -394,7 +412,7 @@ fn water(reads: &InputReads, writes: &mut InputWrites, entered: &Entered, focuse
         read: crate::generations::installed(client).water_read,
         flying,
         offered: online.world().can(Capability::Swimming),
-        focused,
+        free,
         stunned: controls.choices.stun_active,
     });
     if !keeps_shoreline {

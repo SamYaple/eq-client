@@ -5,6 +5,7 @@ mod bench;
 pub mod boats;
 pub mod body;
 pub mod body_model;
+pub mod choice;
 pub mod drawn;
 pub mod drops;
 pub use drawn::Drawn;
@@ -473,6 +474,8 @@ pub struct Controls {
     pub melee: melee::Assist,
     /// The completed ground frames' ledger.
     pub ground: ground::Control,
+    /// What moves the player, and why nothing nearer the program does.
+    pub physics: choice::Choices,
     /// Switches and clocks that only tests set.
     #[cfg(any(test, feature = "testing"))]
     pub test: TestControls,
@@ -2643,8 +2646,6 @@ pub struct KeyFacts {
     pub pressed: ActSet,
     /// Whether the game has the keyboard.
     pub focused: bool,
-    /// Whether automatic positioning may move: no text entry owns the input.
-    pub automatic: bool,
     /// Whether a script's routed walk may move while a text field owns the
     /// keys.
     pub script_walk: bool,
@@ -2669,11 +2670,6 @@ impl KeyFacts {
     /// Whether the game has the keyboard.
     pub(crate) const fn focused(&self) -> bool {
         self.focused
-    }
-
-    /// Text entry still owns input when automatic positioning runs unfocused.
-    pub(crate) const fn automatic_input_available(&self) -> bool {
-        self.automatic
     }
 
     /// A routed walk keeps its own acts while a text field owns native keys.
@@ -2895,7 +2891,7 @@ fn phases(reads: &InputReads, writes: &mut InputWrites) {
         return;
     }
     let steered = steer::steer(reads, writes, &entered, &settled);
-    let Some(surface_input) = frames::frames(reads, writes, &entered, &settled, &steered) else {
+    let Some(passed) = frames::frames(reads, writes, &entered, &settled, &steered) else {
         return;
     };
     let Some(elapsed) = gate::gate(reads, writes, &entered, &settled) else {
@@ -2913,8 +2909,10 @@ fn phases(reads: &InputReads, writes: &mut InputWrites) {
         aimed: &aimed,
     };
     let led = lead::lead(reads, writes, &entered, &settled, &steered, &placed, &aimed);
-    let mut swum = wet::wet(reads, writes, &before, &led, surface_input);
+    let mut swum = wet::wet(reads, writes, &before, &led, passed.surface_input);
     let Some(moving) = idle::idle(reads, writes, &before, &led, &swum) else {
+        let choice = land::choice(writes.controls, &settled, &passed, &swum, None);
+        writes.controls.physics.observe(choice, settled.now);
         return;
     };
     let Some(mut launched) = launch::launch(reads, writes, &before, &swum, moving) else {
@@ -2923,6 +2921,8 @@ fn phases(reads: &InputReads, writes: &mut InputWrites) {
     let Some(landed) = land::land(reads, writes, &before, &led, &mut swum, &mut launched) else {
         return;
     };
+    let choice = land::choice(writes.controls, &settled, &passed, &swum, Some(&landed));
+    writes.controls.physics.observe(choice, settled.now);
     let Some(proposed) = propose::propose(reads, writes, &before, &led, &swum, &launched, landed)
     else {
         return;

@@ -8,7 +8,7 @@ use eq_client_core::{
 use glam::Vec3;
 use std::time::Duration;
 
-fn target(distance: f32) -> SpawnState {
+pub(crate) fn target(distance: f32) -> SpawnState {
     SpawnState {
         spawn_id: 9,
         name: "FollowFixture".into(),
@@ -112,10 +112,10 @@ fn turning_without_a_follow_does_not_report_a_stop() {
 }
 
 #[test]
-fn a_turn_outside_keyboard_focus_keeps_the_follow() {
+fn a_turn_key_pressed_while_typing_keeps_the_follow() {
     let mut player = bench(87.0);
     let _ = player.frames_to_move(Duration::from_millis(50), 30);
-    player.focused = false;
+    player.typing = true;
     player.hold(&[Act::TurnLeft]);
     let _ = player.frame(Duration::from_millis(1));
     assert!(player.controls.following.is_some());

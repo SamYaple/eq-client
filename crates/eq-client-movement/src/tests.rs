@@ -3,6 +3,7 @@
 //! that need the engine's own systems.
 mod carrier_floor;
 mod carrier_walls;
+mod physics;
 mod surface;
 mod surface_tail;
 
@@ -2865,7 +2866,11 @@ fn scripted_drop_bench(
         active: true,
         steers: true,
         acts: ActSet::of(&[Act::Forward]),
-        walks: walk,
+        walk: if walk {
+            crate::bench::ScriptWalk::Own
+        } else {
+            crate::bench::ScriptWalk::None
+        },
         drops: Some((std::sync::Arc::new(()), allowed)),
         ..BenchScript::default()
     };
@@ -3603,17 +3608,13 @@ fn follow_kind_to(bench: &mut Bench, origin: Vec3, distance: f32, kind: eq_clien
     bench.follow_asked = Some(FollowAsked);
 }
 
-fn unfocus(bench: &mut Bench) {
-    bench.focused = false;
-}
-
 #[test]
-fn water_follow_crosses_from_land_and_keeps_swimming_while_unfocused() {
+fn water_follow_crosses_from_land_and_keeps_swimming_while_typing() {
     check_water_follow(eq_client_core::SpawnKind::Player);
 }
 
 #[test]
-fn npc_follow_crosses_water_and_keeps_swimming_while_unfocused() {
+fn npc_follow_crosses_water_and_keeps_swimming_while_typing() {
     check_water_follow(eq_client_core::SpawnKind::Npc);
 }
 
@@ -3632,7 +3633,7 @@ fn check_water_follow(kind: eq_client_core::SpawnKind) {
             liquid: Liquid::Water,
         });
     follow_kind_to(&mut bench, Vec3::Y * 3.0, 60.0, kind);
-    unfocus(&mut bench);
+    bench.typing = true;
     let mut saw_land = false;
     let mut saw_fall = false;
     let mut wet_samples = 0;
@@ -3680,7 +3681,7 @@ fn check_water_follow(kind: eq_client_core::SpawnKind) {
 
 #[test]
 fn water_follow_stops_within_one_swim_frame_of_reach() {
-    for keyboard_owner in ["game", "another window", "chat"] {
+    for keyboard_owner in ["game", "chat"] {
         let (mut bench, receiver) = walker();
         bench.collision = liquid_pool(Liquid::Water);
         // Both bodies' stand offsets plus follow's ordinary 15-unit
@@ -3688,13 +3689,7 @@ fn water_follow_stops_within_one_swim_frame_of_reach() {
         let reach = 3.0 + eq_client_core::z_offset(1, 6.0) + 15.0;
         let origin = Vec3::new(0.0, -4.0, 0.0);
         follow_to(&mut bench, origin, reach + 0.01);
-        match keyboard_owner {
-            "another window" => unfocus(&mut bench),
-            "chat" => {
-                bench.typing = true;
-            }
-            _ => (),
-        }
+        bench.typing = keyboard_owner == "chat";
         bench.update();
         let ClientCommand::Step(Stamped {
             stamp,
@@ -3789,7 +3784,7 @@ fn water_follow_pauses_for_stun_and_resumes_without_a_jump() {
     let (mut bench, receiver) = walker();
     bench.collision = liquid_pool(Liquid::Water);
     follow_to(&mut bench, Vec3::new(0.0, -4.0, 0.0), 60.0);
-    unfocus(&mut bench);
+    bench.typing = true;
     for (revision, state) in [
         (1, eq_client_core::control::StunState::Stunned),
         (2, eq_client_core::control::StunState::Clear),
@@ -3826,7 +3821,7 @@ fn water_follow_does_not_resume_on_a_reused_spawn_in_a_new_admission() {
     let (mut bench, receiver) = walker();
     bench.collision = liquid_pool(Liquid::Water);
     follow_to(&mut bench, Vec3::new(0.0, -4.0, 0.0), 60.0);
-    unfocus(&mut bench);
+    bench.typing = true;
     bench.update();
     let ClientCommand::Step(Stamped {
         stamp,

@@ -193,7 +193,7 @@ fn shore(
     physics: VerticalPhysics,
 ) -> Option<shoreline::Proposal> {
     let Ready {
-        focused,
+        free,
         water_enabled,
         ..
     } = *before.settled;
@@ -209,7 +209,7 @@ fn shore(
     let world = before.placed.world();
     if !placement_blocked
         && water_enabled
-        && focused
+        && free
         && let Some((grant, sampled)) = controls.granted.speed.zip(controls.sample.last_sent)
     {
         let limit = controls.span_limit();

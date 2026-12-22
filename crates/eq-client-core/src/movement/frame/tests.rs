@@ -20,7 +20,6 @@ const QUIET: AutorunFacts = AutorunFacts {
 const AT_THE_KEYS: KeysFacts = KeysFacts {
     native: true,
     script_walk: false,
-    automatic: true,
     detached: false,
     stunned: false,
     granted: true,
@@ -62,37 +61,35 @@ fn the_keys_are_the_players_or_a_scripts_walk() {
         keys(AT_THE_KEYS),
         Keys {
             focused: true,
+            free: true,
             melee: true
         }
     );
     let typing_while_a_script_walks = KeysFacts {
         native: false,
         script_walk: true,
-        automatic: false,
         ..AT_THE_KEYS
     };
     assert_eq!(
         keys(typing_while_a_script_walks),
         Keys {
             focused: true,
+            free: true,
             melee: false
         }
     );
 }
 
 #[test]
-fn melee_positioning_runs_in_an_unfocused_window() {
-    let unfocused = KeysFacts {
-        native: false,
-        ..AT_THE_KEYS
-    };
-    assert_eq!(
-        keys(unfocused),
-        Keys {
-            focused: false,
-            melee: true
-        }
-    );
+fn a_player_may_move_whoever_has_the_keyboard() {
+    for (native, script_walk) in [(true, false), (false, false), (false, true)] {
+        let facts = KeysFacts {
+            native,
+            script_walk,
+            ..AT_THE_KEYS
+        };
+        assert!(keys(facts).free, "{facts:?}");
+    }
 }
 
 #[test]
@@ -119,6 +116,7 @@ fn a_detached_camera_a_stun_or_no_ground_speed_takes_the_keys_from_everyone() {
             keys(all),
             Keys {
                 focused: false,
+                free: false,
                 melee: false
             }
         );
@@ -591,7 +589,7 @@ const WET: WaterFacts = WaterFacts {
     read: true,
     flying: false,
     offered: true,
-    focused: true,
+    free: true,
     stunned: false,
 };
 
@@ -627,12 +625,9 @@ fn a_flier_or_an_unread_or_unoffered_water_does_not_swim() {
 }
 
 #[test]
-fn a_wade_starts_over_without_the_keys_or_under_a_stun() {
+fn a_wade_starts_over_for_a_player_who_may_not_move_or_is_stunned() {
     for facts in [
-        WaterFacts {
-            focused: false,
-            ..WET
-        },
+        WaterFacts { free: false, ..WET },
         WaterFacts {
             stunned: true,
             ..WET
@@ -845,28 +840,6 @@ const HELD_FORWARD: SurfaceKeysFacts = SurfaceKeysFacts {
     travel: true,
     jump: false,
     duck: false,
-};
-
-const AT_THE_SURFACE: SurfaceFacts = SurfaceFacts {
-    water: true,
-    focused: true,
-    standing: true,
-    input: true,
-    stunned: false,
-    placement_blocked: false,
-    flying: false,
-    travelling: true,
-    following: false,
-    script_routing: false,
-    jumping: false,
-    crouching: false,
-    boating: false,
-    riding: false,
-    shoreline: false,
-    water_jump_recent: false,
-    hop_recent: false,
-    normal_speed: true,
-    walks_on_water: false,
 };
 
 #[test]
@@ -1245,254 +1218,6 @@ fn travel_without_jump_or_duck_is_input_the_surface_follows() {
         duck: true,
         ..HELD_FORWARD
     }));
-}
-
-#[test]
-fn a_run_of_surface_trials_pauses_on_each_missing_fact() {
-    const RUNNING: SurfaceRunFacts = SurfaceRunFacts {
-        water: true,
-        focused: true,
-        standing: true,
-        stunned: false,
-        input: true,
-    };
-    assert!(surface_continues(RUNNING));
-    for facts in [
-        SurfaceRunFacts {
-            water: false,
-            ..RUNNING
-        },
-        SurfaceRunFacts {
-            focused: false,
-            ..RUNNING
-        },
-        SurfaceRunFacts {
-            standing: false,
-            ..RUNNING
-        },
-        SurfaceRunFacts {
-            stunned: true,
-            ..RUNNING
-        },
-        SurfaceRunFacts {
-            input: false,
-            ..RUNNING
-        },
-    ] {
-        assert!(!surface_continues(facts), "{facts:?}");
-    }
-}
-
-#[test]
-fn each_missing_fact_refuses_the_surface_trial() {
-    assert!(surface_eligible(AT_THE_SURFACE));
-    for facts in [
-        SurfaceFacts {
-            water: false,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            focused: false,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            standing: false,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            input: false,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            stunned: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            placement_blocked: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            flying: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            travelling: false,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            following: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            script_routing: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            jumping: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            crouching: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            boating: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            riding: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            shoreline: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            water_jump_recent: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            hop_recent: true,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            normal_speed: false,
-            ..AT_THE_SURFACE
-        },
-        SurfaceFacts {
-            walks_on_water: true,
-            ..AT_THE_SURFACE
-        },
-    ] {
-        assert!(!surface_eligible(facts), "{facts:?}");
-    }
-}
-
-const ON_THE_GROUND: GroundFrameFacts = GroundFrameFacts {
-    melee_waiting: false,
-    timed: true,
-    read: true,
-    focused: true,
-    standing: true,
-    lying: false,
-    flying: false,
-    swimming: false,
-    shoreline: false,
-    stunned: false,
-    straddling: false,
-    following: false,
-    script_routing: false,
-    script_keys: false,
-    script_faces: false,
-    unreported: false,
-    jumping: false,
-    crouching: false,
-    pad: false,
-    riding: false,
-    boating: false,
-    airborne: false,
-    normal_speed: true,
-};
-
-#[test]
-fn each_missing_fact_keeps_the_frame_off_the_ground_frame() {
-    assert!(ground_frame(ON_THE_GROUND));
-    for facts in [
-        GroundFrameFacts {
-            melee_waiting: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            timed: false,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            read: false,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            focused: false,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            standing: false,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            lying: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            flying: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            swimming: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            shoreline: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            stunned: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            straddling: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            following: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            script_routing: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            script_keys: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            script_faces: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            unreported: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            jumping: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            crouching: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            pad: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            riding: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            boating: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            airborne: true,
-            ..ON_THE_GROUND
-        },
-        GroundFrameFacts {
-            normal_speed: false,
-            ..ON_THE_GROUND
-        },
-    ] {
-        assert!(!ground_frame(facts), "{facts:?}");
-    }
 }
 
 const ON_FOOT: SampleStateFacts = SampleStateFacts {
@@ -1957,7 +1682,7 @@ fn a_previewed_step_is_the_players_own_without_a_follow_or_a_route() {
 const A_RELEASED_STEP: ReleaseFacts = ReleaseFacts {
     drawn: true,
     own_step: true,
-    focused: true,
+    free: true,
     stunned: false,
     standing: true,
     flying: false,
@@ -1976,36 +1701,6 @@ const A_RELEASED_STEP: ReleaseFacts = ReleaseFacts {
     airborne: false,
 };
 
-const A_SWIM_FRAME: SwimFrameFacts = SwimFrameFacts {
-    read: true,
-    focused: true,
-    passive: false,
-    tapped_between: false,
-    at_line: false,
-    jumping: false,
-    crouching: false,
-    supported: true,
-    standing: true,
-    swimming: true,
-    flying: false,
-    placement_blocked: false,
-    pad: false,
-    riding: false,
-    boating: false,
-    stunned: false,
-    shoreline: false,
-    straddling: false,
-    following: false,
-    script_routing: false,
-    script_faces: false,
-    jump_key: false,
-    duck_key: false,
-    water_jump: false,
-    surface_hop: false,
-    ground_frame: false,
-    fly_option: false,
-};
-
 #[test]
 fn each_missing_fact_keeps_the_display_from_catching_up_on_release() {
     assert!(release_safe(A_RELEASED_STEP));
@@ -2019,7 +1714,7 @@ fn each_missing_fact_keeps_the_display_from_catching_up_on_release() {
             ..A_RELEASED_STEP
         },
         ReleaseFacts {
-            focused: false,
+            free: false,
             ..A_RELEASED_STEP
         },
         ReleaseFacts {
@@ -2088,172 +1783,6 @@ fn each_missing_fact_keeps_the_display_from_catching_up_on_release() {
         },
     ] {
         assert!(!release_safe(facts), "{facts:?}");
-    }
-}
-
-#[test]
-fn established_swim_frames_go_on_idle_without_the_keys() {
-    let idle = PassiveSwimFacts {
-        detached: false,
-        stunned: false,
-        granted: true,
-        active: true,
-        idle: true,
-    };
-    assert!(passive_swim(idle));
-    for facts in [
-        PassiveSwimFacts {
-            detached: true,
-            ..idle
-        },
-        PassiveSwimFacts {
-            stunned: true,
-            ..idle
-        },
-        PassiveSwimFacts {
-            granted: false,
-            ..idle
-        },
-        PassiveSwimFacts {
-            active: false,
-            ..idle
-        },
-        PassiveSwimFacts {
-            idle: false,
-            ..idle
-        },
-    ] {
-        assert!(!passive_swim(facts), "{facts:?}");
-    }
-}
-
-#[test]
-fn the_swim_frames_run_at_the_keys_or_passive_without_them() {
-    assert!(swim_frame(A_SWIM_FRAME));
-    assert!(swim_frame(SwimFrameFacts {
-        focused: false,
-        passive: true,
-        ..A_SWIM_FRAME
-    }));
-    assert!(!swim_frame(SwimFrameFacts {
-        focused: false,
-        ..A_SWIM_FRAME
-    }));
-}
-
-#[test]
-fn each_missing_fact_of_the_player_refuses_the_swim_frames() {
-    for facts in [
-        SwimFrameFacts {
-            read: false,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            tapped_between: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            at_line: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            jumping: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            crouching: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            supported: false,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            standing: false,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            swimming: false,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            flying: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            placement_blocked: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            pad: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            riding: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            boating: true,
-            ..A_SWIM_FRAME
-        },
-    ] {
-        assert!(!swim_frame(facts), "{facts:?}");
-    }
-}
-
-#[test]
-fn each_other_claim_on_the_frame_refuses_the_swim_frames() {
-    for facts in [
-        SwimFrameFacts {
-            stunned: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            shoreline: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            straddling: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            following: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            script_routing: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            script_faces: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            jump_key: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            duck_key: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            water_jump: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            surface_hop: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            ground_frame: true,
-            ..A_SWIM_FRAME
-        },
-        SwimFrameFacts {
-            fly_option: true,
-            ..A_SWIM_FRAME
-        },
-    ] {
-        assert!(!swim_frame(facts), "{facts:?}");
     }
 }
 

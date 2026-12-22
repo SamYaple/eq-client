@@ -14,7 +14,7 @@ use glam::Vec3;
 use std::time::Duration;
 
 /// The boat's spawn.
-const BOAT: u16 = 8;
+pub(crate) const BOAT: u16 = 8;
 
 /// A boat at the zone's origin.
 pub(crate) fn boat() -> SpawnState {
@@ -330,8 +330,6 @@ fn a_still_rider_is_carried_each_step_between_received_reports() {
 }
 
 /// One flat received carrier, with no water, hull obstacle or installed geometry.
-/// Native focus is initially absent: this naturally selects the ordinary host,
-/// rather than forcing off either movement producer with a test switch.
 fn deck_gap(gap: f32) -> Bench {
     use eq_client_core::movement::{CollisionInstance, CollisionMesh};
     use std::sync::Arc;
@@ -355,7 +353,6 @@ fn deck_gap(gap: f32) -> Bench {
     let mut grant = bench.controls.speeds();
     grant.falls = true;
     bench.controls.grant(grant, GameDialect::Titanium.root());
-    bench.focused = false;
     bench
 }
 
@@ -374,8 +371,6 @@ fn a_near_deck_first_link_settles_after_acceptance_without_walking() {
     assert_eq!(bench.origin(), initial);
     bench.accept(&first);
     assert!(bench.controls.carrier.boat.is_some());
-    // Returning focus must not make an accepted near-floor link a hover latch.
-    bench.focused = true;
     let mut previous = bench.origin().y;
     for _ in 0..12 {
         let next = bench.frames_to_move(Duration::from_micros(16_667), 30);

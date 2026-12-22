@@ -239,6 +239,37 @@ fn shoreline_rejection_cannot_resume_the_last_accepted_arc() {
 }
 
 #[test]
+fn a_hop_that_ended_waits_out_the_cooldown_before_the_next() {
+    let start = Instant::now();
+    let frame = Duration::from_millis(16);
+    let world = world(Some(-2.75), false, false);
+    let body = body(&world);
+    for (wait, starts) in [
+        (SHORELINE_COOLDOWN.checked_sub(frame).unwrap(), false),
+        (SHORELINE_COOLDOWN, true),
+    ] {
+        let mut controls = controls(start);
+        let mut hop = controls
+            .plan(body, start, FRESH_LIMIT)
+            .expect("reachable low lip");
+        hop.finish();
+        let launched = hop.created;
+        controls.sent(MovementMode::Shoreline(hop.trace), Some(hop), launched);
+        controls.resolved(false);
+        assert!(!controls.active());
+        // Back in the water, still holding toward the same bank.
+        let now = launched + wait;
+        let swim = now.checked_sub(frame).unwrap();
+        controls.observe(swim, Vec3::ZERO, false);
+        controls.sent(MovementMode::Swim, None, swim);
+        controls.resolved(false);
+        controls.observe(now, Vec3::new(0.9, 0.4, 0.0), true);
+        let next = controls.plan(body, swim, FRESH_LIMIT);
+        assert_eq!(next.is_some(), starts, "{wait:?} after the last hop");
+    }
+}
+
+#[test]
 fn an_expired_or_unresolved_arc_retires_before_another_sample_is_sent() {
     for expired in [false, true] {
         let start = Instant::now();

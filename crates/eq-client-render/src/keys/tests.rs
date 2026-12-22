@@ -28,6 +28,8 @@ fn titanium_starts_with_its_programs_keys() {
     // Tab is Toggle Target; Target Next is listed without a key.
     assert_eq!(keys(Act::ToggleTarget), [Chord::key(KeyCode::Tab)]);
     assert_eq!(keys(Act::TargetNext), []);
+    // The camera-relative forward has no key either; a script may hold it.
+    assert_eq!(keys(Act::CameraForward), []);
     assert!(
         map.assignments()
             .any(|(listed, _)| listed == Act::TargetNext)

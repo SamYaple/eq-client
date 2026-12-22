@@ -105,7 +105,6 @@ fn key_facts(keys: &crate::keys::Keys, navigation: &crate::navigation::Navigatio
         scripted: movement::commands(keys.scripted()),
         pressed,
         focused: keys.has_keyboard(),
-        automatic: keys.has_keyboard(),
         script_walk: keys.script_walk_available(),
         script_routing: keys.script_routing(),
         script_active: keys.script_active(),

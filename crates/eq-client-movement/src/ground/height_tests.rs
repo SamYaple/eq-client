@@ -239,37 +239,40 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
             height: 2.0 * offset,
             size: 6.0,
         };
-        assert!(input(
-            &mut controls,
-            Context {
-                client: bench.client,
-                online: crate::Online {
-                    world: &bench.online.world,
-                    regions: &bench.online.regions,
-                    enabled: true,
-                    server_placement: bench.online.placements.last(&bench.online.world),
-                    placement_revision: bench.online.placements.revision()
+        assert!(
+            input(
+                &mut controls,
+                Context {
+                    client: bench.client,
+                    online: crate::Online {
+                        world: &bench.online.world,
+                        regions: &bench.online.regions,
+                        enabled: true,
+                        server_placement: bench.online.placements.last(&bench.online.world),
+                        placement_revision: bench.online.placements.revision()
+                    },
+                    world: &bench.collision,
+                    body: &body,
+                    drawn: &bench.drawn,
+                    outbox: bench.sender(),
+                    now: bench.now,
+                    first_span: Duration::from_millis(16),
+                    physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
+                    against: None,
+                    mouse_heading: None,
+                    headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
                 },
-                world: &bench.collision,
-                body: &body,
-                drawn: &bench.drawn,
-                outbox: bench.sender(),
-                now: bench.now,
-                first_span: Duration::from_millis(16),
-                physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
-                eligible: true,
-                mouse_heading: None,
-                headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
-            },
-            MotionInput {
-                mode: MovementMode::Forward,
-                speed: 6.0,
-                direction: Vec3::X,
-                turn: 0.0,
-                preserve_facing: false,
-                diagonal: None
-            }
-        ));
+                MotionInput {
+                    mode: MovementMode::Forward,
+                    speed: 6.0,
+                    direction: Vec3::X,
+                    turn: 0.0,
+                    preserve_facing: false,
+                    diagonal: None
+                }
+            )
+            .is_ok()
+        );
         let observed = controls.ground.current.unwrap();
         assert!(
             (observed.position.z - 3.0).abs() < 0.00001,
@@ -341,37 +344,40 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
             height: 6.0,
             size: 6.0,
         };
-        assert!(input(
-            &mut controls,
-            Context {
-                client: bench.client,
-                online: crate::Online {
-                    world: &bench.online.world,
-                    regions: &bench.online.regions,
-                    enabled: true,
-                    server_placement: bench.online.placements.last(&bench.online.world),
-                    placement_revision: bench.online.placements.revision()
+        assert!(
+            input(
+                &mut controls,
+                Context {
+                    client: bench.client,
+                    online: crate::Online {
+                        world: &bench.online.world,
+                        regions: &bench.online.regions,
+                        enabled: true,
+                        server_placement: bench.online.placements.last(&bench.online.world),
+                        placement_revision: bench.online.placements.revision()
+                    },
+                    world: &bench.collision,
+                    body: &body,
+                    drawn: &bench.drawn,
+                    outbox: bench.sender(),
+                    now: bench.now,
+                    first_span: Duration::from_millis(16),
+                    physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
+                    against: None,
+                    mouse_heading: None,
+                    headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
                 },
-                world: &bench.collision,
-                body: &body,
-                drawn: &bench.drawn,
-                outbox: bench.sender(),
-                now: bench.now,
-                first_span: Duration::from_millis(16),
-                physics: eq_client_core::movement::PROVISIONAL_PHYSICS,
-                eligible: true,
-                mouse_heading: None,
-                headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
-            },
-            MotionInput {
-                mode: MovementMode::Forward,
-                speed: 6.0,
-                direction: Vec3::ZERO,
-                turn: 1.0,
-                preserve_facing: false,
-                diagonal: None
-            }
-        ));
+                MotionInput {
+                    mode: MovementMode::Forward,
+                    speed: 6.0,
+                    direction: Vec3::ZERO,
+                    turn: 1.0,
+                    preserve_facing: false,
+                    diagonal: None
+                }
+            )
+            .is_ok()
+        );
         let observed = controls.ground.current.unwrap();
         // The frame this owner holds rests a hair off the session's point,
         // as one started over a body the sphere stood does: a seated turn
