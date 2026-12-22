@@ -277,7 +277,7 @@ impl CollisionWorld {
         else {
             return Ok(stopped);
         };
-        let target = match (support, floor) {
+        let target = match (support, self.body_support(candidate, floor)) {
             // This host's explicit supported-route query remains a planning
             // policy. Ordinary physics below uses its own previous floor cache.
             (Support::Required, None) => return Ok(stopped),

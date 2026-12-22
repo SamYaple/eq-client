@@ -610,14 +610,15 @@ impl AirborneController {
             .body_floor
             .filter(|cache| cache.at == feet && cache.dimensions == dimensions)
         {
-            return Ok(cache.value);
+            return Ok(world.body_support(feet, cache.value));
         }
         // eqgame.exe 0x478512-0x478553: cold actor initialization at unlifted P.
         // [I] Other placement offsets/cache-counter optimizations stay separate.
-        world.body_floor_result(
+        let solid = world.body_floor_result(
             feet + Vec3::Y * (body.origin_height() + self.placed.unwrap_or(0.0)),
             body.origin_height(),
-        )
+        )?;
+        Ok(world.body_support(feet, solid))
     }
 
     // Keep the existing clock/velocity owner. Physics consumes its previous

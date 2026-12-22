@@ -1,3 +1,4 @@
+use super::liquids::FALL_REACH;
 use super::{CollisionWorld, Liquid};
 use glam::Vec3;
 
@@ -46,6 +47,17 @@ impl CollisionWorld {
             .map(|(surface, _)| surface)
     }
 
+    /// The floor the program's body stands or lands on: the higher of the
+    /// solid floor its sphere found and a liquid top this view lends at or
+    /// under the feet. Callers keep only the solid floor between steps, so
+    /// a view without the support never stands on a remembered surface.
+    pub(super) fn body_support(&self, feet: Vec3, solid: Option<f32>) -> Option<f32> {
+        solid
+            .into_iter()
+            .chain(self.liquid_ground(feet, LIQUID_SURFACE_SLOP, FALL_REACH))
+            .max_by(f32::total_cmp)
+    }
+
     fn probe_liquid_surface(&self, feet: Vec3, step_up: f32, drop: f32) -> Option<(f32, Liquid)> {
         let liquids = self.liquids.as_ref()?;
         // Liquid never uses the stair climb budget to lift someone from below.
@@ -88,6 +100,203 @@ mod tests {
             .into_iter()
             .chain(floor(0.0, 8.0, -12.0))
             .chain(floor(8.0, 16.0, 0.0))
+    }
+
+    fn native_body(world: CollisionWorld) -> CollisionWorld {
+        world
+            .with_body_sphere(super::super::BodySphere::new(2.0, 3.0, 2.0))
+            .with_body_room(
+                super::super::HeadroomProbe {
+                    floor_radius: 0.3,
+                    ceiling_radius: 2.0,
+                    floor_bias: 0.001,
+                    floor_offset: 0.0,
+                    retreat: 0.001,
+                    permits_missing_floor: false,
+                    permits_missing_ceiling: true,
+                },
+                6.0,
+                0.5,
+            )
+    }
+
+    #[test]
+    fn jesus_mode_native_sphere_catches_shore_and_falling_entries() {
+        let world = native_body(
+            CollisionWorld::new(banks())
+                .unwrap()
+                .with_liquids(Boxes(vec![pool(Liquid::Water)])),
+        );
+        for (start, horizontal) in [
+            (Vec3::new(-1.0, 0.0, 0.0), Vec3::X * 0.25),
+            (Vec3::new(4.0, 2.0, 0.0), Vec3::ZERO),
+        ] {
+            for enabled in [false, true] {
+                let mut airborne = AirborneController::default();
+                let mut feet = start;
+                let mut lowest = start.y;
+                for _ in 0..24 {
+                    let view = enabled
+                        .then(|| world.with_liquid_support(feet, 6.0))
+                        .flatten();
+                    let next = airborne.step_into_water(
+                        view.as_ref().unwrap_or(&world),
+                        feet,
+                        PROVISIONAL_PHYSICS,
+                        MotionStep {
+                            horizontal,
+                            jump: false,
+                            seconds: 0.05,
+                            height: 6.0,
+                        },
+                    );
+                    assert!((next - feet).with_y(0.0).length() <= horizontal.length() + 0.001);
+                    lowest = lowest.min(next.y);
+                    feet = next;
+                }
+                if enabled {
+                    assert!(
+                        lowest >= -LIQUID_SURFACE_SLOP,
+                        "{start:?}: {feet:?}, low={lowest}"
+                    );
+                    assert!(feet.y.abs() < 0.02, "{start:?}: {feet:?}");
+                    assert_eq!(airborne.velocity(), 0.0);
+                } else {
+                    assert!(
+                        lowest < -0.1,
+                        "ordinary entry must still fall: {start:?}, {feet:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jesus_mode_native_sphere_lands_on_the_surface_after_flying() {
+        let world = native_body(
+            CollisionWorld::new(banks())
+                .unwrap()
+                .with_liquids(Boxes(vec![pool(Liquid::Water)])),
+        );
+        let start = Vec3::new(4.0, 2.0, 0.0);
+        let flew = world.fly_step(start, Vec3::Y * 0.25, 6.0);
+        assert!(flew.y > start.y, "{flew:?}");
+        let walking = world.with_liquid_support(flew, 6.0).unwrap();
+        let mut airborne = AirborneController::default();
+        let mut feet = flew;
+        let mut landed = None;
+        for _ in 0..24 {
+            let previous = feet;
+            feet = airborne.step_into_water(
+                &walking,
+                feet,
+                PROVISIONAL_PHYSICS,
+                MotionStep {
+                    horizontal: Vec3::ZERO,
+                    jump: false,
+                    seconds: 0.05,
+                    height: 6.0,
+                },
+            );
+            assert!(feet.y <= previous.y + LIQUID_SURFACE_SLOP);
+            assert!(feet.y >= -LIQUID_SURFACE_SLOP, "{feet:?}");
+            if let Some(contact) = airborne.take_landing() {
+                landed = Some(contact);
+                break;
+            }
+        }
+        assert!(feet.y.abs() < 0.02, "{feet:?}");
+        assert_eq!(airborne.velocity(), 0.0);
+        assert!(airborne.peak().is_none());
+        let landed = landed.expect("the actual caught fall owns the landing");
+        assert!((landed.fall_distance - flew.y).abs() < 0.02);
+        assert!(landed.impact_speed > 0.0);
+    }
+
+    #[test]
+    fn jesus_mode_native_sphere_keeps_walls_and_submerged_recovery() {
+        let wall = [
+            [[3.0, -1.0, -8.0], [3.0, 8.0, -8.0], [3.0, 8.0, 8.0]],
+            [[3.0, -1.0, -8.0], [3.0, 8.0, 8.0], [3.0, -1.0, 8.0]],
+        ];
+        let world = native_body(
+            CollisionWorld::new(banks().chain(wall))
+                .unwrap()
+                .with_liquids(Boxes(vec![pool(Liquid::Water)])),
+        );
+        let start = Vec3::X * 0.5;
+        let walking = world.with_liquid_support(start, 6.0).unwrap();
+        let mut airborne = AirborneController::default();
+        let mut feet = start;
+        for _ in 0..16 {
+            feet = airborne.step_into_water(
+                &walking,
+                feet,
+                PROVISIONAL_PHYSICS,
+                MotionStep {
+                    horizontal: Vec3::X * 0.25,
+                    jump: false,
+                    seconds: 0.05,
+                    height: 6.0,
+                },
+            );
+        }
+        assert!(feet.x < 3.0 && feet.y.abs() < 0.02, "{feet:?}");
+        let submerged = Vec3::new(4.0, -7.0, 0.0);
+        assert!(world.in_swimmable_water(submerged, 6.0));
+        assert!(world.with_liquid_support(submerged, 6.0).is_none());
+        let dry = native_body(CollisionWorld::new(banks()).unwrap());
+        assert!(dry.with_liquid_support(start, 6.0).is_none());
+    }
+
+    #[test]
+    fn jesus_mode_native_sphere_stands_only_while_the_view_lends_the_surface() {
+        let still = MotionStep {
+            horizontal: Vec3::ZERO,
+            jump: false,
+            seconds: 0.05,
+            height: 6.0,
+        };
+        for liquid in [Liquid::Water, Liquid::Lava] {
+            let world = native_body(
+                CollisionWorld::new(banks())
+                    .unwrap()
+                    .with_liquids(Boxes(vec![pool(liquid)])),
+            );
+            let start = Vec3::X * 4.0;
+            let walking = world.with_liquid_support(start, 6.0).unwrap();
+            let mut airborne = AirborneController::default();
+            let mut feet = start;
+            for _ in 0..8 {
+                feet = airborne.step_into_water(&walking, feet, PROVISIONAL_PHYSICS, still);
+            }
+            assert!(feet.distance(start) < 0.005, "{liquid:?} rests at {feet:?}");
+            // A jump from the surface comes back down to it.
+            feet = airborne.step_into_water(
+                &walking,
+                feet,
+                PROVISIONAL_PHYSICS,
+                MotionStep {
+                    jump: true,
+                    ..still
+                },
+            );
+            assert!(feet.y > 0.0 && airborne.velocity() > 0.0, "{feet:?}");
+            let landed = (0..60).any(|_| {
+                feet = airborne.step_into_water(&walking, feet, PROVISIONAL_PHYSICS, still);
+                airborne.take_landing().is_some()
+            });
+            assert!(landed && feet.distance(start) < 0.005, "{feet:?}");
+            // Steps between places keep the surface as their floor too.
+            let across = walking.step(feet, Vec3::X * 2.0, 6.0);
+            assert!(across.distance(feet + Vec3::X * 2.0) < 0.01, "{across:?}");
+            // The controller remembers only the solid floor here, so turning
+            // the option off drops the same feet at once.
+            if liquid == Liquid::Water {
+                let falling = airborne.step_into_water(&world, feet, PROVISIONAL_PHYSICS, still);
+                assert!(falling.y < feet.y - 0.01, "{falling:?}");
+            }
+        }
     }
 
     #[test]

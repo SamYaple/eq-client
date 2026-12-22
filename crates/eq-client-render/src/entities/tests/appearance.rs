@@ -1,7 +1,9 @@
 use super::*;
+use crate::motion::body_model::{self, Selected};
 use crate::{Player, PlayerBody, ViewerConfig, options::OptionsState};
 use bevy::ecs::system::RunSystemOnce;
 use eq_client_core::{WorldEvent, outfit::Features};
+use eq_client_movement::body_model::NativeBody;
 use eq_network_game::appearance::{AppearanceChange, Illusion};
 use std::time::Duration;
 
@@ -84,6 +86,25 @@ fn illusion() -> AppearanceChange {
     })
 }
 
+fn header(flag: u32) -> eq_client_core::zones::ZoneDescription {
+    eq_client_core::zones::ZoneDescription {
+        long_name: "Synthetic body fixture".into(),
+        zone_type: 0,
+        gravity: 0.4,
+        safe_point: [0.0; 3],
+        max_z: 100.0,
+        underworld: -1000.0,
+        min_clip: 10.0,
+        max_clip: 1000.0,
+        experience_multiplier: 1.0,
+        weather: [eq_client_core::zones::WeatherOdds::default(); 4],
+        music: None,
+        sky_lock: None,
+        graveyard_minutes: None,
+        classic_model_scale_flag: Some(flag),
+    }
+}
+
 #[test]
 fn already_drawn_remote_changes_form_and_size_without_replacing_the_game_spawn() {
     let (mut ecs, _) = scene();
@@ -130,6 +151,38 @@ fn already_drawn_player_changes_model_without_replacing_or_scaling_the_movement_
     let world = ecs.resource::<OnlineState>().world();
     assert_eq!(world.player().unwrap().race, 1);
     assert_eq!(world.player_form(), Some((2, 0, 3.0)));
+}
+
+/// The player's body is read at admission, before the zone's header names its
+/// scale, and only the header lets that body move ([`Selected::query`]).
+#[test]
+fn every_zone_header_scales_the_players_body_even_where_it_repeats_the_last_ones() {
+    let (mut ecs, root) = scene();
+    for session in [12, 13, 14] {
+        let mut player = testing::player(7);
+        (player.race, player.gender, player.size) = (1, 0, 6.0);
+        let state = &mut ecs.resource_mut::<OnlineState>();
+        testing::enter(state, session, player, None);
+        let identity = body_model::identity(state.world()).unwrap();
+        let radius = eq_client_assets::body::DefinitionRadius::for_testing(12.0);
+        let read = NativeBody::read(radius, "", "HUM", identity).unwrap();
+        let unscaled = Selected::testing(read, state.world().classic_model_scale_flag());
+        assert!(unscaled.dimensions().is_none());
+        ecs.entity_mut(root).insert(unscaled);
+        ecs.run_system_once(
+            |mut commands: Commands, mut nearby: ResMut<NearbyEntities>| {
+                nearby.forget(&mut commands);
+            },
+        )
+        .unwrap();
+        testing::news(
+            &mut ecs.resource_mut::<OnlineState>(),
+            [WorldEvent::ZoneDescription(header(0))],
+        );
+        frame(&mut ecs);
+        let body = ecs.get::<Selected>(root).unwrap();
+        assert!(body.dimensions().is_some(), "zone {session}");
+    }
 }
 
 #[test]

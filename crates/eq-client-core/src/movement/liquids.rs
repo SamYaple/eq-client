@@ -158,7 +158,7 @@ pub(super) enum LiquidGuard {
 /// the floor under them never decides it.
 pub(super) const SOLES: f32 = 0.1;
 /// How far below the feet the floor a fall would end on is looked for.
-const FALL_REACH: f32 = 10_000.0;
+pub(super) const FALL_REACH: f32 = 10_000.0;
 
 impl CollisionWorld {
     /// Attaches the zone's water and lava queries to its collision world.
