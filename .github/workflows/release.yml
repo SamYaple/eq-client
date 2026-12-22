@@ -58,6 +58,8 @@ jobs:
     env:
       TAG: ${{ needs.validate.outputs.tag }}
       SOURCE: ${{ needs.validate.outputs.source }}
+      # File and line for crash reports. MSVC puts them in the PDB, not in the executable.
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +88,10 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
           "sha256=$hash" >> $env:GITHUB_OUTPUT
           "Unsigned Windows executable SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+          # Cargo names the PDB with an underscore, the name the executable holds.
+          $symbols = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/symbols"
+          Copy-Item -LiteralPath target/x86_64-pc-windows-msvc/release/eq_client.pdb $symbols
+          [IO.File]::WriteAllText("$symbols/SOURCE_COMMIT", "$env:SOURCE`n")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-ma-windows
@@ -93,6 +99,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      # Without these nobody can read a released build's crash dump. Not a release file.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-symbols
+          path: ${{ runner.temp }}/symbols/
+          if-no-files-found: error
+          retention-days: 90
 
   sign-windows:
     needs: [validate, build]

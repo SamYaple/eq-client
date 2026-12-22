@@ -51,6 +51,14 @@ release. It checks the artifact, attests every file and creates a draft
 for review.
 The workflow does not publish it.
 
+## Windows symbols
+
+The Windows build also uploads `windows-symbols`, holding `eq_client.pdb` and
+`SOURCE_COMMIT`. A [crash report](crash-reports.md)'s minidump from the
+released executable can only be read with that PDB. It is no part of the
+draft, and GitHub deletes it after 90 days: download it when you publish the
+release and keep it as long as anyone may run that version.
+
 ## Windows signing
 
 Restrict the `windows-signing` environment to protected release tags.
