@@ -686,6 +686,52 @@ mod apart {
         assert_eq!(projected(&world, actions, viewport), ACTIONS);
     }
 
+    /// Songs keeps clear of few windows, and the compass is not one of them.
+    /// The compass goes back to where it opened and clears Songs itself.
+    #[test]
+    fn songs_landing_on_an_arranged_compass_sends_it_to_a_clear_place() {
+        let viewport = Vec2::new(1000., 900.);
+        let mut world = scene(1000, 900);
+        let spells = Rect::new(700., 500., 852., 715.);
+        let bar = frame(&mut world, WindowId::Spells, spells, 1.);
+        let group = Rect::new(853., 288., 1000., 492.);
+        frame(&mut world, WindowId::Group, group, 1.);
+        let opening = Rect::new(800., 500., 906., 532.);
+        let compass = frame(&mut world, WindowId::Compass, opening, 1.);
+        let settle = |world: &mut World, entities: &[Entity]| {
+            for _ in 0..5 {
+                world.run_system_once(constrain).unwrap();
+                for &entity in entities {
+                    let result = projected(world, entity, viewport);
+                    *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                        UiGlobalTransform::from_translation(result.center());
+                }
+            }
+        };
+        settle(&mut world, &[compass]);
+        let arranged = projected(&world, compass, viewport);
+        assert_eq!(arranged.min, Vec2::new(853., 500.));
+
+        let songs = frame(
+            &mut world,
+            WindowId::ShortEffects,
+            Rect::new(853., 394., 1000., 597.),
+            1.,
+        );
+        settle(&mut world, &[compass, songs]);
+        let landed = projected(&world, songs, viewport);
+        assert!(overlaps(landed, arranged));
+        let moved = projected(&world, compass, viewport);
+        assert!(on_screen(moved, viewport));
+        for other in [landed, spells, group] {
+            assert!(!overlaps(moved, other), "{moved:?} {other:?}");
+        }
+        assert_eq!(projected(&world, bar, viewport), spells);
+        assert!(!world.get::<Frame>(compass).unwrap().placed());
+        settle(&mut world, &[compass, songs]);
+        assert_eq!(projected(&world, compass, viewport), moved);
+    }
+
     #[test]
     fn player_waits_for_a_measured_launcher_before_displacing_actions() {
         let mut world = scene(800, 500);

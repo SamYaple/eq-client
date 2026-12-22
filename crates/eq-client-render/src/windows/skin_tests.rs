@@ -384,23 +384,42 @@ fn installed_effects_resize(directory: &std::path::Path, skin: &str, scale: f32)
     app.world_mut().resource_mut::<crate::skin::UiSkin>().0 = skin.into();
     let root = effects_frame(&mut app);
     let first = effect_button(&mut app, 0);
+    // The skin's own words decide, read here without the client's reader.
+    let sizable = declares_sizable(directory, skin, "BuffWindow");
     assert_eq!(
         app.world().get::<Frame>(root).unwrap().resizable(),
-        skin == "default"
+        sizable,
+        "{skin}"
     );
-    if skin == "default" {
+    if sizable {
         let second = effect_button(&mut app, 1);
-        let tile = rectangle(&app, first);
-        assert_eq!(tile[1], px(0));
-        assert_eq!(rectangle(&app, second)[1], px(35));
-        let Val::Px(width) = tile[0] else {
-            panic!("missing first column")
+        let [Val::Px(left), top, _, Val::Px(height)] = rectangle(&app, first) else {
+            panic!("missing first column in {skin}")
         };
-        app.world_mut().get_mut::<Node>(root).unwrap().width = px(280);
+        assert_eq!(top, px(0));
+        assert_eq!(rectangle(&app, second)[1], px(height + 1.0));
+        let mut node = app.world_mut().get_mut::<Node>(root).unwrap();
+        let Val::Px(width) = node.width else {
+            panic!("a sizable window has an explicit width in {skin}")
+        };
+        node.width = px(width + 140.0);
         app.update();
         assert_eq!(first, effect_button(&mut app, 0));
-        assert!(matches!(rectangle(&app, first)[0], Val::Px(x) if x > width));
+        assert!(matches!(rectangle(&app, first)[0], Val::Px(x) if x > left));
     }
+}
+
+/// Whether the installed file's own screen says `Style_Sizable` is true.
+fn declares_sizable(directory: &std::path::Path, skin: &str, screen: &str) -> bool {
+    let file = directory.join(format!("uifiles/{skin}/EQUI_{screen}.xml"));
+    let text = String::from_utf8_lossy(&std::fs::read(file).unwrap())
+        .split_whitespace()
+        .collect::<String>();
+    let (_, own) = text
+        .split_once(&format!("<Screenitem=\"{screen}\""))
+        .expect("the file holds its own screen");
+    let (own, _) = own.split_once("</Screen>").unwrap();
+    own.contains("<Style_Sizable>true</Style_Sizable>")
 }
 
 #[test]
@@ -431,6 +450,7 @@ fn effects_resize_reflows_fixed_slots_and_clips_overflow_until_it_fits() {
     let mut app = skin_app(&root);
     let frame = effects_frame(&mut app);
     assert!(app.world().get::<Frame>(frame).unwrap().resizable());
+    assert!(declares_sizable(&root, "default", "BuffWindow"));
     let first = effect_button(&mut app, 0);
     let sixth = effect_button(&mut app, 5);
     let last = effect_button(&mut app, 24);

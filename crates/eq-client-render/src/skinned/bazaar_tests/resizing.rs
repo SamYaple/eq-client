@@ -26,9 +26,10 @@ fn resize_app(
     directory: &Path,
     skin: &str,
     xml: Option<&str>,
-    scale: f32,
+    percent: u16,
     settings: Option<&Path>,
 ) -> (App, mpsc::Receiver<ClientCommand>) {
+    let scale = f32::from(percent) / 100.0;
     let (mut app, received) = fixture_with_setup(directory, skin, xml, |app| {
         if let Some(settings) = settings {
             app.world_mut()
@@ -40,7 +41,15 @@ fn resize_app(
         app.add_systems(Update, crate::windows::input.before(apply));
     });
     layout(&mut app);
+    // The production pass that keeps the skin's boxes on whole pixels.
+    register_border_pixels(&mut app);
     app.insert_resource(UiScale(scale));
+    // The window's place is worked out at the chosen scale, as in the client:
+    // it then opens with room on its right for the drag.
+    app.world_mut()
+        .resource_mut::<crate::options::OptionsState>()
+        .options
+        .set_level(eq_client_core::options::Level::UiScale, percent);
     let world = app.world_mut();
     world
         .query::<&mut Window>()
@@ -192,13 +201,14 @@ fn query_inside(app: &mut App, scale: f32, phase: &str) {
 
 #[test]
 fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_scaled_ui() {
-    for scale in [0.75, 1.0, 1.5] {
+    for percent in [75, 100, 150] {
+        let scale = f32::from(percent) / 100.0;
         let xml = resize_xml("<Style_Sizable>true</Style_Sizable>");
         let (mut app, received) = resize_app(
             Path::new("synthetic-bazaar-resize"),
             "custom",
             Some(&xml),
-            scale,
+            percent,
             None,
         );
         let root = frame(&mut app);
@@ -245,7 +255,7 @@ fn a_sizable_window_puts_its_resize_border_over_its_contents_and_under_its_title
             Path::new("synthetic-bazaar-border"),
             "custom",
             Some(&xml),
-            1.0,
+            100,
             None,
         );
         let root = frame(&mut app);
@@ -289,7 +299,7 @@ fn bazaar_fixed_omitted_invalid_and_zero_custom_screens_do_not_gain_resize_or_fa
             Path::new("synthetic-bazaar-fixed"),
             "custom",
             Some(&xml),
-            1.0,
+            100,
             None,
         );
         let root = frame(&mut app);
@@ -313,7 +323,7 @@ fn bazaar_fixed_omitted_invalid_and_zero_custom_screens_do_not_gain_resize_or_fa
         Path::new("synthetic-bazaar-hidden"),
         "custom",
         Some(&xml),
-        1.0,
+        100,
         None,
     );
     assert!(named(&mut app, FIND).is_none());
@@ -328,7 +338,7 @@ fn bazaar_resize_uses_own_saved_size_on_reopen_and_restart_only_for_matching_ski
     std::fs::create_dir_all(&directory).unwrap();
     let install = Path::new("synthetic-bazaar-persistence");
     let xml = resize_xml("<Style_Sizable>true</Style_Sizable>");
-    let (mut app, received) = resize_app(install, "custom", Some(&xml), 1.0, Some(&directory));
+    let (mut app, received) = resize_app(install, "custom", Some(&xml), 100, Some(&directory));
     widen(&mut app, 1.0);
     app.world_mut()
         .resource_mut::<Shown>()
@@ -354,7 +364,7 @@ fn bazaar_resize_uses_own_saved_size_on_reopen_and_restart_only_for_matching_ski
             515,
         ),
     ] {
-        let (mut app, _) = resize_app(install, skin, Some(&current), 1.0, Some(&directory));
+        let (mut app, _) = resize_app(install, skin, Some(&current), 100, Some(&directory));
         let root = frame(&mut app);
         assert_eq!(app.world().get::<Node>(root).unwrap().width, px(expected));
     }
@@ -376,7 +386,7 @@ fn bazaar_resizing_retains_nested_view_and_first_page_anchors() {
         Path::new("synthetic-bazaar-nested-resize"),
         "custom",
         Some(&xml),
-        1.0,
+        100,
         None,
     );
     let child = named(&mut app, "NestedEnd").unwrap();
@@ -396,8 +406,9 @@ fn bazaar_resizing_retains_nested_view_and_first_page_anchors() {
 fn bazaar_installed_sizable_skins_reveal_full_find_and_hide_after_border_resize() {
     let directory = PathBuf::from(std::env::var_os("EQ_PROBE_INSTALL").unwrap());
     for skin in ["default", "velious"] {
-        for scale in [0.75, 1.0, 1.5] {
-            let (mut app, received) = resize_app(&directory, skin, None, scale, None);
+        for percent in [75, 100, 150] {
+            let scale = f32::from(percent) / 100.0;
+            let (mut app, received) = resize_app(&directory, skin, None, percent, None);
             query_inside(&mut app, scale, "initial scale transition before press");
             initial_overflow(&mut app, scale);
             first_scale::zero_delta_press(&mut app, scale);

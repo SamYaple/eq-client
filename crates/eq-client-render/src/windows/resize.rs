@@ -1,10 +1,12 @@
 //! Shared window resize geometry and saved dimensions.
 use bevy::prelude::*;
 
-/// Client usability minimum, not native constants or decoration measurements.
-/// The authored initial rectangle is never used as a minimum.
+/// The least any resizable window may be: this client's usability minimum, not
+/// a native constant. [`super::Frame::sizing`] takes a window's own floor, which
+/// may be more, such as the size the skin gives it.
 pub(super) const MINIMUM: Vec2 = Vec2::new(160.0, 100.0);
-/// A logical-pixel band inside the frame. Controls retain their focus priority.
+/// How far the resize border reaches into the frame, in logical pixels. It lies
+/// over the window's contents and under its title bar's buttons.
 const BAND: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
