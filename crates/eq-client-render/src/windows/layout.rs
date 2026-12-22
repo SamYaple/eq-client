@@ -82,9 +82,7 @@ pub(crate) fn constrain(
     mut frames: Frames,
     drag: Option<Res<super::DragState>>,
     options: Option<Res<crate::options::OptionsState>>,
-    launchers: apart::Launchers,
-    slots: apart::PackSlots,
-    parents: Query<&ChildOf>,
+    mut around: apart::Around,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -124,7 +122,7 @@ pub(crate) fn constrain(
             .on(eq_client_core::qol::Fix::WindowsApart)
     }) && drag.as_ref().is_none_or(|drag| drag.active.is_none())
     {
-        apart::arrange(viewport, &launchers, &slots, &parents, &mut frames);
+        apart::arrange(viewport, &mut around, &mut frames);
     }
     for (_, node, _, mut state, ..) in &mut frames {
         if let Some(fit) = &mut state.position_fit {

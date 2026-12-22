@@ -1,9 +1,9 @@
 //! Keep untouched windows apart using their measured physical rectangles.
 use super::super::{Layer, WindowId, menu::Launcher};
 use super::{Frames, position::Position};
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 
-pub(super) type Launchers<'w, 's> = Query<
+type Launchers<'w, 's> = Query<
     'w,
     's,
     (
@@ -16,7 +16,7 @@ pub(super) type Launchers<'w, 's> = Query<
     (With<Launcher>, Without<super::Frame>),
 >;
 
-pub(super) type PackSlots<'w, 's> = Query<
+type PackSlots<'w, 's> = Query<
     'w,
     's,
     (
@@ -30,6 +30,17 @@ pub(super) type PackSlots<'w, 's> = Query<
     ),
     Without<super::Frame>,
 >;
+
+/// What the pass reads besides the frames.
+#[derive(SystemParam)]
+pub(crate) struct Around<'w, 's> {
+    launchers: Launchers<'w, 's>,
+    slots: PackSlots<'w, 's>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    /// The last measurements that moved nothing: the same ones again would
+    /// only repeat the search.
+    settled: Local<'s, Option<Measured>>,
+}
 
 /// One window the pass may move while the player has not placed it.
 struct Mover {
@@ -138,6 +149,7 @@ fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
     }))
 }
 
+#[derive(PartialEq)]
 struct Seen {
     id: WindowId,
     rect: Rect,
@@ -152,13 +164,13 @@ struct Seen {
     moved: bool,
 }
 
-/// What the pass measured, apart from where the windows lie: a search tries
-/// other places for them.
-struct Measured<'a> {
+/// What the pass measured. A search tries other places for the windows.
+#[derive(PartialEq)]
+struct Measured {
     viewport: Vec2,
-    seen: &'a [Seen],
+    seen: Vec<Seen>,
     launcher: Option<Rect>,
-    packs: &'a [Rect],
+    packs: Vec<Rect>,
 }
 
 /// A mover and the frame it moves, by its place in [`Measured::seen`].
@@ -267,23 +279,6 @@ impl Mover {
         Rect::from_corners(obstacle.min - gap, obstacle.max + gap)
     }
 
-    /// The place this window had when its triggers last lay as they do now.
-    fn preferred(
-        &self,
-        own: usize,
-        at: &[Rect],
-        measured: &Measured,
-        corner: Vec2,
-    ) -> Option<Vec2> {
-        let candidate = Rect::from_corners(corner, corner + at[own].size());
-        (on_screen(candidate, measured.viewport)
-            && !self
-                .obstacles(own, at, measured, &[])
-                .into_iter()
-                .any(|obstacle| overlaps(candidate, obstacle)))
-        .then_some(corner)
-    }
-
     fn put(&self, node: &mut Node, viewport: Vec2, rect: Rect, inverse: f32) -> bool {
         let (edge, x) = match self.anchor {
             Anchor::RightTop => (&mut node.right, viewport.x - rect.max.x),
@@ -357,19 +352,48 @@ fn left_clear(
 }
 
 /// Whether this turn's window needs a place: it has to leave where it lies, or
-/// it was moved there before another automatic window opened on the same spot.
+/// it was moved there and is now in the way of another automatic window.
 /// `None` while something it keeps clear of is not measured.
 fn needs_place(turns: &[Turn], turn: usize, at: &[Rect], measured: &Measured) -> Option<bool> {
     let (mover, own) = turns[turn];
-    let shares = || {
-        measured.seen[own].moved
-            && turns.iter().any(|&(_, index)| {
-                index != own
-                    && mover.obstacles.includes(&measured.seen[index])
-                    && overlaps(at[own], mover.padded(at[index]))
-            })
-    };
-    Some(mover.needed(own, at, measured)? || shares())
+    Some(
+        mover.needed(own, at, measured)?
+            || measured.seen[own].moved && in_the_way(turns, turn, at, measured),
+    )
+}
+
+/// Whether this turn's window shares its place with another automatic window,
+/// or leaves a later one that has to move without a clear place.
+fn in_the_way(turns: &[Turn], turn: usize, at: &[Rect], measured: &Measured) -> bool {
+    let (mover, own) = turns[turn];
+    let later = &turns[turn + 1..];
+    turns.iter().any(|&(_, index)| {
+        index != own
+            && mover.obstacles.includes(&measured.seen[index])
+            && overlaps(at[own], mover.padded(at[index]))
+    }) || left_clear(mover, own, later, &mut at.to_vec(), measured) != Some(later.len())
+}
+
+/// The place this turn's window had when its triggers last lay as they do now,
+/// where it is still clear and in no other's way.
+fn preferred(
+    turns: &[Turn],
+    turn: usize,
+    at: &[Rect],
+    measured: &Measured,
+    corner: Vec2,
+) -> Option<Rect> {
+    let (mover, own) = turns[turn];
+    let place = Rect::from_corners(corner, corner + at[own].size());
+    let mut trial = at.to_vec();
+    trial[own] = place;
+    (on_screen(place, measured.viewport)
+        && !mover
+            .obstacles(own, at, measured, &[])
+            .into_iter()
+            .any(|obstacle| overlaps(place, obstacle))
+        && !in_the_way(turns, turn, &trial, measured))
+    .then_some(place)
 }
 
 /// Move this turn's window where it needs a place, and with it the later ones
@@ -385,20 +409,19 @@ fn take_turn(turns: &[Turn], turn: usize, measured: &Measured, frames: &mut Fram
     };
     let remember = mover.remember_scale_origin && measured.launcher.is_some();
     let triggers = if remember {
-        mover.trigger_rects(measured.seen, measured.launcher)
+        mover.trigger_rects(&measured.seen, measured.launcher)
     } else {
         Vec::new()
     };
     let needed = needs_place(turns, turn, &at, measured);
-    if let Some(corner) = state
+    if let Some(place) = state
         .position_fit
         .as_ref()
         .filter(|_| remember && needed.is_some())
         .and_then(|fit| fit.preferred_arrangement(&node, &triggers))
         .filter(|&corner| corner != frame.rect.min)
-        .and_then(|corner| mover.preferred(own, &at, measured, corner))
+        .and_then(|corner| preferred(turns, turn, &at, measured, corner))
     {
-        let place = Rect::from_corners(corner, corner + frame.rect.size());
         if mover.put(&mut node, measured.viewport, place, frame.inverse) {
             return true;
         }
@@ -487,20 +510,13 @@ fn pack_rects(seen: &[Seen], slots: &PackSlots, parents: &Query<&ChildOf>) -> Ve
         .collect()
 }
 
-pub(super) fn arrange(
-    viewport: Vec2,
-    launchers: &Launchers,
-    slots: &PackSlots,
-    parents: &Query<&ChildOf>,
-    frames: &mut Frames,
-) {
-    let launcher =
-        launchers
-            .single()
-            .ok()
-            .and_then(|(node, measured, transform, inherited, visibility)| {
-                visible_rect(node, measured, transform, inherited, visibility)
-            });
+/// Moves the windows of one turn at most, and waits for them to be measured.
+pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) {
+    let launcher = around.launchers.single().ok().and_then(
+        |(node, measured, transform, inherited, visibility)| {
+            visible_rect(node, measured, transform, inherited, visibility)
+        },
+    );
     let mut seen = Vec::new();
     for (entity, node, measured, state, id, transform, inherited, visibility, drawn) in
         frames.iter()
@@ -530,8 +546,18 @@ pub(super) fn arrange(
         });
     }
 
-    let packs = pack_rects(&seen, slots, parents);
-    let movers: Vec<_> = movers(!packs.is_empty()).collect();
+    let packs = pack_rects(&seen, &around.slots, &around.parents);
+    let measured = Measured {
+        viewport,
+        seen,
+        launcher,
+        packs,
+    };
+    if around.settled.as_ref() == Some(&measured) {
+        return;
+    }
+    let seen = &measured.seen;
+    let movers: Vec<_> = movers(!measured.packs.is_empty()).collect();
     let turns: Vec<Turn> = movers
         .iter()
         .filter_map(|mover| {
@@ -544,14 +570,9 @@ pub(super) fn arrange(
             (seen[own].inverse.is_finite() && seen[own].inverse > 0.0).then_some((mover, own))
         })
         .collect();
-    let measured = Measured {
-        viewport,
-        seen: &seen,
-        launcher,
-        packs: &packs,
-    };
     // Wait for the next measurement before choosing another gap.
-    let _ = (0..turns.len()).any(|turn| take_turn(&turns, turn, &measured, frames));
+    let moved = (0..turns.len()).any(|turn| take_turn(&turns, turn, &measured, frames));
+    *around.settled = (!moved).then_some(measured);
 }
 
 fn visible_rect(

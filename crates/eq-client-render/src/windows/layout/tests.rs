@@ -753,6 +753,67 @@ mod apart {
         assert_eq!(projected(&world, actions, viewport), ACTIONS);
     }
 
+    /// The skin can finish the full Effects frame after Actions has already
+    /// settled in the one gap that holds both. Actions then makes room.
+    #[test]
+    fn automatic_windows_take_the_same_places_in_whatever_order_they_open() {
+        let viewport = Vec2::new(800., 600.);
+        let windows = [
+            (WindowId::Effects, Rect::new(576., 225., 776., 600.)),
+            (WindowId::Compass, Rect::new(0., 24., 106., 56.)),
+            (WindowId::ActionsWindow, Rect::new(656., 413., 800., 588.)),
+        ];
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let mut world = scene(800, 600);
+            for (id, rect) in [
+                (WindowId::Player, Rect::new(530., 0., 800., 65.)),
+                (WindowId::Group, Rect::new(544., 138., 800., 353.)),
+                (WindowId::Target, Rect::new(530., 362., 800., 427.)),
+                (WindowId::Chat, Rect::new(175., 400., 596., 600.)),
+                (WindowId::Actions, Rect::new(0., 290., 215., 505.)),
+                (WindowId::Spells, Rect::new(0., 25., 130., 240.)),
+            ] {
+                frame(&mut world, id, rect, 1.);
+            }
+            let launcher = Rect::new(746., 546., 788., 588.);
+            world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+            let constrain = world.register_system(constrain);
+            let mut open = std::collections::BTreeMap::new();
+            for index in order {
+                let (id, rect) = windows[index];
+                open.insert(index, frame(&mut world, id, rect, 1.));
+                for _ in 0..6 {
+                    world.run_system(constrain).unwrap();
+                    for &entity in open.values() {
+                        let result = projected(&world, entity, viewport);
+                        *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                            UiGlobalTransform::from_translation(result.center());
+                    }
+                }
+            }
+            let places: Vec<_> = open
+                .values()
+                .map(|&entity| projected(&world, entity, viewport))
+                .collect();
+            assert_eq!(
+                places,
+                [
+                    Rect::new(329., 24., 529., 399.),
+                    Rect::new(131., 24., 237., 56.),
+                    Rect::new(131., 114., 275., 289.),
+                ],
+                "{order:?}"
+            );
+        }
+    }
+
     /// With no room on first open, Effects stays where it opened. It moves when
     /// another window closes and leaves a gap, and the reopened window, which
     /// has no reason to move itself, opens on that gap.
