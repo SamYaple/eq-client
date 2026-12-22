@@ -116,8 +116,6 @@ states! {
     WaterJumpRecent: [Surface],
     /// A surface hop was applied and waits for its answer.
     SurfaceHop: [Swim],
-    /// The last surface hop was too recent.
-    HopRecent: [Surface],
     /// A ground frame is under way.
     GroundFrame: [Swim],
     /// The player is at a zone line.

@@ -43,9 +43,14 @@ impl Body {
         self.sphere.zip(self.room)
     }
 
-    /// The posture's collision height, where one overrides the caller's.
-    pub(super) const fn height(self) -> Option<f32> {
-        self.height
+    /// Whether two bodies meet a swimmer's solids alike. The lift is left out:
+    /// it follows the origin's region, which each move reads again.
+    pub(super) fn swims_as(self, other: Self) -> bool {
+        let shape = |body: Self| {
+            body.sphere
+                .map(|sphere| (sphere.radius(), sphere.origin_height()))
+        };
+        self.height == other.height && shape(self) == shape(other)
     }
 
     /// How far over the feet the capsule starts: what is lower never meets it.

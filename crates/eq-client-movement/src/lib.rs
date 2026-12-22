@@ -2460,33 +2460,8 @@ const WATER_JUMP: Duration = Duration::from_millis(500);
 /// 1500 ms on, read R33b 3).
 const SURFACE_HOP_INTERVAL: Duration = Duration::from_millis(1500);
 
-/// The hop's rise: actor +0xc0, the jump strength, times 3.0 ([0x640e24],
-/// read R33b 3), in units a tick. That +0xc0 is the 1.65 the jump scales
-/// by 1.35 (`eq_client_assets::falls`) is inferred (checklist 6.483c).
-const SURFACE_HOP_RISE: f32 = 1.65 * 3.0;
-
-/// The hop's push along the heading, in units a tick (0x489c83(0.5), read
-/// R33b 3).
-const SURFACE_HOP_PUSH: f32 = 0.5;
-
 /// Seconds in one program tick: velocities a tick to units a second.
 const PROGRAM_TICK_SECONDS: f32 = 0.05;
-
-/// Whether the point the program's hop test samples is dry: ahead of the
-/// origin along the heading by the origin's height above the soles, one
-/// unit below the origin (0x48a026, read R33b 3). Dry is no mapped water
-/// or lava there.
-fn surface_hop_ground(
-    world: &eq_client_core::movement::CollisionWorld,
-    feet: Vec3,
-    feet_offset: f32,
-    facing: Vec3,
-) -> bool {
-    let origin = feet + Vec3::Y * feet_offset;
-    world
-        .liquid_at(origin + facing * feet_offset - Vec3::Y)
-        .is_none()
-}
 
 /// A swim stroke along `direction`, pitched by the character's look pitch,
 /// and whether it is a forward stroke looking up (the shoreline boost's

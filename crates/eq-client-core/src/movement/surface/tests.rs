@@ -5,6 +5,9 @@ use std::ops::Range;
 
 struct Pool;
 impl Liquids for Pool {
+    fn body_region(&self, at: Vec3) -> Option<u8> {
+        Some(if at.y < 0. { 5 } else { 0 })
+    }
     fn surface_water_identity(&self, point: Vec3) -> Option<usize> {
         (self.liquid_at(point) == Some(Liquid::Water)).then_some(0)
     }
@@ -45,6 +48,9 @@ impl Liquids for Pool {
     fn passes_through(&self, from: Vec3, to: Vec3, liquid: Liquid) -> bool {
         liquid == Liquid::Water && (from.y < 0. || to.y < 0.)
     }
+    fn water_surface_exit(&self, from: Vec3, to: Vec3) -> bool {
+        from.y < 0. && to.y > 0.
+    }
     fn first_outside(&self, from: Vec3, to: Vec3, _: Liquid) -> Option<Range<f64>> {
         if from.y < 0. && to.y < 0. {
             None
@@ -83,6 +89,7 @@ fn stroke(pitch: f32, ms: u64) -> SurfaceStroke {
         },
         seconds: std::time::Duration::from_millis(ms).as_secs_f32(),
         height: 6.677_319_5,
+        look: None,
     }
 }
 fn reference(pitch: f32, millis: u64) -> (f64, f64) {
@@ -100,6 +107,10 @@ fn reference(pitch: f32, millis: u64) -> (f64, f64) {
         } else {
             vx *= 0.99;
             vy *= 0.99;
+            // The swim pose's clear (0x4c08ad): the soles stay wet here.
+            if vy > 0. && vy < 1. {
+                vy = 0.;
+            }
         }
         #[allow(clippy::cast_precision_loss)] // At most 1000 integer clock units.
         let seconds_in_steps = covered as f64 / 3000.;
@@ -310,6 +321,108 @@ fn a_spawn_or_door_moving_nearby_keeps_the_clock_and_one_reaching_the_body_decli
             Err(SurfaceDecline::Contact | SurfaceDecline::Shortened)
         ));
     }
+}
+
+/// The pool with a wall across +x at `at`, for a swimmer with the program's
+/// body.
+fn walled(at: f32) -> CollisionWorld {
+    use super::super::{BodySphere, HeadroomProbe};
+    let radius = 1.78;
+    CollisionWorld::new([
+        [[at, -50., -500.], [at, 50., -500.], [at, -50., 500.]],
+        [[at, 50., -500.], [at, 50., 500.], [at, -50., 500.]],
+        [
+            [-100., -900., -500.],
+            [900., -900., 0.],
+            [-100., -900., 500.],
+        ],
+    ])
+    .unwrap()
+    .with_liquids(Pool)
+    .with_swim_origin(3.75)
+    .with_body_sphere(BodySphere::new(radius, 3.75, 1.9))
+    .with_body_room(
+        HeadroomProbe {
+            floor_radius: 0.375,
+            ceiling_radius: radius,
+            floor_bias: 0.001,
+            floor_offset: 0.,
+            retreat: 0.001,
+            permits_missing_floor: true,
+            permits_missing_ceiling: true,
+        },
+        7.5,
+        0.5,
+    )
+    .with_body_regions(1.9, false)
+}
+
+#[test]
+fn a_wall_at_the_surface_turns_the_run_along_it_and_does_not_end_it() {
+    let world = walled(5.);
+    let speed = 1.7_f32;
+    let (sin, cos) = 40_f32.to_radians().sin_cos();
+    let input = WetInput {
+        horizontal: [speed * cos, speed * sin],
+        vertical: speed * 0.26,
+        jump: false,
+    };
+    let aim = SurfaceStroke {
+        input,
+        ..stroke(15., 100)
+    };
+    let mut feet = Vec3::Y * -3.85;
+    let mut clock: Option<SurfaceClock> = None;
+    let mut met = 0;
+    for step in 0..40 {
+        let velocity = clock
+            .as_ref()
+            .map_or_else(WetVelocity::default, SurfaceClock::velocity);
+        let plan = SurfaceClock::plan(clock.as_ref(), &world, feet, velocity, aim)
+            .unwrap_or_else(|reason| panic!("step {step} at {feet}: {reason:?}"));
+        met += u32::from((plan.feet - feet - plan.led).with_y(0.).length() > 0.01);
+        feet = plan.feet;
+        assert!(feet.x < 5. - 1.7, "step {step} at {feet}");
+        clock = Some(plan.clock);
+    }
+    assert!(met > 20, "the wall turned only {met} strokes");
+    // Four seconds along a wall 50 degrees off the stroke.
+    assert!(feet.z > 20., "ended at {feet}");
+}
+
+#[test]
+fn a_sample_that_starts_on_a_wall_is_pushed_off_by_no_more_than_a_frame() {
+    let world = walled(5.);
+    let height = 6.677_319_5;
+    let feet = Vec3::new(5. - 1.78 - 0.000_5, -8., 0.);
+    for degrees in [10_f32, 30., 50., 70.] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let ahead = Vec3::new(cos, 0., sin);
+        let delta = ahead * 1.4;
+        let behind = |to: Vec3| -(to - feet).dot(ahead);
+        let end = world.wet_sample(feet, delta, 0.1, height);
+        assert!(
+            behind(end) <= delta.length() / 6. + 0.001,
+            "{degrees}: {end}"
+        );
+    }
+    // One whole move is the program's answer to one frame of that length.
+    let ahead = Vec3::new(0.5, 0., 0.75_f32.sqrt());
+    let whole = world.wet_step(feet, ahead * 1.4, height);
+    assert!(-(whole - feet).x > 0.3, "{whole}");
+}
+
+#[test]
+fn a_hops_frame_keeps_its_whole_rise() {
+    let height = 6.677_319_5;
+    let frame = crate::movement::water::WET_FRAME_SECONDS;
+    let hop = Vec3::new(0.38, 0.71, 0.);
+    // Just under the surface with nothing met: the whole frame, not a stop
+    // at the water's edge.
+    let world = walled(50.);
+    let feet = world.swim_probe(height) * -1. - Vec3::Y * 0.02;
+    let end = world.wet_sample(feet, hop, frame, height);
+    assert!((end - feet).distance(hop) < 0.002, "{end}");
 }
 
 #[test]
@@ -594,7 +707,7 @@ fn surface_edge_declines_before_departure_and_declines_the_retained_300ms_state(
         state = Some(p.clock);
     }
     let mut historical = state.unwrap();
-    assert!((feet.x - 0.564_379_75).abs() < 0.000_001);
+    assert!((feet.x - 0.719_413_76).abs() < 0.000_001, "{}", feet.x);
     historical.world = edge.clone();
     assert!(
         matches!(
@@ -646,28 +759,31 @@ fn surface_original_water_column_rejects_a_solid_below_an_otherwise_clear_body()
 #[test]
 fn surface_dry_handback_keeps_the_original_owner_peak_through_a_later_fall() {
     let world = pool(-1000.);
+    // Fast enough up to leave the water: a slower rise is cleared there.
     let first = SurfaceClock::plan(
         None,
         &world,
         Vec3::Y * -3.85,
-        WetVelocity::default(),
+        WetVelocity::from_units_per_second([0., 0.], 60.),
         stroke(85., 100),
     )
     .unwrap();
     let original_peak = first.clock.dry_peak();
-    let second = SurfaceClock::plan(
-        Some(&first.clock),
-        &world,
-        first.feet,
-        first.clock.velocity(),
-        stroke(85., 117),
-    )
-    .unwrap();
-    let peak = second.clock.dry_peak().unwrap();
-    assert!(
-        peak > second.feet.y,
-        "hand back on the descending side of the real arc"
-    );
+    // On the way down again, before the origin is back in the water.
+    let (second, peak) = (1..=5)
+        .find_map(|part| {
+            let plan = SurfaceClock::plan(
+                Some(&first.clock),
+                &world,
+                first.feet,
+                first.clock.velocity(),
+                stroke(85., part * 50),
+            )
+            .unwrap();
+            let peak = plan.clock.dry_peak()?;
+            (peak > plan.feet.y).then_some((plan, peak))
+        })
+        .expect("hand back on the descending side of the real arc");
     assert!(peak >= first.clock.dry_peak().unwrap());
     assert_eq!(
         first.clock.dry_peak(),
@@ -724,7 +840,11 @@ fn surface_dry_handback_keeps_the_original_owner_peak_through_a_later_fall() {
         landed.fall_distance > second.feet.y - floor,
         "the prior peak cannot shrink to the handback point"
     );
-    // A genuine wet refresh legitimately starts a new history epoch.
+}
+
+#[test]
+fn a_return_to_the_water_ends_the_dry_peak() {
+    let world = pool(-1000.);
     let a = SurfaceClock::plan(
         None,
         &world,
@@ -733,14 +853,22 @@ fn surface_dry_handback_keeps_the_original_owner_peak_through_a_later_fall() {
         stroke(15., 100),
     )
     .unwrap();
-    let b = SurfaceClock::plan(
-        Some(&a.clock),
-        &world,
-        a.feet,
-        a.clock.velocity(),
-        stroke(15., 100),
-    )
-    .unwrap();
-    assert_eq!(b.clock.medium(), SurfaceRegion::Water);
-    assert_eq!(b.clock.dry_peak(), None);
+    let (mut b, mut dry) = (a, false);
+    for _ in 0..20 {
+        b = SurfaceClock::plan(
+            Some(&b.clock),
+            &world,
+            b.feet,
+            b.clock.velocity(),
+            stroke(15., 100),
+        )
+        .unwrap();
+        let wet = b.clock.medium() == SurfaceRegion::Water;
+        assert_eq!(b.clock.dry_peak().is_none(), wet);
+        if wet && dry {
+            return;
+        }
+        dry |= !wet;
+    }
+    panic!("the swimmer never came back into the water");
 }

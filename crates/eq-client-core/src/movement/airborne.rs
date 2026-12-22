@@ -61,7 +61,7 @@ impl VerticalPhysics {
         const STEPS: usize = 200;
         let (mut velocity, mut fallen) = (0.0_f32, 0.0_f32);
         for _ in 0..STEPS {
-            let (speed, travel) = frames(velocity, self);
+            let (speed, travel) = frames(velocity, self, false);
             velocity = speed.max(-self.terminal_speed);
             if !harmless(-velocity) {
                 return fallen;
@@ -86,15 +86,20 @@ impl VerticalPhysics {
 
 /// One step's frames in the air from `velocity`, in units a second: each
 /// frame adds its share of the step's gravity and keeps the air's share of
-/// the speed (R49-24 b). Gives the speed at the step's end and the mean
-/// speed it moved at, which the step's move goes by.
-fn frames(velocity: f32, physics: VerticalPhysics) -> (f32, f32) {
+/// the speed (R49-24 b). A body still `swimming` out of the water loses a
+/// small rise each frame ([`super::water::surface_rise`]). Gives the speed at
+/// the step's end and the mean speed it moved at, which the step's move goes
+/// by.
+fn frames(velocity: f32, physics: VerticalPhysics, swimming: bool) -> (f32, f32) {
     let count = physics.frames_per_step.max(1);
     #[allow(clippy::cast_precision_loss)] // A handful of frames.
     let share = 1.0 / count as f32;
     let (mut speed, mut moved) = (velocity, 0.0);
     for _ in 0..count {
         speed = (speed - physics.gravity * STEP * share) * physics.air_factor;
+        if swimming {
+            speed = super::water::surface_rise(speed * STEP) / STEP;
+        }
         moved += speed * share;
     }
     (speed, moved)
@@ -120,6 +125,16 @@ pub const PROVISIONAL_PHYSICS: VerticalPhysics = VerticalPhysics {
 /// The length of the programs' movement step, in seconds: a fall's speed
 /// changes, and the feet move by it, once a step (R-s).
 const STEP: f32 = super::PROGRAM_STEP_SECONDS;
+
+/// Whether the program puts back a move that asked for `delta` and went
+/// from `from` to `to`: one that went nowhere (eqgame.exe 0x48b1fe-0x48b235,
+/// 0x48b3cd; [0x6485d8]), which stops the body's rise. A move that slides
+/// along what it met keeps it, so a wall or the underside of a rim never ends
+/// a hop or a jump by its touch alone.
+pub(super) fn put_back(from: Vec3, to: Vec3, delta: Vec3) -> bool {
+    const NOWHERE: f32 = 1e-6;
+    delta.length_squared() >= NOWHERE && to.distance_squared(from) < NOWHERE
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct BodyFloor {
@@ -218,6 +233,10 @@ pub struct AirborneController {
     /// A grounded launch not yet consumed by the host. A ceiling may remove
     /// its upward velocity in the same step without undoing this event.
     jump_started: bool,
+    /// Whether the body left the water swimming and its soles are still in
+    /// it: the program keeps the swim pose there (0x450022), which its dry
+    /// frame reads ([`super::water::surface_rise`]).
+    swimming: bool,
     /// The horizontal speed carried in the air, in world units a second:
     /// the walk's at take-off, less the air's share each step.
     drift: Vec3,
@@ -423,6 +442,7 @@ impl AirborneController {
             self.peak = Some(feet_height);
             self.landing = None;
             self.jump_started = false;
+            self.swimming = true;
         }
     }
 
@@ -518,6 +538,7 @@ impl AirborneController {
         if !valid_step(feet, physics, &input) {
             return feet;
         }
+        self.swimming &= !input.jump && world.in_liquid(feet);
         if world.body.coupled().is_some() {
             return self.body_step(world, feet, physics, input, liquids);
         }
@@ -701,7 +722,7 @@ impl AirborneController {
             // the near-floor classification at 0x4c0464. Keep this host's
             // support/steering predicates, but do not let them cancel gravity
             // before the cached-floor clamp actually owns a landing.
-            let (velocity, travel) = frames(self.velocity, physics);
+            let (velocity, travel) = frames(self.velocity, physics, self.swimming);
             self.velocity = velocity.max(-physics.terminal_speed);
             vertical = travel.max(-physics.terminal_speed) * STEP;
         }
@@ -763,7 +784,9 @@ impl AirborneController {
                 value: moved.floor,
             });
         }
-        if moved.ceiling_blocked && self.velocity > 0.0 {
+        // A part of a step carries no rise yet, so standing still against a
+        // wall says nothing about it.
+        if stepped && self.velocity > 0.0 && put_back(feet, position, proposal - feet) {
             self.velocity = 0.0;
         }
         if let Some(floor) = landing.filter(|_| rising.is_none()) {
@@ -788,7 +811,7 @@ impl AirborneController {
     ) -> Vec3 {
         let mut moved = self.velocity;
         if !on_ground || input.jump {
-            let (velocity, travel) = frames(self.velocity, physics);
+            let (velocity, travel) = frames(self.velocity, physics, self.swimming);
             self.velocity = velocity.max(-physics.terminal_speed);
             moved = travel.max(-physics.terminal_speed);
         }

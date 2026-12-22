@@ -235,7 +235,7 @@ fn surface_dispatch_physical_forward_uses_local_result_and_no_submitted_preview(
     let origin = Vec3::from_array(eq_client_core::render_position(p));
     let forward = Vec2::new(origin.x, origin.z).length();
     assert!(
-        (forward - 0.850_186_6).abs() < 0.000_1,
+        (forward - 1.089_680_8).abs() < 0.000_1,
         "384ms witness {forward}"
     );
 }
@@ -379,6 +379,7 @@ fn surface_wet_handback_copies_partial_phase_and_the_next_wet_call_exactly() {
         input,
         seconds,
         height: 6.,
+        look: None,
     };
     let mut one_call = seed;
     let (across, up) = one_call.advance(swim.set, input, 0.001);
@@ -446,6 +447,7 @@ fn surface_wet_partition_noise_over_ten_seconds_stays_inside_the_actual_clock_bo
                 input,
                 seconds: 0.1,
                 height: 6.,
+                look: None,
             },
         )
         .unwrap();
@@ -644,6 +646,7 @@ fn surface_handbacks_match_the_ordinary_controller_seeded_from_the_same_carried_
                     },
                     seconds: 0.1,
                     height: 6.,
+                    look: None,
                 },
             )
             .unwrap();
@@ -701,9 +704,20 @@ fn surface_handbacks_match_the_ordinary_controller_seeded_from_the_same_carried_
 #[test]
 fn surface_dry_local_results_keep_peak_and_handback_keeps_it_on_the_descent() {
     let mut fixture = Native::new(85_f32.to_radians(), -0.1, false, Instant::now());
-    for ms in [100, 117] {
-        let (request, _) = fixture.step(ms);
+    // Fast enough up to leave the water: a slower rise glides along it.
+    let up = fixture.bench.controls.granted.swim.unwrap().caps().up;
+    fixture.bench.controls.water.wet =
+        eq_client_core::movement::water::WetVelocity::from_units_per_second([0., 0.], up);
+    let falling = |f: &Native| {
+        let clock = f.bench.controls.water.surface.prior();
+        clock.is_some_and(|clock| clock.velocity().units_per_second().1 < 0.)
+    };
+    for _ in 0..10 {
+        let (request, _) = fixture.step(50);
         fixture.accept(&request);
+        if falling(&fixture) {
+            break;
+        }
     }
     let controls = &fixture.bench.controls;
     let peak = controls.water.surface.prior().unwrap().dry_peak().unwrap();
@@ -712,7 +726,7 @@ fn surface_dry_local_results_keep_peak_and_handback_keeps_it_on_the_descent() {
         Some(peak)
     );
     fixture.bench.controls.test.suppress_surface = true;
-    let (ordinary, _) = fixture.step(100);
+    let (ordinary, _) = fixture.step(50);
     assert_eq!(
         fixture
             .bench
@@ -924,8 +938,7 @@ fn surface_ordinary_turn_strafe_pitch_and_autorun_keep_the_clock() {
             "walk" => f.bench.controls.choices.walking = true,
             _ => unreachable!(),
         }
-        // Whole physical-frame intervals isolate input eligibility. A
-        // genuine short strafe partial keeps its owner veto below.
+        // Whole physical-frame intervals isolate input eligibility.
         for ms in [100, 150, 250] {
             let (request, _) = f.step(ms);
             assert_ordinary_input(action, &f.bench.controls);
@@ -942,7 +955,7 @@ fn surface_ordinary_turn_strafe_pitch_and_autorun_keep_the_clock() {
 }
 
 #[test]
-fn surface_short_strafe_partial_keeps_the_ordinary_owner() {
+fn a_strafe_that_ends_in_a_tiny_partial_stays_on_the_surface_clock() {
     let base = Instant::now();
     let mut continued = Native::new(15_f32.to_radians(), -0.1, false, base);
     let mut ordinary = Native::new(15_f32.to_radians(), -0.1, false, base);
@@ -954,24 +967,21 @@ fn surface_short_strafe_partial_keeps_the_ordinary_owner() {
         keys.press(ActSet::of(&[Act::StrafeLeft]));
     }
     ordinary.bench.controls.test.suppress_surface = true;
-    let (attempted, attempted_packet) = continued.step(117);
-    let (direct, direct_packet) = ordinary.step(117);
+    let (attempted, _) = continued.step(117);
+    let (direct, _) = ordinary.step(117);
     let controls = &continued.bench.controls;
     assert_ordinary_input("strafe", controls);
-    assert_eq!(
-        controls.water.surface.last_decline,
-        Some(eq_client_core::movement::SurfaceDecline::Shortened)
-    );
-    assert!(!controls.water.surface.pending());
-    assert_eq!(attempted.command.position, direct.command.position);
-    assert_eq!(attempted.command.mode, direct.command.mode);
-    assert_eq!(attempted_packet, direct_packet);
+    assert_eq!(controls.water.surface.last_decline, None);
+    assert!(controls.water.surface.pending());
+    let travel = |request: &Stamped<MovementRequest>, f: &Native| {
+        let from = f.bench.online.world().player().unwrap().position;
+        let to = request.command.position;
+        (to.x - from.x).hypot(to.y - from.y)
+    };
+    // The ordinary owner ends its stroke where it leaves the water.
+    assert!(travel(&attempted, &continued) > travel(&direct, &ordinary));
     continued.accept(&attempted);
-    ordinary.accept(&direct);
-    assert_eq!(
-        continued.bench.controls.water.wet,
-        ordinary.bench.controls.water.wet
-    );
+    assert!(continued.bench.controls.water.surface.active());
 }
 
 #[test]
@@ -1072,7 +1082,7 @@ fn surface_clock_holds_at_a_slight_uptilt_while_a_mob_and_a_door_move() {
     let mesh = std::sync::Arc::new(
         CollisionMesh::new([[[-2., -2., 0.], [2., -2., 0.], [-2., 2., 0.]]]).unwrap(),
     );
-    let mut f = Native::new(10.7_f32.to_radians(), -0.1, false, Instant::now());
+    let mut f = Native::new(10.8_f32.to_radians(), -0.1, false, Instant::now());
     let start = f.session.position();
     for i in 0..60_u16 {
         {

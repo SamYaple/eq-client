@@ -66,7 +66,7 @@ pub use pace::{ANIMATION_UNITS_PER_SECOND, record_speed, runs};
 pub use pad::{PadArrival, PadLink};
 pub use path::{PathProgress, PathSearch};
 pub use route::{Background, Route, RouteStep, SearchTiming};
-pub use surface::{SurfaceClock, SurfaceDecline, SurfacePlan, SurfaceStroke};
+pub use surface::{HopLook, SurfaceClock, SurfaceDecline, SurfacePlan, SurfaceStroke};
 pub use swimming::{LiquidContact, ShorelineStep, SwimDepth};
 
 #[derive(Clone, Copy)]

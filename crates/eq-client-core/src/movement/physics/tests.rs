@@ -101,7 +101,6 @@ fn a_surface_trial_runs_unless_one_of_these_holds() {
             WalksOnWater,
             Shoreline,
             WaterJumpRecent,
-            HopRecent,
             OtherSpeed,
             SurfaceIdle,
             NotTravelling

@@ -526,8 +526,10 @@ fn body_ceiling_contact_does_not_cancel_fall_in_the_near_floor_band() {
     assert!(controller.take_jump());
     // An unblocked first jump travels .42; this body's top meets the roof at .4.
     assert!(feet.y > 0.0 && feet.y < 0.4, "{feet:?}");
-    assert!(controller.velocity().abs() < f32::EPSILON);
-    for _ in 0..30 {
+    // Touching the roof keeps the rise; the next move goes nowhere and ends it
+    // (0x48b3cd).
+    assert!(controller.velocity() > 0.0);
+    for step in 0..30 {
         feet = controller.step_into_water(
             &world,
             feet,
@@ -537,6 +539,7 @@ fn body_ceiling_contact_does_not_cancel_fall_in_the_near_floor_band() {
                 ..input
             },
         );
+        assert!(controller.velocity() <= 0.0, "step {step}");
     }
     assert!((feet.y - 0.003).abs() < 0.00001, "{feet:?}");
     assert!(controller.take_landing().is_some());

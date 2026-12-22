@@ -232,18 +232,24 @@ reach rather than the origin is the stricter reading (recording
 checklist 6.484). Ducking, an origin in water and the Mac-era generation
 keep the old behaviour, where an edge at the body stops it.
 
+A swimmer looking up slides along the surface: while its middle is out and
+its feet are still in the water, a rise slower than one unit a tick is
+cleared (0x4c08ad). A stronger rise, as a hop gives, leaves the water.
+
 A swimmer stroking forward with the view pitched up, with dry ground just
 ahead and a little below the origin, hops: at most once in 1500 ms the
-program adds three times the jump strength to the rise and half a unit a
-tick along the heading (0x48a793 and 0x48a026, read R33b). The wet step
-ends on the frame whose travel takes the origin out of the water, and
-the fall that follows carries the velocity it left with, so the hop
-lifts the swimmer clear. A fall whose origin has left the water, the
-feet still in it, passes over what the walk would climb (origin + 1.25),
-so a pool's rim up to about 3.3 above the water, as at Temple of Life in
-North Qeynos, lands the swimmer on it (recording checklists 6.483b and
-6.483c; the jump strength's value and the pitch the test reads are
-inferred). A body that falls back into the water keeps the speed it fell
+program adds 10.125 to the rise and half a unit a tick along the heading
+(0x48a793 and 0x48a026, read R33b). The lift is fixed with the body
+(0x47fc51), so health and weight, which scale a jump, leave it alone. The
+wet step ends on the frame whose travel takes the origin out of the water,
+and the fall that follows carries the velocity it left with, so the hop
+lifts the swimmer clear. A fall whose origin has left the water, the feet
+still in it, passes over what the walk would climb (origin + 1.25), so a
+pool's rim, as at Temple of Life in North Qeynos, or a river bank lands the
+swimmer on it (recording checklists 6.483b and 6.483c; the pitch the test
+reads is inferred). Sliding along the bank on the way up doesn't end the
+rise; only a move that goes nowhere or is refused does (0x48b3cd, as for a
+jump). A body that falls back into the water keeps the speed it fell
 with, so a wall that stopped it doesn't stop the stroke. A swimmer that
 surfaces under a ramp or deck over the water, its head inside it, drops
 back into the water: a fall straight down is led by the lower body when

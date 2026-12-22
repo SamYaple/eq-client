@@ -1,0 +1,4 @@
+fixes:
+  - "Swimming forward with the view tilted up now slides you along the surface instead of popping you out of the water and dropping you back."
+  - "Swimming against a bank, a wall or another creature at the surface no longer stops you for a moment at a time."
+  - "You can climb out onto higher banks: swim straight at the bank with the view tilted slightly up."

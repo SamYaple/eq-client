@@ -14,7 +14,7 @@ use crate::bench::{
 };
 use eq_client_core::control::ControlAnswer;
 use eq_client_core::movement::MotionAnswer;
-use eq_client_core::movement::{Liquid, Liquids, RunSpeedMultiplier};
+use eq_client_core::movement::{Liquid, Liquids, RunSpeedMultiplier, SurfaceRegion};
 use eq_client_core::stamp::Admitted;
 use eq_client_core::stamp::Stamped;
 use eq_client_core::targets::TargetCommand;
@@ -3265,6 +3265,31 @@ impl RimPool {
 }
 
 impl Liquids for RimPool {
+    fn body_region(&self, origin: Vec3) -> Option<u8> {
+        Some(if Self::wet(origin) { 5 } else { 0 })
+    }
+    fn surface_water_identity(&self, origin: Vec3) -> Option<usize> {
+        Self::wet(origin).then_some(0)
+    }
+    fn surface_region(&self, point: Vec3) -> Option<SurfaceRegion> {
+        Some(if Self::wet(point) {
+            SurfaceRegion::Water
+        } else {
+            SurfaceRegion::Air
+        })
+    }
+    fn surface_segment(&self, _: Vec3, _: Vec3, water: SurfaceRegion) -> bool {
+        water == SurfaceRegion::Water
+    }
+    fn surface_water_below(
+        &self,
+        origin: Vec3,
+        bottom: f32,
+        _: SurfaceRegion,
+        _: usize,
+    ) -> Option<f32> {
+        (origin.x < 0.0 && origin.y > 0.0 && bottom < 0.0).then_some(0.0)
+    }
     fn liquid_at(&self, point: Vec3) -> Option<Liquid> {
         Self::wet(point).then_some(Liquid::Water)
     }
@@ -3299,22 +3324,22 @@ impl Liquids for RimPool {
 fn rim_pool(rim: f32) -> CollisionWorld {
     let quad = |a, b, c, d| [[a, b, c], [a, c, d]];
     let mut triangles = Vec::from(quad(
-        [-20.0, -8.0, -10.0],
-        [-20.0, -8.0, 10.0],
-        [0.0, -8.0, 10.0],
-        [0.0, -8.0, -10.0],
+        [-20.0, -8.0, -200.0],
+        [-20.0, -8.0, 200.0],
+        [0.0, -8.0, 200.0],
+        [0.0, -8.0, -200.0],
     ));
     triangles.extend(quad(
-        [0.0, rim, -10.0],
-        [0.0, rim, 10.0],
-        [200.0, rim, 10.0],
-        [200.0, rim, -10.0],
+        [0.0, rim, -200.0],
+        [0.0, rim, 200.0],
+        [200.0, rim, 200.0],
+        [200.0, rim, -200.0],
     ));
     triangles.extend(quad(
-        [0.0, -8.0, -10.0],
-        [0.0, rim, -10.0],
-        [0.0, rim, 10.0],
-        [0.0, -8.0, 10.0],
+        [0.0, -8.0, -200.0],
+        [0.0, rim, -200.0],
+        [0.0, rim, 200.0],
+        [0.0, -8.0, 200.0],
     ));
     CollisionWorld::new(triangles)
         .unwrap()
@@ -3495,7 +3520,9 @@ fn a_swimmer_hops_out_of_the_water_onto_a_rim_above_it() {
         (1.25, true),
         (2.5, true),
         (3.3, true),
-        (4.5, false),
+        (4.5, true),
+        (6.0, true),
+        (7.0, false),
     ] {
         let seen = swim_at_rim(rim, Some(WET_SWIMMER), 0.4, 40);
         let out = seen
@@ -3508,6 +3535,71 @@ fn a_swimmer_hops_out_of_the_water_onto_a_rim_above_it() {
             assert!((at.y - rim).abs() < 0.01, "rim {rim}: {at}");
         }
     }
+}
+
+#[test]
+fn a_swimmer_with_the_programs_body_climbs_a_bank_it_meets_at_an_angle() {
+    // Rivervale's bank (local look, 12-22): a rim about 2.2 over the water.
+    // The hop is over in half a second, so the body has to be its own width
+    // off the bank as it leaves the water, and sliding along the bank must
+    // not end its rise. The session bounds each push off the bank. The body
+    // is dry on most frames of a slide, so the hop has to be tried on every
+    // wet one: tried once a sample, some of these starts slid by for seconds.
+    let radius = 1.78;
+    let world = rim_pool(2.2)
+        .with_body_sphere(eq_client_core::movement::BodySphere::new(radius, 3.75, 1.9))
+        .with_body_room(
+            eq_client_core::movement::HeadroomProbe {
+                floor_radius: 0.375,
+                ceiling_radius: radius,
+                floor_bias: 0.001,
+                floor_offset: 0.0,
+                retreat: 0.001,
+                permits_missing_floor: true,
+                permits_missing_ceiling: true,
+            },
+            7.5,
+            0.5,
+        )
+        .with_body_regions(1.9, false);
+    for heading in [0.0, 30.0, 60.0, 75.0, 85.0, 452.0, 482.0] {
+        for pitch in [0.1, 0.5, 1.0] {
+            for off in [2.0, 3.0, 3.89, 4.97, 5.0, 6.86, 7.67, 8.0] {
+                let seen = swim_from(
+                    world.clone(),
+                    Vec3::new(-off, -3.9, 0.0),
+                    heading,
+                    (Some(WET_SWIMMER), pitch),
+                    60,
+                )
+                .unwrap_or_else(|error| panic!("{heading} {pitch} {off}: {error}"));
+                assert!(
+                    seen.iter()
+                        .any(|(_, at, _)| at.x > 0.0 && (at.y - 2.2).abs() < 0.01),
+                    "heading {heading}, pitch {pitch}, {off} off: {seen:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_first_hop_clears_a_rim_four_units_over_the_water() {
+    // The hop's first frame rises 0.7 and carries the soles clear in time to
+    // keep the rest of the rise. Held at the surface it stops at about 3.3.
+    let seen = swim_from(
+        rim_pool(4.0),
+        Vec3::new(-4.0, -3.9, 0.0),
+        0.0,
+        (Some(WET_SWIMMER), 0.1),
+        24,
+    )
+    .unwrap();
+    assert!(
+        seen.iter()
+            .any(|(_, at, _)| at.x > 0.0 && (at.y - 4.0).abs() < 0.01),
+        "{seen:?}"
+    );
 }
 
 #[test]

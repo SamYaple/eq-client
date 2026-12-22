@@ -234,6 +234,7 @@ mod tests {
                 },
                 seconds: 0.1,
                 height: 6.677_319_5,
+                look: None,
             },
         )
         .unwrap()

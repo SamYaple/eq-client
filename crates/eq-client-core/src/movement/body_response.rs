@@ -87,7 +87,6 @@ pub(super) struct ResolvedMove {
     pub floor: Option<f32>,
     pub refreshed: bool,
     pub refused: bool,
-    pub ceiling_blocked: bool,
 }
 
 /// The actual post-contact room refusal, before any floor-cache publication.
@@ -182,6 +181,42 @@ impl CollisionWorld {
         self
     }
 
+    /// This view with the body's lift taken for the region its origin is in:
+    /// none in a liquid, the standing lift out of it (eqgame.exe 0x489a32).
+    /// Nothing without the program's body or its region.
+    pub(super) fn body_at_region(&self, feet: Vec3) -> Option<Self> {
+        let (body, room) = self.body.coupled()?;
+        let mut view = self.clone();
+        if matches!(room.region, RegionBasis::Current) {
+            let origin = feet + Vec3::Y * body.origin_height();
+            // A zone that marks no liquid still has regions: its provider
+            // answers only this read.
+            let Some(kind) = self
+                .liquids
+                .as_ref()
+                .or(self.body_regions.as_ref())
+                .and_then(|provider| provider.body_region(origin))
+            else {
+                self.observe_unknown();
+                return None;
+            };
+            view.body.set_sphere(super::BodySphere::new(
+                body.radius(),
+                body.origin_height(),
+                if room.ducked || kind >= 5 {
+                    0.0
+                } else {
+                    room.standing_lift
+                },
+            ));
+            view.body.set_room(Some(Room {
+                region: RegionBasis::Fixed,
+                ..room
+            }));
+        }
+        Some(view)
+    }
+
     pub(super) fn sphere_stride(
         &self,
         feet: Vec3,
@@ -210,43 +245,18 @@ impl CollisionWorld {
             floor: None,
             refreshed: false,
             refused: true,
-            ceiling_blocked: false,
         };
         let Some((body, room)) = self.body.coupled() else {
             return Ok(stopped);
         };
 
         if matches!(room.region, RegionBasis::Current) {
-            let origin = feet + Vec3::Y * body.origin_height();
-            // A zone that marks no liquid still has regions: its provider
-            // answers only this read.
-            let Some(kind) = self
-                .liquids
-                .as_ref()
-                .or(self.body_regions.as_ref())
-                .and_then(|provider| provider.body_region(origin))
-            else {
-                self.observe_unknown();
+            let Some(view) = self.body_at_region(feet) else {
                 return Ok(stopped);
             };
-            let mut view = self.clone();
-            view.body.set_sphere(super::BodySphere::new(
-                body.radius(),
-                body.origin_height(),
-                if room.ducked || kind >= 5 {
-                    0.0
-                } else {
-                    room.standing_lift
-                },
-            ));
-            view.body.set_room(Some(Room {
-                region: RegionBasis::Fixed,
-                ..room
-            }));
             return view.body_move(feet, delta, height, support, liquids, guarded);
         }
-        let Some((candidate, ceiling_blocked)) = self.body_segment_details(feet, delta, height)
-        else {
+        let Some(candidate) = self.body_segment(feet, delta, height) else {
             return Ok(stopped);
         };
         let origin = candidate + Vec3::Y * body.origin_height();
@@ -265,7 +275,6 @@ impl CollisionWorld {
                         bounds,
                     },
                 }),
-                ceiling_blocked: bounds.ceiling.is_some(),
                 ..stopped
             });
         }
@@ -305,7 +314,6 @@ impl CollisionWorld {
             // floor was queried. Never attach that cache to another position.
             refreshed: position == target,
             refused: false,
-            ceiling_blocked,
         })
     }
 
@@ -314,31 +322,39 @@ impl CollisionWorld {
     /// Floor, headroom, liquid and session acceptance remain the caller's job.
     #[must_use]
     pub fn body_segment(&self, feet: Vec3, delta: Vec3, height: f32) -> Option<Vec3> {
-        self.body_segment_details(feet, delta, height)
-            .map(|(position, _)| position)
-    }
-
-    fn body_segment_details(&self, feet: Vec3, delta: Vec3, height: f32) -> Option<(Vec3, bool)> {
         self.body.sphere()?;
         if !height.is_finite() || height < 1.0 {
             return None;
         }
-        let mut ceiling_blocked = false;
-        let position = resolve(feet, delta, |from, step| {
+        resolve(feet, delta, |from, step| {
             self.sweep_for(from, step, height, SweepPurpose::Walking)
                 .map(|hit| {
-                    hit.map(|hit| {
-                        let outward = Vec3::from_array(hit.normal2.to_array());
-                        ceiling_blocked |= outward.y < 0.0;
-                        Hit {
-                            fraction: hit.time_of_impact,
-                            outward,
-                        }
+                    hit.map(|hit| Hit {
+                        fraction: hit.time_of_impact,
+                        outward: Vec3::from_array(hit.normal2.to_array()),
                     })
                 })
                 .map_err(|_| ())
-        })?;
-        Some((position, ceiling_blocked))
+        })
+    }
+
+    /// Resolves one segment that stops at its first contact, with no retry
+    /// along it: a body that only sinks or rises earns no travel across.
+    pub(super) fn body_stop(&self, feet: Vec3, delta: Vec3, height: f32) -> Option<Vec3> {
+        self.body.sphere()?;
+        let hit = self
+            .sweep_for(feet, delta, height, SweepPurpose::Walking)
+            .ok()?;
+        Some(hit.map_or(feet + delta, |hit| reached(feet, delta, hit.time_of_impact)))
+    }
+
+    /// Feet raised to the floor under the body's origin where they are below
+    /// it: the program's floor clamp (eqgame.exe 0x48b6c5), which keeps the
+    /// part of the body under its sphere off the ground.
+    pub(super) fn body_on_floor(&self, feet: Vec3) -> Option<Vec3> {
+        let stand = self.body.sphere()?.origin_height();
+        let floor = self.body_floor_result(feet + Vec3::Y * stand, stand).ok()?;
+        Some(floor.map_or(feet, |floor| feet.with_y(feet.y.max(floor))))
     }
 
     /// Actual downward sphere contact at a resolved candidate actor origin.

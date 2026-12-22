@@ -14,6 +14,7 @@ fn cost_stroke(pitch: f32, ms: u64, height: f32, heading: f32) -> SurfaceStroke 
         },
         seconds: Duration::from_millis(ms).as_secs_f32(),
         height,
+        look: None,
     }
 }
 fn old_wet(world: &CollisionWorld, feet: Vec3, stroke: SurfaceStroke) -> Vec3 {

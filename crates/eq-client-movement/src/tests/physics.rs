@@ -420,16 +420,13 @@ fn a_player_in_each_state_is_moved_by_the_ordinary_path_which_names_it() {
 
 /// The states that keep the surface trial from a swimmer, besides the ones it
 /// shares with the swim frames.
-const AT_THE_SURFACE: [(State, Enter); 6] = [
+const AT_THE_SURFACE: [(State, Enter); 5] = [
     (State::WalksOnWater, |run| {
         run.bench.qol.set(Fix::JesusMode, true);
     }),
     (State::Shoreline, wade),
     (State::WaterJumpRecent, |run| {
         run.bench.controls.water.water_jump = Some(run.bench.now);
-    }),
-    (State::HopRecent, |run| {
-        run.bench.controls.water.surface_hop_applied = Some(run.bench.now);
     }),
     (State::SurfaceIdle, |_| ()),
     (State::NotTravelling, |run| {

@@ -70,8 +70,9 @@ impl Selected {
         Self { source }
     }
 
-    /// The dry body query for this frame, or None where a carrier, a surface
-    /// run, flight, a mount or a missing input leaves the body unselected.
+    /// The body query for this frame, in the water and out of it, or None
+    /// where a carrier, flight, a mount or a missing input leaves the body
+    /// unselected.
     #[must_use]
     pub fn frame(
         self,
@@ -84,17 +85,10 @@ impl Selected {
         ),
     ) -> Option<Query> {
         // A lift's rider remains with the lift's own path. Missing permission
-        // inputs and fresh flight/mount choices cannot select the dry body. A
+        // inputs and fresh flight/mount choices cannot select this body. A
         // boat's rider is this same body: the program has one move, and its
         // carrier link (actor +0x158) selects no other (eqgame.exe 0x48acef).
         if permissions?.fly || mounted? || controls.carrier.riding.is_some() {
-            return None;
-        }
-        // A swimmer whose surface run lifts the origin out of the water keeps
-        // the swimmer's body until the run ends. The program has one body for
-        // both; here the two differ in height, and a run ends when its body
-        // changes (6.663).
-        if controls.water.surface.active() {
             return None;
         }
         let world = online.world();
@@ -143,11 +137,6 @@ impl Selected {
     ) -> Option<Query> {
         let player = world.player()?;
         let region = regions.kind_at(origin.to_array())?;
-        // [I] Existing swimming/flight/mount controllers keep their own shapes;
-        // this adapter selects only the independently supported dry body path.
-        if region.is_liquid() {
-            return None;
-        }
         self.source.query(Observation {
             identity: identity(world)?,
             client,

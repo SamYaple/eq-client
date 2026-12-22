@@ -17,9 +17,10 @@ pub enum SurfaceDecline {
     Context,
     /// Input/time is outside the calibrated ordinary-stroke scope.
     Input,
-    /// A physical piece touched support/solid or could not be established.
+    /// The body stands on dry ground, or a physical piece could not be
+    /// established. Without the program's body, any touch.
     Contact,
-    /// The original owner shortened or refused a tiny piece.
+    /// Without the program's body, a piece the capsule's owner shortened.
     Shortened,
     /// A numerical tail has no adjacent same-frame predecessor.
     Tail,
@@ -38,6 +39,19 @@ pub struct SurfaceStroke {
     pub seconds: f32,
     /// Original standing collision body height.
     pub height: f32,
+    /// The way a swimmer faces who looks up and is due another look for dry
+    /// ground to hop at; none for anyone else.
+    pub look: Option<Vec3>,
+}
+
+/// What a look for dry ground to hop at found during a plan.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HopLook {
+    /// Dry ground: the plan stops where it looked, in the water, and the hop
+    /// starts the next sample from there.
+    Ground,
+    /// None, and the wait for the next look starts.
+    Nothing,
 }
 
 /// A committed clock and its immutable collision context.
@@ -54,6 +68,10 @@ pub struct SurfaceClock {
     updates: u64,
     dry_peak: Option<f32>,
     water_region: Option<usize>,
+    /// Whether the soles have left the water since the origin did: the
+    /// program then picks an ordinary pose, which keeps its rise, and only a
+    /// wet origin brings the swim pose back (0x44fa8f).
+    clear: bool,
 }
 
 /// A disposable trial. Commit only after the exact local result accepts it.
@@ -74,9 +92,13 @@ pub struct SurfacePlan {
     pub checks: u32,
     /// Sum of the original owner's physical 3D moves, including joined tails.
     pub path: f64,
+    /// Where the velocity led across the plan, before any contact.
+    pub led: Vec3,
     /// Actual ordinary partial-frame time before a new wet boundary.
     /// Zero for an existing epoch or an already-known boundary.
     pub boundary_delay: f32,
+    /// What the plan's look for dry ground found, where it took one.
+    pub hop: Option<HopLook>,
 }
 
 impl SurfaceClock {
@@ -217,6 +239,7 @@ impl SurfaceClock {
                 dry_peak: None,
                 water_region: liquids
                     .surface_water_identity(feet + world.swim_probe(stroke.height)),
+                clear: false,
             }
         };
         Ok(clock)
@@ -255,13 +278,45 @@ impl SurfaceClock {
         let (observed, token) = world.observe_motion();
         let (mut left, mut pieces, mut tails, mut wet) = (stroke.seconds, 0_u32, 0_u32, false);
         let mut path = 0_f64;
+        let mut led = Vec3::ZERO;
+        let (mut look, mut hop) = (stroke.look, None);
         // 250ms has at most sixteen physical portions plus a numeric tail.
         for _ in 0..17 {
             if left <= 0. {
                 break;
             }
+            // Out of the water and on its feet: the walk takes over from here.
+            if clock.medium == SurfaceRegion::Air
+                && world.body.coupled().is_some()
+                && world.support(clock.feet).is_some()
+            {
+                if pieces == 0 {
+                    return Err(SurfaceDecline::Contact);
+                }
+                left = 0.;
+                break;
+            }
             let phase = clock.velocity.frame_phase().ok_or(SurfaceDecline::Phase)?;
-            let medium = api_medium(clock.medium, clock.water, stroke.set)?;
+            // The program looks for ground to hop at on every frame that
+            // starts with the origin wet (0x4a2a7e-0x4a2ac4). A swimmer at
+            // the surface is dry on most frames, so a look only at the start
+            // of each sample could miss the wet ones for seconds.
+            if clock.crossed
+                && phase.at_boundary
+                && clock.medium != SurfaceRegion::Air
+                && let Some(ahead) = look.take()
+            {
+                if world.hop_ground(clock.feet, world.swim_probe(stroke.height).y, ahead) {
+                    if pieces == 0 {
+                        return Err(SurfaceDecline::Contact);
+                    }
+                    hop = Some(HopLook::Ground);
+                    left = 0.;
+                    break;
+                }
+                hop = Some(HopLook::Nothing);
+            }
+            let medium = api_medium(clock.medium, clock.water, clock.clear, stroke.set)?;
             let mut trial = clock.velocity;
             let raw = trial
                 .advance_piece(medium, stroke.input, left)
@@ -272,9 +327,8 @@ impl SurfaceClock {
             if phase.at_boundary && !raw.starts_frame && !raw.completes_frame {
                 return Err(SurfaceDecline::Tail); // a request consisting only of a tail
             }
-            let mut delta = Vec3::new(raw.horizontal[0], raw.vertical, raw.horizontal[1]);
-            let completion = clock.feet + delta;
-            let mut joined = false;
+            let delta = Vec3::new(raw.horizontal[0], raw.vertical, raw.horizontal[1]);
+            let mut extra = None;
             left -= raw.seconds;
             if raw.completes_frame && left > 0. {
                 let next_phase = trial.frame_phase().ok_or(SurfaceDecline::Phase)?;
@@ -289,15 +343,36 @@ impl SurfaceClock {
                     if trial.units_per_second() != peek.units_per_second() {
                         return Err(SurfaceDecline::Tail);
                     }
-                    let extra = Vec3::new(tail.horizontal[0], tail.vertical, tail.horizontal[1]);
-                    delta += extra;
+                    extra = Some(Vec3::new(
+                        tail.horizontal[0],
+                        tail.vertical,
+                        tail.horizontal[1],
+                    ));
                     left -= tail.seconds;
                     trial = peek;
                     tails += 1;
-                    joined = true;
                 }
             }
-            let end = clock.checked_move(&observed, delta, stroke.height)?;
+            let joined = extra.is_some();
+            let (completion, end) = if observed.body.coupled().is_some() {
+                clock.body_move(&observed, delta, extra, stroke.height)?
+            } else {
+                let end = clock.checked_move(
+                    &observed,
+                    delta + extra.unwrap_or_default(),
+                    stroke.height,
+                )?;
+                if !token.report().clear() {
+                    return Err(SurfaceDecline::Contact);
+                }
+                (clock.feet + delta, end)
+            };
+            if token.report().unknown {
+                return Err(SurfaceDecline::Contact);
+            }
+            if super::airborne::put_back(clock.feet, end, delta) {
+                trial.stop_rise();
+            }
             if awaiting_boundary {
                 boundary_delay =
                     clock.retake_boundary(world, stroke.height, completion, end, raw)?;
@@ -305,9 +380,6 @@ impl SurfaceClock {
             }
             if joined && (region(completion).is_none() || region(completion) != region(end)) {
                 return Err(SurfaceDecline::Region);
-            }
-            if !token.report().clear() {
-                return Err(SurfaceDecline::Contact);
             }
             if clock.medium == SurfaceRegion::Air || region(end) == Some(SurfaceRegion::Air) {
                 clock.water_below(&observed, clock.feet, stroke.height)?;
@@ -319,6 +391,7 @@ impl SurfaceClock {
             clock.record_dry_move(completion, end);
             wet |= clock.medium != SurfaceRegion::Air;
             path += (end - clock.feet).as_dvec3().length();
+            led += delta + extra.unwrap_or_default();
             clock.feet = end;
             clock.velocity = trial;
             if raw.completes_frame {
@@ -335,6 +408,8 @@ impl SurfaceClock {
                     clock.dry_peak = None;
                 }
                 clock.medium = next;
+                clock.clear =
+                    next == SurfaceRegion::Air && (clock.clear || !world.in_liquid(completion));
                 if next != SurfaceRegion::Air {
                     clock.water_region = liquids
                         .surface_water_identity(completion + world.swim_probe(stroke.height));
@@ -353,7 +428,9 @@ impl SurfaceClock {
             tails,
             checks: token.report().checks,
             path,
+            led,
             boundary_delay,
+            hop,
             clock,
         })
     }
@@ -398,30 +475,66 @@ impl SurfaceClock {
         };
     }
 
+    /// One frame's move of the program's own body, which slides along what it
+    /// meets (0x48acef) and stays over the floor (0x48b6c5): the ends of the
+    /// frame and of the numeric tail that follows it.
+    fn body_move(
+        &self,
+        world: &CollisionWorld,
+        delta: Vec3,
+        tail: Option<Vec3>,
+        height: f32,
+    ) -> Result<(Vec3, Vec3), SurfaceDecline> {
+        let view = world
+            .body_at_region(self.feet)
+            .ok_or(SurfaceDecline::Region)?;
+        let segment = |from: Vec3, delta: Vec3| {
+            view.body_segment(from, delta, height)
+                .and_then(|at| view.body_on_floor(at))
+                .ok_or(SurfaceDecline::Contact)
+        };
+        let completion = segment(self.feet, delta)?;
+        let end = tail.map_or(Ok(completion), |tail| segment(completion, tail))?;
+        self.known_segment(world, end, height)?;
+        Ok((completion, end))
+    }
+
+    /// Whether only known air and this water lie along the body's three
+    /// probes from the clock's feet to `end`.
+    fn known_segment(
+        &self,
+        world: &CollisionWorld,
+        end: Vec3,
+        height: f32,
+    ) -> Result<(), SurfaceDecline> {
+        let liquids = world.liquids.as_ref().ok_or(SurfaceDecline::Region)?;
+        for offset in [
+            world.swim_probe(height),
+            Vec3::Y * super::liquids::SOLES,
+            Vec3::Y * height,
+        ] {
+            if !liquids.surface_segment(self.feet + offset, end + offset, self.water) {
+                return Err(SurfaceDecline::Region);
+            }
+        }
+        Ok(())
+    }
+
     fn checked_move(
         &self,
         world: &CollisionWorld,
         delta: Vec3,
         height: f32,
     ) -> Result<Vec3, SurfaceDecline> {
-        let liquids = world.liquids.as_ref().ok_or(SurfaceDecline::Region)?;
         let proposed = self.feet + delta;
-        for offset in [
-            world.swim_probe(height),
-            Vec3::Y * super::liquids::SOLES,
-            Vec3::Y * height,
-        ] {
-            if !liquids.surface_segment(self.feet + offset, proposed + offset, self.water) {
-                return Err(SurfaceDecline::Region);
-            }
-        }
+        self.known_segment(world, proposed, height)?;
         if world.swim_clearance(self.feet, height).is_some() || world.support(self.feet).is_some() {
             return Err(SurfaceDecline::Contact);
         }
-        let end = world.fly_step(self.feet, delta, height);
-        if end == self.feet || end != proposed {
+        if world.swim_clear(self.feet, delta, height) != Ok(true) {
             return Err(SurfaceDecline::Shortened);
         }
+        let end = proposed;
         if world.swim_clearance(end, height).is_some() || world.support(end).is_some() {
             return Err(SurfaceDecline::Contact);
         }
@@ -476,22 +589,37 @@ impl SurfaceClock {
 fn api_medium(
     current: SurfaceRegion,
     water: SurfaceRegion,
+    clear: bool,
     set: WetCoefficients,
 ) -> Result<WetFrameMedium, SurfaceDecline> {
     let value = if current == SurfaceRegion::Air {
-        WetFrameMedium::Air
+        if clear {
+            WetFrameMedium::ClearAir
+        } else {
+            WetFrameMedium::Air
+        }
     } else if current == water {
         WetFrameMedium::Water(set)
     } else {
         return Err(SurfaceDecline::Region);
     };
     match value {
-        WetFrameMedium::Air | WetFrameMedium::Water(_) => Ok(value),
+        WetFrameMedium::Air | WetFrameMedium::ClearAir | WetFrameMedium::Water(_) => Ok(value),
         _ => Err(SurfaceDecline::Region), // non-exhaustive: never assume a future medium
     }
 }
 
 impl CollisionWorld {
+    /// Whether the point the program's hop test samples is dry: ahead of the
+    /// origin along the heading by `origin`, its height above the soles, and
+    /// one unit below it (0x48a026, read R33b 3). Dry is no mapped water or
+    /// lava there.
+    #[must_use]
+    pub fn hop_ground(&self, feet: Vec3, origin: f32, ahead: Vec3) -> bool {
+        self.liquid_at(feet + ahead * origin + Vec3::Y * (origin - 1.0))
+            .is_none()
+    }
+
     fn same_surface_context(&self, other: &Self) -> bool {
         self.surface_context_change(other).is_none()
     }
@@ -500,13 +628,12 @@ impl CollisionWorld {
     /// for diagnostics; none when a clock may continue across them.
     ///
     /// Doors and spawns are left out. Every plan resolves each physical piece
-    /// against the current world and declines any contact at all
-    /// ([`SurfaceClock::plan`]), so a door or a spawn that moves elsewhere
-    /// cannot change a stroke, and one that reaches the body declines it as
-    /// [`SurfaceDecline::Contact`]. Counting them stopped the clock each time
-    /// a mob or a door moved anywhere in the zone, and the ordinary path's
-    /// surface crossing then lost most of the swimmer's forward travel
-    /// (6.663).
+    /// against the current world ([`SurfaceClock::plan`]), so a door or a
+    /// spawn that moves elsewhere cannot change a stroke, and one that
+    /// reaches the body turns it as any solid does. Counting them stopped
+    /// the clock each time a mob or a door moved anywhere in the zone, and
+    /// the ordinary path's surface crossing then lost most of the swimmer's
+    /// forward travel (6.663).
     fn surface_context_change(&self, other: &Self) -> Option<&'static str> {
         let same_liquids = match (&self.liquids, &other.liquids) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -518,7 +645,7 @@ impl CollisionWorld {
         } else if !same_liquids {
             Some("liquids")
         } else if self.swim_origin != other.swim_origin
-            || self.body.height() != other.body.height()
+            || !self.body.swims_as(other.body)
             || self.liquid_support != other.liquid_support
             || self.titanium_walking_origin != other.titanium_walking_origin
         {

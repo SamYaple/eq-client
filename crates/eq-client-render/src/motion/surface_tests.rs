@@ -342,11 +342,12 @@ fn surface_present_follows_only_the_accepted_endpoint_without_extra_distance() {
     );
 }
 
-/// A dry origin selects the program's body sphere, whose height is not the
-/// swimmer's. The surface run rises out of the water and falls back in, and
-/// it keeps the body it began with, so the sphere changes nothing in it.
+/// The program has one body in the water and out of it. The surface run rises
+/// out of the water and falls back in, and in open water, where nothing is
+/// met, the body's shape makes no difference to it: neither a dry origin nor a
+/// wet one ends the run.
 #[test]
-fn a_surface_run_keeps_the_swimmers_body_while_its_origin_is_dry() {
+fn a_surface_run_goes_on_with_either_body_while_its_origin_is_dry() {
     use eq_client_assets::{body::DefinitionRadius, regions::ZoneRegions};
     use eq_client_core::{PostureState, WorldEvent};
     let start = Instant::now();
@@ -381,6 +382,10 @@ fn a_surface_run_keeps_the_swimmers_body_while_its_origin_is_dry() {
                 identity,
             )
             .unwrap();
+            // As the zone's build does, the water reads the body's own origin.
+            let origin = body.dimensions(Some(1)).unwrap().feet_offset;
+            let mut collision = world.resource_mut::<Collision>();
+            collision.0 = collision.0.take().map(|pool| pool.with_swim_origin(origin));
             let player = world
                 .query_filtered::<Entity, With<Player>>()
                 .single(world)
@@ -390,18 +395,27 @@ fn a_surface_run_keeps_the_swimmers_body_while_its_origin_is_dry() {
                 .insert(super::body_model::Selected::testing(body));
         }
         let from = f.session.position();
-        let mut dry = 0;
+        let mut running = 0;
         for _ in 0..50 {
             let (request, _) = f.step(100);
             f.accept(&request);
-            dry += u32::from(f.session.position().z > 0.);
+            let clock = &f.app.world().resource::<Controls>().water.surface;
+            running += u32::from(clock.active());
         }
-        assert!(dry > 0, "the run must leave the water at {degrees} degrees");
+        assert!(
+            running > 45,
+            "the run ended at {degrees} degrees: {running} of 50"
+        );
         let to = f.session.position();
         (to.x - from.x).hypot(to.y - from.y)
     };
     for degrees in [5., 10., 30., 52.] {
         let (capsule, sphere) = (travel(false, degrees), travel(true, degrees));
-        assert_eq!(sphere.to_bits(), capsule.to_bits(), "at {degrees} degrees");
+        // The two stand at other heights, so single frames round to either
+        // side of the surface.
+        assert!(
+            (sphere - capsule).abs() < 0.01 * capsule,
+            "at {degrees} degrees: {sphere} against {capsule}"
+        );
     }
 }
