@@ -1,0 +1,2 @@
+fixes:
+  - "On your first login at 800×600 with the Velious skin, the chat window no longer covers the edges of the hotbar and target windows. The target window now opens just below the player window."

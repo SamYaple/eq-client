@@ -753,43 +753,43 @@ mod apart {
         assert_eq!(projected(&world, actions, viewport), ACTIONS);
     }
 
-    /// The skin can finish the full Effects frame after Actions has already
-    /// settled in the one gap that holds both. Actions then makes room.
+    /// Velious at 800 by 600, with the official first-run places. They put the
+    /// chat over the hotbar and target windows, and no gap holds the chat until
+    /// the target moves. The skin can also finish a window after others have
+    /// settled in the gap it needs. They then make room.
     #[test]
-    fn automatic_windows_take_the_same_places_in_whatever_order_they_open() {
+    fn automatic_windows_take_the_same_clear_places_in_whatever_order_they_open() {
         let viewport = Vec2::new(800., 600.);
         let windows = [
+            (WindowId::Target, Rect::new(530., 362., 800., 427.)),
+            (WindowId::Chat, Rect::new(175., 400., 596., 600.)),
             (WindowId::Effects, Rect::new(576., 225., 776., 600.)),
             (WindowId::Compass, Rect::new(0., 24., 106., 56.)),
             (WindowId::ActionsWindow, Rect::new(656., 413., 800., 588.)),
         ];
-        for order in [
-            [0, 1, 2],
-            [0, 2, 1],
-            [1, 0, 2],
-            [1, 2, 0],
-            [2, 0, 1],
-            [2, 1, 0],
-        ] {
+        let fixed = [
+            (WindowId::Player, Rect::new(530., 0., 800., 65.)),
+            (WindowId::Group, Rect::new(544., 138., 800., 353.)),
+            (WindowId::Actions, Rect::new(0., 290., 215., 505.)),
+            (WindowId::Spells, Rect::new(0., 25., 130., 240.)),
+        ];
+        let launcher = Rect::new(746., 546., 788., 588.);
+        let orders = (0..5_usize.pow(5))
+            .map(|code| [0, 1, 2, 3, 4].map(|digit| code / 5_usize.pow(digit) % 5))
+            .filter(|order| (0..5).all(|window| order.contains(&window)));
+        let mut first = None;
+        for order in orders {
             let mut world = scene(800, 600);
-            for (id, rect) in [
-                (WindowId::Player, Rect::new(530., 0., 800., 65.)),
-                (WindowId::Group, Rect::new(544., 138., 800., 353.)),
-                (WindowId::Target, Rect::new(530., 362., 800., 427.)),
-                (WindowId::Chat, Rect::new(175., 400., 596., 600.)),
-                (WindowId::Actions, Rect::new(0., 290., 215., 505.)),
-                (WindowId::Spells, Rect::new(0., 25., 130., 240.)),
-            ] {
+            for (id, rect) in fixed {
                 frame(&mut world, id, rect, 1.);
             }
-            let launcher = Rect::new(746., 546., 788., 588.);
             world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
             let constrain = world.register_system(constrain);
             let mut open = std::collections::BTreeMap::new();
             for index in order {
                 let (id, rect) = windows[index];
                 open.insert(index, frame(&mut world, id, rect, 1.));
-                for _ in 0..6 {
+                for _ in 0..8 {
                     world.run_system(constrain).unwrap();
                     for &entity in open.values() {
                         let result = projected(&world, entity, viewport);
@@ -802,16 +802,21 @@ mod apart {
                 .values()
                 .map(|&entity| projected(&world, entity, viewport))
                 .collect();
+            let others = fixed.map(|(_, rect)| rect).into_iter().chain([launcher]);
+            let all: Vec<_> = places.iter().copied().chain(others).collect();
+            for (index, rect) in places.iter().enumerate() {
+                assert!(on_screen(*rect, viewport), "{order:?} {places:?}");
+                for other in &all[index + 1..] {
+                    assert!(!overlaps(*rect, *other), "{order:?} {places:?}");
+                }
+            }
             assert_eq!(
+                *first.get_or_insert_with(|| places.clone()),
                 places,
-                [
-                    Rect::new(329., 24., 529., 399.),
-                    Rect::new(131., 24., 237., 56.),
-                    Rect::new(131., 114., 275., 289.),
-                ],
                 "{order:?}"
             );
         }
+        assert!(first.is_some());
     }
 
     /// With no room on first open, Effects stays where it opened. It moves when

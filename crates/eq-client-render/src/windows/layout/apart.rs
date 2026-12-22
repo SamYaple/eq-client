@@ -84,6 +84,30 @@ enum Obstacles {
 // Priority order. Only one move can use the current measured rectangles.
 fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
     [
+        // On a small screen the official first-run places put the chat over
+        // the hotbar and target windows. With no gap wide enough for the chat,
+        // the target has to make room first.
+        Mover {
+            id: WindowId::Target,
+            anchor: Anchor::LeftTop,
+            off: &[Avoid::IfVisible(WindowId::Chat)],
+            obstacles: Obstacles::EveryWindow,
+            gap: 1.0,
+            while_minimized: false,
+            remember_scale_origin: true,
+        },
+        Mover {
+            id: WindowId::Chat,
+            anchor: Anchor::LeftTop,
+            off: &[
+                Avoid::IfVisible(WindowId::Actions),
+                Avoid::IfVisible(WindowId::Target),
+            ],
+            obstacles: Obstacles::EveryWindow,
+            gap: 1.0,
+            while_minimized: false,
+            remember_scale_origin: true,
+        },
         Mover {
             id: WindowId::ShortEffects,
             anchor: Anchor::RightTop,
