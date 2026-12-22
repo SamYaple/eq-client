@@ -4,6 +4,7 @@ use super::{
     parse_window_size, presets, run_client, script_session, seconds,
 };
 use clap::Parser;
+use eq_client_core::clock::{Fog, ZoneSky};
 use eq_client_render::{Preview, Source, TradePreview, WeatherPreview};
 
 #[test]
@@ -108,6 +109,36 @@ fn the_trade_demo_opens_every_window_or_the_named_one() {
     assert_eq!(trade(&["loot"]), Some(TradePreview::Loot));
     assert_eq!(trade(&["merchant"]), Some(TradePreview::Merchant));
     assert_eq!(trade(&["trade"]), Some(TradePreview::Trade));
+}
+
+#[test]
+fn the_player_demo_takes_the_zones_sky_and_fog() {
+    let sky = |text: &str| {
+        Arguments::try_parse_from(["eq-client", "--demo-player", "--demo-sky", text])
+            .map(|args| args.demo_sky)
+    };
+    let fog = Fog {
+        color: [0, 0, 30],
+        near: 10.0,
+        far: 800.0,
+    };
+    assert_eq!(
+        sky("0,4,0,0,30,10,800").unwrap(),
+        Some(ZoneSky {
+            sky: 0,
+            time_type: 4,
+            fog: [fog; 4],
+        })
+    );
+    for wrong in [
+        "1,2",
+        "1,2,256,0,0,10,800",
+        "1,2,0,0,0,-1,800",
+        "1,2,0,0,0,10,inf",
+    ] {
+        assert!(sky(wrong).is_err(), "{wrong}");
+    }
+    assert!(Arguments::try_parse_from(["eq-client", "--demo-sky", "0,4,0,0,30,10,800"]).is_err());
 }
 
 #[test]

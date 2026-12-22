@@ -29,7 +29,20 @@
       "camera_distance": 120,
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 1,
+        "time_type": 2,
+        "fog": [
+          200,
+          200,
+          220
+        ],
+        "fog_range": [
+          10,
+          800
+        ]
+      }
     },
     {
       "name": "zone-freporte",
@@ -52,7 +65,20 @@
       ],
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 1,
+        "time_type": 2,
+        "fog": [
+          230,
+          200,
+          200
+        ],
+        "fog_range": [
+          10,
+          450
+        ]
+      }
     },
     {
       "name": "zone-qeynos",
@@ -81,7 +107,20 @@
       ],
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 1,
+        "time_type": 2,
+        "fog": [
+          200,
+          200,
+          210
+        ],
+        "fog_range": [
+          100,
+          1200
+        ]
+      }
     },
     {
       "name": "zone-erudnint",
@@ -113,7 +152,20 @@
       },
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 0,
+        "time_type": 4,
+        "fog": [
+          0,
+          0,
+          0
+        ],
+        "fog_range": [
+          0,
+          1000
+        ]
+      }
     },
     {
       "name": "zone-gfaydark",
@@ -128,7 +180,20 @@
       "camera_distance": 150,
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 0,
+        "time_type": 2,
+        "fog": [
+          230,
+          255,
+          200
+        ],
+        "fog_range": [
+          10,
+          1600
+        ]
+      }
     },
     {
       "name": "zone-befallen",
@@ -146,7 +211,20 @@
       },
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 0,
+        "time_type": 0,
+        "fog": [
+          0,
+          0,
+          30
+        ],
+        "fog_range": [
+          10,
+          800
+        ]
+      }
     },
     {
       "name": "zone-lavastorm",
@@ -164,7 +242,20 @@
       },
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 1,
+        "time_type": 1,
+        "fog": [
+          255,
+          50,
+          10
+        ],
+        "fog_range": [
+          10,
+          800
+        ]
+      }
     },
     {
       "name": "zone-everfrost",
@@ -179,7 +270,20 @@
       "camera_distance": 300,
       "demo": [
         "player"
-      ]
+      ],
+      "sky": {
+        "kind": 0,
+        "time_type": 1,
+        "fog": [
+          200,
+          230,
+          255
+        ],
+        "fog_range": [
+          10,
+          1200
+        ]
+      }
     },
     {
       "name": "ui-inventory",

@@ -29,6 +29,9 @@ pub struct Preview {
     /// A synthetic player in the zone and nothing else, so the windows that
     /// follow the player, such as the compass, have one.
     pub player: bool,
+    /// The zone's sky and fog, as its server's header gives them. Without
+    /// them a zone is lit as noon outdoors, below ground too.
+    pub sky: Option<ZoneSky>,
     /// Synthetic moving entities, with synthetic chat.
     pub entities: bool,
     /// A synthetic inventory.
@@ -337,16 +340,14 @@ fn admit(
     news.tell(WorldUpdate::Connection(
         eq_client_core::world::Link::Connected,
     ));
-    if switches.0.weather.is_some() {
-        news.game(WorldEvent::Sky(ZoneSky {
-            sky: 1,
-            time_type: 1,
-            fog: [Fog {
-                color: [0; 3],
-                near: 0.0,
-                far: 0.0,
-            }; 4],
-        }));
+    let outdoors = ZoneSky {
+        sky: 1,
+        time_type: 1,
+        fog: [Fog::default(); 4],
+    };
+    let weather = switches.0.weather.map(|_| outdoors);
+    if let Some(sky) = switches.0.sky.or(weather) {
+        news.game(WorldEvent::Sky(sky));
     }
 }
 

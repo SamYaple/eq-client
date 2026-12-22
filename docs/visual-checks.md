@@ -103,3 +103,8 @@ rain or snow can't add noise to a picture that isn't about weather.
 A zone scene uses the `player` preview: without a player in the zone, the
 compass, the character's name and the group window stay empty. `loot`,
 `merchant` and `trade` each open one window, so a scene names only one.
+
+`sky` gives a zone scene the sky `kind`, `time_type`, `fog` colour and `fog_range`
+its server sends, and needs the `player` preview. Without it the zone is lit
+as noon outdoors, below ground too. The values in the scene file come from an
+EQEmu server's zone table, so another server's fog may differ.

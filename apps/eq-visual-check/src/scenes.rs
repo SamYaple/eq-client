@@ -120,6 +120,32 @@ impl Demo {
     }
 }
 
+/// The sky and fog a zone's server sends for it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sky {
+    /// The sky the zone shows; zero for none.
+    kind: u8,
+    /// Which light a zone without a sky takes.
+    time_type: u8,
+    /// Red, green and blue.
+    fog: [u8; 3],
+    /// Where the fog begins and where it hides everything.
+    fog_range: [f32; 2],
+}
+
+impl Sky {
+    fn argument(self) -> String {
+        let Self {
+            kind,
+            time_type,
+            fog: [red, green, blue],
+            fog_range: [near, far],
+        } = self;
+        format!("{kind},{time_type},{red},{green},{blue},{near},{far}")
+    }
+}
+
 /// Synthetic weather held steady for the whole capture. A scene without one
 /// has none: offline zones get no weather report.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -169,6 +195,9 @@ pub struct Scene {
     /// Offline previews to show.
     #[serde(default)]
     pub demo: Vec<Demo>,
+    /// The zone's sky and fog; needs the `player` preview.
+    #[serde(default)]
+    pub sky: Option<Sky>,
     /// Weather to hold steady; none when unset.
     #[serde(default)]
     pub weather: Option<Weather>,
@@ -233,6 +262,9 @@ impl SceneFile {
                     "scene {}: the bank preview needs the inventory preview",
                     scene.name
                 );
+            }
+            if scene.sky.is_some() && !scene.demo.contains(&Demo::Player) {
+                bail!("scene {}: a sky needs the player preview", scene.name);
             }
             if scene
                 .demo
@@ -309,6 +341,9 @@ impl SceneFile {
                 .flat_map(|demo| demo.arguments())
                 .map(|&argument| argument.to_owned()),
         );
+        if let Some(sky) = scene.sky {
+            arguments.extend(["--demo-sky".to_owned(), sky.argument()]);
+        }
         if let Some(weather) = scene.weather {
             arguments.extend(["--demo-weather".to_owned(), weather.kind().to_owned()]);
         }
@@ -371,6 +406,25 @@ mod tests {
                 .ends_with("--demo-weather snow")
         );
         assert!(file(r#"{"name": "a", "guards": "", "zone": "z", "demo": ["weather"]}"#).is_err());
+    }
+
+    #[test]
+    fn a_scene_lights_its_player_by_the_zones_sky() {
+        let sky =
+            r#""sky": {"kind": 0, "time_type": 4, "fog": [0, 0, 30], "fog_range": [10, 800]}"#;
+        let scene = |demo: &str| {
+            file(&format!(
+                r#"{{"name": "a", "guards": "", "zone": "z", "demo": [{demo}], {sky}}}"#
+            ))
+        };
+        let scenes = scene(r#""player""#).unwrap();
+        assert!(
+            scenes
+                .arguments(&scenes.scenes[0])
+                .join(" ")
+                .ends_with(" --demo-player --demo-sky 0,4,0,0,30,10,800")
+        );
+        assert!(scene("").is_err());
     }
 
     #[test]
