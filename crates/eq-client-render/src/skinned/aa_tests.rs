@@ -286,14 +286,22 @@ fn no_monster_controls(app: &mut App) {
     for id in ["AAW_LoadButton", "AAW_SaveButton"] {
         assert!(!drawn(app, id), "{id}");
     }
+    // The stock Default skin also has a tab named "Monster Abilities", which stays.
+    let mut labels = app.world_mut().query_filtered::<&Text, Without<TabWords>>();
     for text in ["Load", "Save", "Monster Abilities", "Monster Points:"] {
-        assert!(!words(app, text), "{text}");
+        assert!(
+            !labels.iter(app.world()).any(|label| label.0 == text),
+            "{text}"
+        );
     }
 }
 
 #[test]
 fn a_monster_s_controls_are_not_drawn_over_the_experience_ones() {
-    let mut xml = XML.to_owned();
+    let mut xml = XML.replace(
+        "<TabText>Abilities</TabText>",
+        "<TabText>Monster Abilities</TabText>",
+    );
     let mut pieces = String::new();
     for (id, text) in [
         ("AAW_LoadButton", "Load"),
@@ -330,6 +338,7 @@ fn a_monster_s_controls_are_not_drawn_over_the_experience_ones() {
         *screen = Some(self::screen(&xml));
     }
     app.update();
+    assert!(words(&mut app, "Monster Abilities"));
     no_monster_controls(&mut app);
 }
 
