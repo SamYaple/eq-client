@@ -8,7 +8,7 @@ use super::route::{
     Areas, Corridor, Crossing, PolygonSearch, entry, funnel, passage_cost, straight,
 };
 use crate::movement::BODY_REACH;
-use crate::movement::lift::WayOff;
+use crate::movement::lift::{Onto, WayOff};
 use crate::movement::navigator::LOCAL_EXPANSIONS;
 use crate::movement::path::{
     CELL, CLEARANCE, DOOR_REACH, DOOR_TOLL, HEIGHT_REACH, clear_leg, drop, walk,
@@ -115,6 +115,9 @@ struct MeshSearch {
     /// How a walker who starts on a lift gets off it, first of all, and where
     /// they stand on it.
     off: Option<(WayOff, Vec3)>,
+    /// How they get onto the lift the goal lies on, last of all, and the goal.
+    /// Until then the request's own goal is beside the lift.
+    onto: Option<(Onto, Vec3)>,
     /// The zone they go on through from there, if a lift will have left it.
     beyond: Option<Arc<CollisionWorld>>,
     /// The polygons the corridor passes through.
@@ -288,20 +291,23 @@ fn straightened(mesh: &NavMesh, areas: &Areas, from: Vec3, mut corners: Vec<Vec3
 /// wall's end the corners keep the route's room, and the straight leg
 /// between two of them cuts inside the arc. The new corner lies where the
 /// leg came nearest, moved out to the route's room, and joins `new`.
-fn rounded(
+pub(super) fn rounded(
     mesh: &NavMesh,
     areas: &Areas,
     from: Vec3,
     mut corners: Vec<Vec3>,
     new: &mut Vec<Vec3>,
 ) -> Vec<Vec3> {
-    // How finely a leg is measured, how much nearer than its ends counts,
-    // and the most corners one leg is given.
+    // How finely a leg is measured, how much nearer than its ends counts and
+    // how far from them a corner stands, and the most corners one of the
+    // way's own legs is given, its pieces' among them.
     const STEP: f32 = 0.25;
     const NEARER: f32 = 0.1;
     const MOST: usize = 3;
     let room = |at: Vec3| mesh.outline_near(at, CLEARANCE);
-    let (mut at, mut added) = (0, 0);
+    // The corners given to the way's own leg being measured, and how many of
+    // them are still ahead.
+    let (mut at, mut added, mut ahead) = (0, 0, 0);
     while at < corners.len() {
         let before = if at == 0 { from } else { corners[at - 1] };
         let to = corners[at];
@@ -326,7 +332,12 @@ fn rounded(
                 let (_, floor) = mesh.locate(Vec3::new(moved.x, point.y, moved.y))?;
                 let corner = Vec3::new(moved.x, floor, moved.y);
                 let tolls = |a: Vec3, b: Vec3| areas.cost(a, b);
-                (room(corner).is_none_or(|(room, _)| room >= CLEARANCE - NEARER)
+                // A leg that ends at a wall is pushed back to where it began.
+                let apart = [before, to]
+                    .into_iter()
+                    .all(|end| flat(corner - end) > NEARER);
+                (apart
+                    && room(corner).is_none_or(|(room, _)| room >= CLEARANCE - NEARER)
                     && tolls(before, corner)
                         .zip(tolls(corner, to))
                         .map(|(a, b)| a + b)
@@ -337,9 +348,14 @@ fn rounded(
             new.push(corner);
             corners.insert(at, corner);
             added += 1;
+            ahead += 1;
         } else {
             at += 1;
-            added = 0;
+            if ahead == 0 {
+                added = 0;
+            } else {
+                ahead -= 1;
+            }
         }
     }
     corners
@@ -398,6 +414,7 @@ impl MeshSearch {
             stage: Stage::Start,
             walked: Walked::default(),
             off: None,
+            onto: None,
             beyond: None,
             corridor: HashSet::new(),
             plain: None,
@@ -456,6 +473,35 @@ impl MeshSearch {
         }
     }
 
+    /// The way is found to beside the lift the goal lies on: it goes on to the
+    /// goal, once the lift stands there. One that came there on that lift
+    /// stays on it.
+    fn step_onto(&mut self) {
+        let Some((onto, goal)) = self.onto.take() else {
+            return;
+        };
+        let Walked { path, passages } = &mut self.walked;
+        let brought = passages
+            .iter()
+            .rposition(|passage| *passage == Some(Passage::Ride(onto.end)))
+            .filter(|&at| {
+                walk(
+                    &onto.world,
+                    path[at],
+                    Vec2::new(goal.x, goal.z),
+                    self.request.height,
+                )
+                .is_some_and(|end| (end.y - goal.y).abs() <= MAX_GROUNDED_STEP)
+            });
+        if let Some(at) = brought {
+            path.truncate(at + 1);
+            passages.truncate(at + 1);
+        } else {
+            self.walked.push(onto.board, Some(Passage::Board(onto.end)));
+        }
+        self.walked.push(goal, None);
+    }
+
     fn fall_back(&mut self, why: Fallback) -> Stage {
         self.fallback = Some(why);
         self.walked = self.unwalked();
@@ -487,7 +533,10 @@ impl MeshSearch {
     fn start(&mut self, world: &CollisionWorld) -> Stage {
         let SearchRequest { start, height, .. } = self.request;
         let off = self.request.lifts.off(world, start, height);
-        let allowed = |off: &WayOff| self.request.drops || !matches!(off, WayOff::Down(..));
+        let allowed = |off: &WayOff| match off {
+            WayOff::Down(rim, landing) => rim.y - landing.y <= self.request.drops,
+            WayOff::Ride(_) => true,
+        };
         if let Some(off) = off.filter(allowed) {
             self.off = Some((off, start));
             self.request.start = off.end();
@@ -496,6 +545,19 @@ impl MeshSearch {
         }
         let beyond = self.beyond.clone();
         let world = beyond.as_deref().unwrap_or(world);
+        // A lift's floor is no part of the mesh, so a goal there is one beside
+        // it first.
+        let goal = self.request.goal;
+        let on_mesh = self
+            .mesh
+            .locate(goal)
+            .is_some_and(|(_, floor)| (floor - goal.y).abs() <= MAX_GROUNDED_STEP);
+        if !on_mesh && let Some(onto) = self.request.lifts.onto(world, goal, height) {
+            self.request.goal = onto.wait;
+            self.request.reach = self.request.reach.min(REPAIR_REACH);
+            self.request.goal_height = None;
+            self.onto = Some((onto, goal));
+        }
         let doors = self.request.doors.clone();
         match self.polygons(world, &doors) {
             Ok(search) => Stage::Polygons(Box::new(search), None),
@@ -671,14 +733,7 @@ impl MeshSearch {
         let cost = (flat(to - from) / CELL).ceil() as usize + 1;
         self.expanded += cost;
         if leg.drop {
-            // The walker's own drop from where it stands, landing where the
-            // mesh's drop did.
-            if let Some(landing) = drop(world, from, Vec2::new(to.x, to.z), height)
-                && flat(landing - to) <= REPAIR_REACH
-                && (landing.y - to.y).abs() <= MAX_GROUNDED_STEP
-            {
-                self.drops += 1;
-                self.walked.push(landing, None);
+            if self.steps_down(world, from, to) {
                 return Checked::Stood;
             }
             return Checked::Repair(self.repair(from, to));
@@ -742,6 +797,20 @@ impl MeshSearch {
             }
         }
         Checked::Repair(self.repair(from, to))
+    }
+
+    /// The walker's own drop from where it stands, taken where it lands where
+    /// the mesh's drop did.
+    fn steps_down(&mut self, world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {
+        let SearchRequest { height, drops, .. } = self.request;
+        let landing = drop(world, from, Vec2::new(to.x, to.z), height, drops).filter(|landing| {
+            flat(*landing - to) <= REPAIR_REACH && (landing.y - to.y).abs() <= MAX_GROUNDED_STEP
+        });
+        if let Some(landing) = landing {
+            self.drops += 1;
+            self.walked.push(landing, None);
+        }
+        landing.is_some()
     }
 
     /// The leg from `from` to `to` cut into pieces of at most [`PIECE`]
@@ -978,6 +1047,7 @@ impl RouteSearch for MeshSearch {
                             return PathProgress::Searching;
                         }
                         Stage::Done(true) => {
+                            self.step_onto();
                             self.stay_aboard(aboard);
                             Stage::Done(true)
                         }

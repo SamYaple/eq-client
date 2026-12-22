@@ -1,5 +1,6 @@
 //! Starting the next step: the statement queue, the menu, and each step's first frame.
 use super::*;
+use journey::Leg;
 
 mod guide;
 mod point;
@@ -29,7 +30,10 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             native_busy,
             ..
         } = frame.again();
-        script.progress.complete_step();
+        // A journey is one step, however many zones it crosses.
+        if script.journey.is_none() {
+            script.progress.complete_step();
+        }
         let single_step = matches!(script.mode, RunMode::OneStep);
         if script.mode != RunMode::PauseRequested
             && script.steps.is_empty()
@@ -90,6 +94,36 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             script.progress.phase = Phase::WaitingForInput;
             return;
         }
+        let journeys = matches!(step, Step::Travel { .. });
+        let step = if journeys {
+            let under_way = script.journey.is_some();
+            let ways = observed.14.8.as_deref_mut();
+            match script.travel(&step, &*online, ways, now) {
+                Ok(leg) => {
+                    if !under_way {
+                        script.progress.begin(line);
+                    }
+                    match leg {
+                        Leg::Wait => {
+                            script.steps.push_front(QueuedStep { step, line });
+                            return;
+                        }
+                        Leg::Cross(crossing) => {
+                            script.steps.push_front(QueuedStep { step, line });
+                            crossing
+                        }
+                        Leg::Last(Some(walk)) => walk,
+                        Leg::Last(None) => return,
+                    }
+                }
+                Err(reason) => {
+                    script.stop(&mut *keys, &mut *mouse, &reason);
+                    return;
+                }
+            }
+        } else {
+            step
+        };
         // A window the EQ menu doesn't list ends the script before the menu is
         // opened, so a failed entry never leaves the menu open behind it.
         if !menu.open
@@ -130,7 +164,9 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
                 return;
             }
         };
-        if authored || script.progress.flow.is_none() {
+        if journeys {
+            script.progress.line = line;
+        } else if authored || script.progress.flow.is_none() {
             script.progress.begin(line);
         } else {
             script.progress.line = line;
@@ -142,7 +178,13 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             timeout,
         } = &step
         {
-            match safeguards::Crossing::start(&*online, zone, now + *timeout, exit.is_none()) {
+            match safeguards::Crossing::start(
+                &*online,
+                // A journey goes on from whatever zone takes the player in.
+                script.journey.is_none().then_some(zone),
+                now + *timeout,
+                exit.is_none(),
+            ) {
                 Err(reason) => {
                     script.stop(&mut *keys, &mut *mouse, reason);
                     return;
@@ -153,11 +195,11 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
                     script.clear_world_step();
                     script.progress.expected_world = Some(crossing.source.clone());
                     script.crossing = Some(crossing);
-                    let Some((reference, range)) = exit else {
+                    let Some((destination, range)) = exit else {
                         return;
                     };
                     Step::WalkPlace {
-                        destination: PlaceDestination::ExitReference(*reference),
+                        destination: *destination,
                         range: *range,
                         duration: *timeout,
                     }
@@ -256,7 +298,9 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
                 return;
             }
         }
-        Step::CrossZone { .. } => unreachable!("cross_zone was expanded above"),
+        Step::CrossZone { .. } | Step::Travel { .. } => {
+            unreachable!("crossings and journeys were expanded above")
+        }
         Step::AbortIf(guard) => {
             if let Err(reason) = script.guards.arm(*guard, &*online, real.now()) {
                 script.stop(&mut *keys, &mut *mouse, reason);
@@ -341,4 +385,5 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
         | Step::Trace(_) => (),
     }
     frame.script.current = Some((step, frame.now));
+    frame.script.walked_out = false;
 }

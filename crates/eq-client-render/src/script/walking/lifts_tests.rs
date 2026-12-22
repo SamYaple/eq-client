@@ -392,6 +392,34 @@ fn a_walk_that_starts_on_the_wheel_of_a_lift_steps_down_from_it() {
 }
 
 #[test]
+fn a_walk_goes_to_a_place_on_a_lift_that_is_away() {
+    // Nothing is there until the lift comes, and past its reach nothing ever
+    // is.
+    let deck = Vec3::new(14.0, TRAVEL + LIP, -5.0);
+    for (from, lever) in [(GROUND, LOW), (TOP, HIGH)] {
+        let mut trip = Trip::new(false, from, deck);
+        trip.finish();
+        assert!(trip.feet.distance(deck) < 6.0, "{}", trip.feet);
+        assert!(trip.aboard(), "{}", trip.feet);
+        assert_eq!(trip.uses, [lever], "called or ridden, once");
+    }
+    let mut trip = Trip::new(false, GROUND, deck + Vec3::Y * 8.0);
+    let running = |trip: &Trip| {
+        let script = trip.app.world().get_resource::<Script>();
+        script.is_some_and(|script| script.status().phase() == Phase::Running)
+    };
+    while running(&trip) {
+        trip.tick += 1;
+        let now = trip.now();
+        trip.app
+            .insert_resource(eq_client_state::real_clock::TestNow(now));
+        frame_at(&mut trip.app, trip.tick * FRAME);
+        std::thread::yield_now();
+    }
+    assert_eq!(trip.feet, GROUND);
+}
+
+#[test]
 fn a_walk_that_starts_on_a_lift_takes_it_or_gets_off() {
     // On the deck where it rests, with the way on by the lift and without.
     let deck = |y| Vec3::new(14.0, y + LIP, -5.0);

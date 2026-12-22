@@ -39,6 +39,7 @@ mod doors;
 mod finding;
 mod frame;
 mod guiding;
+mod journey;
 pub(crate) mod map_walk;
 mod menus;
 mod scene_click;
@@ -166,6 +167,8 @@ pub struct Script {
     cursor_start: Option<u64>,
     cursor_storage: Option<cursor_storage::Storage>,
     crossing: Option<safeguards::Crossing>,
+    /// The walk through zones a `travel_to` step makes, one crossing at a time.
+    journey: Option<journey::Journey>,
     guards: safeguards::Guards,
     /// Newest chat line already included in a report.
     chat_seen: u64,
@@ -219,6 +222,8 @@ pub struct Script {
     walk_held: Option<Duration>,
     /// Since when a walk to a zone line has stood in it.
     exit_since: Option<Duration>,
+    /// Whether the last step was a walk to a zone line that took the player on.
+    walked_out: bool,
     /// Where the walk last headed, for the stall line and the follower trace.
     following: Option<Following>,
     /// Since when a following walk has seen no movement sample sent, and
@@ -355,6 +360,7 @@ impl Script {
             cursor_start: None,
             cursor_storage: None,
             crossing: None,
+            journey: None,
             guards: safeguards::Guards::default(),
             chat_seen: 0,
             text_mark: None,
@@ -384,6 +390,7 @@ impl Script {
             lift_wait: None,
             walk_held: None,
             exit_since: None,
+            walked_out: false,
             following: None,
             quiet: None,
             search_frames: None,
@@ -934,6 +941,16 @@ impl Script {
         if let Some(crossing) = &self.crossing {
             return crossing.stage(online).map(Some).map_err(str::to_owned);
         }
+        // A walk into a zone line is meant to leave that world, and a run that
+        // ends with one has no more use for it.
+        let over = match &self.current {
+            Some((step, _)) => walking::exit_of(step)
+                .is_some_and(|exit| walking::taken(self, online, exit) != walking::Taken::No),
+            None => self.walked_out && self.follow.is_none() && self.exhausted(),
+        };
+        if over {
+            return Ok(None);
+        }
         self.progress
             .expected_world
             .as_ref()
@@ -959,11 +976,36 @@ impl Script {
         self.release(keys, mouse);
         self.clear_world_step();
         self.crossing = None;
+        self.journey = None;
         self.steps.clear();
         self.language = None;
         self.follow = None;
         self.progress.finish(Phase::Failed, reason);
         info!("Script stopped: {reason}");
+    }
+
+    /// A walk can't go on. A journey leaves that crossing out and looks for
+    /// another way from here; any other walk ends the script.
+    fn walk_failed(
+        &mut self,
+        keys: &mut Keyboard,
+        mouse: &mut ButtonInput<MouseButton>,
+        reason: &str,
+    ) {
+        let walking = self
+            .crossing
+            .as_ref()
+            .is_some_and(safeguards::Crossing::at_source);
+        if !walking || !self.journey.as_mut().is_some_and(journey::Journey::shut) {
+            self.stop(keys, mouse, reason);
+            return;
+        }
+        self.release(keys, mouse);
+        self.clear_world_step();
+        self.crossing = None;
+        self.progress
+            .event(format!("Looking for another way: {reason}"));
+        info!("Script journey looks for another way: {reason}");
     }
 
     /// Forget only work and UI targets belonging to the previous world.
@@ -1029,8 +1071,9 @@ impl Script {
     /// this check: the next statement is the queued action's line, or the
     /// program's. Every caller has released input.
     fn breakpoint(&mut self, now: Duration) -> bool {
-        // A menu entry that waits for its menu has already passed the check.
-        if self.menu_opening.is_some() {
+        // A menu entry that waits for its menu has already passed the check, and
+        // so has a journey under way.
+        if self.menu_opening.is_some() || self.journey.is_some() {
             return false;
         }
         let edge = self.language.as_mut().and_then(language::Run::take_edge);
@@ -1369,6 +1412,7 @@ type Observed<'w, 's> = (
         crate::skills::ListInputs<'w>,
         Query<'w, 's, (&'static crate::skinned::pack_options::Line, &'static Text)>,
         Option<Res<'w, super::doors::Models>>,
+        Option<ResMut<'w, crate::zone_ways::ZoneWays>>,
     ),
 );
 

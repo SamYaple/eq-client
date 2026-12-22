@@ -1,0 +1,7 @@
+features:
+  - "Scripts can walk to another zone with `travel_to(\"shortname\", milliseconds)`, through the zones between. Add a place to go on to it once you’re there. The way comes from the exits the server lists in each zone and the labels of your installed maps, and a crossing you can’t walk is replaced by another way. It doesn’t board boats."
+fixes:
+  - "Scripted walks can end on a lift’s own floor. The walk calls the lift or rides it there, then gets on. It used to say there was no floor while the lift was away."
+  - "A script whose last step is `walk_exit` ends as finished when you reach the next zone. A script started for one zone used to end as failed there."
+  - "Scripted walks duck where there’s too little room to stand, and stand up again after, whether or not **Auto Duck** is on. They used to stop at once, as when you arrive beside a leaning rock in the newer Lavastorm."
+  - "Scripted walks are ready much sooner the first time you visit a large open zone."

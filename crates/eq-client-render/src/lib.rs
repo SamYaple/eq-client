@@ -210,6 +210,7 @@ mod window_title;
 mod windows;
 mod zone;
 mod zone_audio;
+mod zone_ways;
 pub(crate) use eq_client_world::zone_navmesh;
 
 use bevy::prelude::*;

@@ -395,8 +395,9 @@ pub struct Route {
     /// Whether the one fresh search a route may make has been spent, and
     /// whether a refused door came after that.
     replan: Replan,
-    /// Whether the route may step off ledges; see [`SearchRequest::drops`].
-    drops: bool,
+    /// How far down the route may step off a ledge; see
+    /// [`SearchRequest::drops`].
+    drops: f32,
     /// The last finished search's expansions, and whether positions remained.
     searched: Option<(usize, bool)>,
     /// What planned the last finished search.
@@ -424,7 +425,7 @@ impl Route {
                     doors: Vec::new(),
                     pads: Arc::default(),
                     lifts: Arc::default(),
-                    drops: false,
+                    drops: 0.0,
                     scope: Scope::Whole,
                     goal_height: None,
                 },
@@ -432,7 +433,7 @@ impl Route {
             )),
             leaf_exit: None,
             navigator: Box::new(GridNavigator),
-            drops: false,
+            drops: 0.0,
             waypoints: VecDeque::new(),
             crossings: VecDeque::new(),
             doors: Vec::new(),
@@ -461,9 +462,10 @@ impl Route {
         }
     }
 
-    /// Lets the route step off ledges, for sessions that simulate falls.
+    /// Lets the route step off ledges as deep as `drops`, for sessions that
+    /// simulate falls.
     #[must_use]
-    pub fn with_drops(mut self, drops: bool) -> Self {
+    pub fn with_drops(mut self, drops: f32) -> Self {
         self.drops = drops;
         self.restart(|request| request.drops = drops);
         self
@@ -894,6 +896,9 @@ impl Route {
         let RouteStep::Toward(toward) = step else {
             return step;
         };
+        if !falling && self.in_way.is_none() {
+            self.in_way = self.lift_underfoot(world, feet, toward);
+        }
         if self.in_way.is_some() {
             self.in_way = self.lift_in_way(world, feet, toward);
             if let Some(end) = self.in_way {
@@ -1240,18 +1245,35 @@ impl Route {
     /// The lift that alone bars the next few units of the way, if it leaves by
     /// itself.
     fn lift_in_way(&self, world: &CollisionWorld, feet: Vec3, toward: Vec3) -> Option<LiftEnd> {
-        let ahead = feet + (toward - feet).with_y(0.0).clamp_length_max(STRIDE_PROBE);
-        let clear = |world: &CollisionWorld| {
-            path::walk(world, feet, Vec2::new(ahead.x, ahead.z), self.height).is_some()
-        };
-        if self.lifts.leaving().is_empty() || clear(world) {
+        let (leaving, ahead) = (self.lifts.leaving(), ahead(feet, toward));
+        let clear =
+            |world: &CollisionWorld| path::walk(world, feet, ahead.xz(), self.height).is_some();
+        if leaving.is_empty() {
             return None;
         }
-        self.lifts
-            .leaving()
-            .iter()
-            .copied()
-            .find(|end| clear(&world.without_doors(&[end.id])))
+        self.lift_underfoot(world, feet, toward).or_else(|| {
+            (!clear(world))
+                .then(|| leaving.iter().copied())?
+                .find(|end| clear(&world.without_doors(&[end.id])))
+        })
+    }
+
+    /// The lift whose floor the next few units would take the walker onto
+    /// where the way itself goes on down or up from there, if it leaves by
+    /// itself. The way was found as if it had, and doesn't go over it.
+    fn lift_underfoot(&self, world: &CollisionWorld, feet: Vec3, toward: Vec3) -> Option<LiftEnd> {
+        let leaving = self.lifts.leaving();
+        let passage = self.crossings.front().copied().flatten();
+        if leaving.is_empty() || passage.is_some_and(Passage::whole) {
+            return None;
+        }
+        let ahead = ahead(feet, toward).xz();
+        let under = |at: Vec3| world.ground_door(at, ABOARD, ABOARD);
+        let onto = path::walk(world, feet, ahead, self.height)?;
+        let end = *leaving.iter().find(|end| under(onto) == Some(end.id))?;
+        let level = path::walk(&world.without_doors(&[end.id]), feet, ahead, self.height)
+            .is_some_and(|way| (way.y - onto.y).abs() <= MAX_GROUNDED_STEP);
+        (!level && under(feet) != Some(end.id)).then_some(end)
     }
 
     // Forward may be held for a closed panel beyond a short approach leg.
@@ -1284,6 +1306,11 @@ impl Route {
         let opened = world.without_doors(&[door]);
         path::walk(&opened, reached, to, self.height).map(|_| door)
     }
+}
+
+/// The next few units of the way from `feet`.
+fn ahead(feet: Vec3, toward: Vec3) -> Vec3 {
+    feet + (toward - feet).with_y(0.0).clamp_length_max(STRIDE_PROBE)
 }
 
 /// Distance ignoring height.

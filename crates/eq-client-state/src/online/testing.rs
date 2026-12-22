@@ -238,7 +238,7 @@ fn entered(
         player: Box::new(player),
         far_clip,
         server,
-        zone_id: 0,
+        zone_id: 4,
     }
 }
 

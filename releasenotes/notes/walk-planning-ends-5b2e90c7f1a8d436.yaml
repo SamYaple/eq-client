@@ -1,0 +1,2 @@
+fixes:
+  - "Planning an automatic walk no longer runs on without end at some slopes beside a wall, as in West Freeport, using more and more memory."

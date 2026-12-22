@@ -706,6 +706,16 @@ fn print_triangles_near(zone: &ZoneAsset, start: Vec3) {
     println!("triangles={count}");
 }
 
+/// How far down a probed route may step off a ledge: not at all, or with
+/// `EQ_PROBE_DROPS=1` as far as any route does.
+fn probe_drops() -> f32 {
+    if std::env::var("EQ_PROBE_DROPS").is_ok_and(|drops| drops == "1") {
+        eq_client_core::movement::HARMLESS_DROP
+    } else {
+        0.0
+    }
+}
+
 /// Walks a route offline exactly as a script's walk step does online: the route
 /// searched from `EQ_PROBE_FEET` to `EQ_PROBE_GOAL` (renderer feet points),
 /// followed with the online stepper in 150 ms samples of 3.1 units, printing
@@ -727,7 +737,7 @@ fn inspect_walk() {
     .height();
     let world = build_collision(&zone).unwrap();
     let (mut feet, goal) = (probe_point("EQ_PROBE_FEET"), probe_point("EQ_PROBE_GOAL"));
-    let drops = std::env::var("EQ_PROBE_DROPS").is_ok_and(|drops| drops == "1");
+    let drops = probe_drops();
     let mut route = Route::new(feet, goal, 10.0, height).with_drops(drops);
     let mut airborne = AirborneController::default();
     for sample in 0..400_u64 {
@@ -1892,7 +1902,7 @@ fn inspect_mesh_routes() {
             .map(|d| d.trim().parse().unwrap())
             .collect()
     });
-    let drops = std::env::var("EQ_PROBE_DROPS").is_ok_and(|drops| drops == "1");
+    let drops = probe_drops();
     let building = Instant::now();
     // EQ_PROBE_DROP_WORLD=triangles finds the drops in a world built from
     // the triangles alone, with no water, as before the zone's own world
@@ -2321,9 +2331,12 @@ fn look_under(
 /// and whether a walk with drops reaches `b` from `a`.
 fn islands(mesh: &eq_client_core::movement::navmesh::NavMesh, a: Vec3, b: Vec3) -> String {
     let (at_a, at_b) = (mesh.locate(a), mesh.locate(b));
-    let joined = at_a
-        .zip(at_b)
-        .map(|((a, _), (b, _))| (mesh.connected(a, b), mesh.reaches(a, b, true)));
+    let joined = at_a.zip(at_b).map(|((a, _), (b, _))| {
+        (
+            mesh.connected(a, b),
+            mesh.reaches(a, b, eq_client_core::movement::HARMLESS_DROP),
+        )
+    });
     format!(
         "a_eq={} a_island={:?} b_eq={} b_island={:?} joined={:?} reached_with_drops={:?}",
         eq_point(a),
@@ -2455,7 +2468,7 @@ fn inspect_mesh_sizes() {
             doors: Vec::new(),
             pads: std::sync::Arc::default(),
             lifts: std::sync::Arc::default(),
-            drops: false,
+            drops: 0.0,
             scope: Scope::Whole,
             goal_height: None,
         });
@@ -2621,7 +2634,7 @@ fn inspect_mesh_leg() {
             doors: Vec::new(),
             pads: std::sync::Arc::default(),
             lifts: std::sync::Arc::default(),
-            drops: false,
+            drops: 0.0,
             scope: Scope::Whole,
             goal_height: None,
         });

@@ -499,7 +499,8 @@ fn routes_go_around_deep_water() {
     };
     let world = CollisionWorld::new(triangles).unwrap().with_liquids(pond());
     let (start, goal) = (Vec3::new(-10.0, 0.0, 0.0), Vec3::new(10.0, 0.0, 0.0));
-    let mut search = PathSearch::new(start, goal, 2.0, 6.0).with_drops(true);
+    let mut search =
+        PathSearch::new(start, goal, 2.0, 6.0).with_drops(crate::movement::HARMLESS_DROP);
     let path = loop {
         match search.advance(&world, 64) {
             PathProgress::Searching => (),

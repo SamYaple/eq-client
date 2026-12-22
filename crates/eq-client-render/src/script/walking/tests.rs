@@ -2,7 +2,7 @@
 use super::*;
 use crate::online::testing;
 use crate::script::{
-    FORWARD, Phase,
+    FORWARD, Phase, RunStatus,
     tests::{background, frame_at},
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -248,24 +248,7 @@ fn place_walk(mesh_pending: bool) -> App {
     };
     crate::zone_navmesh::install(&mut app, mesh_pending);
     if mesh_pending {
-        app.world_mut()
-            .resource_mut::<ZoneNavMesh>()
-            .hold_for_test(&zone, floor());
-    }
-    // Use the same header-dependent settings as production refresh so it
-    // does not replace our deliberately pending task on the first frame.
-    let viewer = app.world().resource::<crate::ViewerSettings>();
-    let settings = crate::zone_navmesh::settings(
-        viewer.0.installed_client,
-        eq_client_assets::scale::ZoneScale {
-            classic_reduced: false,
-        },
-    );
-    // The helper accepts a production-shaped input without executing a bake.
-    if mesh_pending {
-        app.world_mut()
-            .resource_mut::<ZoneNavMesh>()
-            .set_test_settings(settings);
+        hold_mesh(&mut app, &zone);
     }
     app.insert_resource(
         Script::new(vec![Step::WalkPlace {
@@ -498,7 +481,7 @@ fn exit_selection_skips_an_unreachable_nearby_floor() {
         1.0,
         &[],
         &Arc::default(),
-        false,
+        0.0,
         &stop,
     )
     .unwrap();
@@ -514,7 +497,7 @@ fn exit_selection_skips_an_unreachable_nearby_floor() {
             1.0,
             &[],
             &Arc::default(),
-            false,
+            0.0,
             &stop
         )
         .is_err()
@@ -576,7 +559,7 @@ fn exit_app(destination: PlaceDestination, mapped: bool) -> App {
 }
 
 /// The same with a zone line between those two places on the X axis.
-fn exit_app_with(destination: PlaceDestination, mapped: bool, line: [f32; 2]) -> App {
+pub(super) fn exit_app_with(destination: PlaceDestination, mapped: bool, line: [f32; 2]) -> App {
     let mut app = pending_walk();
     {
         let mut online = app.world_mut().resource_mut::<OnlineState>();
@@ -606,6 +589,29 @@ fn exit_app_with(destination: PlaceDestination, mapped: bool, line: [f32; 2]) ->
         }])
         .offline_preview(true),
     );
+    floor_mesh(&mut app);
+    app
+}
+
+/// Begins a mesh for `zone` that waits for the test to finish it.
+pub(super) fn hold_mesh(app: &mut App, zone: &str) {
+    // Use the same header-dependent settings as production refresh so it
+    // does not replace our deliberately pending task on the first frame.
+    let viewer = app.world().resource::<crate::ViewerSettings>();
+    let settings = crate::zone_navmesh::settings(
+        viewer.0.installed_client,
+        eq_client_assets::scale::ZoneScale {
+            classic_reduced: false,
+        },
+    );
+    // The helper accepts a production-shaped input without executing a bake.
+    let mut mesh = app.world_mut().resource_mut::<ZoneNavMesh>();
+    mesh.hold_for_test(zone, floor());
+    mesh.set_test_settings(settings);
+}
+
+/// Finishes the held mesh with the floor's.
+pub(super) fn floor_mesh(app: &mut App) {
     let mesh = NavMesh::build(
         &floor(),
         &eq_client_core::movement::navmesh::Settings::walker(6.0),
@@ -617,7 +623,6 @@ fn exit_app_with(destination: PlaceDestination, mapped: bool, line: [f32; 2]) ->
     app.world_mut()
         .resource_mut::<ZoneNavMesh>()
         .complete_for_test(Some(mesh));
-    app
 }
 
 fn finish_lookup(app: &mut App, failed: bool) {
@@ -678,7 +683,7 @@ fn a_zone_exit_uses_local_authored_floor_then_replans_on_map_invalidation() {
 }
 
 /// Puts the player of an exit walk's app at `x` and `z` on the floor.
-fn stand_at(app: &mut App, x: f32, z: f32) {
+pub(super) fn stand_at(app: &mut App, x: f32, z: f32) {
     let at = Vec3::new(x, 3.75, z);
     let world = app.world_mut();
     testing::place(
@@ -834,6 +839,46 @@ fn a_transfer_from_outside_the_zone_line_is_no_exit_walked() {
     let ends = [offered, phase(&app)];
     let failed = |end: &(Phase, String)| end.0 == Phase::Failed;
     assert!(ends.iter().flatten().any(failed), "{ends:?}");
+}
+
+#[test]
+fn an_exit_walk_ends_well_in_a_run_for_the_zone_it_leaves() {
+    for (more, ends) in [("", Phase::Completed), ("wait(10)\n", Phase::Failed)] {
+        let mut app = exit_app(PlaceDestination::ExitReference(3), true);
+        app.world_mut().resource_mut::<OnlineState>().enabled = true;
+        let source = format!("walk_exit(3, 1, 20000)\n{more}");
+        let program = crate::script::Program::parse(&source, std::path::Path::new(".")).unwrap();
+        let mut script = Script::from_program(program).offline_preview(true);
+        script.progress.expected_world =
+            crate::script::scope::current(app.world().resource::<OnlineState>());
+        assert!(script.progress.expected_world.is_some());
+        app.insert_resource(script);
+        finish_lookup(&mut app, false);
+        stand_at(&mut app, 10.0, 0.0);
+        let mut ms =
+            u64::try_from(app.world().resource::<Time<Real>>().elapsed().as_millis()).unwrap();
+        ms += 1;
+        frame_at(&mut app, ms);
+        let offer = eq_client_core::ZoneOffer {
+            zone_id: 12,
+            instance_id: 0,
+            position: WorldPosition::default(),
+            reason: 0,
+            to_bind: false,
+            solicited: true,
+        };
+        testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [eq_client_core::WorldEvent::ZoneTransfer(offer)],
+        );
+        for _ in 0..5 {
+            ms += 1;
+            frame_at(&mut app, ms);
+        }
+        let status = app.world().resource::<RunStatus>();
+        assert_eq!(status.phase(), ends, "{more}{:?}", status.events());
+        assert_eq!(status.scope_refused, ends == Phase::Failed);
+    }
 }
 
 #[test]

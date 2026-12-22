@@ -1,0 +1,4 @@
+---
+fixes:
+  - "Automatic walks no longer stop at a ledge that would hurt you. They now take only drops that are harmless with what you carry, and otherwise look for a way round."
+  - "Automatic walks wait for a lift that is about to leave, instead of stepping back onto it."

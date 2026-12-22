@@ -86,8 +86,8 @@ pub struct SearchRequest {
     pub pads: Arc<[PadLink]>,
     /// The lifts the path may ride.
     pub lifts: Arc<Lifts>,
-    /// Whether the path may step off ledges.
-    pub drops: bool,
+    /// How far down the path may step off a ledge; 0 for not at all.
+    pub drops: f32,
     /// How far the search looks.
     pub scope: Scope,
 }
@@ -264,7 +264,7 @@ mod tests {
             for scope in [Scope::Whole, Scope::Local] {
                 // The search a route made before it planned through a navigator.
                 let before = PathSearch::new(start, goal, 3.0, 6.0)
-                    .with_drops(true)
+                    .with_drops(crate::movement::HARMLESS_DROP)
                     .with_doors(vec![7]);
                 let mut before = match scope {
                     Scope::Whole => before.with_weight(2.0),
@@ -278,7 +278,7 @@ mod tests {
                     doors: vec![7],
                     pads: Arc::default(),
                     lifts: Arc::default(),
-                    drops: true,
+                    drops: crate::movement::HARMLESS_DROP,
                     scope,
                     goal_height: None,
                 });

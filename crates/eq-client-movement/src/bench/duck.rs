@@ -1,7 +1,7 @@
 //! Auto-duck under a low ceiling, run through the whole step: a walk the
 //! ceiling refuses stays where it is, and the next frame ducks, once,
 //! where the player's options have Titanium do so.
-use super::{Bench, PLAYER, moved};
+use super::{Bench, PLAYER, ScriptWalk, moved};
 use crate::PlayerBody;
 use eq_client_core::movement::{AirborneController, BodySphere, HeadroomProbe};
 use eq_client_core::{
@@ -242,4 +242,136 @@ fn a_standing_player_who_only_turns_still_sends_frames() {
         }
     }
     assert!(steps > 0, "the turn is sent");
+}
+
+/// A rock stands behind the player and leans over them: standing they lack the
+/// room even to step away from it, ducked they have it.
+#[test]
+fn a_walk_along_a_route_ducks_out_from_under_a_leaning_rock_and_stands_up_again() {
+    let radius = 1.78;
+    let mut slab = plane(6.8, false);
+    for corner in slab.iter_mut().flatten() {
+        corner[2] = (corner[2] - 19.0).max(-39.0);
+    }
+    let rock = CollisionWorld::new(plane(0.0, true).into_iter().chain(slab))
+        .unwrap()
+        .with_titanium_walking(3.75)
+        .with_body_sphere(BodySphere::new(radius, 3.75, 1.9))
+        .with_body_room(
+            HeadroomProbe {
+                floor_radius: 0.375,
+                ceiling_radius: radius,
+                floor_bias: 0.001,
+                floor_offset: 0.0,
+                retreat: 0.001,
+                permits_missing_floor: false,
+                permits_missing_ceiling: true,
+            },
+            7.5,
+            0.5,
+        );
+    for walk in [ScriptWalk::Own, ScriptWalk::Routed] {
+        let mut bench = Bench::new(rock.clone(), Vec3::new(0.0, 3.75, 0.0), 384.0);
+        bench.body = PlayerBody {
+            feet_offset: 3.75,
+            height: 6.677_319_5,
+            size: 6.0,
+        };
+        bench.script.walk = walk;
+        let told = |posture| WorldEvent::Posture {
+            spawn_id: PLAYER,
+            posture,
+        };
+        bench.news([told(PostureState::Standing)]);
+        bench.hold(&[Act::Forward]);
+        let mut asked = Vec::new();
+        for _ in 0..240 {
+            let commands = bench.frame(Duration::from_micros(16_667));
+            for posture in postures(&commands) {
+                asked.push(posture);
+                bench.news([told(match posture {
+                    Posture::Ducking => PostureState::Ducking,
+                    _ => PostureState::Standing,
+                })]);
+            }
+            for request in commands.into_iter().filter_map(moved) {
+                bench.accept(&request);
+            }
+        }
+        // The player's own keys duck by themselves only where that is chosen.
+        if walk == ScriptWalk::Routed {
+            assert_eq!(asked, [Posture::Ducking, Posture::Standing]);
+            assert!(bench.origin().z > 10.0, "{}", bench.origin());
+        } else {
+            assert!(asked.is_empty(), "{asked:?}");
+            assert!(bench.origin().z < 0.1, "{}", bench.origin());
+        }
+    }
+}
+
+/// Put a little under the ground beside a rock that leans over them, a ducked
+/// player rises onto it, and the rock turns the rise aside by more than a
+/// ducked walk goes in the time. Each sample goes only as far as the session
+/// lets it, so all are taken and the player gets out.
+#[test]
+fn a_rise_a_leaning_rock_turns_aside_goes_no_faster_than_the_walk() {
+    const CRAWL: f32 = 4.0;
+    const LEAN: f32 = 0.15;
+    let radius = 1.78;
+    let lean = |x: f32, up: f32| [x, up, LEAN * up - 2.12];
+    let ground = plane(0.0, true).into_iter().chain([
+        [lean(-20.0, -4.0), lean(20.0, -4.0), lean(20.0, 9.0)],
+        [lean(-20.0, -4.0), lean(20.0, 9.0), lean(-20.0, 9.0)],
+    ]);
+    let rock = CollisionWorld::new(ground)
+        .unwrap()
+        .with_titanium_walking(3.75)
+        .with_body_sphere(BodySphere::new(radius, 3.75, 1.9))
+        .with_body_room(
+            HeadroomProbe {
+                floor_radius: 0.375,
+                ceiling_radius: radius,
+                floor_bias: 0.001,
+                floor_offset: 0.0,
+                retreat: 0.001,
+                permits_missing_floor: false,
+                permits_missing_ceiling: true,
+            },
+            7.5,
+            0.5,
+        );
+    let mut bench = Bench::new(rock, Vec3::new(0.0, 2.25, 0.0), 384.0);
+    bench.body = PlayerBody {
+        feet_offset: 3.75,
+        height: 6.677_319_5,
+        size: 6.0,
+    };
+    bench.script.walk = ScriptWalk::Routed;
+    bench.news([WorldEvent::Posture {
+        spawn_id: PLAYER,
+        posture: PostureState::Ducking,
+    }]);
+    bench.controls.granted.speed = Some(CRAWL);
+    // A body that falls keeps its controller while it stands.
+    bench.controls.vertical.airborne = Some(AirborneController::default());
+    bench.hold(&[Act::Forward]);
+    let mut last = bench.controls.sample.last_accepted;
+    let start = bench.origin();
+    for _ in 0..120 {
+        for request in bench
+            .frame(Duration::from_micros(16_667))
+            .into_iter()
+            .filter_map(moved)
+        {
+            let before = bench.origin();
+            bench.accept(&request);
+            let across = (bench.origin() - before).with_y(0.0).length();
+            // A sample answers for a quarter of a second at most.
+            let span = (request.stamp.created - last).as_secs_f32().min(0.25);
+            assert!(across <= CRAWL * span + 0.01, "{across} in {span}");
+            last = request.stamp.created;
+        }
+    }
+    let feet = bench.origin().y - 3.75;
+    assert!(feet.abs() < 0.1, "onto the ground from {start}: {feet}");
 }

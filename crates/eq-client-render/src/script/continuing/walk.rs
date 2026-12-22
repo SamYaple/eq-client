@@ -47,11 +47,14 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             // A walk to a zone line is done once that takes the player on.
             let exit = walking::exit_of(step);
             match exit.map(|exit| walking::taken(script, &*online, exit)) {
-                Some(walking::Taken::On) => return true,
+                Some(walking::Taken::On) => {
+                    script.walked_out = true;
+                    return true;
+                }
                 Some(walking::Taken::Leaving) => {
                     script.release_step(&mut *keys, &mut *mouse);
                     if elapsed >= *duration {
-                        script.stop(
+                        script.walk_failed(
                             &mut *keys,
                             &mut *mouse,
                             "walk ran out of time between zones",
@@ -66,7 +69,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             let ready = match walking::scene_ready(script, &*online) {
                 Ok(ready) => ready,
                 Err(reason) => {
-                    script.stop(&mut *keys, &mut *mouse, &reason);
+                    script.walk_failed(&mut *keys, &mut *mouse, &reason);
                     return false;
                 }
             };
@@ -98,7 +101,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             if !ready {
                 script.release_step(&mut *keys, &mut *mouse);
                 if held(script, now) {
-                    script.stop(
+                    script.walk_failed(
                         &mut *keys,
                         &mut *mouse,
                         "walk ran out of time waiting for current-zone geometry",
@@ -111,7 +114,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 .as_ref()
                 .and_then(|collision| collision.0.as_ref());
             let (Some(world), Some(body)) = (world, body) else {
-                script.stop(&mut *keys, &mut *mouse, "walk lost its goal or collision");
+                script.walk_failed(&mut *keys, &mut *mouse, "walk lost its goal or collision");
                 return false;
             };
             // The route is planned and followed in its own view; what the
@@ -147,7 +150,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 Ok(false) => {
                     script.release_step(&mut *keys, &mut *mouse);
                     if held(script, now) {
-                        script.stop(
+                        script.walk_failed(
                             &mut *keys,
                             &mut *mouse,
                             "walk ran out of time waiting for its destination or current-zone mesh",
@@ -156,7 +159,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     return false;
                 }
                 Err(reason) => {
-                    script.stop(&mut *keys, &mut *mouse, &reason);
+                    script.walk_failed(&mut *keys, &mut *mouse, &reason);
                     return false;
                 }
             }
@@ -169,7 +172,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 Some(world),
                 None,
             ) else {
-                script.stop(
+                script.walk_failed(
                     &mut *keys,
                     &mut *mouse,
                     "walk lost its current-zone destination",
@@ -188,7 +191,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     .last_sent
                     .is_some_and(|sent| real.now().saturating_duration_since(sent) <= elapsed);
             if headroom_refused && !observed.3.vertical.headroom_retry {
-                script.stop(&mut *keys, &mut *mouse, HEADROOM_REFUSED);
+                script.walk_failed(&mut *keys, &mut *mouse, HEADROOM_REFUSED);
                 return false;
             }
             if headroom_refused && posture != Some(eq_client_core::PostureState::Ducking) {
@@ -198,7 +201,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 // Keep the ordinary timeout while waiting for the same
                 // admission's automatic Duck. Input owns that request.
                 if elapsed >= *duration {
-                    script.stop(
+                    script.walk_failed(
                         &mut *keys,
                         &mut *mouse,
                         "walk ran out of time waiting for automatic duck",
@@ -230,7 +233,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             };
             let in_exit = exit.is_some_and(|exit| walking::watch_exit(script, &*online, exit, now));
             let Some(route) = script.route.as_mut() else {
-                script.stop(&mut *keys, &mut *mouse, "walk lost its route");
+                script.walk_failed(&mut *keys, &mut *mouse, "walk lost its route");
                 return false;
             };
             if script.door_wait.is_none() {
@@ -272,7 +275,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                         script.allow_drops,
                     )
                 {
-                    script.stop(&mut *keys, &mut *mouse, reason);
+                    script.walk_failed(&mut *keys, &mut *mouse, reason);
                     return false;
                 }
                 let traced = script.following.and_then(|following| following.traced);
@@ -407,7 +410,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
             let (arrived, out_of_time) = match step {
                 RouteStep::Unreachable => {
                     log_end(&*online);
-                    script.stop(&mut *keys, &mut *mouse, "no walkable path from here");
+                    script.walk_failed(&mut *keys, &mut *mouse, "no walkable path from here");
                     return false;
                 }
                 RouteStep::Stalled => {
@@ -425,7 +428,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                         |refused| format!("walk made no progress; last step refused: {refused}"),
                     );
                     log_end(&*online);
-                    script.stop(&mut *keys, &mut *mouse, &reason);
+                    script.walk_failed(&mut *keys, &mut *mouse, &reason);
                     return false;
                 }
                 RouteStep::Arrived if in_exit => {
@@ -434,7 +437,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                         .exit_since
                         .is_some_and(|since| now.saturating_sub(since) >= walking::EXIT_WAIT)
                     {
-                        script.stop(
+                        script.walk_failed(
                             &mut *keys,
                             &mut *mouse,
                             "the walk stands in the zone line, but the server did not take the player on",
@@ -443,7 +446,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     return false;
                 }
                 RouteStep::Arrived if exit.is_some() => {
-                    script.stop(
+                    script.walk_failed(
                         &mut *keys,
                         &mut *mouse,
                         "the way ends beside the zone line, not in it",
@@ -579,7 +582,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 }
                 Some(Err(reason)) => {
                     log_end(&*online);
-                    script.stop(&mut *keys, &mut *mouse, &reason);
+                    script.walk_failed(&mut *keys, &mut *mouse, &reason);
                     false
                 }
             }

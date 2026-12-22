@@ -51,6 +51,29 @@ pub struct VerticalPhysics {
 }
 
 impl VerticalPhysics {
+    /// How far a body that steps off a ledge may fall, up to `most`, and still
+    /// land no faster than `harmless` allows, a speed down in world units a
+    /// second. By whole steps, so a fall that ends within one is no faster.
+    #[must_use]
+    pub fn harmless_fall(self, most: f32, harmless: impl Fn(f32) -> bool) -> f32 {
+        // Ten seconds, past any harmless fall there is; a zone without gravity
+        // drops nobody.
+        const STEPS: usize = 200;
+        let (mut velocity, mut fallen) = (0.0_f32, 0.0_f32);
+        for _ in 0..STEPS {
+            let (speed, travel) = frames(velocity, self);
+            velocity = speed.max(-self.terminal_speed);
+            if !harmless(-velocity) {
+                return fallen;
+            }
+            fallen -= travel * STEP;
+            if fallen >= most {
+                return most;
+            }
+        }
+        fallen
+    }
+
     /// The most one step on the ground lifts the feet: the walk's climb onto
     /// an edge, or the floor sweep's where that is higher or no edge climb is
     /// set. The session's guard counts a grounded climb by this.

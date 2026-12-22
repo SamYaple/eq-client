@@ -101,7 +101,10 @@ match the server-reported short name exactly, including case; copy the value
 from status. A transfer, disconnect, different admission, or different zone
 fails the scoped run, releases held input, cancels pending clicks and discards
 remaining actions. The check stays active during waits, loops and pauses.
-Re-entering the same zone under a new admission also fails. The failed run
+Re-entering the same zone under a new admission also fails. A `walk_exit`,
+`cross_zone` or `travel_to` leaves the zone on purpose, so its crossing does not
+fail the run. After `walk_exit` only a run with nothing left to do ends well;
+after the other two the run is for the zone the player arrived in. The failed run
 retains `expected_world` and `scope_refused: true` in status; its message gives
 the expected and observed world. A start receipt only queues the run, so a stale
 scope can receive `start_queued` followed by a failed result before any action.

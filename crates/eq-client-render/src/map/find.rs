@@ -371,7 +371,7 @@ fn start(
                 doors: Vec::new(),
                 pads: std::sync::Arc::default(),
                 lifts: std::sync::Arc::default(),
-                drops: false,
+                drops: 0.0,
                 scope: Scope::Whole,
             },
             &cancel,

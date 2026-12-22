@@ -7,7 +7,7 @@
 use super::{
     BODY_REACH, CollisionMesh, CollisionWorld, MAX_GROUNDED_STEP,
     navmesh::NavMesh,
-    path::{NEIGHBORS, drop, walk},
+    path::{MAX_DROP, NEIGHBORS, drop, walk},
 };
 use crate::doors::Solidity;
 use glam::{Vec2, Vec3, Vec3Swizzles};
@@ -55,7 +55,7 @@ pub(super) const ABOARD: f32 = 0.5;
 
 /// A lift as the zone places it: its solid triangles at its base, in render
 /// axes, and how far it goes from there, up or down.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Lift {
     id: u8,
     origin: Vec3,
@@ -93,6 +93,8 @@ pub struct LiftLink {
 /// The lifts of a zone, for one walker's routes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lifts {
+    /// Each lift, for a goal on its floor.
+    all: Vec<Lift>,
     rides: Vec<LiftLink>,
     /// The mesh's drops that land where a lift's floor comes to stand.
     shafts: HashSet<u32>,
@@ -120,6 +122,18 @@ struct Stop {
     /// Whether the way off holds from all around, so that no stride toward it
     /// can miss it.
     sure: bool,
+}
+
+/// A goal on a lift's floor, as it lies while the lift stands at one end.
+pub(super) struct Onto {
+    /// The end it lies there at.
+    pub(super) end: LiftEnd,
+    /// Beside the lift, where the walker waits for it.
+    pub(super) wait: Vec3,
+    /// On the lift, where they get on.
+    pub(super) board: Vec3,
+    /// The zone with the lift standing there.
+    pub(super) world: CollisionWorld,
 }
 
 /// How a walker who starts on a lift leaves it.
@@ -154,6 +168,7 @@ impl Lifts {
         cancelled: &AtomicBool,
     ) -> Self {
         Self {
+            all: lifts.iter().map(|(lift, _)| lift.clone()).collect(),
             rides: lifts
                 .iter()
                 .flat_map(|(lift, switches)| lift.links(mesh, world, switches, height, cancelled))
@@ -191,6 +206,48 @@ impl Lifts {
     /// Rides lift `id` no more.
     pub(super) fn refuse(&mut self, id: u8) {
         self.refused.push(id);
+    }
+
+    /// How a walker gets to `goal` where it lies on a lift's floor at one end
+    /// of its travel, whether or not the lift stands there now.
+    pub(super) fn onto(&self, world: &CollisionWorld, goal: Vec3, height: f32) -> Option<Onto> {
+        self.all.iter().find_map(|lift| {
+            let ends = [0.0, lift.travel];
+            let at = ends.map(|rise| lift.floor_near(goal.xz(), goal.y - rise));
+            if at == [false, false] {
+                return None;
+            }
+            let worlds = lift.worlds(world, ends)?;
+            [false, true]
+                .into_iter()
+                .zip(at)
+                .zip(worlds)
+                .filter_map(|((open, at), world)| at.then_some((open, world)))
+                .find_map(|(open, world)| {
+                    let end = LiftEnd { id: lift.id, open };
+                    self.rides()
+                        .filter(|ride| ride.from == end)
+                        .filter(|ride| walks(&world, ride.board, goal, height))
+                        .min_by(|a, b| {
+                            let to = |ride: &LiftLink| ride.board.distance_squared(goal);
+                            to(a).total_cmp(&to(b))
+                        })
+                        .map(|ride| (ride.wait, ride.board))
+                        .map(|(wait, board)| Onto {
+                            end,
+                            wait,
+                            board,
+                            world,
+                        })
+                })
+        })
+    }
+
+    /// Whether `goal` lies on a lift's floor at an end of its travel where a
+    /// ride can take a walker, whether or not the lift stands there now.
+    #[must_use]
+    pub fn reach(&self, world: &CollisionWorld, goal: Vec3, height: f32) -> bool {
+        self.onto(world, goal, height).is_some()
     }
 
     /// The lifts that leave where they stand by themselves.
@@ -521,7 +578,7 @@ fn step_down(world: &CollisionWorld, id: u8, feet: Vec3, height: f32) -> Option<
             let rim = walk(world, feet, feet.xz() + way * out, height)?;
             // Its edge is near, and the floor goes on a stride past it.
             let [near, landing] = [SPACING + BODY_REACH, CLEAR].map(|out| {
-                drop(world, rim, rim.xz() + way * out, height)
+                drop(world, rim, rim.xz() + way * out, height, MAX_DROP)
                     .filter(|at| world.ground_door(*at, ABOARD, ABOARD) != Some(id))
             });
             near.and(landing).map(|landing| WayOff::Down(rim, landing))

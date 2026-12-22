@@ -164,7 +164,7 @@ fn drop_from(
     ledge: &Ledge,
     height: f32,
 ) -> Option<DropLink> {
-    let landing = drop(world, ledge.top, ledge.target, height)?;
+    let landing = drop(world, ledge.top, ledge.target, height, MAX_DROP)?;
     if ledge.top.y - landing.y <= MAX_GROUNDED_STEP {
         return None;
     }

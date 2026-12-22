@@ -1,8 +1,11 @@
-//! Building the polygons: the zone is cut into square tiles, rerecast builds
-//! each tile's polygons on its own, and the tiles are joined where their
-//! border edges meet.
+//! Building the polygons: the zone is cut into square tiles, each tile's
+//! polygons are built on their own, and the tiles are joined where their
+//! border edges meet. Open ground is one polygon as it lies ([`plain`]); a
+//! tile with anything on it is cut in four, down to small squares, and only
+//! the squares that hold something are measured by rerecast.
 
 use super::holes::{Merged, merge_holes};
+use super::plain::{Layer, Square, layers};
 use super::{Link, Polygon, Settings};
 use crate::movement::liquids::submerged_in;
 use crate::movement::{CollisionWorld, Liquids};
@@ -20,6 +23,8 @@ use std::time::{Duration, Instant};
 pub struct BuildReport {
     /// Tiles with any triangles.
     pub tiles: usize,
+    /// Squares measured cell by cell, the rest being open ground.
+    pub measured: usize,
     /// Tiles that made polygons.
     pub tiles_with_polygons: usize,
     /// Tiles rerecast refused; each leaves a hole in the mesh.
@@ -81,9 +86,38 @@ impl BuildReport {
 /// A tile's polygon before the tiles are joined.
 struct Tiled {
     polygon: Polygon,
-    /// Tile border edges not yet joined: (side, a, b).
+    /// Border edges of its square not yet joined: (side, a, b).
     open: Vec<(u8, Vec3, Vec3)>,
-    tile: (i32, i32),
+    place: Place,
+}
+
+/// A square of a tile: its low corner and its side, in the smallest squares a
+/// tile is cut to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    x: i32,
+    z: i32,
+    side: i32,
+}
+
+/// A side of the smallest square a tile is cut to, at least, in world units.
+/// A smaller one would be mostly the border every square is measured with.
+const SMALLEST: f32 = 12.0;
+
+/// How a square of a tile is to be built, or some of what lies over it.
+enum Planned {
+    /// Open ground, one polygon.
+    Plain([Vec3; 4]),
+    /// Measured by rerecast, these triangles of it.
+    Measured(Vec<u32>),
+}
+
+/// What a square of a tile came to.
+enum Built {
+    /// Open ground, one polygon.
+    Plain([Vec3; 4]),
+    /// Measured by rerecast.
+    Measured(TileResult),
 }
 
 /// A tile's polygons and how its holes merged, or the step that refused it
@@ -91,8 +125,9 @@ struct Tiled {
 pub(super) type TileResult = Result<(PolygonNavmesh, Merged), (&'static str, String)>;
 /// An edge's two ends.
 type Edge = (Vec3, Vec3);
-/// A tile and one of its four sides.
-type TileSide = ((i32, i32), u8);
+/// A line squares meet along: across x or not, which it is, and the tile
+/// along it, all in the smallest squares but the last.
+type Line = (bool, i32, i32);
 
 /// Builds the polygons over `triangles` on `threads` threads, joined across
 /// tiles, leaving out floor where the tallest size would be under water or
@@ -111,6 +146,12 @@ pub(super) fn polygons(
         settings,
         threads,
         cancelled,
+        &|low, high| {
+            world.is_some_and(|world| {
+                let high = high + Vec3::Y * settings.sizes[2];
+                world.liquids_within(low, high).is_some()
+            })
+        },
         &|triangles, indices, min, max, border, settings| {
             build_tile(triangles, indices, min, max, border, settings, world)
         },
@@ -122,12 +163,176 @@ pub(super) fn polygons(
 pub(super) type TileBuilder<'a> =
     dyn Fn(&[[[f32; 3]; 3]], &[u32], Vec3, Vec3, u16, &Settings) -> TileResult + Sync + 'a;
 
-/// [`polygons`], with each tile built by `tile_builder`.
+/// Whether any water or lava lies in a box.
+pub(super) type Wet<'a> = dyn Fn(Vec3, Vec3) -> bool + Sync + 'a;
+
+/// How a zone is cut into squares, and what builds them.
+struct Grid<'a> {
+    triangles: &'a [[[f32; 3]; 3]],
+    settings: &'a Settings,
+    /// The low corner of the first tile.
+    low: Vec3,
+    /// The smallest squares' side, and how many go along a tile's.
+    small: f32,
+    cuts: i32,
+    /// The border a square is measured with, in cells and in units.
+    border: u16,
+    pad: f32,
+    wet: &'a Wet<'a>,
+    builder: &'a TileBuilder<'a>,
+}
+
+impl<'a> Grid<'a> {
+    fn new(
+        (triangles, settings): (&'a [[[f32; 3]; 3]], &'a Settings),
+        (low, tile_cells, border): (Vec3, u16, u16),
+        (wet, builder): (&'a Wet<'a>, &'a TileBuilder<'a>),
+    ) -> Self {
+        let cells = |cuts: u8| f32::from(tile_cells / u16::from(cuts)) * settings.cell_size;
+        // A square is a whole number of cells, as a tile is.
+        let cuts = [4_u8, 2]
+            .into_iter()
+            .find(|&cuts| tile_cells.is_multiple_of(cuts.into()) && cells(cuts) >= SMALLEST)
+            .unwrap_or(1);
+        Self {
+            triangles,
+            settings,
+            low,
+            small: cells(cuts),
+            cuts: cuts.into(),
+            border,
+            pad: f32::from(border) * settings.cell_size,
+            wet,
+            builder,
+        }
+    }
+
+    fn square(&self, place: Place) -> Square {
+        #[allow(clippy::cast_precision_loss)] // Squares are few along a zone.
+        let at = |i: i32| i as f32 * self.small;
+        let low = Vec2::new(self.low.x, self.low.z);
+        Square {
+            low: low + Vec2::new(at(place.x), at(place.z)),
+            high: low + Vec2::new(at(place.x + place.side), at(place.z + place.side)),
+        }
+    }
+
+    /// Builds a tile, and gives the triangles left out for lying too far
+    /// under a square.
+    fn tile(&self, (x, z): (i32, i32), indices: &[u32]) -> (Vec<(Place, Built)>, Vec<u32>) {
+        let whole = Place {
+            x: x * self.cuts,
+            z: z * self.cuts,
+            side: self.cuts,
+        };
+        let mut deep = Vec::new();
+        let squares = self
+            .plan(indices, whole)
+            .into_iter()
+            .map(|(place, planned)| {
+                let built = match planned {
+                    Planned::Plain(polygon) => Built::Plain(polygon),
+                    Planned::Measured(own) => Built::Measured(self.measure(&own, place, &mut deep)),
+                };
+                (place, built)
+            })
+            .collect();
+        (squares, deep)
+    }
+
+    /// A square and the border it is measured with, and the ground over them.
+    fn layers(&self, indices: &[u32], place: Place) -> (Square, Vec<Layer>) {
+        let wide = self.square(place).widened(self.pad);
+        let own: Vec<u32> = indices
+            .iter()
+            .copied()
+            .filter(|&i| wide.meets(&self.triangles[i as usize]))
+            .collect();
+        // Room for the tallest size, and a cell over for the rounding.
+        let room = self.settings.clearance(2) + self.settings.cell_height;
+        let mut layers = layers(self.triangles, &own, wide, room);
+        layers.retain(|layer| layer.has_floor(self.triangles, self.settings.floor_normal_y));
+        (wide, layers)
+    }
+
+    /// The squares to build a tile's `place` by: those of open ground with
+    /// their polygon, and those to measure with the triangles to measure
+    /// there. Layers are told from one another, so that open ground stays so
+    /// over a cave. Where no quarter of a square has open ground, the square is
+    /// measured whole.
+    fn plan(&self, indices: &[u32], place: Place) -> Vec<(Place, Planned)> {
+        let (wide, layers) = self.layers(indices, place);
+        let mut plan = Vec::new();
+        let mut rest = Vec::new();
+        for layer in layers {
+            match self.plain(&layer, wide, place) {
+                Some(polygon) => plan.push((place, Planned::Plain(polygon))),
+                None => rest.extend(layer.own),
+            }
+        }
+        if rest.is_empty() {
+            return plan;
+        }
+        if place.side > 1 {
+            let side = place.side / 2;
+            let cut: Vec<_> = [(0, 0), (0, side), (side, 0), (side, side)]
+                .into_iter()
+                .flat_map(|(x, z)| {
+                    let quarter = Place {
+                        x: place.x + x,
+                        z: place.z + z,
+                        side,
+                    };
+                    self.plan(&rest, quarter)
+                })
+                .collect();
+            if cut.iter().any(|(_, way)| matches!(way, Planned::Plain(_))) {
+                plan.extend(cut);
+                return plan;
+            }
+        }
+        // In the zone's order, so that one build is like another.
+        rest.sort_unstable();
+        plan.push((place, Planned::Measured(rest)));
+        plan
+    }
+
+    /// The polygon of a layer that is open ground.
+    fn plain(&self, layer: &Layer, wide: Square, place: Place) -> Option<[Vec3; 4]> {
+        let sheet = layer.sheet(self.triangles, wide, self.settings.floor_normal_y)?;
+        let polygon = sheet.polygon(self.square(place), place.side == 1)?;
+        let (bottom, top) = sheet.span();
+        let low = Vec3::new(wide.low.x, bottom - 1.0, wide.low.y);
+        let high = Vec3::new(wide.high.x, top + 1.0, wide.high.y);
+        (!(self.wet)(low, high)).then_some(polygon)
+    }
+
+    /// Measures the triangles at `own` over a square cell by cell, and adds
+    /// those left out for lying too far under it to `deep`.
+    fn measure(&self, own: &[u32], place: Place, deep: &mut Vec<u32>) -> TileResult {
+        let wide = self.square(place).widened(self.pad);
+        let (bottom, top, kept, under) =
+            tile_heights(self.triangles, own, self.low.y - 1.0, self.settings);
+        deep.extend(under);
+        let min = Vec3::new(wide.low.x, bottom, wide.low.y);
+        let max = Vec3::new(wide.high.x, top, wide.high.y);
+        // A square rerecast panics on is refused like one it reports an
+        // error for, and the build goes on.
+        std::panic::catch_unwind(AssertUnwindSafe(|| {
+            (self.builder)(self.triangles, &kept, min, max, self.border, self.settings)
+        }))
+        .unwrap_or_else(|panic| Err(("panic", panic_message(&*panic))))
+    }
+}
+
+/// [`polygons`], with each square that needs measuring built by
+/// `tile_builder`, and `wet` telling whether a box holds water or lava.
 pub(super) fn polygons_with(
     triangles: &[[[f32; 3]; 3]],
     settings: &Settings,
     threads: usize,
     cancelled: &(dyn Fn() -> bool + Sync),
+    wet: &Wet<'_>,
     tile_builder: &TileBuilder<'_>,
 ) -> Option<(Vec<Polygon>, BuildReport)> {
     let started = Instant::now();
@@ -153,11 +358,16 @@ pub(super) fn polygons_with(
         ((high.z - low.z) / tile).ceil().max(1.0) as i32,
     );
     let jobs = bucket(triangles, low, tile, pad, (tiles_x, tiles_z));
+    let grid = Grid::new(
+        (triangles, settings),
+        (low, tile_cells, border),
+        (wet, tile_builder),
+    );
     let threads = threads.max(1);
     // Tiles differ widely in cost, so each thread takes the next tile from a
     // shared counter rather than a fixed share.
     let next = AtomicUsize::new(0);
-    let mut built: Vec<Option<TileResult>> = (0..jobs.len()).map(|_| None).collect();
+    let mut built: Vec<Option<Vec<_>>> = (0..jobs.len()).map(|_| None).collect();
     let mut report = BuildReport {
         tiles: jobs.len(),
         ..BuildReport::default()
@@ -171,27 +381,12 @@ pub(super) fn polygons_with(
                     let mut done = Vec::new();
                     while !cancelled() {
                         let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(((tx, tz), indices)) = jobs.get(i) else {
+                        let Some((tile, indices)) = jobs.get(i) else {
                             break;
                         };
                         let began = Instant::now();
-                        let (bottom, top, kept, deep) =
-                            tile_heights(triangles, indices, low.y - 1.0, settings);
-                        #[allow(clippy::cast_precision_loss)] // Tile counts are small.
-                        let min = Vec3::new(
-                            low.x + *tx as f32 * tile - pad,
-                            bottom,
-                            low.z + *tz as f32 * tile - pad,
-                        );
-                        let max =
-                            Vec3::new(min.x + tile + 2.0 * pad, top, min.z + tile + 2.0 * pad);
-                        // A tile rerecast panics on is refused like one it
-                        // reports an error for, and the build goes on.
-                        let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                            tile_builder(triangles, &kept, min, max, border, settings)
-                        }))
-                        .unwrap_or_else(|panic| Err(("panic", panic_message(&*panic))));
-                        done.push((i, result, deep));
+                        let (squares, deep) = grid.tile(*tile, indices);
+                        done.push((i, squares, deep));
                         busy += began.elapsed();
                     }
                     (done, busy)
@@ -211,29 +406,46 @@ pub(super) fn polygons_with(
             }
         }
     });
-    let mut tiled = Vec::new();
-    for (((tx, tz), _), result) in jobs.iter().zip(built) {
-        // A tile left unbuilt means the build was cancelled.
-        match result? {
-            Ok((mesh, merged)) => {
-                if mesh.polygon_count() > 0 {
-                    report.tiles_with_polygons += 1;
-                }
-                report.merged_holes += merged.holes;
-                report.failed_hole_merges += merged.failed;
-                append_tile(&mut tiled, &mesh, (*tx, *tz));
-            }
-            Err((step, reason)) => report.refused.push(RefusedTile {
-                tile: (*tx, *tz),
-                step,
-                reason,
-            }),
-        }
-    }
     report.deep_triangles = deep_triangles.len();
-    let polygons = join_tiles(tiled, settings.cell_height * 4.0 + settings.climb);
+    // A tile left unbuilt means the build was cancelled.
+    let built: Option<Vec<_>> = built.into_iter().collect();
+    let built_tiles = jobs.into_iter().map(|(tile, _)| tile).zip(built?);
+    let polygons = join_squares(
+        squares(built_tiles, &mut report),
+        settings.cell_height * 4.0 + settings.climb,
+        grid.cuts,
+    );
     report.elapsed = started.elapsed();
     Some((polygons, report))
+}
+
+/// Every built square's polygons, with what became of each tile put in
+/// `report`.
+fn squares(
+    built: impl Iterator<Item = ((i32, i32), Vec<(Place, Built)>)>,
+    report: &mut BuildReport,
+) -> Vec<Tiled> {
+    let mut tiled = Vec::new();
+    for (tile, squares) in built {
+        let before = tiled.len();
+        for (place, square) in squares {
+            match square {
+                Built::Plain(corners) => tiled.push(open_ground(corners, place)),
+                Built::Measured(Ok((mesh, merged))) => {
+                    report.measured += 1;
+                    report.merged_holes += merged.holes;
+                    report.failed_hole_merges += merged.failed;
+                    append_square(&mut tiled, &mesh, place);
+                }
+                Built::Measured(Err((step, reason))) => {
+                    report.measured += 1;
+                    report.refused.push(RefusedTile { tile, step, reason });
+                }
+            }
+        }
+        report.tiles_with_polygons += usize::from(tiled.len() > before);
+    }
+    tiled
 }
 
 /// `low` moved down across to the world's grid of `tile`-wide tiles, so a
@@ -517,9 +729,24 @@ fn keep_sizes_off_low_ceilings(compact: &mut rerecast::CompactHeightfield, radiu
     compact.areas = tags;
 }
 
-/// Adds a tile's polygons, in world units, with links inside the tile and
-/// its border edges left open for [`join_tiles`].
-fn append_tile(tiled: &mut Vec<Tiled>, mesh: &PolygonNavmesh, tile: (i32, i32)) {
+/// A square of open ground: one polygon, all its edges its square's border.
+/// The sky over it leaves room for every size.
+fn open_ground(corners: [Vec3; 4], place: Place) -> Tiled {
+    let [a, b, c, d] = corners;
+    Tiled {
+        polygon: Polygon {
+            vertices: corners.to_vec(),
+            links: Vec::new(),
+            size: 2,
+        },
+        open: vec![(0, a, b), (1, b, c), (2, c, d), (3, d, a)],
+        place,
+    }
+}
+
+/// Adds a measured square's polygons, in world units, with links inside the
+/// square and its border edges left open for [`join_squares`].
+fn append_square(tiled: &mut Vec<Tiled>, mesh: &PolygonNavmesh, place: Place) {
     let nvp = mesh.max_vertices_per_polygon as usize;
     let world = |i: u16| {
         let v = mesh.vertices[i as usize];
@@ -547,7 +774,7 @@ fn append_tile(tiled: &mut Vec<Tiled>, mesh: &PolygonNavmesh, tile: (i32, i32)) 
                 continue;
             }
             if neighbor & RegionId::BORDER_REGION.bits() != 0 {
-                // The low two bits name the tile side the edge lies on.
+                // The low two bits name the square's side the edge lies on.
                 open.push(((neighbor & 0x3) as u8, a, b));
             } else {
                 links.push(Link {
@@ -565,38 +792,37 @@ fn append_tile(tiled: &mut Vec<Tiled>, mesh: &PolygonNavmesh, tile: (i32, i32)) 
                 size: (*mesh.areas[p]).clamp(1, 3) - 1,
             },
             open,
-            tile,
+            place,
         });
     }
 }
 
-/// Joins tiles where a border edge of one overlaps the facing border edge of
-/// its neighbour within `tolerance` in height.
-fn join_tiles(mut tiled: Vec<Tiled>, tolerance: f32) -> Vec<Polygon> {
-    // Sides: 0 at low x, 1 at high z, 2 at high x, 3 at low z.
-    let mut by_side: BTreeMap<TileSide, Vec<(u32, Edge)>> = BTreeMap::new();
+/// Joins squares where a border edge of one overlaps the facing border edge of
+/// its neighbour within `tolerance` in height. A tile is `cuts` of the
+/// smallest squares along.
+fn join_squares(mut tiled: Vec<Tiled>, tolerance: f32, cuts: i32) -> Vec<Polygon> {
+    // The edges on either side of each line: of the squares at its low side
+    // and of those at its high side.
+    let mut meeting: BTreeMap<Line, [Vec<(u32, Edge)>; 2]> = BTreeMap::new();
     for (i, polygon) in tiled.iter().enumerate() {
-        for &(side, a, b) in &polygon.open {
+        let Place { x, z, side } = polygon.place;
+        for &(facing, a, b) in &polygon.open {
+            // Sides: 0 at low x, 1 at high z, 2 at high x, 3 at low z.
+            let (line, high) = match facing {
+                0 => ((true, x, z.div_euclid(cuts)), 1),
+                1 => ((false, z + side, x.div_euclid(cuts)), 0),
+                2 => ((true, x + side, z.div_euclid(cuts)), 0),
+                _ => ((false, z, x.div_euclid(cuts)), 1),
+            };
             #[allow(clippy::cast_possible_truncation)] // Polygons are counted in u32.
-            by_side
-                .entry((polygon.tile, side))
-                .or_default()
-                .push((i as u32, (a, b)));
+            meeting.entry(line).or_default()[high].push((i as u32, (a, b)));
         }
     }
     let mut links: Vec<(u32, Link)> = Vec::new();
-    for (&((tx, tz), side), edges) in &by_side {
-        let (other, facing) = match side {
-            0 => ((tx - 1, tz), 2),
-            1 => ((tx, tz + 1), 3),
-            2 => ((tx + 1, tz), 0),
-            _ => ((tx, tz - 1), 1),
-        };
-        let Some(theirs) = by_side.get(&(other, facing)) else {
-            continue;
-        };
+    for (((across_x, ..), sides), own) in meeting.iter().flat_map(|line| [(line, 0), (line, 1)]) {
+        let (edges, theirs) = (&sides[own], &sides[1 - own]);
         // Along the shared line: z for the x sides, x for the z sides.
-        let along = |v: Vec3| if side % 2 == 0 { v.z } else { v.x };
+        let along = |v: Vec3| if *across_x { v.z } else { v.x };
         let at = |p: Vec3, q: Vec3, t: f32| {
             let span = along(q) - along(p);
             if span.abs() < f32::EPSILON {

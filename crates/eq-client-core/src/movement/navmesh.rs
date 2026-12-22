@@ -15,6 +15,7 @@ mod drops;
 mod holes;
 mod navigator;
 mod pads;
+mod plain;
 mod route;
 mod seams;
 
@@ -248,8 +249,9 @@ pub struct NavMesh {
     /// Ways off a ledge onto a lower polygon, by the polygon they leave.
     drops: Vec<DropLink>,
     drops_from: HashMap<u32, Vec<u32>>,
-    /// The islands each island reaches by its drops, directly.
-    drops_to: Vec<Vec<u32>>,
+    /// The islands each island reaches by its drops, directly, and how deep
+    /// the least of the drops to each is.
+    drops_to: Vec<Vec<(u32, f32)>>,
 }
 
 /// A stretch of the mesh's outline, and the polygon whose edge it is.
@@ -268,6 +270,13 @@ struct DropLink {
     to: u32,
     top: Vec3,
     landing: Vec3,
+}
+
+impl DropLink {
+    /// How far down it goes.
+    fn depth(&self) -> f32 {
+        self.top.y - self.landing.y
+    }
 }
 
 /// Items by the index cells their bounds cover.
@@ -363,9 +372,13 @@ impl NavMesh {
                 self.island[link.from as usize],
                 self.island[link.to as usize],
             );
-            let reached: &mut Vec<u32> = &mut drops_to[from as usize];
-            if from != to && !reached.contains(&to) {
-                reached.push(to);
+            let reached: &mut Vec<(u32, f32)> = &mut drops_to[from as usize];
+            if from == to {
+                continue;
+            }
+            match reached.iter_mut().find(|(island, _)| *island == to) {
+                Some((_, least)) => *least = least.min(link.depth()),
+                None => reached.push((to, link.depth())),
             }
         }
         self.drops = drops;
@@ -597,24 +610,27 @@ impl NavMesh {
     }
 
     /// Whether a walk from polygon `a` can reach polygon `b`: on one island,
-    /// or with `drops`, through islands its drops lead down to.
+    /// or through islands that drops no deeper than `drops` lead down to.
     #[must_use]
-    pub fn reaches(&self, a: u32, b: u32, drops: bool) -> bool {
+    pub fn reaches(&self, a: u32, b: u32, drops: f32) -> bool {
         self.island_reaches(self.island[a as usize], self.island[b as usize], drops)
     }
 
     /// Whether a walk from anywhere on island `from` can reach island `to`:
-    /// the same island, or with `drops`, an island its drops lead down to.
+    /// the same island, or one that drops no deeper than `drops` lead down to.
     #[must_use]
-    pub fn island_reaches(&self, from: u32, to: u32, drops: bool) -> bool {
-        if from == to || !drops {
-            return from == to;
+    pub fn island_reaches(&self, from: u32, to: u32, drops: f32) -> bool {
+        if from == to {
+            return true;
         }
         let mut seen = vec![false; self.islands];
         let mut stack = vec![from];
         seen[from as usize] = true;
         while let Some(at) = stack.pop() {
-            for &next in &self.drops_to[at as usize] {
+            for &(next, depth) in &self.drops_to[at as usize] {
+                if depth > drops {
+                    continue;
+                }
                 if next == to {
                     return true;
                 }

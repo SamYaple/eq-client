@@ -56,7 +56,7 @@ fn search(
         doors,
         pads: Arc::default(),
         lifts: Arc::default(),
-        drops: false,
+        drops: 0.0,
         scope: Scope::Whole,
         goal_height: None,
     });
@@ -291,7 +291,7 @@ fn an_exact_place_does_not_arrive_on_the_floor_under_its_goal() {
         doors: Vec::new(),
         pads: Arc::default(),
         lifts: Arc::default(),
-        drops: false,
+        drops: 0.0,
         scope: Scope::Local,
         goal_height: Some(1.0),
     });

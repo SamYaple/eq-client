@@ -40,8 +40,8 @@ const NEAR: f32 = CELL * std::f32::consts::SQRT_2
     } else {
         DOOR_REACH
     };
-/// Deepest ledge a path drops off, in world units: no deeper than a fall
-/// that does no damage.
+/// Deepest ledge any path drops off, in world units. How deep one walker's
+/// may be, for the harm it does them, is [`super::SearchRequest::drops`].
 pub(super) const MAX_DROP: f32 = super::HARMLESS_DROP;
 /// Room a straightened leg keeps from walls on either side, so a route runs
 /// down the middle of a room rather than along its walls: the cell's length,
@@ -140,7 +140,8 @@ pub struct PathSearch {
     /// Where a found path ends.
     found: Option<Key>,
     /// Whether routes may step off ledges and fall to the floor below.
-    drops: bool,
+    /// How far down a step off a ledge may go; 0 for no such step.
+    drops: f32,
     /// How much the distance still to go counts against what a position cost.
     weight: f32,
 }
@@ -180,7 +181,7 @@ impl PathSearch {
             wall_toll: WALL_TOLL,
             doors: Vec::new(),
             found: None,
-            drops: false,
+            drops: 0.0,
             weight: 1.0,
         }
     }
@@ -232,10 +233,11 @@ impl PathSearch {
         self
     }
 
-    /// Lets routes step off ledges and fall, for sessions that simulate falls;
-    /// without falls, grounded movement stops at every ledge a drop would need.
+    /// Lets routes step off ledges and fall as far as `drops`, for sessions
+    /// that simulate falls; without falls, grounded movement stops at every
+    /// ledge a drop would need.
     #[must_use]
-    pub fn with_drops(mut self, drops: bool) -> Self {
+    pub const fn with_drops(mut self, drops: f32) -> Self {
         self.drops = drops;
         self
     }
@@ -290,8 +292,8 @@ impl PathSearch {
                     self.through_door(world, opened.as_ref(), feet, target)
                         .map(|(landing, door)| (i, j, landing, Some(door)))
                         .or_else(|| {
-                            self.drops
-                                .then(|| drop(world, feet, target, self.height))
+                            (self.drops > 0.0)
+                                .then(|| drop(world, feet, target, self.height, self.drops))
                                 .flatten()
                                 .map(|landing| (i, j, landing, None))
                         })
@@ -567,8 +569,14 @@ pub(super) fn within_reach(feet: Vec3, goal: Vec3, reach: f32) -> bool {
 }
 
 /// Steps off a ledge toward a horizontal position and falls to the floor below;
-/// None when a wall blocks the way or the drop exceeds [`MAX_DROP`].
-pub(super) fn drop(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) -> Option<Vec3> {
+/// None when a wall blocks the way or the drop exceeds `most`.
+pub(super) fn drop(
+    world: &CollisionWorld,
+    from: Vec3,
+    to: Vec2,
+    height: f32,
+    most: f32,
+) -> Option<Vec3> {
     let mut airborne = AirborneController::default();
     let step = |airborne: &mut AirborneController, feet, horizontal| {
         airborne.step(
@@ -594,9 +602,9 @@ pub(super) fn drop(world: &CollisionWorld, from: Vec3, to: Vec2, height: f32) ->
     // Two seconds of falling reaches terminal speed well past the drop limit.
     for _ in 0..40 {
         if let Some(landing) = airborne.take_landing() {
-            return (landing.fall_distance <= MAX_DROP).then_some(feet);
+            return (landing.fall_distance <= most).then_some(feet);
         }
-        if from.y - feet.y > MAX_DROP {
+        if from.y - feet.y > most {
             return None;
         }
         feet = step(&mut airborne, feet, Vec3::ZERO);

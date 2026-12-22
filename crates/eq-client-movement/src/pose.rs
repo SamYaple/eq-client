@@ -152,6 +152,30 @@ impl Path {
         }
     }
 
+    /// Ends the positions where they first come `most` across from their
+    /// start, and gives that point; None when they never pass it by more than
+    /// rounding does.
+    pub(crate) fn hold(&mut self, most: f32) -> Option<Vec3> {
+        /// Half of what the session forgives a sample.
+        const ROUNDING: f32 = 0.005;
+        let flat = |v: Vec3| Vec2::new(v.x, v.z);
+        let start = self.positions.first()?.1;
+        let past = self
+            .positions
+            .iter()
+            .position(|&(_, at)| flat(at - start).length() > most + ROUNDING)?;
+        let ((left, from), (reached, to)) = (self.positions[past - 1], self.positions[past]);
+        // The part of the way at which it is just that far.
+        let (gone, way) = (flat(from - start), flat(to - from));
+        let (a, b) = (way.length_squared(), gone.dot(way));
+        let c = gone.length_squared() - most * most;
+        let share = ((b.mul_add(b, -(a * c)).max(0.0).sqrt() - b) / a).clamp(0.0, 1.0);
+        let end = from.lerp(to, share);
+        self.positions.truncate(past);
+        self.positions.push((left + (reached - left) * share, end));
+        Some(end)
+    }
+
     pub(crate) fn has_positions(&self) -> bool {
         self.physical_arc && self.positions.len() >= 2
     }

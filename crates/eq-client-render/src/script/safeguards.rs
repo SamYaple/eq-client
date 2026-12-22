@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 /// A source exit is the only step permitted to move during this operation.
 pub(super) struct Crossing {
     pub(super) source: ExpectedWorld,
-    destination: String,
+    /// The zone that must admit the player; None takes any.
+    destination: Option<String>,
     player: String,
     connection: u64,
     pub(super) deadline: Duration,
@@ -25,7 +26,7 @@ pub(super) enum Stage {
 impl Crossing {
     pub(super) fn start(
         online: &OnlineState,
-        destination: &str,
+        destination: Option<&str>,
         deadline: Duration,
         waiting: bool,
     ) -> Result<Self, &'static str> {
@@ -34,12 +35,12 @@ impl Crossing {
             .player()
             .ok_or("cross_zone needs an admitted player")?;
         let source = scope::current(online).ok_or("cross_zone needs an admitted player")?;
-        if source.zone.eq_ignore_ascii_case(destination) {
+        if destination.is_some_and(|zone| source.zone.eq_ignore_ascii_case(zone)) {
             return Err("cross_zone needs a destination different from the source zone");
         }
         Ok(Self {
             source,
-            destination: destination.to_owned(),
+            destination: destination.map(str::to_owned),
             player: player.name.clone(),
             connection: online.connection_revision,
             deadline,
@@ -51,6 +52,11 @@ impl Crossing {
     pub(super) const fn release_source(&mut self) {
         self.waiting = true;
         self.departed = true;
+    }
+
+    /// Whether the player has yet to leave the zone it began in.
+    pub(super) const fn at_source(&self) -> bool {
+        !self.departed
     }
 
     /// A server's offered handoff or a newly entering destination is expected.
@@ -89,7 +95,10 @@ impl Crossing {
             Some(world) if world == self.source => Ok(Stage::Source),
             Some(world)
                 if world.admission_id != self.source.admission_id
-                    && world.zone.eq_ignore_ascii_case(&self.destination) =>
+                    && self
+                        .destination
+                        .as_ref()
+                        .is_none_or(|zone| world.zone.eq_ignore_ascii_case(zone)) =>
             {
                 Ok(Stage::Destination(world))
             }

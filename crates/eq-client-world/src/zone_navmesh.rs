@@ -565,7 +565,7 @@ pub fn report(
         cache::Source::Cache => ("cache", None, &[][..], None),
         cache::Source::Built(report) => (
             "built",
-            Some(report.tiles),
+            Some((report.tiles, report.measured)),
             &report.refused[..],
             Some(format!("{:.2}", report.drop_elapsed.as_secs_f32())),
         ),
@@ -576,7 +576,8 @@ pub fn report(
         source,
         seconds = %format!("{:.2}", started.elapsed().as_secs_f32()),
         threads,
-        tiles,
+        tiles = tiles.map(|(tiles, _)| tiles),
+        measured_squares = tiles.map(|(_, measured)| measured),
         polygons = loaded.mesh.polygon_count(),
         islands = loaded.mesh.island_count(),
         failed_tiles = tiles.map(|_| refused.len()),

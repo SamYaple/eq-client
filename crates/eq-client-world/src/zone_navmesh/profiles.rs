@@ -135,7 +135,7 @@ fn a_long_roofed_doorway_keeps_mesh_routing_for_the_body_that_fits() {
                     doors: if allowed { vec![7] } else { vec![] },
                     pads: std::sync::Arc::default(),
                     lifts: std::sync::Arc::default(),
-                    drops: false,
+                    drops: 0.0,
                     scope: Scope::Whole,
                     goal_height: Some(0.5),
                 });
@@ -184,7 +184,7 @@ fn a_coordinate_beyond_the_authored_floor_stays_unreachable() {
         doors: vec![],
         pads: std::sync::Arc::default(),
         lifts: std::sync::Arc::default(),
-        drops: false,
+        drops: 0.0,
         scope: Scope::Whole,
         goal_height: Some(0.5),
     });

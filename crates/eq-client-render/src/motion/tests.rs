@@ -3827,6 +3827,52 @@ fn hold_drop(
 }
 
 #[test]
+fn a_heavy_load_makes_a_drop_no_walk_takes_of_one_that_hurts() {
+    use eq_client_core::inventory::InventoryUpdate;
+    use eq_client_core::movement::{HARMLESS_DROP, MotionStep};
+    let client = InstalledClient::Titanium;
+    let mut online = online::OnlineState::new(true);
+    online::testing::admit(&mut online, 11, online::testing::player(7));
+    online::testing::generation(&mut online, eq_client_core::GameDialect::Titanium);
+    online::testing::empty_carried_coins(&mut online);
+    let mut limits = Vec::new();
+    for tenths in [0, 1000, 2500] {
+        let items = InventoryUpdate::Snapshot(vec![drop_item(tenths, 17)]);
+        online::testing::inventory(&mut online, items);
+        let limit = harmless_drop(client, online.world());
+        limits.push(limit);
+        // It lands unhurt from there, and from any lower ledge.
+        for part in [0.25, 0.5, 0.75, 1.0] {
+            let floor = CollisionWorld::new(flat_surface(0.0)).unwrap();
+            let mut body = eq_client_core::movement::AirborneController::default();
+            let mut feet = Vec3::Y * limit * part;
+            let landing = (0..200)
+                .find_map(|_| {
+                    let still = MotionStep {
+                        horizontal: Vec3::ZERO,
+                        jump: false,
+                        seconds: 0.05,
+                        height: HUMAN.height,
+                    };
+                    feet = body.step(&floor, feet, physics(client, None), still);
+                    body.take_landing()
+                })
+                .expect("it lands");
+            let cost = landing_cost(client, &floor, feet, landing, online.world()).unwrap();
+            assert_eq!(cost.damage, 0, "{tenths} {limit} {part}: {landing:?}");
+        }
+    }
+    assert!((limits[0] - HARMLESS_DROP).abs() < f32::EPSILON);
+    assert!(limits[1] < limits[0] && limits[2] < limits[1], "{limits:?}");
+    // By a lift in the Greater Faydark is a ledge 9.2 high, with a ramp round
+    // the corner.
+    assert!((6.0..9.2).contains(&limits[2]), "{limits:?}");
+    // A load nobody knows may be any.
+    online::testing::inventory(&mut online, InventoryUpdate::Invalidated);
+    assert!(harmless_drop(client, online.world()) <= limits[2]);
+}
+
+#[test]
 fn a_cursor_resync_keeps_a_52_unit_impact_harmless_at_50_weight() {
     use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
     let mut online = online::OnlineState::new(true);

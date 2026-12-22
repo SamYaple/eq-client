@@ -201,16 +201,18 @@ fn duck(
         ..
     } = reads;
     let tests_duck_step = crate::generations::installed(client).tests_duck;
+    // A walk along a route has nobody at the keys to duck for it.
+    let ducks = *auto_duck || reads.keys.script_routing();
     // Titanium reads AllowAutoDuck here. AllowAutoStand belongs to
     // starting movement from a sitting posture.
     let posture_option = if crate::generations::installed(client).duck_reads_auto_duck {
-        *auto_duck
+        ducks
     } else {
         *auto_stand
     };
     if frame::arms_auto_duck(
         frame::AutoDuckFacts {
-            allowed: *auto_duck,
+            allowed: ducks,
             refused: refused.is_some(),
             jumped,
             moves: Vec3::new(delta.x, 0.0, delta.z) != Vec3::ZERO,

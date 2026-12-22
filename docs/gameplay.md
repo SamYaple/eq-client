@@ -100,6 +100,13 @@ on to the next zone. If it stands in the line and the server does not answer in
 in the air, as on entering a zone over its floor, is planned from the floor
 below.
 
+A walk to another zone goes through the zones between, one exit walk at a time.
+The server lists the lines of the zone the player is in and no others, so the
+client keeps what it listed in each zone visited, a file to a world. For zones
+not seen yet it goes by the installed maps' labels, and by the way back over a
+line that is known. The server's list always wins over those, and the way is
+found again in every zone, so a wrong guess costs a detour.
+
 Scripted walks also take the zone's own teleporter pads. A pad is a line of
 the installed zone that the session says lands within the same zone, so no
 zone or pad is named in the client. The route walks onto the floor under the
@@ -123,8 +130,9 @@ on its way is left alone, because a use would turn it round. One that can't be c
 won't come back by itself is left out, and the walk plans again without it. One
 away from its rest that goes back by itself is planned round as if it had gone,
 and a walk it stands in the way of waits for it to leave. A ride counts as a
-longer detour than a pad. Neither the grid search nor a chase
-takes one.
+longer detour than a pad. A place on a lift's own floor, as it lies at either
+end, is walked to as well: the walk gets on there once the lift has come. Neither
+the grid search nor a chase takes one.
 
 Ducking lowers the movement collision top to the program's ducked room:
 S + 1.5 on Titanium, S + 0.5 on Mac, where S is the model's stand height
@@ -176,7 +184,8 @@ available to this host.
 
 A refused standing move can arm automatic duck on Titanium when Allow Auto-Duck
 is enabled. The installed setting is `[Defaults] AllowAutoDuck` and defaults
-on. Allow Auto-Stand controls getting up from sitting to move. The client also
+on. A scripted walk along a route ducks whatever the setting, since nobody is
+at the keys to do it. Allow Auto-Stand controls getting up from sitting to move. The client also
 checks for a passable ducked continuation before arming at a wall.
 The reported required room includes the strict 0.5 margin. For an ordinary
 human with S = 3.75 the opening must exceed 8.0 standing or 5.25 ducked.

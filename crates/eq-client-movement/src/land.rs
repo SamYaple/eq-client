@@ -77,7 +77,8 @@ pub(crate) fn land(
     let shore = launched.shore.take();
     let surface_plan = swum.surface_plan.take();
     let step = surface(reads, controls, before, swum, chosen, shore, surface_plan);
-    let step = probe(reads, controls, before, moving, launched, step);
+    let mut step = probe(reads, controls, before, moving, launched, step);
+    hold(controls, before, &mut step);
     jump(reads, writes, before, launched, step.jumped)?;
     Some(step)
 }
@@ -127,6 +128,16 @@ fn combines(controls: &Controls, before: &Before, moving: Moving, launched: &Lau
         mouse_yaw: active_mouse_yaw,
         supported: world.support(feet).is_some(),
     })
+}
+
+/// The speed over the ground the session grants, in units a second.
+fn granted_run(controls: &Controls) -> f32 {
+    controls.granted.speed.unwrap_or(0.0)
+        * controls
+            .choices
+            .movement_options
+            .run_speed_multiplier
+            .factor()
 }
 
 /// Tries a combined diagonal on a copy of the fall. None where a script
@@ -209,13 +220,7 @@ fn diagonal(
         }
         // Airborne combined momentum is outside this grounded
         // budget. Keep any subsequent Fall inside its normal grant.
-        let fall_speed = controls.granted.speed.unwrap_or(0.0)
-            * controls
-                .choices
-                .movement_options
-                .run_speed_multiplier
-                .factor();
-        controller.limit_drift(fall_speed);
+        controller.limit_drift(granted_run(controls));
         landed
     } else {
         world.step(feet, displacement, body.height)
@@ -571,6 +576,22 @@ fn probe(
         surface_plan,
         surface_selected,
         refused,
+    }
+}
+
+/// Ends the step as far across as the session lets a sample at this speed go.
+///
+/// A rock the body rises against turns part of the rise sideways, by more
+/// than the walk asked for. The program takes all of it in one frame, but
+/// the session counts it as walking and would refuse the sample, and the
+/// same one again. The next sample goes on from where this one ends.
+fn hold(controls: &Controls, before: &Before, step: &mut Landed) {
+    if step.surface_selected {
+        return;
+    }
+    let most = granted_run(controls) * before.aimed.span;
+    if let Some(end) = step.poses.hold(most.max(step.delta.with_y(0.0).length())) {
+        step.landing = end;
     }
 }
 

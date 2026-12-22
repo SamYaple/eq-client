@@ -62,7 +62,7 @@ pub struct WaterEntryRollback {
 
 pub use body::PlayerBody;
 use eq_client_assets::{
-    falls::{FallCost, FallLanding},
+    falls::{ClientFalls, FallCost, FallLanding},
     regions::ZoneLine,
     ui::InstalledClient,
 };
@@ -3467,38 +3467,56 @@ pub fn landing_cost(
     if collision.in_liquid(feet) {
         return Some(FallCost::default());
     }
+    if let Some(falls) = client.falls() {
+        return speed_cost(&falls, landing.impact_speed, world);
+    }
     let skill = safe_fall(world);
-    Some(match client.falls() {
-        Some(falls) => {
-            let zone = eq_client_core::zones::number(world.zone()).unwrap_or(0);
-            let Some(carried_weight) = world.fall_weight() else {
-                return falls.landing_cost_without_weight(landing.impact_speed, zone);
-            };
-            let landing = FallLanding {
-                impact_speed: landing.impact_speed,
-                carried_weight,
-                safe_fall: skill,
-                safe_fall_ranks: 0,
-                zone,
-            };
-            let mut cost = falls.landing_cost(landing);
-            if cost.safe_fall && world.worker_inventory().ground_drop_projected() {
-                // Extra mass can make an otherwise harmless landing eligible
-                // for Safe Fall. Award the notice only when even zero weight
-                // would have used the skill and the upper bound still uses it.
-                cost.safe_fall = falls
-                    .landing_cost(FallLanding {
-                        carried_weight: 0.0,
-                        ..landing
-                    })
-                    .safe_fall;
-            }
-            cost
-        }
-        None => FallCost {
-            damage: collision.landing_damage(feet, landing, skill),
-            safe_fall: skill > 0 && collision.landing_damage(feet, landing, 0) > 0,
-        },
+    Some(FallCost {
+        damage: collision.landing_damage(feet, landing, skill),
+        safe_fall: skill > 0 && collision.landing_damage(feet, landing, 0) > 0,
+    })
+}
+
+/// What a landing at `impact_speed` costs the player by the installed client's
+/// own rule; None where that depends on a carried weight nobody knows.
+fn speed_cost(falls: &ClientFalls, impact_speed: f32, world: &ClientWorld) -> Option<FallCost> {
+    let zone = eq_client_core::zones::number(world.zone()).unwrap_or(0);
+    let Some(carried_weight) = world.fall_weight() else {
+        return falls.landing_cost_without_weight(impact_speed, zone);
+    };
+    let landing = FallLanding {
+        impact_speed,
+        carried_weight,
+        safe_fall: safe_fall(world),
+        safe_fall_ranks: 0,
+        zone,
+    };
+    let mut cost = falls.landing_cost(landing);
+    if cost.safe_fall && world.worker_inventory().ground_drop_projected() {
+        // Extra mass can make an otherwise harmless landing eligible
+        // for Safe Fall. Award the notice only when even zero weight
+        // would have used the skill and the upper bound still uses it.
+        cost.safe_fall = falls
+            .landing_cost(FallLanding {
+                carried_weight: 0.0,
+                ..landing
+            })
+            .safe_fall;
+    }
+    Some(cost)
+}
+
+/// How far the player may step down off a ledge and take no harm, at most
+/// [`HARMLESS_DROP`](eq_client_core::movement::HARMLESS_DROP): by the installed
+/// client's own rule, which a heavy load makes hurt sooner. Where the load is
+/// unknown, only as far as hurts nobody.
+#[must_use]
+pub fn harmless_drop(client: InstalledClient, world: &ClientWorld) -> f32 {
+    let most = eq_client_core::movement::HARMLESS_DROP;
+    client.falls().map_or(most, |falls| {
+        physics(client, world.zone_gravity()).harmless_fall(most, |speed| {
+            speed_cost(&falls, speed, world).is_some_and(|cost| cost.damage == 0)
+        })
     })
 }
 

@@ -111,7 +111,7 @@ pub(super) fn started(frame: Frame<'_, '_, '_>, step: &Step) -> bool {
                     observed.3.vertical.airborne.is_some(),
                     *range,
                 ) {
-                    script.stop(&mut *keys, &mut *mouse, &reason);
+                    script.walk_failed(&mut *keys, &mut *mouse, &reason);
                     return false;
                 }
             }

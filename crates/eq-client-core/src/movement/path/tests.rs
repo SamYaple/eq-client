@@ -7,7 +7,7 @@ fn quad(a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]) -> [[[f32; 3]; 3]; 2
 
 fn run(world: &CollisionWorld, start: Vec3, goal: Vec3) -> PathProgress {
     search(
-        PathSearch::new(start, goal, 2.0, 6.0).with_drops(true),
+        PathSearch::new(start, goal, 2.0, 6.0).with_drops(crate::movement::HARMLESS_DROP),
         world,
     )
 }

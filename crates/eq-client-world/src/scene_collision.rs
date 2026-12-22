@@ -284,7 +284,7 @@ fn walked_to(mesh: &NavMesh, walked: &[u32], feet: Vec3) -> bool {
         let island = mesh.island_of(polygon);
         walked
             .iter()
-            .any(|&from| mesh.island_reaches(from, island, true))
+            .any(|&from| mesh.island_reaches(from, island, eq_client_core::movement::HARMLESS_DROP))
     })
 }
 

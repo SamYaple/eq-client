@@ -1559,7 +1559,7 @@ fn travel_and_guard_forms_589_are_bounded() {
         })
     ));
     assert!(
-        matches!(parse_words("cross_zone",&["QEYNOS","7","2","100"]),Ok(Step::CrossZone{zone,exit:Some((7,_)),..}) if zone=="qeynos")
+        matches!(parse_words("cross_zone",&["QEYNOS","7","2","100"]),Ok(Step::CrossZone{zone,exit:Some((PlaceDestination::ExitReference(7),_)),..}) if zone=="qeynos")
     );
     assert!(parse_words("cross_zone", &["qeynos", "120001"]).is_err());
     assert!(parse_words("cross_zone", &["?", "100"]).is_err());
@@ -1567,6 +1567,36 @@ fn travel_and_guard_forms_589_are_bounded() {
     assert!(parse_words("abort_if", &["height_rise", "NaN"]).is_err());
     assert!(parse_words("abort_if", &["popup", "1"]).is_err());
     assert!(parse_words("runbook_mark", &["0", "x"]).is_err());
+}
+
+#[test]
+fn a_journey_names_a_zone_and_maybe_a_place_there() {
+    let minute = Duration::from_secs(60);
+    assert_eq!(
+        parse_words("travel_to", &["QeyToQrg", "60000"]),
+        Ok(Step::Travel {
+            zone: "qeytoqrg".into(),
+            place: None,
+            timeout: minute,
+        })
+    );
+    assert_eq!(
+        parse_words("travel_to", &["qeytoqrg", "1", "-2", "3", "5", "60000"]),
+        Ok(Step::Travel {
+            zone: "qeytoqrg".into(),
+            place: Some(([1.0, -2.0, 3.0], 5.0)),
+            timeout: minute,
+        })
+    );
+    for words in [
+        vec!["qeytoqrg"],
+        vec!["?", "60000"],
+        vec!["qeytoqrg", "10800001"],
+        vec!["qeytoqrg", "1", "2", "5", "60000"],
+        vec!["qeytoqrg", "1", "2", "NaN", "5", "60000"],
+    ] {
+        assert!(parse_words("travel_to", &words).is_err(), "{words:?}");
+    }
 }
 
 #[test]

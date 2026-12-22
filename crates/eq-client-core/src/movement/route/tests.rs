@@ -12,8 +12,8 @@ fn an_empty_finished_route_cannot_authorize_a_new_tail_off_a_platform() {
     .unwrap();
     let feet = Vec3::new(-1.0, 53.0, 0.0);
     let goal = Vec3::new(5.0, 0.0, 0.0);
-    for models_falls in [false, true] {
-        let mut route = Route::new(feet, feet, 1.0, 6.0).with_drops(models_falls);
+    for drops in [0.0, crate::movement::HARMLESS_DROP] {
+        let mut route = Route::new(feet, feet, 1.0, 6.0).with_drops(drops);
         // The old target was reached; the new target moved below it.
         route.search = None;
         assert_eq!(
@@ -220,7 +220,7 @@ fn follow_falling(planner: usize, start: Vec3, stride: f32, told: bool) -> (Vec3
     let mut feet = start;
     let mut route = planners(&world)[planner]
         .route(feet, goal, 1.5, 6.0)
-        .with_drops(true);
+        .with_drops(crate::movement::HARMLESS_DROP);
     let mut controller = AirborneController::default();
     let (mut reversals, mut last) = (0, None::<Vec3>);
     for tick in 0..500_u64 {
@@ -1594,4 +1594,45 @@ fn a_search_abandoned_without_a_result_still_reports_unreachable() {
     );
     assert!(!route.is_searching());
     assert_eq!(route.search_timing(), None);
+}
+
+#[test]
+fn a_way_down_beside_a_lift_waits_for_the_lift_to_leave_rather_than_go_on_it() {
+    const LIFT: u8 = 80;
+    let level = |y: f32, x: [f32; 2]| {
+        quad(
+            [x[0], y, -15.0],
+            [x[0], y, 15.0],
+            [x[1], y, 15.0],
+            [x[1], y, -15.0],
+        )
+    };
+    // A landing over the ground, and a lift's floor level with it where the
+    // way goes down.
+    let ground = [level(0.0, [-30.0, 60.0]), level(9.0, [-30.0, 0.0])].concat();
+    let mut world = CollisionWorld::new(ground).unwrap();
+    let floor = crate::movement::CollisionMesh::new(level(9.0, [0.5, 25.0])).unwrap();
+    world.set_door_obstacles(vec![(LIFT, Arc::new(floor))]);
+    let (feet, goal) = (Vec3::new(-20.0, 9.0, 0.0), Vec3::new(45.0, 0.0, 0.0));
+    let end = LiftEnd {
+        id: LIFT,
+        open: false,
+    };
+    let mut route = Route::new(feet, goal, 1.0, 6.0).with_drops(crate::movement::HARMLESS_DROP);
+    route.lifts_leaving(vec![end]);
+    let mut at = feet;
+    let mut ms = 0;
+    let mut step = |route: &mut Route, world: &CollisionWorld, at: Vec3| {
+        ms += 100;
+        route.next(world, at, goal, 100_000, Duration::from_millis(ms))
+    };
+    while let RouteStep::Toward(to) = step(&mut route, &world, at) {
+        assert!(at.x < 0.0, "stepped onto the lift");
+        at += (to - at).with_y(0.0).clamp_length_max(1.0);
+    }
+    assert!(at.x > -8.0, "{at}");
+    assert_eq!(step(&mut route, &world, at), RouteStep::Lift(end));
+    world.set_door_obstacles(Vec::new());
+    route.lifts_leaving(Vec::new());
+    assert!(matches!(step(&mut route, &world, at), RouteStep::Toward(_)));
 }

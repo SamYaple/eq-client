@@ -51,7 +51,7 @@ fn search(
         doors: vec![7],
         pads: pads.into(),
         lifts: Arc::default(),
-        drops: false,
+        drops: 0.0,
         scope: Scope::Whole,
         goal_height: Some(1.0),
     });

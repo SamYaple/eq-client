@@ -144,8 +144,8 @@ pub(super) struct PolygonSearch {
     areas: Areas,
     /// The estimate past which the search gives up.
     limit: f32,
-    /// Whether the search takes the mesh's drops.
-    drops: bool,
+    /// How deep a drop of the mesh's the search takes.
+    drops: f32,
     /// The zone's lifts, which come down on some of the drops' landings.
     lifts: Arc<Lifts>,
     ground_links: Vec<GroundLink>,
@@ -193,14 +193,14 @@ pub(super) enum Corridor {
 
 impl PolygonSearch {
     /// A search from `start` on polygon `from` to `goal` on polygon `to`,
-    /// with the distance still to go weighed `weight` times; with `drops`,
-    /// it may step off ledges.
+    /// with the distance still to go weighed `weight` times; it may
+    /// step off ledges no deeper than `drops`.
     pub fn new(
         (start, from): (Vec3, u32),
         (goal, to): (Vec3, u32),
         weight: f32,
         areas: Areas,
-        drops: bool,
+        drops: f32,
     ) -> Self {
         Self {
             goal,
@@ -281,12 +281,12 @@ impl PolygonSearch {
             });
             // Or off a ledge: walked to its top, then the drop's own way to
             // its landing, as the grid charges a drop step.
-            let drops = self
-                .drops
-                .then(|| mesh.drops_from.get(&at))
-                .flatten()
+            let drops = mesh
+                .drops_from
+                .get(&at)
                 .into_iter()
                 .flatten()
+                .filter(|&&d| mesh.drops[d as usize].depth() <= self.drops)
                 .filter(|&&d| !self.lifts.in_shaft(d))
                 .map(|&d| {
                     let link = &mesh.drops[d as usize];

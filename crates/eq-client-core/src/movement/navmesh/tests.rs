@@ -56,6 +56,59 @@ fn joined(mesh: &NavMesh, a: Vec3, b: Vec3) -> bool {
     mesh.connected(a, b)
 }
 
+/// A rolling field from -96 to 96 with a trunk near each of `trunks`, and
+/// tiles that are cut in four twice.
+fn field(trunks: &[(f32, f32)]) -> (Vec<[[f32; 3]; 3]>, Settings) {
+    let mut triangles = Vec::new();
+    for x in -6_i8..6 {
+        for z in -6_i8..6 {
+            let at = |dx: i8, dz: i8| {
+                let (x, z) = (f32::from(x + dx) * 16.0, f32::from(z + dz) * 16.0);
+                [x, (x * 0.02).sin() * 5.0 + z * 0.1, z]
+            };
+            triangles.extend(quad(at(0, 0), at(0, 1), at(1, 1), at(1, 0)));
+        }
+    }
+    for &(x, z) in trunks {
+        triangles.extend(block([x - 1.0, -30.0, z - 1.0], [x + 1.0, 40.0, z + 1.0]));
+    }
+    let cut = Settings {
+        tile: 48.0,
+        ..settings()
+    };
+    (triangles, cut)
+}
+
+#[test]
+fn open_ground_is_taken_as_it_lies_and_joins_what_is_measured_beside_it() {
+    let build = |trunks: &[(f32, f32)], water: &[(Vec3, Vec3)]| {
+        let (triangles, cut) = field(trunks);
+        let world = with_water(&triangles, water);
+        let cancel = AtomicBool::new(false);
+        NavMesh::build_in(&triangles, Some(&world), &cut, 2, &cancel).unwrap()
+    };
+    let (open, bare) = build(&[], &[]);
+    let (wooded, trees) = build(&[(5.0, 5.0), (-40.0, 30.0)], &[]);
+    let pool = (Vec3::new(60.0, -50.0, 60.0), Vec3::new(70.0, 50.0, 70.0));
+    let (pooled, wet) = build(&[], &[pool]);
+    // Its rim is measured, where the floor ends, and so are the squares a
+    // trunk or the pool lies in or beside.
+    assert!(bare.measured < trees.measured, "{bare:?} {trees:?}");
+    assert!(bare.measured < wet.measured, "{bare:?} {wet:?}");
+    for (mesh, report) in [(&open, &bare), (&wooded, &trees), (&pooled, &wet)] {
+        assert!(report.refused.is_empty(), "{report:?}");
+        assert_eq!(report.tiles_with_polygons, report.tiles);
+        assert_eq!(mesh.island_count(), 1, "one piece whatever its squares");
+        assert!(mesh.polygon_count() < 500, "{}", mesh.polygon_count());
+    }
+    let lost = open.floor_area(0) - wooded.floor_area(0);
+    assert!((8.0..60.0).contains(&lost), "two trunks' room: {lost}");
+    assert!(wooded.locate(Vec3::new(9.0, 1.5, 9.0)).is_some());
+    let wet = |mesh: &NavMesh| mesh.locate(Vec3::new(65.0, 11.0, 65.0));
+    assert!(wet(&open).is_some());
+    assert!(wet(&pooled).is_none(), "the pool");
+}
+
 /// A folder of its own under the system's temporary folder.
 fn folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("eq-navmesh-{name}-{}", std::process::id()));
@@ -639,8 +692,15 @@ fn a_tile_that_panics_is_refused_and_the_rest_are_built() {
         assert!(panicked.swap(true, Ordering::Relaxed), "a tile that panics");
         build::build_tile(triangles, indices, min, max, border, settings, None)
     };
-    let (polygons, report) =
-        build::polygons_with(&triangles, &settings(), 1, &|| false, &panicking).unwrap();
+    let (polygons, report) = build::polygons_with(
+        &triangles,
+        &settings(),
+        1,
+        &|| false,
+        &|_, _| false,
+        &panicking,
+    )
+    .unwrap();
     assert_eq!(
         report.refused,
         [RefusedTile {
@@ -815,7 +875,15 @@ fn a_tile_lies_where_it_is_whatever_else_the_zone_holds() {
             seen.lock().unwrap().push((min.x, min.z, max.x, max.z));
             build::build_tile(triangles, indices, min, max, border, settings, None)
         };
-        build::polygons_with(triangles, &settings(), 1, &|| false, &recording).unwrap();
+        build::polygons_with(
+            triangles,
+            &settings(),
+            1,
+            &|| false,
+            &|_, _| false,
+            &recording,
+        )
+        .unwrap();
         seen.into_inner().unwrap()
     };
     let near = floor(0.0, 10.0, 40.0);
@@ -923,7 +991,7 @@ mod routes {
             doors,
             pads: Arc::default(),
             lifts: Arc::default(),
-            drops: false,
+            drops: 0.0,
             scope: Scope::Whole,
             goal_height: None,
         }
@@ -985,6 +1053,37 @@ mod routes {
         let mut doorway = world;
         doorway.set_door_obstacles(vec![(7, Arc::new(CollisionMesh::new(wall).unwrap()))]);
         assert!(!crosses(&mesh, &doorway));
+    }
+
+    /// A leg that climbs as it nears a wall ends too high over the wall's foot
+    /// to count it, and only its middle is near: the corner that would keep
+    /// the middle clear is where the leg begins. It gets none, where it was
+    /// given that same corner over and over without end.
+    #[test]
+    fn a_leg_that_climbs_to_a_wall_is_given_no_corner_where_it_begins() {
+        let corner = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+        let vertices = vec![
+            corner(-20.0, 0.0),
+            corner(20.0, 0.0),
+            corner(20.0, 40.0),
+            corner(-20.0, 40.0),
+        ];
+        let floor = super::Polygon {
+            vertices,
+            links: Vec::new(),
+            size: 2,
+        };
+        let mesh = NavMesh::from_parts(vec![floor], Vec::new());
+        let (from, to) = (corner(0.0, 2.0), Vec3::new(0.0, 1.5, 0.5));
+        let mut new = Vec::new();
+        let way = super::super::navigator::rounded(
+            &mesh,
+            &super::super::route::Areas::default(),
+            from,
+            vec![to],
+            &mut new,
+        );
+        assert_eq!((way, new), (vec![to], Vec::new()));
     }
 
     /// Two rooms joined by a doorway 10 wide, with a sill `sill` high across
@@ -1804,7 +1903,7 @@ mod routes {
 
         fn falling(start: Vec3, goal: Vec3) -> SearchRequest {
             SearchRequest {
-                drops: true,
+                drops: crate::movement::HARMLESS_DROP,
                 ..request(start, goal, Vec::new())
             }
         }
@@ -1830,7 +1929,7 @@ mod routes {
                 let to = Vec2::new(next.x, next.z);
                 feet = walk(world, feet, to, 6.0)
                     .filter(|end| (end.y - next.y).abs() <= MAX_GROUNDED_STEP)
-                    .or_else(|| drop(world, feet, to, 6.0))
+                    .or_else(|| drop(world, feet, to, 6.0, crate::movement::HARMLESS_DROP))
                     .unwrap_or_else(|| panic!("{feet} to {next} in {path:?}"));
             }
             feet
@@ -1867,6 +1966,32 @@ mod routes {
                 follow(&world, start, &path).distance(goal) < 1.5,
                 "{path:?}"
             );
+        }
+
+        #[test]
+        fn a_walker_a_ledge_would_hurt_goes_round_by_the_ramp() {
+            let (start, goal) = (Vec3::new(0.0, 8.0, -15.0), Vec3::new(0.0, 0.0, 10.0));
+            for (deepest, ramp, dropped) in [
+                (20.0, true, Some(1)),
+                (6.0, true, Some(0)),
+                (6.0, false, None),
+            ] {
+                let (world, mesh) = zone(&platform(8.0, ramp));
+                let mut request = falling(start, goal);
+                request.drops = deepest;
+                let mut search = mesh.search(request);
+                let progress = run(&mut *search, &world, 256).0;
+                let (_, drops, _, fallback) = planned(&*search);
+                if let Some(dropped) = dropped {
+                    let path = found(progress);
+                    assert_eq!((drops, fallback), (dropped, None), "{path:?}");
+                    let round = path.iter().any(|p| p.x > 20.0);
+                    assert_eq!(round, dropped == 0, "{path:?}");
+                } else {
+                    assert_eq!(progress, PathProgress::Failed);
+                    assert_eq!(fallback, Some(Fallback::OtherIsland));
+                }
+            }
         }
 
         #[test]
@@ -2179,7 +2304,7 @@ mod sizes {
             doors: Vec::new(),
             pads: Arc::default(),
             lifts: Arc::default(),
-            drops: false,
+            drops: 0.0,
             scope: Scope::Whole,
             goal_height: None,
         });
@@ -2482,8 +2607,12 @@ fn the_main_island_has_the_most_floor_and_says_how_clearly() {
     assert!(main.dry && main.clear(), "{main:?}");
     assert!(main.area > main.runner_up * 10.0, "{main:?}");
     assert!((mesh.island_area(main.island) - main.area).abs() < 1.0);
-    assert!(!mesh.island_reaches(main.island, mesh.island_of(small), true));
-    assert!(mesh.island_reaches(main.island, main.island, false));
+    assert!(!mesh.island_reaches(
+        main.island,
+        mesh.island_of(small),
+        crate::movement::HARMLESS_DROP
+    ));
+    assert!(mesh.island_reaches(main.island, main.island, 0.0));
 
     let mut alike = floor(0.0, -32.0, 0.0);
     alike.extend(floor(0.0, 16.0, 48.0));

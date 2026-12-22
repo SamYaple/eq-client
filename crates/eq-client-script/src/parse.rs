@@ -17,6 +17,8 @@ const MAX_MOVE: Duration = Duration::from_mins(1);
 /// Longest walk: across the largest zones on foot. One that gets no nearer
 /// ends long before.
 const MAX_WALK: Duration = Duration::from_mins(30);
+/// The longest a journey through several zones may take.
+const MAX_JOURNEY: Duration = Duration::from_hours(3);
 
 /// A continuing observation of values available to the player.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,9 +136,19 @@ pub enum Step {
     CrossZone {
         /// Destination short name.
         zone: String,
-        /// Optional authored source exit reference and approach range.
-        exit: Option<(u32, f32)>,
+        /// The zone line to walk to first, if any, and the approach range.
+        exit: Option<(PlaceDestination, f32)>,
         /// Time budget for walking and zoning together.
+        timeout: Duration,
+    },
+    /// Walk through as many zones as it takes to the named one, and to a place
+    /// there if one is given.
+    Travel {
+        /// Destination short name.
+        zone: String,
+        /// Where to end there, and within what range.
+        place: Option<([f32; 3], f32)>,
+        /// Time budget for all of it.
         timeout: Duration,
     },
     /// Arm a guard for subsequent statements and held input.
@@ -866,6 +878,7 @@ pub const COMMANDS: &[&str] = &[
     "wait_online",
     "wait_zone",
     "cross_zone",
+    "travel_to",
     "abort_if",
     "runbook_mark",
     "wait_relocation",
@@ -976,6 +989,7 @@ pub(crate) fn parse_words(command: &str, rest: &[&str]) -> Result<Step, String> 
         ("create_refused", arguments) => Step::CreateRefused(parse_create(arguments)?),
         ("wait_online", []) => Step::WaitOnline,
         ("cross_zone", [zone, args @ ..]) => parse_crossing(zone, args)?,
+        ("travel_to", [zone, args @ ..]) => parse_travel(zone, args)?,
         ("abort_if", args) => Step::AbortIf(match args {
             ["hp_below", percent] => AbortGuard::HpBelow(
                 percent
@@ -2321,13 +2335,40 @@ fn bounded_number(value: &str, low: f32, high: f32) -> Result<f32, String> {
         .ok_or_else(|| format!("expected a number from {low} to {high}"))
 }
 
-fn parse_crossing(zone: &str, args: &[&str]) -> Result<Step, String> {
+fn zone_name(zone: &str) -> Result<String, String> {
     if zone.is_empty()
         || zone.len() > 128
         || !zone.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
     {
         return Err("expected a destination zone short name".into());
     }
+    Ok(zone.to_ascii_lowercase())
+}
+
+fn parse_travel(zone: &str, args: &[&str]) -> Result<Step, String> {
+    let zone = zone_name(zone)?;
+    let (place, time) = match args {
+        [time] => (None, *time),
+        [x, y, z, range, time] => {
+            let at = |text: &str| bounded_number(text, -1_000_000.0, 1_000_000.0);
+            let place = ([at(x)?, at(y)?, at(z)?], bounded_number(range, 1.0, 200.0)?);
+            (Some(place), *time)
+        }
+        _ => {
+            return Err(
+                "expected a destination zone and timeout, optionally with x, y, z and range".into(),
+            );
+        }
+    };
+    Ok(Step::Travel {
+        zone,
+        place,
+        timeout: millis(time, MAX_JOURNEY)?,
+    })
+}
+
+fn parse_crossing(zone: &str, args: &[&str]) -> Result<Step, String> {
+    let zone = zone_name(zone)?;
     let (exit, time) =
         match args {
             [time] => (None, *time),
@@ -2335,7 +2376,8 @@ fn parse_crossing(zone: &str, args: &[&str]) -> Result<Step, String> {
                 let reference = reference
                     .parse()
                     .map_err(|_| "expected a source zone-line reference")?;
-                (Some((reference, bounded_number(range, 1.0, 200.0)?)), *time)
+                let exit = PlaceDestination::ExitReference(reference);
+                (Some((exit, bounded_number(range, 1.0, 200.0)?)), *time)
             }
             _ => return Err(
                 "expected a destination and timeout, optionally with source reference and range"
@@ -2344,7 +2386,7 @@ fn parse_crossing(zone: &str, args: &[&str]) -> Result<Step, String> {
         };
     let longest = if exit.is_some() { MAX_WALK } else { MAX_WAIT };
     Ok(Step::CrossZone {
-        zone: zone.to_ascii_lowercase(),
+        zone,
         exit,
         timeout: millis(time, longest)?,
     })
