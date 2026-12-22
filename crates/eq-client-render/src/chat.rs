@@ -1104,10 +1104,11 @@ fn spawn_group(commands: &mut Commands, id: WindowId) -> Entity {
         // The fallback uses flex layout; the skin will replace the sizing
         // scope with its own when it supplies authored anchors.
         commands.entity(frame).queue(|mut entity: EntityWorldMut| {
-            entity
-                .get_mut::<super::windows::Frame>()
-                .unwrap()
-                .sizing(Some(u64::MAX), Vec2::new(420.0, 202.0));
+            entity.get_mut::<super::windows::Frame>().unwrap().sizing(
+                Some(u64::MAX),
+                Vec2::new(420.0, 202.0),
+                Vec2::ZERO,
+            );
         });
         super::windows::drag_anywhere(commands, frame, id);
     }

@@ -51,6 +51,32 @@ struct Basis {
     inverse: f32,
 }
 
+impl Basis {
+    /// Keep a top-left placement on the canvas; any other stays as it is.
+    fn fit(self, mut position: Position) -> Position {
+        if let [Val::Px(left), Val::Px(top), Val::Auto, Val::Auto] = position.edges
+            && left.is_finite()
+            && top.is_finite()
+            && position.kind == PositionType::Absolute
+            && position.margin == UiRect::ZERO
+        {
+            let maximum = ((self.canvas - self.size) * self.inverse).max(Vec2::ZERO);
+            let corner = Vec2::new(left, top).clamp(Vec2::ZERO, maximum);
+            position.edges[0] = px(corner.x);
+            position.edges[1] = px(corner.y);
+        }
+        position
+    }
+
+    /// The physical corner of a top-left placement.
+    fn corner(self, position: Position) -> Option<Vec2> {
+        let [Val::Px(left), Val::Px(top), Val::Auto, Val::Auto] = position.edges else {
+            return None;
+        };
+        Some(Vec2::new(left, top) / self.inverse)
+    }
+}
+
 /// Bound to one frame instance. Reconstruction carries only canonical Saved.
 #[derive(Debug)]
 pub(in crate::windows) struct Fit {
@@ -112,20 +138,7 @@ impl Fit {
             self.clear_arrangement();
         }
         self.basis = Some(basis);
-        self.arranged.unwrap_or(self.intent).apply(node);
-        if let (Val::Px(left), Val::Px(top)) = (node.left, node.top)
-            && left.is_finite()
-            && top.is_finite()
-            && node.position_type == PositionType::Absolute
-            && node.right == Val::Auto
-            && node.bottom == Val::Auto
-            && node.margin == UiRect::ZERO
-        {
-            let maximum = ((canvas - basis.size) * basis.inverse).max(Vec2::ZERO);
-            let position = Vec2::new(left, top).clamp(Vec2::ZERO, maximum);
-            node.left = px(position.x);
-            node.top = px(position.y);
-        }
+        basis.fit(self.arranged.unwrap_or(self.intent)).apply(node);
         self.record(node);
         self.display != current
     }
@@ -162,11 +175,21 @@ impl Fit {
         {
             return None;
         }
-        let position = self.arranged?;
-        let [Val::Px(left), Val::Px(top), Val::Auto, Val::Auto] = position.edges else {
-            return None;
-        };
-        Some(Vec2::new(left, top) / basis.inverse)
+        basis.corner(self.arranged?)
+    }
+
+    /// The physical corner where the frame opened, before any arrangement.
+    pub fn opening(&self, node: &Node) -> Option<Vec2> {
+        let basis = self.basis?;
+        basis.corner(basis.fit(self.intent(node)))
+    }
+
+    /// Put the frame back where it opened, to be arranged afresh.
+    pub fn reopen(&mut self, node: &mut Node) {
+        if let Some(basis) = self.basis {
+            basis.fit(self.intent(node)).apply(node);
+            self.clear_arrangement();
+        }
     }
 
     fn clear_arrangement(&mut self) {

@@ -7,10 +7,11 @@ fn resize_size_restores_only_for_the_eligible_layout_and_keeps_full_minimized_he
         app.init_resource::<Layouts>().add_systems(Update, remember);
         let (frame, _) = window(&mut app, 240.0);
         app.world_mut().get_mut::<Node>(frame).unwrap().width = px(400);
-        app.world_mut()
-            .get_mut::<Frame>(frame)
-            .unwrap()
-            .sizing(scope, Vec2::new(400.0, 240.0));
+        app.world_mut().get_mut::<Frame>(frame).unwrap().sizing(
+            scope,
+            Vec2::new(400.0, 240.0),
+            Vec2::ZERO,
+        );
         app.world_mut().resource_mut::<Layouts>().0.insert(
             super::super::WindowId::Chat,
             Saved {
@@ -41,7 +42,7 @@ fn resize_size_restores_only_for_the_eligible_layout_and_keeps_full_minimized_he
 #[test]
 fn resize_profile_reset_removes_the_old_size_without_saving_collapsed_height() {
     let mut frame = Frame::default();
-    frame.sizing(Some(7), Vec2::new(400.0, 240.0));
+    frame.sizing(Some(7), Vec2::new(400.0, 240.0), Vec2::ZERO);
     frame.size = Some(super::super::resize::Size {
         scope: 7,
         dimensions: Vec2::new(610.0, 320.0),
@@ -613,6 +614,76 @@ mod apart {
         assert!(!overlaps(moved, Rect::new(175., 400., 596., 600.)));
         assert!(!overlaps(moved, Rect::new(0., 290., 215., 505.)));
         assert!(!world.get::<Frame>(effects).unwrap().placed());
+    }
+
+    /// The gap that fits either Actions or the full Effects frame goes to
+    /// Actions when both are open, whichever of them held it before.
+    #[test]
+    fn a_reopened_window_finds_the_place_it_had_when_it_first_opened() {
+        const ACTIONS: Rect = Rect {
+            min: Vec2::new(656., 413.),
+            max: Vec2::new(800., 588.),
+        };
+        let viewport = Vec2::new(800., 600.);
+        let mut world = scene(800, 600);
+        let effects = frame(
+            &mut world,
+            WindowId::Effects,
+            Rect::new(184., 225., 384., 600.),
+            1.,
+        );
+        for (id, rect) in [
+            (WindowId::Player, Rect::new(530., 0., 800., 65.)),
+            (WindowId::Group, Rect::new(544., 138., 800., 353.)),
+            (WindowId::Target, Rect::new(530., 362., 800., 427.)),
+            (WindowId::Chat, Rect::new(175., 400., 596., 600.)),
+            (WindowId::Actions, Rect::new(0., 290., 215., 505.)),
+            (WindowId::Spells, Rect::new(0., 25., 130., 240.)),
+        ] {
+            frame(&mut world, id, rect, 1.);
+        }
+        let launcher = Rect::new(746., 546., 788., 588.);
+        world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+        let settle = |world: &mut World, entities: &[Entity]| {
+            for _ in 0..5 {
+                world.run_system_once(constrain).unwrap();
+                for &entity in entities {
+                    let result = projected(world, entity, viewport);
+                    *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                        UiGlobalTransform::from_translation(result.center());
+                }
+            }
+        };
+
+        let mut actions = frame(&mut world, WindowId::ActionsWindow, ACTIONS, 1.);
+        settle(&mut world, &[effects, actions]);
+        let first = [effects, actions].map(|entity| projected(&world, entity, viewport));
+        assert!(!overlaps(first[1], launcher));
+        assert!(!overlaps(first[1], first[0]));
+        for _ in 0..2 {
+            world.despawn(actions);
+            settle(&mut world, &[effects]);
+            // Alone, Effects takes the gap, which leaves Actions none.
+            let alone = projected(&world, effects, viewport);
+            assert!(overlaps(alone, first[1]));
+            actions = frame(&mut world, WindowId::ActionsWindow, ACTIONS, 1.);
+            settle(&mut world, &[effects, actions]);
+            assert_eq!(
+                [effects, actions].map(|entity| projected(&world, entity, viewport)),
+                first
+            );
+            assert!(!world.get::<Frame>(effects).unwrap().placed());
+        }
+
+        // A place the player gave Effects is never taken back.
+        world.despawn(actions);
+        settle(&mut world, &[effects]);
+        world.get_mut::<Frame>(effects).unwrap().placed = true;
+        let chosen = projected(&world, effects, viewport);
+        let actions = frame(&mut world, WindowId::ActionsWindow, ACTIONS, 1.);
+        settle(&mut world, &[effects, actions]);
+        assert_eq!(projected(&world, effects, viewport), chosen);
+        assert_eq!(projected(&world, actions, viewport), ACTIONS);
     }
 
     #[test]

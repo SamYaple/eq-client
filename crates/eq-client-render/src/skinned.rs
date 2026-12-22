@@ -742,13 +742,11 @@ fn prepare_size(
 ) -> (Option<u64>, Option<f32>) {
     let query_minimum = id.skin().min_height(screen);
     let sizing = reflow::eligible_scope(skin, id, screen);
-    state.sizing(
-        sizing,
-        Vec2::new(
-            effective.area.width,
-            effective.area.height.max(query_minimum.unwrap_or(0.0)),
-        ),
+    let authored = Vec2::new(
+        effective.area.width,
+        effective.area.height.max(query_minimum.unwrap_or(0.0)),
     );
+    state.sizing(sizing, authored, reflow::floor(id, authored));
     let free = matches!(id.skin().resizing(), Some(Resizing::Free(_)));
     if let Some(size) = state.preferred_size().filter(|_| !free) {
         effective.area.width = size.x;
@@ -882,7 +880,7 @@ fn draw_frame_controls(
     resizable: bool,
 ) {
     let skin = id.skin();
-    if resizable && matches!(skin.resizing(), Some(Resizing::Free(_))) {
+    if resizable {
         super::windows::resize_border(window, frame);
     }
     skin.frame_extras(window, frame, screen);
@@ -2183,6 +2181,8 @@ fn title_boxes(
                 reflow::Axis::Start,
             ),
             Button,
+            // Above the resize border, which reaches into a low title bar.
+            ZIndex(super::windows::RESIZE_BORDER + 1),
             SkinButton(look.clone()),
             TitleBox {
                 window: owner,
@@ -2223,6 +2223,7 @@ fn chat_close_box(
     window
         .spawn((
             Button,
+            ZIndex(super::windows::RESIZE_BORDER + 1),
             TitleBox {
                 window: owner,
                 close: true,

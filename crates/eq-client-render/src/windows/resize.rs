@@ -19,8 +19,16 @@ impl Size {
             // A vertical drag can keep an initially narrow width. Only the
             // matching live frame knows whether that width is its own.
             && self.dimensions.x > 0.0
-            && self.dimensions.y >= MINIMUM.y
+            && self.reaches(MINIMUM).y
             && (self.dimensions.x + self.dimensions.y).is_finite()
+    }
+
+    /// The axes on which it is no less than this. A size dragged to its
+    /// floor is the difference of two rounded edges, so it may miss the
+    /// floor by that rounding.
+    pub(super) fn reaches(self, floor: Vec2) -> BVec2 {
+        const ROUNDING: f32 = 0.01;
+        (self.dimensions + ROUNDING).cmpge(floor)
     }
 }
 
@@ -91,7 +99,6 @@ impl Edges {
     /// Changes selected edges only, including when the pointer crosses its
     /// opposite edge. Keep the selected top/left reachable on screen.
     pub(super) fn dragged(self, start: Rect, delta: Vec2, minimum: Vec2) -> Rect {
-        let minimum = minimum.max(MINIMUM);
         let mut result = start;
         for (axis, side) in [(0, self.x), (1, self.y)] {
             if side < 0 {

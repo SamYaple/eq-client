@@ -15,7 +15,7 @@ fn fixture(scale: f32, sizable: bool) -> (App, Entity) {
         .resolution
         .set_physical_resolution(3000, 2000);
     let mut frame = Frame::default();
-    frame.sizing(sizable.then_some(7), Vec2::new(400.0, 250.0));
+    frame.sizing(sizable.then_some(7), Vec2::new(400.0, 250.0), Vec2::ZERO);
     let entity = app
         .world_mut()
         .spawn((
@@ -207,10 +207,11 @@ fn resize_capture_cancels_on_lifecycle_and_never_restarts_a_held_press() {
                     .inverse_scale_factor = 0.5;
             }
             3 => {
-                app.world_mut()
-                    .get_mut::<Frame>(entity)
-                    .unwrap()
-                    .sizing(None, Vec2::new(400.0, 250.0));
+                app.world_mut().get_mut::<Frame>(entity).unwrap().sizing(
+                    None,
+                    Vec2::new(400.0, 250.0),
+                    Vec2::ZERO,
+                );
             }
             4 => {
                 app.world_mut().get_mut::<Frame>(entity).unwrap().minimized = true;
@@ -414,7 +415,7 @@ fn resize_actual_focus_keeps_controls_and_the_top_frame_as_the_only_owner() {
         InheritedVisibility::VISIBLE,
     ));
     let mut top_state = Frame::default();
-    top_state.sizing(Some(7), Vec2::new(400.0, 250.0));
+    top_state.sizing(Some(7), Vec2::new(400.0, 250.0), Vec2::ZERO);
     let upper = app
         .world_mut()
         .spawn((
@@ -737,7 +738,7 @@ fn scripted_resize_rejects_unreachable_or_ineligible_edges_without_moving() {
             }
             "collapsed" => world.get_mut::<Frame>(frame).unwrap().minimized = true,
             "fixed" => world.get_mut::<Frame>(frame).unwrap().resize_scope = None,
-            "clamped" => world.get_mut::<Node>(frame).unwrap().min_width = px(400),
+            "clamped" => world.get_mut::<Frame>(frame).unwrap().floor.x = 400.0,
             _ => {}
         }
         for ms in (0..=960).step_by(16) {

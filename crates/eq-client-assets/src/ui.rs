@@ -2001,7 +2001,8 @@ pub struct WindowLook {
     pub alpha: u8,
     /// Whether the background fades while the pointer is away (`Fades`).
     pub fades: bool,
-    /// The opacity it fades to (`FadeToAlpha`).
+    /// The share of its own opacity it fades to, 255 the whole of it
+    /// (`FadeToAlpha`).
     pub fade_to_alpha: u8,
     /// How long the pointer is away before it fades, in milliseconds
     /// (`Delay`).

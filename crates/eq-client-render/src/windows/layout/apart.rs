@@ -146,6 +146,9 @@ struct Seen {
     placed: bool,
     minimized: bool,
     anchor: Option<Anchor>,
+    /// Where an untouched window opened. The pass clears it at the window's
+    /// own turn: only a window arranged later can give its place back.
+    opening: Option<Rect>,
 }
 
 fn anchor(node: &Node) -> Option<Anchor> {
@@ -224,37 +227,41 @@ impl Mover {
         if !needed && preferred.is_none() {
             return None;
         }
-        let mut obstacles = Vec::new();
-        if matches!(self.obstacles, Obstacles::EveryWindow) {
-            obstacles.extend(launcher);
-        }
-        obstacles.extend(
+        let obstacles = |bounds: fn(&Seen) -> Rect| -> Vec<Rect> {
             seen.iter()
                 .filter(|other| other.id != self.id && self.obstacles.includes(other))
-                .map(|other| other.rect),
-        );
-        if self.gap > 0.0 {
-            let padding = Vec2::splat(self.gap);
-            for obstacle in &mut obstacles {
-                obstacle.min -= padding;
-                obstacle.max += padding;
-            }
-        }
+                .map(bounds)
+                .chain(launcher.filter(|_| matches!(self.obstacles, Obstacles::EveryWindow)))
+                .map(|obstacle| self.padded(obstacle))
+                .collect()
+        };
+        let current = obstacles(|other| other.rect);
         if let Some(position) = preferred {
             let candidate = Rect::from_corners(position, position + rect.size());
             if on_screen(candidate, viewport)
-                && !obstacles
+                && !current
                     .iter()
                     .any(|obstacle| overlaps(candidate, *obstacle))
             {
                 return Some(position);
             }
         }
-        if needed {
-            free_position(viewport, rect, &obstacles)
-        } else {
-            None
+        if !needed {
+            return None;
         }
+        // A later window may have been moved into the only gap. Then it gives
+        // that gap back, so a window that reopens finds the room it had when
+        // it first opened.
+        free_position(viewport, rect, &current).or_else(|| {
+            let opened = obstacles(|other| other.opening.unwrap_or(other.rect));
+            free_position(viewport, rect, &opened)
+        })
+    }
+
+    /// An obstacle with the room this window keeps from it.
+    fn padded(&self, obstacle: Rect) -> Rect {
+        let gap = Vec2::splat(self.gap);
+        Rect::from_corners(obstacle.min - gap, obstacle.max + gap)
     }
 
     fn apply(
@@ -308,6 +315,19 @@ impl Mover {
             // Wait for fresh measurements before committing a new trigger's
             // settled projection. Canonical intent and Saved stay untouched.
             fit.remember_triggered_arrangement(&node, &triggers);
+        }
+        if let Some(position) = destination.filter(|_| moved) {
+            let taken = Rect::from_corners(position, position + frame.rect.size());
+            for other in seen
+                .iter()
+                .filter(|other| other.opening.is_some() && overlaps(taken, self.padded(other.rect)))
+            {
+                if let Ok((_, mut node, _, mut state, ..)) = frames.get_mut(other.entity)
+                    && let Some(fit) = &mut state.position_fit
+                {
+                    fit.reopen(&mut node);
+                }
+            }
         }
         moved
     }
@@ -382,11 +402,20 @@ pub(super) fn arrange(
             placed: state.placed(),
             minimized: state.minimized(),
             anchor: if drawn { anchor(node) } else { None },
+            opening: state
+                .position_fit
+                .as_ref()
+                .filter(|_| !state.placed())
+                .and_then(|fit| fit.opening(node))
+                .map(|corner| Rect::from_corners(corner, corner + rect.size())),
         });
     }
 
     let packs = pack_rects(&seen, slots, parents);
     for mover in movers(!packs.is_empty()) {
+        for frame in seen.iter_mut().filter(|frame| frame.id == mover.id) {
+            frame.opening = None;
+        }
         let Some(frame) = seen.iter().rfind(|frame| {
             frame.id == mover.id
                 && !frame.placed

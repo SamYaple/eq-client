@@ -103,8 +103,15 @@ pub(crate) fn lock(
 }
 
 /// The opacity a look gives its window's background: its own while the
-/// pointer is on the window; where it fades, the opacity it fades to,
-/// reached over its duration once the pointer has been away its delay.
+/// pointer is on the window; where it fades, the share of its own that it
+/// fades to, reached over its duration once the pointer has been away its
+/// delay. The program draws the product of the two (0x5a1070), so its Window
+/// Transparency slider (0x5aee00) shows at once on every window, the ones the
+/// pointer is away from included.
+///
+/// The program also multiplies by the opacity a window in use fades back to,
+/// its own again, so a half-transparent window turns fainter under the
+/// pointer (0x5a0e50). This client draws one in use at its own opacity.
 fn opacity(look: &WindowLook, away: Option<Duration>) -> u8 {
     opacity_with(
         look.fades,
@@ -136,7 +143,8 @@ fn opacity_with(
     } else {
         (fading.as_secs_f32() / duration.as_secs_f32()).min(1.0)
     };
-    let (from, to) = (f32::from(alpha), f32::from(target));
+    let from = f32::from(alpha);
+    let to = from * f32::from(target) / 255.0;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Between two bytes.
     let alpha = (from + (to - from) * done).round().clamp(0.0, 255.0) as u8;
     alpha
@@ -246,6 +254,12 @@ mod tests {
         // Halfway through the fade, halfway there; then there.
         assert_eq!(opacity(&look, away(2250)), 155);
         assert_eq!(opacity(&look, away(9000)), 55);
+        // What it fades to is a share of its own opacity.
+        let sheer = WindowLook {
+            alpha: 128,
+            ..look.clone()
+        };
+        assert_eq!(opacity(&sheer, away(9000)), 28);
         // A window that does not fade keeps its opacity.
         let still = WindowLook {
             fades: false,
@@ -354,6 +368,38 @@ mod tests {
         }
     }
 
+    /// A window left as the program opens it fades to its whole opacity, so
+    /// the slider reaches one the pointer has been away from for long.
+    #[test]
+    fn window_transparency_shows_at_once_on_a_window_the_pointer_is_away_from() {
+        let mut app = crate::testing::app();
+        app.add_systems(Update, dress);
+        let backdrop = app
+            .world_mut()
+            .spawn((
+                Node::default(),
+                Backdrop(WindowId::Loot),
+                ImageNode::default(),
+            ))
+            .id();
+        for alpha in [200, 128, 0, 255] {
+            app.world_mut()
+                .resource_mut::<crate::options::OptionsState>()
+                .options
+                .window_alpha = Some(alpha);
+            app.update();
+            let shown = |app: &App| app.world().get::<ImageNode>(backdrop).unwrap().color;
+            let wanted = Color::srgba_u8(255, 255, 255, u8::try_from(alpha).unwrap());
+            assert_eq!(shown(&app), wanted);
+            // And it stays there past the delay and the fade.
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .advance_by(Duration::from_secs(10));
+            app.update();
+            assert_eq!(shown(&app), wanted);
+        }
+    }
+
     #[test]
     fn option_fade_uses_the_same_delay_and_duration_as_the_saved_background() {
         let mut app = crate::testing::app();
@@ -377,7 +423,7 @@ mod tests {
             .id();
         // No pointer over this frame: the first update starts the away clock.
         app.update();
-        for (advance, expected) in [(99, 200), (1, 200), (100, 120), (100, 40), (1000, 40)] {
+        for (advance, expected) in [(99, 200), (1, 200), (100, 116), (100, 31), (1000, 31)] {
             app.world_mut()
                 .resource_mut::<Time<Real>>()
                 .advance_by(Duration::from_millis(advance));

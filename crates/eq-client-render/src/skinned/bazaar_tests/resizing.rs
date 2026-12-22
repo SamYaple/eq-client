@@ -218,6 +218,62 @@ fn bazaar_border_resize_reveals_both_controls_without_changing_default_width_at_
         drag(&mut app, root, from, from - Vec2::new(0.0, 300.0 * scale));
         assert_eq!(app.world().get::<Node>(root).unwrap().height, px(410));
         controls_inside_and_inert(&mut app, &received, scale);
+        // Nor does a drag leave it narrower than the skin made it.
+        let rect = bounds(&app, root);
+        let from = Vec2::new(rect.max.x - 2.0 * scale, rect.center().y);
+        drag(&mut app, root, from, from - Vec2::new(500.0 * scale, 0.0));
+        let Val::Px(width) = app.world().get::<Node>(root).unwrap().width else {
+            panic!("a resized window has an explicit width")
+        };
+        assert!((width - 515.0).abs() < 0.01, "{width}");
+        let kept = app
+            .world()
+            .get::<crate::windows::Frame>(root)
+            .unwrap()
+            .preferred_size();
+        assert_eq!(kept.map(|size| size.x), Some(width));
+    }
+}
+
+/// The resize border is hit before whatever the skin puts at the edge, such
+/// as a list's scrollbar, and the title bar's buttons before the border.
+#[test]
+fn a_sizable_window_puts_its_resize_border_over_its_contents_and_under_its_title_buttons() {
+    for (sizable, borders) in [("true", 4), ("false", 0)] {
+        let xml = resize_xml(&format!("<Style_Sizable>{sizable}</Style_Sizable>"));
+        let (mut app, _received) = resize_app(
+            Path::new("synthetic-bazaar-border"),
+            "custom",
+            Some(&xml),
+            1.0,
+            None,
+        );
+        let root = frame(&mut app);
+        let world = app.world_mut();
+        let children: Vec<_> = world.get::<Children>(root).unwrap().iter().collect();
+        let mut border = Vec::new();
+        let mut buttons = Vec::new();
+        let mut contents = Vec::new();
+        for child in children {
+            let child = world.entity(child);
+            let layer = child.get::<ZIndex>().map_or(0, |layer| layer.0);
+            let resizes = child
+                .get::<crate::windows::DragHandle>()
+                .is_some_and(|handle| handle.0 == root);
+            if resizes && child.contains::<Button>() {
+                border.push(layer);
+            } else if child.contains::<TitleBox>() {
+                buttons.push(layer);
+            } else {
+                contents.push(layer);
+            }
+        }
+        assert_eq!(border.len(), borders);
+        assert_ne!(contents.len(), 0);
+        for border in border {
+            assert!(contents.iter().all(|content| *content < border));
+            assert!(buttons.iter().all(|button| *button > border));
+        }
     }
 }
 

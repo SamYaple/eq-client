@@ -1,0 +1,1 @@
+- Resize Options, Bazaar search, chat and long Effects from the right edge even where a scrollbar reaches it. Options and Bazaar search no longer shrink below the size the skin gives them, which cut off their controls.

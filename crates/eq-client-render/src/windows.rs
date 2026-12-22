@@ -139,17 +139,26 @@ pub(crate) fn resizable_frame(
 ) -> Entity {
     node.width = px(authored.x);
     node.height = px(authored.y);
+    let least = |value| match value {
+        Val::Px(value) if value.is_finite() => value,
+        _ => 0.0,
+    };
+    let floor = Vec2::new(least(node.min_width), least(node.min_height));
     let entity = frame(commands, id, node);
     let mut state = Frame::default();
-    state.sizing(Some(scope), authored);
+    state.sizing(Some(scope), authored, floor);
     commands
         .entity(entity)
         .insert((state, Button, DragHandle(entity)));
     entity
 }
 
-/// Border controls sit above the map canvas and markers, so edge presses
-/// reach window input before interior navigation.
+/// How high the resize border lies among a frame's own children. The title
+/// bar's buttons lie above it and keep their presses.
+pub(crate) const RESIZE_BORDER: i32 = 100;
+
+/// The resize border sits above what a resizable window holds, so an edge
+/// press resizes it where a scrollbar, a list or the map reaches the edge.
 pub(crate) fn resize_border(parent: &mut ChildSpawnerCommands, frame: Entity) {
     for (left, top, right, bottom, width, height) in [
         (px(0), px(0), Val::Auto, px(0), px(6), Val::Auto),
@@ -160,7 +169,7 @@ pub(crate) fn resize_border(parent: &mut ChildSpawnerCommands, frame: Entity) {
         parent.spawn((
             Button,
             DragHandle(frame),
-            ZIndex(100),
+            ZIndex(RESIZE_BORDER),
             Node {
                 position_type: PositionType::Absolute,
                 left,
@@ -210,6 +219,9 @@ pub(super) struct Frame {
     resize_scope: Option<u64>,
     layout_revision: u64,
     authored_size: Option<Vec2>,
+    /// The least a resize leaves of the window, and the least saved size
+    /// that is restored.
+    floor: Vec2,
     /// Canonical position versus the last temporary measured projection.
     position_fit: Option<layout::Fit>,
     /// Physical canvas used by this instance's cached automatic skin position.
@@ -229,8 +241,11 @@ impl Frame {
             _ => current,
         }
     }
-    pub(crate) fn sizing(&mut self, scope: Option<u64>, authored: Vec2) {
+    /// Says whether the player may resize the window, the size it opens at
+    /// and the least it may be left at.
+    pub(crate) fn sizing(&mut self, scope: Option<u64>, authored: Vec2, floor: Vec2) {
         self.resize_scope = scope;
+        self.floor = floor.max(resize::MINIMUM);
         self.authored_size = scope.map(|_| authored);
         self.layout_revision = self.layout_revision.wrapping_add(1);
     }
@@ -254,10 +269,13 @@ impl Frame {
         self.size
             .filter(|size| Some(size.scope) == self.resize_scope && size.valid())
             .filter(|size| {
-                size.dimensions.x >= resize::MINIMUM.x
-                    || self
-                        .authored_size
-                        .is_some_and(|original| original.x.to_bits() == size.dimensions.x.to_bits())
+                let reached = size.reaches(self.floor);
+                // A drag of one axis leaves the other as authored, which may
+                // be less than the floor.
+                let authored = self
+                    .authored_size
+                    .is_some_and(|original| original.x.to_bits() == size.dimensions.x.to_bits());
+                (reached.x || authored) && reached.y
             })
             .map(|size| size.dimensions)
     }
@@ -732,14 +750,10 @@ pub(super) fn input(
         // The feedback comes from this same owner, even off the frame.
         // Set it after using `active`, to keep the state borrow disjoint.
         if let Some(edges) = edges {
-            let pixels = |value| match value {
-                Val::Px(value) if value.is_finite() => value,
-                _ => 0.0,
-            };
             let resized = edges.dragged(
                 Rect::from_corners(active.origin, active.origin + active.size),
                 delta,
-                Vec2::new(pixels(node.min_width), pixels(node.min_height)),
+                frame.floor,
             );
             // The UI transform acts about the frame's center. Compensate that
             // center's size change so the opposite rendered edges stay put.

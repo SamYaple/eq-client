@@ -11,8 +11,8 @@ fn rounded_fixture(id: WindowId) -> (App, Entity) {
         node.top = px(50);
         node.width = px(515);
         node.height = px(425);
-        node.min_height = px(425);
     }
+    app.world_mut().get_mut::<Frame>(entity).unwrap().floor.y = 425.0;
     app.world_mut()
         .get_mut::<ComputedNode>(entity)
         .unwrap()

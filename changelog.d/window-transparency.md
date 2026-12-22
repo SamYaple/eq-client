@@ -1,0 +1,1 @@
+- Apply Options → Display → Window Transparency to every open window at once, including the ones the pointer isn't on. A window fades to a share of its own opacity, as in Titanium.

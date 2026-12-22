@@ -191,14 +191,20 @@ Drag a framed window's titlebar to move it; use its minimize/restore button when
 present. Passive panels move by dragging their surface. Layouts are constrained
 to the full window and saved per character. A newly opened window uses saved
 positions, compatible installed-client positions, or its default layout.
-An installed chat screen that explicitly enables `Style_Sizable` also resizes
-from its edges and corners. Its frame, nested chat content and scrollbar follow
-the size while keeping the existing controls. Buttons and text boxes keep their
-presses; a plain interior drag still moves the window. Minimized or locked
+Chat, Options, Bazaar search and the long Effects window resize from their
+edges and corners where the installed skin explicitly enables `Style_Sizable`.
+Their frames, contents and scrollbars follow the size while keeping the existing
+controls. The outer six pixels of such a window belong to the resize, even where
+a scrollbar or another control reaches the edge; the title bar's buttons keep
+their presses. A plain interior drag still moves the window. Minimized or locked
 frames do not resize. Inventory and spellbook retain their fixed authored sizes.
-The chat minimum of 160 by 100 logical pixels is this client's usability policy;
-native numeric sizing limits have not been established. No numeric maximum is
-imposed. Oversized frames retain the existing viewport reachability behavior.
+
+Resizing Options is a departure: Titanium's Options window has one fixed size.
+Options and Bazaar search can't be made smaller than the skin made them, so no
+control is cut off. That least size is this client's own choice. Chat wraps its
+lines and Effects restacks its buffs, so those two go down to 160 by 100 logical
+pixels, which is this client's usability policy; native numeric sizing limits
+have not been established. No numeric maximum is imposed. Oversized frames retain the existing viewport reachability behavior.
 The Scripts window has a Close button instead of minimize/restore. Closing it
 preserves the document and any running script; use Stop to end execution.
 

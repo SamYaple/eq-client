@@ -83,7 +83,7 @@ window-layout file.
 
 General uses the existing autosplit and presence commands and displays the received state. Allow Auto-Duck controls automatic crouching for low passages. Fast Item Destroy starts off. Enabling it skips the cursor **item** question and keeps the current item and session checks. Coins still require confirmation. Item Dropping uses the same saved choice as `/fastdrop`.
 
-Display offers the mode switch for the current fullscreen state. Each global fade or opacity slider overrides that property once edited. Other properties still use the individual window's appearance settings. Keyboard → Reload Defaults restores the active generation's default key assignments. Titanium window shortcuts can be reassigned in Keyboard. Titanium's F10 and the existing Alt+Enter both switch between resizable windowed mode and borderless fullscreen.
+Display offers the mode switch for the current fullscreen state. Each global fade or opacity slider overrides that property once edited, and shows on every open window at once. The fade slider sets the share of a window's own opacity that remains once the pointer has left it. Other properties still use the individual window's appearance settings. Keyboard → Reload Defaults restores the active generation's default key assignments. Titanium window shortcuts can be reassigned in Keyboard. Titanium's F10 and the existing Alt+Enter both switch between resizable windowed mode and borderless fullscreen.
 
 Mouse → Right-handed Mouse uses Windows' current primary and secondary mouse roles when checked. Clear it to swap those roles inside the client, including which button starts the usual held mouse look. An ongoing mouse gesture keeps its roles through release.
 

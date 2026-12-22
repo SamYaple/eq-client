@@ -377,11 +377,38 @@ fn a_height_only_resize_preserves_the_narrow_authored_width_on_restore() {
     let saved = decode(&encode(&layouts));
     assert_eq!(saved[&WindowId::Chat].size, layouts[&WindowId::Chat].size);
     let mut frame = Frame::default();
-    frame.sizing(Some(71), Vec2::new(145.0, 395.0));
+    frame.sizing(Some(71), Vec2::new(145.0, 395.0), Vec2::ZERO);
     frame.size = saved[&WindowId::Effects].size;
     assert_eq!(frame.preferred_size(), Some(Vec2::new(145.0, 300.0)));
-    frame.sizing(Some(71), Vec2::new(160.0, 395.0));
+    frame.sizing(Some(71), Vec2::new(160.0, 395.0), Vec2::ZERO);
     assert_eq!(frame.preferred_size(), None);
-    frame.sizing(Some(72), Vec2::new(145.0, 395.0));
+    frame.sizing(Some(72), Vec2::new(145.0, 395.0), Vec2::ZERO);
     assert_eq!(frame.preferred_size(), None);
+}
+
+#[test]
+fn a_size_saved_below_the_floor_is_not_restored_but_the_floor_itself_is() {
+    use super::super::{Frame, resize::Size};
+    let floor = Vec2::new(400.0, 452.0);
+    let mut frame = Frame::default();
+    frame.sizing(Some(71), floor, floor);
+    for (dimensions, restored) in [
+        (Vec2::new(200.0, 232.0), false),
+        (Vec2::new(399.0, 452.0), false),
+        (Vec2::new(400.0, 451.0), false),
+        // Two rounded edges apart, as a drag to the floor can leave it.
+        (Vec2::new(399.999_97, 452.0), true),
+        (floor, true),
+        (Vec2::new(640.0, 480.0), true),
+    ] {
+        frame.size = Some(Size {
+            scope: 71,
+            dimensions,
+        });
+        assert_eq!(
+            frame.preferred_size(),
+            restored.then_some(dimensions),
+            "{dimensions:?}"
+        );
+    }
 }
