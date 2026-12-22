@@ -70,7 +70,7 @@ texpresso = "2.0.2"
 parry3d = "0.30.2"
 rerecast = { version = "=1.0.0", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "dds", "ico", "jpeg", "png", "tga"] }
-libeq = { git = "https://github.com/eq-p99-tools/libeq", rev = "a789dd63e9e9afdc2a880c10a19a4ec0e19d8b80" }
+libeq = { git = "https://github.com/eq-p99-tools/libeq", rev = "631c566cbf8a7711ad0c0bf55d78b081b9a54893" }
 # David Henry's MIT EQG reader, from his libeq fork; the crate alone, at a merged commit.
 libeq_eqg = { git = "https://github.com/djhenry/libeq", rev = "686b74a1a82e8f4f207958ebbe8c06579046ce04" }
 roxmltree = "0.21.1"

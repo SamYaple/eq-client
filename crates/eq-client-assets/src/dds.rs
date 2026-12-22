@@ -5,8 +5,12 @@
 //! sides (258 or 1026 pixels, say), which the original client draws. Only the
 //! top mip level is read; the renderer builds its own chain.
 
-use image::error::{DecodingError, ImageFormatHint, UnsupportedError, UnsupportedErrorKind};
-use image::{ImageError, ImageFormat, RgbaImage};
+use image::error::{
+    DecodingError, ImageFormatHint, LimitError, LimitErrorKind, UnsupportedError,
+    UnsupportedErrorKind,
+};
+use image::{ImageError, ImageFormat, ImageReader, RgbaImage};
+use std::{fs, io, path::Path};
 
 const MAGIC: &[u8; 4] = b"DDS ";
 /// The magic, then the 124-byte header, then the surface data.
@@ -16,9 +20,36 @@ const PF_ALPHA: u32 = 0x2;
 const PF_FOUR_CC: u32 = 0x4;
 const PF_RGB: u32 = 0x40;
 const PF_LUMINANCE: u32 = 0x2_0000;
-/// Larger than any texture the client ships; stops a corrupt header from
-/// asking for gigabytes.
+/// The longest side of a texture in any format: the most a graphics card
+/// draws, and larger than any texture the client or a known pack ships.
 const MAX_SIDE: u32 = 16_384;
+/// The most bytes a texture's file, or its decoded pixels, may take. It is the
+/// `image` crate's own allowance and an archive member's. With [`MAX_SIDE`],
+/// it stops a damaged file from asking for gigabytes.
+const MAX_BYTES: u64 = libeq::pfs::MAX_FILE_SIZE as u64;
+
+/// Whether a texture of this size may be decoded, whatever its format.
+fn check_size(width: u32, height: u32) -> Result<(), ImageError> {
+    let kind = if width > MAX_SIDE || height > MAX_SIDE {
+        LimitErrorKind::DimensionError
+    } else if u64::from(width) * u64::from(height) * 4 > MAX_BYTES {
+        LimitErrorKind::InsufficientMemory
+    } else {
+        return Ok(());
+    };
+    Err(ImageError::Limits(LimitError::from_kind(kind)))
+}
+
+/// Reads a loose texture file, unless it is larger than a texture may be.
+pub(crate) fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    if fs::metadata(path)?.len() > MAX_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "texture file is too large",
+        ));
+    }
+    fs::read(path)
+}
 
 /// Whether `bytes` start like a DDS file.
 pub(crate) fn is_dds(bytes: &[u8]) -> bool {
@@ -28,13 +59,22 @@ pub(crate) fn is_dds(bytes: &[u8]) -> bool {
 /// Decodes a texture file to RGBA: DDS here, every other format by `image`.
 ///
 /// # Errors
-/// As [`decode`] for DDS files, and as `image` for the rest.
+/// As [`decode`] for DDS files, and as `image` for the rest. A texture larger
+/// than [`check_size`] allows is refused before its pixels are read.
 pub(crate) fn decode_image(bytes: &[u8]) -> Result<RgbaImage, ImageError> {
     if is_dds(bytes) {
         decode(bytes)
     } else {
-        image::load_from_memory(bytes).map(image::DynamicImage::into_rgba8)
+        decode_as(bytes, image::guess_format(bytes)?)
     }
+}
+
+/// Decodes a file of a format `image` reads.
+fn decode_as(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, ImageError> {
+    let reader = || ImageReader::with_format(io::Cursor::new(bytes), format);
+    let (width, height) = reader().into_dimensions()?;
+    check_size(width, height)?;
+    reader().decode().map(image::DynamicImage::into_rgba8)
 }
 
 /// Reads an image file to RGBA: DDS here, every other format by `image`,
@@ -42,12 +82,12 @@ pub(crate) fn decode_image(bytes: &[u8]) -> Result<RgbaImage, ImageError> {
 ///
 /// # Errors
 /// As [`decode_image`], or the file can't be read.
-pub(crate) fn open_image(path: &std::path::Path) -> Result<RgbaImage, ImageError> {
-    let bytes = std::fs::read(path).map_err(ImageError::IoError)?;
+pub(crate) fn open_image(path: &Path) -> Result<RgbaImage, ImageError> {
+    let bytes = read_file(path).map_err(ImageError::IoError)?;
     if is_dds(&bytes) {
         decode(&bytes)
     } else {
-        image::open(path).map(image::DynamicImage::into_rgba8)
+        decode_as(&bytes, ImageFormat::from_path(path)?)
     }
 }
 
@@ -69,8 +109,7 @@ pub(crate) fn compressed(bytes: &[u8]) -> Option<crate::CompressedTexture> {
         || height == 0
         || width % 4 != 0
         || height % 4 != 0
-        || width > MAX_SIDE
-        || height > MAX_SIDE
+        || check_size(width, height).is_err()
     {
         return None;
     }
@@ -147,9 +186,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<RgbaImage, ImageError> {
     }
     let height = word(bytes, 12)?;
     let width = word(bytes, 16)?;
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+    if width == 0 || height == 0 {
         return Err(decoding(format!("impossible DDS size {width}x{height}")));
     }
+    check_size(width, height)?;
     let flags = word(bytes, 80)?;
     let data = bytes.get(DATA_OFFSET..).unwrap_or_default();
     if flags & PF_FOUR_CC != 0 {
@@ -554,6 +594,42 @@ mod tests {
                 String::from_utf8_lossy(&four_cc)
             );
         }
+    }
+
+    #[test]
+    fn every_format_shares_one_size_limit() {
+        use image::{ImageError, ImageFormat};
+        let refused =
+            |bytes: &[u8]| matches!(super::decode_image(bytes), Err(ImageError::Limits(_)));
+        // The sides alone, and sides whose pixels together are too many. A
+        // file this short says "truncated" when its size is allowed.
+        for (width, height, too_large) in [
+            (16_385, 1, true),
+            (1, 16_385, true),
+            (16_384, 8_193, true),
+            (16_384, 8_192, false),
+            (8_192, 8_192, false),
+        ] {
+            let mut bmp = vec![0_u8; 54];
+            bmp[..2].copy_from_slice(b"BM");
+            bmp[10] = 54;
+            bmp[14] = 40;
+            bmp[18..22].copy_from_slice(&u32::to_le_bytes(width));
+            bmp[22..26].copy_from_slice(&u32::to_le_bytes(height));
+            bmp[26] = 1;
+            bmp[28] = 24;
+            for bytes in [header(width, height, 0x4, *b"DXT1", [0; 5]), bmp] {
+                assert_eq!(refused(&bytes), too_large, "{width}x{height}");
+                assert!(super::decode_image(&bytes).is_err());
+            }
+        }
+        // The longest side allowed still decodes.
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::GrayImage::new(16_384, 1)
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
+        let image = super::decode_image(png.get_ref()).unwrap();
+        assert_eq!(image.dimensions(), (16_384, 1));
     }
 
     #[test]

@@ -298,3 +298,49 @@ fn stock_archive_members_outside_the_pack_namespace_still_load() {
         .unwrap();
     assert_eq!(textures[second].rgba8[0], 9);
 }
+
+#[test]
+fn an_oversized_replacement_leaves_the_installed_texture_in_charge() {
+    // Wider than any graphics card draws, yet only a few bytes long.
+    let mut wide = Cursor::new(Vec::new());
+    RgbaImage::new(16_385, 1)
+        .write_to(&mut wide, ImageFormat::Png)
+        .unwrap();
+    let root = Installation::new();
+    root.put("one/lake.s3d/wide.png", wide.get_ref());
+    root.put("one/loose.png", wide.get_ref());
+    let ids = ["one".to_owned()];
+    let mut reports = 0;
+    for loose in [false, true] {
+        let texture = read_textures(
+            &ids,
+            |ids| {
+                let packs = GraphicsPacks::open(&root.0, ids).unwrap();
+                if loose {
+                    packs.loose_texture("loose.png")
+                } else {
+                    packs.archive("lake.s3d").unwrap().texture("wide.png")
+                }
+                .map_err(crate::LoadError::GraphicsPack)
+            },
+            |_| reports += 1,
+        );
+        assert!(texture.unwrap().is_none());
+    }
+    assert_eq!(reports, 2);
+}
+
+#[test]
+fn an_oversized_replacement_file_is_not_read() {
+    let root = Installation::new();
+    root.put("one/huge.bmp", b"BM");
+    let huge = root.0.join("graphics/packs/one/huge.bmp");
+    let length = u64::from(libeq::pfs::MAX_FILE_SIZE) + 1;
+    File::options()
+        .write(true)
+        .open(&huge)
+        .and_then(|file| file.set_len(length))
+        .unwrap();
+    let error = root.select(&["one"]).loose_texture("huge.bmp").unwrap_err();
+    assert!(error.to_string().contains("too large"), "{error}");
+}

@@ -299,7 +299,7 @@ fn loose(root: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
     if !metadata(&path)?.is_file() {
         return Err(invalid("expected a regular texture file"));
     }
-    fs::read(path).map(Some)
+    crate::dds::read_file(&path).map(Some)
 }
 
 fn child(root: &Path, name: &str) -> io::Result<Option<PathBuf>> {

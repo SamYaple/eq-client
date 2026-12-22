@@ -253,6 +253,8 @@ folder in `graphics/packs/`. For the same archive and texture path, the last
 matching pack wins. Missing textures use the installed image. An explicit missing or
 duplicate command-line selection stops startup. If a selected replacement cannot be read,
 the client warns and retries the affected asset using installed textures.
+A texture over 16,384 pixels a side, or 512 MiB as a file or once decoded, counts as one
+that cannot be read.
 The selection applies to classic zone, character and equipment textures.
 UI skins and map packs have separate controls.
 

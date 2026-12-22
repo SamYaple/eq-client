@@ -3919,7 +3919,7 @@ checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 [[package]]
 name = "libeq"
 version = "0.5.0"
-source = "git+https://github.com/eq-p99-tools/libeq?rev=a789dd63e9e9afdc2a880c10a19a4ec0e19d8b80#a789dd63e9e9afdc2a880c10a19a4ec0e19d8b80"
+source = "git+https://github.com/eq-p99-tools/libeq?rev=631c566cbf8a7711ad0c0bf55d78b081b9a54893#631c566cbf8a7711ad0c0bf55d78b081b9a54893"
 dependencies = [
  "libeq_pfs",
  "libeq_wld",
@@ -3936,7 +3936,7 @@ dependencies = [
 [[package]]
 name = "libeq_pfs"
 version = "0.5.0"
-source = "git+https://github.com/eq-p99-tools/libeq?rev=a789dd63e9e9afdc2a880c10a19a4ec0e19d8b80#a789dd63e9e9afdc2a880c10a19a4ec0e19d8b80"
+source = "git+https://github.com/eq-p99-tools/libeq?rev=631c566cbf8a7711ad0c0bf55d78b081b9a54893#631c566cbf8a7711ad0c0bf55d78b081b9a54893"
 dependencies = [
  "flate2",
  "thiserror 2.0.20",
@@ -3945,7 +3945,7 @@ dependencies = [
 [[package]]
 name = "libeq_wld"
 version = "0.5.0"
-source = "git+https://github.com/eq-p99-tools/libeq?rev=a789dd63e9e9afdc2a880c10a19a4ec0e19d8b80#a789dd63e9e9afdc2a880c10a19a4ec0e19d8b80"
+source = "git+https://github.com/eq-p99-tools/libeq?rev=631c566cbf8a7711ad0c0bf55d78b081b9a54893#631c566cbf8a7711ad0c0bf55d78b081b9a54893"
 dependencies = [
  "encoding_rs",
  "itertools 0.14.0",
