@@ -44,7 +44,7 @@ pub(crate) mod follow;
 mod levitation;
 mod lift;
 pub(crate) mod melee_gate;
-mod rest;
+pub(crate) mod rest;
 pub(crate) mod session;
 mod underworld;
 

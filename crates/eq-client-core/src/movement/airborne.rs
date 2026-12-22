@@ -293,9 +293,10 @@ impl AirborneController {
         self.body_refusal
     }
 
-    /// Whether the next valid step can launch a jump from its starting floor,
-    /// including the ordinary raised-floor refresh. This queries the same
-    /// start as [`Self::step`], without changing momentum or emitting an event.
+    /// Whether the next valid step can launch a jump: from its starting
+    /// floor, including the ordinary raised-floor refresh, or from a little
+    /// over one. This queries the same start as
+    /// [`Self::step`], without changing momentum or emitting an event.
     /// Invalid body or physics inputs return false.
     #[must_use]
     pub fn can_launch(
@@ -311,12 +312,68 @@ impl AirborneController {
             seconds: STEP,
             height,
         };
-        valid_step(feet, physics, &input)
-            && self.velocity <= 0.0
-            && self
-                .starting_floor(world, feet, physics.climb, height)
-                .1
-                .is_some()
+        if !valid_step(feet, physics, &input) || self.velocity > 0.0 {
+            return false;
+        }
+        let (feet, floor) = self.starting_floor(world, feet, physics.climb, height);
+        floor.is_some() || self.near_floor(world, feet, physics).is_some()
+    }
+
+    /// The floor a body off it is near enough to for a jump. The programs
+    /// ask at the launch what they ask of a walk (0x4ac9f3-0x4acb3d,
+    /// 0x48a2f4): that the feet, moved by the speed they fall at, come to
+    /// within the ground tolerance. They ask it on every frame, after that
+    /// frame's gravity (0x4c0391). A step here falls once for several frames,
+    /// and a run downhill is over its floor by all the ground fell away since
+    /// the last one, so this asks it of the feet and the speed the step ends
+    /// with. A floor lower than a walk keeps to never counts, so a long fall
+    /// ends on its floor (our limit; the programs have none).
+    fn near_floor(
+        &self,
+        world: &CollisionWorld,
+        feet: Vec3,
+        physics: VerticalPhysics,
+    ) -> Option<f32> {
+        if self.velocity > 0.0 {
+            return None;
+        }
+        let (speed, travel) = frames(self.velocity, physics, false);
+        let reach =
+            (physics.ground_tolerance - (travel + speed) * STEP).min(super::MAX_GROUNDED_STEP);
+        let floor = if world.body.coupled().is_some() {
+            self.body_floor_at(world, feet).ok().flatten()
+        } else {
+            world.support_height(feet, 0.01, reach)
+        };
+        floor.filter(|floor| feet.y - floor <= reach)
+    }
+
+    /// Starts a jump off the floor the body stands on, or off one near
+    /// enough under it. A fall under way ends on that floor first, so a jump
+    /// never saves the player its harm.
+    fn launch(
+        &mut self,
+        world: &CollisionWorld,
+        feet: Vec3,
+        stood: Option<f32>,
+        physics: VerticalPhysics,
+    ) -> bool {
+        let Some(floor) = stood.or_else(|| self.near_floor(world, feet, physics)) else {
+            return false;
+        };
+        if self.velocity < 0.0 {
+            // The speed this step would have landed at: the coupled body
+            // takes the step's gravity first, the other lands without it.
+            let speed = if world.body.coupled().is_some() {
+                frames(self.velocity, physics, false).0
+            } else {
+                self.velocity
+            };
+            self.finish_landing(floor, (-speed).min(physics.terminal_speed));
+        }
+        self.velocity = physics.jump_speed;
+        self.jump_started = true;
+        true
     }
 
     /// Takes the latest unconsumed grounded jump launch. A clipped arc still
@@ -559,9 +616,10 @@ impl AirborneController {
         let grounded = self.velocity <= 0.0 && floor.is_some();
         if grounded {
             self.finish_landing(floor.unwrap_or(feet.y), -self.velocity);
-            self.velocity = if input.jump { physics.jump_speed } else { 0.0 };
-            self.jump_started |= input.jump;
+            self.velocity = 0.0;
         }
+        let stood = floor.filter(|_| grounded);
+        let launches = input.jump && self.launch(world, feet, stood, physics);
         // A body in the air whose feet this step's speed would carry to
         // within the tolerance of a floor counts as on the ground: it takes
         // no gravity, and the walk moves it.
@@ -571,7 +629,7 @@ impl AirborneController {
             && world
                 .support_height(feet, 0.01, fall + physics.ground_tolerance)
                 .is_some_and(|floor| feet.y - fall <= floor + physics.ground_tolerance);
-        let on_ground = grounded || alighting;
+        let on_ground = grounded || alighting || launches;
         let steps = (self.clock + dt + 1e-6) / STEP;
         let stepped = steps >= 1.0;
         self.clock = if stepped {
@@ -637,7 +695,7 @@ impl AirborneController {
             physics,
             &input,
             liquids,
-            (on_ground, alighting),
+            (on_ground && !launches, alighting),
         );
         self.rise = Some(end.y - position.y);
         end
@@ -685,17 +743,15 @@ impl AirborneController {
         // eqgame.exe 0x4c0462-0x4c04ba classifies the near-floor state;
         // 0x4c0993-0x4c09b4 still integrates descent before 0x48b78f-0x48b7a0
         // clears it at the floor clamp. Classification alone is not landing.
-        if grounded && input.jump {
-            self.velocity = physics.jump_speed;
-            self.jump_started = true;
-        }
+        let stood = floor.filter(|_| grounded);
+        let launches = input.jump && self.launch(world, feet, stood, physics);
         // eqgame.exe 0x48a2f4-0x48a323. Existing installed tolerance/units.
         let alighting = !grounded
             && self.velocity <= 0.0
             && floor.is_some_and(|floor| {
                 feet.y + self.velocity * STEP <= floor + physics.ground_tolerance
             });
-        let on_ground = grounded || alighting;
+        let on_ground = grounded || alighting || launches;
         let stepped = (self.clock + dt + 1e-6) / STEP >= 1.0;
         self.clock = if stepped {
             (self.clock + dt - STEP).max(0.0)
@@ -810,7 +866,7 @@ impl AirborneController {
         (on_ground, alighting): (bool, bool),
     ) -> Vec3 {
         let mut moved = self.velocity;
-        if !on_ground || input.jump {
+        if !on_ground {
             let (velocity, travel) = frames(self.velocity, physics, self.swimming);
             self.velocity = velocity.max(-physics.terminal_speed);
             moved = travel.max(-physics.terminal_speed);

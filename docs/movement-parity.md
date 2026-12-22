@@ -209,6 +209,20 @@ while the client stays at 5.245: a labelled frame-rate difference, up to
 0.2 units in these rows. Drawn and reported sampling remain separate from
 this physical arc comparison.
 
+## A jump off a slope
+
+[R] `eqgame.exe` lets a moving jump go (`0x4ac9f3`-`0x4acb3d`) by its test for
+a walk on the ground (`0x48a2f4`): the feet, moved by the speed they fall at,
+within 0.501 of the floor. It asks on every frame, after that frame's gravity
+(`0x4c0391`), so a run downhill passes nearly always.
+
+[I] The client's body falls once in 50 ms, and a run downhill is over its floor
+by all the ground fell away since. `AirborneController::near_floor` therefore
+asks the program's question of the feet and the speed that the step ends with.
+Difference: a floor more than 2 units under the feet never counts, and a fall
+under way ends on the floor before the jump, at its full harm. The program has
+no such limit and adds the jump to the speed of the fall.
+
 ## 6.657 and 6.659 — drawn and recorded jump positions
 
 Ordinary unsupported dry samples retain their collision-resolved position

@@ -21,7 +21,7 @@ const FRAME: Duration = Duration::from_micros(16_667);
 
 /// The body a live Titanium session gives its player: the sphere and the
 /// room it needs, with the standing height of the bench's body.
-pub(super) fn with_body(world: CollisionWorld) -> CollisionWorld {
+pub(crate) fn with_body(world: CollisionWorld) -> CollisionWorld {
     let radius = 1.4;
     world
         .with_titanium_walking(3.0)

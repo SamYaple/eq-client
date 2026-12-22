@@ -860,3 +860,47 @@ fn a_run_after_a_jump_cut_short_by_a_stair_is_taken() {
     }
     assert!(short > 10, "{short}");
 }
+
+/// Ground falling by `fall` a unit along the player's way.
+fn slope(fall: f32) -> Vec<[[f32; 3]; 3]> {
+    let along = Vec3::from_array(eq_client_core::render_vector([-1.0, 0.0, 0.0]));
+    let side = Vec3::Y.cross(along) * 200.0;
+    let at = |d: f32| along * d + Vec3::Y * (40.0 - fall * d);
+    let [a, b, c, d] = [
+        at(-200.0) - side,
+        at(400.0) - side,
+        at(400.0) + side,
+        at(-200.0) + side,
+    ]
+    .map(|p| p.to_array());
+    vec![[a, b, c], [a, c, d]]
+}
+
+#[test]
+fn a_jump_goes_on_a_slope_whenever_it_is_pressed() {
+    // A run downhill is off its floor by a little between two falls of the
+    // body, and a jump pressed then was taken from the keys and never went.
+    for fall in [-0.3_f32, 0.0, 0.05, 0.1, 0.25, 0.5] {
+        for keys in [
+            &[][..],
+            &[Act::Forward],
+            &[Act::StrafeRight],
+            &[Act::Forward, Act::StrafeRight],
+        ] {
+            for frame in [7, 16, 33] {
+                for wait in (150..260).step_by(13) {
+                    let ground = crate::bench::rest::with_body(over_water(slope(fall)));
+                    let mut play = Play::new(ground, 43.0, frame, 0);
+                    play.hold(keys).lasting(wait);
+                    let mut jump = keys.to_vec();
+                    jump.push(Act::Jump);
+                    play.hold(&jump).frames(1);
+                    play.hold(keys).lasting(700);
+                    let note = format!("{keys:?} down {fall}, {frame} ms frames, at {wait} ms");
+                    assert_eq!(play.jumps, 1, "{note}");
+                    assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+                }
+            }
+        }
+    }
+}

@@ -603,7 +603,7 @@ fn an_impossible_titanium_duck_clears_the_flag_and_sends_nothing() {
 #[test]
 fn a_jump_without_starting_floor_is_silent_without_a_headroom_refusal() {
     let (mut bench, receiver) = room_bench(InstalledClient::Titanium, 12.0);
-    bench.online.place(world_position([0.0, 4.75, 0.0], 0.0));
+    bench.online.place(world_position([0.0, 6.25, 0.0], 0.0));
     {
         let now = Instant::now();
         let controls = &mut bench.controls;

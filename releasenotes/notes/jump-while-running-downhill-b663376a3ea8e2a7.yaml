@@ -1,0 +1,3 @@
+---
+fixes:
+  - "A jump pressed while running or strafing downhill always goes. Many were lost, about half of them on a gentle slope."
