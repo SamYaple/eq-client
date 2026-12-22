@@ -4,6 +4,7 @@ use crate::{
     online::OnlineState,
     outbox::{Outbox, Stamp},
 };
+use bevy::log::info;
 use eq_client_core::items::ItemCommand;
 use eq_client_core::{
     ClientCommand,
@@ -67,6 +68,9 @@ pub(crate) enum SplitAction {
     Confirm,
     Cancel,
 }
+
+/// The Bard's class number.
+const BARD: u32 = 8;
 
 /// The most of one coin kind `/autoinventory` puts in the purse: a move
 /// that would pass it says nothing and sends nothing (0x475ce4, read R49-8 c).
@@ -169,6 +173,23 @@ impl InventoryState {
         }
     }
 
+    /// An item used while a cast holds it back goes nowhere. The Titanium
+    /// program says so only to a Bard (0x51a2e1); for any other class it
+    /// returns with no line (0x51a2f5, 0x51a316).
+    fn refuse_during_cast(
+        &mut self,
+        world: &eq_client_core::world::ClientWorld,
+        slot: InventorySlot,
+    ) {
+        info!("Item use in slot {} not sent: a cast is under way", slot.0);
+        if world
+            .player()
+            .is_some_and(|player| player.class == Some(BARD))
+        {
+            self.refused_line = Some(super::STOP_SINGING);
+        }
+    }
+
     /// Queues an explicit click effect without predicting charges or inventory changes.
     pub(super) fn use_slot(
         &mut self,
@@ -182,16 +203,16 @@ impl InventoryState {
         if online.world().ability_reply_pending() {
             return;
         }
+        if casting {
+            self.refuse_during_cast(online.world(), slot);
+            return;
+        }
         self.actions.auto_store = false;
         self.actions.split = None;
         let inventory = online.world().inventory();
         let result = (|| -> anyhow::Result<()> {
             use anyhow::{Context, ensure};
             let stamp = sender.stamp(online.world())?;
-            ensure!(
-                !casting,
-                "Wait for the current cast to finish or interrupt it"
-            );
             ensure!(
                 !online.world().inventory_moves_pending(),
                 "Finish the pending inventory move first"

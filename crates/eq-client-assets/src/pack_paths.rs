@@ -22,7 +22,10 @@ fn valid_id(id: &str) -> bool {
     !reserved(id)
 }
 
-pub(crate) fn reserved(name: &str) -> bool {
+/// Whether Windows takes a file name for a device, such as `NUL` or
+/// `com1.txt`, whatever folder it is in.
+#[must_use]
+pub fn reserved(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()

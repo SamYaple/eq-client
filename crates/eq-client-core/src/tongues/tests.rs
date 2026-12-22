@@ -324,3 +324,42 @@ fn a_heard_link_with_no_label_before_any_byte_is_kept() {
     assert_eq!(line.message.text.trim(), "\u{fffd}");
     assert_eq!(line.message.item_links.len(), 1);
 }
+
+#[test]
+fn a_link_that_does_not_fit_the_text_is_kept_at_the_end() {
+    // The decoder makes none of these; a wrong one may not stop the client.
+    let text = "hail \u{e9}lan friend";
+    for (start, end) in [
+        (0, 6),     // Ends inside a character.
+        (6, 9),     // Starts inside one.
+        (0, 100),   // Ends past the text.
+        (100, 104), // Lies past it.
+        (4, 2),     // Ends before it starts.
+        (3, 7),     // Overlaps the good link's place.
+    ] {
+        let mut line = said(text, 3, 0);
+        let mut wrong = link("Wrong", 0);
+        (wrong.text_start, wrong.text_end) = (start, end);
+        line.message.item_links = vec![wrong, link("\u{e9}lan", 5)];
+        let mut message = line.message.clone();
+
+        listener_stage(&mut message, 0, Letters::Titanium, &mut Rolls::new(1));
+        assert_eq!(message.text.len(), text.len(), "{start}..{end}");
+
+        hear(
+            &mut line,
+            &Hearing {
+                listener_stage: true,
+                ..hearing(&[100, 0, 0, 0])
+            },
+        );
+        assert_eq!(line.message.item_links.len(), 2, "{start}..{end}");
+        for link in &line.message.item_links {
+            assert_eq!(
+                line.message.text.get(link.text_start..link.text_end),
+                Some(link.text.as_str()),
+                "{start}..{end}"
+            );
+        }
+    }
+}

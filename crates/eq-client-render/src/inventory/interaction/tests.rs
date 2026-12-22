@@ -213,6 +213,8 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     };
     used(state, online, None, true);
     assert!(receiver.try_recv().is_err());
+    assert_eq!(state.refused, Vec::<String>::new());
+    assert!(state.refused_line.is_none());
     used(state, online, Some(65500), false);
     assert!(receiver.try_recv().is_err());
     used(state, online, None, false);

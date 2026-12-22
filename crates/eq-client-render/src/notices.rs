@@ -245,6 +245,17 @@ fn official(
     }
 }
 
+/// The colour of a cast refusal's line, where a read names one: a knight's
+/// special while its button's timer runs (12029, 0x420cfc) or during a cast
+/// (12442, 0x4126c5).
+const fn cast_refusal_colour(string_id: u32) -> Option<u32> {
+    match string_id {
+        12029 => Some(270),
+        12442 => Some(289),
+        _ => None,
+    }
+}
+
 /// Titanium's merchant refusal includes the name at the time of the sale.
 pub(super) fn held_sale_line(merchant: &str, messages: Option<&Messages>) -> Said {
     official(
@@ -989,7 +1000,11 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
             reason,
             string_id: Some(string_id),
             ..
-        } => chat(official(Some(*string_id), &[], reason, messages)),
+        } => {
+            let mut said = official(Some(*string_id), &[], reason, messages);
+            said.message_type = cast_refusal_colour(*string_id);
+            chat(said)
+        }
         Notice::CastRefused {
             spell_id,
             reason,

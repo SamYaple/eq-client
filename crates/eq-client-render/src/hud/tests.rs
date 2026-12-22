@@ -2136,7 +2136,12 @@ fn usable_hotbuttons_keep_gem_and_item_cast_refusals_and_never_replay_them() {
                     assert!(receiver.try_recv().is_err());
                     let chat = app.world().resource::<ChatState>();
                     if item {
-                        assert!(chat.newest().contains("current cast"));
+                        // The program returns with no line (0x51a2f5).
+                        assert!(
+                            chat.history
+                                .lines(eq_client_core::chat::ChatTab::All)
+                                .is_empty()
+                        );
                     } else if !pending {
                         assert!(chat.newest().contains("Already casting"));
                     }
@@ -2156,6 +2161,43 @@ fn usable_hotbuttons_keep_gem_and_item_cast_refusals_and_never_replay_them() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_bards_item_hotbutton_during_a_cast_says_to_stop_singing() {
+    for mouse in [false, true] {
+        let (mut app, receiver, cell) = casting_hotbar_fixture(false, false);
+        let mut bard = caster();
+        bard.class = Some(8);
+        testing::admit(&mut online(&mut app), 8, bard);
+        testing::spell(
+            &mut online(&mut app),
+            SpellUpdate::Began {
+                caster_id: 12,
+                spell_id: 73,
+                duration_ms: 10000,
+            },
+        );
+        app.insert_resource(messages::Messages::parse(
+            "EQST0002\n0 0\n12082 Synthetic song line\n",
+        ))
+        .init_resource::<crate::inventory::InventoryState>()
+        .add_systems(
+            Update,
+            (hotbar::item_actions, crate::inventory::say_refusals)
+                .chain()
+                .after(actions),
+        );
+        let binding = install_casting_hotbar_item(&mut app);
+        app.world_mut().resource_mut::<hotbar::Bindings>().0[0] = Some(binding);
+        trigger_hotbar(&mut app, cell, mouse);
+        assert!(receiver.try_recv().is_err());
+        let chat = app.world().resource::<ChatState>();
+        let lines = chat.history.lines(eq_client_core::chat::ChatTab::All);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].1.message.text, "Synthetic song line");
+        assert_eq!(lines[0].1.message_type, Some(264));
     }
 }
 

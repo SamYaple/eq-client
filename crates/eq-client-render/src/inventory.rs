@@ -52,6 +52,9 @@ pub(super) struct InventoryState {
     right_button: right_button::SlotPress,
     /// Refusals of the player's actions, on their way to the chat.
     refused: Vec<String>,
+    /// The original's own line for the last refusal that has one, on its way
+    /// to the chat.
+    refused_line: Option<ProgramLine>,
     /// What the player's actions said besides, such as a buff's fade, on
     /// their way to the chat.
     said: Vec<eq_client_core::chat::ChatLine>,
@@ -333,14 +336,40 @@ pub(super) fn spawn(commands: &mut Commands) {
 /// What the inventory's mouse does, shown until a slot is hovered.
 const SLOT_HELP: &str = "Click a stack: quantity | Shift-click: whole stack | Ctrl-click: one | Right-click: use | Hold right: inspect | Ctrl+right-click: client chat link";
 
+/// A line of the Titanium program's own string table.
+#[derive(Clone, Copy)]
+struct ProgramLine {
+    string_id: u32,
+    /// What it says where the install's table is missing.
+    words: &'static str,
+    colour: u32,
+}
+
+/// Said to a Bard who uses an item during a cast (0x51a2e1).
+const STOP_SINGING: ProgramLine = ProgramLine {
+    string_id: 12082,
+    words: "You must stop singing to cast this spell!",
+    colour: 264,
+};
+
 /// Says the inventory's refusals in the chat, where the official client
 /// says them; a skinned window has no line of its own for them.
 pub(super) fn say_refusals(
     mut state: ResMut<InventoryState>,
     mut chat: ResMut<super::chat::ChatState>,
+    messages: Option<Res<super::hud::messages::Messages>>,
 ) {
-    if state.refused.is_empty() && state.said.is_empty() {
+    if state.refused.is_empty() && state.said.is_empty() && state.refused_line.is_none() {
         return;
+    }
+    if let Some(line) = state.refused_line.take() {
+        let empty = super::hud::messages::Messages::default();
+        let messages = messages.as_deref().unwrap_or(&empty);
+        chat.refuse(
+            messages
+                .said_text(line.string_id, line.words)
+                .typed(line.colour),
+        );
     }
     for line in std::mem::take(&mut state.said) {
         chat.history.push(line);
@@ -544,11 +573,18 @@ fn right_click(
         return;
     };
     let casting = online.world().casting();
+    let top_level = (0..32).contains(&slot.0);
+    let poison = top_level && item.rules.item_type == eq_client_core::poisons::POISON_ITEM_TYPE;
+    let meal =
+        top_level && eq_client_core::food::Meal::of_item_type(item.rules.item_type).is_some();
     let held = if item.bag_slots > 0 || item.book.is_some() {
         casting.holds_courtesy()
-    } else {
-        // Poison, food and click casts keep their ordinary hard cast hold.
+    } else if poison || meal {
         casting.holds_actions()
+    } else {
+        // A click effect meets the same hold in `InventoryState::use_slot`,
+        // which answers for it.
+        false
     };
     if held || (8000..=8031).contains(&slot.0) {
         return;
@@ -559,9 +595,7 @@ fn right_click(
         // Outbox owns posting refusals and shows them in chat. A successful
         // post opens nothing; the book or note waits for the server's text.
         state.read_slot(slot, online, sender);
-    } else if item.rules.item_type == eq_client_core::poisons::POISON_ITEM_TYPE
-        && (0..0x20).contains(&slot.0)
-    {
+    } else if poison {
         // A poison goes on the weapon from a top-level slot, the cursor
         // included: the program's item use passes only slots below 0x20
         // (read R49-1 a), so one in a bag falls to the ordinary use. The
@@ -570,13 +604,11 @@ fn right_click(
         let _ = sender.post(online.world(), |stamp| {
             eq_client_core::ClientCommand::Poison(stamp.on(PoisonCommand::Apply { slot }))
         });
-    } else if (0..32).contains(&slot.0)
-        && eq_client_core::food::Meal::of_item_type(item.rules.item_type).is_some()
-    {
+    } else if meal {
         let _ = sender.post(online.world(), |stamp| {
             eq_client_core::ClientCommand::Food(stamp.on(FoodCommand::Consume { slot }))
         });
-    } else if (0..32).contains(&slot.0) && item.activation.effect.is_some() {
+    } else if top_level && item.activation.effect.is_some() {
         click_effect(state);
     }
 }

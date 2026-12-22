@@ -1549,6 +1549,28 @@ fn pending_asks_worker_feedback_suppresses_only_the_skill_hold_and_names_a_sale(
 }
 
 #[test]
+fn a_knights_refusal_during_a_cast_shows_the_programs_line_in_its_colour() {
+    let messages = Messages::parse("EQST0002\n0 0\n12029 timer\n12442 casting\n12441 lying\n");
+    for (string_id, words, colour) in [
+        (12029, "timer", Some(270)),
+        (12442, "casting", Some(289)),
+        (12441, "lying", None),
+    ] {
+        let said = wording(
+            &Notice::CastRefused {
+                spell_id: 87,
+                reason: "ours".into(),
+                string_id: Some(string_id),
+            },
+            Some(&messages),
+        );
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].1.words.text, words);
+        assert_eq!(said[0].1.message_type, colour);
+    }
+}
+
+#[test]
 fn other_cast_begin_formats_installed_ordinary_and_bard_text_and_gm_suffix() {
     use eq_client_core::filters::FilterCategory;
     use eq_client_core::world::OtherCastBegin;

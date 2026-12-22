@@ -28,6 +28,7 @@
 //! sockets' types or the augments' names. Project 1999 has no augments.
 use super::chat::{ChatState, Said};
 use bevy::prelude::*;
+use eq_client_assets::pack_paths::reserved;
 use eq_client_core::{
     file_names::bare_name,
     guild::GuildMember,
@@ -109,9 +110,20 @@ impl Asked {
 /// game's folder when relative.
 /// A path the player typed is used as typed, as the program does. A default
 /// name, built from names the server sends, is kept to one file in the
-/// game's folder ([`bare_name`]).
+/// game's folder ([`default_name`]).
 fn destination(folder: &Path, typed: Option<&str>, default: &str) -> PathBuf {
-    folder.join(typed.map_or_else(|| bare_name(default), str::to_owned))
+    folder.join(typed.map_or_else(|| default_name(default), str::to_owned))
+}
+
+/// A default name as one bare file name ([`bare_name`]), with `_` before one
+/// Windows would take for a device, which a guild's name can start.
+fn default_name(name: &str) -> String {
+    let name = bare_name(name);
+    if reserved(&name) {
+        format!("_{name}")
+    } else {
+        name
+    }
 }
 
 /// What an inventory row says of the item in a slot.
@@ -451,7 +463,7 @@ pub(super) fn answers(
                 let guild_name = world
                     .guild_name(guild)
                     .map_or_else(|| guild.to_string(), str::to_owned);
-                bare_name(&format!("{guild_name}-{}.txt", stamp(&time_zone)))
+                default_name(&format!("{guild_name}-{}.txt", stamp(&time_zone)))
             };
             let typed = typed.as_deref();
             let name = typed.map_or_else(default, str::to_owned);

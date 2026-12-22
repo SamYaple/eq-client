@@ -235,6 +235,15 @@ fn tokens(message: &mut Message) -> Vec<Token> {
     let text = std::mem::take(&mut message.text);
     let mut links = std::mem::take(&mut message.item_links);
     links.sort_by_key(|link| link.text_start);
+    // A link the text doesn't hold where it says is kept, at the end.
+    let mut taken = 0;
+    let (links, lost): (Vec<_>, Vec<_>) = links.into_iter().partition(|link| {
+        let held = link.text_start >= taken && text.get(link.text_start..link.text_end).is_some();
+        if held {
+            taken = link.text_end;
+        }
+        held
+    });
     let mut links = links.into_iter().peekable();
     let mut tokens = Vec::new();
     let mut word = String::new();
@@ -245,11 +254,11 @@ fn tokens(message: &mut Message) -> Vec<Token> {
                 tokens.push(Token::Word(std::mem::take(&mut word)));
             }
             // A link with no label takes up none of the text.
-            index = link.text_end.max(index);
+            index = link.text_end;
             tokens.push(Token::Link(link));
             continue;
         }
-        let Some(character) = text[index..].chars().next() else {
+        let Some(character) = text.get(index..).and_then(|rest| rest.chars().next()) else {
             break;
         };
         index += character.len_utf8();
@@ -264,8 +273,8 @@ fn tokens(message: &mut Message) -> Vec<Token> {
     if !word.is_empty() {
         tokens.push(Token::Word(word));
     }
-    // A link the text didn't hold where it said is kept, at the end.
-    tokens.extend(links.map(Token::Link));
+    // A link with no label may stand past the last word.
+    tokens.extend(links.chain(lost).map(Token::Link));
     tokens
 }
 
@@ -472,7 +481,7 @@ pub fn listener_stage(message: &mut Message, skill: u8, kind: Letters, rolls: &m
             letters(&mut plain, skill, Stage::Listener, kind, rolls);
             bytes[start..end].copy_from_slice(&plain);
         }
-        start = link.end.max(end);
+        start = link.end.max(end).min(bytes.len());
     }
     // Only ASCII letters were swapped for ASCII letters or spaces.
     message.text = String::from_utf8(bytes)

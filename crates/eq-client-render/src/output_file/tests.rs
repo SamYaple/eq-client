@@ -224,6 +224,14 @@ fn a_default_name_from_the_server_stays_one_file_in_the_game_folder() {
         assert_eq!(path, folder.join(bare_name(hostile)));
         assert_eq!(path.parent(), Some(folder), "{hostile}");
     }
+    // Windows opens a device for these, in any folder.
+    for (device, name) in [
+        ("NUL.x-20261209-010203.txt", "_NUL.x-20261209-010203.txt"),
+        ("com1.txt", "_com1.txt"),
+        ("NULs-20261209-010203.txt", "NULs-20261209-010203.txt"),
+    ] {
+        assert_eq!(destination(folder, None, device), folder.join(name));
+    }
     // A path the player typed goes as typed, as the program takes it.
     assert_eq!(
         destination(folder, Some("..\\mine.txt"), "x"),
