@@ -52,20 +52,6 @@ impl ClientWorld {
         Ok(request)
     }
 
-    /// Current eligible input candidate for ordinary excluded-type world input.
-    /// It is not submission authority; [`Self::check_cursor_drop`] keeps its
-    /// additional historical cursor-basis check.
-    ///
-    /// # Errors
-    /// Refuses the same admission, actor, current item, quantity, queue and
-    /// weight/coin gates as a drop, without its extra historical basis.
-    pub fn prepare_cursor_drop_input(&self) -> Result<Stamped<crate::inventory::InventoryDrop>> {
-        let request = self.cursor_drop_candidate()?;
-        self.check_cursor_drop_context(&request)?;
-        self.inventory().check_ground_drop_input(&request.command)?;
-        Ok(request)
-    }
-
     fn cursor_drop_candidate(&self) -> Result<Stamped<crate::inventory::InventoryDrop>> {
         let inventory = self.inventory();
         let session_id = self.session_id().context("Enter the world first")?;

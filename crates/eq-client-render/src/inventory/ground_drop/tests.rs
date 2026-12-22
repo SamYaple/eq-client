@@ -610,3 +610,55 @@ fn cursor_drop_logs_only_the_actual_queue_attempt_and_its_disposition() {
         assert_eq!(abandoned, [] as [String; 0]);
     }
 }
+
+/// A bag drops like any item, and a no-drop one, or one that holds a no-drop
+/// item, says the program's line and stays, whatever `/fastdrop` says.
+#[test]
+fn a_bag_asks_like_any_item_and_a_no_drop_one_says_why_it_stays() {
+    for (root, held, said) in [
+        (false, false, None),
+        (true, false, Some("That item is no drop.")),
+        (true, true, Some("That item is no drop.")),
+        (false, true, Some("That container holds a no drop item.")),
+    ] {
+        let mut bag = cursor(17);
+        bag.bag_slots = 8;
+        let mut inside = cursor(18);
+        inside.slot = InventorySlot::CURSOR.child(9).unwrap();
+        for (item, no_drop) in [(&mut bag, root), (&mut inside, held)] {
+            item.rules.no_drop = no_drop;
+            if no_drop {
+                item.rules.ground_drop_serial = None;
+            }
+        }
+        let mut online = OnlineState::new(true);
+        testing::admit(&mut online, 7, testing::player(9));
+        testing::empty_carried_coins(&mut online);
+        testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![bag, inside]));
+        let request = online.world().prepare_cursor_drop();
+        assert_eq!(request.is_ok(), said.is_none());
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut app = crate::testing::app();
+        app.insert_resource(online)
+            .insert_resource(Outbox::new(Some(tx)))
+            .add_systems(Update, input);
+        let mut state = app.world_mut().resource_mut::<InventoryState>();
+        match request {
+            Ok(request) => state.request_world_drop(request),
+            Err(_) => state.refuse_world_drop(),
+        }
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().resource::<Asked>().question().is_some(),
+            said.is_none()
+        );
+        assert!(rx.try_recv().is_err());
+        let chat = app.world().resource::<crate::chat::ChatState>();
+        let lines = chat.history.lines(eq_client_core::chat::ChatTab::System);
+        assert_eq!(lines.len(), usize::from(said.is_some()));
+        if let Some(said) = said {
+            assert!(format!("{:?}", lines[0].1).contains(said));
+        }
+    }
+}

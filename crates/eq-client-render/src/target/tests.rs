@@ -1781,10 +1781,10 @@ fn excluded_cursor_door_history(destroy_first: bool, snapshot_after_arrival: boo
 }
 
 #[test]
-fn excluded_world_input_preserves_unknown_instance_and_nonexcluded_submission_gates() {
+fn a_key_clicks_the_door_whether_it_can_be_dropped_and_other_items_do_not() {
     use crate::online::testing;
     use eq_client_core::inventory::{InventorySlot, InventoryUpdate};
-    for unknown_instance in [false, true] {
+    for no_drop_key in [false, true] {
         let (mut app, commands) = drop_scene(eq_client_core::options::NoSafeDrop::Fast);
         let mut next = app
             .world()
@@ -1793,19 +1793,16 @@ fn excluded_world_input_preserves_unknown_instance_and_nonexcluded_submission_ga
             .inventory()
             .items()[&InventorySlot::CURSOR]
             .clone();
-        next.rules.item_type = if unknown_instance { 0x21 } else { 0 };
+        next.rules.item_type = if no_drop_key { 0x21 } else { 0 };
+        next.rules.no_drop = no_drop_key;
         next.rules.ground_drop_serial =
-            (!unknown_instance).then_some(std::num::NonZeroU32::new(18).unwrap());
+            (!no_drop_key).then_some(std::num::NonZeroU32::new(18).unwrap());
         {
             let mut online = app.world_mut().resource_mut::<OnlineState>();
             testing::inventory(&mut online, InventoryUpdate::DestroyCursor);
             testing::inventory(&mut online, InventoryUpdate::Settled);
             testing::inventory(&mut online, InventoryUpdate::Cursor(vec![next.clone()]));
             assert!(online.world().prepare_cursor_drop().is_err());
-            assert_eq!(
-                online.world().prepare_cursor_drop_input().is_err(),
-                unknown_instance
-            );
         }
         door_scene(&mut app);
         for down in [true, false, true, false] {
@@ -1816,7 +1813,22 @@ fn excluded_world_input_preserves_unknown_instance_and_nonexcluded_submission_ga
                 down,
             );
         }
-        assert!(commands.try_recv().is_err());
+        let sent: Vec<_> = commands.try_iter().collect();
+        assert_eq!(sent.len(), usize::from(no_drop_key));
+        assert!(sent.iter().all(|command| matches!(
+            command,
+            ClientCommand::Door(Stamped {
+                command: DoorCommand::Click { .. },
+                ..
+            })
+        )));
+        assert!(
+            app.world()
+                .resource::<crate::chat::ChatState>()
+                .history
+                .lines(eq_client_core::chat::ChatTab::System)
+                .is_empty()
+        );
         assert!(
             app.world()
                 .resource::<crate::confirm::Asked>()

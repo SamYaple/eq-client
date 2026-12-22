@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 const CLICK_LIMIT: Duration = Duration::from_millis(750);
 
 /// Titanium 0x4a91a4 falls through to 0x49812e only for these common-item
-/// types. Containers/books are not excluded by their type byte (read 178).
+/// types, before it asks whether the item may be dropped. Containers/books
+/// are not excluded by their type byte.
 pub(super) fn plain_world(item: &InventoryItem) -> bool {
     item.rules.titanium_item_class == Some(0) && matches!(item.rules.item_type, 0x0c | 0x21 | 0x27)
 }

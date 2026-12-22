@@ -4182,8 +4182,8 @@ fn explicit_stop_song_clears_a_silent_melody_and_an_owed_step() {
         ));
         assert!(received.try_recv().is_err());
         assert_eq!(online.world().casting().melody.gems(), &[] as &[u8]);
-        assert_eq!(online.take_melody_step(), None);
+        assert_eq!(online.take_melody_step(std::time::Instant::now()), None);
         testing::news(&mut online, [refresh()]);
-        assert_eq!(online.take_melody_step(), None);
+        assert_eq!(online.take_melody_step(std::time::Instant::now()), None);
     }
 }

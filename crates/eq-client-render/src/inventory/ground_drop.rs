@@ -7,7 +7,11 @@ use crate::{
 };
 use bevy::prelude::*;
 use eq_client_core::options::NoSafeDrop;
-use eq_client_core::{Capability, inventory::InventoryDrop, stamp::Stamped};
+use eq_client_core::{
+    Capability,
+    inventory::{InventoryDrop, NoDrop},
+    stamp::Stamped,
+};
 
 struct Selection {
     request: Stamped<InventoryDrop>,
@@ -26,13 +30,20 @@ struct Queued {
 #[derive(Component)]
 pub(crate) struct DropButton;
 
+/// A world click with an item on the cursor.
+enum WorldClick {
+    Drop(Box<Stamped<InventoryDrop>>),
+    /// The item can't be dropped. A no-drop one still gets its line.
+    Refused,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     selected: Option<Selection>,
     // Only a No qualifies, not the question ending in another way.
     declined: Option<Question>,
     queued: Option<Queued>,
-    requested: Option<Stamped<InventoryDrop>>,
+    requested: Option<WorldClick>,
     next_id: u64,
 }
 
@@ -70,12 +81,21 @@ impl InventoryState {
     }
     /// Queue an owned world release for the same controller as the fallback button.
     pub(crate) fn request_world_drop(&mut self, request: Stamped<InventoryDrop>) {
+        self.world_click(WorldClick::Drop(Box::new(request)));
+    }
+
+    /// The same controller says why a world click dropped nothing.
+    pub(crate) fn refuse_world_drop(&mut self) {
+        self.world_click(WorldClick::Refused);
+    }
+
+    fn world_click(&mut self, click: WorldClick) {
         if self.ground_drop.selected.is_none()
             && self.ground_drop.queued.is_none()
             && self.ground_drop.requested.is_none()
             && !self.destruction.waiting()
         {
-            self.ground_drop.requested = Some(request);
+            self.ground_drop.requested = Some(click);
         }
     }
 
@@ -257,12 +277,18 @@ pub(crate) fn input(
         return;
     }
     let request = match requested {
-        Some(request) => online.world().check_cursor_drop(&request).map(|()| request),
-        None if open && clicks.iter().next().is_some() => online.world().prepare_cursor_drop(),
+        Some(WorldClick::Drop(request)) => online
+            .world()
+            .check_cursor_drop(&request)
+            .ok()
+            .map(|()| *request),
+        Some(WorldClick::Refused) => None,
+        None if open && clicks.iter().next().is_some() => online.world().prepare_cursor_drop().ok(),
         None => return,
     };
-    // Failing the ordinary item gate silently consumes the attempted drop.
-    let Ok(request) = request else {
+    // Any other failed gate silently consumes the attempted drop.
+    let Some(request) = request else {
+        no_drop_line(&online, &mut chat, messages.as_deref());
         return;
     };
     let Ok(weight) = online.world().movement_weight() else {
@@ -316,6 +342,26 @@ pub(crate) fn input(
             }
         }
     }
+}
+
+/// The drop check's own refusal (`eqgame.exe` 0x4b1ee3), said before the
+/// `/fastdrop` choice is looked at.
+fn no_drop_line(
+    online: &OnlineState,
+    chat: &mut crate::chat::ChatState,
+    messages: Option<&crate::hud::messages::Messages>,
+) {
+    let inventory = online.world().inventory();
+    let (id, fallback) = match inventory.cursor_no_drop() {
+        Some(NoDrop::Item) => (0x3279, "That item is no drop."),
+        Some(NoDrop::Contents) => (0x327a, "That container holds a no drop item."),
+        None => return,
+    };
+    let name = inventory
+        .items()
+        .get(&eq_client_core::inventory::InventorySlot::CURSOR)
+        .map_or("", |item| &item.details.name);
+    drop_line(chat, messages, id, Some(0x0f), name, fallback);
 }
 
 fn drop_line(

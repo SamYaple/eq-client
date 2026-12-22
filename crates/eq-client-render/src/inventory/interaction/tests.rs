@@ -158,7 +158,7 @@ fn an_item_use_carries_the_song_test_for_its_spell_and_the_players_class() {
         let spells = crate::spellbook::SpellNames::parse(&fields.join("^"));
         state.use_slot(
             InventorySlot(13),
-            (online, &spells),
+            (online, &spells, &eq_client_core::qol::Settings::default()),
             &sender,
             None,
             Vec::new,
@@ -220,7 +220,7 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     let used = |state: &mut InventoryState, online: &OnlineState, target| {
         state.use_slot(
             InventorySlot(13),
-            (online, &spells),
+            (online, &spells, &eq_client_core::qol::Settings::default()),
             &sender,
             target,
             Vec::new,
@@ -281,7 +281,7 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     state.cancel_actions();
     state.use_slot(
         InventorySlot(13),
-        (online, &spells),
+        (online, &spells, &eq_client_core::qol::Settings::default()),
         &crate::outbox::Outbox::new(None),
         None,
         Vec::new,

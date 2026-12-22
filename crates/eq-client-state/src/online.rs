@@ -10,11 +10,11 @@ use eq_client_core::movement::MotionCommand;
 use eq_client_core::stamp::Stamp;
 use eq_client_core::{
     WorldEvent, WorldUpdate,
-    world::{Changes, ClientWorld, SpellCatalog},
+    world::{Changes, ClientWorld, MelodyStep, PressedGem, SongBreakItem, SpellCatalog},
 };
 use eq_client_movement::Placements;
 pub use eq_client_movement::{PlacementSource, ServerPlacement};
-use std::sync::LazyLock;
+use std::{sync::LazyLock, time::Instant};
 
 /// What the server has told the client, and what presenting it needs besides.
 #[derive(Resource)]
@@ -371,9 +371,30 @@ impl<Scene: Send + Sync + 'static> OnlineState<Scene> {
         self.world.clear_melody();
     }
 
-    /// The gem the owed melody step presses, taken once.
-    pub fn take_melody_step(&mut self) -> Option<u8> {
-        self.world.take_melody_step()
+    /// The press the melody owes, taken once.
+    pub fn take_melody_step(&mut self, now: Instant) -> Option<MelodyStep> {
+        self.world.take_melody_step(now)
+    }
+
+    /// Owes the melody's next gem in place of a song that couldn't be sung
+    /// again after an item.
+    pub fn pass_over_broken_song(&mut self) {
+        self.world.pass_over_broken_song();
+    }
+
+    /// Notes a gem press sent, other than a forget.
+    pub fn pressed_gem(&mut self, press: PressedGem) {
+        self.world.pressed_gem(press);
+    }
+
+    /// Breaks off the song sung now for an item.
+    pub fn break_song(&mut self, item: SongBreakItem, now: Instant) {
+        self.world.break_song(item, now);
+    }
+
+    /// The item a song was broken off for, once the song has stopped.
+    pub fn take_song_break_item(&mut self, now: Instant) -> Option<SongBreakItem> {
+        self.world.take_song_break_item(now)
     }
 
     /// The target the server's answer to an assist names, taken once.

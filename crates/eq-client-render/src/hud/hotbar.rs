@@ -832,7 +832,7 @@ pub(crate) fn item_actions(
     } else {
         inventory.activate_shortcut(
             slot,
-            (&online, &spells),
+            (&online, &spells, &options.options.qol),
             &sender,
             online.world().target().selected,
             || {

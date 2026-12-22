@@ -377,7 +377,10 @@ pub(super) fn schedule(app: &mut App) {
                 skinned::slash,
             ),
             hud::actions,
-            hud::melody::melody.after(hud::actions),
+            // A song broken off for an item is sung again as a melody's step.
+            (inventory::song_break, hud::melody::melody)
+                .chain()
+                .after(hud::actions),
             (
                 hud::hotbar::update,
                 hud::hotbar::scripts::input,

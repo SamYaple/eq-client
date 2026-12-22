@@ -74,7 +74,7 @@ pub use held_models::HeldModelEstimate;
 pub use items::ItemCache;
 pub use landings::Landing;
 pub use link::Link;
-pub use melody::{Melody, melody_gems};
+pub use melody::{Melody, MelodyStep, PressedGem, SongBreakItem, melody_gems};
 pub use merchant_limits::{TradeRefused, holds_items};
 pub use motions::{CastDone, Motion};
 pub use notice::{

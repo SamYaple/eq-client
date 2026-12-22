@@ -166,6 +166,8 @@ Coin destruction has no script action.
 on P99 and local-only Titanium EQEmu. The saved drop preference applies. The default
 asks for confirmation, `/fastdrop on` submits without a question, and
 `/fastdrop never` refuses drops. `/fastdrop off` restores the question.
+A bag drops with everything in it. A no-drop item, or a bag that holds one,
+stays on the cursor and says so in chat.
 Remote EQEmu and Mac-era providers do not offer ground dropping.
 
 Check `cursor_queued` in `report()` before `click("drop")`. If the count is

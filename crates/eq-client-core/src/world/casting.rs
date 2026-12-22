@@ -499,6 +499,7 @@ impl Casting {
     pub(super) fn drop_actions(&mut self) {
         self.producers.clear();
         self.gems.abandoned();
+        self.melody.forget_broken_song();
         self.cast = None;
         self.pending = None;
         self.requested = None;
@@ -510,6 +511,7 @@ impl Casting {
     /// Forgets the request in flight and every timer.
     pub(super) fn reset_cooldowns(&mut self) {
         self.producers.clear();
+        self.melody.forget_broken_song();
         self.pending = None;
         self.requested = None;
         self.next_requested = None;

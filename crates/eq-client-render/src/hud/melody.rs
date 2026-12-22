@@ -5,6 +5,7 @@
 
 use bevy::prelude::*;
 use eq_client_core::CastCommand;
+use eq_client_core::world::MelodyStep;
 use eq_client_core::{Capability, ClientCommand};
 
 /// The Bard's class number, as the program's song test reads it.
@@ -12,7 +13,9 @@ const BARD: u32 = 8;
 
 /// Answers a typed `/melody` and makes each owed step. A step is the
 /// program's two presses at the player's own gem refresh: the song stop,
-/// then the next gem, cycling. A refused press says its line and the next
+/// then the next gem, cycling. A song broken off for an item
+/// (`crate::inventory::song_break`) comes back as such a step, with or
+/// without a list. A refused press says its line and the next
 /// refresh plays on; with no refresh the melody stalls, as it has no timer
 /// or retry after a missed note.
 pub(crate) fn melody(
@@ -40,15 +43,23 @@ pub(crate) fn melody(
             real.now(),
         );
     }
-    if let Some(gem) = online.take_melody_step() {
+    if let Some(step) = online.take_melody_step(real.now()) {
         stop_song(&online, &outbox);
-        super::press_gem(
-            super::GemIntent::Cast(gem),
+        let (press, again) = match step {
+            MelodyStep::Next(gem) => (super::GemIntent::Cast(gem), false),
+            MelodyStep::Again(song) => (super::GemIntent::Again(song), true),
+        };
+        let pressed = super::press_gem(
+            press,
             (&mut chat, &mut online, &outbox),
             definitions,
             (&map, options.as_deref()),
             real.now(),
         );
+        // A list goes on without a song that can't be sung again.
+        if again && !pressed {
+            online.pass_over_broken_song();
+        }
     }
 }
 
@@ -84,11 +95,17 @@ fn start(
     online.start_melody(eq_client_core::world::melody_gems(words))
 }
 
-/// An internal stop between steps keeps the melody list intact.
-fn stop_song(online: &crate::online::OnlineState, outbox: &crate::outbox::Outbox) {
-    let _ = outbox.post(online.world(), |stamp| {
-        ClientCommand::Casting(stamp.on(CastCommand::StopSong))
-    });
+/// An internal stop between steps, or for an item, keeps the melody list
+/// intact. Returns whether the stop was sent.
+pub(crate) fn stop_song(
+    online: &crate::online::OnlineState,
+    outbox: &crate::outbox::Outbox,
+) -> bool {
+    outbox
+        .post(online.world(), |stamp| {
+            ClientCommand::Casting(stamp.on(CastCommand::StopSong))
+        })
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -122,7 +139,7 @@ mod tests {
 
     /// A Bard with synthetic zero-recast songs 73, 74 and 75 in gems 1 to 3,
     /// admitted in session 7 where the server type offers `/melody` or not.
-    fn bard_app(class: u32, offered: bool) -> (App, Receiver<ClientCommand>) {
+    pub(super) fn bard_app(class: u32, offered: bool) -> (App, Receiver<ClientCommand>) {
         let mut player = crate::hud::tests::caster();
         player.class = Some(class);
         player.memorized_spells[1] = Some(74);
@@ -148,14 +165,14 @@ mod tests {
         (app, rx)
     }
 
-    fn typed(app: &mut App, words: &str) {
+    pub(super) fn typed(app: &mut App, words: &str) {
         app.world_mut()
             .resource_mut::<crate::chat::ChatState>()
             .melody_asked = Some(words.into());
         app.update();
     }
 
-    fn news(app: &mut App, event: WorldEvent) {
+    pub(super) fn news(app: &mut App, event: WorldEvent) {
         app.world_mut()
             .resource_scope(|world, mut online: Mut<OnlineState>| {
                 testing::news_with(
@@ -166,7 +183,7 @@ mod tests {
             });
     }
 
-    fn refreshed(app: &mut App, gem: u32, spell_id: u32) {
+    pub(super) fn refreshed(app: &mut App, gem: u32, spell_id: u32) {
         news(
             app,
             WorldEvent::Spell(SpellUpdate::BarRefresh {
@@ -196,7 +213,7 @@ mod tests {
             .join(" ")
     }
 
-    fn gems(app: &App) -> Vec<u8> {
+    pub(super) fn gems(app: &App) -> Vec<u8> {
         app.world()
             .resource::<OnlineState>()
             .world()
@@ -402,3 +419,6 @@ mod tests {
         assert_eq!(sent(&rx), "");
     }
 }
+
+#[cfg(test)]
+mod song_break_tests;

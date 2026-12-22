@@ -156,7 +156,11 @@ impl InventoryState {
     pub(crate) fn activate_shortcut(
         &mut self,
         slot: InventorySlot,
-        online: (&super::online::OnlineState, &crate::spellbook::SpellNames),
+        online: (
+            &super::online::OnlineState,
+            &crate::spellbook::SpellNames,
+            &eq_client_core::qol::Settings,
+        ),
         sender: &crate::outbox::Outbox,
         target: Option<u16>,
         before: impl FnOnce() -> Vec<eq_client_core::chat::ChatLine>,
@@ -414,9 +418,10 @@ pub(super) fn input(
         Res<crate::skinned::Skinned>,
         ResMut<crate::trade::TradeState>,
     ),
-    (spells, settings): (
+    (spells, settings, options): (
         Res<crate::spellbook::SpellNames>,
         Res<crate::ViewerSettings>,
+        Option<Res<crate::options::OptionsState>>,
     ),
     tabs: crate::clicks::Clicks<TabButton>,
     clicks: crate::clicks::Clicks<SlotButton>,
@@ -501,7 +506,16 @@ pub(super) fn input(
                 &sender,
                 &mut shown,
                 &mut state,
-                |state| use_clicked(state, slot.slot, (&online, &sender), &spells, &settings),
+                |state| {
+                    use_clicked(
+                        state,
+                        (slot.slot, online.world().target().selected),
+                        (&online, &sender),
+                        &spells,
+                        &settings,
+                        &options.map_or_else(Default::default, |options| options.options.qol),
+                    );
+                },
             );
         }
         _ => {}
@@ -528,25 +542,54 @@ pub(super) fn input(
 /// Uses the item in a slot, on right-button release, on the target.
 fn use_clicked(
     state: &mut InventoryState,
-    slot: InventorySlot,
+    (slot, target): (InventorySlot, Option<u16>),
     (online, sender): (&super::online::OnlineState, &crate::outbox::Outbox),
     spells: &crate::spellbook::SpellNames,
     settings: &crate::ViewerSettings,
+    qol: &eq_client_core::qol::Settings,
 ) {
-    state.use_slot(
-        slot,
-        (online, spells),
-        sender,
-        online.world().target().selected,
-        || {
-            super::invisibility::drop_before_cast(
-                online.world(),
-                sender,
-                spells,
-                settings.0.installed_client,
-            )
-        },
-    );
+    state.use_slot(slot, (online, spells, qol), sender, target, || {
+        super::invisibility::drop_before_cast(
+            online.world(),
+            sender,
+            spells,
+            settings.0.installed_client,
+        )
+    });
+}
+
+/// Breaks a song off for an item clicked while singing, then uses the item
+/// once the song has stopped (`Fix::UseItemsWhileSinging`). Singing again is
+/// the melody's step ([`super::hud::melody::melody`]).
+pub(super) fn song_break(
+    mut state: ResMut<InventoryState>,
+    mut online: ResMut<super::online::OnlineState>,
+    sender: ResMut<crate::outbox::Outbox>,
+    (spells, settings, options): (
+        Res<crate::spellbook::SpellNames>,
+        Res<crate::ViewerSettings>,
+        Option<Res<crate::options::OptionsState>>,
+    ),
+    real: crate::real_clock::RealClock,
+) {
+    let now = real.now();
+    // Where the stop can't be sent the outbox says why, and the song goes on.
+    if let Some(item) = state.take_song_break()
+        && online.world().song_to_break().is_some()
+        && super::hud::melody::stop_song(&online, &sender)
+    {
+        online.break_song(item, now);
+    }
+    if let Some(item) = online.take_song_break_item(now) {
+        use_clicked(
+            &mut state,
+            (item.slot, item.target),
+            (&online, &sender),
+            &spells,
+            &settings,
+            &options.map_or_else(Default::default, |options| options.options.qol),
+        );
+    }
 }
 
 /// Right-clicking a carried item: with the skin's bag windows, a bag opens

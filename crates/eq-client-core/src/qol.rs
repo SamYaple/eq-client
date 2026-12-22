@@ -175,6 +175,11 @@ pub enum Fix {
     /// view and uses only what it hits: the first spawn, else a door (read
     /// R49-19). Off by default; the reach checks are the same either way.
     UsePicksNearest,
+    /// Lets a Bard use an item's click effect while singing: the client stops
+    /// the song, uses the item and presses the song's gem again, each as the
+    /// player could by hand. The Titanium program refuses the item and asks
+    /// for the song to be stopped first (0x51a306). Adam's choice (12-22).
+    UseItemsWhileSinging,
     /// Shows the local frame-rate meter independently of diagnostic logging.
     ShowFps,
     /// Marks tracked entities on the compass, with turn hints beyond its visible strip.
@@ -219,7 +224,7 @@ pub enum Fix {
 impl Fix {
     /// Every fix: the settings in the order the quality-of-life page lists
     /// them, then the fixes that are always on.
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::SkipModifiedFood,
         Self::HiddenWindows,
         Self::AskBeforeDeletingSpells,
@@ -254,6 +259,7 @@ impl Fix {
         Self::ZoneAnywhere,
         Self::DuelAnswerCard,
         Self::UsePicksNearest,
+        Self::UseItemsWhileSinging,
         Self::ShowFps,
         Self::TrackedCompass,
         Self::ActWhileCasting,
@@ -310,6 +316,7 @@ impl Fix {
             Self::ZoneAnywhere => "zone_anywhere",
             Self::DuelAnswerCard => "duel_answer_card",
             Self::UsePicksNearest => "use_picks_nearest",
+            Self::UseItemsWhileSinging => "use_items_while_singing",
             Self::FrameCap => "frame_cap",
             Self::ShowFps => "show_fps",
             Self::GreyedControls => "greyed_controls",
@@ -369,6 +376,7 @@ impl Fix {
             Self::ZoneAnywhere => "Zone Anywhere",
             Self::DuelAnswerCard => "Duel Answer Card",
             Self::UsePicksNearest => "Use Picks Nearest",
+            Self::UseItemsWhileSinging => "Use Items While Singing",
             Self::FrameCap => "Cap Frames at 60",
             Self::ShowFps => "Show FPS",
             Self::GreyedControls => "Grey Out What Is Unavailable",
@@ -495,6 +503,9 @@ impl Fix {
             Self::UsePicksNearest => {
                 "Let the Use key use the nearest door, item on the ground or world container within reach, wherever you face. The original client uses only what lies at the centre of your view; turn this off to play it that way."
             }
+            Self::UseItemsWhileSinging => {
+                "Let a Bard use an item's click effect while singing: one click stops the song, uses the item and starts the same song again. The song is silent meanwhile. The original client asks you to stop singing first."
+            }
             Self::AnswerListPolls => {
                 "Answer supported P99 list presence polls after a local delay. This does not join a list or answer numeric challenges."
             }
@@ -550,6 +561,7 @@ impl Fix {
             | Self::IgnoreRoots
             | Self::GillsForDays
             | Self::ExitAtOnce
+            | Self::UseItemsWhileSinging
             | Self::ZoneAnywhere => Kind::Acts,
             Self::HiddenWindows
             | Self::MapEverywhere
@@ -617,6 +629,8 @@ impl Fix {
             Self::ExitAtOnce => Some(Capability::Camping),
             Self::DuelAnswerCard => Some(Capability::Dueling),
             Self::ReadWhileStanding => Some(Capability::Spellbook),
+            // The same presses as a melody's: a song stop, then a gem.
+            Self::UseItemsWhileSinging => Some(Capability::Melody),
             Self::HiddenWindows
             | Self::MapEverywhere
             | Self::ShowTimesInChat
@@ -696,6 +710,7 @@ impl Fix {
             | Self::ZoneAnywhere
             // The program's centre ray unless the player asks (6.609).
             | Self::UsePicksNearest
+            | Self::UseItemsWhileSinging
             | Self::ShowFps => Availability::Setting { default: false },
             Self::MapEverywhere
             | Self::FrameCap
@@ -894,6 +909,7 @@ mod tests {
                 Fix::ZoneAnywhere,
                 Fix::DuelAnswerCard,
                 Fix::UsePicksNearest,
+                Fix::UseItemsWhileSinging,
                 Fix::ShowFps,
                 Fix::TrackedCompass,
                 Fix::ActWhileCasting,
@@ -930,6 +946,7 @@ mod tests {
             Fix::ExitAtOnce,
             Fix::ZoneAnywhere,
             Fix::UsePicksNearest,
+            Fix::UseItemsWhileSinging,
             Fix::ShowFps,
         ] {
             assert!(!settings.on(fix), "{fix:?}");
@@ -951,6 +968,8 @@ mod tests {
         assert!(settings.on(Fix::DuelAnswerCard));
         assert_eq!(Fix::DuelAnswerCard.needs(), Some(Capability::Dueling));
         assert!(!Fix::DuelAnswerCard.is_unsafe());
+        // An ordinary convenience: it sends only what the player could.
+        assert!(!Fix::UseItemsWhileSinging.is_unsafe());
     }
 
     #[test]
@@ -1093,10 +1112,11 @@ mod tests {
                 writeln!(text, "{key} = {}", index.is_multiple_of(2) != invert).unwrap();
             }
             let options = Options::read(&text, Options::default());
-            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 3);
+            assert_eq!(Fix::ALL.len(), LEGACY_KEYS.len() + 4);
             assert!(options.qol.on(Fix::TrackedCompass));
             assert!(!options.qol.on(Fix::ActWhileCasting));
             assert!(!options.qol.on(Fix::RevampedZones));
+            assert!(!options.qol.on(Fix::UseItemsWhileSinging));
             for (index, key) in LEGACY_KEYS.iter().enumerate() {
                 let fix = Fix::from_key(key).expect("existing named option");
                 assert_eq!(fix.key(), *key);

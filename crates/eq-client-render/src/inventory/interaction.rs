@@ -10,6 +10,8 @@ use eq_client_core::{
     ClientCommand,
     inventory::{Inventory, InventoryActor, InventoryCommand, InventoryMove, MoveQuantity},
     money::{Coin, CoinPlace, CoinTransfer},
+    qol::Fix,
+    world::SongBreakItem,
 };
 use std::{num::NonZeroU32, time::Instant};
 
@@ -25,6 +27,9 @@ pub(super) struct Actions {
     pub coins: Option<CoinTransfer>,
     /// Confirmed UI intent, revalidated and submitted by the merchant owner.
     pub merchant: Option<(crate::trade::MerchantSelection, u32)>,
+    /// An item clicked while singing that a break in the song can fit, for
+    /// `song_break` to break the song off for.
+    song_break: Option<SongBreakItem>,
 }
 
 /// What handing the cursor's item to an opening give window did.
@@ -173,7 +178,7 @@ impl InventoryState {
     /// An item used while a cast or a Bard's song holds it back goes
     /// nowhere. The Titanium program says so only when the song alone holds
     /// it (0x51a306); during any other cast it returns with no line, for a
-    /// Bard too (0x51a3a0).
+    /// Bard too (0x51a3a0). A song already stopping for an item says nothing.
     fn refuse_during_cast(
         &mut self,
         world: &eq_client_core::world::ClientWorld,
@@ -183,16 +188,28 @@ impl InventoryState {
             "Item use in slot {} not sent: a cast or song is under way",
             slot.0
         );
-        if !world.casting().holds_actions() {
+        let casting = world.casting();
+        if !casting.holds_actions() && !casting.melody.broken_off() {
             self.refused_line = Some(super::STOP_SINGING);
         }
     }
 
+    /// The item clicked while singing, once, to break the song off for.
+    pub(super) fn take_song_break(&mut self) -> Option<SongBreakItem> {
+        self.actions.song_break.take()
+    }
+
     /// Queues an explicit click effect without predicting charges or inventory changes.
+    /// While singing, an item that could be used now asks for a break in the
+    /// song where the player's choice allows it, and is refused elsewhere.
     pub(super) fn use_slot(
         &mut self,
         slot: InventorySlot,
-        (online, spells): (&OnlineState, &crate::spellbook::SpellNames),
+        (online, spells, qol): (
+            &OnlineState,
+            &crate::spellbook::SpellNames,
+            &eq_client_core::qol::Settings,
+        ),
         sender: &Outbox,
         target: Option<u16>,
         before: impl FnOnce() -> Vec<eq_client_core::chat::ChatLine>,
@@ -200,7 +217,9 @@ impl InventoryState {
         if online.world().ability_reply_pending() {
             return;
         }
-        if online.world().casting().holds_item_use() {
+        let held = online.world().casting().holds_item_use();
+        if held && !(qol.on(Fix::UseItemsWhileSinging) && online.world().song_to_break().is_some())
+        {
             self.refuse_during_cast(online.world(), slot);
             return;
         }
@@ -265,9 +284,20 @@ impl InventoryState {
                     .map(|spawn| &spawn.state)
                     .is_some_and(|spawn| online.world().can_see(spawn));
             // The Mac-era program drops invisibility before the item's own
-            // checks, as for a gem's cast.
-            self.said.extend(before());
+            // checks, as for a gem's cast. A song is broken off only for an
+            // item that passes them, which then comes back here.
+            if !held {
+                self.said.extend(before());
+            }
             inventory.prepare_item_cast(&request.command, player.level, available)?;
+            if held {
+                self.actions.song_break = inventory.items().get(&slot).map(|item| SongBreakItem {
+                    slot,
+                    item: item.details.id,
+                    target,
+                });
+                return Ok(());
+            }
             let request_id = request.command.request_id;
             sender.send(
                 online.world(),
