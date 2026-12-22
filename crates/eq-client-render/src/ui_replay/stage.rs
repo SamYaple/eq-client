@@ -561,6 +561,7 @@ fn client(window: Window, news: Receiver<WorldUpdate>, outbox: SyncSender<Client
 fn empty_zone() -> eq_client_assets::ZoneAsset {
     eq_client_assets::ZoneAsset {
         layout: eq_client_assets::ZoneLayout::default(),
+        surface_light: eq_client_assets::SurfaceLight::default(),
         pictureless: Vec::new(),
         regions: default(),
         short_name: "qeytoqrg".into(),
@@ -568,6 +569,7 @@ fn empty_zone() -> eq_client_assets::ZoneAsset {
         terrain_materials: Vec::new(),
         point_lights: Vec::new(),
         day_light: None,
+        sky_light: None,
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),

@@ -156,6 +156,7 @@ fn authored(double_sided: bool) -> TerrainMaterial {
             skip_frames: false,
         }),
         blend: None,
+        glows: false,
     }
 }
 
@@ -357,6 +358,7 @@ fn still_surfaces_of_a_material_merge_in_their_cell_and_keep_their_place() {
         double_sided: false,
         animation: None,
         blend: None,
+        glows: false,
     };
     let draws = create_merged_terrain(
         vec![
@@ -437,6 +439,7 @@ fn liquid_surfaces_merge_by_kind_in_any_blend_and_animated_ones_by_pace() {
         double_sided: false,
         animation: None,
         blend: None,
+        glows: false,
     };
     let mut slower = authored(false);
     slower.animation.as_mut().unwrap().frame_millis = NonZeroU32::new(200).unwrap();
@@ -500,6 +503,7 @@ fn surfaces_alike_share_one_material() {
         double_sided: false,
         animation: None,
         blend: None,
+        glows: false,
     };
     let draws = create_terrain_primitives(
         vec![

@@ -77,6 +77,7 @@ fn the_scene_colours_vertices_by_baked_placed_and_carried_light() {
     // A palace vertex: light of its own, no ambient weight.
     let baked = [100, 50, 0, 0];
     scene.meshes.push(LitMesh {
+        effect: Effect::Region,
         offset: 0,
         mesh: mesh.clone(),
         light: vec![baked; 3],
@@ -204,18 +205,18 @@ fn zone_surfaces_stay_unlit_and_fogged() {
 #[test]
 fn the_interior_ambient_follows_the_time_type_raised_to_the_floor() {
     // 0x441295: type 4 is 0.5 grey and the others without a table 0.1.
-    assert_eq!(interior_ambient(4, None, Vision::Ordinary, None), [0.5; 3]);
+    assert_eq!(interior_ambient(4, Vision::Ordinary, None), [0.5; 3]);
     for time_type in [0, 3, 6, 255] {
         assert_eq!(
-            interior_ambient(time_type, Some(0), Vision::Ordinary, None),
+            interior_ambient(time_type, Vision::Ordinary, None),
             [0.1; 3]
         );
     }
     // The floor is per channel: infravision lifts red above 0.1 but
     // leaves type 4's 0.5 alone.
-    let infra = interior_ambient(0, None, Vision::Infra, None);
+    let infra = interior_ambient(0, Vision::Infra, None);
     assert_eq!(infra, [65.0 / 255.0, 50.0 / 255.0, 50.0 / 255.0]);
-    assert_eq!(interior_ambient(4, None, Vision::Ultra, None), [0.5; 3]);
+    assert_eq!(interior_ambient(4, Vision::Ultra, None), [0.5; 3]);
 }
 
 /// Made-up tables: hour h is h/24 of red ambient, with a fixed green and
@@ -233,27 +234,37 @@ fn the_sun_shines_by_the_time_type_and_turns_with_the_hour() {
     let day = made_up_day();
     // Palaces and dungeons have none, whatever the hour.
     for time_type in [0, 3, 4, 6, 255] {
-        assert_eq!(sunlight(time_type, None, Some(&day)), None);
+        assert_eq!(
+            sunlight(time_type, None, Some(day.at(lit_minute(None)))),
+            None
+        );
     }
     for time_type in [1, 2, 5] {
         // Overhead at noon, and at noon while the time isn't given.
-        let noon = sunlight(time_type, Some(12 * 60), Some(&day)).unwrap();
-        assert_eq!(Some(noon), sunlight(time_type, None, Some(&day)));
+        let noon = sunlight(time_type, Some(12 * 60), Some(day.at(12 * 60))).unwrap();
+        assert_eq!(
+            Some(noon),
+            sunlight(time_type, None, Some(day.at(lit_minute(None))))
+        );
         assert!(noon.toward[1] > 0.999);
         assert!(noon.rgb.iter().all(|channel| (channel - 0.7).abs() < 1e-6));
         // Halfway down by mid-afternoon; the moon is overhead at midnight.
-        let late = sunlight(time_type, Some(15 * 60), Some(&day)).unwrap();
+        let late = sunlight(time_type, Some(15 * 60), Some(day.at(15 * 60))).unwrap();
         assert!((late.toward[1] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
         // In the west by afternoon and the east by morning: X is west.
         let across = |minute| {
-            let sun = sunlight(time_type, Some(minute), Some(&day)).unwrap();
+            let sun = sunlight(time_type, Some(minute), Some(day.at(minute))).unwrap();
             eq_client_axes::to_world(Vec3::from_array(sun.toward))
         };
         assert!(across(15 * 60).x > 0.7 && across(9 * 60).x < -0.7);
         assert!(across(15 * 60).y.abs() < 1e-5 && across(9 * 60).y.abs() < 1e-5);
-        let midnight = sunlight(time_type, Some(0), Some(&day)).unwrap();
+        let midnight = sunlight(time_type, Some(0), Some(day.at(0))).unwrap();
         assert!(midnight.toward[1] > 0.999 && midnight.rgb[0] < noon.rgb[0]);
         assert_eq!(sunlight(time_type, None, None), None);
+        // A sky's all but black sun and moon are none.
+        let mut black = day.at(12 * 60);
+        (black.sun, black.moon) = ([1.0 / 255.0; 3], [1.0 / 255.0; 3]);
+        assert_eq!(sunlight(time_type, None, Some(black)), None);
     }
 }
 
@@ -263,23 +274,26 @@ fn time_types_one_two_and_five_follow_the_installed_day_table() {
     for time_type in [1, 2, 5] {
         // Noon, and noon when the time isn't given.
         assert_eq!(
-            zone_ambient(time_type, Some(12 * 60), Some(&day)),
+            zone_ambient(time_type, Some(day.at(12 * 60))),
             [0.5, 0.2, 0.05]
         );
-        assert_eq!(zone_ambient(time_type, None, Some(&day)), [0.5, 0.2, 0.05]);
+        assert_eq!(
+            zone_ambient(time_type, Some(day.at(lit_minute(None)))),
+            [0.5, 0.2, 0.05]
+        );
         // Raised to the floor per channel.
         assert_eq!(
-            interior_ambient(time_type, Some(0), Vision::Ordinary, Some(&day)),
+            interior_ambient(time_type, Vision::Ordinary, Some(day.at(0))),
             [0.08, 0.2, 0.08]
         );
         // Half past six, halfway from the 6 AM row to the 7 AM one.
-        let half = zone_ambient(time_type, Some(6 * 60 + 30), Some(&day));
+        let half = zone_ambient(time_type, Some(day.at(6 * 60 + 30)));
         assert!((half[0] - 6.5 / 24.0).abs() < 1e-6);
         // 11:30 PM goes halfway toward 12 AM's row.
-        let late = zone_ambient(time_type, Some(23 * 60 + 30), Some(&day));
+        let late = zone_ambient(time_type, Some(day.at(23 * 60 + 30)));
         assert!((late[0] - 11.5 / 24.0).abs() < 1e-6);
         // Without the installed table, 0.1 grey.
-        assert_eq!(zone_ambient(time_type, Some(12 * 60), None), [0.1; 3]);
+        assert_eq!(zone_ambient(time_type, None), [0.1; 3]);
     }
 }
 
@@ -354,4 +368,84 @@ fn low_light_vision_comes_from_the_known_race_and_current_buffs() {
         })],
     );
     assert_eq!(observer(online.world(), Some(&names)), Vision::Infra);
+}
+
+#[test]
+fn an_eqg_with_baked_ground_is_lit_by_vertex_under_a_sky_too() {
+    let mut online = OnlineState::new(true);
+    session::admit(&mut online, 5, session::player(7));
+    let sky = |sky| {
+        WorldEvent::Sky(ZoneSky {
+            sky,
+            time_type: 2,
+            fog: [Fog {
+                color: [0; 3],
+                near: 0.0,
+                far: 0.0,
+            }; 4],
+        })
+    };
+    let mut scene = SceneLights::new(online.world().zone().to_owned(), Vec::new(), None);
+    assert!(!by_vertex(Some(&scene), online.world()));
+    session::news(&mut online, [sky(1)]);
+    assert!(!by_vertex(Some(&scene), online.world()));
+    scene.surface_light = SurfaceLight::Eqg;
+    assert!(by_vertex(Some(&scene), online.world()));
+    session::news(&mut online, [sky(0)]);
+    scene.surface_light = SurfaceLight::Classic;
+    assert!(by_vertex(Some(&scene), online.world()));
+
+    // Its night is in its light: the frame isn't darkened again.
+    let night = ZoneSky {
+        sky: 1,
+        time_type: 2,
+        fog: [Fog {
+            color: [0; 3],
+            near: 0.0,
+            far: 0.0,
+        }; 4],
+    };
+    let look = eq_client_core::daylight::PROVISIONAL_DAY_NIGHT;
+    let mut lit = crate::daylight::lighting(&night, Some(0), &look);
+    assert!(lit.exposure < 0.0);
+    let dark = lit.sky;
+    adjust(&mut lit, Vision::Ordinary, Some([0.08, 0.08, 0.3]), 1.0);
+    assert_eq!(
+        (lit.exposure, lit.temperature, lit.saturation),
+        (0.0, 0.0, 1.0)
+    );
+    assert_eq!(lit.sky, dark);
+}
+
+#[test]
+fn a_model_takes_the_strongest_lights_where_it_stands_however_far() {
+    let lamp = |x: f32, radius| PassLight {
+        position: [x, 0.0, 0.0],
+        radius,
+        rgb: [1.0; 3],
+    };
+    let bounds = ([-1.0; 3], [1.0; 3]);
+    let lights = [
+        lamp(1000.0, 100.0),
+        lamp(60.0, 100.0),
+        lamp(-50.0, 20.0),
+        lamp(400.0, 200.0),
+        lamp(300.0, 100.0),
+    ];
+    let model = Effect::Model([0.0; 3]);
+    let picked = strongest([0.0; 3], lights.into_iter());
+    assert_eq!(picked, [lights[1], lights[2], lights[3]]);
+    assert_eq!(taken(model, bounds, lights.into_iter()), picked);
+    // One too far to be seen keeps its slot from the next.
+    let far = [lamp(60.0, 100.0), lamp(50.0, 20.0), lamp(600.0, 100.0)];
+    let faint = lamp(110.0, 3.0);
+    assert_eq!(
+        taken(model, bounds, far.into_iter().chain([faint])),
+        far[..2]
+    );
+    // The ground takes the nearest it is within reach of.
+    assert_eq!(
+        taken(Effect::Ground, bounds, lights.into_iter()),
+        [lights[1]]
+    );
 }

@@ -62,10 +62,10 @@ fn to_linear(gamma: vec3<f32>) -> vec3<f32> {
 // EQGraphicsDX9.dll's RegionTerrain effect, in gamma space as it works:
 // each picture by the vertex's share of it, each share held to 0-1 but the
 // two not made to add up to 1, then doubled, shaded by the coverage and
-// multiplied by the vertex's colour. The loader gives every vertex the same
-// grey, 0x808080 (0x10052720), which undoes the doubling. That this grey is
-// what reaches the effect is inferred: the ground's baked colours, which are
-// not read here, may take its place.
+// multiplied by the vertex's baked colour. Ground without one takes the grey
+// the loader starts every vertex with, 0x808080 (0x10052720), which undoes the
+// doubling (inferred). The vertex colour holds the light on ground that has
+// one, and its baked colour beside that grey (`Effect::Ground`).
 const VERTEX_GREY: f32 = 128.0 / 255.0;
 
 fn ground(first: vec3<f32>, in: VertexOutput) -> vec3<f32> {
@@ -119,8 +119,15 @@ fn fragment(
             }
         }
         var out: FragmentOutput;
+#ifdef GROUND
+        // In gamma space too: the ground is dark, where a product of linear
+        // values comes out darker still.
+        let plain = to_linear(to_gamma(surface.rgb) * to_gamma(base));
+#else
+        let plain = surface.rgb * base;
+#endif
         out.color = main_pass_post_lighting_processing(pbr_input,
-            vec4(surface.rgb * base * mix(0.55, 1.0, shadow), surface.a));
+            vec4(plain * mix(0.55, 1.0, shadow), surface.a));
         return out;
     }
     // The lights alone, on a white surface; the base holds the zone's

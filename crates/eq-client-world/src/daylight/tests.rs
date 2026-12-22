@@ -335,3 +335,13 @@ fn only_a_sky_with_a_day_takes_the_outdoor_look() {
         lighting(&palace, shown(12), &PROVISIONAL_DAY_NIGHT)
     );
 }
+
+#[test]
+fn a_sky_s_fog_ends_at_the_clip_and_keeps_the_header_s_depth() {
+    // Nearer than 30 counts as 30: 1,970 deep.
+    assert_eq!(sky_fog_range((10.0, 2000.0), 2500.0), (530.0, 2500.0));
+    assert_eq!(sky_fog_range((10.0, 2000.0), 900.0), (0.0, 900.0));
+    // A header without fog still has one, 75 deep at the clip.
+    assert_eq!(sky_fog_range((0.0, 0.0), 600.0), (525.0, 600.0));
+    assert_eq!(sky_fog_range((400.0, 200.0), 600.0), (550.0, 600.0));
+}

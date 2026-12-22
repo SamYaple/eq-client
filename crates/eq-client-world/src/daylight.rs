@@ -176,6 +176,16 @@ fn closed_in(
     }
 }
 
+/// Where the fog starts and ends in a zone lit by its own sky: the far clip
+/// distance is its end, and the zone header's two distances give only how deep
+/// it is (eqgame.exe 0x4940e1 and 0x44104c, for the time types that follow
+/// the day). The other zones keep [`closed_in`].
+fn sky_fog_range((near, far): (f32, f32), clip: f32) -> (f32, f32) {
+    let (near, far) = (near.max(30.0), far.max(105.0));
+    let depth = if far < near { 50.0 } else { far - near };
+    ((clip - depth).max(0.0), clip)
+}
+
 /// Current same-zone distance range before Clear View removes shader fog.
 /// Find Person uses it only when no active linear camera range is available.
 /// This reuses the client's clip approximation; it does not establish the
@@ -301,22 +311,28 @@ pub fn update(
             interior.then(|| {
                 crate::lighting::interior_ambient(
                     sky.time_type,
-                    lit_minute,
                     vision,
                     scene_lights
                         .as_deref()
-                        .and_then(crate::lighting::SceneLights::day),
+                        .and_then(|scene| scene.daytime(lit_minute)),
                 )
             }),
             darkness,
         );
     }
-    lit.fog = closed_in(
-        lit.fog,
-        crate::camera::clip_distance(settings.0.installed_client, &options.options, world),
-        world.far_clip(),
-        lit.sky,
-    );
+    let clip = crate::camera::clip_distance(settings.0.installed_client, &options.options, world);
+    // The colour the zone's own sky gives its fog.
+    let own_fog = scene_lights
+        .as_deref()
+        .filter(|_| interior && sky.sky != 0)
+        .and_then(|scene| scene.daytime(lit_minute)?.fog);
+    lit.fog = match (own_fog, clip) {
+        (Some(tint), Some(clip)) => {
+            let (start, end) = sky_fog_range((sky.fog[0].near, sky.fog[0].far), clip);
+            Some((tint, start, end))
+        }
+        _ => closed_in(lit.fog, clip, world.far_clip(), lit.sky),
+    };
     if clearly {
         lit.fog = None;
     }

@@ -11,13 +11,14 @@ use std::time::{Duration, Instant};
 
 const PICTURES: [[u8; 3]; 3] = [[100, 80, 60], [40, 60, 120], [140, 120, 100]];
 
-/// What the original shows, on the display's 0-255 scale.
-fn blended(shares: [f32; 2]) -> [f32; 3] {
+/// What the original shows, on the display's 0-255 scale, of ground by its
+/// shares and its light beside the grey.
+fn blended(shares: [f32; 2], light: f32) -> [f32; 3] {
     let [first, second, coverage] = PICTURES.map(|rgb| rgb.map(|value| f32::from(value) / 255.0));
     std::array::from_fn(|channel| {
         let mixed = first[channel] * shares[0].clamp(0.0, 1.0)
             + second[channel] * shares[1].clamp(0.0, 1.0);
-        (mixed * 2.0 * coverage[channel] * 128.0 / 255.0).min(1.0) * 255.0
+        (mixed * 2.0 * coverage[channel] * light * 128.0 / 255.0).min(1.0) * 255.0
     })
 }
 
@@ -136,18 +137,24 @@ fn a_ground_is_drawn_from_both_pictures_by_its_shares_under_either_light() {
         Msaa::Off,
         Transform::from_xyz(0.0, 0.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    for (active, shares) in [
-        (false, [1.0, 0.0]),
-        (false, [0.25, 0.75]),
-        (false, [1.0, 1.0]),
-        (false, [1.5, -0.5]),
-        (true, [0.25, 0.75]),
+    for (active, shares, light) in [
+        (false, [1.0, 0.0], 1.0),
+        (false, [0.25, 0.75], 1.0),
+        (false, [1.0, 1.0], 1.0),
+        (false, [1.5, -0.5], 1.0),
+        (true, [0.25, 0.75], 1.0),
+        (false, [1.0, 1.0], 0.4),
+        (false, [1.0, 1.0], 1.6),
     ] {
         app.world_mut()
             .resource_mut::<RichState>()
             .set_active(active);
         let mesh = Mesh::from(Rectangle::new(8.0, 8.0))
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![shares; 4]);
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![shares; 4])
+            .with_inserted_attribute(
+                Mesh::ATTRIBUTE_COLOR,
+                vec![Color::srgb(light, light, light).to_linear().to_f32_array(); 4],
+            );
         let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
         let plain = StandardMaterial {
             unlit: true,
@@ -166,8 +173,8 @@ fn a_ground_is_drawn_from_both_pictures_by_its_shares_under_either_light() {
             ))
             .id();
         let drawn = pixel(&mut app, &target);
-        let expected = blended(shares);
-        println!("active {active}, shares {shares:?}: {drawn:?} for {expected:?}");
+        let expected = blended(shares, light);
+        println!("active {active}, shares {shares:?}, light {light}: {drawn:?} for {expected:?}");
         for (drawn, expected) in drawn.into_iter().zip(expected) {
             assert!((f32::from(drawn) - expected).abs() <= 3.0);
         }

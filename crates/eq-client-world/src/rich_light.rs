@@ -30,7 +30,7 @@ use crate::{
     lighting::{self, SceneLights},
     online::OnlineState,
     scene::Player,
-    zone_light::{self, BaseInputs, PassLight},
+    zone_light::{BaseInputs, Effect, PassLight},
 };
 use bevy::{
     asset::embedded_asset,
@@ -497,13 +497,13 @@ fn cluster_on_cpu(settings: Option<ResMut<bevy::light::cluster::GlobalClusterSet
 /// blues and greens), which the engine gets from each mesh's third light
 /// at full strength, without that light's hard edge where meshes meet.
 pub fn base(
-    baked: [u8; 4],
+    (effect, baked): (Effect, [u8; 4]),
     inputs: BaseInputs,
     at: Option<([f32; 3], [f32; 3])>,
     near: &[PassLight],
     tuning: &Tuning,
 ) -> [f32; 3] {
-    let base = zone_light::base_light(baked, inputs, at.map(|(_, normal)| normal));
+    let base = effect.base_light(baked, inputs, at.map(|(_, normal)| normal));
     // The lights' colours, each by its fade, averaged where they overlap
     // (a weight over 1) so a room of many lamps takes their mean hue
     // rather than white.
@@ -604,18 +604,14 @@ pub fn gather(
     state.active = !clearly
         && qol.on(eq_client_core::qol::Fix::RichLighting)
         && lighting::in_scene(scene.as_deref(), world);
-    state.interior = state.active
-        && world
-            .sky()
-            .is_some_and(|sky| !crate::daylight::outdoors(&sky));
+    state.interior = state.active && lighting::by_vertex(scene.as_deref(), world);
     let presentation = options.options.presentation;
     let shadows_only = !state.active
         && presentation.shadows
         && presentation.shadow_clip > 0
         && lighting::in_scene(scene.as_deref(), world)
-        && world
-            .sky()
-            .is_some_and(|sky| crate::daylight::outdoors(&sky));
+        && world.sky().is_some()
+        && !lighting::by_vertex(scene.as_deref(), world);
     state.torch_shadows = qol.on(eq_client_core::qol::Fix::TorchShadows);
     let outdoors = if state.interior { 0.0 } else { 1.0 };
     state.limits = Vec4::new(

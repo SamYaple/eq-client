@@ -27,6 +27,8 @@ pub struct Batch {
     pub primitive: usize,
     /// The merged geometry, in world coordinates.
     pub geometry: ZonePrimitive,
+    /// The placements it holds, each with where its vertices start.
+    pub parts: Vec<(usize, usize)>,
 }
 
 /// What a zone's placements draw as.
@@ -42,7 +44,7 @@ pub struct Batched {
 /// Merges `objects` by cell, model and primitive. `models[i]` is model `i`'s
 /// drawn primitives, in the order the caller made their materials.
 pub fn batch(models: &[Vec<ZonePrimitive>], objects: &[ZoneObject], cell: f32) -> Batched {
-    let mut groups: BTreeMap<(i32, i32, usize, usize), ZonePrimitive> = BTreeMap::new();
+    let mut groups: BTreeMap<(i32, i32, usize, usize), Batch> = BTreeMap::new();
     let mut apart = Vec::new();
     for (index, object) in objects.iter().enumerate() {
         let Some(model) = models.get(object.model) else {
@@ -54,7 +56,11 @@ pub fn batch(models: &[Vec<ZonePrimitive>], objects: &[ZoneObject], cell: f32) -
             (object.translation[0] / cell).floor() as i32,
             (object.translation[2] / cell).floor() as i32,
         );
-        for (primitive, source) in model.iter().enumerate() {
+        for (primitive, (source, light)) in model
+            .iter()
+            .zip(placement_lights(object, model))
+            .enumerate()
+        {
             if matches!(
                 source.material_mode,
                 MaterialMode::Blended(_) | MaterialMode::Additive
@@ -64,44 +70,69 @@ pub fn batch(models: &[Vec<ZonePrimitive>], objects: &[ZoneObject], cell: f32) -
             }
             let group = groups
                 .entry((at.0, at.1, object.model, primitive))
-                .or_insert_with(|| ZonePrimitive {
-                    positions: Vec::new(),
-                    normals: Vec::new(),
-                    texture_coordinates: Vec::new(),
-                    indices: Vec::new(),
-                    texture: source.texture,
-                    material_mode: source.material_mode,
-                    light: Vec::new(),
+                .or_insert_with(|| Batch {
+                    model: object.model,
+                    primitive,
+                    geometry: ZonePrimitive {
+                        positions: Vec::new(),
+                        normals: Vec::new(),
+                        texture_coordinates: Vec::new(),
+                        indices: Vec::new(),
+                        texture: source.texture,
+                        material_mode: source.material_mode,
+                        light: Vec::new(),
+                    },
+                    parts: Vec::new(),
                 });
-            place.append(source, group);
-            group.light.extend(placement_light(object, source));
+            group.parts.push((index, group.geometry.positions.len()));
+            place.append(source, &mut group.geometry);
+            group.geometry.light.extend(light);
         }
     }
     Batched {
-        batches: groups
-            .into_iter()
-            .map(|((_, _, model, primitive), geometry)| Batch {
-                model,
-                primitive,
-                geometry,
-            })
-            .collect(),
+        batches: groups.into_values().collect(),
         apart,
     }
 }
 
-/// A placement's baked light over `source`'s vertices: its own colour
-/// track, else the model's, else none of its own at the full ambient
-/// weight (inferred).
-pub fn placement_light(object: &ZoneObject, source: &ZonePrimitive) -> Vec<[u8; 4]> {
-    let count = source.positions.len();
-    object
-        .light
-        .as_ref()
-        .filter(|light| light.len() == count)
-        .or(Some(&source.light).filter(|light| light.len() == count))
-        .cloned()
-        .unwrap_or_else(|| vec![NO_LIGHT; count])
+/// A placement's baked light over the vertices of each of its model's
+/// primitives: its own colours ([`own_lights`]), else the model's, else none
+/// of its own at the full ambient weight (inferred).
+pub fn placement_lights(object: &ZoneObject, model: &[ZonePrimitive]) -> Vec<Vec<[u8; 4]>> {
+    model
+        .iter()
+        .zip(own_lights(object, model))
+        .map(|(source, own)| {
+            let count = source.positions.len();
+            own.or(Some(&source.light[..]).filter(|light| light.len() == count))
+                .map_or_else(|| vec![NO_LIGHT; count], <[_]>::to_vec)
+        })
+        .collect()
+}
+
+/// The colours a placement has of its own for each of its model's
+/// primitives, where it has them ([`ZoneObject::light`]).
+pub fn own_lights<'a>(
+    object: &'a ZoneObject,
+    model: &[ZonePrimitive],
+) -> Vec<Option<&'a [[u8; 4]]>> {
+    let light = object.light.as_deref();
+    let vertices = |source: &ZonePrimitive| source.positions.len();
+    let every: usize = model.iter().map(vertices).sum();
+    let mut start = 0;
+    model
+        .iter()
+        .map(|source| {
+            let count = vertices(source);
+            let part = start..start + count;
+            start += count;
+            light.and_then(|light| match light.len() {
+                all if all == every => light.get(part),
+                one if one == count => Some(light),
+                _ => None,
+            })
+        })
+        .collect()
 }
 
 /// A vertex with no baked light of its own, taking the full ambient.
@@ -316,5 +347,46 @@ mod tests {
         assert_eq!(batched.batches.len(), 1);
         assert_eq!(batched.batches[0].geometry.positions.len(), 6);
         assert_eq!(batched.apart, [(0, 1), (0, 2), (1, 1), (1, 2)]);
+    }
+
+    #[test]
+    fn a_placement_s_colours_follow_its_model_s_primitives_into_the_batch() {
+        let model = vec![
+            triangle(MaterialMode::Opaque),
+            triangle(MaterialMode::Masked),
+        ];
+        let own = |first: u8| (first..first + 6).map(|red| [red, 0, 0, 0]).collect();
+        let mut objects = [
+            placed(0, [1.0, 0.0, 1.0], Quat::IDENTITY, [1.0; 3]),
+            placed(0, [2.0, 0.0, 2.0], Quat::IDENTITY, [1.0; 3]),
+            placed(0, [3.0, 0.0, 3.0], Quat::IDENTITY, [1.0; 3]),
+        ];
+        objects[0].light = Some(own(10));
+        objects[2].light = Some(own(30));
+        let batched = batch(&[model], &objects, CELL);
+        let light: Vec<Vec<u8>> = batched
+            .batches
+            .iter()
+            .map(|batch| {
+                batch
+                    .geometry
+                    .light
+                    .iter()
+                    .map(|colour| colour[0])
+                    .collect()
+            })
+            .collect();
+        // The second placement has none, and takes the full ambient.
+        assert_eq!(
+            light,
+            [
+                [10, 11, 12, 0, 0, 0, 30, 31, 32],
+                [13, 14, 15, 0, 0, 0, 33, 34, 35]
+            ]
+        );
+        assert_eq!(batched.batches[0].geometry.light[3], NO_LIGHT);
+        for batch in &batched.batches {
+            assert_eq!(batch.parts, [(0, 0), (1, 3), (2, 6)]);
+        }
     }
 }

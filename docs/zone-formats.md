@@ -62,8 +62,14 @@ whatever its name: the original looks for the extension and never compares the
 name with the zone (`EQGraphicsDX9.dll` 0x10054d10). The one beside is version 2
 and the member version 1, and either in the other's place is refused. They hold
 the same records but for two things: version 2 gives every placement its own
-vertex colors, which are not drawn, and its first placement is the terrain's and
-places no model.
+vertex colors, and its first placement is the terrain's and places no model.
+
+Those colors are the light baked into the zone, one for each vertex of the mesh. In
+a zone of the other version they are lists of their own in the archive (`EQGP`,
+`.lit`), one named for the terrain and one for each placement. A list of another
+length than its mesh is dropped, as the original drops it (0x10052720). Where the
+ground has one, the zone is lit by the effects of an EQG
+([Zone lighting](zone-lighting.md#the-effects-of-an-eqg)).
 
 Its region volumes take their meaning from their tags by the same rules as a
 classic zone's regions, since the original reads both through one callback:
@@ -84,12 +90,13 @@ of a diffuse one (`Opaque_MaxTerrain.fx`, four fifths of Lavastorm's terrain) is
 drawn as the original's `RegionTerrain` effect draws it: each picture by the
 vertex's share of it, which the mesh keeps as its second texture coordinates,
 summed, doubled and multiplied by the coverage picture, whose own coordinates run
-at `e_fCoverageScale` times the others', and by the vertex's colour. That colour
-is taken as the 0x808080 the loader gives every vertex (0x10052720), which undoes
-the doubling; whether the baked `.LIT` colours replace it is not read. That this
-effect serves the material is inferred from its parameters, which match no
-other's. The ground takes light by
-the rule every other zone surface does (`blended_ground.rs`, `rich_light.wgsl`).
+at `e_fCoverageScale` times the others', and then by its light. The doubling is
+undone here: the ground of the original's Lavastorm is no brighter in pictures of it,
+which fits the 0x808080 the loader gives every vertex beside its baked colour
+(0x10052720) (inferred). That this effect serves the material is inferred from its
+parameters, which match no other's (`blended_ground.rs`, `rich_light.wgsl`). Where
+the ground has baked light, all of it but the lava is split by the squares of a grid 256
+units a side, so that each piece takes the lights near it.
 
 A surface whose picture is not in the archive is drawn a plain grey and named
 once in the log. The original looks only in the archive too, and draws the
@@ -99,8 +106,7 @@ Every other material is drawn with its diffuse picture alone. Its shader's name
 says how it meets the scene behind it, by the original's order of words
 (`EQGraphicsDX9.dll` 0x10016ab0): `Chroma` materials, such as leaves, are cut out
 by the picture's alpha, `Alpha` ones blend by it, `AddAlpha` ones add, and the
-rest are solid. The descriptor's static point lights are read. The view omits EQGP
-packed baked light and does not reproduce secondary-texture,
+rest are solid. The descriptor's static point lights are read. The view does not reproduce secondary-texture,
 normal-map or glow shader behavior. This is not complete original graphics
 support. None of these visual limitations changes the mandatory static
 collision or region admission checks. Collision-only and region reads do not

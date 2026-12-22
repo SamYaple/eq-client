@@ -28,6 +28,7 @@ fn zone() -> ZoneAsset {
         terrain_materials: Vec::new(),
         point_lights: Vec::new(),
         day_light: None,
+        sky_light: None,
         textures: COLORS
             .into_iter()
             .enumerate()
@@ -68,6 +69,7 @@ fn zone() -> ZoneAsset {
         object_lights_skipped: 0,
         pictureless: Vec::new(),
         layout: eq_client_assets::ZoneLayout::default(),
+        surface_light: eq_client_assets::SurfaceLight::default(),
         collision: Vec::new(),
     };
     for (index, x) in [0.0, 20.0, 600.0, 640.0].into_iter().enumerate() {
@@ -290,6 +292,7 @@ fn textured_zone(split: bool) -> ZoneAsset {
                 skip_frames: false,
             }),
             blend: None,
+            glows: false,
         });
     if split {
         let mut separate = zone.textures.clone();

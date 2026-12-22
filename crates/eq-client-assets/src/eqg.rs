@@ -11,12 +11,12 @@
 //! original terrain and actor paths. Zone EQGM corner order follows the
 //! original static-model plane construction; native GPU culling is not
 //! established by that read. Other choices remain inferred (6.498), including
-//! attachment winding, filename fallbacks and materials. A placement's own
-//! vertex colors, which a loose descriptor carries, are not drawn.
+//! attachment winding, filename fallbacks and materials.
 //! An ordinary EQG zone requires complete static geometry and supported
-//! regions. Its initial local view retains diffuse-only, opaque materials and omits
-//! EQGP packed baked samples: no complete graphics or shader parity is claimed.
+//! regions. Its view draws a material's diffuse picture or blended ground with
+//! the light baked into it: no complete graphics or shader parity is claimed.
 
+mod baked;
 #[cfg(test)]
 mod light_tests;
 mod lights;
@@ -25,12 +25,14 @@ mod regions;
 
 use crate::Archive;
 use crate::TextureIndex;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use glam::{EulerRot, Quat, Vec3};
 use libeq_eqg::mesh::{self, Mesh, MeshKind};
 use libeq_eqg::zone;
+
+use baked::Baked;
 
 use crate::{
     BlendOpacity, GroundBlend, LoadError, MaterialMode, ObjectMaterial, TerrainMaterial, ZoneAsset,
@@ -117,6 +119,7 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         terrain_materials: Vec::new(),
         point_lights: lights::from_descriptor(&descriptor, short_name)?,
         day_light: crate::lighting::day_light(eq_directory),
+        sky_light: None,
         textures: Vec::new(),
         models: Vec::new(),
         objects: Vec::new(),
@@ -125,11 +128,14 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         object_lights_skipped: 0,
         pictureless: Vec::new(),
         layout: crate::ZoneLayout::default(),
+        surface_light: crate::SurfaceLight::default(),
         collision: Vec::new(),
     };
+    let baked = Baked::new(&descriptor);
     // Each of the descriptor's models, as a model of the asset's when it is
     // one, the terrain's meshes drawn in place.
     let mut models: Vec<Option<usize>> = Vec::with_capacity(descriptor.models.len());
+    let mut corners = Vec::new();
     for name in &descriptor.models {
         let Some(offset) = name else {
             models.push(None);
@@ -151,19 +157,13 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
         asset.report(&staged.pictureless);
         match mesh.kind {
             MeshKind::Terrain => {
-                asset
-                    .terrain_materials
-                    .extend(staged.blends.into_iter().map(|blend| TerrainMaterial {
-                        double_sided: false,
-                        animation: None,
-                        blend,
-                    }));
-                asset.primitives.extend(staged.primitives);
-                asset.collision.extend(staged.collision);
+                let light = baked.ground(&mut archive, &file_name, mesh.vertices.len())?;
+                asset.lay_ground(staged, light.as_deref());
                 models.push(None);
             }
             MeshKind::Model => {
                 models.push(Some(asset.models.len()));
+                corners.push((mesh.vertices.len(), staged.corners));
                 asset.models.push(ZoneModel {
                     name: file_name,
                     materials: staged
@@ -193,15 +193,18 @@ fn read(eq_directory: &Path, short_name: &str) -> Result<ZoneAsset, LoadError> {
             asset.objects_unplaced += 1;
             continue;
         };
+        let (vertices, corners) = &corners[model];
+        let light = baked.placed(&mut archive, placement, *vertices)?;
         asset.objects.push(ZoneObject {
             model,
             translation: render(placement.position),
             rotation: placement_rotation(placement.rotation),
             scale: [placement.scale; 3],
-            light: None,
+            light: light.map(|light| by_corner(&light, corners)),
         });
     }
     asset.textures = textures;
+    asset.finish_light(eq_directory);
     Ok(asset)
 }
 
@@ -390,17 +393,17 @@ enum MeshUse {
 }
 
 impl MeshUse {
-    /// How a material meets the scene behind it. An attachment's stays solid.
-    fn material_mode(
+    /// The name of a material's shader, by which it is drawn. An attachment is
+    /// drawn solid whatever its shader.
+    fn shader<'a>(
         self,
-        mesh: &Mesh<'_>,
+        mesh: &'a Mesh<'_>,
         material: &mesh::Material,
-    ) -> Result<MaterialMode, mesh::ParseError> {
-        let shader = match (self, material.shader_offset) {
-            (Self::Zone, Some(offset)) => Some(mesh.string(offset)?),
-            _ => None,
-        };
-        Ok(material_mode(shader))
+    ) -> Result<Option<&'a [u8]>, mesh::ParseError> {
+        match (self, material.shader_offset) {
+            (Self::Zone, Some(offset)) => mesh.string(offset).map(Some),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -410,6 +413,13 @@ struct Staged {
     primitives: Vec<ZonePrimitive>,
     /// What each primitive's own picture is blended with, if anything.
     blends: Vec<Option<GroundBlend>>,
+    /// Whether each primitive is lava, which shows its glow whatever the
+    /// light: the original lights it only where its picture is opaque
+    /// (`RegionLava`), which little of it is.
+    glows: Vec<bool>,
+    /// The mesh's own vertex behind each vertex of the primitives, one
+    /// primitive after another.
+    corners: Vec<u32>,
     collision: Vec<[[f32; 3]; 3]>,
     /// The drawn materials no picture was found for.
     pictureless: Vec<String>,
@@ -467,21 +477,20 @@ impl Staged {
         textures: &mut Vec<ZoneTexture>,
         texture_indices: &mut TextureIndex,
     ) -> Result<Self, Failure> {
-        let mut by_material: Vec<Option<(ZonePrimitive, Vec<[f32; 2]>)>> =
-            std::iter::repeat_with(|| None)
-                .take(if mode == crate::Textures::Realize {
-                    mesh.materials.len()
-                } else {
-                    0
-                })
-                .collect();
+        let mut by_material: Vec<Option<Faces>> = std::iter::repeat_with(|| None)
+            .take(if mode == crate::Textures::Realize {
+                mesh.materials.len()
+            } else {
+                0
+            })
+            .collect();
         let mut collision = Vec::new();
         for triangle in &mesh.triangles {
             // The reader keeps every index within the mesh's vertices.
             let corners = triangle.vertex_indices.map(|index| {
                 usize::try_from(index)
                     .ok()
-                    .and_then(|index| mesh.vertices.get(index))
+                    .and_then(|at| Some((index, mesh.vertices.get(at)?)))
             });
             let [Some(a), Some(b), Some(c)] = corners else {
                 continue;
@@ -496,7 +505,7 @@ impl Staged {
                 (MeshKind::Model, _, _) => eq_client_axes::wld_triangle([a, b, c]),
             };
             if triangle.flags & PASSABLE == 0 {
-                collision.push(corners.map(|vertex| render(vertex.position)));
+                collision.push(corners.map(|(_, vertex)| render(vertex.position)));
             }
             // A triangle with no material of the mesh's is a solid alone.
             let Some(slot) = usize::try_from(triangle.material_index)
@@ -505,24 +514,25 @@ impl Staged {
             else {
                 continue;
             };
-            let (primitive, shares) = slot.get_or_insert_with(|| (faceless(), Vec::new()));
-            for vertex in corners {
-                let index = u32::try_from(primitive.positions.len()).unwrap_or(u32::MAX);
-                primitive.positions.push(render(vertex.position));
-                primitive.normals.push(render(vertex.normal));
-                primitive.texture_coordinates.push(vertex.uv0);
-                primitive.indices.push(index);
-                shares.extend(vertex.uv1);
-            }
+            slot.get_or_insert_with(Faces::none).add(corners);
         }
         let mut primitives = Vec::new();
         let mut blends = Vec::new();
+        let mut glows = Vec::new();
+        let mut corners = Vec::new();
         let mut pictureless = Vec::new();
-        for (material, primitive) in mesh.materials.iter().zip(by_material) {
-            let Some((mut primitive, shares)) = primitive else {
+        for (material, faces) in mesh.materials.iter().zip(by_material) {
+            let Some(Faces {
+                mut primitive,
+                shares,
+                corners: drawn,
+            }) = faces
+            else {
                 continue;
             };
-            primitive.material_mode = usage.material_mode(mesh, material)?;
+            let shader = usage.shader(mesh, material)?;
+            primitive.material_mode = material_mode(shader);
+            glows.push(named_for(shader, b"Lava"));
             let mut load = |property| -> Result<Option<usize>, Failure> {
                 let Some(name) = picture(mesh, material, property)? else {
                     return Ok(None);
@@ -557,17 +567,144 @@ impl Staged {
             }
             primitives.push(primitive);
             blends.push(blend);
+            corners.extend(drawn);
         }
         Ok(Self {
             primitives,
             blends,
+            glows,
+            corners,
             collision,
             pictureless,
         })
     }
+
+    /// Splits the ground by the squares of a grid, all but its lava, which
+    /// takes no light. A material's faces span the zone, while a draw takes
+    /// the few lights nearest to it: the original draws them by region.
+    fn split(&mut self) {
+        let whole = std::mem::take(&mut self.primitives);
+        let blends = std::mem::take(&mut self.blends);
+        let glows = std::mem::take(&mut self.glows);
+        for ((primitive, blend), glows) in whole.into_iter().zip(blends).zip(glows) {
+            if glows {
+                self.primitives.push(primitive);
+                self.blends.push(blend);
+                self.glows.push(true);
+                continue;
+            }
+            for corners in squares(&primitive) {
+                self.primitives.push(primitive.only(&corners));
+                self.blends.push(blend.as_ref().map(|blend| GroundBlend {
+                    shares: picked(&blend.shares, &corners),
+                    ..*blend
+                }));
+                self.glows.push(false);
+            }
+        }
+    }
+
+    /// Gives the primitives the light baked into the mesh's vertices.
+    fn bake(&mut self, light: &[[u8; 4]]) {
+        let mut corners = by_corner(light, &self.corners).into_iter();
+        for (primitive, glows) in self.primitives.iter_mut().zip(&self.glows) {
+            let light: Vec<_> = corners.by_ref().take(primitive.positions.len()).collect();
+            if !glows {
+                primitive.light = light;
+            }
+        }
+    }
+}
+
+/// The baked colour of ground without a list.
+const UNLISTED: [u8; 4] = [0x1f, 0x1f, 0x1f, 0];
+
+/// The side of a square the ground is split by, in world units: what a
+/// terrain mesh of a classic zone is merged by, and so a draw's usual size.
+const SQUARE: f32 = 256.0;
+
+/// The vertices of a primitive's triangles by the square of the ground each
+/// triangle's middle is in. Each vertex belongs to one triangle.
+fn squares(primitive: &ZonePrimitive) -> impl Iterator<Item = Vec<usize>> {
+    let mut squares: BTreeMap<[i32; 2], Vec<usize>> = BTreeMap::new();
+    for triangle in primitive.indices.as_chunks::<3>().0 {
+        let corners = triangle.map(|corner| corner as usize);
+        #[allow(clippy::cast_possible_truncation)] // Zone coordinates.
+        let square = [0, 2].map(|axis| {
+            let sum: f32 = corners
+                .iter()
+                .map(|corner| primitive.positions[*corner][axis])
+                .sum();
+            (sum / 3.0 / SQUARE).floor() as i32
+        });
+        squares.entry(square).or_default().extend(corners);
+    }
+    squares.into_values()
+}
+
+/// These of a list.
+fn picked<T: Copy>(all: &[T], at: &[usize]) -> Vec<T> {
+    at.iter().map(|index| all[*index]).collect()
+}
+
+impl ZonePrimitive {
+    /// The primitive with these corners of its triangles alone.
+    fn only(&self, corners: &[usize]) -> Self {
+        Self {
+            positions: picked(&self.positions, corners),
+            normals: picked(&self.normals, corners),
+            texture_coordinates: picked(&self.texture_coordinates, corners),
+            indices: (0..).take(corners.len()).collect(),
+            texture: self.texture,
+            material_mode: self.material_mode,
+            light: picked(&self.light, corners),
+        }
+    }
+}
+
+/// The light baked into a mesh's vertices, for each vertex drawn from it.
+fn by_corner(light: &[[u8; 4]], corners: &[u32]) -> Vec<[u8; 4]> {
+    // The reader keeps every index within the mesh's vertices, and a list
+    // has one colour for each.
+    let at = |corner: &u32| light[*corner as usize];
+    corners.iter().map(at).collect()
 }
 
 impl ZoneAsset {
+    /// Adds the zone's ground, with the light baked into its mesh's vertices.
+    fn lay_ground(&mut self, mut ground: Staged, light: Option<&[[u8; 4]]>) {
+        if let Some(light) = light {
+            ground.bake(light);
+            ground.split();
+            self.surface_light = crate::SurfaceLight::Eqg;
+        }
+        let materials = ground.blends.into_iter().zip(ground.glows);
+        self.terrain_materials
+            .extend(materials.map(|(blend, glows)| TerrainMaterial {
+                double_sided: false,
+                animation: None,
+                blend,
+                glows,
+            }));
+        self.primitives.extend(ground.primitives);
+        self.collision.extend(ground.collision);
+    }
+
+    /// Completes the light of a zone whose ground has it baked in, once all of
+    /// it is read: its sky's colours, and the original's dark grey for a
+    /// ground mesh without a list of its own (`EQGraphicsDX9.dll` 0x10021260).
+    fn finish_light(&mut self, eq_directory: &Path) {
+        if self.surface_light != crate::SurfaceLight::Eqg {
+            return;
+        }
+        self.sky_light = crate::lighting::sky_light(eq_directory, &self.short_name);
+        for (primitive, material) in self.primitives.iter_mut().zip(&self.terrain_materials) {
+            if primitive.light.is_empty() && !material.glows {
+                primitive.light = vec![UNLISTED; primitive.positions.len()];
+            }
+        }
+    }
+
     /// Keeps each pictureless material once: many meshes share one.
     fn report(&mut self, materials: &[String]) {
         for material in materials {
@@ -578,16 +715,45 @@ impl ZoneAsset {
     }
 }
 
-/// A solid surface with no faces yet.
-fn faceless() -> ZonePrimitive {
-    ZonePrimitive {
-        positions: Vec::new(),
-        normals: Vec::new(),
-        texture_coordinates: Vec::new(),
-        indices: Vec::new(),
-        texture: None,
-        material_mode: MaterialMode::Opaque,
-        light: Vec::new(),
+/// The faces of one of a mesh's materials.
+struct Faces {
+    primitive: ZonePrimitive,
+    /// Each vertex's shares of the two pictures its ground may blend.
+    shares: Vec<[f32; 2]>,
+    /// As [`Staged::corners`].
+    corners: Vec<u32>,
+}
+
+impl Faces {
+    /// A solid surface with no faces yet.
+    const fn none() -> Self {
+        Self {
+            primitive: ZonePrimitive {
+                positions: Vec::new(),
+                normals: Vec::new(),
+                texture_coordinates: Vec::new(),
+                indices: Vec::new(),
+                texture: None,
+                material_mode: MaterialMode::Opaque,
+                light: Vec::new(),
+            },
+            shares: Vec::new(),
+            corners: Vec::new(),
+        }
+    }
+
+    /// Adds one, by its corners' vertices and their places in the mesh.
+    fn add(&mut self, corners: [(u32, &mesh::Vertex); 3]) {
+        let primitive = &mut self.primitive;
+        for (corner, vertex) in corners {
+            let index = u32::try_from(primitive.positions.len()).unwrap_or(u32::MAX);
+            primitive.positions.push(render(vertex.position));
+            primitive.normals.push(render(vertex.normal));
+            primitive.texture_coordinates.push(vertex.uv0);
+            primitive.indices.push(index);
+            self.shares.extend(vertex.uv1);
+            self.corners.push(corner);
+        }
     }
 }
 
@@ -638,8 +804,7 @@ fn named(mesh: &Mesh<'_>, material: &mesh::Material) -> Result<String, mesh::Par
 /// texture's alpha, `Alpha` blends by it and `AddAlpha` adds (0x1006e240,
 /// 0x10074a80). `Opaque` is no word it knows, only what is left.
 fn material_mode(shader: Option<&[u8]>) -> MaterialMode {
-    let says =
-        |word: &[u8]| shader.is_some_and(|name| name.windows(word.len()).any(|part| part == word));
+    let says = |word| named_for(shader, word);
     if [&b"Water"[..], b"Terrain", b"Lava"].into_iter().any(says) {
         MaterialMode::Opaque
     } else if says(b"AddAlpha") {
@@ -651,6 +816,11 @@ fn material_mode(shader: Option<&[u8]>) -> MaterialMode {
     } else {
         MaterialMode::Opaque
     }
+}
+
+/// Whether a shader's name holds a word.
+fn named_for(shader: Option<&[u8]>, word: &[u8]) -> bool {
+    shader.is_some_and(|name| name.windows(word.len()).any(|part| part == word))
 }
 
 /// The value of a material's property of this name and kind, if it has one.
@@ -709,6 +879,7 @@ mod tests {
     use libeq::pfs::PfsWriter;
     use std::io::Cursor;
 
+    mod baked_light;
     mod ordinary_loading;
     mod zone_models;
 

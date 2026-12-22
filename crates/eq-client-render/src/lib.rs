@@ -27,6 +27,7 @@ pub use eq_client_world::scene_collision::{
     SpotVerdict, check_select_spot, propose_select_spot, select_spot_main_island, select_spot_mesh,
     zone_collision,
 };
+use eq_client_world::zone_light::Effect;
 use gpu_assets::{create_material, create_render_primitives, create_texture_images};
 use motion::PlayerBody;
 use scene_collision::{
@@ -896,14 +897,27 @@ fn spawn_static_zone(
         .collect();
     let mut lights =
         lighting::SceneLights::new(zone.short_name, zone.point_lights, zone.day_light.as_ref());
+    lights.surface_light = zone.surface_light;
+    lights.sky = zone.sky_light;
+    let eqg = zone.surface_light == eq_client_assets::SurfaceLight::Eqg;
+    // A placed model's effect, by where it stands.
+    let model_effect = |at| {
+        if eqg {
+            Effect::Model(at)
+        } else {
+            Effect::Region
+        }
+    };
     // Each drawn terrain primitive's vertices and baked light, in the order
     // the draws come back.
     let lit_terrain: Vec<_> = zone
         .primitives
         .iter()
-        .filter(|primitive| gpu_assets::drawn(primitive))
-        .map(|primitive| {
+        .enumerate()
+        .filter(|(_, primitive)| gpu_assets::drawn(primitive))
+        .map(|(index, primitive)| {
             let count = primitive.positions.len();
+            let material = zone.terrain_materials.get(index);
             let light = if primitive.light.len() == count {
                 primitive.light.clone()
             } else {
@@ -914,6 +928,7 @@ fn spawn_static_zone(
                 primitive.positions.clone(),
                 primitive.normals.clone(),
                 primitive.material_mode,
+                eqg && material.is_some_and(|material| material.glows),
             )
         })
         .collect();
@@ -924,7 +939,7 @@ fn spawn_static_zone(
         &texture_images,
         (meshes, materials),
     );
-    for (((draw, (light, positions, normals, mode)), surface), ground) in terrain
+    for (((draw, (light, positions, normals, mode, glows)), surface), ground) in terrain
         .into_iter()
         .zip(lit_terrain)
         .zip(surfaces)
@@ -938,7 +953,12 @@ fn spawn_static_zone(
             offset: draw.offset,
             light,
             placed_at,
-            additive: mode == MaterialMode::Additive,
+            effect: if eqg && ground.is_some() {
+                Effect::Ground
+            } else {
+                Effect::Region
+            },
+            additive: glows || mode == MaterialMode::Additive,
         });
         if !draw.spawn {
             continue;
@@ -1008,6 +1028,7 @@ fn spawn_static_zone(
                         vec![static_batch::NO_LIGHT; source.positions.len()]
                     },
                     placed_at: None,
+                    effect: model_effect([0.0; 3]),
                     additive: source.material_mode == MaterialMode::Additive,
                 });
             }
@@ -1045,12 +1066,31 @@ fn spawn_static_zone(
                 let placed_at = (normals.len() == positions.len()
                     && light.len() == positions.len())
                 .then_some((positions, normals));
-                if placed_at.is_some() {
+                if let Some((positions, normals)) = placed_at.as_ref().filter(|_| eqg) {
+                    // Each placement takes lights of its own.
+                    let ends = batch.parts.iter().skip(1).map(|(_, start)| *start);
+                    for (&(object, start), end) in batch.parts.iter().zip(ends.chain([light.len()]))
+                    {
+                        let part = start..end;
+                        lights.meshes.push(lighting::LitMesh {
+                            offset: start,
+                            mesh: mesh.clone(),
+                            light: light[part.clone()].to_vec(),
+                            placed_at: Some((
+                                positions[part.clone()].to_vec(),
+                                normals[part].to_vec(),
+                            )),
+                            effect: model_effect(zone.objects[object].translation),
+                            additive: false,
+                        });
+                    }
+                } else if placed_at.is_some() {
                     lights.meshes.push(lighting::LitMesh {
                         offset: 0,
                         mesh: mesh.clone(),
                         light,
                         placed_at,
+                        effect: Effect::Region,
                         additive: false,
                     });
                 } else {
@@ -1071,12 +1111,9 @@ fn spawn_static_zone(
                 let transform = object_transform(object);
                 // A placement with a light of its own gets its own mesh, so
                 // its colours are its own.
-                let source = &drawn_models[object.model][primitive];
-                if object
-                    .light
-                    .as_ref()
-                    .is_some_and(|light| light.len() == source.positions.len())
-                {
+                let model = &drawn_models[object.model];
+                let source = &model[primitive];
+                if let Some(light) = static_batch::own_lights(object, model)[primitive] {
                     let matrix = transform.to_matrix();
                     let positions = source
                         .positions
@@ -1099,9 +1136,10 @@ fn spawn_static_zone(
                     lights.meshes.push(lighting::LitMesh {
                         offset: 0,
                         mesh: mesh.clone(),
-                        light: static_batch::placement_light(object, source),
+                        light: light.to_vec(),
                         placed_at: (normals.len() == source.positions.len())
                             .then_some((positions, normals)),
+                        effect: model_effect(object.translation),
                         additive: source.material_mode == MaterialMode::Additive,
                     });
                 }

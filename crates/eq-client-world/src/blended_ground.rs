@@ -23,6 +23,7 @@ use bevy::{
     shader::ShaderRef,
 };
 use eq_client_assets::{GroundBlend, MaterialMode};
+use std::collections::HashMap;
 
 /// A terrain material wearing the blend.
 pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundLook>;
@@ -148,26 +149,35 @@ pub fn dress(
             material.extension.params.light = BaseLightUniform::from(&BaseLight::plain(limits));
         }
     }
+    // Pieces of one ground, dressed together, share a material.
+    let mut looks: HashMap<_, Handle<GroundMaterial>> = HashMap::new();
     for (entity, mut ground, material) in &mut undressed {
         let Some(source) = standard.get(&material.0) else {
             continue;
         };
         let [second, coverage] = ground.pictures.clone();
-        let look = materials.add(GroundMaterial {
-            base: lit_base(source, &tuning),
-            extension: GroundLook {
-                params: GroundParams {
-                    light: BaseLightUniform::from(&BaseLight::plain(limits)),
-                    scale: Vec4::new(ground.scale, 0.0, 0.0, 0.0),
+        let key = (
+            material.0.id(),
+            [second.id(), coverage.id()],
+            ground.scale.to_bits(),
+        );
+        let look = looks.entry(key).or_insert_with(|| {
+            materials.add(GroundMaterial {
+                base: lit_base(source, &tuning),
+                extension: GroundLook {
+                    params: GroundParams {
+                        light: BaseLightUniform::from(&BaseLight::plain(limits)),
+                        scale: Vec4::new(ground.scale, 0.0, 0.0, 0.0),
+                    },
+                    second,
+                    coverage,
                 },
-                second,
-                coverage,
-            },
+            })
         });
         ground.plain = Some(material.0.clone());
         commands
             .entity(entity)
-            .insert(MeshMaterial3d(look))
+            .insert(MeshMaterial3d(look.clone()))
             .remove::<MeshMaterial3d<StandardMaterial>>();
     }
 }

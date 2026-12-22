@@ -9,13 +9,10 @@ use glam::Vec3;
 use libeq_eqg::{mesh::MeshKind, zone};
 
 use super::{
-    Descriptor, Failure, Staged, actors, lights, mesh, placement_rotation, regions, render,
-    unreadable,
+    Descriptor, Failure, Staged, actors, baked::Baked, by_corner, lights, mesh, placement_rotation,
+    regions, render, unreadable,
 };
-use crate::{
-    LoadError, ObjectMaterial, TerrainMaterial, Textures, ZoneAsset, ZoneModel, ZoneObject,
-    ZoneTexture,
-};
+use crate::{LoadError, ObjectMaterial, Textures, ZoneAsset, ZoneModel, ZoneObject, ZoneTexture};
 
 #[derive(Clone, Copy)]
 enum Definition {
@@ -30,6 +27,10 @@ struct Read<'a> {
     asset: ZoneAsset,
     definitions: BTreeMap<String, Definition>,
     bounds: Vec<(Vec3, Vec3)>,
+    baked: Baked<'a, 'a>,
+    /// How many vertices each model's mesh has, and the one behind each
+    /// vertex drawn from it.
+    corners: Vec<(usize, Vec<u32>)>,
     textures: Vec<ZoneTexture>,
     texture_indices: crate::TextureIndex,
     roots: usize,
@@ -97,12 +98,18 @@ pub(super) fn read(
             .ok_or_else(|| unreadable(name, &"undefined placement model"))?;
         validate::placement(placement, name)?;
         if let Definition::Model(model) = *definition {
+            let (vertices, corners) = &read.corners[model];
+            let light = (mode == Textures::Realize)
+                .then(|| read.baked.placed(&mut read.archive, placement, *vertices))
+                .transpose()?
+                .flatten()
+                .map(|light| by_corner(&light, corners));
             let object = ZoneObject {
                 model,
                 translation: render(placement.position),
                 rotation: placement_rotation(placement.rotation),
                 scale: [placement.scale; 3],
-                light: None,
+                light,
             };
             validate::placed_bounds(&object, read.bounds[model], name)?;
             read.asset.objects.push(object);
@@ -110,6 +117,7 @@ pub(super) fn read(
         // EQGT is a raw world root, not an unplaced or missing actor.
     }
     read.asset.textures = read.textures;
+    read.asset.finish_light(directory);
     Ok(read.asset)
 }
 
@@ -117,7 +125,7 @@ impl<'a> Read<'a> {
     fn new(
         name: &'a str,
         archive: Archive,
-        descriptor: &zone::Zone<'_>,
+        descriptor: &'a zone::Zone<'a>,
         mode: Textures,
         directory: &Path,
         texture_indices: crate::TextureIndex,
@@ -139,6 +147,7 @@ impl<'a> Read<'a> {
             day_light: (mode == Textures::Realize)
                 .then(|| crate::lighting::day_light(directory))
                 .flatten(),
+            sky_light: None,
             textures: Vec::new(),
             models: Vec::new(),
             objects: Vec::new(),
@@ -147,6 +156,7 @@ impl<'a> Read<'a> {
             object_lights_skipped: 0,
             pictureless: Vec::new(),
             layout: crate::ZoneLayout::default(),
+            surface_light: crate::SurfaceLight::default(),
             collision: Vec::new(),
         };
         Ok(Self {
@@ -156,6 +166,8 @@ impl<'a> Read<'a> {
             asset,
             definitions: BTreeMap::new(),
             bounds: Vec::new(),
+            baked: Baked::new(descriptor),
+            corners: Vec::new(),
             textures: Vec::new(),
             texture_indices,
             roots: 0,
@@ -191,15 +203,14 @@ impl<'a> Read<'a> {
                     ));
                 }
                 self.roots += 1;
-                self.asset
-                    .terrain_materials
-                    .extend(staged.blends.into_iter().map(|blend| TerrainMaterial {
-                        double_sided: false,
-                        animation: None,
-                        blend,
-                    }));
-                self.asset.primitives.extend(staged.primitives);
-                self.asset.collision.extend(staged.collision);
+                let light = (self.mode == Textures::Realize)
+                    .then(|| {
+                        self.baked
+                            .ground(&mut self.archive, file, mesh.vertices.len())
+                    })
+                    .transpose()?
+                    .flatten();
+                self.asset.lay_ground(staged, light.as_deref());
                 Definition::Root
             }
             MeshKind::Model => {
@@ -212,6 +223,7 @@ impl<'a> Read<'a> {
                 }
                 let index = self.asset.models.len();
                 self.bounds.push(bounds);
+                self.corners.push((mesh.vertices.len(), staged.corners));
                 self.asset.models.push(ZoneModel {
                     name: key,
                     materials: staged

@@ -1,5 +1,6 @@
 //! The installed zone's placed point lights, and the installed
 //! program's day light tables.
+pub use crate::sky_light::{SkyLight, sky_light};
 use glam::Vec3;
 use libeq::wld::parser::{PointLight, WldDoc};
 use std::{
@@ -64,6 +65,41 @@ pub struct DayLight {
     pub ambient: [[f32; 3]; 24],
     /// The sun's grey (0x4437e5).
     pub sun: [f32; 24],
+}
+
+/// The colours of a day's light at one time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Daytime {
+    /// The zone ambient.
+    pub ambient: [f32; 3],
+    /// The sun's.
+    pub sun: [f32; 3],
+    /// The moon's.
+    pub moon: [f32; 3],
+    /// The fog's, where a sky gives one; the program's tables have none.
+    pub fog: Option<[f32; 3]>,
+}
+
+impl DayLight {
+    /// The light at a minute after 12 AM, an hour's row moving toward the next
+    /// by the minute.
+    #[must_use]
+    pub fn at(&self, minute: u16) -> Daytime {
+        let minute = minute % (24 * 60);
+        let hour = usize::from(minute / 60);
+        let part = f32::from(minute % 60) / 60.0;
+        let hourly = |row: &dyn Fn(usize) -> f32| {
+            let (from, to) = (row(hour), row((hour + 1) % 24));
+            (from + (to - from) * part).min(1.0)
+        };
+        let sun = [hourly(&|hour| self.sun[hour]); 3];
+        Daytime {
+            ambient: std::array::from_fn(|channel| hourly(&|hour| self.ambient[hour][channel])),
+            sun,
+            moon: sun,
+            fog: None,
+        }
+    }
 }
 
 /// The Titanium program's sun table, 24 floats.

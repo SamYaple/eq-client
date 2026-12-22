@@ -46,6 +46,19 @@ impl BaseInputs {
             }),
         }
     }
+
+    /// The same without the halving, as an EQG's own effects take them.
+    fn whole(self) -> Self {
+        let whole = |rgb: [f32; 3]| rgb.map(|channel| channel * 2.0);
+        Self {
+            ambient: whole(self.ambient),
+            special: whole(self.special),
+            sun: self.sun.map(|sun| Sunlight {
+                rgb: whole(sun.rgb),
+                ..sun
+            }),
+        }
+    }
 }
 
 /// The light a vertex with baked light `baked` (RGB, and the alpha that
@@ -92,6 +105,88 @@ impl PassLight {
             .sum()
     }
 }
+
+/// Which of the engine's effects draws a mesh, and so how its vertices are
+/// lit. A classic zone draws by the first alone; an EQG with light baked into
+/// its ground has the others too (`docs/zone-lighting.md`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Effect {
+    /// `RegionC1`: the sums of [`base_light`] and [`point_light`].
+    #[default]
+    Region,
+    /// `RegionTerrain`, the ground blended from two pictures: its baked
+    /// colour multiplies the light besides adding a little to it.
+    Ground,
+    /// `SModelC1`, an EQG's placed models, and where the placement stands:
+    /// that point decides which lights it takes (0x1000bb70).
+    Model([f32; 3]),
+}
+
+impl Effect {
+    /// The light a vertex sums before point lights.
+    ///
+    /// The ground and the models take the program's ambient, floor and sun
+    /// whole: pictures of the original's Lavastorm fit that, by day and by
+    /// night, and not the halves [`BaseInputs`] holds for `RegionC1`.
+    #[must_use]
+    pub fn base_light(
+        self,
+        baked: [u8; 4],
+        inputs: BaseInputs,
+        normal: Option<[f32; 3]>,
+    ) -> [f32; 3] {
+        // How much of the baked colour is light of its own, and how strongly
+        // the ambient counts.
+        let (own, ambient) = match self {
+            Self::Region => return base_light(baked, inputs, normal),
+            Self::Ground => (0.2, 2.0),
+            Self::Model(_) => (1.0, 1.0),
+        };
+        let inputs = inputs.whole();
+        let weight = f32::from(baked[3]) / 255.0;
+        let sun = inputs.sun.zip(normal).map_or([0.0; 3], |(sun, normal)| {
+            let facing: f32 = sun.toward.iter().zip(normal).map(|(a, b)| a * b).sum();
+            sun.rgb.map(|channel| channel * facing.max(0.0))
+        });
+        std::array::from_fn(|channel| {
+            f32::from(baked[channel]) / 255.0 * own
+                + inputs.special[channel]
+                + (inputs.ambient[channel] * ambient + sun[channel]) * weight
+        })
+    }
+
+    /// What the light in `slot` adds at a vertex: outside `RegionC1` every
+    /// slot falls off with distance.
+    #[must_use]
+    pub fn point_light(
+        self,
+        slot: usize,
+        light: &PassLight,
+        at: [f32; 3],
+        normal: [f32; 3],
+    ) -> [f32; 3] {
+        let slot = if self == Self::Region { slot } else { 0 };
+        point_light(slot, light, at, normal)
+    }
+
+    /// The colour the texture is multiplied by, as [`vertex_colour`]; the
+    /// ground's is the light times its baked colour, beside the grey its
+    /// shader gives ground without one (`rich_light.wgsl`), so it can pass 1.
+    #[must_use]
+    pub fn vertex_colour(self, light: [f32; 3], baked: [u8; 4]) -> [f32; 4] {
+        if self != Self::Ground {
+            return vertex_colour(light);
+        }
+        let [red, green, blue] = std::array::from_fn(|channel| {
+            linear(light[channel].clamp(0.0, 1.0) * f32::from(baked[channel]) / GROUND_GREY)
+        });
+        [red, green, blue, 1.0]
+    }
+}
+
+/// The grey the ground's shader draws it by, of 255: 0x808080, the colour of
+/// ground that has none baked in. It undoes the effect's doubling.
+const GROUND_GREY: f32 = 128.0;
 
 /// How many point lights a draw takes: the first three of its list
 /// (0x100756e0).
@@ -291,5 +386,96 @@ mod tests {
             }
         }
         assert!(worst <= GAMMA_ERROR, "worst {worst}");
+    }
+
+    /// On the display's 0-255 scale, as the engine writes it.
+    fn shown(texture: [f32; 3], colour: [f32; 4]) -> [f32; 3] {
+        let gamma = |linear: f32| {
+            if linear <= 0.003_130_8 {
+                linear * 12.92
+            } else {
+                1.055 * linear.powf(1.0 / 2.4) - 0.055
+            }
+        };
+        std::array::from_fn(|channel| texture[channel] * gamma(colour[channel]))
+    }
+
+    #[test]
+    fn the_ground_is_lit_as_the_original_s_pictures_of_lavastorm_show_it() {
+        // The mean of the rock there, by its coverage, and about the baked
+        // colour round the arrival.
+        let rock = [104.0, 91.0, 86.0];
+        let baked = [60, 60, 60, 113];
+        let lit = |ambient| {
+            let inputs = BaseInputs::new(ambient, [0.08; 3], None);
+            let light = Effect::Ground.base_light(baked, inputs, None);
+            shown(rock, Effect::Ground.vertex_colour(light, baked))
+        };
+        let near = |shown: [f32; 3], seen: [f32; 3]| {
+            shown.iter().zip(seen).all(|(a, b)| (a - b).abs() < 5.0)
+        };
+        // Noon, (47, 42, 39), and midnight away from any carried light,
+        // (7, 10, 15).
+        assert!(
+            near(lit([0.9; 3]), [47.0, 42.0, 39.0]),
+            "{:?}",
+            lit([0.9; 3])
+        );
+        let night = lit([0.08, 0.08, 76.0 / 255.0]);
+        assert!(near(night, [7.0, 10.0, 15.0]), "{night:?}");
+    }
+
+    #[test]
+    fn the_ground_s_baked_colour_tints_all_its_light() {
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], None);
+        let baked = [255, 51, 0, 51];
+        // Full weight on 0.2 of its own, the floor, and twice the ambient by
+        // the alpha of 0.2.
+        let light = Effect::Ground.base_light(baked, inputs, None);
+        assert!(close(light, [0.48, 0.32, 0.28]), "{light:?}");
+        let colour = Effect::Ground.vertex_colour(light, baked);
+        assert!(close(
+            [colour[0], colour[1], colour[2]],
+            [
+                linear(0.48 * 255.0 / 128.0),
+                linear(0.32 * 51.0 / 128.0),
+                0.0
+            ]
+        ));
+        // Past full light only the baked colour is left, up to twice over.
+        let colour = Effect::Ground.vertex_colour([3.0; 3], baked);
+        assert!(close(
+            [colour[0], colour[1], colour[2]],
+            [linear(255.0 / 128.0), linear(51.0 / 128.0), 0.0]
+        ));
+    }
+
+    #[test]
+    fn a_placed_model_adds_every_light_by_distance_to_its_own() {
+        let up = [0.0, 1.0, 0.0];
+        let sun = Sunlight {
+            rgb: [1.0; 3],
+            toward: up,
+        };
+        let inputs = BaseInputs::new([0.5; 3], [0.08; 3], Some(sun));
+        let model = Effect::Model([0.0; 3]);
+        let light = model.base_light([51, 0, 0, 51], inputs, Some(up));
+        assert!(close(light, [0.58, 0.38, 0.38]), "{light:?}");
+        // Its third light fades as the others do; a region's never does.
+        let lamp = PassLight {
+            position: [0.0, 10.0, 0.0],
+            radius: 20.0,
+            rgb: [1.0, 0.5, 0.0],
+        };
+        for slot in 0..SLOTS {
+            for effect in [model, Effect::Ground] {
+                let add = effect.point_light(slot, &lamp, [0.0; 3], up);
+                assert!(close(add, [0.2, 0.1, 0.0]));
+            }
+        }
+        assert!(close(
+            Effect::Region.point_light(2, &lamp, [0.0; 3], up),
+            [1.0, 0.5, 0.0]
+        ));
     }
 }

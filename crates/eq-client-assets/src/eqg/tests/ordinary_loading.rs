@@ -594,3 +594,34 @@ fn zone_pack_changes_only_requested_eqg_images_and_leaves_solids_on_stock_files(
     let image = &whole.textures[whole.primitives[0].texture.unwrap()];
     assert_eq!(&image.rgba8[..4], [9, 8, 7, 255]);
 }
+
+#[test]
+fn ordinary_bazaar_reads_its_baked_light_for_the_scene_alone() {
+    let (descriptor, model) = (ordinary_descriptor(), mesh(*b"EQGM"));
+    let light = |red: u8| {
+        let mut bytes = b"EQGP".to_vec();
+        words(&mut bytes, &[4]);
+        bytes.extend((0..4).flat_map(|vertex| [0, 0, red + vertex, 9]));
+        bytes
+    };
+    let dir = install(&[
+        ("bazaar.zon", &descriptor),
+        ("root.ter", &mesh(*b"EQGT")),
+        ("bench.mod", &model),
+        ("wall.dds", &texture()),
+        ("root.lit", &light(10)),
+        ("bench_instance.lit", &light(50)),
+    ]);
+    std::fs::rename(
+        dir.path().join("example.eqg"),
+        dir.path().join("bazaar.eqg"),
+    )
+    .unwrap();
+    let whole = crate::load_zone(dir.path(), "bazaar").unwrap();
+    assert_eq!(whole.surface_light, crate::SurfaceLight::Eqg);
+    assert_eq!(whole.primitives[0].light[1], [11, 0, 0, 9]);
+    let own = whole.objects[0].light.as_ref().unwrap();
+    assert!(own.iter().all(|colour| (50..54).contains(&colour[0])));
+    let solids = crate::load_zone_collision(dir.path(), "bazaar").unwrap();
+    assert!(solids.objects[0].light.is_none());
+}

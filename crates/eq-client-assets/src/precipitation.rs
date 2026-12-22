@@ -237,7 +237,7 @@ fn appearance(
         texture,
     })
 }
-fn child(folder: &Path, name: &str) -> io::Result<Option<PathBuf>> {
+pub(crate) fn child(folder: &Path, name: &str) -> io::Result<Option<PathBuf>> {
     let exact = folder.join(name);
     if exact.exists() {
         return Ok(Some(exact));
@@ -260,8 +260,8 @@ fn child(folder: &Path, name: &str) -> io::Result<Option<PathBuf>> {
         Err(error) => Err(error),
     }
 }
-struct Ini(BTreeMap<(String, String), String>);
-fn read_ini(path: &Path) -> io::Result<Ini> {
+pub(crate) struct Ini(BTreeMap<(String, String), String>);
+pub(crate) fn read_ini(path: &Path) -> io::Result<Ini> {
     let bytes = std::fs::read(path)?;
     Ok(Ini::parse(&String::from_utf8_lossy(&bytes)))
 }
@@ -287,7 +287,7 @@ impl Ini {
         }
         Self(fields)
     }
-    fn value(&self, section: &str, key: &str) -> Option<&str> {
+    pub(crate) fn value(&self, section: &str, key: &str) -> Option<&str> {
         self.0
             .get(&(section.to_ascii_lowercase(), key.to_ascii_lowercase()))
             .map(String::as_str)
@@ -315,7 +315,7 @@ impl Ini {
     /// A present number keeps its sign. \[I\] The program's result for text
     /// that does not scan as a number is not reliable, so that field alone
     /// takes its authored default, as a non-finite value does.
-    fn number(&self, section: &str, key: &str, fallback: f32) -> f32 {
+    pub(crate) fn number(&self, section: &str, key: &str, fallback: f32) -> f32 {
         self.value(section, key)
             .and_then(|value| value.trim().parse::<f32>().ok())
             .filter(|value| value.is_finite())

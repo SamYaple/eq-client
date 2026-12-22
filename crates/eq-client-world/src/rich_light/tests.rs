@@ -1,4 +1,5 @@
 use super::*;
+use crate::zone_light;
 use eq_client_assets::lighting::PlacedLight;
 use eq_client_core::{
     WorldEvent,
@@ -15,7 +16,13 @@ fn the_base_lifts_every_vertex_by_a_little_of_the_zone_ambient() {
     let engine = zone_light::base_light([200, 100, 0, 0], inputs, None);
     let tuning = Tuning::default();
     let fill = tuning.fill;
-    let rich = base([200, 100, 0, 0], inputs, None, &[], &tuning);
+    let rich = base(
+        (Effect::Region, [200, 100, 0, 0]),
+        inputs,
+        None,
+        &[],
+        &tuning,
+    );
     for channel in 0..3 {
         assert!((rich[channel] - engine[channel] - fill * 0.5).abs() < 1e-5);
     }
@@ -57,10 +64,10 @@ fn the_wash_tints_by_the_lights_nearby_and_fades_smoothly_to_nothing() {
     let inputs = lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None);
     let near = near(&[lamp()], ([0.0; 3], [200.0, 0.0, 0.0]), &tuning);
     assert_eq!(near.len(), 1);
-    let alone = base([0, 0, 0, 0], inputs, None, &[], &tuning);
+    let alone = base((Effect::Region, [0, 0, 0, 0]), inputs, None, &[], &tuning);
     let wash = |x: f32| {
         let lit = base(
-            [0, 0, 0, 0],
+            (Effect::Region, [0, 0, 0, 0]),
             inputs,
             Some(([x, 10.0, 0.0], [0.0, 1.0, 0.0])),
             &near,
@@ -113,6 +120,7 @@ fn zone(sky: u8) -> (App, Handle<Mesh>, Handle<StandardMaterial>) {
     ));
     let positions = vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 0.0, 100.0]];
     scene.meshes.push(lighting::LitMesh {
+        effect: Effect::Region,
         offset: 0,
         mesh: mesh.clone(),
         light: vec![[100, 50, 0, 0]; 3],
@@ -296,7 +304,7 @@ fn rich_lighting_swaps_the_zone_in_and_out_whole() {
     assert_eq!(
         colours[1],
         zone_light::vertex_colour(base(
-            [100, 50, 0, 0],
+            (Effect::Region, [100, 50, 0, 0]),
             inputs,
             Some(([100.0, 0.0, 0.0], [0.0, 1.0, 0.0])),
             &near(
