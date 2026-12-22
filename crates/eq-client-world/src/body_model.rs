@@ -5,12 +5,13 @@ use eq_client_core::world::ClientWorld;
 use eq_client_movement::body_model::{Identity, NativeBody, Observation, Query};
 use std::path::Path;
 
-/// The player's native body read from the installed client's model data,
-/// with the zone's classic model scale flag it was read under.
+/// The player's native body read from the installed client's model data. Its
+/// size follows the zone's classic model scale flag as the world holds it now
+/// ([`Self::query`]), so it never matters whether the body or the zone's
+/// header came first.
 #[derive(Clone, Copy, Component)]
 pub struct Selected {
     source: NativeBody,
-    scaled_by: Option<u32>,
 }
 
 /// The admitted character's session, class and form, or None before admission.
@@ -31,7 +32,7 @@ pub fn load(
     definition: Option<DefinitionRadius>,
     key: Option<&str>,
     identity: Identity,
-    (client, flag): (InstalledClient, Option<u32>),
+    client: InstalledClient,
 ) -> Option<Selected> {
     if !eq_client_state::generations::installed(client).body_definitions {
         return None;
@@ -39,7 +40,6 @@ pub fn load(
     let text = std::fs::read_to_string(directory.join("Resources").join("moddat.ini")).ok()?;
     Some(Selected {
         source: NativeBody::read(definition, &text, key?, identity)?,
-        scaled_by: flag,
     })
 }
 // [I] The host has no native actor mount link. Use only its resolved
@@ -63,11 +63,11 @@ pub fn mount_state(
 }
 
 impl Selected {
-    /// A body read elsewhere, as read under the zone flag `scaled_by`.
+    /// A body read elsewhere.
     #[cfg(any(test, feature = "testing"))]
     #[must_use]
-    pub const fn testing(source: NativeBody, scaled_by: Option<u32>) -> Self {
-        Self { source, scaled_by }
+    pub const fn testing(source: NativeBody) -> Self {
+        Self { source }
     }
 
     /// The dry body query for this frame, or None where a carrier, flight,
@@ -111,21 +111,21 @@ impl Selected {
                 self.query(client, world, online.regions, origin + Vec3::Y * probe)
             })
     }
-    /// The body's dimensions at its read scale.
+    /// The body's dimensions at the zone's scale; None before its header.
     #[cfg(any(test, feature = "testing"))]
     #[must_use]
-    pub fn dimensions(self) -> Option<eq_client_movement::PlayerBody> {
-        self.source.dimensions(self.scaled_by)
+    pub fn dimensions(self, world: &ClientWorld) -> Option<eq_client_movement::PlayerBody> {
+        self.source.dimensions(world.classic_model_scale_flag())
     }
-    /// The same body for the character's current form and zone flag.
+    /// The same body for the character's current form.
     #[must_use]
     pub fn resized(self, world: &ClientWorld) -> Option<Self> {
         Some(Self {
             source: self.source.resized(identity(world)?)?,
-            scaled_by: world.classic_model_scale_flag(),
         })
     }
-    /// The body query at `origin`, where this generation and zone flag allow it.
+    /// The body query at `origin`, at the zone's scale now, where this
+    /// generation allows it.
     #[must_use]
     pub fn query(
         self,
@@ -135,9 +135,6 @@ impl Selected {
         origin: Vec3,
     ) -> Option<Query> {
         if !eq_client_state::generations::dialect(world.generation()).body_sphere {
-            return None;
-        }
-        if self.scaled_by != world.classic_model_scale_flag() {
             return None;
         }
         let player = world.player()?;
@@ -150,7 +147,7 @@ impl Selected {
         self.source.query(Observation {
             identity: identity(world)?,
             client,
-            zone_scale: self.scaled_by,
+            zone_scale: world.classic_model_scale_flag(),
             region: Some(region),
             posture: world.posture(player.spawn_id),
             zone: world.zone_number(),

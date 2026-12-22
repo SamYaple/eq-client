@@ -159,35 +159,99 @@ pub fn eqemu_worn_equipment(
         return Err(EquipmentUnavailable::UnknownCharacter);
     }
     let race_bit = race_bit(base_race).ok_or(EquipmentUnavailable::UnknownCharacter)?;
-    let mut result = Vec::new();
-    let mut complete = true;
-    for (&slot, item) in inventory
+    let mut worn = WornEquipment {
+        items: Vec::new(),
+        complete: true,
+    };
+    for (slot, item) in worn_slots(inventory) {
+        worn.push(slot, worn_item(slot, item, (class, race_bit, level)))?;
+    }
+    Ok(worn)
+}
+
+/// The worn items' stats as the inventory shows them now, whatever it still
+/// waits to hear: for a total the program takes from the items it holds at
+/// that moment. An item that can't be read is left out.
+#[must_use]
+pub fn eqemu_current_equipment(
+    inventory: &crate::inventory::Inventory,
+    class: u32,
+    base_race: u32,
+    level: u16,
+) -> WornEquipment {
+    let race_bit = race_bit(base_race).filter(|_| (1..=16).contains(&class) && level != 0);
+    let mut worn = WornEquipment {
+        items: Vec::new(),
+        complete: inventory.received() && race_bit.is_some(),
+    };
+    let Some(race_bit) = race_bit else {
+        return worn;
+    };
+    for (slot, item) in worn_slots(inventory) {
+        let read = worn_item(slot, item, (class, race_bit, level));
+        if worn.push(slot, read).is_err() {
+            worn.complete = false;
+        }
+    }
+    worn
+}
+
+fn worn_slots(
+    inventory: &crate::inventory::Inventory,
+) -> impl Iterator<
+    Item = (
+        crate::inventory::InventorySlot,
+        &crate::inventory::InventoryItem,
+    ),
+> {
+    inventory
         .items()
         .range(crate::inventory::InventorySlot(0)..=crate::inventory::InventorySlot(20))
-    {
-        if item.is_unreadable() || item.augmented() {
-            complete = false;
-            continue;
+        .map(|(slot, item)| (*slot, item))
+}
+
+/// What one worn item adds.
+enum Worn {
+    Stats(ScaledEquipment),
+    /// The character's class or race can't use it.
+    Unusable,
+    /// It could not be read, or holds an augment.
+    Unread,
+}
+
+impl WornEquipment {
+    fn push(
+        &mut self,
+        slot: crate::inventory::InventorySlot,
+        worn: Result<Worn, EquipmentUnavailable>,
+    ) -> Result<(), EquipmentUnavailable> {
+        match worn? {
+            Worn::Stats(stats) => self.items.push((slot, stats)),
+            Worn::Unusable => (),
+            Worn::Unread => self.complete = false,
         }
-        let bit = u32::try_from(slot.0).map_err(|_| EquipmentUnavailable::Item(slot))?;
-        if item.slot != slot || item.bag_slots != 0 || item.details.slots & (1 << bit) == 0 {
-            return Err(EquipmentUnavailable::Item(slot));
-        }
-        if item.details.classes & (1 << (class - 1)) == 0
-            || item.details.races & (1 << race_bit) == 0
-        {
-            continue;
-        }
-        result.push((
-            slot,
-            eqemu_equipment_by_level(&item.details, level)
-                .ok_or(EquipmentUnavailable::Item(slot))?,
-        ));
+        Ok(())
     }
-    Ok(WornEquipment {
-        items: result,
-        complete,
-    })
+}
+
+fn worn_item(
+    slot: crate::inventory::InventorySlot,
+    item: &crate::inventory::InventoryItem,
+    (class, race_bit, level): (u32, u32, u16),
+) -> Result<Worn, EquipmentUnavailable> {
+    if item.is_unreadable() || item.augmented() {
+        return Ok(Worn::Unread);
+    }
+    let bit = u32::try_from(slot.0).map_err(|_| EquipmentUnavailable::Item(slot))?;
+    if item.slot != slot || item.bag_slots != 0 || item.details.slots & (1 << bit) == 0 {
+        return Err(EquipmentUnavailable::Item(slot));
+    }
+    if item.details.classes & (1 << (class - 1)) == 0 || item.details.races & (1 << race_bit) == 0 {
+        return Ok(Worn::Unusable);
+    }
+    eqemu_equipment_by_level(&item.details, level)
+        .map(Worn::Stats)
+        .ok_or(EquipmentUnavailable::Item(slot))
 }
 
 /// Hit points equipped items add, as `EQEmu` totals them in `itembonuses.HP`
@@ -313,11 +377,10 @@ pub fn eqemu_titanium_base(
 mod tests {
     use super::*;
 
-    #[test]
-    fn selection_excludes_storage_and_rejects_unknown_or_predicted_equipment() {
-        use crate::inventory::{Inventory, InventoryItem, InventorySlot, InventoryUpdate};
+    fn worn(slot: i32) -> crate::inventory::InventoryItem {
+        use crate::inventory::{InventoryItem, InventorySlot};
         use eq_network_game::items::{EquipmentRules, ItemBonuses, ItemDetails};
-        let item = |slot| InventoryItem {
+        InventoryItem {
             activation: eq_network_game::inventory::ItemActivation::default(),
             scroll_spell: None,
             book: None,
@@ -346,7 +409,37 @@ mod tests {
                 price: None,
                 icon: None,
             },
+        }
+    }
+
+    #[test]
+    fn current_equipment_counts_what_is_worn_now_and_leaves_out_the_unreadable() {
+        use crate::inventory::{Inventory, InventoryItem, InventorySlot, InventoryUpdate};
+
+        let mut inventory = Inventory::default();
+        assert!(!eqemu_current_equipment(&inventory, 2, 128, 1).complete);
+        let slots = |inventory: &Inventory| {
+            let now = eqemu_current_equipment(inventory, 2, 128, 1);
+            let slots: Vec<_> = now.items.iter().map(|(slot, _)| slot.0).collect();
+            (slots, now.complete)
         };
+        inventory.apply(InventoryUpdate::Snapshot(vec![
+            worn(0),
+            InventoryItem::unreadable(InventorySlot(1), "test"),
+        ]));
+        assert_eq!(slots(&inventory), (vec![0], false));
+        // A move the server hasn't answered counts as it was made.
+        inventory.apply(InventoryUpdate::Snapshot(vec![worn(0)]));
+        inventory.apply(InventoryUpdate::Prediction(vec![worn(20)]));
+        assert!(eqemu_worn_equipment(&inventory, 2, 128, 1).is_err());
+        assert_eq!(slots(&inventory), (vec![20], true));
+        assert!(!eqemu_current_equipment(&inventory, 2, 999, 1).complete);
+    }
+
+    #[test]
+    fn selection_excludes_storage_and_rejects_unknown_or_predicted_equipment() {
+        use crate::inventory::{Inventory, InventoryItem, InventorySlot, InventoryUpdate};
+        let item = worn;
         let mut inventory = Inventory::default();
         assert_eq!(
             eqemu_equipped_modifiers(&inventory, 2, 128, 1),

@@ -6,6 +6,7 @@ mod lava;
 mod modifiers;
 #[cfg(test)]
 mod motion_tests;
+mod resists;
 
 use crate::{
     Player,
@@ -268,9 +269,7 @@ fn submerged(
     spells: &SpellNames,
     player: &PlayerState,
 ) -> Result<(Sample, Option<u32>), Unavailable> {
-    let race = world
-        .spawn(player.spawn_id)
-        .map_or(player.race, |spawn| spawn.state.race);
+    let race = modifiers::race(world, player);
     if water_breathing_race(race) {
         return Ok((Sample::CanBreathe, None));
     }

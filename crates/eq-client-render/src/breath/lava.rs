@@ -9,12 +9,12 @@
 //! the unabsorbed amount and the server applies its own (labelled departure
 //! `rune-absorbs-unmodelled`, owed: checklist 6.491d).
 //!
-//! When the resist total a hazard needs can't be worked out here (a buff's
-//! resist or an item's isn't known yet), no report goes out, for lava and
-//! cold alike, where the program reports by its own total: labelled
-//! departure `unknown-hazard-held`, counted in the gap log each time it holds a report back (checklist
-//! 6.632).
-use super::modifiers::{self, Need};
+//! A report always goes out, as the program's does: it goes by the resist
+//! total worked out here ([`resists`]). A contributor that can't be read (a
+//! buff's spell or an item's resist) is left out of the total, where the
+//! program knows them all: labelled departure `unread-resist-left-out`,
+//! counted in the gap log each time (checklist 6.632).
+use super::resists::{self, Resist};
 use crate::{motion::LiquidBasis, online::OnlineState, spellbook::SpellNames};
 use eq_client_assets::regions::{Medium, RegionKind};
 use eq_client_core::{
@@ -84,44 +84,30 @@ impl Heat {
         }
         let (player, hazard) = player.zip(hazard)?;
         let profile = player.titanium_environment?;
-        let need = match hazard {
-            LiquidHazard::Lava => Need::Heat,
-            LiquidHazard::Cold => Need::Cold,
+        let resist = match hazard {
+            LiquidHazard::Lava => Resist::Fire,
+            LiquidHazard::Cold => Resist::Cold,
             LiquidHazard::Drowning | LiquidHazard::ZoneHeat => return None,
         };
-        let inputs = modifiers::read(world, spells, player, need);
-        if inputs.as_ref().is_ok_and(|inputs| inputs.invulnerable) {
+        let total = resists::total(world, spells, (player, profile), resist);
+        if total.invulnerable {
             return None;
         }
-        // What the total waits on, for the gap log: an input that isn't
-        // read, or a contributor with no decoded resist.
-        let resistance = match &inputs {
-            Ok(inputs) => match hazard {
-                LiquidHazard::Lava => inputs.fire_resistance.ok_or("unresolved contributor"),
-                LiquidHazard::Cold => inputs.cold_resistance.ok_or("unresolved contributor"),
-                LiquidHazard::Drowning | LiquidHazard::ZoneHeat => return None,
-            },
-            Err(why) => Err(why.name()),
-        };
-        let resistance = match resistance {
-            Ok(resistance) => resistance,
-            Err(why) => {
-                // Labelled departure `unknown-hazard-held`: counted by what it
-                // waits on.
-                eq_client_core::gaps::unshown(&format!(
-                    "hazard held back: {} total unknown ({why})",
-                    match hazard {
-                        LiquidHazard::Cold => "cold",
-                        _ => "fire",
-                    }
-                ));
-                return None;
-            }
-        };
-        let amount = match hazard {
-            LiquidHazard::Lava => lava_damage(profile.zone_id, resistance),
-            LiquidHazard::Cold => cold_damage(resistance),
-            LiquidHazard::Drowning | LiquidHazard::ZoneHeat => None,
+        if let Some(why) = total.left_out {
+            // Labelled departure `unread-resist-left-out`: counted by what
+            // is missing.
+            eq_client_core::gaps::unshown(&format!(
+                "hazard reported by an incomplete {} total ({})",
+                match resist {
+                    Resist::Fire => "fire",
+                    Resist::Cold => "cold",
+                },
+                why.name()
+            ));
+        }
+        let amount = match resist {
+            Resist::Fire => lava_damage(profile.zone_id, total.amount),
+            Resist::Cold => cold_damage(total.amount),
         }?;
         Some((hazard, amount))
     }
@@ -313,6 +299,26 @@ mod tests {
         assert_eq!(ticks(&feet_at(-1.0, vw, without, (1, 30)), &qol)[1], None);
         qol.set(Fix::IgnoreEnvironmentalDamage, true);
         assert_eq!(ticks(&feet_at(-1.0, vw, all, (1, 30)), &qol), [None, None]);
+    }
+
+    #[test]
+    fn a_report_goes_out_by_what_is_known_of_the_resist() {
+        use eq_client_core::hazards::TitaniumEnvironment;
+
+        let mut qol = Settings::default();
+        qol.set(Fix::IgnoreEnvironmentalDamage, false);
+        let mut online = feet_at(-1.0, RegionKind::LAVA, Capability::ALL.to_vec(), (1, 30));
+        // The profile holds advancement nothing here describes yet.
+        let mut player = online.world().player().unwrap().clone();
+        player.titanium_environment =
+            player
+                .titanium_environment
+                .map(|profile| TitaniumEnvironment {
+                    has_alternate_advancement: true,
+                    ..profile
+                });
+        crate::online::testing::admit(&mut online, 6, player);
+        assert_eq!(ticks(&online, &qol), [None, Some((LiquidHazard::Lava, 42))]);
     }
 
     #[test]

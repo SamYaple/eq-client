@@ -82,7 +82,7 @@ fn food(inventory: &eq_client_core::inventory::Inventory, level: u16) -> i64 {
     if !inventory.received() || inventory.stale() {
         return 0;
     }
-    if let Some((stamina, _)) = crate::speed::food_environment(inventory, level) {
+    if let Some(stamina) = crate::speed::food_stamina(inventory, level) {
         return stamina;
     }
     if crate::speed::stat_meal_moving(inventory) {

@@ -73,7 +73,7 @@ pub(super) fn total(world: &ClientWorld, names: &SpellNames) -> Option<i64> {
     )
     .ok()?;
     let mut bonuses = Bonuses {
-        stamina: crate::speed::food_environment(inventory, u16::from(level))?.0,
+        stamina: crate::speed::food_stamina(inventory, u16::from(level))?,
         ..Bonuses::default()
     };
     for (_, item) in equipment {

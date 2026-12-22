@@ -170,18 +170,14 @@ pub(super) fn stat_meal_moving(inventory: &eq_client_core::inventory::Inventory)
 fn food(
     inventory: &eq_client_core::inventory::Inventory,
     level: u16,
-) -> Result<(Modifiers, Option<i64>, bool), Missing> {
+) -> Result<(Modifiers, bool), Missing> {
     let mut exact = true;
     let mut modifiers = Modifiers::default();
-    let mut fire_resistance = Some(0);
     for item in meals(inventory) {
         let bonus = eq_client_core::resources::eqemu_equipment_by_level(&item.details, level)
             .ok_or(Missing::Inventory)?;
         modifiers.strength += i64::from(bonus.bonuses.strength);
         modifiers.stamina += i64::from(bonus.bonuses.stamina);
-        fire_resistance = fire_resistance
-            .zip(bonus.bonuses.fire_resistance)
-            .map(|(total, resistance)| total + i64::from(resistance));
         if bonus.worn.is_some() {
             exact = false;
         }
@@ -189,26 +185,18 @@ fn food(
     if stat_meal_moving(inventory) {
         return Err(Missing::Prediction);
     }
-    if inventory.prediction_origins().any(|(_, item)| {
-        item.is_some_and(|item| {
-            matches!(item.rules.item_type, 14 | 15)
-                && item.details.bonuses.and_then(|bonus| bonus.fire_resistance) != Some(0)
-        })
-    }) {
-        fire_resistance = None;
-    }
-    Ok((modifiers, fire_resistance, exact))
+    Ok((modifiers, exact))
 }
 
-/// Stamina and known fire resistance from the same stat food used for movement.
-pub(super) fn food_environment(
+/// Stamina from the same stat food used for movement.
+pub(super) fn food_stamina(
     inventory: &eq_client_core::inventory::Inventory,
     level: u16,
-) -> Option<(i64, Option<i64>)> {
+) -> Option<i64> {
     food(inventory, level)
         .ok()
-        .filter(|(_, _, exact)| *exact)
-        .map(|(modifiers, fire, _)| (modifiers.stamina, fire))
+        .filter(|(_, exact)| *exact)
+        .map(|(modifiers, _)| modifiers.stamina)
 }
 
 /// Effective inputs from complete inventory, purse and buff membership.
@@ -254,7 +242,7 @@ fn calculate_with_weight(
         }
         _ => Missing::Inventory,
     })?;
-    let (mut modifiers, _, fed) = food(inventory, u16::from(player.level))?;
+    let (mut modifiers, fed) = food(inventory, u16::from(player.level))?;
     exact &= fed && equipped.complete;
     for (_, item) in equipped.items {
         modifiers.strength += i64::from(item.bonuses.strength);

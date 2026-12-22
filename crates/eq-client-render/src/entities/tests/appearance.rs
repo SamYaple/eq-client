@@ -1,9 +1,7 @@
 use super::*;
-use crate::motion::body_model::{self, Selected};
 use crate::{Player, PlayerBody, ViewerConfig, options::OptionsState};
 use bevy::ecs::system::RunSystemOnce;
 use eq_client_core::{WorldEvent, outfit::Features};
-use eq_client_movement::body_model::NativeBody;
 use eq_network_game::appearance::{AppearanceChange, Illusion};
 use std::time::Duration;
 
@@ -153,35 +151,40 @@ fn already_drawn_player_changes_model_without_replacing_or_scaling_the_movement_
     assert_eq!(world.player_form(), Some((2, 0, 3.0)));
 }
 
-/// The player's body is read at admission, before the zone's header names its
-/// scale, and only the header lets that body move ([`Selected::query`]).
+/// The player is drawn at admission, before the zone's header names its
+/// scale, so every header must scale them again.
 #[test]
-fn every_zone_header_scales_the_players_body_even_where_it_repeats_the_last_ones() {
+fn every_zone_header_scales_the_player_even_where_it_repeats_the_last_ones() {
     let (mut ecs, root) = scene();
+    let scale = |ecs: &World| {
+        let model = ecs.get::<character::AnimatedCharacter>(root).unwrap().model;
+        ecs.get::<Transform>(model).unwrap().scale.x
+    };
+    let unscaled = scale(&ecs);
     for session in [12, 13, 14] {
         let mut player = testing::player(7);
         (player.race, player.gender, player.size) = (1, 0, 6.0);
-        let state = &mut ecs.resource_mut::<OnlineState>();
-        testing::enter(state, session, player, None);
-        let identity = body_model::identity(state.world()).unwrap();
-        let radius = eq_client_assets::body::DefinitionRadius::for_testing(12.0);
-        let read = NativeBody::read(radius, "", "HUM", identity).unwrap();
-        let unscaled = Selected::testing(read, state.world().classic_model_scale_flag());
-        assert!(unscaled.dimensions().is_none());
-        ecs.entity_mut(root).insert(unscaled);
+        testing::enter(
+            &mut ecs.resource_mut::<OnlineState>(),
+            session,
+            player,
+            None,
+        );
         ecs.run_system_once(
             |mut commands: Commands, mut nearby: ResMut<NearbyEntities>| {
                 nearby.forget(&mut commands);
             },
         )
         .unwrap();
+        // The zone's scene draws the player anew, at no zone's scale.
+        let model = ecs.get::<character::AnimatedCharacter>(root).unwrap().model;
+        ecs.get_mut::<Transform>(model).unwrap().scale = Vec3::splat(unscaled);
         testing::news(
             &mut ecs.resource_mut::<OnlineState>(),
-            [WorldEvent::ZoneDescription(header(0))],
+            [WorldEvent::ZoneDescription(header(1))],
         );
         frame(&mut ecs);
-        let body = ecs.get::<Selected>(root).unwrap();
-        assert!(body.dimensions().is_some(), "zone {session}");
+        assert!(scale(&ecs) < unscaled, "zone {session}");
     }
 }
 

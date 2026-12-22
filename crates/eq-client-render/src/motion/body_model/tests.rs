@@ -53,7 +53,6 @@ fn selected(state: &OnlineState) -> Selected {
             identity(state.world()).unwrap(),
         )
         .unwrap(),
-        state.world().classic_model_scale_flag(),
     )
 }
 fn query(source: Selected, state: &OnlineState) -> Option<Query> {
@@ -124,19 +123,18 @@ fn selected_model_requires_current_header_region_posture_and_admission() {
     );
 }
 #[test]
-fn received_scale_change_requires_applied_model_refresh_and_changes_both_dimensions() {
-    let mut state = state(Some(0));
+fn the_zones_scale_resizes_a_body_read_before_or_after_its_header() {
+    let mut state = state(None);
     let source = selected(&state);
-    let before = source.dimensions().unwrap();
+    assert!(source.dimensions(state.world()).is_none());
+    assert!(query(source, &state).is_none());
+    testing::news(&mut state, [header(Some(0))]);
+    assert!(query(source, &state).is_some());
+    let before = source.dimensions(state.world()).unwrap();
     testing::news(&mut state, [header(Some(1))]);
-    assert!(
-        query(source, &state).is_none(),
-        "unapplied scale flag cannot resize collision alone"
-    );
-    let refreshed = source.resized(state.world()).unwrap();
-    let after = refreshed.dimensions().unwrap();
+    let after = source.dimensions(state.world()).unwrap();
     assert!(after.feet_offset < before.feet_offset && after.height < before.height);
-    let normal = query(refreshed, &state).unwrap();
+    let normal = query(source, &state).unwrap();
     testing::news(
         &mut state,
         [WorldEvent::Posture {
@@ -144,7 +142,7 @@ fn received_scale_change_requires_applied_model_refresh_and_changes_both_dimensi
             posture: PostureState::Ducking,
         }],
     );
-    let ducked = query(refreshed, &state).unwrap();
+    let ducked = query(source, &state).unwrap();
     assert!((normal.sphere.radius() - ducked.sphere.radius()).abs() < f32::EPSILON);
     assert!(ducked.sphere.lift().abs() < f32::EPSILON);
 }
@@ -157,7 +155,7 @@ fn missing_metadata_or_unresolved_selected_definition_never_installs_a_default_b
             DefinitionRadius::for_testing(12.0),
             Some("HUM"),
             identity(state.world()).unwrap(),
-            (InstalledClient::Titanium, Some(0))
+            InstalledClient::Titanium
         )
         .is_none()
     );
@@ -184,6 +182,7 @@ fn scheduled_input_uses_selected_body_refusal_then_observed_duck_allows_forward(
         eq_client_core::world_position([0.0, 3.75, 0.0], 0.0),
     );
     let source = selected(&state);
+    let dimensions = source.dimensions(state.world()).unwrap();
     let faces = |y: f32, up: bool| {
         let mut faces = vec![
             [[-20.0, y, -20.0], [-20.0, y, 20.0], [20.0, y, 20.0]],
@@ -209,11 +208,9 @@ fn scheduled_input_uses_selected_body_refusal_then_observed_duck_allows_forward(
             .query_filtered::<Entity, With<Player>>()
             .single(world)
             .unwrap();
-        world.entity_mut(entity).insert((
-            source,
-            source.dimensions().unwrap(),
-            Transform::from_xyz(0.0, 3.75, 0.0),
-        ));
+        world
+            .entity_mut(entity)
+            .insert((source, dimensions, Transform::from_xyz(0.0, 3.75, 0.0)));
         let mut controls = world.resource_mut::<Controls>();
         controls.test.sampling.span = Some(0.05);
         controls.vertical.airborne = Some(AirborneController::default());

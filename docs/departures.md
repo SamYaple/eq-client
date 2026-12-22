@@ -15,7 +15,7 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | --- | --- | --- |
 | `camera-through-no-hit` | Permissive | The camera passes through placed models the player walks through; the original's camera stops at them |
 | `carried-light-floor` | Permissive | Indoors, with infravision or ultravision, carrying a light does not dim the vision's own light |
-| `unknown-hazard-held` | Permissive | Lava and cold damage is not reported while the character's resist total cannot be worked out; each time is counted in the gap log |
+| `unread-resist-left-out` | Stricter | Lava and cold damage is worked out without a resist change the client cannot read: more damage than the original's where that is a bonus, less where it is a penalty; each time is counted in the gap log |
 | `rune-absorbs-unmodelled` | Stricter | Cold damage is reported without taking rune absorbs off; the server applies its own |
 | `report-words-sent` | Permissive | `/bugreport` and `/feedback` with words send them at once; the original opens the window and ignores the words |
 | `target-name-skips` | Stricter | `/target` by name skips spawns that cannot be targeted |

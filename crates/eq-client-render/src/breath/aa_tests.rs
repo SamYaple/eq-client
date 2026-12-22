@@ -68,7 +68,7 @@ fn fixture() -> OnlineState {
     online
 }
 
-fn receive(online: &mut OnlineState, session_id: u64, update: Update) {
+pub(super) fn receive(online: &mut OnlineState, session_id: u64, update: Update) {
     testing::news(
         online,
         [WorldEvent::AdvancementAnswer(Admitted {
@@ -80,13 +80,13 @@ fn receive(online: &mut OnlineState, session_id: u64, update: Update) {
     );
 }
 
-fn selected(ids: &[u32]) -> Update {
+pub(super) fn selected(ids: &[u32]) -> Update {
     Update::Selections(Some(
         ids.iter().map(|&id| Selection { id, value: 99 }).collect(),
     ))
 }
 
-fn rank(id: u32, effects: &[(u32, i32)]) -> Update {
+pub(super) fn rank(id: u32, effects: &[(u32, i32)]) -> Update {
     Update::Definition {
         id,
         rank: Some(Rank {
@@ -595,13 +595,6 @@ fn selected_aa_stamina_requires_fresh_definitions_after_admission_replacement() 
     receive(&mut online, 5, rank(42, &[(7, 5)]));
     assert_eq!(projected_air_ticks(&online, &SpellNames::default()), 50);
     let player = online.world().player().unwrap().clone();
-    // These other hazards retain their existing conservative AA boundary.
-    for need in [modifiers::Need::Heat, modifiers::Need::Cold] {
-        assert!(matches!(
-            modifiers::read(online.world(), &SpellNames::default(), &player, need),
-            Err(Unavailable::AlternateAdvancement)
-        ));
-    }
     testing::admit(&mut online, 6, player);
     testing::inventory(&mut online, InventoryUpdate::Snapshot(Vec::new()));
     testing::buffs(&mut online, BTreeMap::new());
