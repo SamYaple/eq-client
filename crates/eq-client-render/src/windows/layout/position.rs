@@ -46,6 +46,28 @@ impl Position {
     }
 }
 
+/// The whole pixels a frame takes at most. The layout rounds both edges of a
+/// frame, so at a scale that makes its size a fraction it draws the frame one
+/// pixel larger or smaller depending on where it stands. A place worked out
+/// from the drawn size would change that size, and with it the place again.
+fn whole_size(measured: &ComputedNode) -> Vec2 {
+    measured.size().max(measured.unrounded_size().ceil())
+}
+
+/// The pixels a frame around this centre takes at most, from the edges that
+/// its node holds on to.
+pub(super) fn whole_rect(node: &Node, measured: &ComputedNode, centre: Vec2) -> Rect {
+    let mut rect = Rect::from_center_size(centre, measured.size());
+    let size = whole_size(measured);
+    if node.left == Val::Auto && node.right != Val::Auto {
+        rect.min.x = rect.max.x - size.x;
+    }
+    if node.top == Val::Auto && node.bottom != Val::Auto {
+        rect.min.y = rect.max.y - size.y;
+    }
+    Rect::from_corners(rect.min, rect.min + size)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Basis {
     canvas: Vec2,
@@ -70,19 +92,20 @@ impl Basis {
         position
     }
 
-    /// The physical top-left corner of a placement from the top left or the
-    /// top right.
+    /// The top-left corner of a placement from the top left or the top right,
+    /// on the whole pixels where the layout draws it.
     fn corner(self, position: Position) -> Option<Vec2> {
-        match position.edges {
+        let (x, top) = match position.edges {
             [Val::Px(left), Val::Px(top), Val::Auto, Val::Auto] => {
-                Some(Vec2::new(left, top) / self.inverse)
+                ((left / self.inverse).round(), top)
             }
-            [Val::Auto, Val::Px(top), Val::Px(right), Val::Auto] => Some(Vec2::new(
-                self.canvas.x - self.size.x - right / self.inverse,
-                top / self.inverse,
-            )),
-            _ => None,
-        }
+            [Val::Auto, Val::Px(top), Val::Px(right), Val::Auto] => (
+                (self.canvas.x - right / self.inverse).round() - self.size.x,
+                top,
+            ),
+            _ => return None,
+        };
+        Some(Vec2::new(x, (top / self.inverse).round()))
     }
 }
 
@@ -108,6 +131,14 @@ impl Fit {
             arranged_triggers: None,
             basis: None,
         }
+    }
+
+    /// Reselecting the skin's opening is not a manual edit. Keep the
+    /// obstacle-cleared position for a return to its original geometry.
+    pub fn refresh_default(&mut self, node: &Node) {
+        self.intent = Position::read(node);
+        self.display = self.intent;
+        self.basis = None;
     }
 
     pub fn restore(&self, node: &mut Node) {
@@ -137,17 +168,30 @@ impl Fit {
         }
         let basis = Basis {
             canvas,
-            size: measured.size(),
+            size: whole_size(measured),
             inverse: measured.inverse_scale_factor(),
         };
         if self.basis == Some(basis) {
             return false;
         }
-        if self.basis.is_some_and(|previous| previous.canvas != canvas) {
+        if self
+            .arranged_basis
+            .is_some_and(|previous| previous.canvas != canvas)
+        {
             self.clear_arrangement();
         }
+        // An automatic neighbour (for example Loot beside Inventory)
+        // starts a scale change from its current place. Returning to a
+        // remembered origin still takes precedence.
+        let arranged = self.arranged.filter(|_| self.arranged_basis == Some(basis));
+        let start =
+            if self.basis.is_some_and(|old| old.canvas == canvas) && self.settled_elsewhere(node) {
+                current
+            } else {
+                self.intent
+            };
         self.basis = Some(basis);
-        basis.fit(self.arranged.unwrap_or(self.intent)).apply(node);
+        basis.fit(arranged.unwrap_or(start)).apply(node);
         self.record(node);
         self.display != current
     }
@@ -196,6 +240,12 @@ impl Fit {
     /// The physical corner where this node puts the frame.
     pub fn corner(&self, node: &Node) -> Option<Vec2> {
         self.basis?.corner(Position::read(node))
+    }
+
+    /// A move at a different scale from the remembered arrangement is
+    /// temporary. It must not suppress the next skin default.
+    pub fn settled_elsewhere(&self, node: &Node) -> bool {
+        (self.arranged_basis.is_none() || self.arranged_basis == self.basis) && self.moved(node)
     }
 
     /// Whether an arrangement put the frame elsewhere than it opened.
@@ -297,6 +347,47 @@ mod tests {
             fit.reopen(&mut node);
             assert_eq!(Position::read(&node), opened);
         }
+    }
+
+    #[test]
+    fn a_new_default_only_reuses_a_settled_origin_on_its_original_canvas_and_scale() {
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            left: px(600),
+            top: px(300),
+            ..default()
+        };
+        let mut fit = Fit::new(&node);
+        let canvas = Vec2::new(1000., 900.);
+        let measured = ComputedNode {
+            size: Vec2::new(124., 187.),
+            inverse_scale_factor: 1.,
+            ..default()
+        };
+        fit.project(&mut node, &measured, canvas);
+        node.left = px(475);
+        fit.remember_arrangement(&node);
+        fit.record(&node);
+        let scaled = ComputedNode {
+            size: measured.size * 0.75,
+            inverse_scale_factor: 1. / 0.75,
+            ..default()
+        };
+        node.left = px(933);
+        fit.refresh_default(&node);
+        fit.project(&mut node, &scaled, canvas);
+        assert_eq!(node.left, px(933));
+        assert_eq!(fit.intent(&node).edges[0], px(933));
+        node.left = px(600);
+        fit.refresh_default(&node);
+        fit.project(&mut node, &measured, canvas);
+        assert_eq!(node.left, px(475));
+        assert_eq!(fit.intent(&node).edges[0], px(600));
+        node.left = px(700);
+        fit.refresh_default(&node);
+        fit.project(&mut node, &measured, Vec2::new(1100., 900.));
+        assert_eq!(node.left, px(700));
+        assert_eq!(fit.arranged, None);
     }
 
     #[test]

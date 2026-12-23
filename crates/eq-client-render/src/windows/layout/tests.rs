@@ -391,10 +391,13 @@ mod apart {
         world
     }
 
-    fn measured(rect: Rect, scale: f32) -> impl Bundle {
+    /// What the layout makes of these edges: it rounds each to a whole pixel.
+    fn measured(edges: Rect, scale: f32) -> impl Bundle {
+        let rect = Rect::from_corners(edges.min.round(), edges.max.round());
         (
             ComputedNode {
                 size: rect.size(),
+                unrounded_size: edges.size(),
                 inverse_scale_factor: scale.recip(),
                 ..default()
             },
@@ -1350,14 +1353,14 @@ mod apart {
         frame(
             world,
             WindowId::ActionsWindow,
-            Rect::from_corners(scaled(676., 413.), scaled(800., 600.)),
+            Rect::from_corners(scaled(676., 412.), scaled(800., 599.)),
             scale,
         )
     }
 
     #[test]
     fn actions_leave_one_physical_pixel_at_both_scales() {
-        for (w, h, scale, physical_top) in [(800, 600, 1., 358.), (1200, 900, 1.5, 537.5)] {
+        for (w, h, scale, physical_top) in [(800, 600, 1., 358.), (1200, 900, 1.5, 537.)] {
             let mut world = scene(w, h);
             let id = actions(&mut world, scale);
             world.run_system_once(constrain).unwrap();
@@ -1590,10 +1593,14 @@ mod apart {
                     before,
                     "fit must wait for fresh geometry"
                 );
-                let fixed = [px(fitted.min.x), px(fitted.min.y), Val::Auto, Val::Auto];
+                // A size of half a pixel takes the whole one.
+                let corner = scaled(fitted).min.floor();
+                let at = corner * scale.recip();
+                let fixed = [px(at.x), px(at.y), Val::Auto, Val::Auto];
                 assert_eq!(edges(&world, group), fixed);
+                let size = world.get::<ComputedNode>(group).unwrap().size();
                 *world.get_mut::<UiGlobalTransform>(group).unwrap() =
-                    UiGlobalTransform::from_translation(scaled(fitted).center());
+                    UiGlobalTransform::from_translation(corner + size * 0.5);
                 world.run_system_once(constrain).unwrap();
                 let result = projected(&world, actions, UVec2::new(width, height).as_vec2());
                 assert!(
@@ -1602,7 +1609,7 @@ mod apart {
                 );
                 assert!(!overlaps(result, launcher));
                 assert!(on_screen(result, UVec2::new(width, height).as_vec2()));
-                assert_eq!(result.size(), initial.size());
+                assert!((result.size() - initial.size()).abs().max_element() < 1.);
                 assert_eq!(edges(&world, group), fixed);
                 assert_eq!(edges(&world, actions)[2..], [Val::Auto, Val::Auto]);
                 assert!(!world.get::<Frame>(actions).unwrap().placed());

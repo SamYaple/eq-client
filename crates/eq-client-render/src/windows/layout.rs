@@ -150,8 +150,7 @@ pub(crate) fn constrain(
                 .as_ref()
                 .and_then(|fit| fit.corner(&node))
         {
-            // The layout rounds a window's place to whole pixels.
-            frame.carried = corner.round() - (laid.translation - measured.size() * 0.5);
+            frame.carried = corner - position::whole_rect(&node, measured, laid.translation).min;
         }
     }
 }

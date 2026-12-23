@@ -345,3 +345,105 @@ fn every_two_windows_of_a_first_login_leave_each_other() {
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
+
+/// The windows of a first login that still move after they had time to settle:
+/// opened at this scale, then after a change to 100% and after one back. With
+/// `placed` the player dragged each into the far corner.
+fn restless(directory: &std::path::Path, screen: UVec2, percent: u16, placed: bool) -> Vec<String> {
+    let mut scene = Scene::new(directory, "default", screen, percent, 1.0);
+    let [group, effects, _, status] = scene.neighbors;
+    scene.app.world_mut().despawn(status);
+    let mut windows = vec![group, effects, scene.actions];
+    for id in OPEN {
+        if !matches!(
+            id,
+            WindowId::Group | WindowId::Effects | WindowId::ActionsWindow
+        ) {
+            windows.push(protected::add(&mut scene, id));
+        }
+    }
+    scene.settle();
+    if placed {
+        let far = screen.as_vec2() - 90.5;
+        for &window in &windows {
+            let mut window = scene.app.world_mut().entity_mut(window);
+            let mut node = window.get_mut::<Node>().unwrap();
+            (node.left, node.right) = (px(far.x), Val::Auto);
+            (node.top, node.bottom) = (px(far.y), Val::Auto);
+            window.get_mut::<Frame>().unwrap().placed = true;
+        }
+    }
+    scene.enable();
+    let standing = |scene: &Scene| -> Vec<_> {
+        let edges = |&window| scene.edges(window);
+        windows.iter().map(edges).collect()
+    };
+    let mut found = Vec::new();
+    for scale in [percent, 100, percent] {
+        scene.scale(scale);
+        for _ in 0..5 {
+            scene.settle();
+        }
+        let settled = standing(&scene);
+        for _ in 0..4 {
+            scene.app.update();
+            let now = standing(&scene);
+            for (index, &window) in windows.iter().enumerate() {
+                let id = scene.app.world().get::<WindowId>(window).unwrap();
+                let line = format!("{screen:?} {percent}% at {scale}%, placed {placed}: {id:?}");
+                if now[index] != settled[index] && !found.contains(&line) {
+                    found.push(line);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// A window drawn a pixel larger or smaller for where it stands is not a
+/// reason to move it again.
+#[test]
+fn every_window_comes_to_rest_at_every_scale() {
+    const SCREENS: [(u32, u32); 6] = [
+        (1280, 720),
+        (1600, 900),
+        (1920, 1080),
+        (2560, 1440),
+        (2560, 1600),
+        (3840, 2160),
+    ];
+    let installs = SIZES
+        .map(|(name, sizes, effects)| install(&format!("{name}-rest"), sizes, effects, &CORNER));
+    // A skin for each case is enough: all three take turns at every scale.
+    let mut cases = Vec::new();
+    for (index, screen) in SCREENS.into_iter().enumerate() {
+        for (step, percent) in (50..=200).step_by(5).enumerate() {
+            let skin = (index + step) % SIZES.len();
+            cases.extend([false, true].map(|placed| (skin, screen, percent, placed)));
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let found = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut found = Vec::new();
+                    while let Some(&(skin, screen, percent, placed)) =
+                        cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    {
+                        for window in restless(&installs[skin].0, screen.into(), percent, placed) {
+                            found.push(format!("{} {window}", SIZES[skin].0));
+                        }
+                    }
+                    found
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert!(found.is_empty(), "{} {}", found.len(), found.join("\n"));
+}

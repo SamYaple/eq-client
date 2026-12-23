@@ -1,0 +1,2 @@
+fixes:
+  - "Windows no longer jump back and forth or shake at some **Interface scale** settings, such as **Actions** at 165% on a 2560x1600 screen."

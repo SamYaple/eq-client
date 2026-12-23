@@ -5,7 +5,10 @@
 //! moves it or the screen, its scale or the skin changes: a window that opens
 //! looks for room between the others, and moves none of them.
 use super::super::{Layer, WindowId, menu::Launcher};
-use super::{Frames, position::Position};
+use super::{
+    Frames,
+    position::{Position, whole_rect},
+};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use std::collections::BTreeMap;
 
@@ -348,16 +351,22 @@ impl Mover {
         Rect::from_corners(obstacle.min - gap, obstacle.max + gap)
     }
 
+    /// Whether that is another place. An edge drawn at the same pixel already
+    /// keeps its own value.
     fn put(&self, node: &mut Node, viewport: Vec2, rect: Rect, inverse: f32) -> bool {
-        let (edge, x) = match self.anchor {
+        let (side, x) = match self.anchor {
             Anchor::RightTop => (&mut node.right, viewport.x - rect.max.x),
             Anchor::LeftTop => (&mut node.left, rect.min.x),
         };
-        let side = px(x * inverse);
-        let top = px(rect.min.y * inverse);
-        let moved = *edge != side || node.top != top;
-        *edge = side;
-        node.top = top;
+        let mut moved = false;
+        for (edge, to) in [(side, x), (&mut node.top, rect.min.y)] {
+            let there =
+                matches!(*edge, Val::Px(at) if ((at / inverse).round() - to.round()).abs() < 0.5);
+            if !there {
+                *edge = px(to * inverse);
+                moved = true;
+            }
+        }
         moved
     }
 }
@@ -850,7 +859,7 @@ fn visible_rect(
     visibility: Option<&Visibility>,
 ) -> Option<Rect> {
     let size = measured.size();
-    // Rect::from_center_size asserts its radius before returning. Reject NaN
+    // The rectangle asserts its radius before returning. Reject NaN
     // on either axis before construction, rather than inspecting the result.
     if !size.is_finite()
         || !transform.translation.is_finite()
@@ -861,7 +870,7 @@ fn visible_rect(
     {
         return None;
     }
-    let rect = Rect::from_center_size(transform.translation, size);
+    let rect = whole_rect(node, measured, transform.translation);
     (rect.min.is_finite() && rect.max.is_finite()).then_some(rect)
 }
 
