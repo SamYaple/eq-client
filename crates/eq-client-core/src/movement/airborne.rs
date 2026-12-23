@@ -834,6 +834,13 @@ impl AirborneController {
             } else {
                 floor
             };
+        }
+        // The clamp ends a fall, or a rise the ground outran. A jump that has
+        // only just left the ground has not risen yet: part of a step carries
+        // no rise, and the ground of a slope is over the feet all the same.
+        // The program's first frame after a launch already rises.
+        let landing = landing.filter(|_| stepped || self.velocity <= 0.0);
+        if landing.is_some() {
             self.velocity = 0.0;
         }
         let Ok(moved) = world.body_move(

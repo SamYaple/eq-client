@@ -1,0 +1,3 @@
+fixes:
+  - "A jump on ground that rises ahead of you is no longer lost now and then."
+  - "You slide to a stop after a script's walk or **/follow** ends, as after letting go of a key."

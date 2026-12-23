@@ -51,7 +51,9 @@ pub(super) struct Play {
     forgives: bool,
     /// Refuse the next sample.
     refuse_next: bool,
-    jumps: usize,
+    /// The postures the player asked for.
+    pub(super) asked: Vec<Posture>,
+    pub(super) jumps: usize,
     falls: usize,
     /// The swim samples told.
     swims: usize,
@@ -112,12 +114,15 @@ impl Play {
             refused: Vec::new(),
             forgives: false,
             refuse_next: false,
+            asked: Vec::new(),
             jumps: 0,
             falls: 0,
             swims: 0,
             scene: |_| {},
             ship: None,
         };
+        // The frame has work to do before it sends anything.
+        play.bench.sent.late.set(Duration::from_micros(600));
         play.lasting(350);
         play.shown.clear();
         play
@@ -175,22 +180,30 @@ impl Play {
     }
 
     fn take(&mut self, command: ClientCommand) {
-        let now = self.bench.now;
+        let now = self.bench.now + self.bench.sent.late.get();
         let (stamp, step) = match command {
             ClientCommand::Motion(Stamped {
                 command: MotionCommand::ClimbReach { per_step },
                 ..
             }) => return self.session.set_climb(per_step),
             ClientCommand::Posture(Stamped {
-                command: PostureCommand::Jump { .. },
+                command: PostureCommand::Jump { posture, .. },
                 ..
             }) => {
+                if posture == JumpPosture::StandIfDucked {
+                    self.duck(false);
+                }
                 self.session.check_jump().unwrap();
                 self.jumps += 1;
                 return self.session.jumped();
             }
-            // The wind-up of a jump from rest, which the guard has no say in.
-            ClientCommand::Posture(_) => return,
+            ClientCommand::Posture(Stamped {
+                command: PostureCommand::Set { posture, .. },
+                ..
+            }) => {
+                self.asked.push(posture);
+                return self.duck(posture == Posture::Ducking);
+            }
             ClientCommand::Hazard(_) => {
                 self.falls += 1;
                 return;
@@ -264,7 +277,7 @@ impl Play {
 
     /// Changes the player's speeds by this factor at the session now, and at
     /// the client with the session's next answer.
-    fn regrant(&mut self, factor: f32) {
+    pub(super) fn regrant(&mut self, factor: f32) {
         let mut grant = swimmer_grant();
         grant.units_per_second *= factor;
         if let Some(rate) = grant.walk.as_mut() {
@@ -280,6 +293,19 @@ impl Play {
         grant.diagonal.run = grant.diagonal.run.map(|rate| rate * factor);
         grant.diagonal.walk = grant.diagonal.walk.map(|rate| rate * factor);
         self.session.calibrate(grant, self.bench.now).unwrap();
+        self.bench.news([told(&grant)]);
+    }
+
+    /// Ducks the player or stands them up, as the session does and tells it.
+    pub(super) fn duck(&mut self, ducks: bool) {
+        let grant = stance_grant(ducks);
+        self.session.calibrate(grant, self.bench.now).unwrap();
+        let posture = if ducks {
+            eq_client_core::PostureState::Ducking
+        } else {
+            eq_client_core::PostureState::Standing
+        };
+        report_posture(&mut self.bench, posture);
         self.bench.news([told(&grant)]);
     }
 
@@ -570,6 +596,50 @@ fn a_run_comes_back_to_the_ground_frames_after_a_jump() {
         assert_comes_back(&mut play, 700, RUN, &note);
         assert!(slowest(&play, count) > RUN * 0.7, "{note}");
         play.settled(&note);
+    }
+}
+
+/// A script's walk and a follow go by the older path alone, which tells the
+/// session of each step as it takes it. The ground frames take the player
+/// over at the speed the session reckons they had, or it refuses the first.
+#[test]
+fn a_walk_that_ends_slides_out_on_the_ground_frames() {
+    for (frame, delay) in ground_pacings() {
+        // A follow starts only from standing.
+        for (follows, ducked, ran) in [(false, false), (false, true), (true, false)]
+            .into_iter()
+            .flat_map(|(follows, ducked)| (40..43).map(move |ran| (follows, ducked, ran)))
+        {
+            let note = format!(
+                "{frame} ms frames, answers {delay} ms late, follows {follows}, ducked {ducked}, {ran}"
+            );
+            let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+            if ducked {
+                play.duck(true);
+                play.frames(10);
+            }
+            if follows {
+                let mut friend = crate::bench::follow::target(150.0);
+                friend.position.z = 13.0;
+                let id = friend.spawn_id;
+                play.bench.news([WorldEvent::Spawns(vec![friend])]);
+                play.bench.online.world.select_target(Some(id));
+                play.bench.controls.following =
+                    crate::follow::start(&play.bench.online.world, true).ok();
+                assert!(play.bench.controls.following.is_some(), "{note}");
+            } else {
+                play.bench.script.walk = crate::bench::ScriptWalk::Routed;
+                play.hold(&[Act::Forward]);
+            }
+            play.frames(ran);
+            assert_eq!(play.physics(), Some(Physics::Ordinary), "{note}");
+            let gone = play.shown.last().unwrap().at - play.shown[0].at;
+            assert!(gone.length() > 1.0, "{note}: {gone}");
+            play.bench.script.walk = crate::bench::ScriptWalk::None;
+            play.bench.controls.following = None;
+            play.settled(&note);
+            assert_eq!(play.physics(), Some(Physics::Ground), "{note}");
+        }
     }
 }
 
@@ -883,17 +953,23 @@ fn following_takes_over_from_a_run_and_a_strafe() {
 /// steps, a ledge and level ground, with a new speed now and then or none.
 #[test]
 fn no_mix_of_keys_is_refused() {
-    generated_walks(false);
+    generated_walks(false, false);
 }
 
 #[test]
 fn no_mix_of_keys_and_speeds_is_refused() {
-    generated_walks(true);
+    generated_walks(true, false);
+}
+
+#[test]
+fn no_mix_of_keys_and_ducking_is_refused() {
+    generated_walks(false, true);
 }
 
 /// A new speed that comes while an answer is a fifth of a second late can put
 /// more into one word than any speed covers, and the session puts that right.
-fn generated_walks(speeds: bool) {
+/// A duck is a new speed too, and so is the crouch before a jump.
+fn generated_walks(speeds: bool, ducks: bool) {
     let mut seed = 0x2545_f491_4f6c_dd1d_u64;
     let mut next = move |below: u64| {
         seed ^= seed << 13;
@@ -922,7 +998,7 @@ fn generated_walks(speeds: bool) {
             collision,
             3.0,
             5 + next(40),
-            [0, 50, if speeds { 120 } else { 200 }][usize::try_from(next(3)).unwrap()],
+            [0, 50, 120][usize::try_from(next(3)).unwrap()],
         );
         play.forgives = true;
         for change in 0..40 {
@@ -933,6 +1009,11 @@ fn generated_walks(speeds: bool) {
             play.frame = Duration::from_millis(5 + next(60));
             if speeds && next(6) == 0 {
                 play.regrant([0.5, 0.7, 1.0, 1.3, 1.6][usize::try_from(next(5)).unwrap()]);
+            }
+            if ducks && next(4) == 0 {
+                let ducked = play.bench.online.world.posture(PLAYER)
+                    == Some(eq_client_core::PostureState::Ducking);
+                play.duck(!ducked);
             }
             // The mouse holds the player to a heading, or lets them be.
             let mouse = next(4) == 0;

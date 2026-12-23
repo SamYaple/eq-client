@@ -94,12 +94,7 @@ pub(crate) fn place<'a>(
     };
     // Only the shape changes while ducked. Keep the existing liquid probes,
     // feet offset and body component unchanged, including the standing shape.
-    let ducked_world =
-        (posture == Some(eq_client_core::PostureState::Ducking)).then(|| {
-            base.clone().with_body_posture(true).with_collision_height(
-                super::stance::movement_height(client, online.world(), body, posture),
-            )
-        });
+    let ducked_world = super::stance::ducked_world(base, client, online.world(), body, posture);
     let world = ducked_world.as_ref().unwrap_or(base);
     let placement_blocked = held_in_place(reads, writes, entered, settled, world, body, accepted);
     let InputWrites { controls, .. } = writes;

@@ -6,11 +6,14 @@ use super::enter::Entered;
 use super::ready::Ready;
 use super::steer::Steered;
 use super::{
-    Act, Controls, Duration, InputReads, InputWrites, Keyboard, MotionInput, Vec3, Viewing,
-    carrier_walking_world, frame, frame_swim, ground, melee, physics, raised_walk, stride,
-    stroke_pitch, walking,
+    Act, CollisionWorld, Controls, Duration, InputReads, InputWrites, InstalledClient, Instant,
+    Keyboard, MotionInput, Vec3, Viewing, carrier_walking_world, debug, frame, frame_swim, ground,
+    headroom, melee, physics, raised_walk, stride, stroke_pitch, walking,
 };
-use eq_client_core::movement::physics::{Physics, State, States};
+use eq_client_core::{
+    PostureState,
+    movement::physics::{Physics, State, States},
+};
 
 /// Runs the completed-frame producers in the order the system always had
 /// them: the surface keys, the swim frame, then the ground frame. None
@@ -54,7 +57,11 @@ pub(crate) fn held(controls: &Controls, entered: &Entered, settled: &Ready) -> S
         .with(State::Stunned, entered.stunned)
         .with(State::NoGrant, controls.granted.speed.is_none())
         .with(State::StunnedWalker, controls.choices.stun_active)
-        .with(State::NotStanding, !settled.standing)
+        .with(
+            State::NotStanding,
+            !settled.standing && !settled.moves_ducked,
+        )
+        .with(State::Ducked, settled.moves_ducked)
 }
 
 /// The states of what moves or carries the player besides their own steps.
@@ -373,11 +380,6 @@ fn ground(
     } = *entered;
     let Ready { posture, now, .. } = *settled;
     let Ready { own_world, .. } = settled;
-    let Steered {
-        manual,
-        melee_waiting,
-        ..
-    } = *steered;
     let InputReads {
         delta,
         online,
@@ -422,7 +424,11 @@ fn ground(
             player.race,
             (raised, false),
         );
+        let ducked_world =
+            super::stance::ducked_world(world, client, online.world(), body, posture);
+        let world = ducked_world.as_ref().unwrap_or(world);
         let walking_world = carrier_walking_world(world, client, body.feet_offset, false, false);
+        let from = controls.ground.current.map(|frame| frame.motion.feet());
         let taken = ground::input(
             controls,
             ground::Context {
@@ -438,30 +444,83 @@ fn ground(
                 against,
                 strides,
                 mouse_heading,
-                headroom: ground::Headroom::new(client, online.world(), body, *mounted, raised),
+                headroom: ground::Headroom::new(
+                    client,
+                    online.world(),
+                    body,
+                    posture,
+                    (*mounted, raised),
+                ),
             },
             intent,
         );
         if let Err(why) = taken {
             return Some(why);
         }
+        if settled.moves_ducked {
+            stand_again(reads, controls, *outbox, now, client, (world, from));
+        }
         controls
             .physics
             .observe(Choice::taken(Physics::Ground), now);
         if trace_melee {
-            melee::held(if melee_waiting {
-                "native_ground_handoff"
-            } else if manual {
-                "native_ground_manual"
-            } else {
-                "native_ground"
-            });
+            melee::held(melee_line(steered));
         }
         controls.water.swim_owner.invalidate_reset("ground_owner");
         controls.water.floor_swim.invalidate_reset();
         return None;
     }
     Some(Why::State(State::NotReady))
+}
+
+/// What the melee positioning's trace calls a ground frame.
+const fn melee_line(steered: &Steered) -> &'static str {
+    if steered.melee_waiting {
+        "native_ground_handoff"
+    } else if steered.manual {
+        "native_ground_manual"
+    } else {
+        "native_ground"
+    }
+}
+
+/// Stands a player up again whom the client ducked itself, where the ground
+/// frame that just went from here left them room. The program tests that on
+/// each move that went (0x48bd31..0x48be35).
+fn stand_again(
+    reads: &InputReads,
+    controls: &mut Controls,
+    outbox: &dyn eq_client_core::outbox::Sender,
+    now: Instant,
+    client: InstalledClient,
+    (world, from): (&CollisionWorld, Option<Vec3>),
+) {
+    let (Some((body, _)), Some(frame)) = (reads.spawned.as_ref(), controls.ground.current) else {
+        return;
+    };
+    let online = reads.online.world();
+    let feet = frame.motion.feet();
+    let raised = raised_walk(world, feet, body.height, Some(PostureState::Standing));
+    let path = headroom::StandingPath {
+        displacement: feet - from.unwrap_or(feet),
+        seconds: reads.delta.unwrap_or(Duration::ZERO).as_secs_f32(),
+        diagonal: frame.diagonal(),
+        lift: headroom::walking_lift(client, online, body, raised),
+    };
+    if let Err(reason) = controls.vertical.headroom.drive(
+        client,
+        online,
+        world,
+        body,
+        reads.mounted,
+        outbox,
+        now,
+        Some(feet + Vec3::Y * body.feet_offset),
+        Some(path),
+    ) {
+        // The frame stands, and a later one asks again.
+        debug!(target: "eq_client_render::motion::send", ?reason, "Automatic return could not be queued");
+    }
 }
 
 /// What the held keys ask of a ground frame, with no taps counted.

@@ -2,7 +2,11 @@
 //! a move is tested with, and whether a jump stands a ducked player up.
 use super::PlayerBody;
 use eq_client_assets::ui::InstalledClient;
-use eq_client_core::{Posture, PostureState, movement::Ducked, world::ClientWorld};
+use eq_client_core::{
+    Posture, PostureState,
+    movement::{CollisionWorld, Ducked},
+    world::ClientWorld,
+};
 
 /// One decision at launch for every host jump source. Both programs attempt
 /// a tested stand while ducked, then launch even if it fails (read 2026-11-24).
@@ -94,6 +98,21 @@ pub fn movement_height(
         return body.height;
     }
     ducked(client, world, body).map_or(body.height, |ducked| ducked.height)
+}
+
+/// The world a ducked body meets; None for any other posture.
+pub(crate) fn ducked_world(
+    base: &CollisionWorld,
+    client: InstalledClient,
+    world: &ClientWorld,
+    body: &PlayerBody,
+    posture: Option<PostureState>,
+) -> Option<CollisionWorld> {
+    (posture == Some(PostureState::Ducking)).then(|| {
+        base.clone()
+            .with_body_posture(true)
+            .with_collision_height(movement_height(client, world, body, posture))
+    })
 }
 
 /// What the player's body is ducked, and the room it stands upright in, where

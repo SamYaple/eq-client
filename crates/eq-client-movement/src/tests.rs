@@ -3374,6 +3374,11 @@ fn swim_at_rim(
 /// What a Titanium session grants an unburdened level 50 player whose
 /// swimming skill is 100.
 fn swimmer_grant() -> eq_client_core::MotionCalibration {
+    stance_grant(false)
+}
+
+/// The same player's speeds standing or ducked.
+fn stance_grant(ducking: bool) -> eq_client_core::MotionCalibration {
     eq_network_game::movement::titanium_speeds(&eq_network_game::movement::SpeedState {
         run: 0.7,
         walk: 0.46,
@@ -3383,7 +3388,7 @@ fn swimmer_grant() -> eq_client_core::MotionCalibration {
         weight: 0,
         capacity: 100,
         sneaking: false,
-        ducking: false,
+        ducking,
         zone_id: 1,
         swimming_skill: Some(100),
     })

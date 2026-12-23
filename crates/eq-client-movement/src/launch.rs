@@ -140,8 +140,12 @@ fn crouch(
     airborne: bool,
 ) -> Option<bool> {
     let MotionInput {
-        mode, direction, ..
+        mode,
+        direction,
+        strafing,
+        ..
     } = swum.moved;
+    let ahead = direction != Vec3::ZERO && strafing.is_none();
     let Entered { client, .. } = *before.entered;
     let Ready { now, .. } = *before.settled;
     let InputReads { online, .. } = reads;
@@ -165,15 +169,15 @@ fn crouch(
     }
     // Where the installed client crouches before a jump from standing still,
     // that jump ducks now and goes once the crouch is over; backing up
-    // cancels it. The jump a finished crouch hands on goes as it is. A
-    // strafe-only jump counts as moving and goes at once: the read covered
-    // the forward input only (inferred, recording checklist 6.417).
+    // cancels it. The jump a finished crouch hands on goes as it is. The
+    // program asks only for forward input (0x4aca17..0x4acbd3), so a jump
+    // out of a strafe alone crouches too.
     let jump = match client.standing_jump_crouch().filter(|_| !crouched) {
         Some(_) if jump && mode == MovementMode::Backward => {
             debug!(target: "eq_client_render::motion::launch", "Jump cancelled: backing up");
             false
         }
-        Some(crouch) if jump && direction == Vec3::ZERO && !airborne => {
+        Some(crouch) if jump && !ahead && !airborne => {
             // While a feign is held standing the crouch waits as ever but
             // reports no duck or stand, so the jump keeps the feign (6.600).
             controls.vertical.quiet_crouch = online.world().feign_held();

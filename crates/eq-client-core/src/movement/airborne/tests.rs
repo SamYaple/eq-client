@@ -1043,6 +1043,57 @@ fn harm(world: &CollisionWorld, from: f32, seconds: f32, pressed: bool) -> (Land
     }
 }
 
+/// Frames shorter than a program step carry no rise yet, and uphill the
+/// ground is over the feet by then: neither ends the jump.
+#[test]
+fn a_jump_uphill_rises_whatever_part_of_a_step_it_starts_on() {
+    for rise in [0.05_f32, 0.2, 0.5] {
+        let at = |x: f32, z: f32| [x, rise * x, z];
+        let slope = [
+            [at(-50.0, -50.0), at(-50.0, 50.0), at(50.0, 50.0)],
+            [at(-50.0, -50.0), at(50.0, 50.0), at(50.0, -50.0)],
+        ];
+        let world = CollisionWorld::new(slope)
+            .unwrap()
+            .with_body_sphere(BodySphere::new(1.4, 3.0, 1.9))
+            .with_body_room(
+                HeadroomProbe {
+                    floor_radius: 0.3,
+                    ceiling_radius: 1.4,
+                    floor_bias: 0.001,
+                    floor_offset: 0.0,
+                    retreat: 0.001,
+                    permits_missing_floor: false,
+                    permits_missing_ceiling: true,
+                },
+                6.0,
+                0.5,
+            );
+        for (walked, seconds) in (5..20)
+            .flat_map(|walked| [0.004, 0.007, 0.0167, 0.033, STEP].map(|seconds| (walked, seconds)))
+        {
+            let mut state = AirborneController::default();
+            let mut feet = Vec3::ZERO;
+            let mut most = 0.0_f32;
+            for frame in 0..walked + 200 {
+                let input = MotionStep {
+                    horizontal: Vec3::X * 12.0 * seconds,
+                    jump: frame == walked,
+                    seconds,
+                    height: 6.0,
+                };
+                feet = state.step(&world, feet, PROGRAM, input);
+                assert_eq!(state.take_jump(), frame == walked);
+                most = most.max(feet.y - rise * feet.x);
+                if frame > walked && most > 2.0 {
+                    break;
+                }
+            }
+            assert!(most > 2.0, "{rise} {walked} {seconds}: {most}");
+        }
+    }
+}
+
 #[test]
 fn a_jump_at_the_end_of_a_fall_leaves_its_harm_as_it_was() {
     let plain = CollisionWorld::new(floor(0.0)).unwrap();

@@ -817,7 +817,10 @@ fn preview(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Se
     // The session measures the sample after one it refused from further back,
     // so that one is told at no speed.
     if controls.sample.refused.is_none() {
-        let seconds = found.before.aimed.since_sent.as_secs_f32();
+        // It measures from stamp to stamp, and this one's may be made well
+        // after its frame began.
+        let late = created.saturating_duration_since(found.before.settled.now);
+        let seconds = (found.before.aimed.since_sent + late).as_secs_f32();
         let name = super::stride::Name::of(mode, found.launched.speed, found.swum.moved.diagonal);
         controls.sample.pace = ((position - origin).with_y(0.0) / seconds.max(f32::EPSILON))
             .clamp_length_max(name.fastest());

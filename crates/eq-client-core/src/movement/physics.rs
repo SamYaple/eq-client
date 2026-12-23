@@ -79,8 +79,10 @@ states! {
     /// A placement the server sent still holds the player. Only `RoF2` does
     /// that, and its water is not read yet, so no swimmer meets it today.
     PlacementHeld: [Swim, Surface, Stride],
-    /// The player does not stand.
+    /// The player neither stands nor moves ducked.
     NotStanding: [Swim, Ground, Surface, SurfaceRun, Stride],
+    /// The player moves ducked, which the water's own steps are not read for.
+    Ducked: [Swim, Surface, SurfaceRun],
     /// The player flies.
     Flying: [Swim, Ground, Surface, Stride],
     /// A follow moves the player.

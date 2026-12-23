@@ -22,6 +22,7 @@ fn a_swim_frame_runs_unless_one_of_these_holds() {
             NotReady,
             PlacementHeld,
             NotStanding,
+            Ducked,
             Flying,
             Following,
             ScriptRoute,
@@ -87,6 +88,7 @@ fn a_surface_trial_runs_unless_one_of_these_holds() {
             NoGrant,
             PlacementHeld,
             NotStanding,
+            Ducked,
             Flying,
             Following,
             ScriptRoute,
@@ -116,6 +118,7 @@ fn a_run_of_surface_trials_goes_on_unless_one_of_these_holds() {
             NoGrant,
             StunnedWalker,
             NotStanding,
+            Ducked,
             WaterOff,
             SurfaceIdle
         ]

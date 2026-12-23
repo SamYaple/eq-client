@@ -1,7 +1,7 @@
 //! Ordinary dry velocity belongs to observed frames, never to a future sample.
 use super::{
-    AirborneController, CollisionWorld, Liquid, LiquidContact, MAX_GROUNDED_STEP, MotionStep,
-    PROGRAM_STEP_SECONDS, SUPPORT_OFFSETS, VerticalPhysics,
+    AirborneController, CollisionWorld, Liquid, MAX_GROUNDED_STEP, MotionStep,
+    PROGRAM_STEP_SECONDS, SUPPORT_OFFSETS, VerticalPhysics, liquids::SOLES,
 };
 use glam::{DVec3, Vec3};
 use std::time::Duration;
@@ -108,8 +108,9 @@ impl GroundMotion {
     /// a position; it is not rebuilt from interval travel. No native
     /// stationary-delta inference is added.
     ///
-    /// None changes nothing. Unknown liquid, moving support, an unsupported edge or
-    /// an invalid body/control keeps the existing ordinary movement path.
+    /// None changes nothing. Liquid, a zone that marks none, moving support,
+    /// an unsupported edge or an invalid body/control keeps the existing
+    /// ordinary movement path.
     #[must_use]
     pub fn frame(
         self,
@@ -201,8 +202,9 @@ impl GroundMotion {
                 || world.support(feet).is_some(),
                 |physics| self.airborne().stands(world, feet, physics),
             )
+            || world.liquids.is_none()
             || world.liquid_support
-            || !matches!(world.liquid_contact(feet, height), LiquidContact::Unmarked)
+            || world.meets_liquid(feet, height)
             || static_ground && !world.plain_ground(feet, height, climb)
         {
             return None;
@@ -224,12 +226,7 @@ impl GroundMotion {
         let target = proposed.as_vec3();
         // Keep the ordinary water-entry handback: a grounded sweep can stop
         // at a dry prefix, which must not strand this owner at the shoreline.
-        if !world.plain_ground_segment(feet, target, height)
-            || !matches!(
-                world.liquid_contact(target, height),
-                LiquidContact::Unmarked
-            )
-        {
+        if world.crosses_liquid(feet, target, height) {
             return None;
         }
         // The existing ordinary sweep is the collision owner. Its diagnostic
@@ -244,6 +241,17 @@ impl GroundMotion {
                 height,
             },
         )?;
+        // A wall the body overlaps pushes it off on top of its own step
+        // (EQGraphicsDX9.dll 0x1018f80d). No frame goes further across than
+        // its speed, which is as far as the session lets it go: the rest of
+        // the push is left to the next frames.
+        let most = (target - feet).with_y(0.0).length();
+        let across = (landed - feet).with_y(0.0);
+        let landed = if across.length() > most {
+            (feet + across.clamp_length_max(most)).with_y(landed.y)
+        } else {
+            landed
+        };
         // Only a stationary, genuinely dry body can anchor its resolved height
         // to the static face. Re-query support every frame, including real
         // height changes and handovers to the ordinary carrier owner.
@@ -258,7 +266,7 @@ impl GroundMotion {
             landed
         };
         if static_ground && !world.plain_ground(landed, height, climb)
-            || !world.plain_ground_segment(feet, landed, height)
+            || world.crosses_liquid(feet, landed, height)
         {
             return None;
         }
@@ -309,9 +317,7 @@ impl CollisionWorld {
     /// Positive footprint evidence from this same geometry; virtual liquid
     /// floors and transient door/carrier coordinates never qualify it.
     fn plain_ground(&self, feet: Vec3, height: f32, climb: f32) -> bool {
-        if self.liquid_support
-            || !matches!(self.liquid_contact(feet, height), LiquidContact::Unmarked)
-        {
+        if self.liquid_support || self.meets_liquid(feet, height) {
             return false;
         }
         // A footprint can straddle the low tread while the body has climbed
@@ -339,18 +345,32 @@ impl CollisionWorld {
         high - low <= spread
     }
 
-    fn plain_ground_segment(&self, from: Vec3, to: Vec3, height: f32) -> bool {
-        if from == to {
-            return true;
-        }
-        self.liquids.as_ref().is_some_and(|liquids| {
-            [0.1, height * 0.5, height].into_iter().all(|rise| {
-                let (from, to) = (from + Vec3::Y * rise, to + Vec3::Y * rise);
-                liquids.segment_known(from, to)
-                    && !liquids.passes_through(from, to, Liquid::Water)
-                    && !liquids.passes_through(from, to, Liquid::Lava)
-            })
-        })
+    /// Whether a body with its feet here has water or lava at its soles, its
+    /// middle or its head. A point in no region is dry: the space inside a
+    /// solid has none, and a step up a stair passes through the corner of the
+    /// tread.
+    fn meets_liquid(&self, feet: Vec3, height: f32) -> bool {
+        self.body_heights(height)
+            .into_iter()
+            .any(|rise| self.liquid_at(feet + rise).is_some())
+    }
+
+    /// Whether that body meets water or lava anywhere on the straight way
+    /// between two places, their ends included.
+    fn crosses_liquid(&self, from: Vec3, to: Vec3, height: f32) -> bool {
+        self.meets_liquid(to, height)
+            || from != to
+                && self.liquids.as_ref().is_some_and(|liquids| {
+                    self.body_heights(height).into_iter().any(|rise| {
+                        [Liquid::Water, Liquid::Lava]
+                            .into_iter()
+                            .any(|liquid| liquids.passes_through(from + rise, to + rise, liquid))
+                    })
+                })
+    }
+
+    fn body_heights(&self, height: f32) -> [Vec3; 3] {
+        [Vec3::Y * SOLES, self.swim_probe(height), Vec3::Y * height]
     }
 }
 

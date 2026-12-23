@@ -261,7 +261,13 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
                     against: None,
                     strides: false,
                     mouse_heading: None,
-                    headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
+                    headroom: Headroom::new(
+                        bench.client,
+                        &bench.online.world,
+                        &body,
+                        None,
+                        (false, true)
+                    ),
                 },
                 MotionInput {
                     mode: MovementMode::Forward,
@@ -296,23 +302,25 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
     }
 }
 
+/// A zone without water.
+struct Dry;
+impl eq_client_core::movement::Liquids for Dry {
+    fn liquid_at(&self, _: Vec3) -> Option<eq_client_core::movement::Liquid> {
+        None
+    }
+    fn passes_through(&self, _: Vec3, _: Vec3, _: eq_client_core::movement::Liquid) -> bool {
+        false
+    }
+    fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+        true
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn eq_client_core::movement::Liquids>> {
+        Some(Box::new(Self))
+    }
+}
+
 #[test]
 fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
-    struct Dry;
-    impl eq_client_core::movement::Liquids for Dry {
-        fn liquid_at(&self, _: Vec3) -> Option<eq_client_core::movement::Liquid> {
-            None
-        }
-        fn passes_through(&self, _: Vec3, _: Vec3, _: eq_client_core::movement::Liquid) -> bool {
-            false
-        }
-        fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
-            true
-        }
-        fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn eq_client_core::movement::Liquids>> {
-            Some(Box::new(Self))
-        }
-    }
     for (seated, ordinary) in [(false, false), (true, false), (true, true)] {
         let mut bench = bench();
         bench.collision = bench.collision.with_liquids(Dry);
@@ -346,6 +354,8 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
             height: 6.0,
             size: 6.0,
         };
+        let world = &bench.online.world;
+        let headroom = Headroom::new(bench.client, world, &body, None, (false, true));
         assert!(
             input(
                 &mut controls,
@@ -368,7 +378,7 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
                     against: None,
                     strides: false,
                     mouse_heading: None,
-                    headroom: Headroom::new(bench.client, &bench.online.world, &body, false, true),
+                    headroom,
                 },
                 MotionInput {
                     mode: MovementMode::Forward,

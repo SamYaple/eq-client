@@ -36,6 +36,10 @@ little behind the floor and stays on the ground frame. On a slope so steep
 that the feet leave that reach, or over a ledge, the player falls by the
 ordinary path. The ordinary path moves the body down once in 50 ms.
 
+A zone file gives the space inside its solids no region. A step up a stair cuts
+through the corner of the tread, so a point in no region says nothing against
+the ground frame; only water or lava on the way does.
+
 The renderer's debug log says what moves the player and why, whenever that
 changes and at most once a second: `RUST_LOG=eq_client_render::motion::physics=debug`.
 
@@ -116,15 +120,26 @@ existing Titanium walking body physics and body-specific reach.
   while they go forward or back. A strafe alone goes on through a turn.
 - [R] With no forward or back input, each axis of the velocity is dropped once
   it is under 0.01, after the input is added. That holds for a strafe alone.
+- [R] A ducked player goes by the same step: half the walk ahead and back and half
+  the strafe alone, while a diagonal's sidestep keeps its own (`0x4a1d74`).
+  Each frame is checked against the ducked body's room, and one that goes tests
+  the return from a duck the client took itself, as each move does in the
+  program (`0x48bd31..0x48be35`).
+- [I] A wall the body overlaps pushes it off on top of its own step
+  (`EQGraphicsDX9.dll` `0x1018f80d`). The session lets no frame go further
+  across than its speed, so the ground frame goes that far and leaves the rest
+  of the push to the next frames.
+- [R] A jump asks only for forward input, so out of a strafe alone it crouches
+  first as from rest (`0x4aca17..0x4acbd3`), and backing up cancels it.
 - [I] The program does not turn the player for a mouse move that is almost all
   up or down (sideways under a fifth of it). Ours turns by the sideways part,
   so such a frame drops a diagonal's sidestep here and not there.
 
 Per-sample rise/drop budgets are checked against both the received basis and
 every posted observation that could already have been admitted, without assuming
-acceptance. Unsupported edges, unknown liquid metadata, moving support, water,
-flight, crouch, jump, boosted run, routes, follow and melee positioning's own
-steps retain their existing paths. Only a run goes over the bridge onto a deck
+acceptance. Unsupported edges, a zone that marks no water, moving support, water,
+flight, a jump and its crouch, boosted run, routes, follow and melee
+positioning's own steps retain their existing paths. Only a run goes over the bridge onto a deck
 below; the other ways hand over there. Slippery-region friction is not
 separately modeled. Zero vertical wire velocity at this horizontal-only seam is
 inferred, not a native slope-velocity claim.

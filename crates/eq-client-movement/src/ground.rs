@@ -10,8 +10,8 @@ use eq_client_assets::ui::InstalledClient;
 use eq_client_core::movement::MotionCommand;
 use eq_client_core::movement::physics::State;
 use eq_client_core::{
-    ClientCommand, GroundState, HeadingUpdate, MovementMode, MovementRequest, StepCommand,
-    WorldPosition,
+    ClientCommand, GroundState, HeadingUpdate, MovementMode, MovementRequest, PostureState,
+    StepCommand, WorldPosition,
     movement::{
         CollisionWorld, GroundMotion, MAX_GROUNDED_STEP, Push, VerticalPhysics, climb_reach,
         program_steps,
@@ -124,6 +124,11 @@ impl Frame {
             support: None,
             turn: false,
         })
+    }
+
+    /// Whether the frame goes both ahead or back and sideways.
+    pub(crate) const fn diagonal(&self) -> bool {
+        matches!(self.mode, MovementMode::GroundedDiagonal(_))
     }
 
     /// Makes this the frame of a body that only turns where the session
@@ -580,6 +585,7 @@ impl Control {
 #[derive(Clone, Copy)]
 pub(crate) struct Headroom {
     stand: f32,
+    ducking: bool,
     mounted: bool,
     probe: eq_client_core::movement::HeadroomProbe,
     lift: f32,
@@ -590,12 +596,13 @@ impl Headroom {
         client: InstalledClient,
         world: &ClientWorld,
         body: &PlayerBody,
-        mounted: bool,
-        raised: bool,
+        posture: Option<PostureState>,
+        (mounted, raised): (bool, bool),
     ) -> Self {
         let stand = super::stance::stand_height(client, world, body);
         Self {
             stand,
+            ducking: posture == Some(PostureState::Ducking),
             mounted,
             probe: super::stance::headroom_probe(client, world, stand),
             lift: headroom::walking_lift(client, world, body, raised),
@@ -615,7 +622,7 @@ impl Headroom {
             world,
             (body, self.stand),
             points,
-            (false, self.mounted),
+            (self.ducking, self.mounted),
             (self.probe, self.lift, seconds),
         )
         .is_none()

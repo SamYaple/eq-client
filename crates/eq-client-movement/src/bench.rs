@@ -60,6 +60,8 @@ pub(crate) const PLAYER: u16 = 7;
 #[derive(Default)]
 pub(crate) struct Sent {
     now: Cell<Option<Instant>>,
+    /// How long after its frame began a command is stamped.
+    pub(crate) late: Cell<Duration>,
     queue: RefCell<Option<mpsc::SyncSender<ClientCommand>>>,
     commands: RefCell<Vec<ClientCommand>>,
     refusals: RefCell<Vec<Refusal>>,
@@ -74,7 +76,7 @@ impl Sender for Sent {
     fn stamp_now(&self, world: &ClientWorld) -> Result<Stamp, Refusal> {
         Ok(Stamp {
             session_id: world.session_id().ok_or(Refusal::NotAdmitted)?,
-            created: self.now.get().unwrap_or_else(Instant::now),
+            created: self.now.get().unwrap_or_else(Instant::now) + self.late.get(),
         })
     }
 
@@ -251,7 +253,7 @@ pub(crate) struct Bench {
     pub follow_asked: Option<FollowAsked>,
     told_wait: Option<u64>,
     input_trace: melee::InputTrace,
-    sent: Sent,
+    pub(crate) sent: Sent,
 }
 
 impl Bench {
