@@ -272,6 +272,8 @@ pub struct Store {
     protected: BTreeSet<String>,
     /// When to try the current profile's unreadable file again.
     reread: Option<Wait>,
+    /// Whether any character has already had a turn to read their settings.
+    followed_character: bool,
     /// The unreadable sources can differ from the protected destinations.
     unread: BTreeSet<String>,
     /// Outstanding warnings and recoveries, one per file.
@@ -412,6 +414,7 @@ impl Store {
         }
         self.profile = profile.cloned();
         let found = self.find(kind);
+        self.followed_character |= profile.is_some();
         self.reread = (found == Found::Unreadable).then(|| Wait {
             until: now + RETRY,
             delay: RETRY,
@@ -555,9 +558,10 @@ impl Store {
     /// Protects `name` because `unread` could not be read, and says so the
     /// first time.
     fn refuse(&mut self, name: &str, unread: &str, error: &io::Error) {
-        // A shared file is news again for each character it stands in for.
+        // The startup warning covers the first character using that same
+        // unreadable file. Each later character still needs their own warning.
         let kept_from = self.protected.insert(name.to_owned());
-        let news = self.unread.insert(unread.to_owned()) || kept_from;
+        let news = self.unread.insert(unread.to_owned()) || (kept_from && self.followed_character);
         // A reader can still reject the contents after a successful disk read.
         // Cancel that recovery without repeating the original warning.
         if news && !self.recovered.remove(unread) {

@@ -1,0 +1,2 @@
+fixes:
+  - "The first character you play no longer gets a second chat warning about a shared settings file the client could not read at startup."

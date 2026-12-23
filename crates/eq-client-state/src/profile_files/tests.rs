@@ -442,6 +442,66 @@ fn a_shared_seed_reports_its_own_name_on_recovery_but_not_on_removal() {
 }
 
 #[test]
+fn the_startup_warning_for_a_shared_file_also_serves_the_first_character() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("options.txt");
+    std::fs::write(&path, UNREADABLE).unwrap();
+    let (mut store, now) = (Store::default(), Instant::now());
+    let (me, other) = (someone("Me"), someone("Other"));
+    for (profile, told) in [
+        (None, true),
+        (Some(&me), false),
+        (None, false),
+        (Some(&other), true),
+        (None, false),
+        (Some(&me), false),
+    ] {
+        let found = frame(&mut store, &scratch, profile, now, "defaults");
+        assert_eq!(found, Some(Found::Unreadable));
+        assert!(store.protected(&KIND.file(profile).unwrap()));
+        let notice = store.take_notice();
+        assert_eq!(notice.is_some(), told, "{profile:?}");
+        if let Some(line) = notice {
+            assert!(line.contains("Could not read options.txt"));
+        }
+        assert!(store.take_notice().is_none());
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), UNREADABLE);
+    assert!(!scratch.0.join("options-World-Me.txt").exists());
+    assert!(!scratch.0.join("options-World-Other.txt").exists());
+
+    std::fs::write(path, "restored").unwrap();
+    assert_eq!(
+        frame(&mut store, &scratch, Some(&me), now + RETRY, "defaults"),
+        Some(Found::Shared("restored".into()))
+    );
+    assert_eq!(
+        store.take_notice().as_deref(),
+        Some("Loaded options.txt. Changes can be saved again.")
+    );
+    assert!(store.take_notice().is_none());
+}
+
+#[test]
+fn the_startup_warning_does_not_cover_a_different_file_or_a_later_character() {
+    let scratch = Scratch::new();
+    std::fs::write(scratch.0.join("options.txt"), UNREADABLE).unwrap();
+    std::fs::write(scratch.0.join("options-World-Me.txt"), UNREADABLE).unwrap();
+    let (mut store, now) = (Store::default(), Instant::now());
+    let (me, other) = (someone("Me"), someone("Other"));
+    for (profile, source) in [
+        (None, "options.txt"),
+        (Some(&me), "options-World-Me.txt"),
+        (Some(&other), "options.txt"),
+    ] {
+        let found = frame(&mut store, &scratch, profile, now, "");
+        assert_eq!(found, Some(Found::Unreadable));
+        assert!(store.take_notice().unwrap().contains(source));
+        assert!(store.take_notice().is_none());
+    }
+}
+
+#[test]
 fn each_character_hears_of_a_shared_seed_that_keeps_theirs_from_saving() {
     let scratch = Scratch::new();
     std::fs::write(scratch.0.join("options.txt"), UNREADABLE).unwrap();
