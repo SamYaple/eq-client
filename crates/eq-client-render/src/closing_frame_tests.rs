@@ -526,8 +526,12 @@ fn the_inventory_stays_while_one_window_gives_way_to_another() {
 /// the inventory it brought, however often it opens.
 #[test]
 fn a_window_opens_in_front_of_the_inventory_it_brings() {
-    for (what, open, end) in beside_the_inventory() {
+    for (had, (what, open, end)) in [false, true]
+        .into_iter()
+        .flat_map(|had| beside_the_inventory().map(|beside| (had, beside)))
+    {
         let mut host = Host::new();
+        host.set_inventory(had);
         for time in 1..=3 {
             open(&mut host);
             host.frame(None);
@@ -546,7 +550,7 @@ fn a_window_opens_in_front_of_the_inventory_it_brings() {
             ));
             host.frame(None);
             host.frame(None);
-            assert!(!host.shows_inventory(), "{what}, time {time}");
+            assert_eq!(host.shows_inventory(), had, "{what}, time {time}");
             host.tell(testing::motion_sent(
                 1,
                 std::time::Instant::now(),

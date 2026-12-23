@@ -1,0 +1,3 @@
+features:
+  - |-
+    Hold the right mouse button to look around while your character walks by itself, from the map or a script. It used to end the walk. Let go and the view comes back behind you. A movement key or both mouse buttons still end the walk.

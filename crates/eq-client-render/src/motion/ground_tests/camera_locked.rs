@@ -324,3 +324,194 @@ fn retained_native_ground_facing_cannot_recenter_a_locked_camera() {
         }
     }
 }
+
+/// A run whose character walks a route by itself, guided to `heading`.
+fn walking(heading: f32) -> Scene {
+    let mut scene = scene(false, 0);
+    scene
+        .app
+        .init_resource::<crate::script::BackgroundInput>()
+        .init_resource::<crate::script::AuthoredInput>()
+        .add_systems(
+            Update,
+            crate::script::interrupt_walk
+                .run_if(resource_exists::<crate::script::Script>)
+                .after(camera::turn)
+                .before(input),
+        );
+    scene.app.insert_resource(
+        crate::script::Script::new(Vec::new())
+            .drop_guard_for_test(true, true)
+            .guidance_for_test(heading),
+    );
+    scene
+}
+
+fn walks(scene: &Scene) -> bool {
+    scene
+        .app
+        .world()
+        .contains_resource::<crate::script::Script>()
+}
+
+/// The angle from the view to the way the actor faces.
+fn beside(scene: &mut Scene) -> f32 {
+    let at = view(scene);
+    (at.actor.rotation * Vec3::Z).angle_between(at.camera.forward().with_y(0.).normalize())
+}
+
+#[test]
+fn a_right_button_look_turns_only_the_view_round_a_walking_character() {
+    // The same walk, unwatched, is where the character must be throughout.
+    let mut alone = walking(100.);
+    let mut scene = walking(100.);
+    for _ in 0..30 {
+        alone.step(false);
+        scene.step(false);
+    }
+    assert!(beside(&mut scene) < 0.01, "the view follows the walk");
+    camera::testing::button(&mut scene.app, MouseButton::Right, true);
+    let drag = std::f32::consts::PI / turn_per_pixel(&mut scene);
+    motion(&mut scene, Vec2::new(drag, 0.));
+    alone.step(false);
+    scene.step(false);
+    for turned in [100., 140.] {
+        for walk in [&mut alone, &mut scene] {
+            walk.app
+                .world_mut()
+                .resource_mut::<crate::script::Script>()
+                .guide_for_test(turned);
+        }
+        let yaw = view(&mut scene).yaw;
+        for _ in 0..30 {
+            alone.step(false);
+            scene.step(false);
+            assert!(walks(&scene), "the walk goes on");
+            let (there, here) = (view(&mut alone).actor, view(&mut scene).actor);
+            assert!(
+                here.translation.abs_diff_eq(there.translation, 1e-3),
+                "{here:?} {there:?}"
+            );
+            assert!(here.rotation.angle_between(there.rotation) < 0.001);
+            assert!(scene.app.world().resource::<MouseAim>().heading.is_none());
+            let last = view(&mut scene).yaw;
+            assert!((last - yaw).abs() < 1e-4, "the walk turns no view");
+        }
+        assert!(beside(&mut scene) > 2., "the view looks back");
+    }
+    camera::testing::button(&mut scene.app, MouseButton::Right, false);
+    scene.step(false);
+    scene.step(false);
+    assert!(walks(&scene));
+    assert!(beside(&mut scene) < 0.01, "let go, it is behind them again");
+    assert_eq!(scene.refusals, 0);
+}
+
+#[test]
+fn both_buttons_or_a_movement_key_take_a_walking_character_over_during_a_look() {
+    for key in [None, Some(KeyCode::ArrowUp)] {
+        let mut scene = walking(100.);
+        for _ in 0..30 {
+            scene.step(false);
+        }
+        camera::testing::button(&mut scene.app, MouseButton::Right, true);
+        let quarter = std::f32::consts::FRAC_PI_2 / turn_per_pixel(&mut scene);
+        motion(&mut scene, Vec2::new(quarter, 0.));
+        for _ in 0..5 {
+            scene.step(false);
+        }
+        assert!(walks(&scene));
+        assert!(beside(&mut scene) > 1.);
+        if key.is_none() {
+            camera::testing::button(&mut scene.app, MouseButton::Left, true);
+        }
+        for _ in 0..3 {
+            scene.step(key.is_some());
+        }
+        assert!(!walks(&scene), "{key:?}");
+        assert!(scene.app.world().resource::<MouseLook>().players());
+        // The held look steers again.
+        motion(&mut scene, Vec2::new(10., 0.));
+        for _ in 0..5 {
+            scene.step(key.is_some());
+        }
+        assert!(beside(&mut scene) < 0.01, "{key:?}");
+        assert_eq!(scene.refusals, 0);
+    }
+}
+
+/// A look begun during a walk doesn't turn the character as the walk arrives.
+#[test]
+fn a_look_held_past_the_end_of_a_walk_goes_on_turning_only_the_view() {
+    let mut scene = walking(100.);
+    for _ in 0..30 {
+        scene.step(false);
+    }
+    camera::testing::button(&mut scene.app, MouseButton::Right, true);
+    scene.step(false);
+    scene
+        .app
+        .world_mut()
+        .remove_resource::<crate::script::Script>();
+    for _ in 0..30 {
+        scene.step(false);
+    }
+    let before = view(&mut scene).actor;
+    motion(&mut scene, Vec2::new(200., 0.));
+    scene.step(false);
+    assert!(
+        view(&mut scene)
+            .actor
+            .rotation
+            .angle_between(before.rotation)
+            < 0.001
+    );
+    camera::testing::button(&mut scene.app, MouseButton::Right, false);
+    scene.step(false);
+    // The next press steers as ever.
+    camera::testing::button(&mut scene.app, MouseButton::Right, true);
+    motion(&mut scene, Vec2::new(200., 0.));
+    for _ in 0..3 {
+        scene.step(false);
+    }
+    assert!(
+        view(&mut scene)
+            .actor
+            .rotation
+            .angle_between(before.rotation)
+            > 0.1
+    );
+}
+
+/// Paused, a walk leaves the character standing and to the player.
+#[test]
+fn a_right_button_look_steers_a_character_whose_walk_is_paused() {
+    let mut scene = walking(100.);
+    for _ in 0..30 {
+        scene.step(false);
+    }
+    scene
+        .app
+        .world_mut()
+        .resource_mut::<crate::script::Script>()
+        .pause_for_test();
+    for _ in 0..30 {
+        scene.step(false);
+    }
+    let before = view(&mut scene).actor;
+    camera::testing::button(&mut scene.app, MouseButton::Right, true);
+    motion(&mut scene, Vec2::new(200., 0.));
+    for _ in 0..3 {
+        scene.step(false);
+    }
+    assert!(scene.app.world().resource::<MouseLook>().players());
+    assert!(
+        view(&mut scene)
+            .actor
+            .rotation
+            .angle_between(before.rotation)
+            > 0.1
+    );
+    assert!(beside(&mut scene) < 0.01);
+    assert!(walks(&scene), "the paused walk is still there to go on");
+}

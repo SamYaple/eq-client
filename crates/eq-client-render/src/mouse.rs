@@ -30,8 +30,21 @@ pub(crate) struct MouseLook {
     pub(crate) held: bool,
     /// The left button is held from a press that belonged to this look.
     pub(crate) left: bool,
-    /// A script holds the look, with its own right button.
-    pub(crate) scripted: bool,
+    pub(crate) role: LookRole,
+}
+
+/// What a held look is for.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LookRole {
+    /// The player steers the character with it.
+    #[default]
+    Steering,
+    /// It turns the view round a character that walks a route by itself. It
+    /// stays so until the button is let go, or the player takes the character
+    /// over.
+    Round,
+    /// A script holds it, with its own right button.
+    Scripted,
 }
 
 impl MouseLook {
@@ -40,7 +53,7 @@ impl MouseLook {
     pub(crate) fn right(&mut self, down: bool, available: bool, world: bool) {
         if down {
             self.held = available && world;
-            self.scripted = false;
+            self.role = LookRole::Steering;
         } else {
             *self = Self::default();
         }
@@ -49,12 +62,17 @@ impl MouseLook {
     /// Takes the look for a script, whose pointer is over the open world.
     pub(crate) fn script_takes(&mut self) {
         self.held = true;
-        self.scripted = true;
+        self.role = LookRole::Scripted;
     }
 
-    /// Whether the player holds the look, and so steers the character.
+    /// Whether the player steers the character with the look they hold.
     pub(crate) const fn players(self) -> bool {
-        self.held && !self.scripted
+        self.held && matches!(self.role, LookRole::Steering)
+    }
+
+    /// Whether the look turns only the view, round a walking character.
+    pub(crate) const fn round(self) -> bool {
+        self.held && matches!(self.role, LookRole::Round)
     }
 }
 

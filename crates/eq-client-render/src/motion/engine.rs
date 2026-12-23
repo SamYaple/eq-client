@@ -61,10 +61,11 @@ fn session(online: &online::OnlineState) -> Online<'_> {
     }
 }
 
-/// What a frame sees of the mouse look.
+/// What a frame sees of the mouse look: nothing of one that only turns the
+/// view.
 pub(super) const fn look(look: MouseLook) -> Look {
     Look {
-        held: look.held,
+        held: look.held && !look.round(),
         left: look.left,
     }
 }
@@ -326,6 +327,7 @@ fn present_ground(
     cameras: &mut Query<(&mut OrbitCamera, Has<crate::camera::FreeCamera>)>,
     displayed_mouse: &mut Option<Entity>,
     world: &ClientWorld,
+    looks_round: bool,
 ) -> bool {
     let Some(frame) = controls.ground.current else {
         return false;
@@ -349,6 +351,7 @@ fn present_ground(
             // camera ownership; it cannot override a target lock's view.
             if key_follow.unwrap_or(frame.follows || preview.is_some())
                 && !free
+                && !looks_round
                 && !controls.melee_camera_locked(world)
             {
                 crate::camera::start_behind(&mut camera, &placed);
@@ -363,13 +366,14 @@ fn present_ground(
 /// frame says how fast the model was shown moving, for a sitting's numbers.
 pub(crate) fn interpolate(
     time: Res<Time>,
-    online: Res<online::OnlineState>,
+    (online, look): (Res<online::OnlineState>, Option<Res<MouseLook>>),
     mut controls: ResMut<Controls>,
     mut players: Query<(Entity, &mut Transform), With<Player>>,
     mut cameras: Query<(&mut OrbitCamera, Has<crate::camera::FreeCamera>)>,
     mut displayed_mouse: Local<Option<Entity>>,
     real: crate::real_clock::RealClock,
 ) {
+    let looks_round = look.is_some_and(|look| look.round());
     if std::mem::take(&mut controls.display.server_chase_placed) {
         *displayed_mouse = None;
     }
@@ -381,6 +385,7 @@ pub(crate) fn interpolate(
         &mut cameras,
         &mut displayed_mouse,
         online.world(),
+        looks_round,
     ) {
         return;
     }
@@ -456,7 +461,7 @@ pub(crate) fn interpolate(
     for (mut camera, free) in &mut cameras {
         camera.focus = transform.translation;
         let follow = key_follow.unwrap_or(follow_heading || preview.is_some() || had_preview);
-        if follow && !free && !controls.melee_camera_locked(online.world()) {
+        if follow && !free && !looks_round && !controls.melee_camera_locked(online.world()) {
             crate::camera::start_behind(&mut camera, &placed);
         }
     }

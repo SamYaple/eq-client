@@ -584,6 +584,12 @@ impl Script {
                     .is_some_and(|step| walking::is_step(&step.step)))
     }
 
+    /// Whether a walk moves the character now: one paused leaves them to the
+    /// player.
+    pub(crate) fn walks_character(&self) -> bool {
+        self.walking() && self.progress.phase.active() && !matches!(self.mode, RunMode::Paused(_))
+    }
+
     /// The movement commands the script holds itself.
     pub(crate) fn acts(&self) -> &[Act] {
         &self.acts
@@ -769,6 +775,14 @@ impl Script {
     pub(crate) fn guidance_for_test(mut self, heading: f32) -> Self {
         self.guidance = Some(heading);
         self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_for_test(&mut self) {
+        self.mode = RunMode::Paused(Duration::ZERO);
+        self.progress.phase = Phase::Paused;
+        self.acts.clear();
+        self.guidance = None;
     }
 
     #[cfg(test)]

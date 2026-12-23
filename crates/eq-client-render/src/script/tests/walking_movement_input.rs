@@ -241,7 +241,7 @@ fn the_players_press_of_a_key_the_script_holds_interrupts_its_walk() {
 }
 
 #[test]
-fn script_walk_6721_captured_character_steering_interrupts_but_ui_buttons_do_not() {
+fn script_walk_6721_mouse_steering_interrupts_but_a_look_round_and_ui_buttons_do_not() {
     let (mut app, window) = app();
     app.world_mut()
         .write_message(bevy::input::mouse::MouseButtonInput {
@@ -253,10 +253,17 @@ fn script_walk_6721_captured_character_steering_interrupts_but_ui_buttons_do_not
     active(&app);
     // The camera owns this classification only after the world hit test; raw
     // buttons over UI never acquire the character-steering state.
+    *app.world_mut().resource_mut::<crate::camera::MouseLook>() = crate::camera::MouseLook {
+        held: true,
+        role: crate::camera::LookRole::Round,
+        ..default()
+    };
+    frame_at(&mut app, 20);
+    active(&app);
     app.world_mut()
         .resource_mut::<crate::camera::MouseLook>()
-        .held = true;
-    frame_at(&mut app, 20);
+        .role = crate::camera::LookRole::Steering;
+    frame_at(&mut app, 30);
     assert!(!app.world().contains_resource::<Script>());
     assert_eq!(
         app.world().resource::<crate::script::RunStatus>().phase(),

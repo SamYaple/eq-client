@@ -85,7 +85,7 @@ When the script holds no controls, waits use their normal deadlines. Observation
 
 A chat line you have open is yours. A click by the script leaves it open, and a `press`, `hold` or `key_down` waits in the same way until you send or close it, so a script's keys never add to your words or send them. Keys go into a line the script opened itself, until you add words to it, which makes it yours. It opens empty: words you left in a closed line move to the lines Shift+Up brings back. The chat's Send button does nothing for a script with a line of yours. The same goes for an item link a script puts in the line: a step waits, and a click on a control that writes in the line, such as an item link or Link All, writes nothing in yours. A script's keys do go into any other box you leave open.
 
-During a routed destination walk, you can type chat, click UI controls, orbit the camera and zoom while the character keeps walking. A bound movement input or mouse steering that turns the character interrupts the walk. Detaching Free Camera pauses travel. Reattaching it replans the route from the character’s current position.
+During a routed destination walk, you can type chat, click UI controls, orbit the camera and zoom while the character keeps walking. The right mouse button turns only the view then, until you let go of it. A bound movement input, or both mouse buttons together, interrupts the walk. Detaching Free Camera pauses travel. Reattaching it replans the route from the character’s current position.
 
 A run can minimize, restore, drag and resize the Runbook through its ordinary window controls.
 
