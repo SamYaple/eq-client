@@ -202,7 +202,7 @@ fn within(
         jumped,
     } = *end;
     let origin = before.placed.carry.origin;
-    let run = controls.granted.speed.unwrap_or(0.0);
+    let run = controls.run_speed();
     let rises = controls
         .vertical
         .airborne

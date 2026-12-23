@@ -1655,8 +1655,9 @@ impl Controls {
             // It arrives after the session's stamp, so this is never faster.
             let lower = lower_speeds(self.speeds(), grant);
             self.set_speeds(lower);
+            let run = self.granted.speed.map(|_| self.run_speed());
             if let Some(stride) = self.stride.as_mut() {
-                stride.slow(&self.granted);
+                stride.slow(&self.granted, run);
             }
             // On the controller's clock, which a span's start is measured
             // on (`settle`).
@@ -1710,6 +1711,12 @@ impl Controls {
             self.vertical.airborne = Some(airborne);
             self.vertical.unreported = unreported;
         }
+    }
+
+    /// The run in units a second, as granted and by the run speed option.
+    pub(crate) fn run_speed(&self) -> f32 {
+        self.granted.speed.unwrap_or(0.0)
+            * self.choices.movement_options.run_speed_multiplier.factor()
     }
 
     /// The speeds in force, as a grant.

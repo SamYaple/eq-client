@@ -44,7 +44,7 @@ pub(super) struct Play {
     pub(super) bench: Bench,
     pub(super) session: MotionSession,
     pub(super) frame: Duration,
-    delay: Duration,
+    pub(super) delay: Duration,
     answers: VecDeque<Answer>,
     shown: Vec<Shown>,
     pub(super) refused: Vec<String>,
@@ -67,7 +67,7 @@ pub(super) struct Play {
     ship: Option<CarrierSample>,
 }
 
-fn told(grant: &eq_client_core::MotionCalibration) -> WorldEvent {
+pub(super) fn told(grant: &eq_client_core::MotionCalibration) -> WorldEvent {
     WorldEvent::MotionAnswer(Admitted {
         session_id: SESSION,
         event: MotionAnswer::State {

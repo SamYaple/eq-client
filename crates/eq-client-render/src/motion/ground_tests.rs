@@ -2596,27 +2596,25 @@ fn native_ground_other_protocol_generations_keep_the_existing_request_path() {
 
 #[test]
 fn native_ground_paused_translation_keeps_the_independent_mouse_heading_preview() {
-    let mut scene = Scene::new(6, true);
-    for _ in 0..8 {
-        scene.step(true);
+    // The session answers nothing, so the player stops where that shows.
+    let mut scene = Scene::new(u32::MAX / 2, true);
+    let mut before = scene.step(true).shown;
+    for _ in 0..60 {
+        let shown = scene.step(true).shown;
+        if shown == before {
+            break;
+        }
+        before = shown;
     }
-    let before = latency_tests::shown(&mut scene.app).0;
+    assert!(before.x > 0.5, "the player ran first: {before}");
     scene
         .app
         .world_mut()
-        .resource_mut::<crate::options::OptionsState>()
-        .options
-        .qol
-        .run_speed_multiplier = eq_client_core::movement::RunSpeedMultiplier::MAX;
-    {
-        let mut controls = scene.app.world_mut().resource_mut::<Controls>();
-        controls.turn.mouse_heading = Some(37.125);
-    }
+        .resource_mut::<Controls>()
+        .turn
+        .mouse_heading = Some(37.125);
     let row = scene.step(true);
-    assert_eq!(
-        row.shown, before,
-        "another run speed advanced native translation"
-    );
+    assert_eq!(row.shown, before, "turning the mouse moved a paused player");
     assert!(
         scene
             .app

@@ -881,3 +881,98 @@ fn a_stair_is_climbed_where_the_frames_turn_long() {
         }
     }
 }
+
+/// Sets the run speed option at the client, and at the session a little after
+/// the client's last frame, which it hears of only later.
+fn boost(play: &mut Play, percent: u16) {
+    let run_speed_multiplier =
+        eq_client_core::movement::RunSpeedMultiplier::from_percent(percent).unwrap();
+    play.bench.qol.run_speed_multiplier = run_speed_multiplier;
+    let options = MovementOptions {
+        run_speed_multiplier,
+        ..MovementOptions::default()
+    };
+    let told = play.bench.now + Duration::from_micros(500);
+    play.session.set_options(options, told).unwrap();
+}
+
+/// The run speed option changes how fast the player runs and nothing else:
+/// the same frames move them, so a sidestep down a slope stays whole.
+#[test]
+fn a_faster_run_keeps_its_sidestep_down_a_slope() {
+    for tilt in [0.0_f32, 3.0, 8.0, 15.0] {
+        let rise = tilt.to_radians().tan();
+        // Down toward smaller x and z, which every way here goes.
+        let at = |x: f32, z: f32| [x, 10.0 + rise * (x * 0.6 + z * 0.8), z];
+        let [a, b, c, d] = [
+            at(-400.0, -400.0),
+            at(-400.0, 400.0),
+            at(400.0, 400.0),
+            at(400.0, -400.0),
+        ];
+        for (acts, ahead) in [(&[F, R], 1.0), (&[B, L], 0.0), (&[F, L], 1.0)] {
+            let [plain, faster] = [100, 140].map(|percent| {
+                let mut play = titanium(vec![[a, b, c], [a, c, d]]);
+                boost(&mut play, percent);
+                play.hold(acts).frames(60);
+                let from = play.bench.drawn;
+                play.frames(60);
+                let gone = play.bench.drawn.translation - from.translation;
+                let note = format!("{tilt}, {acts:?}, {percent}");
+                assert_eq!(play.physics(), Some(Physics::Ground), "{note}");
+                play.settled(&note);
+                let front = from.rotation * Vec3::Z;
+                Vec2::new(gone.dot(front.cross(Vec3::Y)), gone.dot(front))
+            });
+            assert!(
+                (plain.x - faster.x).abs() < 0.1,
+                "{tilt}, {acts:?}: {plain} {faster}"
+            );
+            let more = 1.0 + 0.4 * ahead;
+            assert!(
+                (plain.y * more - faster.y).abs() < 0.1,
+                "{tilt}, {acts:?}: {plain} {faster}"
+            );
+        }
+    }
+}
+
+/// The option may change on the run, by its slider or an option page. A lower
+/// one counts for the player at once, a higher one when the session has it.
+#[test]
+fn the_run_speed_option_changes_on_the_run() {
+    let floor = |at: [[f32; 2]; 3]| at.map(|[x, z]| [x, 10.0, z]);
+    let floor = [
+        floor([[-400.0, -400.0], [-400.0, 400.0], [400.0, 400.0]]),
+        floor([[-400.0, -400.0], [400.0, 400.0], [400.0, -400.0]]),
+    ];
+    for (frame, delay) in [(7, 0), (7, 60), (16, 30), (16, 150), (33, 60)] {
+        for (acts, before, after) in [&[F][..], &[F, R], &[F, Act::Jump]]
+            .into_iter()
+            .flat_map(|acts| [(100, 140), (140, 100), (140, 110)].map(|(a, b)| (acts, a, b)))
+        {
+            let note = format!("{frame} ms frames, {delay} ms late, {acts:?}, {before} to {after}");
+            let mut play = titanium(floor.to_vec());
+            play.frame = Duration::from_millis(frame);
+            play.delay = Duration::from_millis(delay);
+            boost(&mut play, before);
+            let second = usize::try_from(1000 / frame).unwrap();
+            play.hold(acts).frames(second);
+            let shown = play.bench.qol.run_speed_multiplier;
+            boost(&mut play, after);
+            if after > before {
+                let told = play.bench.qol.run_speed_multiplier;
+                play.bench.qol.run_speed_multiplier = shown;
+                play.frames(usize::try_from(delay / frame).unwrap());
+                play.bench.qol.run_speed_multiplier = told;
+            }
+            for _ in 0..second {
+                let from = play.bench.drawn.translation;
+                play.frames(1);
+                let gone = (play.bench.drawn.translation - from).with_y(0.0).length();
+                assert!(gone > 0.01, "{note}: stands still");
+            }
+            play.settled(&note);
+        }
+    }
+}

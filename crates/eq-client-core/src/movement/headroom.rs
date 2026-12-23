@@ -588,6 +588,43 @@ mod tests {
     }
 
     #[test]
+    fn the_far_side_of_a_wall_that_leans_away_is_no_ceiling() {
+        // A wall from the floor at x = 0 that leans to the east as it rises,
+        // drawn from both sides and in two rows, as zone walls are. A body
+        // to its west whose sphere, 1.9 over the origin, just touches it:
+        // the probe's own sphere at the origin reaches through the wall's
+        // plane, and on its way up meets the lower edge of the upper row,
+        // whose far side faces down.
+        let wide = HeadroomProbe {
+            ceiling_radius: 1.78,
+            ..probe()
+        };
+        for degrees in [4.0_f32, 10.0] {
+            let lean = degrees.to_radians();
+            let (seam, top) = (5.0 * lean.tan(), 30.0 * lean.tan());
+            let far = [
+                [[0.0, 0.0, -20.0], [seam, 5.0, -20.0], [seam, 5.0, 20.0]],
+                [[0.0, 0.0, -20.0], [seam, 5.0, 20.0], [0.0, 0.0, 20.0]],
+                [[seam, 5.0, -20.0], [top, 30.0, -20.0], [top, 30.0, 20.0]],
+                [[seam, 5.0, -20.0], [top, 30.0, 20.0], [seam, 5.0, 20.0]],
+            ];
+            let near = far.map(|[a, b, c]| [a, c, b]);
+            let world = CollisionWorld::new(
+                plane(0.0, true)
+                    .into_iter()
+                    .chain(plane(12.0, false))
+                    .chain(far)
+                    .chain(near),
+            )
+            .unwrap();
+            let x = (5.65 * lean.sin() - 1.785) / lean.cos();
+            let bounds = world.probe_headroom(Vec3::new(x, 3.75, 0.0), wide);
+            assert!(bounds.ceiling.unwrap() > 11.9, "{degrees}: {bounds:?}");
+            assert!(wide.fits(bounds, 7.5, 0.5), "{degrees}: {bounds:?}");
+        }
+    }
+
+    #[test]
     fn headroom_wall_graze_under_open_sky_is_neither_floor_nor_ceiling() {
         let world = CollisionWorld::new(plane(0.0, true).into_iter().chain(riser(30.0))).unwrap();
         for x in [-0.2, 0.2] {

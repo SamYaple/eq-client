@@ -77,8 +77,10 @@ fn resolve(
     if rest.length() < 0.001 {
         return Some(held);
     }
-    // Off each face by a hair, as the program's own slide is.
-    rest += (met[0] + met[1]) * 0.01 * rest.length();
+    // Off each face by a hair, as the program's own slide is: turned, not
+    // lengthened (EQGraphicsDX9.dll 0x1018f6d0-0x1018f88a).
+    let length = rest.length();
+    rest = unit(rest + (met[0] + met[1]) * 0.01 * length)? * length;
     let fraction = cast(held, rest).ok()?.map_or(1.0, |hit| hit.fraction);
     Some(reached(held, rest, fraction))
 }

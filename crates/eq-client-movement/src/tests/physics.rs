@@ -331,7 +331,7 @@ const ANYWHERE: [(State, Enter); 10] = [
 ];
 
 /// The states only a player on land can be in.
-const ON_LAND: [(State, Enter); 8] = [
+const ON_LAND: [(State, Enter); 7] = [
     (State::Shoreline, wade),
     (State::BoatPending, |run| {
         run.bench.controls.carrier.boat_pending = Some((run.bench.now, None));
@@ -351,9 +351,6 @@ const ON_LAND: [(State, Enter); 8] = [
     }),
     (State::Crouching, |run| {
         run.bench.controls.vertical.crouch = Some(Crouch::Over);
-    }),
-    (State::OtherSpeed, |run| {
-        run.bench.qol.run_speed_multiplier = eq_client_core::movement::RunSpeedMultiplier::MAX;
     }),
     (State::LandingUntold, |run| {
         run.bench.controls.vertical.unreported = Some(FallCost::default());
@@ -412,13 +409,16 @@ fn a_player_in_each_state_is_moved_by_the_ordinary_path_which_names_it() {
 
 /// The states that keep the surface trial from a swimmer, besides the ones it
 /// shares with the swim frames.
-const AT_THE_SURFACE: [(State, Enter); 5] = [
+const AT_THE_SURFACE: [(State, Enter); 6] = [
     (State::WalksOnWater, |run| {
         run.bench.qol.set(Fix::JesusMode, true);
     }),
     (State::Shoreline, wade),
     (State::WaterJumpRecent, |run| {
         run.bench.controls.water.water_jump = Some(run.bench.now);
+    }),
+    (State::OtherSpeed, |run| {
+        run.bench.qol.run_speed_multiplier = eq_client_core::movement::RunSpeedMultiplier::MAX;
     }),
     (State::SurfaceIdle, |_| ()),
     (State::NotTravelling, |run| {

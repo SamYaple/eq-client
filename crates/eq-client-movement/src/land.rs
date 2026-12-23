@@ -114,16 +114,6 @@ fn combines(before: &Before, moving: Moving, launched: &Launched) -> bool {
     })
 }
 
-/// The speed over the ground the session grants, in units a second.
-fn granted_run(controls: &Controls) -> f32 {
-    controls.granted.speed.unwrap_or(0.0)
-        * controls
-            .choices
-            .movement_options
-            .run_speed_multiplier
-            .factor()
-}
-
 /// Tries a combined diagonal on a copy of the fall. None where a script
 /// refuses its drop, it would fall, swim or slide, or the session would
 /// not admit it.
@@ -203,7 +193,7 @@ fn diagonal(
         }
         // Airborne combined momentum is outside this grounded
         // budget. Keep any subsequent Fall inside its normal grant.
-        controller.limit_drift(granted_run(controls));
+        controller.limit_drift(controls.run_speed());
         landed
     } else {
         world.step(feet, displacement, body.height)
@@ -577,7 +567,7 @@ fn hold(controls: &Controls, before: &Before, step: &mut Landed) {
     if step.surface_selected {
         return;
     }
-    let most = granted_run(controls) * before.aimed.span;
+    let most = controls.run_speed() * before.aimed.span;
     if let Some(end) = step.poses.hold(most.max(step.delta.with_y(0.0).length())) {
         step.landing = end;
     }

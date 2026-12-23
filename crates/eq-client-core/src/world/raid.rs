@@ -331,8 +331,9 @@ impl Raids {
                 self.invitation = None;
                 Some(RaidNotice::Declining(inviter.clone()))
             }
-            // The server's answer says what came of it.
-            RaidUpdate::Leaving => None,
+            // The server's answer says what came of leaving. Nothing here goes
+            // by the rank for a target's target yet.
+            RaidUpdate::Leaving | RaidUpdate::TargetsTargetRank { .. } => None,
             RaidUpdate::Invited { inviter } => {
                 self.invitation = Some(inviter.clone());
                 Some(RaidNotice::Invited(inviter.clone()))

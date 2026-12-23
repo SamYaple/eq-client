@@ -1104,9 +1104,8 @@ pub(crate) fn input(
         && current.support.is_none()
         && !controls.ground.timed_out(now)
     {
-        controls.stride = controls
-            .ground
-            .stride(controls.granted.speed.unwrap_or(0.0));
+        let run = controls.run_speed();
+        controls.stride = controls.ground.stride(run);
         controls.sample.last_accepted = current.at;
         controls.sample.last_sent = Some(current.at);
         controls.clear_poses();

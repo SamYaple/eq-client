@@ -1178,3 +1178,39 @@ fn a_body_put_under_a_door_walks_on_over_the_floor_at_its_feet() {
     }
     assert!(feet.x > 18.5, "{feet}");
 }
+
+#[test]
+fn a_step_ends_no_farther_from_its_start_than_it_is_long() {
+    // Along a wall to the south that the body touches, into a wall to the
+    // east that it touches too. The push-off of a touch nearer than 0.001
+    // goes north, and what is left of it goes on along the east wall.
+    let grazing = 3.0_f32.to_radians();
+    for length in [0.73_f32, 1.5, 6.6] {
+        let delta = Vec3::new(grazing.cos(), 0.0, -grazing.sin()) * length;
+        let mut calls = 0;
+        let result = resolve(Vec3::ZERO, delta, |_, _| {
+            calls += 1;
+            Ok(match calls {
+                1 => Some(Hit {
+                    fraction: 0.0005,
+                    outward: Vec3::Z,
+                    ladder: false,
+                }),
+                2 => Some(Hit {
+                    fraction: 0.0,
+                    outward: Vec3::NEG_X,
+                    ladder: false,
+                }),
+                _ => None,
+            })
+        })
+        .unwrap();
+        assert_eq!(calls, 3);
+        assert!(result.z > 0.9 * length, "{length}: {result:?}");
+        assert!(
+            result.length() <= length,
+            "{length}: {} too far",
+            result.length() - length
+        );
+    }
+}

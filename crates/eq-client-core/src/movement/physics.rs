@@ -131,7 +131,7 @@ states! {
     /// session's generation, or the player levitates.
     GroundUnread: [Ground, Stride],
     /// The run speed option is not at the program's own speed.
-    OtherSpeed: [Ground, Surface, Stride],
+    OtherSpeed: [Surface],
     /// A speed grant arrived inside the span and is not yet applied whole.
     /// A speed grant arrived inside the span and has not replaced the speeds.
     GrantUnapplied: [Swim],

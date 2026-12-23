@@ -71,8 +71,7 @@ fn a_ground_frame_runs_unless_one_of_these_holds() {
             LandingUntold,
             Swimming,
             Shoreline,
-            GroundUnread,
-            OtherSpeed
+            GroundUnread
         ]
     );
 }

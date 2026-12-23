@@ -72,22 +72,22 @@ impl Name {
         }
     }
 
-    /// The same at the slower of its speeds and the granted ones. The run's
-    /// own speed is asked for apart.
-    fn slowed(self, granted: &GrantedControls) -> Self {
+    /// The same at the slower of its speeds and the granted ones, with the
+    /// run at this speed. The run's own speed is asked for apart.
+    fn slowed(self, granted: &GrantedControls, run: Option<f32>) -> Self {
         let (speed, lateral) = match self.mode {
             MovementMode::Walk => (granted.walk_speed, None),
             MovementMode::Backward => (granted.backward_speed, None),
             MovementMode::Strafe(pace) => (granted.strafe(pace), None),
             MovementMode::GroundedDiagonal(diagonal) => (
                 match diagonal.along {
-                    DiagonalAlong::Run => granted.speed,
+                    DiagonalAlong::Run => run,
                     DiagonalAlong::Walk => granted.walk_speed,
                     DiagonalAlong::Backward { .. } => granted.backward_speed,
                 },
                 granted.diagonal_rates.for_mode(diagonal),
             ),
-            _ => (granted.speed, None),
+            _ => (run, None),
         };
         let slower = |had: f32, granted: Option<f32>| granted.map_or(had, |rate| had.min(rate));
         Self {
@@ -440,9 +440,9 @@ impl Stride {
     }
 
     /// Names what was done by speeds the session may already have taken back.
-    pub(crate) fn slow(&mut self, granted: &GrantedControls) {
+    pub(crate) fn slow(&mut self, granted: &GrantedControls, run: Option<f32>) {
         for name in self.untold.iter_mut().flat_map(|untold| &mut untold.names) {
-            *name = name.slowed(granted);
+            *name = name.slowed(granted, run);
         }
     }
 
@@ -717,7 +717,7 @@ pub(crate) fn report(
     settled: &Ready,
 ) {
     let now = settled.now;
-    let run = writes.controls.granted.speed.unwrap_or(0.0);
+    let run = writes.controls.run_speed();
     if writes.controls.sample.pending.is_some() {
         return;
     }
