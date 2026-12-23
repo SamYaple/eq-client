@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Applying a graphics pack now updates the shape of weapons you are holding and items already on the ground, even when the pack leaves your character model alone."

@@ -434,7 +434,8 @@ fn check_retained_item<T: Component>() {
             .graphics_packs
             .clone_from(&packs);
         world.run_system_once(crate::item_models::poll).unwrap();
-        supply_item(&mut world, ink);
+        let length = [1.0, 2.0, 1.0, 0.5, 1.0, 1.5][step];
+        supply_item(&mut world, ink, length);
         world.run_system_once(crate::item_models::refresh).unwrap();
         world.run_system_once(poll_materials).unwrap();
         world.run_system_once(crate::ground::reconcile).unwrap();
@@ -463,17 +464,37 @@ fn check_retained_item<T: Component>() {
             .get(&drawn.0)
             .unwrap();
         assert_eq!(material.base_color, ink, "selected {packs:?}");
+        check_length(&world, children[0], length);
         if step < 2 {
             packs.reverse();
         }
     }
 }
 
-// Supply a completed decode at the existing library seam. The material's ink
-// distinguishes two looks for the same geometry without a device or files.
-fn supply_item(world: &mut World, ink: Color) {
+fn check_length(world: &World, child: Entity, length: f32) {
+    let drawn = world.get::<Mesh3d>(child).unwrap();
+    let mesh = world.resource::<Assets<Mesh>>().get(&drawn.0).unwrap();
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        panic!("missing item positions");
+    };
+    assert_eq!(positions[1], [length, 0.0, 0.0]);
+}
+
+// Supply a completed decode for the same item with a distinct mesh and ink.
+fn supply_item(world: &mut World, ink: Color, length: f32) {
     use crate::item_models::{ItemLibrary, Shape};
 
+    let mut mesh = Mesh::new(
+        bevy::mesh::PrimitiveTopology::TriangleList,
+        bevy::asset::RenderAssetUsages::default(),
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![[0.0; 3], [length, 0.0, 0.0], [0.0, 1.0, 0.0]],
+    );
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
     let material = world
         .resource_mut::<Assets<StandardMaterial>>()
         .add(StandardMaterial {
@@ -483,7 +504,7 @@ fn supply_item(world: &mut World, ink: Color) {
     world.resource_mut::<ItemLibrary>().insert(
         "IT42",
         Shape {
-            primitives: vec![(Handle::default(), material)],
+            primitives: vec![(mesh, material)],
             bounds: None,
             flat: false,
             actor_emitters: Arc::default(),

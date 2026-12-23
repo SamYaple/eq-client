@@ -2,6 +2,7 @@
 //! item: items on the ground, items held in hand and projectile models.
 use crate::asset_loads::{Asset, Loads};
 use crate::gpu_assets::BuiltTextures;
+use bevy::camera::visibility::RenderLayers;
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use eq_client_assets::characters::CharacterAsset;
@@ -31,16 +32,23 @@ pub struct Surface {
     pub(crate) model: Arc<str>,
     index: usize,
     count: usize,
+    mounted: bool,
 }
 
 impl Shape {
-    /// Attach the source of each item material without relying on child order.
+    // Rigs and emitters belong to the attachment, not its individual meshes.
+    fn mounted(&self) -> bool {
+        self.rig.is_some() || !self.actor_emitters.is_empty()
+    }
+
+    /// Attach the source of each item surface without relying on child order.
     pub fn surfaces(
         &self,
         key: &str,
     ) -> impl Iterator<Item = (Mesh3d, MeshMaterial3d<StandardMaterial>, Surface)> {
         let model: Arc<str> = Arc::from(key);
         let count = self.primitives.len();
+        let mounted = self.mounted();
         self.primitives
             .iter()
             .enumerate()
@@ -52,6 +60,7 @@ impl Shape {
                         model: Arc::clone(&model),
                         index,
                         count,
+                        mounted,
                     },
                 )
             })
@@ -261,12 +270,36 @@ pub fn poll(
     }
 }
 
-/// Rebind retained equipment after pack selection. Wait for the entire drawn
-/// set, keeping the original meshes, skeletons, emitters and pick boxes.
+type DrawnSurfaces<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Surface,
+        &'static mut Mesh3d,
+        &'static mut MeshMaterial3d<StandardMaterial>,
+        Option<&'static ChildOf>,
+        Option<&'static RenderLayers>,
+    ),
+>;
+
+impl Surface {
+    fn accepts(&self, shape: &Shape, has_parent: bool) -> bool {
+        if self.mounted || shape.mounted() {
+            // The installed actor's existing rig and emitters must stay together.
+            return self.mounted == shape.mounted() && self.count == shape.primitives.len();
+        }
+        !shape.primitives.is_empty() && (self.count == shape.primitives.len() || has_parent)
+    }
+}
+
+/// Wait for the full drawn set before replacing equipment. Keep each item's
+/// attachment, transforms and gameplay pick box while changing its visual parts.
 pub fn refresh(
+    mut commands: Commands,
     mut library: ResMut<ItemLibrary>,
     settings: Res<eq_client_state::ViewerSettings>,
-    mut surfaces: Query<(&Surface, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut surfaces: DrawnSurfaces,
 ) {
     if !library.refreshing {
         return;
@@ -277,13 +310,13 @@ pub fn refresh(
         return;
     }
     let mut pending = false;
-    for (surface, _) in &surfaces {
+    for (_, surface, _, _, parent, _) in &surfaces {
         match library.shape(&surface.model, directory) {
-            Asset::Ready(shape) if shape.primitives.len() == surface.count => {}
+            Asset::Ready(shape) if surface.accepts(&shape, parent.is_some()) => {}
             Asset::Pending => pending = true,
             Asset::Missing | Asset::Ready(_) => {
                 warn!(
-                    "Keeping previous item textures: {} is missing or changed shape",
+                    "Keeping previous equipment: {} is missing or incompatible",
                     surface.model
                 );
                 library.refreshing = false;
@@ -294,10 +327,33 @@ pub fn refresh(
     if pending {
         return;
     }
-    for (surface, mut material) in &mut surfaces {
-        if let Some(Some(shape)) = library.shapes.get(surface.model.as_ref()) {
-            material.0 = shape.primitives[surface.index].1.clone();
+    for (entity, mut surface, mut mesh, mut material, parent, layers) in &mut surfaces {
+        let Some(Some(shape)) = library.shapes.get(surface.model.as_ref()) else {
+            continue;
+        };
+        let Some((next_mesh, next_material)) = shape.primitives.get(surface.index) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        material.0 = next_material.clone();
+        if surface.mounted {
+            continue;
         }
+        mesh.0 = next_mesh.clone();
+        // Only the first existing part adds siblings. Other children of the
+        // attachment (and their order) do not belong to this refresh.
+        if surface.index == 0
+            && surface.count < shape.primitives.len()
+            && let Some(parent) = parent
+        {
+            for part in shape.surfaces(&surface.model).skip(surface.count) {
+                let mut child = commands.spawn((part, ChildOf(parent.parent())));
+                if let Some(layers) = layers {
+                    child.insert(layers.clone());
+                }
+            }
+        }
+        surface.count = shape.primitives.len();
     }
     library.refreshing = false;
 }
@@ -416,6 +472,72 @@ mod tests {
         assert!(Arc::ptr_eq(&selected, &library.source));
         assert_eq!(library.loads.generation(), current);
         assert!(library.shapes.contains_key("IT63"));
+    }
+
+    #[test]
+    fn equipment_refresh_grows_and_shrinks_only_its_own_surfaces() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(eq_client_state::ViewerSettings::default());
+        world.init_resource::<ItemLibrary>();
+        let mut meshes = Assets::<Mesh>::default();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let mut shape = |count| Shape {
+            primitives: (0..count)
+                .map(|_| {
+                    (
+                        meshes.add(Mesh::new(
+                            bevy::mesh::PrimitiveTopology::TriangleList,
+                            RenderAssetUsages::default(),
+                        )),
+                        materials.add(StandardMaterial::default()),
+                    )
+                })
+                .collect(),
+            bounds: None,
+            flat: false,
+            actor_emitters: Arc::default(),
+            rig: None,
+        };
+        let parent = world.spawn_empty().id();
+        let unrelated = world.spawn(ChildOf(parent)).id();
+        let layers = RenderLayers::layer(7);
+        let first = world
+            .spawn((
+                shape(1).surfaces("IT63").next().unwrap(),
+                ChildOf(parent),
+                layers.clone(),
+            ))
+            .id();
+        for count in [3, 2, 1] {
+            let next = shape(count);
+            let expected = next.primitives.clone();
+            let mut library = world.resource_mut::<ItemLibrary>();
+            library.reload_graphics(&["same".into()]);
+            library.insert("IT63", next);
+            world.run_system_once(refresh).unwrap();
+            let children = world.get::<Children>(parent).unwrap();
+            assert_eq!(children.len(), count + 1);
+            assert!(children.contains(&unrelated));
+            assert!(children.contains(&first));
+            for &child in children {
+                if child == unrelated {
+                    continue;
+                }
+                assert_eq!(world.get::<RenderLayers>(child), Some(&layers));
+                let surface = world.get::<Surface>(child).unwrap();
+                assert_eq!(surface.count, count);
+                let (mesh, material) = &expected[surface.index];
+                assert_eq!(&world.get::<Mesh3d>(child).unwrap().0, mesh);
+                assert_eq!(
+                    &world
+                        .get::<MeshMaterial3d<StandardMaterial>>(child)
+                        .unwrap()
+                        .0,
+                    material
+                );
+            }
+        }
     }
 
     #[test]
