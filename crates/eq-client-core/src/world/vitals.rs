@@ -58,8 +58,7 @@ pub struct Vitals {
     pub reported_hp: Option<ReportedHp>,
     /// HP the equipped items add, as last worked out.
     pub item_hp: Option<i64>,
-    /// Whether [`Self::item_hp`] is surely what the server counts: every worn
-    /// item is read, and no change to them still waits for its answer.
+    /// Whether every worn item is read in [`Self::item_hp`].
     pub item_hp_settled: bool,
     /// Successfully submitted Titanium environmental damage since the last
     /// own-HP report. This local counter is separate from received HP facts.
@@ -145,9 +144,9 @@ impl Vitals {
         if self.reported_hp.is_none() {
             return false;
         }
-        let settled = item_hit_points(player, inventory);
-        self.item_hp_settled = settled.is_some();
-        let Some(items) = settled.or_else(|| worn_hit_points(player, inventory)) else {
+        let worn = worn_hit_points(player, inventory);
+        self.item_hp_settled = worn.is_some_and(|(_, complete)| complete);
+        let Some((items, _)) = worn else {
             return false;
         };
         let changed = self.item_hp != Some(items);
@@ -178,15 +177,15 @@ fn item_hit_points(player: &PlayerState, inventory: &Inventory) -> Option<i64> {
 }
 
 /// HP the items worn now add, whatever the inventory still waits to hear.
-/// One that can't be read is left out. None while the inventory is missing or
-/// out of date.
-fn worn_hit_points(player: &PlayerState, inventory: &Inventory) -> Option<i64> {
+/// One that can't be read is left out, and the flag is false then. None while
+/// the inventory is missing or out of date.
+fn worn_hit_points(player: &PlayerState, inventory: &Inventory) -> Option<(i64, bool)> {
     if !inventory.received() || inventory.stale() {
         return None;
     }
     let level = u16::from(player.level);
     let worn = eqemu_current_equipment(inventory, player.class?, player.race, level);
-    Some(eqemu_item_hit_points(&worn.items))
+    Some((eqemu_item_hit_points(&worn.items), worn.complete))
 }
 
 #[cfg(test)]

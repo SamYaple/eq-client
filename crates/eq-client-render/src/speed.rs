@@ -172,7 +172,7 @@ pub(super) fn meals(
 
 /// Whether a food or drink with the stat is on the move, or may be: pending
 /// changes to stat food cannot be mistaken for confirmed removal.
-pub(super) fn stat_meal_moving(
+fn stat_meal_moving(
     inventory: &eq_client_core::inventory::Inventory,
     stat: impl Fn(&eq_client_core::ItemBonuses) -> i32,
 ) -> bool {
@@ -184,25 +184,35 @@ pub(super) fn stat_meal_moving(
     })
 }
 
-/// What the food and drink of [`meals`] add to one stat. The flag is false
-/// where a food's worn effect is unevaluated.
+/// What the food and drink of [`meals`] add to one stat, whatever the server
+/// has yet to say of them. The flag is false where a food's worn effect is
+/// unevaluated. None where a meal can't be read.
+pub(super) fn meal_stat(
+    inventory: &eq_client_core::inventory::Inventory,
+    level: u16,
+    stat: impl Fn(&eq_client_core::ItemBonuses) -> i32,
+) -> Option<(i64, bool)> {
+    let mut exact = true;
+    let mut total = 0;
+    for item in meals(inventory) {
+        let meal = eq_client_core::resources::eqemu_equipment_by_level(&item.details, level)?;
+        total += i64::from(stat(&meal.bonuses));
+        exact &= meal.worn.is_none();
+    }
+    Some((total, exact))
+}
+
+/// [`meal_stat`], but only once no meal with the stat is on the move.
 fn food(
     inventory: &eq_client_core::inventory::Inventory,
     level: u16,
     stat: impl Fn(&eq_client_core::ItemBonuses) -> i32,
 ) -> Result<(i64, bool), Missing> {
-    let mut exact = true;
-    let mut total = 0;
-    for item in meals(inventory) {
-        let meal = eq_client_core::resources::eqemu_equipment_by_level(&item.details, level)
-            .ok_or(Missing::Inventory)?;
-        total += i64::from(stat(&meal.bonuses));
-        exact &= meal.worn.is_none();
-    }
+    let found = meal_stat(inventory, level, &stat).ok_or(Missing::Inventory)?;
     if stat_meal_moving(inventory, stat) {
         return Err(Missing::Prediction);
     }
-    Ok((total, exact))
+    Ok(found)
 }
 
 /// One stat from the same food used for movement, where all of it is known.

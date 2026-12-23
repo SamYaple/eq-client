@@ -145,7 +145,7 @@ fn the_limit_stays_while_a_worn_item_moves() {
     let names = crate::spellbook::SpellNames::default();
     for (update, limit) in [
         (InventoryUpdate::Snapshot(vec![ring]), "159"),
-        (InventoryUpdate::Prediction(vec![held.clone()]), "~155"),
+        (InventoryUpdate::Prediction(vec![held.clone()]), "155"),
         (InventoryUpdate::Snapshot(vec![held]), "155"),
     ] {
         testing::inventory(&mut online, update);

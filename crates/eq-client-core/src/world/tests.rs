@@ -2582,7 +2582,7 @@ fn shown_hp_adds_back_what_equipped_items_give() {
 }
 
 #[test]
-fn a_swapped_item_counts_in_the_shown_hp_at_once_and_is_settled_by_its_answer() {
+fn a_swapped_item_counts_in_the_shown_hp_at_once() {
     use crate::inventory::{InventorySlot, InventoryUpdate::Prediction};
     let mut world = admitted();
     let mut packed = chest();
@@ -2597,7 +2597,7 @@ fn a_swapped_item_counts_in_the_shown_hp_at_once_and_is_settled_by_its_answer() 
         // The server's report of the swap comes before the swap is settled.
         game(&mut world, hit_points(9, 150, 150));
         assert_eq!(world.hit_points(), Some((shown, shown)));
-        assert!(!world.hit_points_settled());
+        assert!(world.hit_points_settled());
         assert_eq!(world.counted_hit_points(), None);
         game(&mut world, inventory(items));
         assert_eq!(world.hit_points(), Some((shown, shown)));

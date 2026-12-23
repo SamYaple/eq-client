@@ -353,7 +353,7 @@ pub(super) fn armor_class(
     let runes = inputs.sum(Attribute::Effect(55)).1;
     let weight = if player.class == Some(7) {
         let weight = super::attributes::weight(world, names);
-        inputs.known &= weight.is_some_and(|weight| !weight.forecasted);
+        inputs.known &= weight.is_some();
         weight.map_or(0, |weight| i64::from(weight.whole))
     } else {
         0

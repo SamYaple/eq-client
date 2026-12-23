@@ -99,13 +99,15 @@ impl ClientWorld {
             })
     }
 
-    /// Inventory presentation only, including an explicitly provisional
-    /// carried-move endpoint. Never use this result for movement or custody.
+    /// Inventory presentation only. Where a move the server has yet to answer
+    /// changes the weight, it counts as done and sets `forecasted`: the
+    /// program adds up the items it holds (0x41bb06). Never use this result
+    /// for movement or custody.
     /// `lightened` is what the player's effects take off a load, in percent
     /// (effect 221), which Titanium's own sum counts.
     ///
     /// # Errors
-    /// Keeps admission, missing coins, stale inventory and unsupported histories
+    /// Keeps admission, missing coins, stale inventory and unread items
     /// unavailable instead of guessing their load.
     pub fn display_weight(
         &self,
@@ -120,8 +122,23 @@ impl ClientWorld {
         }
         if crate::generations::dialect(self.generation()).display_weight_read {
             let coins = self.carried_coin_count().ok_or(Missing::Coins)?;
-            self.inventory()
+            let shown = self.inventory();
+            shown
                 .titanium_display_weight(coins, lightened)
+                .or_else(|reason| match reason {
+                    WeightUnavailable::Prediction => {
+                        let mut done = crate::inventory::Inventory::default();
+                        done.apply(crate::inventory::InventoryUpdate::Snapshot(
+                            shown.items().values().cloned().collect(),
+                        ));
+                        let weight = done.titanium_display_weight(coins, lightened)?;
+                        Ok(crate::inventory::DisplayWeight {
+                            forecasted: true,
+                            ..weight
+                        })
+                    }
+                    reason => Err(reason),
+                })
                 .map_err(|reason| match reason {
                     WeightUnavailable::Prediction => Missing::Prediction,
                     WeightUnavailable::Inventory
@@ -1001,8 +1018,8 @@ impl ClientWorld {
         self.vitals.hit_points(self.dying.dead())
     }
 
-    /// Whether [`Self::hit_points`] is surely right: false while what the worn
-    /// items add to it is still in doubt, as just after a swap.
+    /// Whether [`Self::hit_points`] has all it is worked out from: false while
+    /// the inventory is out of date or a worn item can't be read.
     #[must_use]
     pub const fn hit_points_settled(&self) -> bool {
         self.vitals.item_hp_settled

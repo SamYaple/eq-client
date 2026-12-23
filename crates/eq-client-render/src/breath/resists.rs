@@ -24,11 +24,8 @@
 use super::{Unavailable, modifiers::race};
 use crate::{resources::Number, spellbook::SpellNames};
 use eq_client_core::{
-    GameDialect, ItemBonuses, PlayerState,
-    buffs::Carried,
-    hazards::TitaniumEnvironment,
-    resources::{eqemu_current_equipment, eqemu_equipped_modifiers},
-    world::ClientWorld,
+    GameDialect, ItemBonuses, PlayerState, buffs::Carried, hazards::TitaniumEnvironment,
+    resources::eqemu_current_equipment, world::ClientWorld,
 };
 
 /// The effect that makes the player invulnerable. With it the program
@@ -191,16 +188,7 @@ pub(crate) fn shown(world: &ClientWorld, spells: &SpellNames, resist: Resist) ->
         500
     };
     let inventory = world.worker_inventory();
-    // A total for the server goes by what is worn now. A printed one is sure
-    // only where the server has confirmed it, as an attribute's is.
-    let confirmed = world.connected()
-        && world.session_id().is_some()
-        && player.class.is_some_and(|class| {
-            eqemu_equipped_modifiers(inventory, class, player.race, level).is_ok()
-        })
-        && !crate::speed::stat_meal_moving(inventory, |item| {
-            i32::from(resist.of(item).is_none_or(|value| value != 0))
-        });
+    let current = world.connected() && world.session_id().is_some() && !inventory.stale();
     let advancement = match resist {
         // The program leaves advancement out of poison's alone.
         Resist::Poison => 0,
@@ -210,7 +198,7 @@ pub(crate) fn shown(world: &ClientWorld, spells: &SpellNames, resist: Resist) ->
     };
     Some(Number {
         value: total.amount.min(cap + total.cap),
-        known: confirmed && total.left_out.is_none(),
+        known: current && total.left_out.is_none(),
         plain: resist.base(player, race(world, player), profile) + advancement,
     })
 }

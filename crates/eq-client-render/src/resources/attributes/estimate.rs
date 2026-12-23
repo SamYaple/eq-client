@@ -60,9 +60,6 @@ fn food(inventory: &eq_client_core::inventory::Inventory, level: u16, of: Attrib
     if !inventory.received() || inventory.stale() {
         return 0;
     }
-    if crate::speed::stat_meal_moving(inventory, |item| of.of(item)) {
-        return 0;
-    }
     // A food's worn-effect behavior remains unread; do not add it here.
     crate::speed::meals(inventory)
         .filter_map(|item| resources::eqemu_equipment_by_level(&item.details, level))

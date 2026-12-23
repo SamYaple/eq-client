@@ -125,14 +125,14 @@ fn unknown_food_preserves_known_direct_food_without_promoting_its_worn_effect() 
 }
 
 #[test]
-fn pending_equipment_does_not_turn_a_projected_stat_into_a_known_bonus() {
+fn an_item_taken_off_leaves_the_sum_before_the_server_answers() {
     let names = SpellNames::default();
     let mut online = fixture();
     let item = equipped(5, 0);
     testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item.clone()]));
     assert_eq!(shown(&online, &names, 6), "87");
     testing::inventory(&mut online, InventoryUpdate::Prediction(Vec::new()));
-    assert_eq!(shown(&online, &names, 6), "~82");
+    assert_eq!(shown(&online, &names, 6), "82");
 }
 
 #[test]

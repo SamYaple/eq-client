@@ -1,2 +1,2 @@
 fixes:
-  - "The weight limit in **Inventory** stays visible while you put on or take off gear. It now always matches STR, including the **~** that marks it until the server confirms the move."
+  - "The weight limit in **Inventory** stays visible while you put on or take off gear. It now always matches STR."

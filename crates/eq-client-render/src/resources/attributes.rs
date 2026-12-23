@@ -361,7 +361,9 @@ pub(super) fn parts(
     (value, terms, false)
 }
 
-/// Calculates the sum only when all contributing values are known.
+/// Calculates the sum only when all contributing values are known. A move the
+/// server has yet to answer leaves none unknown: the program adds up the items
+/// it holds (0x4212b3).
 fn total(world: &ClientWorld, names: &SpellNames, of: Attribute) -> Option<(i64, Terms)> {
     if !world.connected() || world.session_id().is_none() {
         return None;
@@ -373,19 +375,24 @@ fn total(world: &ClientWorld, names: &SpellNames, of: Attribute) -> Option<(i64,
     }
     let class = player.class?;
     let inventory = world.worker_inventory();
-    let equipment = eq_client_core::resources::eqemu_equipped_modifiers(
+    let worn = eq_client_core::resources::eqemu_current_equipment(
         inventory,
         class,
         player.race,
         u16::from(level),
-    )
-    .ok()?;
+    );
+    if inventory.stale() || !worn.complete {
+        return None;
+    }
     let mut bonuses = Bonuses::new(of);
-    let fed = crate::speed::known_food(inventory, u16::from(level), |item| of.of(item))?;
+    let (fed, exact) = crate::speed::meal_stat(inventory, u16::from(level), |item| of.of(item))?;
+    if !exact {
+        return None;
+    }
     if of.fed() {
         bonuses.terms.items = fed;
     }
-    for (_, item) in equipment {
+    for (_, item) in worn.items {
         bonuses.terms.items += i64::from(of.of(&item.bonuses));
         if let Some(worn) = item.worn {
             let worn = Carried::worn(&worn, u16::from(level))?;

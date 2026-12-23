@@ -561,7 +561,8 @@ level 21 Rogue 84 in hand to hand, the program takes 66. So the skills behind AC
 and ATK are held to the program's own caps, read from your `eqgame.exe`; without
 that program the server's values count and both numbers carry a ~.
 A **~** marks a number with a part the client can't read, such as an augment in
-a worn item, or can't be sure of yet, as just after a swap. A label with two
+a worn item. An item you move counts where you put it at once, before the server
+has answered, as in the original. A label with two
 numbers in one, like Velious's "214/268", has no room for the mark. Green is above what is your own, red below it; what your class adds
 to a resist shows green too, and for AC, ATK and the maximum health only buffs
 and worn spells count as lent. The weight shown is for

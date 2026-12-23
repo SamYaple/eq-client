@@ -345,17 +345,64 @@ fn a_number_is_green_above_what_the_player_has_of_their_own_and_red_below() {
 }
 
 #[test]
-fn hit_points_are_marked_while_a_swapped_item_waits_for_its_answer() {
+fn hit_points_are_marked_only_where_a_worn_item_cant_be_read() {
     let doubtful = |online: &OnlineState| {
         [17, 18, 70, 19, 125].map(|kind| crate::readouts::doubtful(online.world(), false, kind))
     };
     let mut online = dressed(55, 0);
-    assert_eq!(doubtful(&online), [false; 5]);
-    let item = equipped(0, 100);
+    let mut item = equipped(0, 100);
     testing::inventory(&mut online, InventoryUpdate::Prediction(vec![item.clone()]));
-    assert_eq!(doubtful(&online), [true, true, false, false, false]);
-    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
     assert_eq!(doubtful(&online), [false; 5]);
+    item.augments[0] = Some(1);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
+    assert_eq!(doubtful(&online), [true, true, false, false, false]);
+}
+
+/// A scroll and a stone of ten go to the bank and back, as on `EQEmu`, which
+/// never answers a move: every number stands at once and none is marked.
+#[test]
+fn a_move_to_the_bank_and_back_marks_no_number() {
+    let mut online = OnlineState::new(false);
+    let character = crate::preview::character(eq_client_core::WorldPosition::default());
+    testing::admit(&mut online, 1, character);
+    testing::connect(&mut online, true);
+    testing::news(&mut online, crate::preview::standing(1, true));
+    let names = SpellNames::default();
+    let numbers = |online: &OnlineState| {
+        let load = crate::speed::display_load(online.world(), &names);
+        (5..=18)
+            .chain([22, 23, 24, 25])
+            .map(|kind| crate::readouts::read_label(online.world(), None, load, kind, &names))
+            .collect::<Vec<_>>()
+    };
+    let mut held: Vec<_> = online
+        .world()
+        .inventory()
+        .items()
+        .values()
+        .cloned()
+        .collect();
+    held.retain(|item| !matches!(item.slot.0, 29 | 30));
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(held.clone()));
+    let before = numbers(&online);
+    assert_eq!(before[16], "6");
+    let item = |id, tenths, slot| {
+        let mut item = equipped(0, 0);
+        item.details.id = id;
+        item.details.weight_tenths = tenths;
+        item.slot = InventorySlot(slot);
+        item
+    };
+    for (id, tenths, carried) in [(9001, 0, "6"), (9002, 100, "16")] {
+        let with = |slot| [held.clone(), vec![item(id, tenths, slot)]].concat();
+        testing::inventory(&mut online, InventoryUpdate::Snapshot(with(29)));
+        for (slot, weight) in [(30, carried), (2000, "6"), (30, carried), (29, carried)] {
+            testing::inventory(&mut online, InventoryUpdate::Prediction(with(slot)));
+            let mut wanted = before.clone();
+            wanted[16] = weight.into();
+            assert_eq!(numbers(&online), wanted, "item {id} in {slot}");
+        }
+    }
 }
 
 #[test]

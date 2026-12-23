@@ -252,10 +252,19 @@ fn a_load_over_strength_lowers_the_maximum_endurance_through_agility() {
         testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![load]));
         assert_eq!(shown(&online, &names), Some((1516, endurance, false)));
     }
+    // Off to the bank and back, before the server has answered.
+    let load = worn(0, ItemBonuses::default(), 1500);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![load.clone()]));
+    for (slot, endurance) in [(30, 1192), (2000, 1237), (30, 1192)] {
+        let mut load = load.clone();
+        load.slot = InventorySlot(slot);
+        testing::inventory(&mut online, InventoryUpdate::Prediction(vec![load]));
+        assert_eq!(shown(&online, &names), Some((1516, endurance, false)));
+    }
 }
 
 #[test]
-fn a_moving_item_marks_the_maxima_and_counts_where_it_is_now() {
+fn a_moving_item_counts_in_the_maxima_where_it_is_now() {
     let names = SpellNames::default();
     let mut online = known(player());
     let bonuses = ItemBonuses {
@@ -269,11 +278,11 @@ fn a_moving_item_marks_the_maxima_and_counts_where_it_is_now() {
     let mut held = ring.clone();
     held.slot = InventorySlot::CURSOR;
     testing::inventory(&mut online, InventoryUpdate::Prediction(vec![held.clone()]));
-    assert_eq!(shown(&online, &names), Some((25, 20, true)));
+    assert_eq!(shown(&online, &names), Some((25, 20, false)));
     testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![held]));
     assert_eq!(shown(&online, &names), Some((25, 20, false)));
     testing::inventory(&mut online, InventoryUpdate::Prediction(vec![ring]));
-    assert_eq!(shown(&online, &names), Some((35, 25, true)));
+    assert_eq!(shown(&online, &names), Some((35, 25, false)));
 }
 
 #[test]
