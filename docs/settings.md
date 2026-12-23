@@ -707,7 +707,7 @@ Always-on improvements:
 | Keep Hotbar Items to Their Item | Prevents activating a replacement item in an old slot |
 | Show Buff Time Left | Displays estimated remaining duration |
 | Show Weapon Ratio | Displays damage divided by delay |
-| Open Windows Apart | Avoids overlap in the initial layout |
+| Open Windows Apart | Windows you have not moved avoid overlap in the initial layout; the merchant, bank, give, trade and loot windows open beside the inventory, which the original lets them cover |
 
 The legacy `map_where_off` key is accepted for file compatibility but cannot
 turn maps off.

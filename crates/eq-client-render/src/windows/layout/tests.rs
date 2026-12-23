@@ -759,6 +759,139 @@ mod apart {
         assert_eq!(projected(&world, actions, viewport), ACTIONS);
     }
 
+    /// Runs the arrangement until nothing moves, and tells where the windows
+    /// lie.
+    fn arranged<const N: usize>(world: &mut World, windows: [Entity; N]) -> [Rect; N] {
+        let viewport = world
+            .query::<&Window>()
+            .single(world)
+            .unwrap()
+            .physical_size()
+            .as_vec2();
+        // One system, as it remembers what it placed.
+        let system = if let Some(system) = world.get_resource::<Arrangement>() {
+            system.0
+        } else {
+            let system = world.register_system(constrain);
+            world.insert_resource(Arrangement(system));
+            system
+        };
+        for _ in 0..5 {
+            world.run_system(system).unwrap();
+            for window in windows {
+                let place = projected(world, window, viewport);
+                *world.get_mut::<UiGlobalTransform>(window).unwrap() =
+                    UiGlobalTransform::from_translation(place.center());
+            }
+        }
+        windows.map(|window| projected(world, window, viewport))
+    }
+
+    #[derive(Resource)]
+    struct Arrangement(bevy::ecs::system::SystemId);
+
+    const BESIDE_INVENTORY: [WindowId; 5] = [
+        WindowId::Merchant,
+        WindowId::Bank,
+        WindowId::Give,
+        WindowId::Trade,
+        WindowId::Loot,
+    ];
+
+    #[test]
+    fn a_window_the_inventory_opens_with_opens_beside_it() {
+        let inventory_place = Rect::new(280., 300., 708., 760.);
+        let place = Rect::new(300., 200., 650., 700.);
+        let chat = Rect::new(500., 700., 1000., 900.);
+        for id in BESIDE_INVENTORY {
+            let mut world = scene(1600, 900);
+            ready_launcher(&mut world);
+            let chat_window = frame(&mut world, WindowId::Chat, chat, 1.);
+            // Both together, twice.
+            let mut first = None;
+            for _ in 0..2 {
+                let windows = [
+                    frame(&mut world, id, place, 1.),
+                    frame(&mut world, WindowId::Inventory, inventory_place, 1.),
+                    chat_window,
+                ];
+                let places = arranged(&mut world, windows);
+                assert_eq!(places[1], inventory_place, "{id:?}");
+                assert_eq!(places[2], chat, "{id:?}");
+                assert_eq!(places[0], Rect::new(709., 200., 1059., 700.), "{id:?}");
+                assert_eq!(*first.get_or_insert(places), places, "{id:?}");
+                for window in &windows[..2] {
+                    assert!(!world.get::<Frame>(*window).unwrap().placed());
+                    world.despawn(*window);
+                }
+                arranged(&mut world, [chat_window]);
+            }
+            // Without the inventory the window opens where the skin puts it.
+            let mut world = scene(1600, 900);
+            ready_launcher(&mut world);
+            let window = frame(&mut world, id, place, 1.);
+            assert_eq!(arranged(&mut world, [window]), [place]);
+            // The inventory then opens beside the one that is open.
+            let inventory = frame(&mut world, WindowId::Inventory, inventory_place, 1.);
+            let [window, inventory] = arranged(&mut world, [window, inventory]);
+            assert_eq!(window, place);
+            assert!(!overlaps(window, inventory), "{inventory:?}");
+        }
+    }
+
+    #[test]
+    fn the_inventory_makes_room_only_where_the_other_window_finds_none() {
+        let place = Rect::new(200., 0., 550., 500.);
+        let inventory_place = Rect::new(200., 50., 628., 510.);
+        let mut world = scene(800, 600);
+        ready_launcher(&mut world);
+        let windows = [
+            frame(&mut world, WindowId::Merchant, place, 1.),
+            frame(&mut world, WindowId::Inventory, inventory_place, 1.),
+        ];
+        let [merchant, inventory] = arranged(&mut world, windows);
+        assert!(!overlaps(merchant, inventory), "{merchant:?} {inventory:?}");
+        for place in [merchant, inventory] {
+            assert!(on_screen(place, Vec2::new(800., 600.)), "{place:?}");
+        }
+        // No screen this small holds both.
+        let mut world = scene(640, 600);
+        ready_launcher(&mut world);
+        let windows = [
+            frame(&mut world, WindowId::Merchant, place, 1.),
+            frame(&mut world, WindowId::Inventory, inventory_place, 1.),
+        ];
+        assert_eq!(arranged(&mut world, windows), [place, inventory_place]);
+    }
+
+    #[test]
+    fn a_window_the_player_put_over_the_inventory_stays() {
+        let inventory_place = Rect::new(280., 300., 708., 760.);
+        let place = Rect::new(300., 200., 650., 700.);
+        for (merchant_placed, inventory_placed) in [(true, true), (true, false), (false, true)] {
+            let mut world = scene(1600, 900);
+            ready_launcher(&mut world);
+            let windows = [
+                frame(&mut world, WindowId::Merchant, place, 1.),
+                frame(&mut world, WindowId::Inventory, inventory_place, 1.),
+            ];
+            for (window, placed) in windows.into_iter().zip([merchant_placed, inventory_placed]) {
+                world.get_mut::<Frame>(window).unwrap().placed = placed;
+            }
+            let [merchant, inventory] = arranged(&mut world, windows);
+            if merchant_placed {
+                assert_eq!(merchant, place);
+            }
+            if inventory_placed {
+                assert_eq!(inventory, inventory_place);
+            }
+            assert_eq!(
+                overlaps(merchant, inventory),
+                merchant_placed && inventory_placed
+            );
+        }
+    }
+
     /// Velious at 800 by 600, with the official first-run places. They put the
     /// chat over the hotbar and target windows, and no gap holds the chat until
     /// the target moves. The skin can also finish a window after others have

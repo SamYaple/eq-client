@@ -80,9 +80,51 @@ fn covered(directory: &std::path::Path, skin: &str) -> Vec<String> {
     .collect()
 }
 
+/// The windows the inventory opens with that cover it although the screen has
+/// room for both, each opened together with it.
+fn inventory_covered(directory: &std::path::Path, skin: &str) -> Vec<String> {
+    let mut covered = Vec::new();
+    for (width, height) in [(1024, 768), (1280, 720), (1600, 900), (1920, 1080)] {
+        let mut scene = Scene::new(directory, skin, UVec2::new(width, height), 100, 1.0);
+        scene.enable();
+        for id in [
+            WindowId::Merchant,
+            WindowId::Bank,
+            WindowId::Give,
+            WindowId::Trade,
+            WindowId::Loot,
+        ] {
+            let windows = [id, WindowId::Inventory].map(|id| protected::add(&mut scene, id));
+            for _ in 0..2 {
+                scene.settle();
+            }
+            let [other, inventory] = windows.map(|window| scene.rect(window));
+            println!("{skin} {width}x{height} {id:?} {other:?} Inventory {inventory:?}");
+            let both = other.size() + inventory.size() + Vec2::ONE;
+            let fits = both.cmple(UVec2::new(width, height).as_vec2()).any();
+            if !(other.size().min_element() > 0.0 && inventory.size().min_element() > 0.0)
+                || fits && overlaps(other, inventory)
+            {
+                covered.push(format!(
+                    "{skin} {width}x{height}: {id:?} {other:?} and Inventory {inventory:?}"
+                ));
+            }
+            for window in windows {
+                scene.app.world_mut().despawn(window);
+            }
+            scene.settle();
+        }
+    }
+    covered
+}
+
 /// The installed skins.
 pub(super) fn check(directory: &std::path::Path) {
-    let found = ["default", "velious"].map(|skin| covered(directory, skin));
+    let found = ["default", "velious"].map(|skin| {
+        let mut found = covered(directory, skin);
+        found.extend(inventory_covered(directory, skin));
+        found
+    });
     assert!(found.concat().is_empty(), "{}", found.concat().join("\n"));
 }
 

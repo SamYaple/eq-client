@@ -88,8 +88,10 @@ enum Anchor {
 
 enum Avoid {
     Required(WindowId),
-    /// Every other window of [`FIRST_LOGIN`] that shows, and the EQ button.
-    FirstLogin,
+    /// Every other one of these that shows.
+    Any(&'static [WindowId]),
+    /// The EQ button, which has to be measured.
+    Launcher,
     PackSlots,
     OffScreen,
 }
@@ -104,6 +106,9 @@ enum Obstacles {
     /// The Actions fix (#1111) also keeps clear of the player's placements
     /// and the launcher itself.
     EveryWindow,
+    /// These alone: the window may lie over the rest, as it does where the
+    /// skin puts it.
+    Only(&'static [WindowId]),
 }
 
 /// The windows a first login opens. The official first-run places put some of
@@ -126,12 +131,36 @@ const fn leaves_all(id: WindowId, remember_scale_origin: bool) -> Mover {
     Mover {
         id,
         anchor: Anchor::LeftTop,
-        off: &[Avoid::FirstLogin],
+        off: &[Avoid::Any(&FIRST_LOGIN), Avoid::Launcher],
         obstacles: Obstacles::EveryWindow,
         // Independently rounded UI edges need one physical pixel.
         gap: 1.0,
         while_minimized: false,
         remember_scale_origin,
+    }
+}
+
+/// The inventory and the windows it opens with ([`crate::inventory::alongside`]).
+/// Items are dragged from one to the other, so none may cover the other. The
+/// inventory stays where it opens if the other finds room.
+const ITEMS: [WindowId; 6] = [
+    WindowId::Inventory,
+    WindowId::Merchant,
+    WindowId::Bank,
+    WindowId::Give,
+    WindowId::Trade,
+    WindowId::Loot,
+];
+
+const fn beside_items(id: WindowId) -> Mover {
+    Mover {
+        id,
+        anchor: Anchor::LeftTop,
+        off: &[Avoid::Any(&ITEMS)],
+        obstacles: Obstacles::Only(&ITEMS),
+        gap: 1.0,
+        while_minimized: false,
+        remember_scale_origin: false,
     }
 }
 
@@ -233,6 +262,7 @@ impl Obstacles {
     fn includes(&self, other: &Seen) -> bool {
         match self {
             Self::EveryWindow => true,
+            Self::Only(ids) => ids.contains(&other.id),
             Self::DefaultNeighbours { always, extra } => {
                 always.contains(&other.id)
                     || other.place == Placed::ByLayout
@@ -266,9 +296,8 @@ impl Mover {
         for trigger in self.off {
             match trigger {
                 Avoid::Required(id) => rects.push(shown(*id)),
-                Avoid::FirstLogin => {
-                    rects.extend(FIRST_LOGIN.map(shown).into_iter().chain([launcher]));
-                }
+                Avoid::Any(ids) => rects.extend(ids.iter().map(|&id| shown(id))),
+                Avoid::Launcher => rects.push(launcher),
                 Avoid::PackSlots | Avoid::OffScreen => rects.push(None),
             }
         }
@@ -296,17 +325,14 @@ impl Mover {
         for trigger in self.off {
             needed |= match trigger {
                 Avoid::Required(id) => covers(shown(*id)?),
+                Avoid::Any(ids) => ids
+                    .iter()
+                    .filter(|id| **id != self.id)
+                    .filter_map(|&id| shown(id))
+                    .any(covers),
                 // The launcher's measured bounds are needed even when a
                 // window is the reason to move.
-                Avoid::FirstLogin => {
-                    let launcher = measured.launcher?;
-                    overlaps(rect, launcher)
-                        || FIRST_LOGIN
-                            .into_iter()
-                            .filter(|id| *id != self.id)
-                            .filter_map(shown)
-                            .any(covers)
-                }
+                Avoid::Launcher => overlaps(rect, measured.launcher?),
                 Avoid::PackSlots => measured.packs.iter().any(|&slot| overlaps(rect, slot)),
                 Avoid::OffScreen => !on_screen(rect, measured.viewport),
             };
@@ -804,7 +830,7 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
         return;
     }
     let seen = &measured.seen;
-    let movers: Vec<_> = movers().collect();
+    let movers: Vec<_> = movers().chain(ITEMS.map(beside_items)).collect();
     let turns: Vec<Turn> = movers
         .iter()
         .filter_map(|mover| {
@@ -818,8 +844,15 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
         })
         .collect();
     let (turns, returned) = keep_places(turns, &mut around.kept, &measured, frames);
+    // The windows of ITEMS are arranged among themselves: they are in the way
+    // of the others, but don't make room for them.
+    let items = turns.partition_point(|(mover, _)| !matches!(mover.obstacles, Obstacles::Only(_)));
+    let (others, items) = turns.split_at(items);
     // Wait for the next measurement before choosing another gap.
-    let moved = returned || (0..turns.len()).any(|turn| take_turn(&turns, turn, &measured, frames));
+    let moved = returned
+        || [others, items]
+            .into_iter()
+            .any(|turns| (0..turns.len()).any(|turn| take_turn(turns, turn, &measured, frames)));
     // The player sees them there from now on. Without the EQ button's place,
     // the arrangement is not done.
     if !moved && !measured.covered && measured.launcher.is_some() {

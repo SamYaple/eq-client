@@ -88,6 +88,9 @@ impl Host {
         );
         let (commands, sent) = mpsc::sync_channel(16);
         let (news, updates) = mpsc::channel();
+        app.add_systems(Startup, |mut commands: Commands| {
+            crate::inventory::spawn(&mut commands);
+        });
         app.insert_resource(online)
             .insert_resource(crate::online::Updates(std::sync::Mutex::new(Some(updates))))
             .insert_resource(Outbox::new(Some(commands)))
@@ -105,9 +108,10 @@ impl Host {
                     crate::trade::loot_range::input,
                     crate::trade::input,
                     crate::trade::no_drop::confirm,
+                    crate::inventory::alongside::follow,
+                    crate::inventory::update,
                     crate::trade::present,
                     crate::give::window,
-                    crate::inventory::alongside::follow,
                     crate::item_slots::frames,
                 )
                     .chain(),
@@ -189,6 +193,15 @@ impl Host {
         let world = self.app.world_mut();
         let mut frames = world.query::<&WindowId>();
         frames.iter(world).any(|id| *id == window)
+    }
+
+    /// Whether the window has a frame that takes up room.
+    fn lays_out(&mut self, window: WindowId) -> bool {
+        let world = self.app.world_mut();
+        let mut frames = world.query::<(&WindowId, &Node)>();
+        frames
+            .iter(world)
+            .any(|(id, node)| *id == window && node.display != Display::None)
     }
 
     fn shows_inventory(&self) -> bool {
@@ -473,6 +486,9 @@ fn the_inventory_opens_and_closes_with_the_windows_items_move_through() {
             assert!(!host.shows_inventory());
             open(&mut host);
             assert!(host.shows_inventory(), "{what}");
+            // Both are laid out together, so one takes its place beside the
+            // other before the player sees either.
+            assert!(host.lays_out(WindowId::Inventory), "{what}: in that frame");
             if closes_it {
                 host.set_inventory(false);
                 host.frame(None);

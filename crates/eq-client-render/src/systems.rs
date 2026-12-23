@@ -470,7 +470,9 @@ pub(super) fn schedule(app: &mut App) {
         Update,
         (
             (
-                inventory::update,
+                // The inventory shows in the frame that draws the window it
+                // opens with.
+                (inventory::alongside::follow, inventory::update).chain(),
                 inventory::feedback,
                 inventory::hover,
                 (skinned::cursor_look, inventory::cursor::update).chain(),
@@ -502,7 +504,6 @@ pub(super) fn schedule(app: &mut App) {
                     (translocate::decline_unasked, confirm::window).chain(),
                 )
                     .in_set(Slot::Opening),
-                inventory::alongside::follow,
             )
                 .chain(),
             (
@@ -777,7 +778,7 @@ pub(super) fn configure_stages(app: &mut App) {
             Slot::Opening
                 .in_set(Stage::Present)
                 .after(status_box::update_hud)
-                .before(inventory::alongside::follow),
+                .before(resources::update),
             Slot::Frames
                 .in_set(Stage::Present)
                 .after(hud::action_bar::cast_window)
