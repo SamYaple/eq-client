@@ -134,7 +134,7 @@ impl Controls {
             "Pad arrival could not finish: {reason}. Movement is paused. Use /quit, then log in and enter the world again."
         ));
         self.sample.refused = pad.notice.clone();
-        self.choices.autorun = false;
+        self.choices.end_autorun();
         self.following = None;
     }
 

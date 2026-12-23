@@ -2347,10 +2347,12 @@ fn parsed_forward_grant_crossing_settles_in_the_running_leg() {
 /// A held key ends with the window. What the player set going does not.
 #[test]
 fn losing_the_window_ends_a_held_walk_but_not_autorun() {
+    use eq_client_core::movement::keys::{Act as Command, ActSet};
     let apart = |a: eq_client_core::WorldPosition, b: eq_client_core::WorldPosition| {
         (a.x - b.x).hypot(a.y - b.y)
     };
-    for autorun in [false, true] {
+    // Opening the chat line sets the held walk going by itself.
+    for (autorun, chat) in [(false, false), (true, false), (false, true)] {
         let mut scene = Scene::new(0, true);
         for _ in 0..60 {
             scene.step(true);
@@ -2364,6 +2366,16 @@ fn losing_the_window_ends_a_held_walk_but_not_autorun() {
                 .choices
                 .autorun = true;
         }
+        if chat {
+            let typing = |scene: &mut Scene, taken: &[Command]| {
+                let mut typing = scene.app.world_mut().resource_mut::<crate::keys::Typing>();
+                typing.composing = true;
+                typing.opening.taken = ActSet::of(taken);
+            };
+            typing(&mut scene, &[Command::Forward]);
+            scene.step(true);
+            typing(&mut scene, &[]);
+        }
         crate::keys::testing::lose_window(&mut scene.app);
         // The last steps before the stop reaches the server.
         for _ in 0..30 {
@@ -2374,8 +2386,8 @@ fn losing_the_window_ends_a_held_walk_but_not_autorun() {
             scene.step(false);
         }
         let moved = apart(from, scene.owner.position());
-        assert_eq!(moved > 1., autorun, "moved {moved}");
-        assert!(autorun || moved < 0.001, "moved {moved}");
+        assert_eq!(moved > 1., autorun || chat, "moved {moved}");
+        assert!(autorun || chat || moved < 0.001, "moved {moved}");
     }
 }
 

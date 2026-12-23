@@ -71,6 +71,16 @@ lost except obvious cues that ask for attention. While a text field has the
 keyboard the movement keys are not read, but autorun, a follow, a fall and a
 swimmer's drift go on by the same physics.
 
+[R] Opening the chat line latches the run and the turn whose keys are down, in
+the word that holds autorun (`0x494051`, `0x4630fc`, `[0x923860]`): forward or
+back, a turn either way, and a strafe under way in place of the turn. They go on
+with no key held, as if it were. A forward or back press ends the whole latch if
+it runs the player, and a turn press if it turns or strafes them; the autorun key
+and a change of posture always do. A release, a strafe key and closing the line
+do not. Here the latch is `ChoiceControls::latched`, and `frame::autorun` is the
+rule. A held turn replaces an autorun there; here autorun goes on under it
+(labelled departure `chat-keeps-autorun`).
+
 ## 6.670 — ordinary ground movement and release glide
 
 [R] Titanium samples input before its motion step. On release it clears

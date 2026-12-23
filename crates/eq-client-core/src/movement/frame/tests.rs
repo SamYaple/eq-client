@@ -12,10 +12,16 @@ const PLAYING: EntryFacts = EntryFacts {
 const QUIET: AutorunFacts = AutorunFacts {
     focused: true,
     toggled: false,
-    stepped: false,
+    pressed: ActSet::NONE,
+    taken: ActSet::NONE,
+    looking: false,
+    scripted: false,
     posture_changed: false,
     may_latch: true,
 };
+
+/// Autorun as its key latches it.
+const RUNS: ActSet = ActSet::of(&[Act::Forward]);
 
 const AT_THE_KEYS: KeysFacts = KeysFacts {
     native: true,
@@ -529,21 +535,21 @@ fn the_key_toggles_the_latch_only_while_the_keys_are_the_players() {
         toggled: true,
         ..QUIET
     };
-    assert!(autorun(false, pressed));
-    assert!(!autorun(true, pressed));
+    assert_eq!(autorun(ActSet::NONE, pressed), RUNS);
+    assert_eq!(autorun(RUNS, pressed), ActSet::NONE);
     let unfocused = AutorunFacts {
         focused: false,
         ..pressed
     };
-    assert!(!autorun(false, unfocused));
-    assert!(autorun(true, unfocused));
+    assert_eq!(autorun(ActSet::NONE, unfocused), ActSet::NONE);
+    assert_eq!(autorun(RUNS, unfocused), RUNS);
 }
 
 #[test]
 fn forward_back_or_a_posture_change_clears_the_latch() {
     for facts in [
         AutorunFacts {
-            stepped: true,
+            pressed: ActSet::of(&[Act::Forward]),
             ..QUIET
         },
         AutorunFacts {
@@ -551,22 +557,22 @@ fn forward_back_or_a_posture_change_clears_the_latch() {
             ..QUIET
         },
     ] {
-        assert!(!autorun(true, facts));
+        assert_eq!(autorun(RUNS, facts), ActSet::NONE);
     }
-    assert!(autorun(true, QUIET));
-    assert!(!autorun(false, QUIET));
+    assert_eq!(autorun(RUNS, QUIET), RUNS);
+    assert_eq!(autorun(ActSet::NONE, QUIET), ActSet::NONE);
 }
 
 #[test]
 fn the_key_wins_over_a_step_or_a_posture_change_in_its_frame() {
     let facts = AutorunFacts {
         toggled: true,
-        stepped: true,
+        pressed: ActSet::of(&[Act::Back]),
         posture_changed: true,
         ..QUIET
     };
-    assert!(autorun(false, facts));
-    assert!(!autorun(true, facts));
+    assert_eq!(autorun(ActSet::NONE, facts), RUNS);
+    assert_eq!(autorun(RUNS, facts), ActSet::NONE);
 }
 
 #[test]
@@ -575,14 +581,128 @@ fn a_posture_that_cannot_keep_the_latch_drops_it_the_same_frame() {
         may_latch: false,
         ..QUIET
     };
-    assert!(!autorun(true, sitting));
-    assert!(!autorun(
-        false,
+    assert_eq!(autorun(RUNS, sitting), ActSet::NONE);
+    for facts in [
         AutorunFacts {
             toggled: true,
             ..sitting
-        }
-    ));
+        },
+        AutorunFacts {
+            taken: RUNS,
+            ..sitting
+        },
+    ] {
+        assert_eq!(autorun(ActSet::NONE, facts), ActSet::NONE);
+    }
+}
+
+/// The frame the chat line opens in with these keys held.
+fn opens(held: &[Act]) -> AutorunFacts {
+    AutorunFacts {
+        focused: false,
+        taken: ActSet::of(held),
+        ..QUIET
+    }
+}
+
+#[test]
+fn opening_chat_latches_the_run_and_the_turn_held_then() {
+    let nothing = ActSet::NONE;
+    for held in [
+        &[Act::Forward][..],
+        &[Act::Back],
+        &[Act::CameraLeft],
+        &[Act::TurnRight],
+        &[Act::Forward, Act::TurnLeft],
+    ] {
+        let latched = autorun(nothing, opens(held));
+        assert_eq!(latched, ActSet::of(held), "{held:?}");
+        // It goes on while the line is open, and once it has closed.
+        assert_eq!(autorun(latched, opens(&[])), latched);
+        assert_eq!(autorun(latched, QUIET), latched);
+        // The key and the line can both come within one slow frame.
+        let fresh = AutorunFacts {
+            pressed: ActSet::of(held),
+            ..opens(held)
+        };
+        assert_eq!(autorun(nothing, fresh), latched);
+        assert_eq!(autorun(latched, fresh), latched);
+    }
+    // The strafe keys do not latch, but a turn key that strafes under the
+    // mouse's look goes on as that strafe.
+    let strafes = opens(&[Act::Forward, Act::StrafeLeft]);
+    assert_eq!(autorun(nothing, strafes), RUNS);
+    let looks = AutorunFacts {
+        looking: true,
+        ..opens(&[Act::Forward, Act::TurnLeft])
+    };
+    assert_eq!(
+        autorun(nothing, looks),
+        ActSet::of(&[Act::Forward, Act::StrafeLeft])
+    );
+}
+
+#[test]
+fn opening_chat_keeps_an_autorun_that_nothing_held_replaces() {
+    assert_eq!(autorun(RUNS, opens(&[])), RUNS);
+    assert_eq!(autorun(RUNS, opens(&[Act::StrafeLeft])), RUNS);
+    assert_eq!(
+        autorun(RUNS, opens(&[Act::TurnLeft])),
+        ActSet::of(&[Act::Forward, Act::TurnLeft])
+    );
+    assert_eq!(
+        autorun(
+            ActSet::of(&[Act::Back, Act::TurnLeft]),
+            opens(&[Act::Forward])
+        ),
+        ActSet::of(&[Act::Forward, Act::TurnLeft])
+    );
+}
+
+#[test]
+fn a_press_ends_a_latch_that_goes_its_way() {
+    let press = |act| AutorunFacts {
+        pressed: ActSet::of(&[act]),
+        ..QUIET
+    };
+    let turns = ActSet::of(&[Act::TurnRight]);
+    let both = RUNS.with(turns);
+    for (act, runs, turning) in [
+        (Act::Forward, false, true),
+        (Act::Back, false, true),
+        (Act::TurnLeft, true, false),
+        (Act::StrafeRight, true, true),
+        (Act::Jump, true, true),
+        (Act::Walk, true, true),
+    ] {
+        let kept = |latched, kept| if kept { latched } else { ActSet::NONE };
+        assert_eq!(autorun(RUNS, press(act)), kept(RUNS, runs), "{act:?}");
+        assert_eq!(autorun(turns, press(act)), kept(turns, turning), "{act:?}");
+        assert_eq!(
+            autorun(both, press(act)),
+            kept(both, runs && turning),
+            "{act:?}"
+        );
+    }
+    // The autorun key clears whatever is latched, forward or not.
+    let toggled = AutorunFacts {
+        toggled: true,
+        ..QUIET
+    };
+    assert_eq!(autorun(ActSet::of(&[Act::Back]), toggled), ActSet::NONE);
+}
+
+#[test]
+fn a_script_that_moves_the_player_keeps_autorun_alone() {
+    let facts = AutorunFacts {
+        scripted: true,
+        ..QUIET
+    };
+    assert_eq!(
+        autorun(ActSet::of(&[Act::Forward, Act::TurnRight]), facts),
+        RUNS
+    );
+    assert_eq!(autorun(ActSet::of(&[Act::Back]), facts), ActSet::NONE);
 }
 
 const WET: WaterFacts = WaterFacts {

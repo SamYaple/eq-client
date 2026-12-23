@@ -1,0 +1,3 @@
+features:
+  - "**Keep moving when chat opens**: opening the chat line while you hold a movement key now keeps you going that way after you let go, as in the original client. Hold forward, press Enter and let go to run on while you type or after you close the line. Press forward or back to stop. It also works for backing up and turning."
+  - "**Shift+Up opens chat**: with no chat line open, Shift+Up now opens one with the last line you sent, and Shift+Down opens an empty one, as in the original client."

@@ -323,8 +323,9 @@ limits and deferred live checks.
 
 Use the current [key bindings](controls.md#keyboard). Autorun stops on the relevant
 movement/posture input or when free camera takes control. While you type, the
-movement keys are not read, and switching to another window lets go of the keys
-you hold. Autorun, a follow and a fall go on either way, by the same physics. The
+movement keys are not read, but opening the chat line
+[keeps you moving](controls.md#keep-moving-while-you-type) the way you went.
+Switching to another window lets go of the keys you hold. Autorun, a follow and a fall go on either way, by the same physics. The
 viewer does not impose a fixed safe-area bounding box.
 
 Falling and jumping are separate capabilities, both offered by all four server

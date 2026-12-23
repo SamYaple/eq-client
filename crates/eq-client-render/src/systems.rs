@@ -322,6 +322,7 @@ pub(super) fn schedule(app: &mut App) {
                 chat::drag_tabs,
                 chat::input.in_set(Keyboard::Line),
                 chat::capture.after(Keyboard::Reads(Holder::Script)),
+                keys::carry::take,
                 (
                     spellbook::search::input.in_set(Keyboard::Reads(Holder::SpellSearch)),
                     crate::guild::notes::edit.in_set(Keyboard::Reads(Holder::GuildNote)),

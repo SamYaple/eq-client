@@ -223,6 +223,7 @@ fn sample(
     let Ready {
         native_focused,
         focused,
+        reads_keys,
         lying,
         seat_holds_facing,
         now,
@@ -238,6 +239,11 @@ fn sample(
     if !native_focused {
         keyboard.reset_all();
     }
+    // What the autorun latch carries on reads as held keys from here on,
+    // whoever has the keyboard. Its forward is autorun, which has its own way.
+    if reads_keys {
+        keyboard.carry(controls.choices.carried);
+    }
     // The turn keys ramp up from the frame one is first held, and start
     // over when the way changes or both are let go.
     // A locked orbit can read an authored turn while a text field has the
@@ -245,14 +251,14 @@ fn sample(
     let authored_orbit =
         locked_camera && settled.melee_available && !keys.script_orbit_keys.is_empty();
     let turn_keys = frame::turn_keys(frame::TurnKeysFacts {
-        focused: focused || authored_orbit,
+        focused: reads_keys || authored_orbit,
         lying: lying || seat_holds_facing,
         camera_locked: locked_camera,
         look_held: look.is_some_and(|look| look.held),
     });
     let turning = if turn_keys.read {
         let held = |act| {
-            scripted.contains(act)
+            ((focused || authored_orbit) && scripted.contains(act))
                 || keyboard.held(act)
                 || (authored_orbit && keys.script_orbit_keys.contains(act))
         };
@@ -312,7 +318,7 @@ fn own(
         0.
     };
     let break_lock = frame::breaks_hold(
-        controls.choices.autorun,
+        controls.choices.latched().intersects(Act::RUNNING),
         focused,
         melee::breaks(ownership_keys, scripted)
             || look.as_ref().is_some_and(|look| look.held && look.left),
@@ -530,6 +536,7 @@ fn face(
 ) {
     let Ready {
         focused,
+        reads_keys,
         lying,
         seat_holds_facing,
         now,
@@ -547,7 +554,7 @@ fn face(
         ..
     } = reads;
     let InputWrites { controls, .. } = writes;
-    let scripted = keys.scripted();
+    let scripted = settled.scripted(keys);
     let moving_world = own_world.as_ref().or(*collision);
     let frame_turns =
         crate::generations::dialect(online.world().generation()).frame_turns && delta.is_some();
@@ -564,12 +571,12 @@ fn face(
         let intent = controls.intent(
             &physical,
             scripted,
-            focused,
+            reads_keys,
             (camera.yaw, controls.stands(player.position).heading),
             look.as_ref(),
         );
         let owner = frame::TurnOwnerFacts {
-            focused,
+            focused: reads_keys,
             stunned: controls.choices.stun_active,
             placed: moving_world.is_some(),
             following: controls.following.is_some(),
@@ -768,7 +775,7 @@ fn shoreline(
     keyboard: &Keyboard,
 ) {
     let Ready {
-        focused,
+        reads_keys,
         scripted_facing,
         now,
         swimming,
@@ -782,8 +789,8 @@ fn shoreline(
         ..
     } = reads;
     let InputWrites { controls, .. } = writes;
-    let scripted = keys.scripted();
-    if focused
+    let scripted = settled.scripted(keys);
+    if reads_keys
         && !controls.choices.stun_active
         && (swimming || shoreline_active)
         && let (Some(player), Some(camera)) = (online.world().player(), *viewing)
@@ -799,7 +806,13 @@ fn shoreline(
         } else {
             camera.yaw
         };
-        let intent = controls.intent(keyboard, scripted, focused, (yaw, heading), look.as_ref());
+        let intent = controls.intent(
+            keyboard,
+            scripted,
+            reads_keys,
+            (yaw, heading),
+            look.as_ref(),
+        );
         let (stroke, forward_up) = swim_stroke(
             intent.direction,
             intent.mode,
@@ -823,7 +836,7 @@ fn release(
 ) {
     let Entered { flying, .. } = *entered;
     let Ready {
-        focused,
+        reads_keys,
         free,
         standing,
         scripted_facing,
@@ -843,7 +856,7 @@ fn release(
         ..
     } = reads;
     let InputWrites { controls, .. } = writes;
-    let scripted = keys.scripted();
+    let scripted = settled.scripted(keys);
     let moving_world = own_world.as_ref().or(*collision);
     // Read held intent before the pending/sample gates. This only selects a
     // display clock: it does not consume taps, end `moving`, or send a stop.
@@ -886,7 +899,7 @@ fn release(
                 let intent = controls.intent(
                     keyboard,
                     scripted,
-                    focused,
+                    reads_keys,
                     (camera.yaw, controls.stands(player.position).heading),
                     look.as_ref(),
                 );

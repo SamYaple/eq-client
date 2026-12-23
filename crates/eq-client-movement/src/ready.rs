@@ -20,6 +20,9 @@ pub(crate) struct Ready {
     /// The player may move at all, whoever has the keyboard
     /// ([`frame::Keys::free`]).
     pub free: bool,
+    /// The movement keys are read: they are the player's, or some go on by
+    /// themselves by the autorun latch.
+    pub reads_keys: bool,
     /// Automatic melee positioning may move the player.
     pub melee_available: bool,
     /// Melee positioning is on, asked for, and the session allows it.
@@ -71,7 +74,7 @@ pub(crate) fn ready(
     } = hold(reads, writes, entered);
     let stance = stance(reads, writes, focused);
     let (heading_snapshots, mouse_aim) = mouse(reads, writes, stance.steering);
-    latch(reads, writes, focused, &stance);
+    latch(reads, writes, (focused, free), &stance);
     let (now, locked_camera) = settle(reads, writes, entered);
     let Water {
         enabled: water_enabled,
@@ -93,6 +96,7 @@ pub(crate) fn ready(
         native_focused,
         focused,
         free,
+        reads_keys: focused || free && !writes.controls.choices.carried.is_empty(),
         melee_available,
         melee_enabled,
         posture,
@@ -314,7 +318,12 @@ fn mouse(
 }
 
 /// The walk toggle, the posture as now seen, and the autorun latch.
-fn latch(reads: &InputReads, writes: &mut InputWrites, focused: bool, stance: &Stance) {
+fn latch(
+    reads: &InputReads,
+    writes: &mut InputWrites,
+    (focused, free): (bool, bool),
+    stance: &Stance,
+) {
     let Stance {
         posture_facts,
         posture,
@@ -354,16 +363,21 @@ fn latch(reads: &InputReads, writes: &mut InputWrites, focused: bool, stance: &S
     // posture becoming unknown also counts as a change here.
     controls.choices.posture_changes = posture_facts.changes;
     controls.choices.posture = posture;
-    controls.choices.autorun = frame::autorun(
-        controls.choices.autorun,
+    let latched = frame::autorun(
+        controls.choices.latched(),
         frame::AutorunFacts {
             focused,
             toggled: keys.pressed(Act::Autorun),
-            stepped: keys.pressed(Act::Forward) || keys.pressed(Act::Back),
+            pressed: keys.pressed,
+            // Opening the line while the player may not move leaves the latch.
+            taken: if free { keys.taken } else { ActSet::NONE },
+            looking: reads.look.as_ref().is_some_and(|look| look.held),
+            scripted: keys.script_walk_available() || !keys.scripted().is_empty(),
             posture_changed,
             may_latch,
         },
     );
+    controls.choices.latch(latched);
 }
 
 /// Settles what the last sample left, and lets melee positioning observe

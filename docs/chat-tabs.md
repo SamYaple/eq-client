@@ -28,7 +28,11 @@ new command. Holding Enter does not repeatedly send or reopen the line.
 Escape leaves composition while keeping the draft for the next Enter.
 While typing, Shift+Up and Shift+Down step through the last 40 lines sent from
 that window, as the Titanium program does; Shift+Down past the newest clears
-the line. The lines stay in memory only, for that window and character.
+the line. With no line open they open one: Shift+Up with the last line sent and
+Shift+Down with an empty one. The lines stay in memory only, for that window and
+character.
+
+Opening the line while you move [keeps you moving](controls.md#keep-moving-while-you-type).
 
 Tab membership, order, selection and window placement are saved with the
 character's window layout.

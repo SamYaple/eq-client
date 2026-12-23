@@ -337,11 +337,8 @@ pub(crate) fn interrupt_walk(
     // Only the player's own input counts, whatever the script holds. Routed
     // acts are semantic, not synthetic key presses, but a key the script holds
     // is down here too. It is the player's if they hold it as well.
-    let theirs = keys.background.as_ref().map(|input| &input.keys);
-    for key in script.held.iter().chain(&script.latched) {
-        if !theirs.is_some_and(|theirs| theirs.contains(key)) {
-            native.reset(*key);
-        }
+    for key in script.holds_alone(keys.background.as_deref()) {
+        native.reset(key);
     }
     if !typing.gameplay_available() {
         native.reset_all();

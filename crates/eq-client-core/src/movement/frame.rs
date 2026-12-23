@@ -9,7 +9,10 @@
 //! applies the result, and the rules are tested here without a renderer.
 use crate::{
     PostureState,
-    movement::{AirborneController, CollisionWorld, LiquidContact, VerticalPhysics},
+    movement::{
+        AirborneController, CollisionWorld, LiquidContact, VerticalPhysics,
+        keys::{Act, ActSet},
+    },
     world::ClientWorld,
 };
 use glam::Vec3;
@@ -367,8 +370,15 @@ pub struct AutorunFacts {
     pub focused: bool,
     /// The autorun key was pressed this frame.
     pub toggled: bool,
-    /// Forward or back was pressed this frame.
-    pub stepped: bool,
+    /// The movement commands whose keys were pressed this frame.
+    pub pressed: ActSet,
+    /// The movement commands whose keys were down as the chat line opened
+    /// this frame.
+    pub taken: ActSet,
+    /// The mouse holds the look, so a held turn key strafes.
+    pub looking: bool,
+    /// A script moves the player by its own commands.
+    pub scripted: bool,
     /// The player's posture changed since the last frame, theirs or the
     /// server's, or a known posture became unknown.
     pub posture_changed: bool,
@@ -378,20 +388,66 @@ pub struct AutorunFacts {
     pub may_latch: bool,
 }
 
-/// The autorun latch after this frame's presses. The key toggles it while
-/// the movement keys are the player's; forward, back or any change of
-/// posture clears it; and it never stays set in a posture that cannot keep
-/// it, so autorun pressed while sitting is dropped the same frame.
+/// The autorun latch after this frame's presses: the movement commands that
+/// go on with no key held, as the program keeps them (read R7, `0x923860`).
+///
+/// The autorun key latches Forward, or clears whatever is latched, while the
+/// movement keys are the player's. Opening the chat line latches the run and
+/// the turn the player holds then (`0x494051`, `0x4630fc`); a turn key that
+/// strafes under the mouse's look goes on as that strafe, and the strafe keys
+/// themselves do not latch. The original puts what is held in place of an
+/// earlier latch, so a held turn ends autorun there; here autorun goes on
+/// under it (labelled departure `chat-keeps-autorun`).
+///
+/// A run key's press ends the latch where it runs the player, and a turn
+/// key's where it turns or strafes them. A strafe key's press, the release of
+/// any key and closing the line leave it. Any change of posture clears it,
+/// and it never stays set in a posture that cannot keep it, so autorun
+/// pressed while sitting is dropped the same frame. Under a script that moves
+/// the player itself only Forward stays.
 #[must_use]
-pub const fn autorun(latched: bool, facts: AutorunFacts) -> bool {
-    let latched = if facts.focused && facts.toggled {
-        !latched
-    } else if facts.stepped || facts.posture_changed {
-        false
+pub const fn autorun(latched: ActSet, facts: AutorunFacts) -> ActSet {
+    let forward = ActSet::of(&[Act::Forward]);
+    let across = Act::TURNING.with(Act::STRAFING);
+    let mut latched = latched;
+    // The presses come first: one in the frame the line opened in was made
+    // before that, as the line takes the later ones.
+    let toggled = facts.focused && facts.toggled;
+    if toggled {
+        latched = if latched.is_empty() {
+            forward
+        } else {
+            ActSet::NONE
+        };
+    } else if facts.pressed.intersects(Act::RUNNING) && latched.intersects(Act::RUNNING)
+        || facts.pressed.intersects(Act::TURNING) && latched.intersects(across)
+    {
+        latched = ActSet::NONE;
+    }
+    let mut taken = facts.taken.without(Act::STRAFING);
+    if facts.looking {
+        if taken.contains(Act::TurnLeft) {
+            taken.insert(Act::StrafeLeft);
+        }
+        if taken.contains(Act::TurnRight) {
+            taken.insert(Act::StrafeRight);
+        }
+        taken = taken.without(Act::TURNING);
+    }
+    if taken.intersects(Act::RUNNING) {
+        latched = latched.without(Act::RUNNING);
+    }
+    if taken.intersects(across) {
+        latched = latched.without(across);
+    }
+    latched = latched.with(taken);
+    if facts.posture_changed && !toggled || !facts.may_latch {
+        ActSet::NONE
+    } else if facts.scripted {
+        latched.among(forward)
     } else {
         latched
-    };
-    latched && facts.may_latch
+    }
 }
 
 /// What a frame knows about the water the player may swim.
@@ -578,9 +634,9 @@ pub const fn turn_keys(facts: TurnKeysFacts) -> TurnKeys {
 }
 
 /// Whether this frame's input takes melee positioning's hold on the player:
-/// autorun does whoever holds the keys, and so does `stepping`, a forward or
-/// back input by key or by both mouse buttons, while the movement keys are
-/// the player's.
+/// autorun, or another run its latch holds, does whoever holds the keys, and
+/// so does `stepping`, a forward or back input by key or by both mouse
+/// buttons, while the movement keys are the player's.
 #[must_use]
 pub const fn breaks_hold(autorun: bool, focused: bool, stepping: bool) -> bool {
     autorun || focused && stepping
@@ -1288,7 +1344,8 @@ pub const fn releases_doors(placement_blocked: bool, flying: bool) -> bool {
 )]
 #[derive(Clone, Copy, Debug)]
 pub struct TurnOwnerFacts {
-    /// The game has the keyboard: no text field owns it.
+    /// The movement keys are read: no text field owns them, or the autorun
+    /// latch carries some on.
     pub focused: bool,
     /// A stun holds the player.
     pub stunned: bool,

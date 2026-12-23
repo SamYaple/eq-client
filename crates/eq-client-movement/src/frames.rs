@@ -275,7 +275,7 @@ fn swim_aim(
     player: &eq_client_core::PlayerState,
     camera: Viewing,
 ) -> Aimed {
-    let Ready { focused, .. } = *settled;
+    let Ready { reads_keys, .. } = *settled;
     let Steered { keyboard, .. } = steered;
     let InputReads { keys, look, .. } = reads;
     let scripted = settled.scripted(keys);
@@ -291,7 +291,13 @@ fn swim_aim(
     let yaw = controls.turn.mouse_heading.map_or(camera.yaw, |heading| {
         super::behind(eq_client_core::render_heading(heading))
     });
-    let intent = controls.intent(&physical, scripted, focused, (yaw, facing), look.as_ref());
+    let intent = controls.intent(
+        &physical,
+        scripted,
+        reads_keys,
+        (yaw, facing),
+        look.as_ref(),
+    );
     let pitch = stroke_pitch(
         intent.direction,
         intent.mode,
@@ -529,13 +535,13 @@ fn ground_intent(
     player: &eq_client_core::PlayerState,
     camera: Viewing,
 ) -> MotionInput {
-    let Ready { focused, .. } = *settled;
+    let Ready { reads_keys, .. } = *settled;
     let Steered {
         orbit_input_paused, ..
     } = *steered;
     let Steered { keyboard, .. } = steered;
     let InputReads { keys, look, .. } = reads;
-    let scripted = keys.scripted();
+    let scripted = settled.scripted(keys);
     let mut physical = keyboard.clone();
     physical.clear();
     let heading = controls
@@ -562,7 +568,7 @@ fn ground_intent(
         &controls.granted.latest(),
         &physical,
         scripted,
-        focused && !orbit_input_paused,
+        reads_keys && !orbit_input_paused,
         (yaw, heading),
         look.as_ref(),
     )

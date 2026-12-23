@@ -80,19 +80,19 @@ pub(crate) fn aim(
         shown,
         yaw,
     } = turn(writes, settled, placed, elapsed);
-    let Ready { focused, .. } = *settled;
+    let Ready { reads_keys, .. } = *settled;
     let Steered {
         orbit_input_paused, ..
     } = *steered;
     let Steered { keyboard, .. } = steered;
     let InputReads { keys, look, .. } = reads;
     let InputWrites { controls, .. } = writes;
-    let scripted = keys.scripted();
+    let scripted = settled.scripted(keys);
     let sampled = controls.sample.taps.take(keyboard);
     let intent = controls.intent(
         &sampled,
         scripted,
-        focused && !orbit_input_paused,
+        reads_keys && !orbit_input_paused,
         (yaw, shown),
         look.as_ref(),
     );

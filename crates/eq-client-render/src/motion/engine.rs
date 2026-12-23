@@ -106,6 +106,7 @@ fn key_facts(keys: &crate::keys::Keys, navigation: &crate::navigation::Navigatio
         }),
         scripted: movement::commands(keys.scripted()),
         pressed,
+        taken: keys.taken(),
         focused: keys.has_keyboard(),
         script_walk: keys.script_walk_available(),
         script_routing: keys.script_routing(),
@@ -231,7 +232,7 @@ pub(crate) fn stop_autorun_after_failed_script(
     }
     *seen = Some((status.run().clone(), phase));
     if phase == crate::script::Phase::Failed {
-        controls.choices.autorun = false;
+        controls.choices.end_autorun();
     }
 }
 

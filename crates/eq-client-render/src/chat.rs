@@ -1126,6 +1126,10 @@ pub(super) fn input(
     let scripted = outbox.scripted();
     let players_line = typing.players_line(scripted);
     let was_open = typing.composing;
+    // Something other than a key opened the line since the last frame.
+    let stays_open = std::mem::replace(&mut typing.opening.was_open, was_open);
+    let mut opened = (was_open && !stays_open).then_some(0);
+    typing.opening.let_go = None;
     if typing.has(Holder::Script) || typing.has(Holder::Inspect) || typing.has(Holder::Raid) {
         paste.clear();
         keyboard.clear();
@@ -1266,7 +1270,10 @@ pub(super) fn input(
     };
     let empty = ButtonInput::default();
     let mut claimed = Vec::new();
-    compose(
+    if typing.composing && !was_open {
+        opened = Some(0);
+    }
+    let by_key = compose(
         &mut state,
         (&mut typing, &mut claimed),
         &events,
@@ -1275,6 +1282,9 @@ pub(super) fn input(
         session,
         &mut submit,
     );
+    typing.opening.let_go = by_key
+        .or(opened)
+        .map(|from| crate::keys::carry::let_go(&events[from..]));
     if send {
         paste.clear();
         submit(&mut state, &mut typing);
@@ -1296,6 +1306,7 @@ pub(super) fn input(
     typing
         .chat_events
         .extend(claimed.into_iter().map(|index| ids[index]));
+    typing.opening.was_open = typing.composing;
     for Latest(id) in latest.iter() {
         if let Some(tab) = state.groups.active(*id) {
             state.view_mut(*id, tab).follow = true;
@@ -1352,7 +1363,8 @@ pub(super) fn capture(
 
 /// Edit one chat draft with ordered modifier snapshots; clipboard input never
 /// submits. Enter submits at its position in the batch, before later keys
-/// decide whether the line or game owns them. Notes each press the line took.
+/// decide whether the line or game owns them. Notes each press the line took,
+/// and says where in the batch a key last opened the line.
 fn compose(
     state: &mut ChatState,
     (typing, claimed): (&mut crate::keys::Typing, &mut Vec<usize>),
@@ -1361,7 +1373,8 @@ fn compose(
     (mut clipboard, paste): (Option<&mut bevy::clipboard::Clipboard>, &mut paste::Paste),
     session: Option<u64>,
     mut submit: impl FnMut(&mut ChatState, &mut crate::keys::Typing),
-) {
+) -> Option<usize> {
+    let mut opened = None;
     let modifiers = crate::keys::modifiers::snapshots(events, keys);
     for (index, (event, held)) in events.iter().zip(modifiers).enumerate() {
         if !event.state.is_pressed() {
@@ -1379,8 +1392,11 @@ fn compose(
         {
             continue;
         }
+        let recalls =
+            held[1] && !event.repeat && matches!(&event.logical_key, Key::ArrowUp | Key::ArrowDown);
         let opens = matches!(&event.logical_key, Key::Enter) && !event.repeat
-            || matches!(&event.logical_key, Key::Character(value) if value.as_str() == "/");
+            || matches!(&event.logical_key, Key::Character(value) if value.as_str() == "/")
+            || recalls;
         // A held Shift, Ctrl or Alt stays the game's as well.
         let modifier = matches!(
             event.logical_key,
@@ -1400,6 +1416,9 @@ fn compose(
                 paste.request(clipboard.fetch_text(), session, state.draft.revision());
             }
             continue;
+        }
+        if opens && !typing.composing {
+            opened = Some(index);
         }
         match &event.logical_key {
             Key::Enter => {
@@ -1422,17 +1441,16 @@ fn compose(
             Key::Delete if typing.composing => state.draft.delete(),
             // Shift+Up and Shift+Down step through the window's sent lines,
             // once per press (read R34 (g); a held key's repeats do not
-            // step, inferred, checklist 6.476). Plain Up and Down stay as
-            // they were.
-            Key::ArrowUp if typing.composing && held[1] => {
-                if !event.repeat {
-                    state.step_recall(true);
-                }
+            // step, inferred, checklist 6.476). A shut line opens first, so
+            // Up brings the last line sent and Down an empty one (0x462c83,
+            // 0x462cc5). Plain Up and Down stay as they were.
+            Key::ArrowUp if recalls => {
+                typing.composing = true;
+                state.step_recall(true);
             }
-            Key::ArrowDown if typing.composing && held[1] => {
-                if !event.repeat {
-                    state.step_recall(false);
-                }
+            Key::ArrowDown if recalls => {
+                typing.composing = true;
+                state.step_recall(false);
             }
             // Tab and Shift+Tab step the line's tell or reply target
             // through the senders of tells received (Titanium's Cycle Reply
@@ -1467,6 +1485,7 @@ fn compose(
     {
         state.refuse("Could not read clipboard text.");
     }
+    opened
 }
 
 /// The player's chat color overrides and the font used by the skinned chat.

@@ -231,6 +231,11 @@ pub struct ChoiceControls {
     /// program sets it, such as following, are not in this client:
     /// recording checklist 6.359).
     pub autorun: bool,
+    /// The other commands the autorun latch holds: what the player held,
+    /// but for forward, as the chat line opened. The program keeps
+    /// them in one latch with autorun ([`frame::autorun`]), so whatever ends
+    /// autorun ends these ([`ChoiceControls::end_autorun`]).
+    pub carried: ActSet,
     /// The player's posture as last seen, so a change turns autorun off.
     pub posture: Option<eq_client_core::PostureState>,
     /// The world's count of the player's posture changes as last seen.
@@ -249,6 +254,27 @@ impl ChoiceControls {
     /// The pace selected.
     const fn pace(&self) -> Pace {
         if self.walking { Pace::Walk } else { Pace::Run }
+    }
+
+    /// Every command the autorun latch holds.
+    #[must_use]
+    pub const fn latched(&self) -> ActSet {
+        let mut latched = self.carried;
+        if self.autorun {
+            latched.insert(Act::Forward);
+        }
+        latched
+    }
+
+    /// Sets the whole autorun latch.
+    pub const fn latch(&mut self, latched: ActSet) {
+        self.autorun = latched.contains(Act::Forward);
+        self.carried = latched.without(ActSet::of(&[Act::Forward]));
+    }
+
+    /// Clears the autorun latch, all of it.
+    pub const fn end_autorun(&mut self) {
+        self.latch(ActSet::NONE);
     }
 }
 
@@ -1222,14 +1248,16 @@ impl Controls {
         // Retain the existing cardinal choice as the collision/fall fallback.
         let sideways =
             sideways(looking.is_some() && (!looking_ahead || self.choices.movement_options.fly));
-        let longitudinal_key = held.held(Act::Forward) || held.held(Act::Back);
+        // Autorun is a held forward key.
+        let longitudinal_key =
+            held.held(Act::Forward) || held.held(Act::Back) || self.choices.autorun;
         if focused && sideways != 0.0 {
             let radians = eq_client_core::render_heading(heading);
             let right = Vec3::new(radians.sin(), 0.0, radians.cos()).cross(Vec3::Y) * sideways;
             let strafe = granted.strafe(self.choices.pace());
             if self.choices.movement_options.fly
                 && intent.direction != Vec3::ZERO
-                && (longitudinal_key || looking_ahead || self.choices.autorun)
+                && (longitudinal_key || looking_ahead)
             {
                 if let Some(diagonal) =
                     self.diagonal(granted, &intent, (heading, looking_ahead), sideways)
@@ -1518,7 +1546,7 @@ impl Controls {
     /// (`seat_turns`), so that is kept through the pause.
     pub fn take_seat(&mut self) {
         let travelling = self.sample.moving;
-        self.choices.autorun = false;
+        self.choices.end_autorun();
         self.pause_prediction();
         self.sample.moving = travelling;
     }
@@ -1618,7 +1646,7 @@ impl Controls {
                 && !rooted(latest.units_per_second)
                 && !root.keeps_autorun
             {
-                self.choices.autorun = false;
+                self.choices.end_autorun();
             }
             // The session bounds the sample under way span by span: the
             // earlier speeds up to the change, these after. The client
@@ -1648,14 +1676,13 @@ impl Controls {
         }
         // A withdrawal or a first grant clears intent, including death and
         // zoning.
-        let autorun = self.choices.autorun
-            && self
-                .granted
-                .speed
-                .is_some_and(|value| value.is_finite() && value > 0.0)
-            && grant
-                .units_per_second
-                .is_some_and(|value| value.is_finite() && value > 0.0);
+        let moves =
+            |speed: Option<f32>| speed.is_some_and(|value| value.is_finite() && value > 0.0);
+        let latched = if moves(self.granted.speed) && moves(grant.units_per_second) {
+            self.choices.latched()
+        } else {
+            ActSet::NONE
+        };
         let in_flight = self
             .vertical
             .airborne
@@ -1673,7 +1700,7 @@ impl Controls {
         self.water.floor_swim = floor_reset;
         self.pad = pad;
         self.pad_landing = pad_landing;
-        self.choices.autorun = autorun;
+        self.choices.latch(latched);
         self.set_speeds(grant);
         if grant.falls {
             // A speed recalibration may withdraw input anywhere in the jump
@@ -1824,7 +1851,7 @@ impl Controls {
     /// frame (read R18, 0x451aba, 0x48aaa6). Only the heading and vertical
     /// momentum are the server's.
     pub fn rebase(&mut self) {
-        let autorun = self.choices.autorun;
+        let latched = self.choices.latched();
         let jump = self.vertical.jump;
         let crouch = self.vertical.crouch.take();
         let taps = std::mem::take(&mut self.sample.taps);
@@ -1839,13 +1866,13 @@ impl Controls {
         self.vertical.headroom = headroom;
         self.set_speeds(speeds);
         self.granted.straddle = straddle;
+        self.choices.latch(latched);
         (
-            self.choices.autorun,
             self.vertical.jump,
             self.vertical.crouch,
             self.sample.taps,
             self.turn.turn_held,
-        ) = (autorun, jump, crouch, taps, turn_held);
+        ) = (jump, crouch, taps, turn_held);
         self.turn.released_turn = released_turn;
         // Falls go on from the new place, with no momentum carried.
         if speeds.falls {
@@ -2721,6 +2748,9 @@ pub struct KeyFacts {
     pub scripted: ActSet,
     /// The movement acts whose keys are down.
     pub pressed: ActSet,
+    /// The movement acts whose keys were down as the chat line opened this
+    /// frame. They go on by themselves ([`frame::autorun`]).
+    pub taken: ActSet,
     /// Whether the game has the keyboard.
     pub focused: bool,
     /// Whether a script's routed walk may move while a text field owns the

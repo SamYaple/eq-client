@@ -4,6 +4,7 @@
 mod carrier_floor;
 mod carrier_walls;
 mod handover;
+mod latch;
 mod physics;
 mod surface;
 mod surface_tail;

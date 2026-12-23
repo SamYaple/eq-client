@@ -50,7 +50,7 @@ pub(crate) fn enter(reads: &InputReads, writes: &mut InputWrites) -> Option<Ente
     let flying = controls.choices.movement_options.fly;
     let stunned = controls.observe_stun(online.world());
     if detached {
-        controls.choices.autorun = false;
+        controls.choices.end_autorun();
         controls.sample.taps = TapBuffer::default();
         controls.vertical.jump = None;
         controls.turn.facing = None;
@@ -121,7 +121,7 @@ fn keep_following(reads: &InputReads, writes: &mut InputWrites) {
         match follow::start(online.world(), can_move) {
             Ok(following) => {
                 follow::started(&following, said);
-                controls.choices.autorun = false;
+                controls.choices.end_autorun();
                 controls.following = Some(following);
             }
             Err(Some(notice)) => said.push(notice),

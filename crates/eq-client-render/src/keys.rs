@@ -14,6 +14,7 @@ use eq_client_core::qol::Fix;
 use std::collections::{BTreeMap, HashSet};
 
 pub(crate) mod bindings;
+pub(crate) mod carry;
 mod commands;
 mod installed;
 pub(crate) mod modifiers;
@@ -1064,6 +1065,8 @@ pub(crate) struct Typing {
     pub chat_events: HashSet<MessageId<KeyboardInput>>,
     /// What became of this frame's Escape.
     escape: Escape,
+    /// The chat line's last opening, and what the player held then.
+    pub(crate) opening: carry::Opening,
 }
 
 /// Whether a script opened the chat line that is open.
@@ -1344,6 +1347,11 @@ impl Keys<'_> {
     /// holds it.
     pub(crate) fn has_keyboard(&self) -> bool {
         self.typing.gameplay_available()
+    }
+
+    /// The movement held as the chat line opened this frame.
+    pub(crate) fn taken(&self) -> eq_client_core::movement::keys::ActSet {
+        self.typing.opening.taken
     }
 
     /// A routed walk keeps its own acts while a text field owns native keys.

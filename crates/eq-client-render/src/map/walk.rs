@@ -346,7 +346,7 @@ pub(crate) fn update(
         replaced: false,
     });
     // The walk does the running, and must be able to stand still for a door.
-    controls.choices.autorun = false;
+    controls.choices.end_autorun();
     if let Some(script) = started {
         commands.insert_resource(script.status().clone());
         commands.insert_resource(RunControl::default());

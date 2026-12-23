@@ -126,6 +126,18 @@ setting Use Picks Nearest, off by default, keeps the older rule instead: the
 nearest door or object within reach, wherever you face. EQMac keeps the
 nearest rule until its key is read.
 
+### Keep moving while you type
+
+Opening the chat line while you hold a movement key keeps you going that way
+after you let go, as in the original client. It works for forward, back, the
+turn keys and the camera-relative moves, and however the line opens: Enter, `/`,
+Shift+Up, Shift+Down, a reply, a tell or a click on it. Closing the line changes
+nothing. To stop, press forward or back; for a turn, press a turn key. The
+autorun key, sitting, ducking and anything else that ends autorun end it too.
+
+The strafe keys do not carry on, but a turn key that strafes while you hold the
+right mouse button does.
+
 ## Pets
 
 On Project 1999 and Titanium EQEmu, `/consider` requests an assessment of your

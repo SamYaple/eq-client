@@ -73,6 +73,22 @@ impl Act {
         Self::TurnRight,
     ]);
 
+    /// The commands that run the player: ahead, back, or the camera's ways.
+    pub const RUNNING: ActSet = ActSet::of(&[
+        Self::Forward,
+        Self::Back,
+        Self::CameraForward,
+        Self::CameraBack,
+        Self::CameraLeft,
+        Self::CameraRight,
+    ]);
+
+    /// The commands that turn the player.
+    pub const TURNING: ActSet = ActSet::of(&[Self::TurnLeft, Self::TurnRight]);
+
+    /// The commands that sidestep.
+    pub const STRAFING: ActSet = ActSet::of(&[Self::StrafeLeft, Self::StrafeRight]);
+
     const fn bit(self) -> u16 {
         1 << self as u16
     }
@@ -120,6 +136,18 @@ impl ActSet {
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+
+    /// This set's commands that the other has too.
+    #[must_use]
+    pub const fn among(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    /// This set's commands that the other has not.
+    #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
     }
 
     /// Adds a command.
@@ -199,6 +227,20 @@ impl Keyboard {
                 pressed: true,
                 fresh: true,
             });
+        }
+    }
+
+    /// Holds each of these commands with no key of its own and no fresh
+    /// press, so it reads as a key that has been down for a while.
+    pub fn carry(&mut self, acts: ActSet) {
+        for act in Act::ALL {
+            if acts.contains(act) && !self.held(act) {
+                self.0.push(Key {
+                    acts: ActSet::of(&[act]),
+                    pressed: true,
+                    fresh: false,
+                });
+            }
         }
     }
 
@@ -339,6 +381,26 @@ mod tests {
         assert!(
             keys.tapped(ActSet::of(&[Act::Back])),
             "a press since the last frame still counts"
+        );
+    }
+
+    #[test]
+    fn a_carried_command_is_held_and_is_no_fresh_press() {
+        let mut keys = Keyboard::new([key(&[Act::Back], true, true)]);
+        keys.carry(ActSet::of(&[Act::Back, Act::StrafeLeft]));
+        assert!(keys.held(Act::Back) && keys.held(Act::StrafeLeft));
+        assert!(!keys.held(Act::Forward));
+        assert_eq!(
+            keys.fresh(Act::MOVING).collect::<Vec<_>>(),
+            [ActSet::of(&[Act::Back])]
+        );
+    }
+
+    #[test]
+    fn every_moving_command_runs_turns_or_strafes() {
+        assert_eq!(
+            Act::RUNNING.with(Act::TURNING).with(Act::STRAFING),
+            Act::MOVING
         );
     }
 

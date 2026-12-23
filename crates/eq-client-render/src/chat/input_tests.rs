@@ -5,6 +5,7 @@ use crate::keys::Holder;
 use crate::keys::{Act, Chord, Keys};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::window::PrimaryWindow;
+use eq_client_core::movement::keys::Act as Movement;
 use eq_client_core::{ClientCommand, OutboundChat};
 
 #[derive(Default, Resource, Debug, PartialEq, Eq)]
@@ -29,9 +30,16 @@ fn app(detached: bool, draft: &str) -> (App, std::sync::mpsc::Receiver<ClientCom
         .insert_resource(online)
         .insert_resource(crate::outbox::Outbox::new(Some(sender)))
         .init_resource::<GameInput>()
+        .init_resource::<crate::navigation::NavigationKeys>()
         .add_systems(
             Update,
-            (crate::keys::presses::capture, input, capture)
+            (
+                crate::keys::presses::capture,
+                input,
+                capture,
+                crate::keys::carry::take,
+                crate::navigation::update,
+            )
                 .chain()
                 .in_set(crate::systems::Stage::Typing),
         )
@@ -371,39 +379,166 @@ fn a_recalled_line_is_edited_and_sent_once_while_repeats_and_plain_arrows_do_not
     assert_eq!(shown(&app), "b1|");
 }
 
-#[test]
-fn a_closed_line_takes_no_recall_and_escape_keeps_the_draft_for_it() {
-    let (mut app, receiver) = app(false, "");
-    send(&mut app, "a");
-    assert_said(&receiver, "a");
-    composing(&mut app);
-    app.world_mut()
-        .resource_mut::<ChatState>()
-        .draft
-        .replace("kept");
+/// Shuts the line as Escape does, which keeps what was typed.
+fn shut(app: &mut App) {
     frame(
-        &mut app,
+        app,
         [
             key(KeyCode::Escape, true, false),
             key(KeyCode::Escape, false, false),
         ],
     );
     assert!(!app.world().resource::<crate::keys::Typing>().composing);
-    // Up does not open the line (read R34 (f)).
+}
+
+#[test]
+fn shift_up_opens_a_shut_line_with_the_last_sent_and_shift_down_an_empty_one() {
+    let (mut app, receiver) = app(false, "");
+    for text in ["a", "b"] {
+        send(&mut app, text);
+        assert_said(&receiver, text);
+    }
+    for (arrow, line) in [(KeyCode::ArrowUp, "b|"), (KeyCode::ArrowDown, "|")] {
+        composing(&mut app);
+        app.world_mut()
+            .resource_mut::<ChatState>()
+            .draft
+            .replace("kept");
+        shut(&mut app);
+        // The arrow alone is the game's, and so is a held one's repeat.
+        frame(
+            &mut app,
+            [
+                key(arrow, true, false),
+                key(KeyCode::ShiftLeft, true, false),
+                key(arrow, true, true),
+                key(arrow, false, false),
+                key(KeyCode::ShiftLeft, false, false),
+            ],
+        );
+        assert_eq!(shown(&app), "kept|");
+        assert!(!app.world().resource::<crate::keys::Typing>().composing);
+        shifted(&mut app, arrow, true);
+        assert_eq!(shown(&app), line);
+        assert!(app.world().resource::<crate::keys::Typing>().composing);
+    }
+    // With nothing sent, Up opens the line with what it had.
+    app.world_mut().resource_mut::<ChatState>().end_session();
+    app.world_mut()
+        .resource_mut::<ChatState>()
+        .draft
+        .replace("kept");
+    shut(&mut app);
     shifted(&mut app, KeyCode::ArrowUp, false);
     assert_eq!(shown(&app), "kept|");
-    assert!(!app.world().resource::<crate::keys::Typing>().composing);
+    assert!(app.world().resource::<crate::keys::Typing>().composing);
+    assert!(receiver.try_recv().is_err());
+}
+
+/// The movement the last frame took as the line opened.
+fn taken(app: &App) -> Vec<Movement> {
+    let taken = app.world().resource::<crate::keys::Typing>().opening.taken;
+    Movement::ALL
+        .into_iter()
+        .filter(|act| taken.contains(*act))
+        .collect()
+}
+
+/// With the line shut and these keys held for a frame.
+fn walking(held: &[KeyCode]) -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
+    let (mut app, receiver) = app(false, "");
+    shut(&mut app);
+    crate::keys::testing::bind(&mut app, Act::Back, Chord::key(KeyCode::KeyI));
+    for code in held {
+        frame(&mut app, [key(*code, true, false)]);
+    }
+    assert_eq!(taken(&app), []);
+    (app, receiver)
+}
+
+#[test]
+fn every_key_that_opens_the_line_takes_the_movement_held_then() {
+    let opens = [
+        &[KeyCode::Enter][..],
+        &[KeyCode::Slash],
+        &[KeyCode::ShiftLeft, KeyCode::ArrowUp],
+        &[KeyCode::ShiftLeft, KeyCode::ArrowDown],
+    ];
+    for keys in opens {
+        for (held, acts) in [
+            (&[KeyCode::KeyW][..], &[Movement::Forward][..]),
+            (&[KeyCode::KeyI], &[Movement::Back]),
+            (&[], &[]),
+        ] {
+            let (mut app, _receiver) = walking(held);
+            frame(&mut app, keys.iter().map(|code| key(*code, true, false)));
+            assert!(app.world().resource::<crate::keys::Typing>().composing);
+            assert_eq!(taken(&app), acts, "{keys:?} {held:?}");
+            // Once, in the frame it opened.
+            frame(&mut app, []);
+            assert_eq!(taken(&app), [], "{keys:?} {held:?}");
+        }
+    }
+}
+
+#[test]
+fn the_arrow_that_opens_the_line_is_not_a_step_forward() {
+    let (mut app, _receiver) = walking(&[]);
+    crate::keys::testing::bind(&mut app, Act::Forward, Chord::key(KeyCode::ArrowUp));
     frame(
         &mut app,
         [
-            key(KeyCode::Enter, true, false),
-            key(KeyCode::Enter, false, false),
+            key(KeyCode::ShiftLeft, true, false),
+            key(KeyCode::ArrowUp, true, false),
         ],
     );
-    assert_eq!(shown(&app), "kept|");
-    shifted(&mut app, KeyCode::ArrowUp, false);
-    assert_eq!(shown(&app), "a|");
-    assert!(receiver.try_recv().is_err());
+    assert_eq!(taken(&app), []);
+    // Held before Shift and Enter, it is one.
+    let (mut app, _receiver) = walking(&[]);
+    crate::keys::testing::bind(&mut app, Act::Forward, Chord::key(KeyCode::ArrowUp));
+    frame(&mut app, [key(KeyCode::ArrowUp, true, false)]);
+    frame(&mut app, [key(KeyCode::Enter, true, false)]);
+    assert_eq!(taken(&app), [Movement::Forward]);
+}
+
+#[test]
+fn a_slow_frame_takes_what_was_held_at_the_moment_the_line_opened() {
+    let [press, let_go] = [true, false].map(|down| key(KeyCode::KeyW, down, false));
+    let [enter, enter_up] = [true, false].map(|down| key(KeyCode::Enter, down, false));
+    // Let go after Enter in the same frame, still held as the line opened.
+    let (mut app, _receiver) = walking(&[KeyCode::KeyW]);
+    frame(&mut app, [enter.clone(), let_go.clone()]);
+    assert_eq!(taken(&app), [Movement::Forward]);
+    // Let go before it.
+    let (mut app, _receiver) = walking(&[KeyCode::KeyW]);
+    frame(&mut app, [let_go.clone(), enter.clone()]);
+    assert_eq!(taken(&app), []);
+    // Pressed and let go again after it: the line's, not a step.
+    let (mut app, _receiver) = walking(&[]);
+    frame(&mut app, [enter.clone(), press.clone(), let_go.clone()]);
+    assert_eq!(taken(&app), []);
+    // Pressed before it in the same frame.
+    let (mut app, _receiver) = walking(&[]);
+    frame(&mut app, [press, enter.clone(), let_go.clone()]);
+    assert_eq!(taken(&app), [Movement::Forward]);
+    // Opened and shut again within the frame.
+    let (mut app, _receiver) = walking(&[KeyCode::KeyW]);
+    frame(
+        &mut app,
+        [enter.clone(), enter_up.clone(), enter, enter_up, let_go],
+    );
+    assert!(!app.world().resource::<crate::keys::Typing>().composing);
+    assert_eq!(taken(&app), [Movement::Forward]);
+}
+
+#[test]
+fn a_line_opened_without_a_key_takes_the_movement_too() {
+    let (mut app, _receiver) = walking(&[KeyCode::KeyW]);
+    composing(&mut app);
+    frame(&mut app, []);
+    assert_eq!(taken(&app), [Movement::Forward]);
+    frame(&mut app, []);
+    assert_eq!(taken(&app), []);
 }
 
 #[test]

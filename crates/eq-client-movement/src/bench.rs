@@ -244,6 +244,8 @@ pub(crate) struct Bench {
     pub said: Vec<eq_client_core::chat::Notice>,
     /// Whether a text field has the keyboard.
     pub typing: bool,
+    /// What the player held as the chat line opened, for the next frame.
+    pub taken: ActSet,
     /// The HUD's estimate of mana and endurance, where it has one.
     pub resources: Option<(u32, u32)>,
     /// What a running script holds, where a test runs one.
@@ -304,6 +306,7 @@ impl Bench {
             auto: AutoPosture::default(),
             said: Vec::new(),
             typing: false,
+            taken: ActSet::NONE,
             resources: None,
             script: BenchScript::default(),
             look: Some(Look::default()),
@@ -400,6 +403,12 @@ impl Bench {
         self.keys.reset_all();
     }
 
+    /// The chat line opens with these commands' keys held.
+    pub(crate) fn open_chat(&mut self, held: &[Act]) {
+        self.typing = true;
+        self.taken = ActSet::of(held);
+    }
+
     /// Runs one frame `span` after the last and hands back what it sent.
     pub(crate) fn frame(&mut self, span: Duration) -> Vec<ClientCommand> {
         self.now += span;
@@ -452,6 +461,7 @@ impl Bench {
                 board: self.keys.clone(),
                 scripted: self.script.acts,
                 pressed,
+                taken: std::mem::take(&mut self.taken),
                 focused: !self.typing,
                 script_walk: self.script.walk != ScriptWalk::None,
                 script_routing: self.script.walk == ScriptWalk::Routed,
