@@ -282,6 +282,23 @@ least 30 and the far one as at least 105. A header with neither has a depth of 4
 [R] While a zone shows a sky and the sky is drawn, the fog takes the sky's colour. Else it
 takes the header's, where black means a light grey (192 of 255).
 
+[R] Where the time type is 1, 2 or 5, that header's colour is dimmed every frame
+(0x441295). With the zone's ambient A at that hour, its mean over the three channels M, and
+L of the ground by the player as in the floor:
+
+- fog = max(header × A × M × L, header × floor × (1 - L) × L), and each product drops the
+  fraction of a byte.
+
+So open snow whitens and darkens with the hour, and in a hall, where L is a tenth, next to
+nothing is left of it. Pictures of the original show both: Everfrost's fog is 146, 168, 187
+toward noon where the header says 200, 230, 255, and North Kaladim's brown header leaves no
+brown on its walls. Other time types keep the header's colour as it is.
+
+**Labelled departure `fog-dark-at-night`.** [R] The dimmed colour goes through the same
+step that turns black into light grey, so read literally a hall by night, where nothing is
+left of the colour, would fill with grey. No picture of the original shows that, so here it
+stays black. Everfrost's hills keep a little blue at midnight and aren't touched by it.
+
 [R] It runs linearly in view depth, not in distance from the eye, and blends the finished
 pixel toward its colour in display values (0x1007da20). Bevy does neither, and every
 surface goes through its one function, so `display_fog.rs` edits Bevy's shader as it is

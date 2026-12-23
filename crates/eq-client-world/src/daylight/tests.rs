@@ -5,6 +5,7 @@ fn no_sky_background_matches_fog_without_replacing_the_sky() {
     let mut app = App::new();
     app.insert_resource(crate::online::OnlineState::new(true))
         .init_resource::<eq_client_state::options::OptionsState>()
+        .init_resource::<Time>()
         .insert_resource(launch_ambient())
         .init_resource::<ClearColor>()
         .insert_resource(eq_client_state::ViewerSettings(
@@ -102,6 +103,7 @@ fn only_a_view_with_a_tone_curve_takes_the_nights_blue_cast() {
     let mut app = App::new();
     app.insert_resource(crate::online::OnlineState::new(true))
         .init_resource::<eq_client_state::options::OptionsState>()
+        .init_resource::<Time>()
         .insert_resource(launch_ambient())
         .insert_resource(eq_client_state::ViewerSettings(
             eq_client_state::ViewerConfig::default(),
@@ -143,6 +145,7 @@ fn leaving_the_world_puts_back_the_launch_lighting() {
     let mut app = App::new();
     app.insert_resource(crate::online::OnlineState::new(true))
         .init_resource::<eq_client_state::options::OptionsState>()
+        .init_resource::<Time>()
         .insert_resource(launch_ambient())
         .init_resource::<ClearColor>()
         .insert_resource(eq_client_state::ViewerSettings(

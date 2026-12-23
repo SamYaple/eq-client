@@ -1,0 +1,2 @@
+fixes:
+  - "Distance fog in places without a sky now follows the hour and how bright the ground around you is, as in Titanium: Everfrost's haze is no longer glaring white by day, and the halls of Kaladim lose their brown tint."

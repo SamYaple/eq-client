@@ -605,6 +605,26 @@ pub fn interior_inputs(
     )
 }
 
+/// The fog of a zone the day lights, where the header gives its colour `fog`
+/// (0x441295): by the zone's ambient `light`, then by the mean of that and by
+/// how bright the ground by the player is (`brightness`, 0 to 1), so halls have
+/// next to none of it. What the vision floor gives counts where it is more.
+/// Each step drops the fraction of a byte.
+///
+/// Labelled departure `fog-dark-at-night`: where nothing is left of the
+/// colour it stays black. The original's step that turns a header's black into
+/// light grey may apply there too, which no picture shows.
+pub fn day_fog(fog: [u8; 3], light: [f32; 3], vision: Vision, brightness: f32) -> [f32; 3] {
+    let mean = light.iter().sum::<f32>() / 3.0;
+    let floor = floor(vision);
+    std::array::from_fn(|channel| {
+        let fog = f32::from(fog[channel]);
+        let lit = ((fog * light[channel]).trunc() * brightness * mean).trunc();
+        let least = ((fog * floor[channel] * (1.0 - brightness)).trunc() * brightness).trunc();
+        lit.max(least) / 255.0
+    })
+}
+
 /// Farther than any zone reaches.
 const FAR: f32 = 100_000.0;
 
@@ -638,6 +658,12 @@ impl SceneLights {
         .into_iter()
         .find_map(|way| self.struck(at, way))
         .map_or(1.0, |[_, _, _, alpha]| (alpha / 256.0).max(0.1))
+    }
+
+    /// How bright the ground by the player was when last measured, 1 before.
+    #[must_use]
+    pub fn player_brightness(&self) -> f32 {
+        self.brightness.map_or(1.0, |(kept, _)| kept)
     }
 
     /// The glow of the room a character stands in, for Rich Lighting: the light

@@ -199,8 +199,8 @@ fn program_fog_range(zone: &ZoneSky, clip: f32) -> (f32, f32) {
     ((clip - depth).max(0.0), clip)
 }
 
-/// The colour of the program's fog where the header gives it: grey for black
-/// (0x44104c).
+/// The colour of the program's fog where the header gives it and no day dims
+/// it ([`crate::lighting::day_fog`]): grey for black (0x44104c).
 fn header_fog_colour(zone: &ZoneSky) -> [f32; 3] {
     match zone.fog[0].color {
         [0, 0, 0] => [192.0 / 255.0; 3],
@@ -315,7 +315,8 @@ pub fn update(
         Option<Res<eq_client_state::spell_names::SpellNames>>,
         Option<Res<StagedSky>>,
     ),
-    real: eq_client_state::real_clock::RealClock,
+    (real, time): (eq_client_state::real_clock::RealClock, Res<Time>),
+    mut fade: Local<Option<f32>>,
 ) {
     let world = online.world();
     // Offline, or before the zone has said, the scene stays as it was lit.
@@ -324,6 +325,7 @@ pub fn update(
     // the character shown at select (item 6.256) stands in the same light
     // after a camp as after a fresh login, not in the last zone's.
     let Some(sky) = drawn_sky(world, staged.as_deref()) else {
+        *fade = None;
         if std::mem::take(&mut *lit) {
             for mut sun in &mut suns {
                 sun.illuminance = DAY_SUN;
@@ -367,26 +369,28 @@ pub fn update(
     );
     let observer_dark =
         eq_client_state::generations::installed(settings.0.installed_client).observer_dark;
+    let vision = crate::lighting::observer(world, names.as_deref());
+    let now = scene_lights
+        .as_deref()
+        .and_then(|scene| scene.daytime(&sky, lit_minute));
     if !clearly && observer_dark {
-        let vision = crate::lighting::observer(world, names.as_deref());
         let darkness = lit_minute
             .filter(|_| outdoors(&sky))
             .map_or(0.0, |minute| 1.0 - day_night.daylight(minute));
         crate::lighting::adjust(
             &mut lit,
             vision,
-            interior.then(|| {
-                crate::lighting::interior_ambient(
-                    sky.time_type,
-                    vision,
-                    scene_lights
-                        .as_deref()
-                        .and_then(|scene| scene.daytime(&sky, lit_minute)),
-                )
-            }),
+            interior.then(|| crate::lighting::interior_ambient(sky.time_type, vision, now)),
             darkness,
         );
     }
+    // The original moves this by 0.01 a frame (0x441295).
+    let ground = scene_lights
+        .as_deref()
+        .map_or(1.0, crate::lighting::SceneLights::player_brightness);
+    let step = 0.6 * time.delta_secs();
+    let brightness = fade.map_or(ground, |fade| fade + (ground - fade).clamp(-step, step));
+    *fade = Some(brightness);
     let clip = crate::camera::clip_distance(settings.0.installed_client, &options.options, world)
         .or_else(|| staged_clip(world, staged.as_deref()));
     let fog_read = eq_client_state::generations::installed(settings.0.installed_client).fog_read;
@@ -400,12 +404,20 @@ pub fn update(
             let (start, end) = program_fog_range(&sky, clip);
             // A sky that shows gives the fog its own colour. The outdoor look
             // still mixes the header's with this client's sky.
-            let own = scene_lights
-                .as_deref()
+            let own = now
                 .filter(|_| sky.sky != 0 && !sky_off)
-                .and_then(|scene| scene.daytime(&sky, lit_minute)?.fog);
+                .and_then(|now| now.fog);
             let tint = if interior {
-                own.unwrap_or_else(|| header_fog_colour(&sky))
+                // Without the program's table there is no telling the hour's
+                // light, and the header's black is grey.
+                let given = sky.fog[0].color;
+                let by_day = now.filter(|_| follows_day(&sky) && given != [0; 3]);
+                own.or_else(|| {
+                    let light =
+                        crate::lighting::interior_ambient(sky.time_type, vision, Some(by_day?));
+                    Some(crate::lighting::day_fog(given, light, vision, brightness))
+                })
+                .unwrap_or_else(|| header_fog_colour(&sky))
             } else {
                 lit.fog.map_or(lit.sky, |(tint, _, _)| tint)
             };
