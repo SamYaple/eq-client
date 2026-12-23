@@ -580,11 +580,11 @@ pub(super) fn schedule(app: &mut App) {
                         (
                             crate::options_windows::fill_keys,
                             crate::options_windows::option_lists::update,
+                            crate::options_windows::card_features::fill,
                         )
                             .chain(),
                         abilities::picker::fill,
                         (confirm::show, confirm::faces).chain(),
-                        (skinned::scrollbar::page_layout, skinned::scrollbar::place),
                         skinned::rewind,
                     )
                         .in_set(Slot::Fill),
@@ -924,7 +924,13 @@ pub(super) fn install_overlays(app: &mut App) {
     crate::local_settings::register(app);
     skinned::register_border_pixels(app);
     crate::bazaar::fit::register(app);
-    app.add_systems(PostUpdate, chat::scroll.after(skinned::Fitted));
+    app.add_systems(
+        PostUpdate,
+        chat::scroll
+            .in_set(skinned::Fitted)
+            .after(skinned::pixel_edges::snap)
+            .before(skinned::scrollbar::place),
+    );
     // After everything that asks the session for something this frame, and
     // before the frame limit's wait in `Last`, which would hold the wake up
     // by most of a frame.

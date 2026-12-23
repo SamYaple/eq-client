@@ -1,0 +1,10 @@
+---
+fixes:
+  - A window you or the server opens is in front in the first frame it is drawn. It no longer shows under others such as **Effects** for a moment, or before its list and scrollbar are in place.
+  - A scrollbar's thumb has the right length and place in the same frame as its list. It used to be a stub, too long, or missing for a frame or two when a window opened or you changed the page in **Options**.
+  - The words on a health bar or any other gauge are drawn over the bar, as in the original. In the Velious skin the target's name was hidden behind its health.
+  - The list of an open drop-down closes when you change the page in **Options** or hide its window. It used to be open still when you came back.
+  - The **Target** window no longer has an **Inspect player** button over the name. Right-click a player to inspect them, as in the original.
+  - Coin amounts in the trade, give, bank and inventory windows stand in the middle of their boxes, as in the original. In the Velious trade window they covered the coins.
+other:
+  - The **Runbook** window has a **Pause** button, which pauses and resumes the running script with or without a checklist.

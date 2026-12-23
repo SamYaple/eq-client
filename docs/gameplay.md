@@ -1224,8 +1224,9 @@ presentation settings.
 
 On Titanium EQEmu and Project 1999, received server popups show the supplied
 button layout and expiration. A supported response submits the selected reply.
-An expired or replaced dialog cannot be answered. Select a nearby player and
-choose **Inspect player** to see the received equipment names, icons and note.
+An expired or replaced dialog cannot be answered. Right-click a nearby player
+to see the received equipment names, icons and note (see
+[Controls](controls.md)).
 An unanswered inspection holds the next request to the same player for up
 to five seconds (inferred, recording checklist 6.400).
 Automatic inspection replies use the known inspect note from the installed

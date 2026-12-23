@@ -219,7 +219,7 @@ pub(super) fn spawn(commands: &mut Commands, root: Entity) {
                     Pickable(Source::Slot(index)),
                     crate::outbox::Needs::Nothing,
                 ))
-                .with_children(|button| contents(button, index, None));
+                .with_children(|button| contents(button, index, None, theme::INK));
         }
     }
     page::spawn(commands, frame);
@@ -238,11 +238,13 @@ pub(super) fn spawn(commands: &mut Commands, root: Entity) {
 /// item's picture, a caption in the corner, or the words of a kind with no
 /// picture centred in the button. In the skin's Hot Button window a picture
 /// goes where the skin puts the button's own (`place`: its left, top and
-/// size); in the client's own window, 30 pixels just inside the button.
+/// size); in the client's own window, 30 pixels just inside the button. The
+/// words take this ink.
 pub(crate) fn contents(
     button: &mut ChildSpawnerCommands,
     index: usize,
     place: Option<(f32, f32, f32)>,
+    ink: Color,
 ) {
     let spell = crate::spell_icons::Source::Action(index);
     if let Some((left, top, size)) = place {
@@ -281,7 +283,7 @@ pub(crate) fn contents(
             Words(index),
             Fit::default(),
             Visibility::Hidden,
-            theme::text("", WORDS_LARGEST, theme::INK),
+            theme::text("", WORDS_LARGEST, ink),
             TextLayout::new(Justify::Center, LineBreak::WordBoundary),
             bevy::ui::FocusPolicy::Pass,
         ));
@@ -908,11 +910,13 @@ impl crate::skinned::SkinWindow for Skin {
                         ));
                     })
                     .empty_face(index)
-                    .inside(move |inner, site, _| {
+                    .face_ink(crate::actions_window::Caption::contrast)
+                    .inside(move |inner, site, ink| {
                         contents(
                             inner,
                             index,
                             Some(crate::skinned::decal_place(site.button, site.area)),
+                            ink,
                         );
                     }),
                 )

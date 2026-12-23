@@ -2,9 +2,10 @@
 //! title bar, dragging and minimizing, the stack that orders the floating
 //! windows, and the placements kept between runs.
 
+use crate::changes::SetField;
 use crate::controls_base::{Button, Interaction};
 use crate::theme::{self, Size};
-use bevy::{prelude::*, ui::FocusPolicy, window::PrimaryWindow};
+use bevy::{math::Affine2, prelude::*, ui::FocusPolicy, window::PrimaryWindow};
 pub(crate) mod context;
 #[cfg(test)]
 mod defaults_tests;
@@ -25,10 +26,12 @@ mod stack;
 pub(crate) use groups::{Groups, HoldsGroups};
 mod store;
 pub(super) use layout::Layouts;
+#[cfg(test)]
+pub(crate) use layout::keep_back;
 pub(crate) use layout::{Constrained, Covered};
 pub(crate) use registry::{Layer, Opening, Placement, Toggle, WindowId};
 pub(crate) use show::ShownFiles;
-pub(crate) use stack::{SelectorButton, Shown, Stack, Toggled, restack_popups};
+pub(crate) use stack::{SelectorButton, Shown, Stack, Toggled};
 #[cfg(test)]
 pub(crate) use stack::{raise, raise_opened, restack, toggle};
 pub(crate) use store::Store as LayoutFiles;
@@ -73,13 +76,18 @@ where
             stack::raise,
             stack::toggle,
             stack::hide,
-            stack::raise_opened,
             stack::light_selector,
-            stack::restack,
         )
             .chain()
             .after(super::escape::Routed)
             .in_set(super::Stage::Route),
+    );
+    app.add_systems(
+        PostUpdate,
+        (stack::raise_opened, stack::restack)
+            .chain()
+            .before(layout::remember)
+            .before(bevy::ui::UiSystems::Stack),
     );
     app.add_systems(Update, store::persist::<Chat>.in_set(super::Slot::Ahead));
     // Once the profile follows the character playing and before anything
@@ -94,7 +102,7 @@ where
     app.add_systems(
         PostUpdate,
         block_clicks
-            .after(layout::remember)
+            .after(layout::keep_back)
             .before(layout::constrain),
     );
     // Restore saved placement before reflowing a rebuilt window.
@@ -102,11 +110,16 @@ where
         PostUpdate,
         (
             layout::remember,
+            layout::keep_back,
             crate::skinned::fit_pages,
             crate::skinned::reflow_layout,
         )
             .chain()
             .before(bevy::ui::UiSystems::Layout),
+    );
+    app.configure_sets(
+        PostUpdate,
+        bevy::camera::visibility::VisibilitySystems::VisibilityPropagate.after(layout::keep_back),
     );
     layout::install_constraint(app);
 }
@@ -234,6 +247,8 @@ pub(super) struct Frame {
     placed: bool,
     /// The player moved or resized it since this layout was made.
     dropped: bool,
+    /// Whether it is drawn yet, once it shows.
+    picture: layout::Picture,
     restored_display: Vec<(Entity, Display)>,
     restored_height: Option<(Val, Val)>,
     /// How tall a window drawn from the skin is when minimized: the bottom
@@ -856,6 +871,31 @@ pub(super) fn scroll_by(position: &mut ScrollPosition, node: &ComputedNode, delt
     let y = (position.y - delta).clamp(0.0, maximum);
     if y.to_bits() != position.y.to_bits() {
         position.y = y;
+    }
+}
+
+/// Draws what a node scrolls where this position has it, for a position known
+/// only once the layout ran: moves it as far as the next layout will.
+pub(super) fn draw_scrolled(
+    entity: Entity,
+    (node, position): (&mut Mut<ComputedNode>, f32),
+    children: &Query<&Children>,
+    laid: &mut Query<&mut UiGlobalTransform>,
+) {
+    // As the layout takes it: within the content, in whole pixels.
+    let most = (node.content_size().y - node.size().y).max(0.0);
+    let to = (position * node.inverse_scale_factor().recip())
+        .clamp(0.0, most)
+        .floor();
+    let down = node.scroll_position.y - to;
+    if !node.set_field(|node| &mut node.scroll_position.y, to) {
+        return;
+    }
+    let moved = Affine2::from_translation(Vec2::new(0.0, down));
+    for inside in children.iter_descendants(entity) {
+        if let Ok(mut transform) = laid.get_mut(inside) {
+            *transform = (moved * Affine2::from(*transform)).into();
+        }
     }
 }
 

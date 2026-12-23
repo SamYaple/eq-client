@@ -193,9 +193,10 @@ impl Plugin for CoinsPlugin {
 /// A skin's coin box, by its name: the purse's (`IW_Money0` platinum to
 /// `IW_Money3` copper), the bank's, and the give and trade windows', which
 /// a click picks up from or puts down in; and the trade window's boxes for
-/// the other player's coins, which only show. Each shows its count right
-/// of its coin's picture: the skin's text there is only a sample, so it
-/// stays blank until the client has the value.
+/// the other player's coins, which only show. Each shows its count where the
+/// original draws any button's words, in the middle of the whole button
+/// (0x5bb604), whether or not the skin draws a coin there: the skin's text is
+/// only a sample, so it stays blank until the client has the value.
 pub(crate) fn skin_box(id: &str) -> Option<crate::skinned::Bound> {
     use crate::skinned::{Bound, Shows, aligned, at};
     use crate::theme::{self, Size};
@@ -204,8 +205,8 @@ pub(crate) fn skin_box(id: &str) -> Option<crate::skinned::Bound> {
         move |inner: &mut ChildSpawnerCommands, site: &crate::skinned::Site, ink: Color| {
             aligned(
                 inner,
-                at(0.0, 5.0, site.area.width - 6.0, site.area.height - 5.0),
-                Align::Right,
+                at(0.0, 0.0, site.area.width, site.area.height),
+                Align::Center,
                 (shows, theme::text("", Size::Body, ink)),
             );
         }

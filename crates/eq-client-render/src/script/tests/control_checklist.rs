@@ -1,5 +1,6 @@
 use super::{SETTLES, app, clean, frame, request, start, submit_request, temporary};
 use crate::{
+    controls_base::Interaction,
     online::{OnlineState, testing as session},
     windows::{SelectorButton, Shown, WindowId, menu},
 };
@@ -11,6 +12,7 @@ use super::super::{
     Bridge, HISTORY, Phase, Program, Receipt, RunControl, RunStatus, Script, files, install,
     protocol, runbook,
 };
+use crate::script::{drive, observe};
 
 fn definition() -> Value {
     json!({"title":"Synthetic session check","items":[
@@ -649,12 +651,60 @@ fn an_export_press_cannot_apply_to_a_replacement_checklist() {
 }
 
 fn export_button(app: &mut App) -> Entity {
+    button(app, "Export JSON").unwrap()
+}
+
+fn button(app: &mut App, words: &str) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(&Text, &ChildOf)>()
         .iter(world)
-        .find_map(|(text, parent)| (text.0 == "Export JSON").then_some(parent.parent()))
-        .unwrap()
+        .find_map(|(text, parent)| (text.0 == words).then_some(parent.parent()))
+}
+
+#[test]
+fn the_window_pauses_and_resumes_a_script_without_a_checklist() {
+    use crate::clicks::testing::click;
+
+    let mut app = app();
+    crate::systems::configure_stages(&mut app);
+    runbook::view::install(&mut app);
+    app.add_systems(PreUpdate, observe.after(drive));
+    app.world_mut()
+        .resource_mut::<Shown>()
+        .open(WindowId::Runbook);
+    frame(&mut app, 0);
+    let greyed = BackgroundColor(crate::theme::button(false, false, Interaction::None));
+    let pause = button(&mut app, "Pause").expect("the window has a Pause button");
+    assert_eq!(app.world().get(pause), Some(&greyed), "no script runs");
+    let words = app.world().get::<Children>(pause).unwrap()[0];
+    let dim = TextColor(crate::theme::INK_DIM);
+    assert_eq!(app.world().get(words), Some(&dim), "its words are too");
+    click(&mut app, pause);
+    assert!(
+        app.world_mut()
+            .resource_mut::<RunControl>()
+            .take()
+            .is_none()
+    );
+
+    start(&mut app, 1, "wait(100)\nwait(100)\n");
+    frame(&mut app, 0);
+    assert!(status(&app)["runbook"].is_null());
+    assert_ne!(app.world().get(pause), Some(&greyed));
+    assert_ne!(app.world().get(words), Some(&dim));
+    click(&mut app, pause);
+    frame(&mut app, 0);
+    // It pauses once the statement under way ends.
+    frame(&mut app, 100);
+    frame(&mut app, 100);
+    assert_eq!(app.world().resource::<RunStatus>().phase(), Phase::Paused);
+    assert_eq!(button(&mut app, "Resume"), Some(pause));
+    click(&mut app, pause);
+    frame(&mut app, 100);
+    assert!(app.world().resource::<RunStatus>().phase().active());
+    assert_ne!(app.world().resource::<RunStatus>().phase(), Phase::Paused);
+    assert_eq!(button(&mut app, "Pause"), Some(pause));
 }
 
 #[test]

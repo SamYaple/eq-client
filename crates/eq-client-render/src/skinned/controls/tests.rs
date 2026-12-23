@@ -327,11 +327,12 @@ fn only_the_controls_the_client_keeps_something_for_are_wired() {
 }
 
 /// Every list the client fills, by the window and the name the skin gives it.
-const LISTS: [(WindowId, &str); 28] = [
+const LISTS: [(WindowId, &str); 29] = [
     (WindowId::BazaarSearch, "BZR_ItemList"),
     (WindowId::Options, "OFP_FilterList"),
     (WindowId::Options, "OCP_ColorChooseList"),
     (WindowId::Options, KEY_LIST),
+    (WindowId::AdvancedDisplay, "ADOW_CardFeaturesListbox"),
     (WindowId::LoadSkin, "SkinList"),
     (WindowId::Training, "SkillList"),
     (WindowId::AlternateAdvancement, "List1"),

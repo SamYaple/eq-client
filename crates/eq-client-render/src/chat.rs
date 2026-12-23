@@ -1,4 +1,5 @@
 //! Tabbed chat, with mobile palette colors and independent scroll positions.
+use crate::changes::SetField;
 use crate::controls_base::{Button, Interaction};
 use crate::keys::Holder;
 use crate::{
@@ -1952,12 +1953,28 @@ fn submit_draft(typing: &mut crate::keys::Typing, runner: &mut commands::Runner)
     }
 }
 
-/// Applies following or the saved tab offset after layout knows wrapped text heights.
+/// What [`scroll`] scrolls.
+type Views<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut ComputedNode,
+        &'static mut ScrollPosition,
+        Option<&'static InGroup>,
+    ),
+    With<Viewport>,
+>;
+
+/// Applies following or the saved tab offset after layout knows wrapped text
+/// heights, in the frame that lays them out.
 pub(super) fn scroll(
     state: Res<ChatState>,
-    mut query: Query<(&ComputedNode, &mut ScrollPosition, Option<&InGroup>), With<Viewport>>,
+    mut query: Views,
+    children: Query<&Children>,
+    mut laid: Query<&mut UiGlobalTransform>,
 ) {
-    for (node, mut scroll, marker) in &mut query {
+    for (entity, mut node, mut scroll, marker) in &mut query {
         let view = state
             .groups
             .active(group(marker))
@@ -1965,11 +1982,13 @@ pub(super) fn scroll(
             .unwrap_or_default();
         let maximum =
             ((node.content_size().y - node.size().y) * node.inverse_scale_factor()).max(0.0);
-        scroll.y = if view.follow {
+        let to = if view.follow {
             maximum
         } else {
             view.offset.min(maximum)
         };
+        scroll.set_field(|scroll| &mut scroll.y, to);
+        super::windows::draw_scrolled(entity, (&mut node, scroll.y), &children, &mut laid);
     }
 }
 

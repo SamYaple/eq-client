@@ -109,6 +109,8 @@ fn app(scale: f32, pixels: image::RgbaImage) -> App {
                 reflow::update,
                 ui_layout_system,
                 pixel_edges::snap,
+                scrollbar::place,
+                scrollbar::show_page_bars,
                 update_clipping_system,
             )
                 .chain(),

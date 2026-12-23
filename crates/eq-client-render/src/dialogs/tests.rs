@@ -157,12 +157,7 @@ fn a_received_player_report_draws_its_contents_above_an_overlapping_item_window(
             <Frames><Texture>dragitem1.tga</Texture><Size><CX>240</CX><CY>240</CY></Size></Frames>\
             </Ui2DAnimation></XML>",
     );
-    // Match the production order. A report arriving in Present needs to
-    // raise above an item window already stacked by Route.
-    app.add_systems(
-        Update,
-        (windows::restack, present, windows::restack_popups).chain(),
-    );
+    app.add_systems(Update, (present, windows::restack).chain());
     let item = app
         .world_mut()
         .run_system_once(|mut commands: Commands| {
@@ -252,13 +247,12 @@ fn a_new_item_selection_and_received_detail_each_raise_the_open_item_window() {
     app.insert_resource(Outbox::new(Some(sender))).add_systems(
         Update,
         (
-            windows::raise_opened,
-            windows::restack,
             items::input,
             items::raise,
             present,
-            windows::restack_popups,
             items::update,
+            windows::raise_opened,
+            windows::restack,
         )
             .chain(),
     );

@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 mod apart;
 mod position;
 pub(super) use position::Fit;
+mod first;
+pub(super) use first::Picture;
+pub(crate) use first::keep_back;
 
 type Frames<'w, 's> = Query<
     'w,
@@ -109,8 +112,9 @@ pub(crate) fn constrain(
                 .as_ref()
                 .is_some_and(|active| active.frame == entity)
         }) || node.display == Display::None
-            || visible == Some(&Visibility::Hidden)
-            || inherited.is_some_and(|visible| !visible.get())
+            || (state.picture == Picture::Drawn
+                && (visible == Some(&Visibility::Hidden)
+                    || inherited.is_some_and(|visible| !visible.get())))
             || !computed.size().is_finite()
             || computed.size().min_element() <= 0.0
             || !computed.inverse_scale_factor().is_finite()

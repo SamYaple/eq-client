@@ -35,6 +35,23 @@ impl Grid {
         self.origin + (self.cumulative + point * self.scale).round() - self.cumulative.round()
     }
 
+    /// Where the layout puts a child that lies here in this node, and the
+    /// child's own grid. The layout rounds a child's place in its parent, but
+    /// takes its size from where its edges are on the screen.
+    pub(crate) fn child(self, area: Rect) -> (Rect, Self) {
+        let [from, size] = [area.min, area.size()].map(|point| point * self.scale);
+        let inside = Self {
+            origin: self.origin + from.round(),
+            cumulative: self.cumulative + from,
+            ..self
+        };
+        let size = (inside.cumulative + size).round() - inside.cumulative.round();
+        (
+            Rect::from_corners(inside.origin, inside.origin + size),
+            inside,
+        )
+    }
+
     /// An unrounded layout offset already expressed in physical pixels.
     pub(crate) fn physical_point(self, offset: Vec2) -> Vec2 {
         self.origin + (self.cumulative + offset).round() - self.cumulative.round()

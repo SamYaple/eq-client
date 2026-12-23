@@ -560,7 +560,7 @@ pub struct Label {
     /// (`AutoStretch`), such as the casting window's spell name.
     pub anchors: Option<Anchors>,
     /// What the label shows, in the official client's numbering; None for
-    /// fixed text.
+    /// fixed text, which skins also number 0.
     pub eq_type: Option<u32>,
     /// An optional namespaced client value, independent of native `EQType` ids.
     pub client_value: Option<LabelValue>,
@@ -1351,7 +1351,7 @@ impl Library {
                 .map(|_| LabelValue::ExperiencePercent),
             area,
             anchors: flag(node, "AutoStretch").then(|| anchors(node)),
-            eq_type: number(node, "EQType"),
+            eq_type: number(node, "EQType").filter(|kind| *kind != 0),
             text: text_of(node, "Text").unwrap_or_default().to_owned(),
             color: color(node, "TextColor"),
             align: if flag(node, "AlignCenter") {

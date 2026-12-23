@@ -7,6 +7,7 @@ use super::{
 use crate::controls_base::Button;
 use crate::{clicks::Clicks, escape::Escape, options::OptionsState, theme};
 use bevy::{prelude::*, window::PrimaryWindow};
+use eq_client_core::options::Toggle;
 
 #[derive(Resource, Default)]
 /// The open menu, its window, and the pointer that opened it.
@@ -22,6 +23,9 @@ impl ContextMenu {
 struct ResetPosition;
 #[derive(Component)]
 struct Dismiss;
+/// Shows or hides the pets' bars in the menu's window, by its option.
+#[derive(Component, Clone, Copy)]
+struct PetBars(Toggle);
 
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<ContextMenu>().add_systems(
@@ -38,7 +42,7 @@ fn input(
     (mouse, pointer, ui): (Res<ButtonInput<MouseButton>>, Pointer, PointerUi),
     windows: Query<&Window, With<PrimaryWindow>>,
     (handles, frames): (Query<&DragHandle>, Query<(&WindowId, &Frame, &Node)>),
-    (reset, dismiss): (Clicks<ResetPosition>, Clicks<Dismiss>),
+    (reset, dismiss, pet_bars): (Clicks<ResetPosition>, Clicks<Dismiss>, Clicks<PetBars>),
     mut menu: ResMut<ContextMenu>,
 ) {
     let window = windows.single().ok();
@@ -50,6 +54,13 @@ fn input(
         if reset.any() && visible && options.options.context_menus && window.is_some() {
             commands.queue(move |world: &mut World| reset_position(world, frame));
         }
+        if let Some(PetBars(bars)) = pet_bars.iter().next().copied() {
+            commands.queue(move |world: &mut World| {
+                let mut options = world.resource_mut::<OptionsState>();
+                let on = options.options.get(bars);
+                options.options.set(bars, !on);
+            });
+        }
         // A script's press elsewhere leaves a menu the player opened.
         let dismisses = opener.yields_to(point);
         let outside = mouse.just_pressed(MouseButton::Left)
@@ -59,6 +70,7 @@ fn input(
                 .is_none_or(|hit| !ui.descends_from(hit, panel));
         if reset.any()
             || dismiss.any()
+            || pet_bars.any()
             || outside
             || !options.options.context_menus
             || window.is_none()
@@ -105,35 +117,50 @@ fn input(
             Node {
                 position_type: PositionType::Absolute,
                 left: px(logical.x.min((bounds.x - 160.0).max(0.0))),
-                top: px(logical.y.min((bounds.y - 64.0).max(0.0))),
+                top: px(logical.y.min((bounds.y - 96.0).max(0.0))),
                 width: px(160),
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
             BackgroundColor(theme::COVER),
         ))
-        .with_children(|ui| {
-            theme::button_with(
-                ui,
-                ResetPosition,
-                "Reset window position",
-                theme::Size::Small,
-            );
-            if id.can_minimize() {
-                theme::button_with(
-                    ui,
-                    (Minimize(frame), Dismiss),
-                    if state.minimized() {
-                        "Restore window"
-                    } else {
-                        "Minimize window"
-                    },
-                    theme::Size::Small,
-                );
-            }
-        })
+        .with_children(|ui| items(ui, (frame, *id, state), &options))
         .id();
     menu.0 = Some((panel, frame, point));
+}
+
+/// What the menu of this window offers.
+fn items(
+    ui: &mut ChildSpawnerCommands,
+    (frame, id, state): (Entity, WindowId, &Frame),
+    options: &OptionsState,
+) {
+    theme::button_with(
+        ui,
+        ResetPosition,
+        "Reset window position",
+        theme::Size::Small,
+    );
+    if id.can_minimize() {
+        theme::button_with(
+            ui,
+            (Minimize(frame), Dismiss),
+            if state.minimized() {
+                "Restore window"
+            } else {
+                "Minimize window"
+            },
+            theme::Size::Small,
+        );
+    }
+    if let Some(bars) = id.describe().pet_bars {
+        let words = if options.options.get(bars) {
+            "Hide pet bars"
+        } else {
+            "Show pet bars"
+        };
+        theme::button_with(ui, PetBars(bars), words, theme::Size::Small);
+    }
 }
 
 fn reset_position(world: &mut World, entity: Entity) {
@@ -217,5 +244,27 @@ mod tests {
         *app.world_mut().resource_mut::<Escape>() = Escape::ContextMenu;
         app.update();
         assert!(!app.world().resource::<ContextMenu>().is_open());
+        // Only a window with pets' bars offers to hide them.
+        right_click(&mut app);
+        let mut bars = app.world_mut().query_filtered::<Entity, With<PetBars>>();
+        assert_eq!(bars.iter(app.world()).count(), 0);
+        *app.world_mut().resource_mut::<Escape>() = Escape::ContextMenu;
+        app.update();
+        *app.world_mut().resource_mut::<Escape>() = Escape::default();
+        app.world_mut().entity_mut(frame).insert(WindowId::Group);
+        for shown in [false, true] {
+            right_click(&mut app);
+            let item = bars.single(app.world()).unwrap();
+            // As the layout would, puts it over the frame, under the pointer.
+            app.world_mut()
+                .entity_mut(item)
+                .insert((surface(), ComputedStackIndex(42)));
+            crate::clicks::testing::click(&mut app, item);
+            app.update();
+            let options = &app.world().resource::<OptionsState>().options;
+            assert_eq!(options.get(Toggle::GroupPetBars), shown);
+            assert!(options.get(Toggle::PlayerPetBars));
+            assert!(!app.world().resource::<ContextMenu>().is_open());
+        }
     }
 }

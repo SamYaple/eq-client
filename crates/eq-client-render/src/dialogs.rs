@@ -28,12 +28,6 @@ pub(super) struct DialogButton {
     action: PopupAction,
 }
 
-#[derive(Clone, Copy, Component)]
-pub(super) struct InspectButton {
-    admission: u64,
-    target: TargetState,
-}
-
 #[derive(Component)]
 pub(super) struct ScrollBody;
 
@@ -91,6 +85,7 @@ fn inspect_target(world: &ClientWorld) -> Option<(u64, TargetState)> {
     }
 }
 
+/// Inspects the selected player for a script, which names the choice it saw.
 pub(super) fn inspect(
     world: &ClientWorld,
     outbox: &Outbox,
@@ -115,7 +110,6 @@ pub(super) fn buttons(
     mut chat: ResMut<crate::chat::ChatState>,
     dialogs: Clicks<DialogButton>,
     (escape, dialog_buttons): (Res<crate::escape::Escape>, Query<&DialogButton>),
-    inspect_buttons: Clicks<InspectButton>,
     real: crate::real_clock::RealClock,
 ) {
     let button = if *escape == crate::escape::Escape::Close(WindowId::ServerDialog) {
@@ -125,62 +119,17 @@ pub(super) fn buttons(
     } else {
         dialogs.iter().next()
     };
-    if let Some(button) = button {
-        if let Err(reason) = respond(
+    if let Some(button) = button
+        && let Err(reason) = respond(
             online.world(),
             &outbox,
             button.admission,
             button.serial,
             button.action,
             real.now(),
-        ) {
-            chat.refuse(reason);
-        }
-    } else if let Some(button) = inspect_buttons.iter().next()
-        && let Some(id) = button.target.spawn_id
-        && let Err(reason) = inspect(
-            online.world(),
-            &outbox,
-            button.admission,
-            id,
-            button.target.revision,
         )
     {
         chat.refuse(reason);
-    }
-}
-
-pub(super) fn inspect_button(
-    mut commands: Commands,
-    online: Res<OnlineState>,
-    panels: Query<Entity, With<crate::target::TargetPanel>>,
-    buttons: Query<(Entity, &ChildOf, &InspectButton)>,
-) {
-    let wanted = inspect_target(online.world());
-    for panel in &panels {
-        let mut exists = false;
-        for (entity, parent, button) in &buttons {
-            if parent.parent() != panel {
-                continue;
-            }
-            if wanted == Some((button.admission, button.target)) {
-                exists = true;
-            } else {
-                commands.entity(entity).despawn();
-            }
-        }
-        if let Some((admission, target)) = wanted
-            && !exists
-        {
-            commands.entity(panel).with_children(|body| {
-                theme::button_with(
-                    body,
-                    InspectButton { admission, target },
-                    "Inspect player",
-                    Size::Small,
-                );
-            });
-        }
     }
 }
 
@@ -421,8 +370,7 @@ fn equipment(
 }
 
 /// Registers the server's dialogs: their buttons in the frame's input, and
-/// their presentation with the item windows raised before it and the popups
-/// restacked after it.
+/// their presentation with the item windows raised before it.
 pub(crate) struct DialogsPlugin;
 
 impl Plugin for DialogsPlugin {
@@ -436,12 +384,7 @@ impl Plugin for DialogsPlugin {
         )
         .add_systems(
             Update,
-            (
-                crate::items::raise,
-                present,
-                crate::windows::restack_popups,
-                inspect_button,
-            )
+            (crate::items::raise, present)
                 .chain()
                 .in_set(crate::Slot::Ahead),
         );

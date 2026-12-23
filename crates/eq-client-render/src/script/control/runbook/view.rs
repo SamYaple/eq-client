@@ -12,6 +12,7 @@ use super::{
 use crate::{
     login::{FrontEnd, Screen},
     online::OnlineState,
+    script::{Phase, Request, RunControl, RunStatus},
     theme::{self, Size},
     windows::{self, Shown, WindowId, pointer::TakesWheel},
 };
@@ -34,11 +35,14 @@ type DisplayedRun = (u64, u64, usize);
 struct ExportButton {
     displayed_run: Option<u64>,
 }
+/// Pauses the running script, with or without a checklist, and resumes it.
+#[derive(Component)]
+struct PauseButton;
 
 pub(in crate::script::control) fn install(app: &mut App) {
     app.add_systems(Startup, spawn)
         .add_systems(Update, open_on_start.in_set(crate::Stage::Input))
-        .add_systems(Update, export.in_set(crate::Stage::Input))
+        .add_systems(Update, (export, pause).in_set(crate::Stage::Input))
         .add_systems(Update, refresh.in_set(crate::Stage::Present));
 }
 
@@ -144,6 +148,7 @@ fn spawn(mut commands: Commands) {
                         "Export JSON",
                         Size::Small,
                     );
+                    theme::button_with(footer, PauseButton, "Pause", Size::Small);
                     theme::button_with(
                         footer,
                         crate::skinned::Closes(WindowId::Runbook),
@@ -188,6 +193,44 @@ fn export(
         {
             let _ = bridge.export_runbook(id, RunbookExport::Window, admission_id(&online));
         }
+    }
+}
+
+/// Pauses and resumes the running script. The button is greyed out while no
+/// script runs.
+fn pause(
+    clicks: crate::clicks::Clicks<PauseButton>,
+    (status, mut control): (Res<RunStatus>, ResMut<RunControl>),
+    mut button: Query<(&Interaction, &mut BackgroundColor, &Children), With<PauseButton>>,
+    mut words: Query<(&mut Text, &mut TextColor)>,
+) {
+    let Ok((interaction, mut color, children)) = button.single_mut() else {
+        return;
+    };
+    let usable = status.phase().active();
+    let paused = status.phase() == Phase::Paused;
+    color.set_if_neq(BackgroundColor(theme::button(usable, false, *interaction)));
+    let label = if paused { "Resume" } else { "Pause" };
+    let ink = if usable {
+        theme::INK_BRIGHT
+    } else {
+        theme::INK_DIM
+    };
+    for child in children {
+        if let Ok((mut text, mut color)) = words.get_mut(*child) {
+            color.set_if_neq(TextColor(ink));
+            if text.0 != label {
+                label.clone_into(&mut text.0);
+            }
+        }
+    }
+    if usable && clicks.any() {
+        let request = if paused {
+            Request::Resume
+        } else {
+            Request::Pause
+        };
+        control.request_for(status.run(), request);
     }
 }
 

@@ -6,6 +6,7 @@ use crate::{
     outbox::Outbox,
     windows::Shown,
 };
+use bevy::ecs::system::RunSystemOnce;
 use eq_client_core::{
     ClientCommand, SpawnKind, WorldEvent, WorldUpdate,
     exchange::{ExchangeUpdate, TradeAnswer, TradeCommand},
@@ -434,5 +435,64 @@ fn own_queued_coins_clear_readiness_without_changing_custody_or_other_dialects()
             assert_eq!(host.sent.try_recv().is_ok(), connected);
             assert!(host.open());
         }
+    }
+}
+
+/// A coin count stands in the middle of its button, as the original draws
+/// any button's words, in a skin that paints its coins into the window and in
+/// one that draws them on the buttons.
+#[test]
+fn coin_counts_stand_in_the_middle_of_their_buttons() {
+    for (window, id) in [
+        (WindowId::Trade, "TRDW_MyMoney0"),
+        (WindowId::Trade, "TRDW_HisMoney1"),
+        (WindowId::Give, "GVW_MyMoney2"),
+        (WindowId::Bank, "BW_Money3"),
+        (WindowId::Inventory, "IW_Money0"),
+    ] {
+        let mut app = crate::testing::app();
+        let xml = format!(
+            "<XML><Button item=\"Coins\"><ScreenID>{id}</ScreenID>\
+             <Size><CX>70</CX><CY>18</CY></Size><Text>60000</Text></Button>\
+             <Screen item=\"Example\"><Size><CX>200</CX><CY>100</CY></Size>\
+             <Pieces>Coins</Pieces></Screen></XML>"
+        );
+        let screen = eq_client_assets::sidl::Library::parse("<XML/>", "<XML/>")
+            .unwrap()
+            .screen(&xml, "Example")
+            .unwrap();
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
+                commands.spawn(Node::default()).with_children(|parent| {
+                    tree::draw(
+                        parent,
+                        &screen,
+                        &mut art,
+                        &Context {
+                            owner: crate::window_skins::owner(window),
+                            depth: 0,
+                            tab_frame: None,
+                        },
+                    );
+                });
+            })
+            .unwrap();
+        let world = app.world_mut();
+        let counts: Vec<_> = world
+            .query_filtered::<&ChildOf, With<Shows>>()
+            .iter(world)
+            .map(ChildOf::parent)
+            .collect();
+        let [count] = counts[..] else {
+            panic!("{id}: one count, not {}", counts.len());
+        };
+        let node = world.get::<Node>(count).unwrap();
+        assert_eq!((node.left, node.top), (px(0), px(0)), "{id}");
+        assert_eq!((node.width, node.height), (px(70), px(18)), "{id}");
+        assert_eq!(
+            (node.justify_content, node.align_items),
+            (JustifyContent::Center, AlignItems::Center),
+            "{id}"
+        );
     }
 }

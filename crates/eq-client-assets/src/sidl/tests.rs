@@ -306,6 +306,28 @@ const WINDOW: &str = r#"<?xml version="1.0" encoding="us-ascii"?>
         </Screen>
     </XML>"#;
 
+/// The default skin numbers the captions of its Advanced Options window 0.
+#[test]
+fn a_label_numbered_0_shows_its_own_text() {
+    let screen = Library::default()
+        .screen(
+            "<XML><Label item=\"Caption\"><EQType>0</EQType><Text>A caption</Text></Label>\
+             <Label item=\"Name\"><EQType>1</EQType></Label>\
+             <Screen item=\"Example\"><Pieces>Caption</Pieces><Pieces>Name</Pieces></Screen></XML>",
+            "Example",
+        )
+        .unwrap();
+    let labels: Vec<_> = screen
+        .pieces
+        .iter()
+        .filter_map(|(_, element)| match element {
+            Element::Label(label) => Some((label.eq_type, label.text.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, [(None, "A caption"), (Some(1), "")]);
+}
+
 #[test]
 fn a_stretching_label_keeps_its_anchors() {
     let library = Library::parse(ANIMATIONS, TEMPLATES).unwrap();

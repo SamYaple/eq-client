@@ -235,12 +235,31 @@ pub(super) fn combobox(
 }
 
 /// Takes a choice from an open drop-down, and opens or closes the one
-/// clicked. [`open_lists`] draws a list that opens.
+/// clicked. [`open_lists`] draws a list that opens. A list closes with what
+/// holds its box: another page chosen over it, or its window hidden.
 pub(crate) fn drop_downs(
     mut commands: Commands,
     mut drop_downs: Query<(Entity, Ref<Interaction>, &mut DropDown)>,
     choices: Query<(&Interaction, &DropDownChoice), Changed<Interaction>>,
+    (nodes, parents): (Query<&Node>, Query<&ChildOf>),
 ) {
+    let away = |entity: Entity| {
+        std::iter::once(entity)
+            .chain(parents.iter_ancestors(entity))
+            .any(|holder| {
+                nodes
+                    .get(holder)
+                    .is_ok_and(|node| node.display == Display::None)
+            })
+    };
+    for (entity, _, mut drop_down) in &mut drop_downs {
+        if drop_down.open.is_some()
+            && away(entity)
+            && let Some(list) = drop_down.open.take()
+        {
+            commands.entity(list).despawn();
+        }
+    }
     for (interaction, choice) in &choices {
         if *interaction != Interaction::Pressed {
             continue;

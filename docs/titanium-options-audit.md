@@ -52,7 +52,6 @@ Remaining differences from the installed Titanium Options window. Titanium defau
 | Pixel shaders 1.1 | Missing | Skip | No selectable DirectX 8 shader-model path. |
 | Pixel shaders 1.4 | Missing | Skip | Same obsolete hardware path. |
 | Pixel shaders 2.0 | Missing | Skip | Same obsolete hardware path. |
-| Card features list | Missing | Skip | A historical GPU capability checklist would describe the wrong graphics API. |
 
 ## Mouse
 

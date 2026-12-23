@@ -189,7 +189,7 @@ pub(crate) fn show(
 pub(crate) struct Caption(pub(crate) Color);
 
 impl Caption {
-    fn contrast(luminance: f32, dim: bool) -> Color {
+    pub(crate) fn contrast(luminance: f32, dim: bool) -> Color {
         // Compare the contrast ratios of white and black against the face.
         let ink = if 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.05 {
             Color::WHITE

@@ -762,6 +762,12 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
         if !matches!(id.describe().layer, Layer::Hud | Layer::Floating) {
             continue;
         }
+        // One kept back takes its place before it is drawn there.
+        let (inherited, visibility) = if state.picture == super::Picture::KeptBack {
+            (None, None)
+        } else {
+            (inherited, visibility)
+        };
         let Some(rect) = visible_rect(node, measured, transform, inherited, visibility) else {
             continue;
         };

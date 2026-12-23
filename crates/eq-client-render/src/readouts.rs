@@ -10,12 +10,18 @@ use crate::{
 };
 use bevy::prelude::*;
 
+mod gauges;
 #[cfg(test)]
 mod level_tests;
 #[cfg(test)]
 mod load_tests;
 #[cfg(test)]
 mod stamina_tests;
+
+use gauges::{Reading, reading};
+
+/// The fill of a gauge whose owner is in another zone (0x5049fe).
+const AWAY: Color = Color::srgb(128.0 / 255.0, 0.0, 0.0);
 
 /// Whether a piece that shows only at times shows now; None for one that
 /// always shows.
@@ -52,9 +58,6 @@ pub(crate) fn shown_now(
             .and_then(|buffs| buffs.slots.get(slot).copied().flatten())
             .is_some(),
         Shows::Buff(window, index) => world.buffs().in_window(window, index).is_some(),
-        Shows::Pet => world.pet().is_some(),
-        Shows::Member(place) => world.group_place(place).is_some(),
-        Shows::MemberPet(place) => world.group_pet(place).is_some(),
         Shows::WhileInvited(invited) => world.group_invitation().is_some() == invited,
         Shows::WhileRaidInvited(invited) => world.raid_invitation().is_some() == invited,
         Shows::WhileRaidLocked(locked) => {
@@ -87,6 +90,7 @@ type LabelResources<'w> = (
     Res<'w, crate::inventory::InventoryState>,
     Res<'w, crate::spellbook::SpellNames>,
     Res<'w, crate::hud::messages::Messages>,
+    Option<Res<'w, crate::options::OptionsState>>,
 );
 
 type GaugeContentQueries<'w, 's> = (
@@ -111,16 +115,22 @@ pub(crate) fn show(
 ) {
     let now = real.now();
     let world = online.world();
+    let estimate = labels.0.resource_estimate;
+    let options = labels.4.as_deref().map(|options| &options.options);
+    let reads = |kind| reading(world, estimate, kind, now);
     for (tint, mut image) in &mut hp_images {
-        let color = own_hp_gauge(world, tint.0)
-            .and_then(|_| crate::unconscious::hp_tint(world))
-            .unwrap_or(tint.1);
+        let color = if reads(tint.0) == Reading::Away {
+            AWAY
+        } else {
+            own_hp_gauge(world, tint.0)
+                .and_then(|_| crate::unconscious::hp_tint(world))
+                .unwrap_or(tint.1)
+        };
         if image.color != color {
             image.color = color;
         }
     }
-    let estimate = labels.0.resource_estimate;
-    show_boxes(&mut boxes, world, &trade);
+    show_boxes(&mut boxes, world, &trade, (options, reads));
     fill_gauges(&mut fills, world, (estimate, &requests), &breath, now);
     for (tint, mut image) in &mut lines {
         let ratio = lines_source(world, (estimate, &requests), tint.0, now);
@@ -202,7 +212,7 @@ fn target_tint(world: &eq_client_core::world::ClientWorld) -> Option<Color> {
 fn show_labels(
     texts: &mut Query<(&Shows, &mut Text, &mut TextColor)>,
     numbers: &mut Numbers<'_>,
-    (hud, inventory, names, messages): &LabelResources<'_>,
+    (hud, inventory, names, messages, _): &LabelResources<'_>,
     trade: &crate::trade::TradeState,
     book: &crate::spellbook::BookView,
 ) {
@@ -289,9 +299,9 @@ fn show_labels(
             | Shows::Buff(..)
             | Shows::BuffName(..)
             | Shows::WhileSelling(_)
-            | Shows::Pet
-            | Shows::Member(_)
-            | Shows::MemberPet(_)
+            | Shows::Gauge(_)
+            | Shows::PetBar(..)
+            | Shows::GaugeLines(_)
             | Shows::WhileInvited(_)
             | Shows::WhileRaidInvited(_)
             | Shows::WhileRaidLocked(_) => {
@@ -380,7 +390,11 @@ fn fill_gauges(
             } else {
                 filled(world, estimate_and_requests, kind, now)
             };
-            let fraction = if matches!(shows, Shows::LinesFill(_)) {
+            let fraction = if *shows == Shows::Fill(kind)
+                && reading(world, estimate_and_requests.0, kind, now) == Reading::Away
+            {
+                1.0
+            } else if matches!(shows, Shows::LinesFill(_)) {
                 lines_fraction(if kind == 8 {
                     fraction
                 } else {
@@ -441,9 +455,21 @@ fn show_boxes(
     boxes: &mut Query<(&Shows, &mut Visibility)>,
     world: &eq_client_core::world::ClientWorld,
     trade: &crate::trade::TradeState,
+    (options, reads): (
+        Option<&eq_client_core::options::Options>,
+        impl Fn(u32) -> Reading,
+    ),
 ) {
     for (shows, mut visibility) in boxes {
-        let Some(shown) = shown_now(*shows, world, trade) else {
+        let shown = match *shows {
+            Shows::Gauge(kind) => Some(reads(kind) != Reading::Nothing),
+            Shows::PetBar(kind, bars) => Some(
+                options.is_none_or(|options| options.get(bars)) && reads(kind) == Reading::Level,
+            ),
+            Shows::GaugeLines(kind) => Some(matches!(reads(kind), Reading::Level | Reading::Away)),
+            shows => shown_now(shows, world, trade),
+        };
+        let Some(shown) = shown else {
             continue;
         };
         visibility.set_if_neq(if shown {
@@ -637,14 +663,7 @@ pub(crate) fn fraction_at(
             .or_else(|| target_health(world).map(|percent| f32::from(percent) / 100.0)),
         // Native casting gauges count down, including those embedded in the
         // target window. Visual expiry leaves the server-owned hold intact.
-        7 => Some(
-            if crate::generations::dialect(world.generation()).cast_gauge_counts_down {
-                crate::hud::action_bar::titanium_cast_remaining(world, now)
-            } else {
-                crate::hud::action_bar::cast_progress(world, now)
-            }
-            .unwrap_or(0.0),
-        ),
+        7 => Some(cast(world, now).unwrap_or(0.0)),
         16 => world
             .pet()
             .and_then(|pet| world.health(pet.state.spawn_id))
@@ -658,6 +677,16 @@ pub(crate) fn fraction_at(
             .and_then(|pet| world.health(pet.state.spawn_id))
             .map(|percent| f32::from(percent) / 100.0),
         _ => None,
+    }
+}
+
+/// How far the player's cast is, as their generation's gauge counts it; None
+/// while they cast nothing.
+fn cast(world: &eq_client_core::world::ClientWorld, now: std::time::Instant) -> Option<f32> {
+    if crate::generations::dialect(world.generation()).cast_gauge_counts_down {
+        crate::hud::action_bar::titanium_cast_remaining(world, now)
+    } else {
+        crate::hud::action_bar::cast_progress(world, now)
     }
 }
 

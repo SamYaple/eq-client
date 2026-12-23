@@ -25,6 +25,7 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | `no-machine-details` | Stricter | A bug report never names the machine's processor, video card or driver, and a chat line says so |
 | `one-report-question` | Stricter | A second Send while a bug report's question is up does nothing |
 | `aa-points-spent` | Cosmetic | "Points Spent" in the Alternate Advancement window shows the points spent; the original prints the character's level there |
+| `card-list-names-driver` | Cosmetic | The card list in the Advanced Display window gives the graphics library and the driver's version; the original gives the versions of the card's vertex and pixel shaders, which today's libraries do not report |
 | `chat-link-down-said` | Cosmetic | A chat channel command says so when there is no chat server link; the original drops it silently |
 | `destroyed-coins-shown` | Cosmetic | After one kind of coin on the cursor is destroyed, the other kinds stay shown, as the server still holds them |
 | `environment-hp-once` | Cosmetic | An environmental damage record does not take the amount off the shown HP a second time |

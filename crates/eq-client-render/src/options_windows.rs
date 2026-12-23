@@ -2,6 +2,7 @@
 //! skin's checkboxes for the options this client keeps, the chat colour
 //! swatches, the filter buttons and the few that act at once.
 pub(crate) mod bindings;
+pub(crate) mod card_features;
 pub(crate) mod color_picker;
 pub(crate) mod colors;
 pub(crate) mod extensions;
@@ -403,7 +404,7 @@ impl SkinWindow for Skin {
     }
 }
 
-/// How the Advanced Display window binds its skin's checkboxes.
+/// How the Advanced Display window binds its skin's controls.
 pub(crate) struct AdvancedSkin;
 
 impl SkinWindow for AdvancedSkin {
@@ -427,6 +428,11 @@ impl SkinWindow for AdvancedSkin {
             )),
             _ => None,
         }
+    }
+
+    fn list(&self, id: &str, _owner: WindowId) -> Option<crate::skinned::Listed> {
+        (id == card_features::CARD_LIST)
+            .then(|| crate::skinned::Listed::carries(|_| card_features::CardRows))
     }
 
     fn button(&self, id: &str, _owner: WindowId) -> Option<Bound> {

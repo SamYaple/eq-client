@@ -216,6 +216,15 @@ pub enum Toggle {
     SceneShadows,
     /// Apply the scene's native dynamic vertex lighting.
     AdvancedLighting,
+    /// Shows a member's pet's health under theirs in the group window, as
+    /// that window's right-click menu sets it (Titanium 0x50c0da). The
+    /// official client keeps it as `Petbars` in the window's section of the
+    /// character's own ini (0x50bd96), on unless set off; this client in the
+    /// character's options.
+    GroupPetBars,
+    /// Shows the player's pet's health in the player window, which has a
+    /// menu, a choice and a `Petbars` of its own (Titanium 0x545192).
+    PlayerPetBars,
     /// A quality-of-life setting, on the Options window's quality-of-life
     /// page, which only this client has.
     Qol(Fix),
@@ -224,7 +233,7 @@ pub enum Toggle {
 impl Toggle {
     /// The official client's own toggles, in the order a file lists them; a
     /// file is read back by name, so the order is only how it is written.
-    pub const OFFICIAL: [Self; 33] = [
+    pub const OFFICIAL: [Self; 35] = [
         Self::PetWindowPopup,
         Self::AutoStand,
         Self::AutoDuck,
@@ -261,6 +270,8 @@ impl Toggle {
         Self::LevelOfDetail,
         Self::SceneShadows,
         Self::AdvancedLighting,
+        Self::GroupPetBars,
+        Self::PlayerPetBars,
     ];
 
     /// Every toggle, in the order a file lists them: the official client's,
@@ -308,6 +319,8 @@ impl Toggle {
             Self::LevelOfDetail => "level_of_detail",
             Self::SceneShadows => "scene_shadows",
             Self::AdvancedLighting => "advanced_lighting",
+            Self::GroupPetBars => "group_pet_bars",
+            Self::PlayerPetBars => "player_pet_bars",
             Self::Qol(fix) => fix.key(),
         }
     }
@@ -344,7 +357,9 @@ impl Toggle {
             | Self::TellWindows
             | Self::TargetClickHelp
             | Self::KeepSkinLayout
-            | Self::AdvancedLighting => None,
+            | Self::AdvancedLighting
+            | Self::GroupPetBars
+            | Self::PlayerPetBars => None,
             Self::ReceiveGuildInvites => Some(Capability::GuildRoster),
             Self::JoinGeneralChannels => Some(Capability::ChatChannels),
             Self::FastAaPurchase => Some(Capability::AlternateAdvancement),
@@ -855,6 +870,10 @@ pub struct Options {
     pub show_alarm_window: bool,
     /// See [`Toggle::ShowTipOfTheDay`].
     pub show_tip_of_the_day: bool,
+    /// See [`Toggle::GroupPetBars`].
+    pub group_pet_bars: bool,
+    /// See [`Toggle::PlayerPetBars`].
+    pub player_pet_bars: bool,
     /// See [`Toggle::ContextMenus`].
     pub context_menus: bool,
     /// See [`Toggle::TellWindows`].
@@ -1026,6 +1045,8 @@ impl Default for Options {
             inspect_others: true,
             show_alarm_window: true,
             show_tip_of_the_day: false,
+            group_pet_bars: true,
+            player_pet_bars: true,
             context_menus: true,
             tell_windows: true,
             target_click_help: true,
@@ -1132,6 +1153,8 @@ impl Options {
             Toggle::LevelOfDetail => self.presentation.lod,
             Toggle::SceneShadows => self.presentation.shadows,
             Toggle::AdvancedLighting => self.presentation.advanced_lighting,
+            Toggle::GroupPetBars => self.group_pet_bars,
+            Toggle::PlayerPetBars => self.player_pet_bars,
             Toggle::Qol(fix) => self.qol.on(fix),
         }
     }
@@ -1172,6 +1195,8 @@ impl Options {
             Toggle::LevelOfDetail => &mut self.presentation.lod,
             Toggle::SceneShadows => &mut self.presentation.shadows,
             Toggle::AdvancedLighting => &mut self.presentation.advanced_lighting,
+            Toggle::GroupPetBars => &mut self.group_pet_bars,
+            Toggle::PlayerPetBars => &mut self.player_pet_bars,
             Toggle::Qol(fix) => {
                 self.qol.set(fix, on);
                 return;

@@ -4,10 +4,18 @@
 //! that takes the wheel for the box, which scrolls it its own way. Each is a
 //! button, so it keeps the press: the window frame beneath, which a press
 //! drags, never gets it.
-use super::{Area, SkinButton, WindowId, at, to_f32};
+use super::{
+    Area, SkinButton, WindowId, at,
+    pixel_edges::{Grid, Relations, grid},
+    to_f32,
+};
+use crate::changes::{SetField, Show};
 use crate::controls_base::{Button, Interaction};
 use crate::windows::pointer::{LINE_PIXELS, Point, Pointer, TakesWheel, Wheel};
-use bevy::{prelude::*, ui::RelativeCursorPosition};
+use bevy::{
+    prelude::*,
+    ui::{IgnoreScroll, RelativeCursorPosition, ui_surface::UiSurface},
+};
 use eq_client_assets::sidl::{Piece, ScrollbarLook};
 use std::time::Duration;
 
@@ -22,7 +30,8 @@ pub(crate) struct Scrollbar {
     scrolled: Entity,
 }
 
-/// A page bar follows the measured viewport below the wrapping tab strip.
+/// The scrollbar of a page under tabs that wrap. It fills its page's right
+/// side, and shows only while the page scrolls.
 #[derive(Component)]
 pub(crate) struct PageBar;
 
@@ -51,6 +60,10 @@ pub(crate) struct Thumb {
     /// The shortest it gets: its two ends.
     ends: f32,
 }
+
+/// One of the pictures a thumb is drawn with, from its top to its bottom.
+#[derive(Component)]
+pub(crate) struct ThumbPiece;
 
 /// The scrollbar's width: its arrows'.
 pub(crate) fn width(look: &ScrollbarLook) -> f32 {
@@ -85,52 +98,30 @@ pub(crate) fn retained(
     draw(parent, art, look, inside, target, Some(parent_size));
 }
 
-/// Draw the normal interactive scrollbar alongside a tab page. Its viewport
-/// owns wheel scrolling and can change height as the tab strip wraps.
+/// Draws the normal scrollbar in the tab page it scrolls. The page can change
+/// height as its tabs wrap, so the layout itself keeps the bar as high as the
+/// page, and the bar stays in place as the page scrolls.
 pub(super) fn page(
-    parent: &mut ChildSpawnerCommands,
+    page: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
     look: &ScrollbarLook,
     inside: &Area,
-    (scrolled, window): (Entity, WindowId),
+    window: WindowId,
 ) {
-    let bar = draw(parent, art, look, inside, (scrolled, Some(window)), None);
-    parent.commands().entity(bar).insert(PageBar);
-}
-
-pub(crate) fn page_layout(
-    boxes: Query<(&ComputedNode, &ScrollPosition)>,
-    insides: Query<(&super::pages::Inside, &Node), Without<PageBar>>,
-    mut bars: Query<(&Scrollbar, &mut Node), With<PageBar>>,
-) {
-    // A page's pieces follow a new height one layout later. What they reach
-    // past the page until then is not there to scroll to.
-    let late = |page: Entity, shown: f32| {
-        insides.iter().any(|(inside, node)| {
-            inside.page == page
-                && matches!(node.height, Val::Px(height) if height > inside.height(shown) + 0.5)
-        })
-    };
-    for (bar, mut node) in &mut bars {
-        let Ok((viewport, offset)) = boxes.get(bar.scrolled) else {
-            continue;
-        };
-        let view = View::of(viewport, offset);
-        let scrolls = view.travel > 0.5 && !late(bar.scrolled, view.shown);
-        let display = if view.shown > 0.0 && scrolls {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display || node.height != px(view.shown) || node.top != Val::Auto {
-            node.display = display;
-            node.top = Val::Auto;
-            node.left = Val::Auto;
-            node.right = px(0);
-            node.bottom = px(0);
-            node.height = px(view.shown);
-        }
-    }
+    let target = (page.target_entity(), Some(window));
+    let bar = draw(page, art, look, inside, target, None);
+    page.commands().entity(bar).insert((
+        PageBar,
+        IgnoreScroll(BVec2::TRUE),
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(0),
+            bottom: px(0),
+            right: px(0),
+            width: px(width(look)),
+            ..default()
+        },
+    ));
 }
 
 fn draw(
@@ -282,7 +273,7 @@ fn gutter(
                         flex_shrink: 0.0,
                         ..default()
                     };
-                    thumb.spawn((image, node));
+                    thumb.spawn((ThumbPiece, image, node));
                 }
             });
     });
@@ -322,16 +313,45 @@ impl View {
     }
 }
 
-/// Places each thumb for the part of its box in view, and hides it while all
-/// of the box shows.
+type NoThumb = (Without<Thumb>, Without<ThumbPiece>);
+
+/// Where the layout put the parts of the thumbs.
+type Laid<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut ComputedNode, &'static mut UiGlobalTransform),
+    Or<(With<Thumb>, With<ThumbPiece>)>,
+>;
+
+/// The thumbs, each with the pictures it is drawn with.
+type Thumbs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Thumb,
+        &'static ChildOf,
+        &'static mut Node,
+        Option<&'static Children>,
+    ),
+    Without<ThumbPiece>,
+>;
+
+/// Places every scrollbar's thumb for the part of its box in view, and hides
+/// it while all of the box shows. How long it is follows from how high the
+/// layout made the box's content, so this runs once the layout has, and puts
+/// a thumb that changes where the next layout will leave it.
 pub(crate) fn place(
     bars: Query<&Scrollbar>,
-    boxes: Query<(&ComputedNode, &ScrollPosition)>,
-    gutters: Query<(&Gutter, &ComputedNode)>,
-    mut thumbs: Query<(&Thumb, &ChildOf, &mut Node)>,
+    boxes: Query<(&ComputedNode, &ScrollPosition), NoThumb>,
+    gutters: Query<(&ComputedNode, &UiGlobalTransform), (With<Gutter>, NoThumb)>,
+    mut thumbs: Thumbs,
+    pieces: Query<(Entity, &Node), With<ThumbPiece>>,
+    mut laid: Laid,
+    (relations, mut surface): (Relations, ResMut<UiSurface>),
 ) {
-    for (thumb, parent, mut node) in &mut thumbs {
-        let Ok((_, gutter)) = gutters.get(parent.parent()) else {
+    for (entity, thumb, parent, mut node, children) in &mut thumbs {
+        let Ok((gutter, at)) = gutters.get(parent.parent()) else {
             continue;
         };
         let length = gutter.size().y * gutter.inverse_scale_factor();
@@ -340,16 +360,92 @@ pub(crate) fn place(
             .ok()
             .and_then(|bar| boxes.get(bar.scrolled).ok())
             .and_then(|(node, position)| View::of(node, position).thumb(length, thumb.ends));
-        let (display, height, top) = match placed {
-            Some((height, top)) => (Display::Flex, px(height), px(top)),
-            None => (Display::None, node.height, node.top),
+        let Some((height, top)) = placed else {
+            node.show(false);
+            continue;
         };
-        if node.display != display || node.height != height || node.top != top {
-            node.display = display;
-            node.height = height;
-            node.top = top;
+        if node.display == Display::Flex && (node.height, node.top) == (px(height), px(top)) {
+            continue;
+        }
+        node.display = Display::Flex;
+        node.height = px(height);
+        node.top = px(top);
+        let Some(grid) = grid(parent.parent(), gutter, at, &relations, &mut surface) else {
+            continue;
+        };
+        let mut put = |entity: Entity, grid: Grid, area: Rect| {
+            let (rect, inside) = grid.child(area);
+            if let Ok((mut node, mut transform)) = laid.get_mut(entity) {
+                node.set_field(|node| &mut node.size, rect.size());
+                transform.set_if_neq(UiGlobalTransform::from_translation(rect.center()));
+            }
+            inside
+        };
+        let width = pixels(node.width);
+        let grid = put(entity, grid, Rect::new(0.0, top, width, top + height));
+        // Its ends keep their height, and the middle takes the rest.
+        let shown = || pieces.iter_many(children.into_iter().flatten()).flatten();
+        let ends: f32 = shown().map(|(_, piece)| pixels(piece.height)).sum();
+        let mut from = 0.0;
+        for (piece, node) in shown() {
+            let to = match node.height {
+                Val::Auto => from + height - ends,
+                height => from + pixels(height),
+            };
+            put(piece, grid, Rect::new(0.0, from, pixels(node.width), to));
+            from = to;
         }
     }
+}
+
+/// A length given in the UI's pixels; none for one the layout decides.
+fn pixels(length: Val) -> f32 {
+    if let Val::Px(length) = length {
+        length
+    } else {
+        0.0
+    }
+}
+
+/// Shows a page's scrollbar while the page scrolls. The bar is laid out
+/// either way, so it is whole in the frame that shows it.
+pub(crate) fn show_page_bars(
+    boxes: Query<(&ComputedNode, &ScrollPosition)>,
+    insides: Query<(&super::pages::Inside, &Node)>,
+    mut bars: Query<(&Scrollbar, &mut Visibility), With<PageBar>>,
+) {
+    // A page's pieces follow a new height one layout later. What they reach
+    // past the page until then is not there to scroll to.
+    let late = |page: Entity, shown: f32| {
+        insides.iter().any(|(inside, node)| {
+            inside.page == page && pixels(node.height) > inside.height(shown) + 0.5
+        })
+    };
+    for (bar, mut visibility) in &mut bars {
+        let scrolls = boxes.get(bar.scrolled).is_ok_and(|(page, position)| {
+            let view = View::of(page, position);
+            view.travel > 0.5 && !late(bar.scrolled, view.shown)
+        });
+        visibility.set_if_neq(if scrolls {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+}
+
+/// The scrollbars follow the layout before the frame's visibility is known
+/// and its clipping worked out.
+pub(super) fn register(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        (place, show_page_bars)
+            .chain()
+            .in_set(super::Fitted)
+            .after(super::pixel_edges::snap)
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(bevy::ui::UiSystems::PostLayout),
+    );
 }
 
 /// An arrow held down, and when it next scrolls; a thumb being dragged, by

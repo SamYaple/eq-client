@@ -154,7 +154,7 @@ fn a_window_comes_to_the_front_when_it_opens() {
 #[test]
 fn tools_share_the_world_stack_but_stay_above_the_front_end() {
     let mut app = crate::testing::app();
-    app.add_systems(Update, (raise_opened, restack, restack_popups).chain());
+    app.add_systems(Update, (raise_opened, restack).chain());
     app.world_mut()
         .resource_mut::<Shown>()
         .open(WindowId::Scripts);
@@ -579,4 +579,53 @@ fn restored_windows_keep_their_order_when_an_open_frame_arrives_late() {
         .press(MouseButton::Left);
     app.update();
     assert!(above(&app, map, effects));
+}
+
+/// A window drawn during a frame, over one already open, is in front in that
+/// very frame, whether the player or the server opened it.
+#[test]
+fn a_window_is_in_front_in_the_frame_that_draws_it() {
+    #[derive(Resource)]
+    struct Opens(WindowId);
+    for id in [WindowId::AlternateAdvancement, WindowId::Merchant] {
+        let mut app = crate::testing::app();
+        crate::systems::configure_stages(&mut app);
+        crate::windows::register_layout::<crate::chat::ChatState>(&mut app);
+        app.add_systems(
+            Update,
+            (|opens: Res<Opens>, mut commands: Commands| {
+                super::super::frame(&mut commands, opens.0, Node::default());
+            })
+            .run_if(resource_added::<Opens>)
+            .in_set(crate::Stage::Present),
+        );
+        let place = |app: &mut App, id| {
+            let world = app.world_mut();
+            world
+                .query::<(&WindowId, &GlobalZIndex)>()
+                .iter(world)
+                .find_map(|(other, z)| (*other == id).then_some(z.0))
+                .unwrap()
+        };
+        app.world_mut()
+            .run_system_cached(|mut commands: Commands| {
+                super::super::frame(&mut commands, WindowId::Options, Node::default());
+            })
+            .unwrap();
+        app.world_mut()
+            .resource_mut::<Shown>()
+            .open(WindowId::Options);
+        app.update();
+        app.update();
+
+        if id.describe().toggle == Toggle::Opens {
+            app.world_mut().resource_mut::<Shown>().open(id);
+        }
+        app.insert_resource(Opens(id));
+        app.update();
+        assert!(
+            place(&mut app, id) > place(&mut app, WindowId::Options),
+            "{id:?}"
+        );
+    }
 }

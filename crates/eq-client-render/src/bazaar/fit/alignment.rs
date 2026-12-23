@@ -14,6 +14,7 @@ pub(crate) fn register(app: &mut App) {
         align
             .in_set(crate::skinned::Fitted)
             .after(pixel_edges::snap)
+            .after(crate::skinned::scrollbar::show_page_bars)
             .after(bevy::ui::UiSystems::Layout)
             .before(bevy::ui::UiSystems::PostLayout),
     );

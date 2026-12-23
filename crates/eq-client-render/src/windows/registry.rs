@@ -337,6 +337,9 @@ pub(crate) struct Description {
     /// between runs, as the official client keeps the "Show" of a window
     /// whose constructor asks for it (eqgame.exe 0x5a3670, mask bit 8).
     pub keeps_show: bool,
+    /// The option its right-click menu switches the pets' bars in it by, for
+    /// a window that has any.
+    pub pet_bars: Option<eq_client_core::options::Toggle>,
 }
 
 /// What the player does with a window from the selector and its key.
@@ -388,6 +391,7 @@ const fn hud(
         opening: Opening::Skin,
         saved_as,
         keeps_show: false,
+        pet_bars: None,
     }
 }
 /// A window the player opens, moves and closes.
@@ -411,6 +415,7 @@ const fn floating(
         opening: Opening::Skin,
         saved_as,
         keeps_show: false,
+        pet_bars: None,
     }
 }
 
@@ -808,6 +813,7 @@ impl WindowId {
                 )
             },
             Self::Player => Description {
+                pet_bars: Some(eq_client_core::options::Toggle::PlayerPetBars),
                 toggle: Toggle::Hides,
                 keeps_show: true,
                 ..hud("", Placement::Docked, &["CHARACTER"])
@@ -962,6 +968,7 @@ impl WindowId {
             Self::Group => Description {
                 closes_on_escape: false,
                 keeps_show: true,
+                pet_bars: Some(eq_client_core::options::Toggle::GroupPetBars),
                 ..floating("GROUP", Placement::TopLeft(516.0, 78.0), true, &[])
             },
             // Where the skin places it; Alt+R and `/raidwindow` open and

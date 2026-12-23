@@ -170,7 +170,7 @@ pub(super) fn pieces(
                     }),
                 );
             }
-            Element::Gauge(gauge) => self::gauge(window, art, gauge, &inside),
+            Element::Gauge(gauge) => self::gauge(window, art, gauge, &inside, context.owner),
             Element::Label(label) if skin.draws_label(window, label, &inside) => {}
             Element::Label(label) => self::label(window, name, label, &inside, context.owner),
             Element::SpellGem(gem) => skin.spell_gem(window, art, gem, &inside),
@@ -851,19 +851,18 @@ fn tabbed_pages(
                 crate::windows::pointer::TakesWheel,
             ));
         }
-        let scrolled = viewport.id();
         viewport.with_children(|viewport| {
             tabbed_page_contents(viewport, art, tabs, page, area, &within);
+            if wrapping {
+                let fallback = eq_client_assets::sidl::ScrollbarLook::default();
+                let look = page
+                    .template
+                    .as_ref()
+                    .and_then(|template| template.scrollbar.as_ref())
+                    .unwrap_or(&fallback);
+                scrollbar::page(viewport, art, look, &area, context.owner.id);
+            }
         });
-        if wrapping {
-            let fallback = eq_client_assets::sidl::ScrollbarLook::default();
-            let look = page
-                .template
-                .as_ref()
-                .and_then(|template| template.scrollbar.as_ref())
-                .unwrap_or(&fallback);
-            scrollbar::page(window, art, look, &area, (scrolled, context.owner.id));
-        }
     }
 }
 

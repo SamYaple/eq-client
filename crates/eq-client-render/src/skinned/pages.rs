@@ -154,6 +154,20 @@ pub(crate) fn fit(
 }
 
 #[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    /// Where this page's pieces lie, with no frame around them.
+    pub(crate) fn inside(page: Entity) -> Inside {
+        Inside {
+            page,
+            insets: Insets::default(),
+            least: 0.0,
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::windows::WindowId;

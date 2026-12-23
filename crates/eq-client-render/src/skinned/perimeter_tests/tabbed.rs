@@ -285,9 +285,9 @@ fn page_and_rows(app: &mut App, index: usize) -> (Entity, Entity) {
 /// Whether any page shows its own scrollbar.
 fn page_bar(app: &mut App) -> bool {
     app.world_mut()
-        .query_filtered::<&Node, With<crate::skinned::scrollbar::PageBar>>()
+        .query_filtered::<&Visibility, With<crate::skinned::scrollbar::PageBar>>()
         .iter(app.world())
-        .any(|node| node.display == Display::Flex)
+        .any(|visibility| *visibility != Visibility::Hidden)
 }
 
 /// A second row of tabs takes its height from the list, whichever way the
@@ -330,8 +330,7 @@ fn a_wrapped_tab_row_shortens_the_list_and_never_scrolls_the_page() {
                 let (_, pixels) = fixture();
                 let mut app = app(scale, pixels);
                 crate::clicks::testing::install(&mut app);
-                app.init_resource::<Tabs>()
-                    .add_systems(Update, (tabs, crate::skinned::scrollbar::page_layout));
+                app.init_resource::<Tabs>().add_systems(Update, tabs);
                 let tab_box = TabBox {
                     name: "Tabs".into(),
                     area: None,
@@ -396,6 +395,273 @@ fn a_wrapped_tab_row_shortens_the_list_and_never_scrolls_the_page() {
                 }
                 assert_eq!(check(&mut app, 4), two_rows, "{what}");
             }
+        }
+    }
+}
+
+/// A window whose tabs wrap draws nothing in the frame that opens it, when
+/// its list still lies as for one row of tabs, and is complete in the next.
+#[test]
+fn a_window_whose_tabs_wrap_is_first_drawn_with_its_list_in_place() {
+    let (_, pixels) = fixture();
+    let mut app = app(1.0, pixels);
+    crate::clicks::testing::install(&mut app);
+    app.init_resource::<Tabs>()
+        .add_systems(Update, tabs)
+        .add_systems(PostUpdate, crate::windows::keep_back.before(pages::fit));
+    let owner = WindowId::AlternateAdvancement;
+    let tab_box = eq_client_assets::sidl::TabBox {
+        name: "Tabs".into(),
+        area: None,
+        pages: (0..9)
+            .map(|index| list_page(index, "List1", (None, None), None))
+            .collect(),
+        tab_frame: None,
+        page_frame: None,
+    };
+    let (root, _) = spawn_tab_box(&mut app, owner, tab_box, Vec2::new(386.0, 180.0));
+    app.world_mut()
+        .entity_mut(root)
+        .insert((crate::windows::Frame::default(), owner));
+    let (page, rows) = page_and_rows(&mut app, 0);
+    app.world_mut().spawn((
+        Node {
+            height: px(600),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        ChildOf(rows),
+    ));
+    let drawn = |app: &App| *app.world().get::<Visibility>(root).unwrap() == Visibility::Inherited;
+    let reaches_past =
+        |app: &App| bounds(app.world(), rows).max.y > bounds(app.world(), page).max.y + 0.5;
+    let thumb = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Node, With<crate::skinned::scrollbar::Thumb>>()
+            .iter(world)
+            .any(|node| node.display == Display::Flex)
+    };
+    app.update();
+    assert!(reaches_past(&app));
+    assert!(!drawn(&app));
+    app.update();
+    assert!(drawn(&app));
+    assert!(!reaches_past(&app) && thumb(&mut app));
+}
+
+/// Every shown scrollbar's parts, where they are drawn.
+fn scrollbars(app: &mut App) -> Vec<Vec<Rect>> {
+    let world = app.world_mut();
+    let shown: Vec<_> = world
+        .query_filtered::<(Entity, &ComputedNode, &Visibility), With<scrollbar::Scrollbar>>()
+        .iter(world)
+        .filter(|(_, node, visibility)| node.size().y > 0.0 && **visibility != Visibility::Hidden)
+        .map(|(bar, ..)| bar)
+        .collect();
+    let mut children = world.query::<&Children>();
+    let children = children.query(world);
+    shown
+        .into_iter()
+        .map(|bar| {
+            std::iter::once(bar)
+                .chain(children.iter_descendants(bar))
+                .map(|part| bounds(world, part))
+                .collect()
+        })
+        .collect()
+}
+
+/// Where the shown scrollbars' parts are drawn, checked to be where the next
+/// layouts leave them.
+fn stays(app: &mut App, what: &str) -> Vec<Vec<Rect>> {
+    let first = scrollbars(app);
+    app.update();
+    app.update();
+    let settled = scrollbars(app);
+    // An edge that lies on half a pixel may round either way.
+    let near = |a: &Rect, b: &Rect| {
+        (a.min - b.min).abs().max_element() <= 1.0 && (a.max - b.max).abs().max_element() <= 1.0
+    };
+    assert!(
+        first.len() == settled.len()
+            && first.iter().zip(&settled).all(|(first, settled)| {
+                first.len() == settled.len() && first.iter().zip(settled).all(|(a, b)| near(a, b))
+            }),
+        "{what}: {first:?} became {settled:?}"
+    );
+    first
+}
+
+/// A scrollbar whose thumb has all three of its pictures.
+fn thumbed() -> eq_client_assets::sidl::ScrollbarLook {
+    let cut = |index: u32, height: u32| {
+        Some(eq_client_assets::sidl::Piece {
+            texture: SHEET.into(),
+            x: 2,
+            y: index * 8 + 1,
+            width: 12,
+            height,
+        })
+    };
+    eq_client_assets::sidl::ScrollbarLook {
+        thumb: [cut(0, 3), cut(1, 2), cut(2, 5)],
+        ..default()
+    }
+}
+
+/// The frame a line arrives in already shows it, at the end of the chat, with
+/// the scrollbar's thumb down there too.
+#[test]
+fn the_chat_shows_a_new_line_at_its_end_in_the_lines_first_frame() {
+    for scale in [0.75, 1.0, 1.1, 1.5] {
+        let (_, pixels) = fixture();
+        let mut app = app(scale, pixels);
+        app.init_resource::<crate::chat::ChatState>().add_systems(
+            PostUpdate,
+            crate::chat::scroll
+                .after(pixel_edges::snap)
+                .before(scrollbar::place),
+        );
+        let lines = app
+            .world_mut()
+            .run_system_once(|mut commands: Commands, mut art: crate::sheets::Art| {
+                let mut lines = Entity::PLACEHOLDER;
+                commands
+                    .spawn(at(7.0, 11.0, 200.0, 100.0))
+                    .with_children(|root| {
+                        let area = Area {
+                            x: 0.0,
+                            y: 0.0,
+                            width: 200.0,
+                            height: 100.0,
+                        };
+                        lines = root
+                            .spawn((
+                                crate::chat::Viewport,
+                                ScrollPosition::default(),
+                                Node {
+                                    overflow: Overflow::scroll_y(),
+                                    flex_direction: FlexDirection::Column,
+                                    ..at(0.0, 0.0, 188.0, 100.0)
+                                },
+                            ))
+                            .id();
+                        scrollbar::spawn(root, &mut art, &thumbed(), &area, (lines, None));
+                    });
+                lines
+            })
+            .unwrap();
+        let add = |app: &mut App| {
+            let line = Node {
+                height: px(33),
+                flex_shrink: 0.0,
+                ..default()
+            };
+            let line = app.world_mut().spawn((line, ChildOf(lines))).id();
+            let word = Node {
+                width: px(9),
+                height: px(9),
+                ..default()
+            };
+            let word = app.world_mut().spawn((word, ChildOf(line))).id();
+            (line, word)
+        };
+        for _ in 0..9 {
+            add(&mut app);
+        }
+        app.update();
+        for _ in 0..3 {
+            let (line, word) = add(&mut app);
+            app.update();
+            let drawn = |app: &App| [lines, line, word].map(|entity| bounds(app.world(), entity));
+            let [view, last, first_word] = drawn(&app);
+            assert!(
+                (last.max.y - view.max.y).abs() <= 1.0,
+                "{last:?} in {view:?}"
+            );
+            stays(&mut app, &format!("a line at {scale}"));
+            assert_eq!(drawn(&app), [view, last, first_word], "at {scale}");
+        }
+    }
+}
+
+/// A scrollbar is whole in the first frame its list, or its page, is drawn:
+/// the next layouts leave every part of it where that frame has it.
+#[test]
+fn a_scrollbar_is_drawn_in_its_place_from_its_first_frame() {
+    use eq_client_assets::sidl::Element;
+    let look = thumbed();
+    for scale in [0.75, 1.0, 1.1, 1.5] {
+        let (_, pixels) = fixture();
+        let mut app = app(scale, pixels);
+        crate::clicks::testing::install(&mut app);
+        app.init_resource::<Tabs>()
+            .add_systems(Update, tabs)
+            .add_systems(PostUpdate, crate::windows::keep_back.before(pages::fit));
+        let owner = WindowId::AlternateAdvancement;
+        let page = |index: usize| {
+            // Every other page has a button below its end, so it scrolls.
+            let button = (index % 2 == 1).then_some(300.0);
+            let mut page = list_page(index, "List1", (None, None), button);
+            let Element::Listbox(list) = &mut page.pieces[0].1 else {
+                unreachable!()
+            };
+            list.scrollbar = Some(look.clone());
+            page.template = Some(eq_client_assets::sidl::WindowTemplate {
+                scrollbar: Some(look.clone()),
+                ..default()
+            });
+            page
+        };
+        let tab_box = eq_client_assets::sidl::TabBox {
+            name: "Tabs".into(),
+            area: None,
+            pages: (0..9).map(page).collect(),
+            tab_frame: None,
+            page_frame: None,
+        };
+        let (root, controls) = spawn_tab_box(&mut app, owner, tab_box, Vec2::new(386.0, 180.0));
+        app.world_mut()
+            .entity_mut(root)
+            .insert((crate::windows::Frame::default(), owner));
+        let mut lists = Vec::new();
+        for index in 0..2 {
+            let (_, rows) = page_and_rows(&mut app, index);
+            let long = Node {
+                height: px(600),
+                flex_shrink: 0.0,
+                ..default()
+            };
+            app.world_mut().spawn((long, ChildOf(rows)));
+            lists.push(rows);
+        }
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(root),
+            Some(&Visibility::Hidden)
+        );
+        app.update();
+        assert_eq!(stays(&mut app, &format!("opened at {scale}")).len(), 1);
+        app.world_mut()
+            .get_mut::<ScrollPosition>(lists[0])
+            .unwrap()
+            .y = 137.0;
+        app.update();
+        stays(&mut app, &format!("scrolled at {scale}"));
+        crate::clicks::testing::click(&mut app, controls[1].1);
+        let bars = stays(&mut app, &format!("another page at {scale}"));
+        assert_eq!(bars.len(), 2, "the list's and the page's own");
+        for bar in bars {
+            // The bar, its arrows, its gutter, the thumb and its three parts.
+            let [bar, up, gutter, down, thumb, pieces @ ..] = bar.as_slice() else {
+                panic!("{bar:?}")
+            };
+            assert_eq!(pieces.len(), 3);
+            assert_eq!((bar.min.y, bar.max.y), (up.min.y, down.max.y));
+            assert!(thumb.height() > 0.0 && thumb.height() < gutter.height());
+            assert!(pieces.iter().all(|piece| piece.height() > 0.0));
+            assert!((pieces[2].max.y - thumb.max.y).abs() <= 1.0);
         }
     }
 }
@@ -911,14 +1177,13 @@ fn qol_controls_fit_the_width_and_scroll_fully_below_wrapped_tabs() {
 
 #[test]
 fn general_scroll_reveals_the_three_client_markers_beside_their_options() {
-    use crate::skinned::scrollbar::{PageBar, page_layout};
     use crate::windows::pointer::Wheel;
     let options = two_row_options();
     let (_, pixels) = fixture();
     let mut app = app(1.0, pixels);
     app.init_resource::<Tabs>()
         .init_resource::<Wheel>()
-        .add_systems(Update, (tabs, crate::windows::pointer::scroll, page_layout));
+        .add_systems(Update, (tabs, crate::windows::pointer::scroll));
     spawn_tab_box(
         &mut app,
         WindowId::Options,
@@ -927,16 +1192,8 @@ fn general_scroll_reveals_the_three_client_markers_beside_their_options() {
     );
     app.update();
     app.update();
+    assert!(page_bar(&mut app), "the overflowing page has a scrollbar");
     let world = app.world_mut();
-    let shown_bars = world
-        .query_filtered::<&Node, With<PageBar>>()
-        .iter(world)
-        .filter(|node| node.display == Display::Flex)
-        .count();
-    assert_eq!(
-        shown_bars, 1,
-        "only the visible overflowing page has a scrollbar"
-    );
     let page = world
         .query::<(Entity, &SkinPage)>()
         .iter(world)

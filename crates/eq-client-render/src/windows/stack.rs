@@ -316,7 +316,9 @@ pub(crate) fn raise_opened(
     }
 }
 
-/// Draws each floating window at its place in the stack.
+/// Draws each floating window at its place in the stack. It runs once the
+/// frame has drawn its windows, so one opened in it is drawn in its place at
+/// once.
 pub(crate) fn restack(
     stack: Res<Stack>,
     online: Res<crate::online::OnlineState>,
@@ -335,21 +337,6 @@ pub(crate) fn restack(
             } else {
                 0
             };
-        if z.0 != wanted {
-            z.0 = wanted;
-        }
-    }
-}
-
-/// Applies the order of popups raised after pointer routing, including frames
-/// spawned during presentation.
-pub(crate) fn restack_popups(stack: Res<Stack>, mut frames: Query<(&WindowId, &mut GlobalZIndex)>) {
-    let drawn: std::collections::BTreeSet<WindowId> = frames.iter().map(|(id, _)| *id).collect();
-    for (id, mut z) in &mut frames {
-        if id.describe().layer != Layer::Popup {
-            continue;
-        }
-        let wanted = stack.z_among(*id, |other| drawn.contains(&other));
         if z.0 != wanted {
             z.0 = wanted;
         }

@@ -29,7 +29,8 @@ use tree::text_box;
 /// Where artwork sits in its button when nothing else places it.
 pub(crate) const ARTWORK_INSET: (f32, f32) = (3.0, 2.0);
 
-/// The skin's normal HP fill tint, restored after a negative-HP branch.
+/// The skin's normal HP fill tint, restored after the program's own colours
+/// for negative hit points and for a group member in another zone.
 #[derive(Component)]
 pub(crate) struct HpFillTint(pub(crate) u32, pub(crate) Color);
 
@@ -50,6 +51,10 @@ mod merchant_grid_tests;
 mod outline_checkbox_tests;
 mod pages;
 pub(crate) use pages::fit as fit_pages;
+#[cfg(test)]
+pub(crate) use pages::testing::inside as page_inside;
+/// The parts of a window placed from how the last frame laid them out.
+pub(crate) type MeasuredPart = With<pages::Inside>;
 mod perimeter;
 mod reflow;
 #[cfg(test)]
@@ -66,6 +71,7 @@ pub(crate) struct Fitted;
 pub(crate) fn register_border_pixels(app: &mut App) {
     app.configure_sets(PostUpdate, Fitted.after(bevy::ui::UiSystems::Layout));
     pixel_edges::register(app);
+    scrollbar::register(app);
 }
 #[cfg(test)]
 pub(crate) mod perimeter_tests;
@@ -243,16 +249,13 @@ pub(crate) enum Shows {
     BookName(u8),
     /// The number of the spellbook's right page (true) or its left.
     BookPage(bool),
-    /// The player's pet's gauge, shown only while they have a pet in view,
-    /// as a group member's pet's is (inferred): the skins lay it over the
-    /// player's own gauges.
-    Pet,
-    /// A group member's gauge, shown only while their place in the group
-    /// window, counted from 0, holds a member.
-    Member(usize),
-    /// A group member's pet's gauge, shown only while the member in this
-    /// place has a pet in view.
-    MemberPet(usize),
+    /// A whole gauge, drawn only while it has anything to show.
+    Gauge(u32),
+    /// A pet's whole gauge in a window that hides it while there is no pet
+    /// (0x50bebe, 0x544f69), and whatever there is while this option is off.
+    PetBar(u32, eq_client_core::options::Toggle),
+    /// The lines over a gauge's bar, drawn only while the bar has a level.
+    GaugeLines(u32),
     /// The sign after a group member's health, said only while their health
     /// shows.
     MemberPercent(usize),
@@ -1876,16 +1879,10 @@ fn plain_close_box(
     drawn.with_child(theme::text("×", Size::Body, theme::INK_BRIGHT));
 }
 
-/// Whose a gauge is, for one that shows only while its owner is there, by
-/// its number (`EQType`): 11 to 15 the group members' in their places, 16
-/// the player's pet's, 17 to 21 the members' pets'.
-const fn owned_gauge(kind: u32) -> Option<Shows> {
-    match kind {
-        11..=15 => Some(Shows::Member((kind - 11) as usize)),
-        16 => Some(Shows::Pet),
-        17..=21 => Some(Shows::MemberPet((kind - 17) as usize)),
-        _ => None,
-    }
+/// Whether a gauge of this number is ever drawn without a level: the mana
+/// bar, the target's, the cast's, and those of the group and of the pets.
+const fn gauge_varies(kind: u32) -> bool {
+    matches!(kind, 2 | 6 | 7 | 11..=21)
 }
 
 /// Where a gauge's bar and its ends lie in the gauge, each piece at its own
@@ -1967,23 +1964,30 @@ impl Step {
     }
 }
 
-/// A gauge: its text, then its bar, filled as far as its fraction. The
-/// gauge cuts off whatever lies outside it, as the skins expect (inferred):
-/// both skins move the pet gauge's text out of its two pixel high box. A
-/// [`Step`]'s fill is the one thing that crosses its box's sides, drawn
-/// between what lies under it and over it, both still cut.
+/// A gauge, in the original's order (0x5049fe): its bar, filled as far as its
+/// fraction, then its text over it. The gauge cuts off whatever lies outside
+/// it, as the skins expect: both skins move the pet gauge's text out of its
+/// two pixel high box. A [`Step`]'s fill is the one thing that crosses its
+/// box's sides, drawn between what lies under it and over it, both still cut.
 fn gauge(
     window: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
     gauge: &Gauge,
     inside: &Area,
+    owner: Owner,
 ) {
+    let pets = gauge.eq_type.filter(|kind| matches!(kind, 16..=21));
+    let bar = pets.zip(owner.id.describe().pet_bars);
     gauge_showing(
         window,
         art,
         gauge,
         inside,
-        (gauge.eq_type.map_or(Shows::Fill(0), Shows::Fill), |_| {}),
+        (gauge.eq_type.map_or(Shows::Fill(0), Shows::Fill), |frame| {
+            if let Some((kind, option)) = bar {
+                frame.insert(Shows::PetBar(kind, option));
+            }
+        }),
     );
 }
 
@@ -2012,10 +2016,10 @@ fn gauge_showing(
             area.height,
         )
     });
-    keeps(&mut root);
-    if let Some(shows) = gauge.eq_type.and_then(owned_gauge) {
-        root.insert((shows, Visibility::Hidden));
+    if let Some(kind) = gauge.eq_type.filter(|kind| gauge_varies(*kind)) {
+        root.insert((Shows::Gauge(kind), Visibility::Hidden));
     }
+    keeps(&mut root);
     root.with_children(|root| {
         if step.is_none() {
             gauge_layer(root, art, gauge, &parts, (Layer::Whole, fill));
@@ -2036,14 +2040,14 @@ fn gauge_showing(
 /// The pieces of a gauge one drawing pass puts down.
 #[derive(Clone, Copy)]
 enum Layer {
-    /// Everything, in order: the text, the background, the fill, the lines
-    /// and the ends.
+    /// Everything, in order: the background and the ends, the fill, the
+    /// lines, and the text.
     Whole,
-    /// The text and the background.
+    /// The background and the ends.
     Under,
     /// The fill alone, a step's.
     Fill(Option<Step>),
-    /// The lines and the ends.
+    /// The lines and the text.
     Over,
 }
 
@@ -2088,7 +2092,7 @@ fn gauge_fill(
             if let Shows::LinesFill(kind) = shows {
                 image.insert(LinesFillTint(kind, tint.map_or(Color::WHITE, rgb)));
             }
-            if let Shows::Fill(kind @ (1 | 6)) = shows {
+            if let Shows::Fill(kind @ (1 | 6 | 11..=15)) = shows {
                 image.insert(HpFillTint(kind, tint.map_or(Color::WHITE, rgb)));
             }
             if shows == Shows::Fill(8) && gauge.area.width > 0.0 && gauge.area.height > 0.0 {
@@ -2115,7 +2119,44 @@ fn gauge_layer(
         Layer::Fill(step) => (false, Some(step), false),
         Layer::Over => (false, None, true),
     };
-    if under && let Some(kind) = gauge.eq_type {
+    if under {
+        for (piece, place) in [(&look.cap_left, parts.left), (&look.cap_right, parts.right)] {
+            if let (Some(piece), Some(place)) = (piece, place) {
+                picture(parent, art, piece, placed(place));
+            }
+        }
+    }
+    parent.spawn(placed(parts.bar)).with_children(|bar| {
+        if under && let Some(piece) = &look.background {
+            picture(bar, art, piece, natural(piece));
+        }
+        if let (Some(step), Some(piece)) = (fill, &look.fill) {
+            gauge_fill(bar, art, gauge, piece, (fill_shows, gauge.fill_tint, step));
+        }
+        if over
+            && let Some(piece) = &look.lines
+            && let Some(image) = art.cut(piece)
+        {
+            let mut lines = bar.spawn((image, natural(piece)));
+            if let Some(kind) = gauge.eq_type.filter(|kind| gauge_varies(*kind)) {
+                lines.insert(Shows::GaugeLines(kind));
+            }
+        }
+        if over
+            && gauge.draw_lines_fill
+            && let Some(piece) = &look.lines_fill
+            && let Some(kind) = gauge.eq_type
+        {
+            gauge_fill(
+                bar,
+                art,
+                gauge,
+                piece,
+                (Shows::LinesFill(kind), gauge.lines_fill_tint, None),
+            );
+        }
+    });
+    if over && let Some(kind) = gauge.eq_type {
         let ink = gauge.text_color.map_or(theme::INK_BRIGHT, rgb);
         let (x, y) = gauge.text_offset;
         if kind != 6 {
@@ -2138,37 +2179,6 @@ fn gauge_layer(
                     TextColor(ink),
                 ),
             );
-        }
-    }
-    parent.spawn(placed(parts.bar)).with_children(|bar| {
-        if under && let Some(piece) = &look.background {
-            picture(bar, art, piece, natural(piece));
-        }
-        if let (Some(step), Some(piece)) = (fill, &look.fill) {
-            gauge_fill(bar, art, gauge, piece, (fill_shows, gauge.fill_tint, step));
-        }
-        if over && let Some(piece) = &look.lines {
-            picture(bar, art, piece, natural(piece));
-        }
-        if over
-            && gauge.draw_lines_fill
-            && let Some(piece) = &look.lines_fill
-            && let Some(kind) = gauge.eq_type
-        {
-            gauge_fill(
-                bar,
-                art,
-                gauge,
-                piece,
-                (Shows::LinesFill(kind), gauge.lines_fill_tint, None),
-            );
-        }
-    });
-    if over {
-        for (piece, place) in [(&look.cap_left, parts.left), (&look.cap_right, parts.right)] {
-            if let (Some(piece), Some(place)) = (piece, place) {
-                picture(parent, art, piece, placed(place));
-            }
         }
     }
 }

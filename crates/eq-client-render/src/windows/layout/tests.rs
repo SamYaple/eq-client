@@ -1744,3 +1744,95 @@ mod apart {
         }
     }
 }
+
+/// When a window that opens is first drawn.
+mod first_picture {
+    use super::super::{Frame, keep_back};
+    use crate::windows::WindowId;
+    use bevy::prelude::*;
+
+    fn app() -> App {
+        let mut app = crate::testing::app();
+        app.add_systems(PostUpdate, keep_back);
+        app
+    }
+
+    fn window(app: &mut App, part: bool) -> Entity {
+        let window = app
+            .world_mut()
+            .spawn((Frame::default(), WindowId::Merchant, Node::default()))
+            .id();
+        if part {
+            let page = app.world_mut().spawn(ChildOf(window)).id();
+            app.world_mut()
+                .spawn((crate::skinned::page_inside(page), ChildOf(page)));
+        }
+        window
+    }
+
+    fn lay_out(app: &mut App, window: Entity) {
+        app.world_mut()
+            .get_mut::<ComputedNode>(window)
+            .unwrap()
+            .size = Vec2::splat(100.0);
+    }
+
+    fn drawn(app: &App, window: Entity) -> bool {
+        *app.world().get::<Visibility>(window).unwrap() == Visibility::Inherited
+    }
+
+    #[test]
+    fn a_window_with_pages_is_drawn_once_it_has_been_laid_out() {
+        let mut app = app();
+        let merchant = window(&mut app, true);
+        app.update();
+        assert!(!drawn(&app, merchant));
+        lay_out(&mut app, merchant);
+        app.update();
+        assert!(drawn(&app, merchant));
+    }
+
+    #[test]
+    fn a_window_without_measured_parts_is_drawn_at_once() {
+        let mut app = app();
+        let merchant = window(&mut app, false);
+        app.update();
+        assert!(drawn(&app, merchant));
+    }
+
+    /// A window drawn anew while it shows, as when what it holds changes, does
+    /// not leave the screen for a frame.
+    #[test]
+    fn a_window_drawn_anew_does_not_blink() {
+        let mut app = app();
+        let first = window(&mut app, true);
+        app.update();
+        lay_out(&mut app, first);
+        app.update();
+        app.world_mut().despawn(first);
+        let second = window(&mut app, true);
+        app.update();
+        assert!(drawn(&app, second));
+
+        // Closed for a frame, it opens again as any other.
+        app.world_mut().despawn(second);
+        app.update();
+        let third = window(&mut app, true);
+        app.update();
+        assert!(!drawn(&app, third));
+    }
+
+    /// A window something hides stays with whoever hid it.
+    #[test]
+    fn a_hidden_window_is_left_hidden() {
+        let mut app = app();
+        let merchant = window(&mut app, true);
+        app.world_mut()
+            .entity_mut(merchant)
+            .insert(Visibility::Hidden);
+        app.update();
+        lay_out(&mut app, merchant);
+        app.update();
+        assert!(!drawn(&app, merchant));
+    }
+}

@@ -1,0 +1,10 @@
+---
+features:
+  - Right-click the group window or the player window to hide or show the pets' health bars in it, as in the original. Each window has its own choice, kept for each character.
+  - The list in the Advanced Options window names your graphics card, the graphics library in use and the driver's version.
+fixes:
+  - The Advanced Options window shows its captions again. In the default skin its boxes and sliders had none.
+  - Bars without a value are no longer drawn, as in the original. The **Target** window has no health bar without a target, and a warrior, monk, rogue or berserker has no mana bar.
+  - A group member in another zone has a full bar in dark red, as in the original. It used to look like a bar without any health.
+  - With the default skin, the **Destroy** button in the inventory stays in its place while the question about destroying is open. It used to disappear until you answered.
+  - The words on hot buttons stand out from the button's face. In the Velious skin they were pale gray on pale stone.

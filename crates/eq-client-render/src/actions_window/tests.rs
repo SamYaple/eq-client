@@ -767,6 +767,21 @@ fn actions_captions_contrast_with_the_face_on_every_page_after_presentation() {
 }
 
 #[test]
+fn a_hot_buttons_words_contrast_with_its_face() {
+    let mut app = label_scene(1.0);
+    for (x, expected) in [(0, Color::WHITE), (12, Color::BLACK)] {
+        let hotbar = crate::windows::WindowId::Actions;
+        let size = Vec2::splat(40.0);
+        let root = face_button(&mut app, hotbar, "HB_Button1", "", size, Some(x));
+        let mut words = app
+            .world_mut()
+            .query_filtered::<&TextColor, With<crate::hud::hotbar::Words>>();
+        assert_eq!(words.single(app.world()).unwrap().0, expected, "x={x}");
+        app.world_mut().entity_mut(root).despawn();
+    }
+}
+
+#[test]
 fn transparent_or_absent_faces_and_other_windows_keep_the_supplied_ink() {
     use crate::windows::WindowId::{ActionsWindow, Group};
     let mut app = label_scene(1.0);

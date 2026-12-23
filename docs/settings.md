@@ -273,7 +273,7 @@ maxima are worked out from, whenever any of it changes: your class, level,
 attributes and what items, spells and alternate advancement add. The lines hold
 no names. Off by default.
 
-Display → Advanced uses the installed skin's layout. Actor Clip Plane hides distant actors and their names without unloading them. Shadows enables sun shadows on the scene, and Shadow Clip Plane controls how far the sun's shadow cascades extend. Sky Reflection Size and Sky Reflection Update Interval control the directional texture used by Better Water. The size applies on the next zone admission, as the Advanced dialog indicates. Use Advanced Lighting controls the original-style placed and carried light passes on native interior surfaces, and the zone's light on characters. Rich Lighting has its own controls.
+Display → Advanced uses the installed skin's layout. Actor Clip Plane hides distant actors and their names without unloading them. Shadows enables sun shadows on the scene, and Shadow Clip Plane controls how far the sun's shadow cascades extend. Sky Reflection Size and Sky Reflection Update Interval control the directional texture used by Better Water. The size applies on the next zone admission, as the Advanced dialog indicates. Use Advanced Lighting controls the original-style placed and carried light passes on native interior surfaces, and the zone's light on characters. Rich Lighting has its own controls. The list of the card's features names the graphics card, the graphics library in use (Vulkan or Direct3D 12) and the driver's version.
 
 General → Font lists locally installed families. Select one and press Accept to apply it to client UI text. Choose Client default to restore the installation's usual face.
 The frame cap starts from the installed `eqclient.ini` `MaxFPS`, or 60 if absent;
@@ -430,6 +430,14 @@ when it needs it. A graphics card without shader model 6 uses the compiler that
 comes with Windows, and the world then appears several seconds later. The log
 names the compiler in use. Set `WGPU_DX12_COMPILER` to `fxc` to always use the one
 from Windows.
+
+## Pet bars
+
+The group window shows a member's pet's health under the member's, and the
+player window shows your own pet's. Right-click either window's background or
+title bar and choose **Hide pet bars** or **Show pet bars**. Each window has its
+own choice, as in the original, kept with the character's options as
+`group_pet_bars` and `player_pet_bars`, both on at first.
 
 ## Inspect Others
 
