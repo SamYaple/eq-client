@@ -7,19 +7,27 @@ use crate::{
 use eq_client_core::{
     ClientCommand, WorldEvent, WorldUpdate,
     merchant::{MerchantCommand, MerchantUpdate},
-    world::{Asked, ClientWorld, Goods, Notice, Request, Stage, TradeNews, TradeRefused},
+    world::{
+        Asked, ClientWorld, Goods, ItemChoice, Notice, Request, Stage, TradeNews, TradeRefused,
+    },
 };
 
-/// A picker is valid only for the selection and replicas it opened against.
+/// What the player chose to buy or to sell. It stays theirs to act on while
+/// that ware or that item is as it was, whatever else the shop's list or the
+/// inventory takes in meanwhile.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Selection {
     session: u64,
     merchant: u16,
-    catalog: u64,
-    inventory: u64,
-    choice_revision: u64,
     pub(super) chosen: Goods,
-    ware: Option<super::merchant::WareChoice>,
+    bound: Bound,
+}
+
+/// The ware in its place on the list, or the item in its slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Bound {
+    Ware(super::merchant::WareChoice),
+    Item(ItemChoice),
 }
 
 #[cfg(test)]
@@ -32,30 +40,15 @@ impl Selection {
                 .merchant()
                 .is_some_and(|open| open.merchant_id == self.merchant)
     }
-    /// A fresh Buy press can survive unrelated redraws of the shop or
-    /// settled inventory. Once its quantity picker opens, `current()` keeps
-    /// the original strict replica checks for the committed quantity.
-    pub(super) fn choice_current(self, trade: &TradeState, world: &ClientWorld) -> bool {
-        match self.chosen {
-            Goods::Ware(_) => {
-                self.same_shop(world)
-                    && trade.chosen() == Some(self.chosen)
-                    && self.ware.is_some_and(|ware| ware.current(world))
-            }
-            Goods::Carried(_) => self.current(trade, world),
-        }
-    }
-
+    /// How many may go is asked again as it is sent ([`TradeState::submit_quantity`]).
     pub(crate) fn current(self, trade: &TradeState, world: &ClientWorld) -> bool {
         world.in_world()
-            && world.session_id() == Some(self.session)
-            && world
-                .merchant()
-                .is_some_and(|open| open.merchant_id == self.merchant)
-            && world.merchant_revision() == self.catalog
-            && world.inventory().revision() == self.inventory
-            && trade.revision == self.choice_revision
+            && self.same_shop(world)
             && trade.chosen() == Some(self.chosen)
+            && match self.bound {
+                Bound::Ware(ware) => ware.current(world),
+                Bound::Item(item) => world.choice_stands(item),
+            }
     }
 }
 
@@ -122,14 +115,39 @@ impl TradeState {
         Some(Selection {
             session: world.session_id()?,
             merchant: world.merchant()?.merchant_id,
-            catalog: world.merchant_revision(),
-            inventory: world.inventory().revision(),
-            choice_revision: self.revision,
             chosen: self.chosen()?,
-            ware: match self.chosen()? {
-                Goods::Ware(slot) => super::merchant::WareChoice::read(world, slot),
-                Goods::Carried(_) => None,
+            bound: match self.chosen()? {
+                Goods::Ware(slot) => Bound::Ware(super::merchant::WareChoice::read(world, slot)?),
+                Goods::Carried(slot) => {
+                    Bound::Item(world.choose_item(eq_client_core::inventory::InventorySlot(slot))?)
+                }
             },
+        })
+    }
+
+    /// Keeps a press on Buy or Sell until the moves before it have their
+    /// results, which come in order and always come: until then nothing may
+    /// be traded. False, holding nothing, where there is nothing to trade.
+    pub(super) fn hold_press(&mut self, world: &ClientWorld, choice: Goods) -> bool {
+        if !world.inventory_moves_pending() {
+            return false;
+        }
+        self.chosen = Some(choice);
+        self.changed();
+        self.merchant_choice = self.quantity_selection(world);
+        self.press_held = self.merchant_choice.is_some();
+        self.press_held
+    }
+
+    /// The press kept, once nothing holds it any more. What was chosen is
+    /// looked at again like any other press's.
+    pub(super) fn held_press(&mut self, world: &ClientWorld) -> Option<super::Action> {
+        if world.inventory_moves_pending() || !std::mem::take(&mut self.press_held) {
+            return None;
+        }
+        Some(match self.chosen()? {
+            Goods::Ware(_) => super::Action::BuyChosen,
+            Goods::Carried(_) => super::Action::SellChosen,
         })
     }
 

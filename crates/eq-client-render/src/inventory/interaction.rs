@@ -11,7 +11,7 @@ use eq_client_core::{
     inventory::{Inventory, InventoryActor, InventoryCommand, InventoryMove, MoveQuantity},
     money::{Coin, CoinPlace, CoinTransfer},
     qol::Fix,
-    world::SongBreakItem,
+    world::{ClientWorld, ItemChoice, SongBreakItem},
 };
 use std::{num::NonZeroU32, time::Instant};
 
@@ -48,8 +48,8 @@ pub(crate) enum Handed {
 /// What a quantity picker takes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Picked {
-    /// A stack in this inventory slot.
-    Stack(InventorySlot),
+    /// A stack in an inventory slot, as it was when chosen.
+    Stack(ItemChoice),
     /// Coins of one kind in a place.
     Coins(CoinPlace, Coin),
     Merchant(crate::trade::MerchantSelection),
@@ -57,7 +57,6 @@ pub(super) enum Picked {
 
 pub(super) struct SplitSelection {
     pub picked: Picked,
-    pub revision: u64,
     /// How many to take; none while a number typed in the quantity window
     /// has been erased.
     pub amount: u32,
@@ -94,7 +93,6 @@ impl InventoryState {
         self.actions.merchant = None;
         self.actions.split = Some(SplitSelection {
             picked: Picked::Merchant(selection),
-            revision: 0,
             amount: 1,
             available,
         });
@@ -433,7 +431,7 @@ impl InventoryState {
             return;
         }
         if stack && !whole && !one {
-            self.select_split(slot, inventory);
+            self.select_split(slot, online.world());
         } else {
             // Shift takes precedence when both shortcuts are held.
             self.click_slot(slot, stack && one && !whole, online, sender);
@@ -462,20 +460,22 @@ impl InventoryState {
         queued
     }
 
-    /// Opens a quantity picker bound to the current inventory revision.
-    pub(crate) fn select_split(&mut self, slot: InventorySlot, inventory: &Inventory) {
+    /// Opens a quantity picker bound to the stack in this slot as it is now.
+    pub(crate) fn select_split(&mut self, slot: InventorySlot, world: &ClientWorld) {
         self.actions.auto_store = false;
         self.actions.split = None;
-        let count = inventory
+        let inventory = world.inventory();
+        let stack = inventory
             .items()
             .get(&slot)
-            .and_then(|item| item.stack_count);
+            .and_then(|item| item.stack_count)
+            .filter(|count| *count > 1)
+            .zip(world.choose_item(slot));
         if inventory.stale() || inventory.items().contains_key(&InventorySlot::CURSOR) {
             self.refuse("Finish the current cursor move first".into());
-        } else if let Some(available) = count.filter(|count| *count > 1) {
+        } else if let Some((available, choice)) = stack {
             self.actions.split = Some(SplitSelection {
-                picked: Picked::Stack(slot),
-                revision: inventory.revision(),
+                picked: Picked::Stack(choice),
                 amount: available,
                 available,
             });
@@ -587,11 +587,9 @@ impl InventoryState {
             return;
         };
         self.revision = self.revision.wrapping_add(1);
-        let stack = match selection.picked {
-            Picked::Stack(slot) => Some(slot),
-            Picked::Coins(..) | Picked::Merchant(_) => None,
-        };
-        if stack.is_some() && selection.revision != online.world().inventory().revision() {
+        if let Picked::Stack(stack) = selection.picked
+            && !online.world().choice_stands(stack)
+        {
             self.refuse("Inventory changed; choose the stack again".into());
             return;
         }
@@ -609,10 +607,13 @@ impl InventoryState {
                     Picked::Merchant(merchant) => {
                         self.actions.merchant = Some((merchant, selection.amount));
                     }
-                    Picked::Stack(slot) => {
-                        if let Err(error) =
-                            self.try_click(slot, NonZeroU32::new(selection.amount), online, sender)
-                        {
+                    Picked::Stack(stack) => {
+                        if let Err(error) = self.try_click(
+                            stack.slot(),
+                            NonZeroU32::new(selection.amount),
+                            online,
+                            sender,
+                        ) {
                             self.refuse(crate::outbox::window_line(&error));
                         }
                     }

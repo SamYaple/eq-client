@@ -15,7 +15,7 @@ use crate::{
 use bevy::prelude::*;
 use eq_client_core::{
     confirmations::{ConsentId, ConsentKind},
-    world::ClientWorld,
+    world::{ClientWorld, ItemChoice},
 };
 use std::time::{Duration, Instant};
 
@@ -42,7 +42,7 @@ pub(crate) enum Question {
     /// A frozen whole cursor item; the inventory controller owns its metadata.
     DestroyItem {
         session_id: u64,
-        revision: u64,
+        choice: ItemChoice,
         item_id: u32,
     },
     /// The coins on the cursor, in this admission, selected to destroy
@@ -135,11 +135,11 @@ impl Question {
     ) -> String {
         match self {
             Self::DeleteCharacter { .. } => online.deletion.prompt().filter(|request| crate::character_delete::question(request) == self).map_or_else(String::new, |request| format!("Delete character {}? This may permanently remove the character. Choose Yes to confirm this exact name, or No to cancel.", request.name())),
-            Self::DestroyItem { session_id, revision, item_id } => {
-                let inventory = online.world().inventory();
-                inventory.items().get(&eq_client_core::inventory::InventorySlot::CURSOR)
-                    .filter(|item| online.world().session_id() == Some(session_id)
-                        && inventory.revision() == revision && item.details.id == item_id)
+            Self::DestroyItem { session_id, choice, item_id } => {
+                let world = online.world();
+                world.inventory().items().get(&eq_client_core::inventory::InventorySlot::CURSOR)
+                    .filter(|item| world.session_id() == Some(session_id)
+                        && world.choice_stands(choice) && item.details.id == item_id)
                     .map_or_else(String::new, |item| {
                         let fallback = format!("Permanently destroy {}?", item.details.name);
                         messages.map_or_else(|| fallback.clone(), |messages|

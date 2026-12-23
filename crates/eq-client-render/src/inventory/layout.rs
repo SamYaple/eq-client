@@ -495,7 +495,13 @@ mod tests {
         assert_eq!(
             (selection.picked, selection.amount),
             (
-                super::super::interaction::Picked::Stack(InventorySlot(251)),
+                super::super::interaction::Picked::Stack(
+                    app.world()
+                        .resource::<OnlineState>()
+                        .world()
+                        .choose_item(InventorySlot(251))
+                        .unwrap()
+                ),
                 20
             )
         );
@@ -544,7 +550,7 @@ mod tests {
         crate::online::testing::inventory(&mut online, InventoryUpdate::Snapshot(items));
         state.preview(true);
         state.tab = Tab::Bank;
-        state.select_split(InventorySlot(2000), online.world().inventory());
+        state.select_split(InventorySlot(2000), online.world());
         let mut app = App::new();
         app.insert_resource(state).insert_resource(online);
         draw(&mut app, None);

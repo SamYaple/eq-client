@@ -114,7 +114,7 @@ impl Bench {
 
     fn select_split(&mut self, slot: i32) {
         self.state
-            .select_split(InventorySlot(slot), self.online.world().inventory());
+            .select_split(InventorySlot(slot), self.online.world());
     }
 
     /// Puts five of the rations on the cursor beside a stack of eighteen.
@@ -545,6 +545,38 @@ fn quantity_picker_moves_selected_count_and_rejects_stale_selections() {
     bench.split(SplitAction::Confirm);
     assert_eq!(bench.data(), &before);
     assert!(bench.state.actions.split.is_none());
+}
+
+/// Enter in the quantity window takes the number typed though earlier moves
+/// settled and other items changed while it was open, and nothing once the
+/// stack itself is another.
+#[test]
+fn quantity_picker_stays_with_its_own_stack() {
+    for (update, taken) in [
+        (InventoryUpdate::Settled, true),
+        (InventoryUpdate::Remove(InventorySlot(23)), true),
+        (
+            InventoryUpdate::Consume {
+                slot: InventorySlot(251),
+                charge: false,
+            },
+            false,
+        ),
+    ] {
+        let mut bench = Bench::demo(7);
+        bench.select_split(251);
+        bench.state.clear_amount();
+        bench.state.type_digit(5);
+        bench.tell(update);
+        bench.split(SplitAction::Confirm);
+        let cursor = bench.data().items().get(&InventorySlot::CURSOR);
+        assert_eq!(cursor.and_then(|item| item.stack_count), taken.then_some(5));
+        assert_eq!(
+            bench.state.refused.is_empty(),
+            taken,
+            "a press that does nothing says why"
+        );
+    }
 }
 
 #[test]

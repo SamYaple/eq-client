@@ -10,6 +10,8 @@ pub(crate) mod destruction;
 pub(super) mod ground_drop;
 mod interaction;
 mod layout;
+#[cfg(test)]
+pub(crate) mod move_testing;
 pub(crate) mod quantity;
 #[cfg(test)]
 mod reading_tests;
@@ -111,7 +113,6 @@ impl InventoryState {
         self.actions.auto_store = false;
         self.actions.split = (available > 0).then_some(interaction::SplitSelection {
             picked: interaction::Picked::Coins(place, coin),
-            revision: 0,
             amount: available,
             available,
         });
@@ -156,6 +157,7 @@ impl InventoryState {
         self.actions.auto_store
             || self.actions.split.is_some()
             || self.destruction.selecting()
+            || self.destruction.held()
             || self.ground_drop.selecting()
     }
 

@@ -2,16 +2,15 @@ use super::SlotButton;
 use crate::controls_base::Interaction;
 use crate::online::OnlineState;
 use bevy::{ecs::system::SystemParam, prelude::*};
-use eq_client_core::inventory::InventorySlot;
+use eq_client_core::{inventory::InventorySlot, world::ItemChoice};
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Target {
     pub(super) entity: Entity,
     pub(super) slot: InventorySlot,
-    session: Option<u64>,
     pub(super) item: u32,
-    revision: u64,
+    choice: ItemChoice,
 }
 
 pub(crate) struct Press<T>(Option<(T, Instant, bool)>);
@@ -88,7 +87,7 @@ impl Buttons<'_, '_> {
         press: &mut SlotPress,
         online: &OnlineState,
     ) -> Option<Action<Target>> {
-        let inventory = online.world().inventory();
+        let world = online.world();
         let hovered = if self.mouse.just_pressed(MouseButton::Right) {
             self.controls
                 .iter()
@@ -100,12 +99,11 @@ impl Buttons<'_, '_> {
                 .filter(|(_, i, _)| **i != Interaction::None)
         };
         let over = hovered.and_then(|(entity, _, slot)| {
-            inventory.items().get(&slot.0).map(|item| Target {
+            Some(Target {
                 entity,
                 slot: slot.0,
-                item: item.details.id,
-                revision: inventory.revision(),
-                session: online.world().session_id(),
+                item: world.inventory().items().get(&slot.0)?.details.id,
+                choice: world.choose_item(slot.0)?,
             })
         });
         press.action(&self.mouse, self.clock.now(), over)

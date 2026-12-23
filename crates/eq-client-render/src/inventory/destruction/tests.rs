@@ -1,10 +1,11 @@
 use super::*;
 use crate::controls_base::{Button, Interaction};
+use crate::inventory::move_testing;
 use crate::online::testing;
 use eq_client_core::stamp::Stamped;
 use eq_client_core::{
     Capability, WorldEvent,
-    inventory::{InventorySlot, InventoryUpdate, MoveRules},
+    inventory::{InventoryMove, InventorySlot, InventoryUpdate, MoveRules},
 };
 
 fn online() -> OnlineState {
@@ -752,18 +753,23 @@ fn empty_cursor_and_inflight_destroy_presses_are_quiet_and_never_queue_future_it
 fn item_destroy_question_uses_installed_2043_with_the_current_name() {
     let online = online();
     let item = &online.world().inventory().items()[&InventorySlot::CURSOR];
-    let request = online.world().prepare_cursor_destruction().unwrap();
+    let question = CursorItem {
+        session_id: 7,
+        choice: online.world().choose_item(InventorySlot::CURSOR).unwrap(),
+        item_id: item.details.id,
+    }
+    .question();
     let messages =
         crate::hud::messages::Messages::parse("EQST0002\n0 0\n2043 Installed destroy %1?\n");
     let names = crate::spellbook::SpellNames::default();
     assert_eq!(
-        question(&request).text(&names, &online, Some(&messages), None),
+        question.text(&names, &online, Some(&messages), None),
         format!("Installed destroy {}?", item.details.name)
     );
     let missing = crate::hud::messages::Messages::parse("EQST0002\n0 0\n2044 Another prompt\n");
     for catalog in [None, Some(&missing)] {
         assert_eq!(
-            question(&request).text(&names, &online, catalog, None),
+            question.text(&names, &online, catalog, None),
             format!("Permanently destroy {}?", item.details.name)
         );
     }
@@ -896,6 +902,195 @@ fn two_real_slot_pickups_and_dialog_confirmations_send_independent_destroys() {
         );
         assert!(rx.try_recv().is_err());
     }
+}
+
+/// Takes one from the stack of seven in slot 23, which leaves the session
+/// unsure of the cursor until the server has had its time to refuse.
+fn take_one(
+    app: &mut App,
+    rx: &std::sync::mpsc::Receiver<ClientCommand>,
+) -> Stamped<InventoryMove> {
+    app.world_mut()
+        .resource_scope(|world, outbox: Mut<Outbox>| {
+            move_testing::send(
+                &mut world.resource_mut::<OnlineState>(),
+                (&outbox, rx),
+                (InventorySlot(23), InventorySlot::CURSOR),
+                Some(1),
+            )
+        })
+}
+
+fn tell(app: &mut App, update: InventoryUpdate) {
+    testing::inventory(&mut app.world_mut().resource_mut::<OnlineState>(), update);
+    app.update();
+}
+
+fn destroys(rx: &std::sync::mpsc::Receiver<ClientCommand>) -> Vec<InventoryDestroy> {
+    rx.try_iter()
+        .map(|command| match command {
+            ClientCommand::Inventory(Stamped {
+                command: InventoryCommand::Destroy(destroy),
+                ..
+            }) => *destroy,
+            other => panic!("a destroy expected, got {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_destroy_pressed_before_the_move_settles_asks_once_it_has() {
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    let (mut app, select, yes) = two_item_dialog(Outbox::new(Some(tx)));
+    let pickup = take_one(&mut app, &rx);
+    // Pressed again and again, from before the session's own result on.
+    crate::clicks::testing::click(&mut app, select);
+    assert!(app.world().resource::<Asked>().question().is_none());
+    move_testing::answer(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        &pickup,
+        None,
+    );
+    crate::clicks::testing::click(&mut app, select);
+    assert!(app.world().resource::<Asked>().question().is_none());
+    assert_eq!(
+        app.world().resource::<InventoryState>().actions.message,
+        "Destroy waits for the last move to settle"
+    );
+    tell(&mut app, InventoryUpdate::Settled);
+    assert!(matches!(
+        app.world().resource::<Asked>().question(),
+        Some(Question::DestroyItem { session_id: 7, .. })
+    ));
+    assert_eq!(destroys(&rx), [], "nothing goes without its question");
+    crate::clicks::testing::click(&mut app, yes);
+    app.update();
+    let sent = destroys(&rx);
+    let world = app.world().resource::<OnlineState>().world();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].item.stack_count, Some(1));
+    assert_eq!(sent[0].revision, world.inventory().revision());
+}
+
+/// The whole of a slot may be destroyed at once, so its question is often
+/// open when the move settles.
+#[test]
+fn an_open_destroy_question_stays_when_the_move_settles() {
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    let (mut app, select, yes) = two_item_dialog(Outbox::new(Some(tx)));
+    let pickup = app
+        .world_mut()
+        .resource_scope(|world, outbox: Mut<Outbox>| {
+            move_testing::send(
+                &mut world.resource_mut::<OnlineState>(),
+                (&outbox, &rx),
+                (InventorySlot(23), InventorySlot::CURSOR),
+                None,
+            )
+        });
+    move_testing::answer(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        &pickup,
+        None,
+    );
+    crate::clicks::testing::click(&mut app, select);
+    let asked = app.world().resource::<Asked>().question();
+    assert!(asked.is_some());
+    tell(&mut app, InventoryUpdate::Settled);
+    // Something eaten from another slot is no reason either.
+    tell(
+        &mut app,
+        InventoryUpdate::Consume {
+            slot: InventorySlot(24),
+            charge: false,
+        },
+    );
+    assert_eq!(app.world().resource::<Asked>().question(), asked);
+    crate::clicks::testing::click(&mut app, yes);
+    app.update();
+    assert_eq!(destroys(&rx).len(), 1);
+}
+
+#[test]
+fn a_waiting_destroy_never_takes_another_item() {
+    for cause in 0..5 {
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let (mut app, select, _) = two_item_dialog(Outbox::new(Some(tx)));
+        let pickup = take_one(&mut app, &rx);
+        crate::clicks::testing::click(&mut app, select);
+        let refusal = (cause == 0).then_some("Server refused");
+        move_testing::answer(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            &pickup,
+            refusal,
+        );
+        app.update();
+        let another = {
+            let world = app.world().resource::<OnlineState>().world();
+            let mut item = world.inventory().items()[&InventorySlot(23)].clone();
+            item.slot = InventorySlot::CURSOR;
+            item.stack_count = Some(1);
+            item
+        };
+        match cause {
+            // Refused, so the cursor is empty; then the like of it arrives.
+            0 => tell(&mut app, InventoryUpdate::Cursor(vec![another])),
+            // The server puts an equal item there.
+            1 => tell(&mut app, InventoryUpdate::Set(vec![another])),
+            // The next one waiting moves up.
+            2 => {
+                tell(&mut app, InventoryUpdate::Cursor(vec![another]));
+                tell(&mut app, InventoryUpdate::Remove(InventorySlot::CURSOR));
+            }
+            3 => {
+                app.world_mut()
+                    .resource_mut::<crate::windows::Shown>()
+                    .close(crate::windows::WindowId::Inventory);
+                app.update();
+                app.world_mut()
+                    .resource_mut::<crate::windows::Shown>()
+                    .open(crate::windows::WindowId::Inventory);
+            }
+            _ => testing::admit(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                8,
+                testing::player(9),
+            ),
+        }
+        if cause != 4 {
+            tell(&mut app, InventoryUpdate::Settled);
+        }
+        app.update();
+        assert!(
+            app.world().resource::<Asked>().question().is_none(),
+            "cause={cause}"
+        );
+        assert!(
+            !app.world().resource::<InventoryState>().destruction.held(),
+            "cause={cause}"
+        );
+        assert_eq!(destroys(&rx), [], "cause={cause}");
+    }
+}
+
+#[test]
+fn a_destroy_that_waits_too_long_says_so() {
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    let (mut app, select, _) = two_item_dialog(Outbox::new(Some(tx)));
+    take_one(&mut app, &rx);
+    crate::clicks::testing::click(&mut app, select);
+    let later = Instant::now() + SETTLE_WAIT;
+    app.world_mut()
+        .resource_scope(|world, mut state: Mut<InventoryState>| {
+            let online = world.resource::<OnlineState>();
+            assert_eq!(state.held_destroy(online.world(), false, later), None);
+            assert!(!state.destruction.held());
+            assert_eq!(
+                state.refused,
+                ["The last move has not settled; press Destroy again"]
+            );
+        });
+    assert_eq!(destroys(&rx), []);
 }
 
 #[test]

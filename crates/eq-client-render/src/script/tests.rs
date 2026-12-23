@@ -2436,7 +2436,7 @@ fn scripted_answer_delivery_requires_the_original_cursor_revision() {
     let revision = online.world().inventory().revision();
     let question = crate::confirm::Question::DestroyItem {
         session_id: 7,
-        revision,
+        choice: online.world().choose_item(InventorySlot::CURSOR).unwrap(),
         item_id: item.details.id,
     };
     let (mut app, entity) = press_dialog(true, online, question);
@@ -4380,7 +4380,7 @@ fn a_scripts_click_reaches_both_ends_of_a_slider() {
             let world = app.world_mut();
             world
                 .resource_mut::<InventoryState>()
-                .select_split(slot, online.world().inventory());
+                .select_split(slot, online.world());
             // Neither end is where the slider starts.
             world.resource_mut::<InventoryState>().slide_amount(0.5);
             if let Some(level) = sets {

@@ -1,0 +1,5 @@
+---
+fixes:
+  - "Destroy pressed within two seconds of picking an item up is no longer lost. It waits until the item is sure to be on the cursor, then asks as usual. An open question also stays when the move settles."
+  - "Enter or Accept in the quantity window takes what you chose even if you moved something else just before. It is refused only when that stack itself changed."
+  - "The first Buy or Sell after opening a merchant no longer answers that the merchant or your inventory changed while the list is still arriving."

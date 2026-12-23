@@ -31,6 +31,7 @@ mod gems;
 mod group;
 mod guild;
 mod inventory_moves;
+mod item_choice;
 mod items;
 mod landings;
 mod link;
@@ -70,6 +71,7 @@ pub use casting::{CastNews, Casting, NoSpells, SpellCatalog, SpellTiming};
 pub use changes::{Changes, Ignored, Moved, Reply, Reset};
 pub use group::{Group, GroupNotice};
 pub use guild::GuildInvitation;
+pub use item_choice::ItemChoice;
 pub use items::ItemCache;
 pub use landings::Landing;
 pub use link::Link;
@@ -387,6 +389,8 @@ pub struct ClientWorld {
     vitals: Vitals,
     inventory: Inventory,
     inventory_moves: inventory_moves::Moves,
+    /// When each inventory slot last changed, for what the player chose there.
+    touches: item_choice::Touches,
     /// Where the player's coins are, as the session keeps and tells them.
     wallet: crate::money::Wallet,
     /// Cursor receipt is independent of the bank balance, which is not carried.
@@ -542,6 +546,7 @@ impl ClientWorld {
     pub fn play_by(&mut self, rules: &'static crate::server_rules::ServerRules) {
         if self.server_rules != Some(rules) {
             self.inventory_moves.interrupt();
+            self.follow_slots(&item_choice::Named::Nothing);
             self.server_rules = Some(rules);
         }
         self.generation = rules.server.dialect();
@@ -567,6 +572,7 @@ impl ClientWorld {
             skills_revision: self.skills_revision.wrapping_add(1),
             training_revision: self.training_revision.wrapping_add(1),
             merchant_revision: self.merchant_revision.wrapping_add(1),
+            touches: self.touches.restarted(),
             attack: std::mem::take(&mut self.attack),
             ..Self::default()
         };
@@ -1937,6 +1943,7 @@ impl ClientWorld {
             }
             Reset::Died => self.reset_after_death(),
         }
+        self.follow_slots(&item_choice::Named::Nothing);
         Changes {
             reset: Some(reason),
             ..Changes::default()

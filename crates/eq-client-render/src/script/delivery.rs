@@ -89,30 +89,37 @@ impl Press {
         }
         match self.prompt {
             None => false,
-            Some(Prompt::Local(
-                Question::DropItem {
-                    session_id,
-                    revision,
-                    item_id,
-                    ..
-                }
-                | Question::DestroyItem {
-                    session_id,
-                    revision,
-                    item_id,
-                },
-            )) => {
-                let inventory = world.inventory();
+            Some(Prompt::Local(Question::DropItem {
+                session_id,
+                revision,
+                item_id,
+                ..
+            })) => {
                 Some(session_id) == self.admission
-                    && revision == inventory.revision()
-                    && inventory
-                        .items()
-                        .get(&InventorySlot::CURSOR)
-                        .is_some_and(|item| item.details.id == item_id)
+                    && revision == world.inventory().revision()
+                    && holds(world, item_id)
+            }
+            Some(Prompt::Local(Question::DestroyItem {
+                session_id,
+                choice,
+                item_id,
+            })) => {
+                Some(session_id) == self.admission
+                    && world.choice_stands(choice)
+                    && holds(world, item_id)
             }
             Some(_) => true,
         }
     }
+}
+
+/// Whether the cursor holds this item.
+fn holds(world: &ClientWorld, item_id: u32) -> bool {
+    world
+        .inventory()
+        .items()
+        .get(&InventorySlot::CURSOR)
+        .is_some_and(|item| item.details.id == item_id)
 }
 
 /// Read the actual tracker after Receive, before the confirmation owner.

@@ -64,8 +64,10 @@ pub(super) struct TradeState {
     chosen: Option<Goods>,
     /// Words/pricing retained for a matched sale result, never a local success.
     merchant_sale: Option<merchant_quantity::SaleNotice>,
-    /// Revisions bound when the current item was selected.
+    /// What was chosen, as it was when the player chose it.
     merchant_choice: Option<MerchantSelection>,
+    /// Whether a press on Buy or Sell waits for the inventory's moves.
+    press_held: bool,
     revision: u64,
     /// How the installed client prices its merchant window, where its
     /// program's rules are read.
@@ -230,6 +232,7 @@ impl TradeState {
         }
         self.chosen = Some(Goods::Carried(slot));
         self.merchant_choice = None;
+        self.press_held = false;
         self.changed();
         true
     }
@@ -295,6 +298,7 @@ impl TradeState {
             self.shop_shown = open;
             self.chosen = None;
             self.merchant_choice = None;
+            self.press_held = false;
             self.changed();
         }
     }
@@ -529,6 +533,11 @@ pub(super) fn input(
     inventory.refresh_merchant(&trade, online.world());
     if trade.chosen().is_some() && trade.merchant_choice.is_none() {
         trade.merchant_choice = trade.quantity_selection(online.world());
+        // Already gone: nothing that comes in its place was chosen.
+        if trade.merchant_choice.is_none() {
+            trade.chosen = None;
+            trade.changed();
+        }
     }
     let inspect_others = options.as_ref().is_none_or(|options| {
         options
@@ -587,6 +596,7 @@ pub(super) fn input(
         .filter(|action| !matches!(action, Action::Take { .. }))
         .copied()
         .collect();
+    clicked.extend(trade.held_press(online.world()));
     clicked.extend(loot_buttons.actions(online.world(), &mut trade.loot_press, real.now()));
     match *escape {
         super::escape::Escape::Close(windows::WindowId::Loot) => clicked.push(Action::EndLoot),
@@ -650,7 +660,8 @@ pub(super) fn input(
     let closing = clicked.contains(&Action::EndShop);
     if closing {
         inventory.cancel_merchant();
-    } else if let Some((selection, quantity)) = inventory.take_merchant()
+    } else if !online.world().inventory_moves_pending()
+        && let Some((selection, quantity)) = inventory.take_merchant()
         && let Err(reason) = trade.submit_quantity(&mut online, &outbox, stamp, selection, quantity)
     {
         say_refused(&mut chat, &messages, online.world(), reason);
@@ -688,9 +699,12 @@ pub(super) fn input(
                 let current = !matches!(action, Action::BuyChosen | Action::SellChosen)
                     || trade
                         .merchant_choice
-                        .is_none_or(|selection| selection.choice_current(&trade, online.world()));
+                        .is_none_or(|selection| selection.current(&trade, online.world()));
                 if !current {
                     chat.refuse("Merchant or inventory changed; choose the item again".to_owned());
+                    continue;
+                }
+                if trade.hold_press(online.world(), choice) {
                     continue;
                 }
                 match trade.quantity_limit(online.world(), choice) {
@@ -874,6 +888,7 @@ pub(super) fn input(
                     .is_some_and(|merchant| merchant.stock.contains_key(&slot))
                 {
                     trade.chosen = Some(Goods::Ware(slot));
+                    trade.press_held = false;
                     trade.changed();
                     trade.merchant_choice = trade.quantity_selection(online.world());
                 }

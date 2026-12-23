@@ -1,7 +1,7 @@
 //! News about what the player owns and trades: the inventory and its
 //! moves, item uses, coins, the corpse being looted, the merchant and the
 //! give window.
-use super::{Asked, Changes, ClientWorld, Ignored, Notice, Reply, trade};
+use super::{Asked, Changes, ClientWorld, Ignored, Notice, Reply, item_choice::Named, trade};
 use crate::{
     exchange::ExchangeUpdate, inventory::InventoryUpdate, loot::LootUpdate,
     merchant::MerchantUpdate,
@@ -39,6 +39,7 @@ impl ClientWorld {
     pub(super) fn inventory_news(&mut self, update: &InventoryUpdate, changes: &mut Changes) {
         self.inventory_moves.interrupt();
         self.inventory.apply(update.clone());
+        self.follow_slots(&Named::by(update));
         changes.inventory = true;
         self.refresh_item_hp();
     }

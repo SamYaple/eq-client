@@ -1,5 +1,5 @@
 //! One owner of queued inventory projections over the ordered worker replica.
-use super::{Changes, ClientWorld, Ignored, Reply};
+use super::{Changes, ClientWorld, Ignored, Reply, item_choice::Named};
 use crate::inventory::{
     Inventory, InventoryActor, InventoryMove, InventoryUpdate, MoveRules, MoveSequence,
 };
@@ -112,6 +112,24 @@ impl ClientWorld {
             "A cursor drop needs current carried weight"
         );
         Ok(())
+    }
+
+    /// Whether the cursor's item can't be destroyed only because moves have
+    /// yet to settle: their results are out, or the server may still refuse
+    /// one. Asking again once they have settled is enough.
+    #[must_use]
+    pub fn cursor_destruction_waits(&self) -> bool {
+        let inventory = self.inventory();
+        self.in_world()
+            && self
+                .move_rules()
+                .is_some_and(MoveRules::supports_cursor_destruction)
+            && inventory.received()
+            && !inventory.stale()
+            && inventory
+                .items()
+                .contains_key(&crate::inventory::InventorySlot::CURSOR)
+            && (self.inventory_moves_pending() || !inventory.cursor_destruction_custody_known())
     }
 
     /// Freezes one whole cursor instance for explicit destructive confirmation.
@@ -229,6 +247,10 @@ impl ClientWorld {
             update,
         });
         self.inventory_moves.projected = Some(projected);
+        self.follow_slots(&Named::Slots(vec![
+            request.command.from,
+            request.command.to,
+        ]));
         // The move shows at once, before any update answers it.
         self.facts = self.facts.wrapping_add(1);
         self.reconsider(&before);
@@ -312,6 +334,12 @@ impl ClientWorld {
             self.inventory_moves.interrupted = false;
             self.inventory_moves.refused = false;
         }
+        // The result of a queued move changes nothing the view did not
+        // already show, unless something came between.
+        self.follow_slots(&match update {
+            Some(update) if apply && sequence.is_none() => Named::by(update),
+            _ => Named::Nothing,
+        });
         changes.inventory = true;
         self.refresh_item_hp();
         self.reconsider(&before);

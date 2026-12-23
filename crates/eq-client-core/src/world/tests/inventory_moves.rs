@@ -779,6 +779,75 @@ fn ordinary_pickup_results_allow_two_explicit_destroys_before_settlement() {
     }
 }
 
+/// What the player chose is that item, there, from the moment they saw it:
+/// the move's own result and its settling change nothing of it.
+#[test]
+fn an_item_choice_stands_until_its_own_slot_changes() {
+    let mut world = setup();
+    let mut item = world.inventory().items()[&InventorySlot(22)].clone();
+    item.bag_slots = 0;
+    item.stack_count = None;
+    let mut other = item.clone();
+    other.slot = InventorySlot(23);
+    let mut twin = item.clone();
+    twin.slot = InventorySlot::CURSOR;
+    let inventory = |world: &mut ClientWorld, update| {
+        game(world, WorldEvent::Inventory(update));
+    };
+    inventory(&mut world, InventoryUpdate::Snapshot(vec![item, other]));
+    let cursor = InventorySlot::CURSOR;
+    let before = world.choose_item(InventorySlot(22)).unwrap();
+    assert_eq!(world.choose_item(cursor), None);
+    let pickup = queue(&mut world, 22, 30);
+    assert!(!world.choice_stands(before));
+    let held = world.choose_item(cursor).unwrap();
+    let revision = world.inventory().revision();
+    let update = world
+        .worker_inventory()
+        .plan_move_for(crate::inventory::MoveRules::EqEmu, &pickup.command, actor())
+        .unwrap();
+    result(&mut world, &pickup, Some(update), None);
+    assert!(world.choice_stands(held));
+    inventory(&mut world, InventoryUpdate::Settled);
+    inventory(&mut world, InventoryUpdate::Remove(InventorySlot(23)));
+    assert_ne!(world.inventory().revision(), revision);
+    assert!(world.choice_stands(held));
+    // An equal item waiting behind it is another one once it moves up.
+    inventory(&mut world, InventoryUpdate::Cursor(vec![twin.clone()]));
+    assert!(world.choice_stands(held));
+    inventory(&mut world, InventoryUpdate::Remove(cursor));
+    assert_eq!(world.inventory().items()[&cursor], twin);
+    assert!(!world.choice_stands(held));
+    // So is one the server puts there, and the same one put back.
+    let held = world.choose_item(cursor).unwrap();
+    inventory(&mut world, InventoryUpdate::Set(vec![twin.clone()]));
+    assert!(!world.choice_stands(held));
+    let held = world.choose_item(cursor).unwrap();
+    queue(&mut world, 30, 22);
+    queue(&mut world, 22, 30);
+    assert_eq!(world.inventory().items()[&cursor], twin);
+    assert!(!world.choice_stands(held));
+    // Nothing chosen outlives its admission.
+    let held = world.choose_item(cursor).unwrap();
+    world.restart();
+    assert!(!world.choice_stands(held));
+    assert_eq!(world.choose_item(cursor), None);
+}
+
+#[test]
+fn a_bag_chosen_is_another_once_something_in_it_changes() {
+    let mut world = setup();
+    let bag = world.choose_item(InventorySlot(22)).unwrap();
+    let mut inside = world.inventory().items()[&InventorySlot(22)].clone();
+    inside.slot = InventorySlot(22).child(0).unwrap();
+    inside.bag_slots = 0;
+    game(
+        &mut world,
+        WorldEvent::Inventory(InventoryUpdate::Set(vec![inside])),
+    );
+    assert!(!world.choice_stands(bag));
+}
+
 #[test]
 fn a_removed_unknown_mass_cannot_use_the_lighter_visible_fall_fallback() {
     let mut world = setup();

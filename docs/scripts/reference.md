@@ -155,10 +155,11 @@ Click targets include `click("slot", 22)`, `click("spell_gem", 1)`, `click("hot_
 
 `click("destroy")` selects the whole cursor item or stack for destruction on P99
 and Titanium EQEmu. It opens the ordinary confirmation; `click("answer", "yes")`
-confirms that exact admission, inventory revision, item and quantity, while
-`click("answer", "no")` cancels. Any inventory change cancels consent. This first
-slice refuses populated containers, queued cursor items and unresolved inventory
-predictions. A sent destruction remains a local prediction until received
+confirms that exact admission, item and quantity, while
+`click("answer", "no")` cancels. Any change to that item cancels consent. This first
+slice refuses populated containers and queued cursor items. While the last move may
+still be refused, the question opens only once it has settled, up to a few
+seconds later. A sent destruction remains a local prediction until received
 inventory evidence arrives; scripts must not repeat it on an uncertain result.
 Coin destruction has no script action.
 

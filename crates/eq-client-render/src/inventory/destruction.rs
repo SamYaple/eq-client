@@ -1,6 +1,10 @@
 //! Destruction captures one exact cursor instance. Fast Item Destroy skips the item
 //! question. Scripts and physical clicks use the same validation and submission path.
 //!
+//! A press made while the last moves have yet to settle is kept, for that item alone,
+//! and carried out once they have ([`SETTLE_WAIT`]). The question that it opens stays
+//! while the item does.
+//!
 //! With coins on the cursor and no item, the same control destroys the coins
 //! (checklist 6.512), as the Titanium program's Destroy button does
 //! (`eqgame.exe` 0x517dc3 and 0x4be5fe, read R49-11):
@@ -26,13 +30,17 @@ use eq_client_core::{
     Capability, ClientCommand, Coins,
     inventory::{InventoryCommand, InventoryDestroy, InventorySlot},
     money::{Coin, CoinDestroy, CoinPlace},
-    world::ClientWorld,
+    world::{ClientWorld, ItemChoice},
 };
 use eq_client_core::{
     money::CoinCommand,
     stamp::{Stamp, Stamped},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long a press waits for moves to settle. The session gives the server
+/// 2 s to refuse a move, and 2 s more after a trade or a container closed.
+const SETTLE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -43,10 +51,40 @@ pub(crate) enum Action {
 
 #[derive(Default)]
 pub(super) struct Destruction {
-    selected: Option<Stamped<InventoryDestroy>>,
+    selected: Option<CursorItem>,
+    /// The item a press waits to ask about, and since when.
+    held: Option<(ItemChoice, Instant)>,
     /// The coins on the cursor the player was asked about, in this admission.
     coins: Option<CursorCoins>,
     pending: Option<(u64, u64)>,
+}
+
+/// The item on the cursor the player was asked about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CursorItem {
+    session_id: u64,
+    choice: ItemChoice,
+    item_id: u32,
+}
+
+impl CursorItem {
+    const fn question(self) -> Question {
+        Question::DestroyItem {
+            session_id: self.session_id,
+            choice: self.choice,
+            item_id: self.item_id,
+        }
+    }
+
+    /// The destroy the player agreed to, of the very item they were asked
+    /// about.
+    fn request(self, world: &ClientWorld) -> anyhow::Result<Stamped<InventoryDestroy>> {
+        anyhow::ensure!(
+            world.choice_stands(self.choice),
+            "The cursor item changed; select Destroy again"
+        );
+        world.prepare_cursor_destruction()
+    }
 }
 
 /// Coins on the cursor, frozen when the player is asked to destroy them.
@@ -165,13 +203,10 @@ impl Destruction {
     pub(super) const fn waiting(&self) -> bool {
         self.pending.is_some()
     }
-}
 
-fn question(request: &Stamped<InventoryDestroy>) -> Question {
-    Question::DestroyItem {
-        session_id: request.stamp.session_id,
-        revision: request.command.revision,
-        item_id: request.command.item.details.id,
+    /// Whether a press waits for moves to settle.
+    pub(super) const fn held(&self) -> bool {
+        self.held.is_some()
     }
 }
 
@@ -194,12 +229,52 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands) {
 
 impl InventoryState {
     fn cancel_destruction(&mut self, asked: &mut Asked) {
-        if let Some(request) = self.destruction.selected.take() {
-            asked.withdraw(question(&request));
+        self.destruction.held = None;
+        if let Some(item) = self.destruction.selected.take() {
+            asked.withdraw(item.question());
         }
         if let Some(coins) = self.destruction.coins.take() {
             asked.withdraw(coins.question());
         }
+    }
+
+    /// Keeps a press on Destroy for the item on the cursor. Pressing again
+    /// for the same item waits no longer than the first press does.
+    fn hold_destroy(&mut self, choice: ItemChoice, now: Instant) {
+        if self.destruction.held.is_none_or(|(held, _)| held != choice) {
+            self.destruction.held = Some((choice, now));
+        }
+        self.actions.auto_store = false;
+        self.actions.split = None;
+        self.actions.message = "Destroy waits for the last move to settle".into();
+    }
+
+    /// The press on Destroy kept, once the moves it waited for have settled
+    /// with its item still on the cursor. `closed` says the player left the
+    /// inventory window, which takes the press back.
+    fn held_destroy(&mut self, world: &ClientWorld, closed: bool, now: Instant) -> Option<Action> {
+        let (choice, since) = self.destruction.held?;
+        let stands = world.choice_stands(choice);
+        if !closed && stands && world.cursor_destruction_waits() {
+            if now.saturating_duration_since(since) < SETTLE_WAIT {
+                return None;
+            }
+            self.destruction.held = None;
+            self.refuse("The last move has not settled; press Destroy again".into());
+            self.revision = self.revision.wrapping_add(1);
+            return None;
+        }
+        self.destruction.held = None;
+        if closed || !stands {
+            self.actions.message = if closed {
+                String::new()
+            } else {
+                "Destroy canceled; the item on the cursor changed".into()
+            };
+            self.revision = self.revision.wrapping_add(1);
+            return None;
+        }
+        Some(Action::Select)
     }
 
     /// Asks about the coins on the cursor, where the server takes it.
@@ -292,11 +367,9 @@ impl InventoryState {
             return Ok(());
         }
         // An extra press is not consent for an item that arrives later.
-        // Keep the in-process command hold quiet and never replay it.
-        if self.destruction.pending.is_some()
-            || self.ground_drop.waiting()
-            || online.world().inventory_moves_pending()
-        {
+        // While the item itself is on its way out, say nothing and keep
+        // nothing.
+        if self.destruction.pending.is_some() || self.ground_drop.waiting() {
             return Ok(());
         }
         match action {
@@ -305,42 +378,37 @@ impl InventoryState {
                 if let Some(coins) = cursor_coins(online.world()) {
                     return self.ask_coin_destroy(coins, online, asked, now);
                 }
-                if !online
-                    .world()
-                    .inventory()
-                    .items()
-                    .contains_key(&InventorySlot::CURSOR)
-                {
+                let Some(choice) = online.world().choose_item(InventorySlot::CURSOR) else {
                     self.actions.message.clear();
                     return Ok(());
-                }
-                if !online
-                    .world()
-                    .inventory()
-                    .cursor_destruction_custody_known()
-                {
-                    self.actions.message.clear();
+                };
+                if online.world().cursor_destruction_waits() {
+                    self.hold_destroy(choice, now);
                     return Ok(());
                 }
                 let request = online.world().prepare_cursor_destruction()?;
-                asked.ask(question(&request), online.world(), now)?;
+                let item = CursorItem {
+                    session_id: request.stamp.session_id,
+                    choice,
+                    item_id: request.command.item.details.id,
+                };
+                asked.ask(item.question(), online.world(), now)?;
                 self.actions.auto_store = false;
                 self.actions.split = None;
                 self.actions.message.clear();
-                self.destruction.selected = Some(request);
+                self.destruction.selected = Some(item);
             }
             Action::Confirm => {
                 if let Some(coins) = self.destruction.coins.take() {
                     return self.confirm_coins(coins, online, outbox, asked);
                 }
-                let mut request = self
+                let item = self
                     .destruction
                     .selected
                     .take()
                     .context("Select Destroy cursor item first")?;
-                asked.withdraw(question(&request));
-                request.stamp.created = std::time::Instant::now();
-                online.world().check_cursor_destruction(&request)?;
+                asked.withdraw(item.question());
+                let request = item.request(online.world())?;
                 outbox.send(
                     online.world(),
                     ClientCommand::Inventory(
@@ -372,27 +440,28 @@ pub(crate) fn input(
     mut buttons: Query<(&Action, &mut Node)>,
     real: crate::real_clock::RealClock,
 ) {
-    // Any revision change cancels consent, even a same-definition replacement.
+    let closed = !shown.is_open(crate::windows::WindowId::Inventory)
+        || *escape == crate::escape::Escape::Inventory;
+    // Any change of the item cancels consent, even a same-definition replacement.
     let invalid = state
         .destruction
         .selected
-        .as_ref()
-        .is_some_and(|request| online.world().check_cursor_destruction(request).is_err())
+        .is_some_and(|item| item.request(online.world()).is_err())
         || state
             .destruction
             .coins
             .is_some_and(|coins| !coins.current(online.world()))
-        || !shown.is_open(crate::windows::WindowId::Inventory)
-        || *escape == crate::escape::Escape::Inventory;
+        || closed;
     if invalid && state.destruction.selecting() {
         state.cancel_destruction(&mut asked);
         state.actions.message =
             "Destroy confirmation canceled; select the current cursor item again".into();
         state.revision = state.revision.wrapping_add(1);
     }
-    let mut action = clicks.iter().next().copied();
-    let open = match (&state.destruction.selected, state.destruction.coins) {
-        (Some(request), _) => Some(question(request)),
+    let held = state.held_destroy(online.world(), closed, real.now());
+    let mut action = clicks.iter().next().copied().or(held);
+    let open = match (state.destruction.selected, state.destruction.coins) {
+        (Some(item), _) => Some(item.question()),
         (None, coins) => coins.map(CursorCoins::question),
     };
     if let Some(answer) = open.and_then(|question| asked.answer(question)) {

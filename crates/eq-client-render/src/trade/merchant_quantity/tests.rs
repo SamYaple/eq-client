@@ -150,12 +150,17 @@ fn merchant_quantity_partial_buy_and_sale_only_queue_exact_intent() {
 }
 
 #[test]
-fn merchant_quantity_stale_catalog_inventory_choice_and_admission_are_rejected() {
+fn a_changed_ware_item_choice_or_admission_is_rejected() {
     for cause in 0..5 {
         let (mut online, mut trade, outbox, rx) = fixture();
-        let selection = trade.quantity_selection(online.world()).unwrap();
+        let chosen = if cause == 1 {
+            Goods::Carried(23)
+        } else {
+            Goods::Ware(3)
+        };
+        let selection = choose(&mut trade, online.world(), chosen);
         let mut picker = InventoryState::default();
-        picker.select_merchant(selection, 20);
+        picker.select_merchant(selection, 5);
         match cause {
             0 => testing::news(
                 &mut online,
@@ -399,6 +404,115 @@ fn merchant_quantity_sale_can_select_the_remaining_received_stack() {
             ..
         }))
     ));
+}
+
+/// The merchant window and the quantity window as the client runs them.
+fn shop(online: OnlineState, trade: TradeState, outbox: Outbox) -> bevy::prelude::App {
+    use bevy::prelude::*;
+    let mut app = crate::testing::app();
+    app.insert_resource(online)
+        .insert_resource(trade)
+        .insert_resource(outbox)
+        .add_systems(
+            Update,
+            (crate::inventory::input, super::super::input).chain(),
+        );
+    app
+}
+
+/// What the shop was asked for: whether to buy, from which slot, how many.
+fn asked_for(rx: &Receiver<ClientCommand>) -> Vec<(bool, i32, u32)> {
+    rx.try_iter()
+        .filter_map(|command| match command {
+            ClientCommand::Merchant(Stamped { command, .. }) => Some(command),
+            _ => None,
+        })
+        .map(|command| match command {
+            MerchantCommand::Buy { slot, quantity, .. } => {
+                (true, i32::try_from(slot).unwrap(), quantity)
+            }
+            MerchantCommand::Sell { slot, quantity, .. } => (false, slot, quantity),
+            other @ MerchantCommand::Shop { .. } => panic!("a trade expected, got {other:?}"),
+        })
+        .collect()
+}
+
+/// The rest of the merchant's list still arrives, and the moves made before
+/// the shop opened settle, while the player chooses, presses and accepts.
+#[test]
+fn a_first_trade_goes_through_while_the_list_arrives_and_old_moves_settle() {
+    for chosen in [Goods::Ware(3), Goods::Carried(23)] {
+        let (online, mut trade, outbox, rx) = fixture();
+        choose(&mut trade, online.world(), chosen);
+        let mut app = shop(online, trade, outbox);
+        let mut slot = 9;
+        let mut meanwhile = |app: &mut bevy::prelude::App| {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            let mut other = online.world().merchant().unwrap().stock[&3].clone();
+            slot += 1;
+            other.slot = slot;
+            testing::news(
+                &mut online,
+                [WorldEvent::Merchant(MerchantUpdate::Item(Box::new(other)))],
+            );
+            testing::inventory(&mut online, InventoryUpdate::Settled);
+            app.update();
+        };
+        meanwhile(&mut app);
+        let (press, expected) = match chosen {
+            Goods::Ware(_) => (super::super::Action::BuyChosen, (true, 3, 2)),
+            Goods::Carried(_) => (super::super::Action::SellChosen, (false, 23, 2)),
+        };
+        click(&mut app, press);
+        meanwhile(&mut app);
+        assert!(app.world().resource::<InventoryState>().picking_merchant());
+        {
+            let mut picker = app.world_mut().resource_mut::<InventoryState>();
+            picker.clear_amount();
+            picker.type_digit(2);
+        }
+        meanwhile(&mut app);
+        click(&mut app, SplitAction::Confirm);
+        app.update();
+        assert_eq!(asked_for(&rx), [expected]);
+    }
+}
+
+/// A press that comes before the last move has its result waits for it, then
+/// trades that very item; a move refused meanwhile leaves nothing to trade.
+#[test]
+fn a_sale_pressed_while_its_item_still_moves_waits_for_the_move() {
+    use crate::inventory::move_testing;
+    for refused in [false, true] {
+        let (mut online, mut trade, outbox, rx) = fixture();
+        let mut one = online.world().inventory().items()[&InventorySlot(23)].clone();
+        one.stack_count = Some(1);
+        testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![one]));
+        let moves = [
+            (InventorySlot(23), InventorySlot::CURSOR),
+            (InventorySlot::CURSOR, InventorySlot(24)),
+        ]
+        .map(|route| move_testing::send(&mut online, (&outbox, &rx), route, None));
+        choose(&mut trade, online.world(), Goods::Carried(24));
+        let mut app = shop(online, trade, outbox);
+        click(&mut app, super::super::Action::SellChosen);
+        app.update();
+        assert_eq!(asked_for(&rx), [], "the item has yet to get there");
+        for request in &moves {
+            let mut online = app.world_mut().resource_mut::<OnlineState>();
+            move_testing::answer(&mut online, request, refused.then_some("refused"));
+        }
+        app.update();
+        app.update();
+        assert_eq!(
+            asked_for(&rx),
+            if refused {
+                vec![]
+            } else {
+                vec![(false, 24, 1)]
+            }
+        );
+    }
 }
 
 fn click<T: bevy::prelude::Component>(app: &mut bevy::prelude::App, action: T) {
@@ -1025,13 +1139,9 @@ fn a_buy_row_choice_matches_its_entry_not_an_unrelated_redraw() {
             }
         }
         assert_eq!(
-            selection.choice_current(&trade, online.world()),
+            selection.current(&trade, online.world()),
             matches!(cause, 0 | 1 | 6 | 7),
             "cause={cause}"
-        );
-        assert!(
-            !selection.current(&trade, online.world()),
-            "picker stamp must stay strict, cause={cause}"
         );
     }
 }
