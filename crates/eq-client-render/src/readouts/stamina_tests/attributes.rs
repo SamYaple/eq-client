@@ -41,18 +41,19 @@ fn dressed(level: u8, drunk: u32) -> OnlineState {
     });
     testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
     testing::news(&mut online, [WorldEvent::BuffSnapshot(vec![None; 25])]);
-    testing::news(
-        &mut online,
-        [WorldEvent::AdvancementAnswer(Admitted {
-            session_id: 2,
-            event: AdvancementAnswer::Updated {
-                updates: vec![Update::Selections(Some(Vec::new()))],
-            },
-        })],
-    );
+    advance(&mut online, vec![Update::Selections(Some(Vec::new()))]);
     testing::empty_carried_coins(&mut online);
     health(&mut online, 1000);
     online
+}
+
+/// Advancement news in [`dressed`]'s admission.
+fn advance(online: &mut OnlineState, updates: Vec<Update>) {
+    let news = Admitted {
+        session_id: 2,
+        event: AdvancementAnswer::Updated { updates },
+    };
+    testing::news(online, [WorldEvent::AdvancementAnswer(news)]);
 }
 
 /// The spell of [`row`] with another effect.
@@ -68,6 +69,34 @@ fn all(online: &OnlineState, names: &SpellNames) -> Vec<String> {
         .iter()
         .map(|&(kind, ..)| shown(online, names, kind))
         .collect()
+}
+
+/// The inventory preview's pictures stand for a real character's window, so
+/// none of its numbers is a guess.
+#[test]
+fn the_inventory_previews_character_has_every_number_known() {
+    let mut online = OnlineState::new(false);
+    testing::admit(
+        &mut online,
+        1,
+        crate::preview::character(eq_client_core::WorldPosition::default()),
+    );
+    testing::connect(&mut online, true);
+    testing::news(&mut online, crate::preview::standing(1, true));
+    let names = SpellNames::default();
+    assert_eq!(
+        all(&online, &names),
+        ["98", "100", "75", "80", "75", "75", "75"]
+    );
+    let world = online.world();
+    let load = crate::speed::display_load(world, &names);
+    let rest = [17, 18, 70, 24, 25]
+        .map(|kind| crate::readouts::read_label(world, None, load, kind, &names));
+    assert_eq!(rest, ["214", "268", "214/268", "7", "98"]);
+    // The resists, 25 and 15 before a Warrior's magic and the sword's 5, then
+    // the armor class and the attack.
+    let sums = [12, 13, 14, 15, 16, 22, 23].map(|kind| shown(&online, &names, kind));
+    assert_eq!(sums, ["15", "15", "25", "25", "36", "187", "274"]);
 }
 
 #[test]
@@ -183,6 +212,153 @@ fn drink_changes_each_attribute_as_the_program_does() {
 }
 
 #[test]
+fn a_berserk_warriors_strength_rises_until_drink_takes_its_place() {
+    let names = SpellNames::default();
+    for (drunk, calm, raging) in [(0, "51", "65"), (55, "51", "65"), (56, "52", "52")] {
+        let mut online = dressed(55, drunk);
+        testing::news(&mut online, [WorldEvent::Berserk(true)]);
+        assert_eq!(shown(&online, &names, 5), raging);
+        assert_eq!(
+            shown(&online, &names, 6),
+            if drunk == 56 { "63" } else { "62" }
+        );
+        testing::news(&mut online, [WorldEvent::Berserk(false)]);
+        assert_eq!(shown(&online, &names, 5), calm);
+    }
+}
+
+#[test]
+fn coin_purses_and_a_lightening_spell_take_weight_off() {
+    let mut online = dressed(55, 0);
+    let whole = |online: &OnlineState, names: &SpellNames| {
+        crate::speed::display_load(online.world(), names)
+            .unwrap()
+            .weight
+    };
+    testing::news(
+        &mut online,
+        [WorldEvent::Coins(eq_client_core::Coins {
+            copper: 4000,
+            ..Default::default()
+        })],
+    );
+    let sword = equipped(0, 0);
+    assert_eq!(whole(&online, &SpellNames::default()), 101);
+    let mut purse = equipped(0, 0);
+    purse.slot = InventorySlot(23);
+    purse.details.id = 17205;
+    purse.details.weight_tenths = 0;
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![sword, purse]));
+    assert_eq!(whole(&online, &SpellNames::default()), 51);
+    let buff = eq_client_core::Buff {
+        spell_id: 279,
+        caster_level: 55,
+        bard_modifier: 10,
+        effect_type: 2,
+        duration_ticks: 10,
+        counters: 0,
+        caster_id: 7,
+    };
+    testing::buffs(&mut online, [(0, buff)].into());
+    assert_eq!(whole(&online, &raising(221, 10)), 45);
+}
+
+#[test]
+fn a_number_is_green_above_what_the_player_has_of_their_own_and_red_below() {
+    use crate::resources::number;
+    use bevy::color::Color;
+    let grey = Color::srgb_u8(192, 192, 192);
+    let green = Color::srgb_u8(0, 255, 0);
+    let red = Color::srgb_u8(255, 0, 0);
+    let ink = |online: &OnlineState, names: &SpellNames, kind| {
+        number(online.world(), names, None, kind).unwrap().ink()
+    };
+    let none = SpellNames::default();
+    // The item raises strength; without it strength is the profile's own.
+    let mut online = dressed(55, 0);
+    assert_eq!(ink(&online, &none, 5), green);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(Vec::new()));
+    assert_eq!(ink(&online, &none, 5), grey);
+    // Drink lowers agility, and what it raises is green.
+    let mut drunk = dressed(55, 100);
+    testing::inventory(&mut drunk, InventoryUpdate::Snapshot(Vec::new()));
+    assert_eq!(ink(&drunk, &none, 8), red);
+    assert_eq!(ink(&drunk, &none, 6), green);
+    // Attack is raised by a buff, not by the item's own.
+    assert_eq!(ink(&online, &none, 23), grey);
+    let buff = eq_client_core::Buff {
+        spell_id: 279,
+        caster_level: 55,
+        bard_modifier: 10,
+        effect_type: 2,
+        duration_ticks: 10,
+        counters: 0,
+        caster_id: 7,
+    };
+    testing::buffs(&mut online, [(0, buff)].into());
+    assert_eq!(ink(&online, &raising(2, 30), 23), green);
+    assert_eq!(ink(&online, &raising(1, 30), 22), green);
+    // Each maximum's labels follow the effects that raise that maximum.
+    let maximum = |effect: Option<u32>, kind| {
+        let names = effect.map_or_else(SpellNames::default, |id| raising(id, 30));
+        crate::resources::maximum_ink(online.world(), &names, kind)
+    };
+    for (effects, kinds) in [
+        ([69, 0], &[18, 70][..]),
+        ([97, 15], &[125, 128]),
+        ([190, 189], &[127, 129]),
+    ] {
+        for &kind in kinds {
+            for effect in effects {
+                assert_eq!(maximum(Some(effect), kind), Some(green), "{kind}");
+            }
+            assert_eq!(maximum(None, kind), Some(grey), "{kind}");
+        }
+    }
+    assert_eq!(maximum(None, 17), None);
+    // Advancement colours the lone maximum of mana, not the combined label.
+    let mut advanced = rank(100, 0);
+    advanced.effects[0].id = 97;
+    let selection = Selection { id: 42, value: 1 };
+    let progress = eq_client_core::alternate_advancement::Progress {
+        experience: 165,
+        unspent: 2,
+        percentage: 100,
+    };
+    advance(
+        &mut online,
+        vec![
+            Update::Selections(Some(vec![selection])),
+            Update::Definition {
+                id: 42,
+                rank: Some(advanced),
+            },
+            Update::Progress(Some(progress)),
+        ],
+    );
+    // Its experience prints as a whole number out of 330.
+    assert_eq!(shown(&online, &none, 27), "50");
+    for (kind, ink) in [(125, green), (128, grey), (127, grey), (129, grey)] {
+        let found = crate::resources::maximum_ink(online.world(), &none, kind);
+        assert_eq!(found, Some(ink), "{kind}");
+    }
+}
+
+#[test]
+fn hit_points_are_marked_while_a_swapped_item_waits_for_its_answer() {
+    let doubtful = |online: &OnlineState| {
+        [17, 18, 70, 19, 125].map(|kind| crate::readouts::doubtful(online.world(), false, kind))
+    };
+    let mut online = dressed(55, 0);
+    assert_eq!(doubtful(&online), [false; 5]);
+    let item = equipped(0, 100);
+    testing::inventory(&mut online, InventoryUpdate::Prediction(vec![item.clone()]));
+    assert_eq!(doubtful(&online), [true, true, false, false, false]);
+    testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![item]));
+    assert_eq!(doubtful(&online), [false; 5]);
+}
+
+#[test]
 fn low_health_and_weight_over_strength_lower_agility_alone() {
     let names = SpellNames::default();
     let mut online = dressed(55, 0);
@@ -203,4 +379,61 @@ fn low_health_and_weight_over_strength_lower_agility_alone() {
     unknown.hp_percent = None;
     testing::admit(&mut online, 3, unknown);
     assert!(shown(&online, &names, 8).starts_with('~'));
+}
+
+/// A level 21 Rogue as Titanium's own inventory window showed it on `EQEmu`,
+/// which allows 84 in hand to hand and 130 in piercing where the program
+/// counts 66 and 110.
+#[test]
+fn the_armor_class_and_attack_match_the_programs_own_window() {
+    use crate::resources::number;
+    use eq_client_assets::skills::SkillCaps;
+    let mut online = state(0, 21, 0);
+    let mut player = online.world().player().unwrap().clone();
+    player.class = Some(9);
+    player.base_attributes = Some(BaseAttributes {
+        strength: 75,
+        stamina: 75,
+        dexterity: 115,
+        agility: 85,
+        wisdom: 75,
+        intelligence: 75,
+        charisma: 75,
+    });
+    let mut skills = vec![0; 100];
+    for (skill, value) in [(15, 105), (28, 84), (33, 105), (36, 130)] {
+        skills[skill] = value;
+    }
+    player.skills = Some(skills);
+    // What a stock server's profile gives every character.
+    player.titanium_environment =
+        crate::preview::character(eq_client_core::WorldPosition::default()).titanium_environment;
+    testing::admit(&mut online, 2, player);
+    testing::news(&mut online, [WorldEvent::BuffSnapshot(vec![None; 25])]);
+    advance(&mut online, vec![Update::Selections(Some(Vec::new()))]);
+    testing::empty_carried_coins(&mut online);
+    health(&mut online, 1000);
+    let caps = SkillCaps::testing(|class, skill, level| match (class, skill, level) {
+        (9, 28, 21) => 66,
+        (9, 36, 21) => 110,
+        _ => 105,
+    });
+    // A fishing pole, which counts as bare hands, then a dagger.
+    for (item_type, attack, uncapped) in [(36, "327", "~376"), (2, "446", "~500")] {
+        let mut held = equipped(0, 0);
+        held.rules.titanium_item_class = Some(0);
+        held.rules.item_type = item_type;
+        testing::inventory(&mut online, InventoryUpdate::Snapshot(vec![held]));
+        let text = |caps, kind| {
+            number(online.world(), &SpellNames::default(), caps, kind)
+                .unwrap()
+                .text()
+        };
+        assert_eq!(
+            [22, 23].map(|kind| text(Some(&caps), kind)),
+            ["302", attack]
+        );
+        // Without the program's caps the server's values count, marked.
+        assert_eq!([22, 23].map(|kind| text(None, kind)), ["~302", uncapped]);
+    }
 }

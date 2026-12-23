@@ -275,16 +275,18 @@ pub fn eqemu_equipment_by_level(
     }
     let rules = item.equipment?;
     if u32::from(level) < rules.required_level {
+        let raw = item.bonuses.unwrap_or_default();
+        let nothing = |value: Option<i32>| value.map(|_| 0);
         return Some(ScaledEquipment {
             bonuses: ItemBonuses {
-                fire_resistance: item
-                    .bonuses
-                    .and_then(|bonuses| bonuses.fire_resistance)
-                    .map(|_| 0),
-                cold_resistance: item
-                    .bonuses
-                    .and_then(|bonuses| bonuses.cold_resistance)
-                    .map(|_| 0),
+                fire_resistance: nothing(raw.fire_resistance),
+                cold_resistance: nothing(raw.cold_resistance),
+                disease_resistance: nothing(raw.disease_resistance),
+                poison_resistance: nothing(raw.poison_resistance),
+                magic_resistance: nothing(raw.magic_resistance),
+                armor_class: nothing(raw.armor_class),
+                avoidance: nothing(raw.avoidance),
+                attack: nothing(raw.attack),
                 ..ItemBonuses::default()
             },
             worn: None,
@@ -298,6 +300,14 @@ pub fn eqemu_equipment_by_level(
             stamina: scale(raw.stamina),
             fire_resistance: raw.fire_resistance.map(scale),
             cold_resistance: raw.cold_resistance.map(scale),
+            disease_resistance: raw.disease_resistance.map(scale),
+            poison_resistance: raw.poison_resistance.map(scale),
+            magic_resistance: raw.magic_resistance.map(scale),
+            armor_class: raw.armor_class.map(scale),
+            avoidance: raw.avoidance.map(scale),
+            attack: raw.attack.map(scale),
+            // A percentage of the skill, which no level scales.
+            skill_modifier: raw.skill_modifier,
             agility: scale(raw.agility),
             dexterity: scale(raw.dexterity),
             charisma: scale(raw.charisma),

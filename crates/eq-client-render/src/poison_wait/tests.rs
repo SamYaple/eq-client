@@ -59,6 +59,11 @@ fn online(capabilities: Vec<Capability>, holds_aa: bool) -> OnlineState {
         zone_id: 27,
         base_fire_resistance: 25,
         base_cold_resistance: 25,
+        base_magic_resistance: 25,
+        base_disease_resistance: 15,
+        base_poison_resistance: 15,
+        base_armor_class: 0,
+        base_attack: 0,
         has_alternate_advancement: holds_aa,
     });
     let mut online = OnlineState::new(true);

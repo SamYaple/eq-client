@@ -229,6 +229,8 @@ impl ClientWorld {
             update,
         });
         self.inventory_moves.projected = Some(projected);
+        // The move shows at once, before any update answers it.
+        self.facts = self.facts.wrapping_add(1);
         self.reconsider(&before);
         if request.command.from.is_in_trade() || request.command.to.is_in_trade() {
             self.reset_trade_acceptance();

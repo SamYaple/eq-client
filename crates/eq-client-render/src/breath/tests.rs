@@ -348,6 +348,11 @@ fn ignore_environmental_damage_withholds_drowning_and_lava_on_a_p99_session() {
         zone_id: 27,
         base_fire_resistance: 25,
         base_cold_resistance: 25,
+        base_magic_resistance: 25,
+        base_disease_resistance: 15,
+        base_poison_resistance: 15,
+        base_armor_class: 0,
+        base_attack: 0,
         has_alternate_advancement: false,
     });
     testing::enter_with(

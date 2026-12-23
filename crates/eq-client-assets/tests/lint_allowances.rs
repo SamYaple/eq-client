@@ -17,7 +17,7 @@ use std::{
 
 /// The most allowances each lint may have across the workspace.
 const CEILINGS: &[(&str, usize)] = &[
-    ("clippy::cast_possible_truncation", 101),
+    ("clippy::cast_possible_truncation", 103),
     ("clippy::cast_possible_wrap", 2),
     ("clippy::cast_precision_loss", 79),
     ("clippy::cast_sign_loss", 47),

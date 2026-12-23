@@ -101,12 +101,15 @@ impl ClientWorld {
 
     /// Inventory presentation only, including an explicitly provisional
     /// carried-move endpoint. Never use this result for movement or custody.
+    /// `lightened` is what the player's effects take off a load, in percent
+    /// (effect 221), which Titanium's own sum counts.
     ///
     /// # Errors
     /// Keeps admission, missing coins, stale inventory and unsupported histories
     /// unavailable instead of guessing their load.
     pub fn display_weight(
         &self,
+        lightened: i64,
     ) -> Result<crate::inventory::DisplayWeight, eq_network_game::movement::SpeedInputUnavailable>
     {
         use eq_network_game::{
@@ -118,7 +121,7 @@ impl ClientWorld {
         if crate::generations::dialect(self.generation()).display_weight_read {
             let coins = self.carried_coin_count().ok_or(Missing::Coins)?;
             self.inventory()
-                .titanium_display_weight_tenths(coins)
+                .titanium_display_weight(coins, lightened)
                 .map_err(|reason| match reason {
                     WeightUnavailable::Prediction => Missing::Prediction,
                     WeightUnavailable::Inventory
@@ -128,10 +131,19 @@ impl ClientWorld {
         } else {
             self.movement_weight()
                 .map(|tenths| crate::inventory::DisplayWeight {
+                    whole: u16::try_from(tenths / 10)
+                        .unwrap_or(u16::MAX)
+                        .min(eq_network_game::inventory::MAX_CARRIED_WEIGHT),
                     tenths,
                     forecasted: false,
                 })
         }
+    }
+
+    /// Whether the server said the player, a warrior, is berserk.
+    #[must_use]
+    pub const fn berserk(&self) -> bool {
+        self.berserk
     }
 
     pub(super) fn carried_coin_count(&self) -> Option<u64> {
@@ -987,6 +999,13 @@ impl ClientWorld {
     #[must_use]
     pub fn hit_points(&self) -> Option<(u32, u32)> {
         self.vitals.hit_points(self.dying.dead())
+    }
+
+    /// Whether [`Self::hit_points`] is surely right: false while what the worn
+    /// items add to it is still in doubt, as just after a swap.
+    #[must_use]
+    pub const fn hit_points_settled(&self) -> bool {
+        self.vitals.item_hp_settled
     }
 
     /// Signed HP and maximum for Titanium's current HP text. Other

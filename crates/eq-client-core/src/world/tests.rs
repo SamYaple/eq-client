@@ -1282,6 +1282,27 @@ fn the_server_placing_the_player_says_where() {
 }
 
 #[test]
+fn every_update_but_a_movement_gives_the_facts_a_new_revision() {
+    let mut world = admitted();
+    let before = world.facts_revision();
+    let moved = WorldEvent::Position {
+        spawn_id: 5,
+        position: WorldPosition::default(),
+        velocity: [0.0; 3],
+        forward: 0.0,
+        turn: 0.0,
+    };
+    game(&mut world, moved);
+    assert_eq!(world.facts_revision(), before);
+    game(&mut world, WorldEvent::Mana(3));
+    let after = world.facts_revision();
+    assert_ne!(after, before);
+    // A new session never comes back to a revision already given.
+    world.restart();
+    assert!(world.facts_revision().0 > after.0);
+}
+
+#[test]
 fn a_spawn_sent_again_starts_over_with_a_new_revision() {
     let mut world = admitted();
     game(
@@ -2558,6 +2579,30 @@ fn shown_hp_adds_back_what_equipped_items_give() {
     // Another spawn's report is not the player's.
     assert!(game(&mut world, hit_points(5, 1, 2)).ignored());
     assert_eq!(world.hit_points(), Some((0, 150)));
+}
+
+#[test]
+fn a_swapped_item_counts_in_the_shown_hp_at_once_and_is_settled_by_its_answer() {
+    use crate::inventory::{InventorySlot, InventoryUpdate::Prediction};
+    let mut world = admitted();
+    let mut packed = chest();
+    packed.slot = InventorySlot(22);
+    game(&mut world, inventory(vec![packed.clone()]));
+    game(&mut world, hit_points(9, 150, 150));
+    assert_eq!(world.hit_points(), Some((150, 150)));
+    assert!(world.hit_points_settled());
+    for (items, shown) in [(vec![chest()], 250), (vec![packed], 150)] {
+        game(&mut world, WorldEvent::Inventory(Prediction(items.clone())));
+        assert_eq!(world.hit_points(), Some((shown, shown)));
+        // The server's report of the swap comes before the swap is settled.
+        game(&mut world, hit_points(9, 150, 150));
+        assert_eq!(world.hit_points(), Some((shown, shown)));
+        assert!(!world.hit_points_settled());
+        assert_eq!(world.counted_hit_points(), None);
+        game(&mut world, inventory(items));
+        assert_eq!(world.hit_points(), Some((shown, shown)));
+        assert!(world.hit_points_settled());
+    }
 }
 
 #[test]
@@ -4424,7 +4469,10 @@ fn a_local_camp_deadline_keeps_its_destination_and_unconfirmed_evidence() {
 #[test]
 fn item_definitions_last_for_the_admission() {
     let mut world = admitted();
-    game(&mut world, WorldEvent::ItemDetails(chest().details));
+    game(
+        &mut world,
+        WorldEvent::ItemDetails(Box::new(chest().details)),
+    );
     assert_eq!(world.item(1).map(|item| item.name.as_str()), Some("Chest"));
     game(&mut world, entered(2));
     assert!(world.item(1).is_none());

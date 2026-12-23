@@ -91,25 +91,25 @@ fn inventory_weight_labels_expose_pending_load_without_fabricating_capacity() {
     );
     let names = crate::spellbook::SpellNames::default();
     let load = crate::speed::display_load(online.world(), &names);
-    assert_eq!(label_text(online.world(), None, load, 24, &names), "16");
+    assert_eq!(read_label(online.world(), None, load, 24, &names), "16");
     into.stack_count = Some(5);
     testing::inventory(&mut online, InventoryUpdate::Prediction(vec![bag, into]));
     let load = crate::speed::display_load(online.world(), &names);
     assert!(load.unwrap().forecasted);
-    assert_eq!(label_text(online.world(), None, load, 24, &names), "6");
+    assert_eq!(read_label(online.world(), None, load, 24, &names), "6");
     // The limit is the strength line's value, marked as it is.
-    assert_eq!(label_text(online.world(), None, load, 5, &names), "~80");
-    assert_eq!(label_text(online.world(), None, load, 25, &names), "~80");
+    assert_eq!(read_label(online.world(), None, load, 5, &names), "~80");
+    assert_eq!(read_label(online.world(), None, load, 25, &names), "~80");
     testing::news(&mut online, [innate_strength()]);
     let load = crate::speed::display_load(online.world(), &names);
-    assert_eq!(label_text(online.world(), None, load, 5, &names), "~82");
-    assert_eq!(label_text(online.world(), None, load, 25, &names), "~82");
+    assert_eq!(read_label(online.world(), None, load, 5, &names), "~82");
+    assert_eq!(read_label(online.world(), None, load, 25, &names), "~82");
     assert_eq!(load.unwrap().capacity, Some(82));
     assert!(online.world().movement_weight().is_err());
     testing::inventory(&mut online, InventoryUpdate::Invalidated);
     let load = crate::speed::display_load(online.world(), &names);
-    assert_eq!(label_text(online.world(), None, load, 24, &names), "");
-    assert_eq!(label_text(online.world(), None, load, 25, &names), "~82");
+    assert_eq!(read_label(online.world(), None, load, 24, &names), "");
+    assert_eq!(read_label(online.world(), None, load, 25, &names), "~82");
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn the_limit_stays_while_a_worn_item_moves() {
         testing::inventory(&mut online, update);
         let load = crate::speed::display_load(online.world(), &names);
         for kind in [5, 25] {
-            assert_eq!(label_text(online.world(), None, load, kind, &names), limit);
+            assert_eq!(read_label(online.world(), None, load, kind, &names), limit);
         }
     }
 }

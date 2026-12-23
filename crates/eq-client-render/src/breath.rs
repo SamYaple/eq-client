@@ -6,7 +6,9 @@ mod lava;
 mod modifiers;
 #[cfg(test)]
 mod motion_tests;
-mod resists;
+pub(crate) mod resists;
+
+pub(crate) use modifiers::race as shown_race;
 
 use crate::{
     Player,

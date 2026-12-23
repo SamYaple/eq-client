@@ -8,7 +8,7 @@ fn label_text(
     load: Option<(u16, Option<u32>)>,
     kind: u32,
 ) -> String {
-    crate::readouts::label_text(
+    crate::readouts::read_label(
         world,
         estimate,
         load.map(|(weight, capacity)| crate::speed::DisplayLoad {
@@ -2538,6 +2538,10 @@ fn gauges_and_labels_show_what_their_numbers_say() {
     assert_eq!(label_text(world, Some((100, 100)), None, 20), "50");
     assert_eq!(label_text(world, Some((100, 100)), None, 21), "25");
     assert_eq!(label_text(world, None, None, 20), "0");
+    // Mana over its maximum in one label, and alone while that is unknown.
+    assert_eq!(label_text(world, Some((100, 100)), None, 128), "50/100");
+    assert_eq!(label_text(world, None, None, 128), "50");
+    assert_eq!(label_text(world, Some((100, 100)), None, 129), "25/100");
     // What the player carries. What they can carry is their strength.
     assert_eq!(label_text(world, None, Some((123, Some(150))), 24), "123");
     assert_eq!(

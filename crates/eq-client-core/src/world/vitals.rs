@@ -4,7 +4,7 @@
 use crate::{
     ItemHitPoints, PlayerState,
     inventory::Inventory,
-    resources::{eqemu_equipped_modifiers, eqemu_item_hit_points},
+    resources::{eqemu_current_equipment, eqemu_equipped_modifiers, eqemu_item_hit_points},
 };
 
 /// The player's own HP as the server last reported it.
@@ -58,6 +58,9 @@ pub struct Vitals {
     pub reported_hp: Option<ReportedHp>,
     /// HP the equipped items add, as last worked out.
     pub item_hp: Option<i64>,
+    /// Whether [`Self::item_hp`] is surely what the server counts: every worn
+    /// item is read, and no change to them still waits for its answer.
+    pub item_hp_settled: bool,
     /// Successfully submitted Titanium environmental damage since the last
     /// own-HP report. This local counter is separate from received HP facts.
     pub local_hp_damage: u64,
@@ -133,38 +136,23 @@ impl Vitals {
     }
 
     /// Works out what equipped items add again once a report has come, as
-    /// every report leaves it out of at least its current, keeping the last
-    /// figure when the inventory cannot tell, as a gear change alone brings
-    /// no new report. Returns whether it changed.
+    /// every report leaves it out of at least its current, and a gear change
+    /// alone brings no new report. The items worn now count at once, as the
+    /// program counts those it holds (0x4212b3): the server's report of a
+    /// swap comes before the swap is settled here. The last figure stays
+    /// while the inventory is out of date. Returns whether it changed.
     pub(super) fn refresh_item_hp(&mut self, player: &PlayerState, inventory: &Inventory) -> bool {
         if self.reported_hp.is_none() {
             return false;
         }
-        let Some(items) = item_hit_points(player, inventory) else {
+        let settled = item_hit_points(player, inventory);
+        self.item_hp_settled = settled.is_some();
+        let Some(items) = settled.or_else(|| worn_hit_points(player, inventory)) else {
             return false;
         };
         let changed = self.item_hp != Some(items);
         self.item_hp = Some(items);
         changed
-    }
-}
-
-impl Vitals {
-    /// One line for the own-vitals debug log: the server's report as it came,
-    /// the item HP the client adds back, and what the client then shows, so a
-    /// recorded run tells a server's change from the client's.
-    pub(super) fn hp_report_line(&self, dead: bool) -> Option<String> {
-        let report = self.reported_hp?;
-        let items = self
-            .item_hp
-            .map_or_else(|| "unknown".to_owned(), |items| items.to_string());
-        let (current, maximum) = self.hit_points(dead)?;
-        let percent = percent((current, maximum))
-            .map_or_else(|| "none".to_owned(), |percent| percent.to_string());
-        Some(format!(
-            "reported {}/{} ({:?}), item hp {items}, shown {current}/{maximum} ({percent}%)",
-            report.current, report.maximum, report.items
-        ))
     }
 }
 
@@ -187,6 +175,18 @@ fn item_hit_points(player: &PlayerState, inventory: &Inventory) -> Option<i64> {
     )
     .ok()?;
     Some(eqemu_item_hit_points(&equipment))
+}
+
+/// HP the items worn now add, whatever the inventory still waits to hear.
+/// One that can't be read is left out. None while the inventory is missing or
+/// out of date.
+fn worn_hit_points(player: &PlayerState, inventory: &Inventory) -> Option<i64> {
+    if !inventory.received() || inventory.stale() {
+        return None;
+    }
+    let level = u16::from(player.level);
+    let worn = eqemu_current_equipment(inventory, player.class?, player.race, level);
+    Some(eqemu_item_hit_points(&worn.items))
 }
 
 #[cfg(test)]
@@ -224,24 +224,6 @@ mod tests {
         };
         assert_eq!(unknown.hit_points(false), Some((50, 100)));
         assert_eq!(Vitals::default().hit_points(false), None);
-    }
-
-    #[test]
-    fn the_hp_log_line_keeps_the_report_apart_from_what_is_shown() {
-        use ItemHitPoints::LeftOut;
-        assert_eq!(
-            reported(50, 100, LeftOut).hp_report_line(false).as_deref(),
-            Some("reported 50/100 (LeftOut), item hp 25, shown 75/125 (60%)")
-        );
-        let unknown = Vitals {
-            item_hp: None,
-            ..reported(-3, 0, LeftOut)
-        };
-        assert_eq!(
-            unknown.hp_report_line(false).as_deref(),
-            Some("reported -3/0 (LeftOut), item hp unknown, shown 0/0 (none%)")
-        );
-        assert_eq!(Vitals::default().hp_report_line(false), None);
     }
 
     #[test]

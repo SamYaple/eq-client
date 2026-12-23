@@ -329,3 +329,21 @@ fn scheduled_estimate_clears_on_disconnect_and_when_rules_are_disabled() {
     app.update();
     assert_eq!(app.world().resource::<HudState>().resource_estimate, None);
 }
+
+#[test]
+fn the_logged_inputs_hold_what_the_maxima_come_from() {
+    let online = known(player());
+    let inputs = |online: &OnlineState| {
+        log::Inputs::of(online.world(), &SpellNames::default()).map(|inputs| format!("{inputs:?}"))
+    };
+    let before = inputs(&online).unwrap();
+    assert!(before.contains("class: Some(2), level: 1"), "{before}");
+    assert!(before.contains("(115, true)"), "{before}");
+    assert!(before.contains("hit_points: Some(1000)"), "{before}");
+
+    // A level makes them differ, so it is worth a line.
+    let mut risen = player();
+    risen.level = 2;
+    assert_ne!(inputs(&known(risen)).unwrap(), before);
+    assert!(inputs(&OnlineState::new(true)).is_none());
+}

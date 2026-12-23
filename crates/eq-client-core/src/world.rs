@@ -44,6 +44,7 @@ mod notice;
 mod pet_buffs;
 mod phase;
 mod place;
+mod pools;
 mod popup;
 mod raid;
 mod read;
@@ -305,6 +306,8 @@ pub struct ClientWorld {
     rules: ruleset::Ruleset,
     /// The last revision given to a spawn, which never repeats.
     revision: u64,
+    /// How many changes the facts may have had, which never goes back.
+    facts: u64,
     /// The last count given to a spawn's motion, which never repeats.
     motion_count: u64,
     /// Revisions of independently projected lists, retained across restarts.
@@ -388,6 +391,8 @@ pub struct ClientWorld {
     wallet: crate::money::Wallet,
     /// Cursor receipt is independent of the bank balance, which is not carried.
     known_cursor_coins: Option<crate::Coins>,
+    /// The server's word that the player is berserk, for this admission.
+    berserk: bool,
     /// How fed and watered the player is, as the server last said.
     nourishment: Option<crate::food::Nourishment>,
     casting: Casting,
@@ -415,9 +420,33 @@ impl ClientWorld {
         &self.point_purchases
     }
 
+    /// What tells one state of the player's facts from the next: it differs
+    /// after every update but a movement and after an item move the player
+    /// queues, so a sum over gear, buffs, skills and the like holds while it
+    /// stays the same.
+    #[must_use]
+    pub const fn facts_revision(&self) -> (u64, u64) {
+        (self.facts, self.buffs.revision())
+    }
+
     /// Applies one update from the session and says what a front end must redo.
     /// The installed client's spell data tells lasting effects from instant ones.
     pub fn apply(
+        &mut self,
+        update: &WorldUpdate,
+        now: Instant,
+        spells: &dyn SpellCatalog,
+    ) -> Changes {
+        let before = self.shown_pools();
+        if !matches!(update, WorldUpdate::Game(WorldEvent::Position { .. })) {
+            self.facts = self.facts.wrapping_add(1);
+        }
+        let changes = self.take_update(update, now, spells);
+        self.log_update(before, update);
+        changes
+    }
+
+    fn take_update(
         &mut self,
         update: &WorldUpdate,
         now: Instant,
@@ -532,6 +561,7 @@ impl ClientWorld {
             chosen: std::mem::take(&mut self.chosen),
             generation: self.generation,
             revision: self.revision,
+            facts: self.facts.wrapping_add(1),
             motion_count: self.motion_count,
             spellbook: self.spellbook.restarted(),
             skills_revision: self.skills_revision.wrapping_add(1),
@@ -555,9 +585,11 @@ impl ClientWorld {
     /// replaces what is left. Without a report there is nothing to take it
     /// from.
     pub fn spend_endurance(&mut self, cost: u32) {
+        let before = self.shown_pools();
         if let Some(endurance) = self.vitals.endurance.as_mut() {
             *endurance = endurance.saturating_sub(cost);
         }
+        self.log_pools(before, pools::Cause::Own("Jump"));
     }
 
     /// Whether the player camped to the desktop, once: a front end ends the
@@ -993,7 +1025,7 @@ impl ClientWorld {
 
             // Nothing here shows the world's other rules, its chat server,
             // or the rest of the zone header. Nor does it apply charm or other server
-            // control or spin players. Berserk remains informational; raw stun durations
+            // control or spin players; raw stun durations
             // are interpreted by the session's OwnStun. The target
             // the server sets and whom it targets, a quest's ding, a
             // sacrifice offer wait for their front ends too; until
@@ -1014,7 +1046,6 @@ impl ClientWorld {
             | WorldEvent::ServerTick(_)
             | WorldEvent::Stun(_)
             | WorldEvent::Controlled(_)
-            | WorldEvent::Berserk(_)
             | WorldEvent::Spun
             | WorldEvent::Target(_)
             | WorldEvent::TargetOfTarget(_)
@@ -1230,15 +1261,8 @@ impl ClientWorld {
                 self.casting.active_discipline = discipline.map_or(Active::Inactive, Active::EqMac);
             }
             WorldEvent::DisciplineAnswer(answer) => self.discipline_answer(answer, news),
-            WorldEvent::Mana(mana) => {
-                tracing::debug!(target: "eq_client_core::vitals", "Own mana reported {mana}");
-                self.vitals.mana = Some(*mana);
-            }
+            WorldEvent::Mana(mana) => self.vitals.mana = Some(*mana),
             WorldEvent::Resources { mana, endurance } => {
-                tracing::debug!(
-                    target: "eq_client_core::vitals",
-                    "Own mana and endurance reported {mana}, {endurance}"
-                );
                 self.vitals.mana = Some(*mana);
                 self.vitals.endurance = Some(*endurance);
             }
@@ -1266,7 +1290,7 @@ impl ClientWorld {
                 self.reconsider(&before);
             }
             WorldEvent::InventoryAnswer(answer) => self.inventory_answer(answer, news),
-            WorldEvent::ItemDetails(item) => self.items.insert(item.clone()),
+            WorldEvent::ItemDetails(item) => self.items.insert(item.as_ref().clone()),
             // The session keeps the coins and says where they are.
             WorldEvent::Coins(coins) => {
                 self.wallet.purse = Some(*coins);
@@ -1316,6 +1340,7 @@ impl ClientWorld {
 
             // The player's abilities.
             WorldEvent::AbilitiesOffered(offered) => self.abilities.offer(offered),
+            WorldEvent::Berserk(berserk) => self.berserk = *berserk,
             WorldEvent::SkillReady(skill) => self.skill_ready(*skill),
             WorldEvent::KnightAnswer(answer) => self.knight_answer(answer, news, now),
             WorldEvent::AbilityAnswer(answer) => self.ability_answer(answer, now, news),
@@ -1870,6 +1895,7 @@ impl ClientWorld {
                 self.forget_admission();
                 self.wallet = crate::money::Wallet::default();
                 self.known_cursor_coins = None;
+                self.berserk = false;
                 self.nourishment = None;
                 // The server sends the inventory again after each admission.
                 self.inventory = Inventory::default();
@@ -1888,6 +1914,7 @@ impl ClientWorld {
                 self.inventory = Inventory::default();
                 self.wallet = crate::money::Wallet::default();
                 self.known_cursor_coins = None;
+                self.berserk = false;
                 self.abilities.forget();
                 self.nourishment = None;
                 self.spellbook.forget_book();

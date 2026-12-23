@@ -84,9 +84,9 @@ impl Heat {
         }
         let (player, hazard) = player.zip(hazard)?;
         let profile = player.titanium_environment?;
-        let resist = match hazard {
-            LiquidHazard::Lava => Resist::Fire,
-            LiquidHazard::Cold => Resist::Cold,
+        let (resist, name) = match hazard {
+            LiquidHazard::Lava => (Resist::Fire, "fire"),
+            LiquidHazard::Cold => (Resist::Cold, "cold"),
             LiquidHazard::Drowning | LiquidHazard::ZoneHeat => return None,
         };
         let total = resists::total(world, spells, (player, profile), resist);
@@ -97,17 +97,14 @@ impl Heat {
             // Labelled departure `unread-resist-left-out`: counted by what
             // is missing.
             eq_client_core::gaps::unshown(&format!(
-                "hazard reported by an incomplete {} total ({})",
-                match resist {
-                    Resist::Fire => "fire",
-                    Resist::Cold => "cold",
-                },
+                "hazard reported by an incomplete {name} total ({})",
                 why.name()
             ));
         }
-        let amount = match resist {
-            Resist::Fire => lava_damage(profile.zone_id, total.amount),
-            Resist::Cold => cold_damage(total.amount),
+        let amount = if resist == Resist::Fire {
+            lava_damage(profile.zone_id, total.amount)
+        } else {
+            cold_damage(total.amount)
         }?;
         Some((hazard, amount))
     }
@@ -143,6 +140,11 @@ mod tests {
             zone_id: 27,
             base_fire_resistance: 25,
             base_cold_resistance: 25,
+            base_magic_resistance: 25,
+            base_disease_resistance: 15,
+            base_poison_resistance: 15,
+            base_armor_class: 0,
+            base_attack: 0,
             has_alternate_advancement: false,
         });
         testing::admit(&mut online, 5, player);
@@ -224,6 +226,11 @@ mod tests {
             zone_id: 27,
             base_fire_resistance: 25,
             base_cold_resistance: cold,
+            base_magic_resistance: 25,
+            base_disease_resistance: 15,
+            base_poison_resistance: 15,
+            base_armor_class: 0,
+            base_attack: 0,
             has_alternate_advancement: false,
         });
         testing::enter_with(&mut online, 5, player, None, capabilities);

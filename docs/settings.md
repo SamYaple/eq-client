@@ -191,6 +191,15 @@ world accepted the event, the renderer found its actor and installed definition,
 and the particle mesh became visible. A missing trace line alone cannot establish
 what the server sent.
 
+To see where your hit points, mana and endurance come from, start the client
+with `RUST_LOG=info,eq_pools=debug`. `Own pools message` is one message from
+the server: the numbers as received, and those shown before and after it.
+`Own pools changed` is a shown number that changed for another reason, such as
+a jump, damage or an item, which `reason` names. `Own pool inputs` lists what the
+maxima are worked out from, whenever any of it changes: your class, level,
+attributes and what items, spells and alternate advancement add. The lines hold
+no names. Off by default.
+
 Display → Advanced uses the installed skin's layout. Actor Clip Plane hides distant actors and their names without unloading them. Shadows enables sun shadows on the scene, and Shadow Clip Plane controls how far the sun's shadow cascades extend. Sky Reflection Size and Sky Reflection Update Interval control the directional texture used by Better Water. The size applies on the next zone admission, as the Advanced dialog indicates. Use Advanced Lighting controls the original-style placed and carried light passes on native interior surfaces, and the zone's light on characters. Rich Lighting has its own controls.
 
 General → Font lists locally installed families. Select one and press Accept to apply it to client UI text. Choose Client default to restore the installation's usual face.

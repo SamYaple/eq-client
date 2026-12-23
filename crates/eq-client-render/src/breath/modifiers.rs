@@ -154,7 +154,7 @@ fn spell(
 }
 
 /// The race the player is shown as now.
-pub(super) fn race(world: &ClientWorld, player: &PlayerState) -> u32 {
+pub(crate) fn race(world: &ClientWorld, player: &PlayerState) -> u32 {
     world
         .spawn(player.spawn_id)
         .map_or(player.race, |spawn| spawn.state.race)
@@ -253,6 +253,11 @@ mod tests {
             zone_id: 27,
             base_fire_resistance: 25,
             base_cold_resistance: 25,
+            base_magic_resistance: 25,
+            base_disease_resistance: 15,
+            base_poison_resistance: 15,
+            base_armor_class: 0,
+            base_attack: 0,
             has_alternate_advancement: false,
         });
         let mut online = OnlineState::new(true);
@@ -367,6 +372,11 @@ mod tests {
             zone_id: 27,
             base_fire_resistance: 0,
             base_cold_resistance: 25,
+            base_magic_resistance: 25,
+            base_disease_resistance: 15,
+            base_poison_resistance: 15,
+            base_armor_class: 0,
+            base_attack: 0,
             has_alternate_advancement: false,
         });
         let mut online = OnlineState::new(true);

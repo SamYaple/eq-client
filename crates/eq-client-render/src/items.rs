@@ -801,7 +801,7 @@ mod tests {
         receiver.try_recv().unwrap();
         testing::news(
             &mut online,
-            [eq_client_core::WorldEvent::ItemDetails(item(42))],
+            [eq_client_core::WorldEvent::ItemDetails(Box::new(item(42)))],
         );
         state.observe(online.world(), Instant::now());
         state
@@ -834,7 +834,7 @@ mod tests {
         assert_eq!(state.status, "");
         testing::news(
             &mut online,
-            [eq_client_core::WorldEvent::ItemDetails(item(43))],
+            [eq_client_core::WorldEvent::ItemDetails(Box::new(item(43)))],
         );
         state.observe(online.world(), Instant::now());
         assert_eq!(state.inspection(), Some((42, true)));
@@ -871,7 +871,7 @@ mod tests {
         receiver.try_recv().unwrap();
         testing::news(
             &mut online,
-            [eq_client_core::WorldEvent::ItemDetails(item(42))],
+            [eq_client_core::WorldEvent::ItemDetails(Box::new(item(42)))],
         );
         state.observe(online.world(), Instant::now());
         assert!(online.world().item(42).is_some());
@@ -1066,7 +1066,7 @@ mod tests {
         answer.name = "Synthetic blade".into();
         crate::online::testing::news(
             &mut app.world_mut().resource_mut::<OnlineState>(),
-            [eq_client_core::WorldEvent::ItemDetails(answer)],
+            [eq_client_core::WorldEvent::ItemDetails(Box::new(answer))],
         );
         app.update();
         let state = app.world().resource::<ItemState>();

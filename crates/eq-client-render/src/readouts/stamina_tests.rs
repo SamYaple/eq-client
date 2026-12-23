@@ -66,7 +66,7 @@ fn state(stamina: i32, level: u8, drunk: u32) -> OnlineState {
 }
 
 fn shown(online: &OnlineState, names: &SpellNames, kind: u32) -> String {
-    super::label_text(online.world(), None, None, kind, names)
+    super::read_label(online.world(), None, None, kind, names)
 }
 
 fn equipped(stamina: i32, hp: i32) -> InventoryItem {

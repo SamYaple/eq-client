@@ -395,6 +395,19 @@ fn successive_moves_project_before_replies_and_results_never_apply_twice() {
 }
 
 #[test]
+fn a_queued_move_gives_the_facts_a_new_revision_before_its_answer() {
+    let mut world = setup();
+    let before = world.facts_revision();
+    let refused = request(&world, 22, 30);
+    world
+        .queue_inventory_move(refused, actor(), |_, _| anyhow::bail!("Full queue"))
+        .unwrap_err();
+    assert_eq!(world.facts_revision(), before);
+    queue(&mut world, 22, 30);
+    assert_ne!(world.facts_revision(), before);
+}
+
+#[test]
 fn failed_enqueue_keeps_snapshot_and_rejection_drains_descendants_without_replay() {
     let mut world = setup();
     let original = world.inventory().clone();

@@ -1,7 +1,11 @@
 //! Reads authoritative world state into skin gauges, labels and conditional visibility.
 use crate::skinned::{HpFillTint, LinesFillTint, Shows, Step};
 use crate::{
-    resources::attributes::{self, Attribute},
+    resources::{
+        self,
+        attributes::Attribute,
+        sheet::{Numbers, Revision, Sheet},
+    },
     theme,
 };
 use bevy::prelude::*;
@@ -82,6 +86,7 @@ type LabelResources<'w> = (
     Res<'w, crate::inventory::InventoryState>,
     Res<'w, crate::spellbook::SpellNames>,
     Res<'w, crate::hud::messages::Messages>,
+    Option<Res<'w, crate::skills::Caps>>,
 );
 
 type GaugeContentQueries<'w, 's> = (
@@ -93,7 +98,7 @@ type GaugeContentQueries<'w, 's> = (
 /// Shows the world in the skinned windows' gauges and labels.
 pub(crate) fn show(
     online: Res<crate::online::OnlineState>,
-    labels: LabelResources<'_>,
+    (labels, mut sheet): (LabelResources<'_>, Local<Sheet>),
     (breath, real): (Res<crate::breath::State>, crate::real_clock::RealClock),
     (trade, book, requests): (
         Res<crate::trade::TradeState>,
@@ -128,17 +133,24 @@ pub(crate) fn show(
             image.color = color;
         }
     }
-    show_labels(&mut texts, world, &labels, &trade, &book);
+    let mut numbers = Numbers {
+        sheet: &mut sheet,
+        world,
+        names: &labels.2,
+        caps: labels.4.as_ref().map(|caps| &caps.0),
+        revision: Revision::of(world, &labels.2),
+    };
+    show_labels(&mut texts, &mut numbers, &labels, &trade, &book);
 }
 
 fn show_labels(
     texts: &mut Query<(&Shows, &mut Text, &mut TextColor)>,
-    world: &eq_client_core::world::ClientWorld,
-    (hud, inventory, names, messages): &LabelResources<'_>,
+    numbers: &mut Numbers<'_>,
+    (hud, inventory, names, messages, _): &LabelResources<'_>,
     trade: &crate::trade::TradeState,
     book: &crate::spellbook::BookView,
 ) {
-    let load = crate::speed::display_load(world, names);
+    let world = numbers.world;
     for (shows, mut text, mut color) in texts {
         let (wanted, tint) = match *shows {
             Shows::GaugeText(kind) => gauge_text(world, kind),
@@ -151,18 +163,7 @@ fn show_labels(
                     .map_or_else(String::new, |spell| names.label(spell)),
                 None,
             ),
-            // A maximum with an input unknown is marked as an attribute is.
-            Shows::Label(kind @ (125 | 127)) if hud.resource_estimate_marked => (
-                format!(
-                    "~{}",
-                    label_text(world, hud.resource_estimate, load, kind, names)
-                ),
-                None,
-            ),
-            Shows::Label(kind) => (
-                label_text(world, hud.resource_estimate, load, kind, names),
-                None,
-            ),
+            Shows::Label(kind) => label(numbers, hud, kind),
             Shows::GemName(gem) => (gem_name(world, names, gem), None),
             Shows::Coins(place, coin) => (crate::coins::shown(world, place, coin), None),
             Shows::Offered(coin) => (
@@ -241,6 +242,50 @@ fn show_labels(
             color.0 = tint;
         }
     }
+}
+
+/// A label's text, and the colour the program gives it whatever the skin says.
+fn label(
+    numbers: &mut Numbers<'_>,
+    hud: &crate::hud::HudState,
+    kind: u32,
+) -> (String, Option<Color>) {
+    let number = numbers.number(numbered(kind));
+    let load = matches!(kind, 24 | 25).then(|| numbers.load()).flatten();
+    let world = numbers.world;
+    let text = label_text(world, hud.resource_estimate, load, number, kind);
+    let marked = !text.is_empty() && doubtful(world, hud.resource_estimate_marked, kind);
+    let mark = if marked { "~" } else { "" };
+    let ink = match number {
+        Some(number) if kind != 25 => Some(number.ink()),
+        _ => label_ink(numbers, load, kind),
+    };
+    (format!("{mark}{text}"), ink)
+}
+
+/// Whether a label of hit points, mana or endurance has an input unknown,
+/// which marks it as an attribute is. A label with two numbers (70, 128 and
+/// 129) is never marked: the skins leave room for "9999/9999" and no more, so
+/// a mark would push the last digit out.
+fn doubtful(
+    world: &eq_client_core::world::ClientWorld,
+    resource_estimate_marked: bool,
+    kind: u32,
+) -> bool {
+    match kind {
+        17 | 18 => {
+            crate::generations::dialect(world.generation()).attribute_text_read
+                && !world.hit_points_settled()
+        }
+        125 | 127 => resource_estimate_marked,
+        _ => false,
+    }
+}
+
+/// The label whose number this one prints: its own, but for the weight limit,
+/// which is Titanium's strength in force.
+const fn numbered(kind: u32) -> u32 {
+    if kind == 25 { 5 } else { kind }
 }
 
 /// The name of the spell memorized in this gem, or nothing while the gem is
@@ -441,6 +486,13 @@ fn price_text(
         .join(prices.coin_separator)
 }
 
+/// Server-reported progress in whole percent, as the program truncates it.
+fn percent_down(ratio: Option<f64>) -> String {
+    ratio.map_or_else(String::new, |value| {
+        format!("{:.0}", (value.clamp(0.0, 1.0) * 100.0).floor())
+    })
+}
+
 /// Format only the server-reported level progress, without deriving hidden XP.
 fn experience_percent(ratio: Option<f64>) -> String {
     ratio.map_or_else(String::new, |value| {
@@ -601,13 +653,14 @@ pub(crate) fn target_name(world: &eq_client_core::world::ClientWorld) -> String 
 
 /// A label's text, by the official client's numbering: percentages of the
 /// player's hit points, mana and stamina, the target's name and hit points,
-/// each group member's, and the members' names.
+/// each group member's, and the members' names. `of_sums` is
+/// [`resources::number`]'s for [`numbered`].
 pub(crate) fn label_text(
     world: &eq_client_core::world::ClientWorld,
     estimate: Option<(u32, u32)>,
     load: Option<crate::speed::DisplayLoad>,
+    of_sums: Option<resources::Number>,
     kind: u32,
-    names: &crate::spellbook::SpellNames,
 ) -> String {
     let percent = |fraction: Option<f32>| {
         fraction.map_or_else(String::new, |fraction| {
@@ -616,17 +669,30 @@ pub(crate) fn label_text(
     };
     let player = world.player();
     let number = |value: Option<u32>| value.map_or_else(String::new, |value| value.to_string());
+    // A label with two numbers, as Velious's "0000/0000": the first alone
+    // while the maximum is unknown.
+    let pair = |current: u32, maximum: u32| {
+        let [current, maximum] =
+            [current, maximum].map(|kind| label_text(world, estimate, load, None, kind));
+        if maximum.is_empty() {
+            current
+        } else {
+            format!("{current}/{maximum}")
+        }
+    };
     let vitals = world.vitals();
     let in_force = crate::generations::dialect(world.generation()).attribute_text_read;
+    if let Some(of_sums) = of_sums {
+        return of_sums.text();
+    }
+    if in_force && Attribute::labelled(numbered(kind)).is_some() {
+        return String::new();
+    }
     if let Some(of) = Attribute::labelled(kind) {
         // The base attribute, for a program whose label is unread.
-        return if in_force {
-            attributes::text(world, names, of)
-        } else {
-            player
-                .and_then(|player| player.base_attributes.as_ref())
-                .map_or_else(String::new, |base| of.base(base).to_string())
-        };
+        return player
+            .and_then(|player| player.base_attributes.as_ref())
+            .map_or_else(String::new, |base| of.base(base).to_string());
     }
     match kind {
         1 => player.map_or_else(String::new, |player| player.name.clone()),
@@ -644,7 +710,6 @@ pub(crate) fn label_text(
         // Titanium reads carried weight and strength for these labels.
         // An unavailable movement rate need not hide either number.
         24 => number(load.map(|load| u32::from(load.weight))),
-        25 if in_force => attributes::text(world, names, Attribute::Strength),
         25 => number(load.and_then(|load| load.capacity)),
         // Titanium EQType 17 prints the signed HP getter, up to the maximum
         // (0x55a592 -> 0x417e07).
@@ -670,6 +735,15 @@ pub(crate) fn label_text(
         // (inferred: the program always knows it).
         20 => share(vitals.mana, estimate.map(|(mana, _)| mana)),
         21 => share(vitals.endurance, estimate.map(|(_, endurance)| endurance)),
+        // Progress through the level and the next advancement point, in whole
+        // percent, truncated.
+        26 => percent_down(vitals.experience_ratio()),
+        27 => percent_down(
+            world
+                .alternate_advancement()
+                .progress()
+                .map(|progress| f64::from(progress.experience) / 330.0),
+        ),
         // The target's name, in the skin's colour; whether the official
         // client tints it by consider colour, as the target gauge's text is
         // tinted, is inferred.
@@ -683,11 +757,60 @@ pub(crate) fn label_text(
         35..=39 => world
             .group_health((kind - 35) as usize)
             .map_or_else(String::new, |health| health.to_string()),
+        // Hit points, mana and endurance over their maxima. The program holds
+        // the current value to the maximum. Ours does so for hit points, whose
+        // maximum the server says, and else prints the server's current value.
+        70 => pair(17, 18),
+        128 => pair(124, 125),
+        129 => pair(126, 127),
         124 => number(vitals.mana),
         125 => number(estimate.map(|(mana, _)| mana)),
         126 => number(vitals.endurance),
         127 => number(estimate.map(|(_, endurance)| endurance)),
         _ => String::new(),
+    }
+}
+
+/// [`label_text`] with its number worked out here, for one label on its own.
+#[cfg(test)]
+pub(crate) fn read_label(
+    world: &eq_client_core::world::ClientWorld,
+    estimate: Option<(u32, u32)>,
+    load: Option<crate::speed::DisplayLoad>,
+    kind: u32,
+    names: &crate::spellbook::SpellNames,
+) -> String {
+    let caps = eq_client_assets::skills::SkillCaps::testing(|_, _, _| u16::MAX);
+    let of_sums = resources::number(world, names, Some(&caps), numbered(kind));
+    label_text(world, estimate, load, of_sums, kind)
+}
+
+/// The colour the program gives a label whose text isn't one of
+/// [`resources::number`]'s, None for one the skin colours: a load over
+/// the player's strength is red. That any other load has a plain number's
+/// light grey is inferred.
+fn label_ink(
+    numbers: &mut Numbers<'_>,
+    load: Option<crate::speed::DisplayLoad>,
+    kind: u32,
+) -> Option<Color> {
+    let world = numbers.world;
+    if !crate::generations::dialect(world.generation()).attribute_text_read {
+        return None;
+    }
+    match kind {
+        24 => load.map(|load| {
+            let over = load
+                .capacity
+                .is_some_and(|capacity| u32::from(load.weight) > capacity);
+            if over {
+                Color::srgb_u8(255, 0, 0)
+            } else {
+                Color::srgb_u8(192, 192, 192)
+            }
+        }),
+        18 | 70 | 125 | 127..=129 => numbers.maximum_ink(kind),
+        _ => None,
     }
 }
 
@@ -717,24 +840,25 @@ pub(crate) fn target_health(world: &eq_client_core::world::ClientWorld) -> Optio
 
 #[cfg(test)]
 mod experience_percent_tests {
-    use super::experience_percent;
+    use super::{experience_percent, percent_down};
     use eq_client_core::world::Vitals;
 
     #[test]
     fn unknown_progress_is_blank_and_reported_steps_keep_their_precision() {
-        for (raw, expected) in [
-            (None, ""),
-            (Some(0), "0.00%"),
-            (Some(1), "0.30%"),
-            (Some(123), "37.27%"),
-            (Some(329), "99.70%"),
-            (Some(330), "100.00%"),
+        for (raw, expected, whole) in [
+            (None, "", ""),
+            (Some(0), "0.00%", "0"),
+            (Some(1), "0.30%", "0"),
+            (Some(123), "37.27%", "37"),
+            (Some(329), "99.70%", "99"),
+            (Some(330), "100.00%", "100"),
         ] {
             let vitals = Vitals {
                 experience: raw,
                 ..Default::default()
             };
             assert_eq!(experience_percent(vitals.experience_ratio()), expected);
+            assert_eq!(percent_down(vitals.experience_ratio()), whole);
         }
     }
 }

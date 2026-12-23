@@ -612,7 +612,7 @@ pub(crate) fn display_load(
     world: &ClientWorld,
     spells: &crate::spellbook::SpellNames,
 ) -> Option<DisplayLoad> {
-    let weight = world.display_weight().ok()?;
+    let weight = attributes::weight(world, spells)?;
     let capacity = if crate::generations::dialect(world.generation()).attribute_text_read {
         // Titanium's limit is the strength in force, whatever movement can
         // prove: its own limit leaves some strength out and is never higher.
@@ -627,10 +627,7 @@ pub(crate) fn display_load(
         Some(effective_capacity(world, value.inputs))
     };
     Some(DisplayLoad {
-        weight: u16::try_from(
-            (weight.tenths / 10).min(u64::from(eq_client_core::inventory::MAX_CARRIED_WEIGHT)),
-        )
-        .expect("bounded display weight"),
+        weight: weight.whole,
         capacity,
         forecasted: weight.forecasted,
     })

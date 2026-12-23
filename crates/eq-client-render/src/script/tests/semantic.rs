@@ -458,7 +458,7 @@ fn scripted_item_inspection_reuses_the_exact_received_link_and_definition() {
     definition.id = 42;
     session::news(
         &mut app.world_mut().resource_mut::<OnlineState>(),
-        [WorldEvent::ItemDetails(definition)],
+        [WorldEvent::ItemDetails(Box::new(definition))],
     );
     frame_at(&mut app, 10);
     assert_eq!(

@@ -294,6 +294,42 @@
       }
     },
     {
+      "name": "zone-erudsxing-underwater",
+      "guards": "The water's surface seen from below with Better Water: it fades into the haze, with no pale, hard-edged band in the distance.",
+      "zone": "erudsxing",
+      "start": [
+        765.0,
+        -1950.0,
+        -60.0
+      ],
+      "heading": 256,
+      "camera_distance": 30,
+      "demo": [
+        "player"
+      ],
+      "sky": {
+        "kind": 1,
+        "time_type": 1,
+        "fog": [
+          200,
+          200,
+          220
+        ],
+        "fog_range": [
+          10,
+          1400
+        ]
+      },
+      "masks": [
+        [
+          725,
+          440,
+          180,
+          225
+        ]
+      ]
+    },
+    {
       "name": "ui-inventory",
       "guards": "Inventory window frame and edges, equipment slots, bags and the cursor item.",
       "zone": "ecommons",

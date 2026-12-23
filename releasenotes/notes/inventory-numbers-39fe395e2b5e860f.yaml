@@ -1,0 +1,7 @@
+features:
+  - "The inventory window now shows your **AC**, **ATK** and all five resists. A number is green when items or spells raise it and red when something lowers it, as in the original."
+fixes:
+  - "The Velious skin now shows your **HP** in the inventory window. Skins whose Group window shows your HP, mana, experience, weight, AC, ATK and resists now fill them in."
+  - "Maximum **HP** changes at once when you swap a worn item. It was wrong for up to two seconds."
+  - "**INT** and **WIS** while drunk, **AGI** while overloaded, and your weight with bags, coin purses or a weight-reducing spell now match the original’s numbers."
+  - "Icy water now hurts as much as it should. It always did the least damage it can."

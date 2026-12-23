@@ -329,7 +329,7 @@ fn a_new_item_selection_and_received_detail_each_raise_the_open_item_window() {
     details.name = "Received linked item".into();
     crate::online::testing::news(
         &mut app.world_mut().resource_mut::<OnlineState>(),
-        [eq_client_core::WorldEvent::ItemDetails(details)],
+        [eq_client_core::WorldEvent::ItemDetails(Box::new(details))],
     );
     app.update();
     assert!(z(&app, item) > z(&app, player));
