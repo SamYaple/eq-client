@@ -23,7 +23,10 @@ pub(crate) fn schedule_screenshot(
     (online, front): (Res<online::OnlineState>, Res<login::FrontEnd>),
     loading: Option<Res<loading::Loading>>,
     login: crate::login_scene::Asked,
-    offline: Option<Res<preview::Switches>>,
+    (offline, opening): (
+        Option<Res<preview::Switches>>,
+        Option<Res<preview::Opening>>,
+    ),
     selection: Res<select_preview::Preview>,
     audit: Option<Res<select_preview::AuditCaptures>>,
     scene: Res<SceneInfo>,
@@ -41,6 +44,10 @@ pub(crate) fn schedule_screenshot(
             .as_ref()
             .is_some_and(|switches| switches.0.character_select);
     if (selecting && !selection.showing()) || !screenshot_ready(&front, &online, covered) {
+        return;
+    }
+    // The offline preview opens its windows once the others have their places.
+    if opening.is_some_and(|opening| *opening != preview::Opening::Done) {
         return;
     }
     // A picture of the live login scene waits for it, or for the still picture
