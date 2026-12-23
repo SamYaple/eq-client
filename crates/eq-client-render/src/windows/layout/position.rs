@@ -193,6 +193,11 @@ impl Fit {
         basis.corner(basis.fit(self.intent(node)))
     }
 
+    /// The physical corner where this node puts the frame.
+    pub fn corner(&self, node: &Node) -> Option<Vec2> {
+        self.basis?.corner(Position::read(node))
+    }
+
     /// Whether an arrangement put the frame elsewhere than it opened.
     pub fn moved(&self, node: &Node) -> bool {
         self.basis

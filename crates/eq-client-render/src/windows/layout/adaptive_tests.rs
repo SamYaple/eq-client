@@ -172,6 +172,59 @@ impl Scene {
     }
 }
 
+/// The inventory is there all the time and only shows as it opens. Where it
+/// has to make room, its first picture is already in its new place, with all
+/// that lies in it.
+#[test]
+fn a_window_that_makes_room_shows_in_its_new_place_at_once() {
+    for scale in [1.0, 1.5] {
+        let mut scene = Scene::new();
+        scene.app.world_mut().resource_mut::<UiScale>().0 = scale;
+        let merchant = scene.panel(
+            WindowId::Merchant,
+            Vec2::new(150.0, 60.0),
+            Vec2::new(200.0, 300.0),
+            true,
+        );
+        let inventory = scene.panel(
+            WindowId::Inventory,
+            Vec2::new(101.0, 51.0),
+            Vec2::new(250.0, 250.0),
+            false,
+        );
+        let world = scene.app.world_mut();
+        for window in [merchant, inventory] {
+            world
+                .entity_mut(window)
+                .insert(crate::skinned::Drawn::default());
+        }
+        let slot = world
+            .spawn((
+                Node {
+                    width: px(40),
+                    height: px(40),
+                    ..default()
+                },
+                ChildOf(inventory),
+            ))
+            .id();
+        let show = |scene: &mut Scene, display| {
+            let world = scene.app.world_mut();
+            world.get_mut::<Node>(inventory).unwrap().display = display;
+        };
+        show(&mut scene, Display::None);
+        scene.settle();
+        let opening = Vec2::new(101.0, 51.0) * scale;
+        show(&mut scene, Display::Flex);
+        scene.app.update();
+        let first = [inventory, slot].map(|node| scene.rect(node));
+        assert!(first[0].min.distance(opening) > 1.0, "it makes room");
+        assert!(!apart::overlaps(first[0], scene.rect(merchant)));
+        scene.settle();
+        assert_eq!([inventory, slot].map(|node| scene.rect(node)), first);
+    }
+}
+
 #[test]
 fn ui_scale_round_trip_restores_canonical_positions_without_rebuilding_frames() {
     let mut scene = Scene::new();

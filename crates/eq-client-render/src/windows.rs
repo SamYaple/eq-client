@@ -101,9 +101,7 @@ where
     );
     app.add_systems(
         PostUpdate,
-        block_clicks
-            .after(layout::keep_back)
-            .before(layout::constrain),
+        block_clicks.after(layout::keep_back).before(Constrained),
     );
     // Restore saved placement before reflowing a rebuilt window.
     app.add_systems(
@@ -245,8 +243,9 @@ pub(super) struct Frame {
     minimized: bool,
     /// Moved or minimized by the player, so its placement is worth keeping.
     placed: bool,
-    /// The player moved or resized it since this layout was made.
-    dropped: bool,
+    /// How far the constraint moved it after this frame's layout, in physical
+    /// pixels ([`layout::carry`]).
+    carried: Vec2,
     /// Whether it is drawn yet, once it shows.
     picture: layout::Picture,
     restored_display: Vec<(Entity, Display)>,
@@ -372,7 +371,6 @@ impl Frame {
             fit.restore(node);
         }
         self.position_fit = None;
-        self.dropped = false;
         self.title_bottom = title_bottom;
         self.restored_height = None;
         if self.minimized {
@@ -406,7 +404,6 @@ fn put(node: &mut Node, frame: &mut Frame, position: Vec2, room: Vec2) {
     node.bottom = Val::Auto;
     node.margin = UiRect::ZERO;
     frame.placed = true;
-    frame.dropped = true;
     frame.position_fit = None;
 }
 
@@ -829,7 +826,6 @@ pub(super) fn input(
                     dimensions: resized.size(),
                 });
                 frame.placed = true;
-                frame.dropped = true;
                 frame.position_fit = None;
             }
         } else {
@@ -891,9 +887,22 @@ pub(super) fn draw_scrolled(
     if !node.set_field(|node| &mut node.scroll_position.y, to) {
         return;
     }
-    let moved = Affine2::from_translation(Vec2::new(0.0, down));
-    for inside in children.iter_descendants(entity) {
-        if let Ok(mut transform) = laid.get_mut(inside) {
+    move_laid(
+        children.iter_descendants(entity),
+        Vec2::new(0.0, down),
+        laid,
+    );
+}
+
+/// Moves nodes from where the layout put them, in physical pixels.
+fn move_laid(
+    nodes: impl Iterator<Item = Entity>,
+    by: Vec2,
+    laid: &mut Query<&mut UiGlobalTransform>,
+) {
+    let moved = Affine2::from_translation(by);
+    for node in nodes {
+        if let Ok(mut transform) = laid.get_mut(node) {
             *transform = (moved * Affine2::from(*transform)).into();
         }
     }

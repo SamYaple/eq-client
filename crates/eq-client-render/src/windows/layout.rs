@@ -82,15 +82,36 @@ pub(crate) struct Constrained;
 pub(super) fn install_constraint(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        constrain
+        (constrain, carry)
+            .chain()
             .in_set(Constrained)
             .after(bevy::ui::UiSystems::Layout)
             .after(crate::skinned::Fitted)
-            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            // What a window clips goes where the window goes.
+            .before(bevy::ui::UiSystems::PostLayout),
     );
 }
 
-/// Keeps explicitly placed panels reachable after resizing or UI scale changes.
+/// Draws the windows [`constrain`] moved where it put them, a frame before the
+/// layout does. A window that opens would otherwise be seen to jump.
+pub(super) fn carry(
+    mut frames: Query<(Entity, &mut Frame)>,
+    children: Query<&Children>,
+    mut laid: Query<&mut UiGlobalTransform>,
+) {
+    for (entity, mut frame) in &mut frames {
+        if frame.carried == Vec2::ZERO {
+            continue;
+        }
+        let by = std::mem::take(&mut frame.carried);
+        let nodes = std::iter::once(entity).chain(children.iter_descendants(entity));
+        super::move_laid(nodes, by, &mut laid);
+    }
+}
+
+/// Keeps explicitly placed panels reachable after resizing or UI scale
+/// changes, and untouched ones apart.
 pub(crate) fn constrain(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut frames: Frames,
@@ -105,9 +126,45 @@ pub(crate) fn constrain(
     if viewport.min_element() <= 0.0 {
         return;
     }
+    let before: Vec<_> = frames
+        .iter()
+        .map(|(entity, node, ..)| (entity, position::Position::read(node)))
+        .collect();
+    let apart = options.is_some_and(|options| {
+        options
+            .options
+            .qol
+            .on(eq_client_core::qol::Fix::WindowsApart)
+    });
+    place(
+        viewport,
+        &mut frames,
+        drag.as_deref(),
+        apart.then_some(&mut around),
+    );
+    for (entity, before) in before {
+        if let Ok((_, node, measured, mut frame, _, Some(laid), ..)) = frames.get_mut(entity)
+            && position::Position::read(&node) != before
+            && let Some(corner) = frame
+                .position_fit
+                .as_ref()
+                .and_then(|fit| fit.corner(&node))
+        {
+            // The layout rounds a window's place to whole pixels.
+            frame.carried = corner.round() - (laid.translation - measured.size() * 0.5);
+        }
+    }
+}
+
+fn place(
+    viewport: Vec2,
+    frames: &mut Frames,
+    drag: Option<&super::DragState>,
+    around: Option<&mut apart::Around>,
+) {
     let mut changed = false;
-    for (entity, mut node, computed, mut state, _, _, inherited, visible, _) in &mut frames {
-        if drag.as_ref().is_some_and(|drag| {
+    for (entity, mut node, computed, mut state, _, _, inherited, visible, _) in frames.iter_mut() {
+        if drag.is_some_and(|drag| {
             drag.active
                 .as_ref()
                 .is_some_and(|active| active.frame == entity)
@@ -135,16 +192,12 @@ pub(crate) fn constrain(
     if changed {
         return;
     }
-    if options.as_ref().is_some_and(|options| {
-        options
-            .options
-            .qol
-            .on(eq_client_core::qol::Fix::WindowsApart)
-    }) && drag.as_ref().is_none_or(|drag| drag.active.is_none())
+    if let Some(around) = around
+        && drag.is_none_or(|drag| drag.active.is_none())
     {
-        apart::arrange(viewport, &mut around, &mut frames);
+        apart::arrange(viewport, around, frames);
     }
-    for (_, node, _, mut state, ..) in &mut frames {
+    for (_, node, _, mut state, ..) in frames.iter_mut() {
         if let Some(fit) = &mut state.position_fit {
             fit.record(&node);
         }

@@ -864,6 +864,41 @@ mod apart {
         assert_eq!(arranged(&mut world, windows), [place, inventory_place]);
     }
 
+    /// The bank opened once, then the player dragged the inventory over its
+    /// place while it was closed.
+    #[test]
+    fn a_window_that_opens_again_leaves_what_the_player_put_on_its_place() {
+        let bank_place = Rect::new(0., 25., 208., 395.);
+        let mut world = scene(1600, 900);
+        ready_launcher(&mut world);
+        let inventory = Rect::new(300., 50., 728., 510.);
+        let windows = [
+            frame(&mut world, WindowId::Bank, bank_place, 1.),
+            frame(&mut world, WindowId::Inventory, inventory, 1.),
+        ];
+        assert_eq!(arranged(&mut world, windows), [bank_place, inventory]);
+        world.despawn(windows[0]);
+        arranged(&mut world, [windows[1]]);
+        let entity = windows[1];
+        world
+            .run_system_once(move |mut frames: Query<(&mut Node, &mut Frame)>| {
+                let (mut node, mut state) = frames.get_mut(entity).unwrap();
+                put(
+                    &mut node,
+                    &mut state,
+                    Vec2::new(0., 50.),
+                    Vec2::new(1172., 440.),
+                );
+            })
+            .unwrap();
+        let [dragged] = arranged(&mut world, [entity]);
+        assert_eq!(dragged, Rect::new(0., 50., 428., 510.));
+        let bank = frame(&mut world, WindowId::Bank, bank_place, 1.);
+        let [bank, inventory] = arranged(&mut world, [bank, entity]);
+        assert_eq!(inventory, dragged);
+        assert!(!overlaps(bank, inventory), "{bank:?}");
+    }
+
     #[test]
     fn a_window_the_player_put_over_the_inventory_stays() {
         let inventory_place = Rect::new(280., 300., 708., 760.);
@@ -1162,20 +1197,22 @@ mod apart {
     /// The same for the group window dropped on Songs.
     #[test]
     fn a_group_window_dropped_on_songs_leaves_it_in_its_place() {
-        let viewport = Vec2::new(800., 600.);
-        for dropped in [false, true] {
+        for shows_first in [false, true] {
             let mut world = scene(800, 600);
-            let constrain = world.register_system(constrain);
-            world.run_system(constrain).unwrap();
+            ready_launcher(&mut world);
             let rect = Rect::new(700., 200., 800., 280.);
             let songs = frame(&mut world, WindowId::ShortEffects, rect, 1.);
+            if shows_first {
+                let away = Rect::new(300., 200., 400., 280.);
+                let group = frame(&mut world, WindowId::Group, away, 1.);
+                assert_eq!(arranged(&mut world, [songs, group]), [rect, away]);
+                world.despawn(group);
+            }
             let group = frame(&mut world, WindowId::Group, rect, 1.);
-            let mut state = world.get_mut::<Frame>(group).unwrap();
-            state.placed = true;
-            state.dropped = dropped;
-            world.run_system(constrain).unwrap();
-            assert_eq!(projected(&world, group, viewport), rect);
-            assert_eq!(projected(&world, songs, viewport) == rect, dropped);
+            world.get_mut::<Frame>(group).unwrap().placed = true;
+            let [songs, group] = arranged(&mut world, [songs, group]);
+            assert_eq!(group, rect);
+            assert_eq!(songs == rect, shows_first);
         }
     }
 

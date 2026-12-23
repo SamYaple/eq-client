@@ -1,3 +1,5 @@
 ---
 fixes:
   - The merchant, bank, give, trade and loot windows open beside the **Inventory** window that comes with them, not over it. A window you have moved stays where you put it.
+  - A window that has to make room as it opens is drawn in its new place at once. It used to show at its old place for one frame.
+  - A window you never moved no longer opens over one you moved onto its place while it was closed.
