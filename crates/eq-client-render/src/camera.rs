@@ -390,7 +390,7 @@ pub(super) fn spawn_camera(
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn orbit_camera(
-    collision: Option<Res<Collision>>,
+    (collision, liquids): (Option<Res<Collision>>, crate::water::DrawnLiquids),
     time: Res<Time>,
     chat: Res<chat::ChatState>,
     items: Res<items::ItemState>,
@@ -468,12 +468,13 @@ pub(super) fn orbit_camera(
     let turn = options
         .options
         .turn_per_pixel(screen_width(windows.single().ok()));
+    let clear = |eye, reach| liquids.clear(eye, reach);
     for (mut camera, mut transform, projection, free) in &mut cameras {
         if free {
             let radius = camera.radius;
             let clip = clip.map(|clip| clip + past_program(camera.chase_reach(limits), program));
             if let Some(mut projection) = projection {
-                fit_view_projection(&mut projection, radius, clip, false);
+                fit_view_projection(&mut projection, radius, clip, false, &transform, clear);
             }
             continue;
         }
@@ -517,14 +518,9 @@ pub(super) fn orbit_camera(
         };
         let clip = clip.map(|clip| clip + past_program(reach, program));
         if let Some(mut projection) = projection {
-            let close_upward_orbit =
-                camera.pitch > 0.0 && transform.translation.distance_squared(camera.focus) < 4.0;
-            fit_view_projection(
-                &mut projection,
-                radius,
-                clip,
-                camera.is_first_person() || close_upward_orbit,
-            );
+            let close = camera.is_first_person()
+                || camera.pitch > 0.0 && transform.translation.distance_squared(camera.focus) < 4.0;
+            fit_view_projection(&mut projection, radius, clip, close, &transform, clear);
         }
     }
 }

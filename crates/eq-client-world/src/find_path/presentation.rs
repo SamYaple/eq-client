@@ -430,8 +430,14 @@ fn prepare_mesh(
 }
 
 fn view_range(world: &mut World, admission: Option<u64>) -> Option<(Vec3, Range)> {
-    let mut cameras = world.query_filtered::<(&GlobalTransform, Option<&bevy::pbr::DistanceFog>), With<crate::camera::OrbitCamera>>();
-    let (position, fog) = cameras.iter(world).next()?;
+    let mut cameras = world.query_filtered::<(
+        &GlobalTransform,
+        Option<&bevy::pbr::DistanceFog>,
+        Option<&crate::water::Haze>,
+    ), With<crate::camera::OrbitCamera>>();
+    let (position, fog, haze) = cameras.iter(world).next()?;
+    // Under water the path ends in the haze, not in the zone's fog.
+    let fog = haze.map(|haze| &haze.fog).or(fog);
     if !position.translation().is_finite() {
         return None;
     }

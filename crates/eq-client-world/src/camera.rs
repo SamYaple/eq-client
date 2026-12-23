@@ -257,18 +257,58 @@ pub fn fit_projection(projection: &mut Projection, radius: f32, clip: Option<f32
     }
 }
 
-/// Fits scene reach and leaves nearby surfaces visible in a close view.
+/// How near a view shows what is in front of it, and in a close view.
+const NEAR: f32 = 1.0;
+const CLOSE_NEAR: f32 = 0.1;
+/// The nearest the near plane comes. The view's depth has no far end, so it
+/// loses nothing by a nearer plane.
+const LEAST_NEAR: f32 = 0.001;
+
+/// The near plane's distance, `near` at most, that keeps the whole plane on
+/// the camera's side of any water or lava: `clear` gives the share of the way
+/// from the eye to a corner that is free of a drawn surface. A plane across
+/// the surface cuts it away in front of the camera, and what lies beyond
+/// shows there as if it were dry.
+fn near_plane(
+    perspective: &PerspectiveProjection,
+    view: &Transform,
+    near: f32,
+    clear: impl Fn(Vec3, Vec3) -> f32,
+) -> f32 {
+    /// A little short of the surface, which the plane would cut on touching.
+    const SHORT: f32 = 0.98;
+    let tall = near * (perspective.fov / 2.0).tan();
+    let wide = tall * perspective.aspect_ratio;
+    let share = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+        .map(|(x, y)| {
+            let corner = view.rotation * Vec3::new(x * wide, y * tall, -near);
+            clear(view.translation, corner)
+        })
+        .into_iter()
+        .fold(1.0, f32::min);
+    if share < 1.0 {
+        (near * share * SHORT).max(LEAST_NEAR)
+    } else {
+        near
+    }
+}
+
+/// Fits scene reach and leaves nearby surfaces visible in a close view and
+/// at the surface of a liquid.
 pub fn fit_view_projection(
     projection: &mut Projection,
     radius: f32,
     clip: Option<f32>,
     close: bool,
+    view: &Transform,
+    clear: impl Fn(Vec3, Vec3) -> f32,
 ) {
     if !fitted(projection, radius, clip) {
         fit_projection(projection, radius, clip);
     }
     if let Projection::Perspective(perspective) = projection {
-        perspective.near = if close { 0.1 } else { 1.0 };
+        let near = if close { CLOSE_NEAR } else { NEAR };
+        perspective.near = near_plane(perspective, view, near, clear);
     }
 }
 
@@ -524,5 +564,72 @@ impl OrbitCamera {
             pitch,
             0.0,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The heights over the water, at height 0, that the near plane's
+    /// corners stand at, and its distance.
+    fn plane(height: f32, pitch: f32, close: bool) -> ([f32; 4], f32) {
+        let mut projection = Projection::Perspective(PerspectiveProjection {
+            aspect_ratio: 16.0 / 9.0,
+            ..default()
+        });
+        let view = Transform::from_xyz(3.0, height, -7.0).with_rotation(Quat::from_euler(
+            EulerRot::YXZ,
+            0.8,
+            pitch.to_radians(),
+            0.0,
+        ));
+        fit_view_projection(&mut projection, 35.0, None, close, &view, |eye, reach| {
+            let end = eye.y + reach.y;
+            if (eye.y >= 0.0) == (end >= 0.0) {
+                1.0
+            } else {
+                eye.y / (eye.y - end)
+            }
+        });
+        let Projection::Perspective(view_of) = &projection else {
+            panic!("a perspective view")
+        };
+        let tall = view_of.near * (view_of.fov / 2.0).tan();
+        let wide = tall * view_of.aspect_ratio;
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+            .map(|(x, y)| (view * Vec3::new(x * wide, y * tall, -view_of.near)).y);
+        (corners, view_of.near)
+    }
+
+    /// A camera that sinks slowly through the water sees the sheet right in
+    /// front of it all the way: with the near plane across the sheet, the
+    /// part between shows dry and clear, for near a second.
+    #[test]
+    fn the_near_plane_stays_on_the_cameras_side_of_the_water() {
+        for pitch in [-89.0, -30.0, -8.0, 0.0, 20.0, 89.0] {
+            for close in [false, true] {
+                for step in 1..=300_i16 {
+                    for height in [0.005, -0.005].map(|one| one * f32::from(step)) {
+                        let (corners, near) = plane(height, pitch, close);
+                        assert!(
+                            corners.iter().all(|corner| corner * height > 0.0),
+                            "{height} {pitch}: {corners:?}"
+                        );
+                        assert!(near <= if close { CLOSE_NEAR } else { NEAR });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_near_plane_keeps_its_distance_away_from_the_water() {
+        for (height, pitch) in [(1.2, -8.0), (-1.2, -8.0), (0.1, 60.0), (-0.1, -60.0)] {
+            assert_eq!(plane(height, pitch, false).1.to_bits(), NEAR.to_bits());
+            assert_eq!(plane(height, pitch, true).1.to_bits(), CLOSE_NEAR.to_bits());
+        }
+        // Its floor, on the surface itself.
+        assert!(plane(1e-6, -8.0, false).1 >= LEAST_NEAR);
     }
 }

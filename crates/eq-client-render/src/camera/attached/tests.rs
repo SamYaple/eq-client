@@ -690,3 +690,49 @@ fn zone_camp_and_death_resets_clear_first_person_and_show_the_local_model() {
         );
     }
 }
+
+/// The view that leaves the water cuts nothing of its surface away, in the
+/// chase view and the free one, and takes its usual near plane after.
+#[test]
+fn the_view_at_the_waters_surface_brings_its_near_plane_in() {
+    let (mut app, camera, _, _) = app();
+    app.update();
+    let eye = app.world().get::<Transform>(camera).unwrap().translation;
+    let water = |height: f32| {
+        let mut sheet = eq_client_assets::ZonePrimitive {
+            positions: vec![
+                [eye.x - 50.0, height, eye.z - 50.0],
+                [eye.x - 50.0, height, eye.z + 90.0],
+                [eye.x + 90.0, height, eye.z - 50.0],
+            ],
+            normals: vec![[0.0, 1.0, 0.0]; 3],
+            texture_coordinates: vec![[0.0; 2]; 3],
+            indices: vec![0, 1, 2],
+            texture: None,
+            material_mode: eq_client_assets::MaterialMode::Opaque,
+            light: Vec::new(),
+        };
+        let liquid = Some(eq_client_assets::regions::Liquid::Water);
+        crate::water::Sheets::join(std::slice::from_mut(&mut sheet), &[], &[liquid])
+    };
+    for free in [false, true] {
+        if free {
+            app.world_mut()
+                .entity_mut(camera)
+                .insert(camera::FreeCamera {
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    admission: None,
+                });
+        }
+        for (top, cut) in [
+            (eye.y - 0.1, true),
+            (eye.y + 0.02, true),
+            (eye.y - 5.0, false),
+        ] {
+            app.insert_resource(water(top));
+            app.update();
+            assert_eq!(near(&app, camera) < 0.9, cut, "{free} {top}");
+        }
+    }
+}

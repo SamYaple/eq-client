@@ -34,6 +34,7 @@ struct Terrain {
 pub struct StaticScene {
     bindings: ZoneTextures,
     lights: SceneLights,
+    sheets: water::Sheets,
     doors: doors::Models,
     terrain: Vec<Terrain>,
     /// Placed objects: merged ones stand at the origin.
@@ -57,17 +58,18 @@ impl StaticScene {
         lights.surface_light = zone.surface_light;
         lights.sky = zone.sky_light;
         lights.own_ambient = zone.own_ambient;
+        // Which drawn terrain is the top of water or lava, for Better Water.
+        let solid = water::solid_centroids(&zone.collision);
+        let liquids = water::surface_liquids(&zone.primitives, &zone.regions, &solid);
         let mut scene = Self {
             bindings,
             lights,
+            sheets: water::Sheets::join(&mut zone.primitives, &zone.terrain_materials, &liquids),
             doors: doors::Models::default(),
             terrain: Vec::new(),
             objects: Vec::new(),
             animations: Vec::new(),
         };
-        // Which drawn terrain is the top of water or lava, for Better Water.
-        let solid = water::solid_centroids(&zone.collision);
-        let liquids = water::surface_liquids(&zone.primitives, &zone.regions, &solid);
         scene.add_terrain(
             zone.primitives,
             &zone.terrain_materials,
@@ -336,6 +338,7 @@ impl StaticScene {
             commands.spawn((SceneEntity, animation));
         }
         commands.insert_resource(self.lights);
+        commands.insert_resource(self.sheets);
         commands.insert_resource(self.doors);
     }
 }

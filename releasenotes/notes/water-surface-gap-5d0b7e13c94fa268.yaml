@@ -1,0 +1,5 @@
+fixes:
+  - "The water in front of the camera no longer disappears for a moment when the view sinks through the surface or comes up out of it, with **Better Water** on or off. The same goes for lava."
+  - "In zones such as Erud's Crossing, no water showed at all while the view was just under the surface. The surface now lies at one height from above and from below."
+  - "With **Better Water** on, the underwater light starts and ends exactly as the view crosses the surface. It used to come a moment late, and coming up at night could briefly tint distant trees teal."
+  - "With **Better Water** on, the far distance under water at night no longer shows bright teal patches."

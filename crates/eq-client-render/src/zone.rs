@@ -94,6 +94,7 @@ impl Scene<'_, '_> {
         commands.insert_resource(TerrainSurface(Vec::new()));
         commands.insert_resource(super::weather::Cover::default());
         commands.remove_resource::<super::lighting::SceneLights>();
+        commands.remove_resource::<super::water::Sheets>();
         commands.insert_resource(doors::Models::default());
         commands.insert_resource(SceneInfo {
             zone_name: String::new(),

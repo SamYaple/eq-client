@@ -31,6 +31,9 @@ use eq_client_assets::{ZonePrimitive, regions::Liquid, regions::ZoneRegions};
 use eq_client_core::qol::Fix;
 use std::collections::{HashMap, HashSet};
 
+mod sheets;
+pub use sheets::{DrawnLiquids, Sheets};
+
 /// A zone material wearing the water look.
 pub type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterLook>;
 
@@ -251,17 +254,24 @@ pub fn surface_liquids<S: std::hash::BuildHasher>(
 
 /// A primitive's level triangles: their normals and centres.
 fn level_triangles(primitive: &ZonePrimitive) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
-    primitive
-        .indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .filter_map(|triangle| {
-            let [a, b, c] = triangle.map(|index| primitive.positions.get(index as usize).copied());
-            let [a, b, c] = [Vec3::from(a?), Vec3::from(b?), Vec3::from(c?)];
-            let normal = (b - a).cross(c - a).normalize_or_zero();
-            (normal.y.abs() >= LEVEL).then_some((normal, (a + b + c) / 3.0))
-        })
+    level_corners(primitive).map(|(normal, [(_, a), (_, b), (_, c)])| (normal, (a + b + c) / 3.0))
+}
+
+/// The same triangles by their corners: each one's vertex and place.
+fn level_corners(
+    primitive: &ZonePrimitive,
+) -> impl Iterator<Item = (Vec3, [(usize, Vec3); 3])> + '_ {
+    let corner = |index: u32| {
+        let index = index as usize;
+        Some((index, Vec3::from(*primitive.positions.get(index)?)))
+    };
+    let triangles = primitive.indices.as_chunks::<3>().0;
+    triangles.iter().filter_map(move |&[a, b, c]| {
+        let corners = [corner(a)?, corner(b)?, corner(c)?];
+        let [a, b, c] = corners.map(|(_, at)| at);
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        (normal.y.abs() >= LEVEL).then_some((normal, corners))
+    })
 }
 
 #[allow(clippy::cast_possible_truncation)] // Zone heights are small.
@@ -293,11 +303,13 @@ pub fn register(app: &mut App) {
 fn systems(app: &mut App) {
     app.add_systems(
         Update,
+        (wear, even_light, depth, animate, rich_lit)
+            .chain()
+            .in_set(eq_client_state::Slot::Ahead),
+    )
+    .add_systems(
+        Update,
         (
-            wear,
-            even_light,
-            depth,
-            animate,
             // The haze is the camera's fog, whose colour the sky's horizon and
             // the surface both take: either in the zone's fog would stand out
             // as a pale band from below. The surface mirrors the sky.
@@ -305,10 +317,9 @@ fn systems(app: &mut App) {
                 .after(crate::daylight::update)
                 .before(crate::sky::refresh_sky),
             weather.after(crate::sky::refresh_sky),
-            rich_lit,
         )
             .chain()
-            .in_set(eq_client_state::Slot::Ahead),
+            .in_set(crate::sky::Seen),
     );
 }
 
@@ -837,8 +848,23 @@ fn rich_lit(
     }
 }
 
-/// The camera's own fog before the haze replaced it, if it had any.
-struct Before(Option<DistanceFog>);
+/// Worn by the camera while the haze under water or lava is its fog.
+#[derive(Component)]
+pub struct Haze {
+    /// The haze, as the camera wears it.
+    pub fog: DistanceFog,
+    /// The zone's own fog, if it has any.
+    zone: Option<DistanceFog>,
+}
+
+/// Whether two of the client's fogs, linear all, look the same.
+fn same_fog(a: &DistanceFog, b: &DistanceFog) -> bool {
+    let range = |fog: &DistanceFog| match fog.falloff {
+        FogFalloff::Linear { start, end } => Some((start, end)),
+        _ => None,
+    };
+    a.color == b.color && range(a) == range(b)
+}
 
 /// How far above a point under the surface the surface is, found by
 /// stepping up until the liquid ends; none past `limit`.
@@ -871,14 +897,16 @@ fn depth_below_surface(
 /// The camera's parts that [`underwater`] reads and changes.
 type Divers = (
     Entity,
-    &'static GlobalTransform,
-    Option<&'static mut DistanceFog>,
-    Has<UnderwaterView>,
+    &'static Transform,
+    Option<&'static DistanceFog>,
+    Option<&'static Haze>,
 );
 
 /// The haze over the view while the camera is under water or lava, deeper
 /// and darker the further down it is, with the shimmer and light shafts of
-/// [`UnderwaterView`]; the zone's own fog is put back when it comes out.
+/// [`UnderwaterView`]; the zone's own fog is put back when it comes out. It
+/// follows the camera's move of the frame, so the frame that crosses the
+/// surface already has it.
 /// Water stays easy to see through: the haze only closes in far off.
 #[allow(clippy::too_many_arguments)] // Bevy system parameters.
 fn underwater(
@@ -888,35 +916,32 @@ fn underwater(
     time: Res<Time>,
     online: Res<crate::online::OnlineState>,
     suns: Query<(&DirectionalLight, &GlobalTransform), With<crate::daylight::Sun>>,
-    mut cameras: Query<Divers, With<crate::camera::OrbitCamera>>,
-    mut saved: Local<Option<Before>>,
+    cameras: Query<Divers, With<crate::camera::OrbitCamera>>,
+    drawn: DrawnLiquids,
     mut sunlit: Local<Option<SunlitGrid>>,
 ) {
-    let Ok((camera, place, fog, viewed)) = cameras.single_mut() else {
+    let Ok((camera, place, fog, worn)) = cameras.single() else {
         return;
     };
-    let at = place.translation();
+    let at = place.translation;
     let world = collision.0.as_ref();
-    let under = better(&options).then(|| world?.liquid_at(at)).flatten();
-    let Some(liquid) = under else {
-        if viewed {
-            commands.entity(camera).remove::<UnderwaterView>();
-        }
-        if let Some(Before(before)) = saved.take() {
-            match before {
-                Some(before) => {
-                    commands.entity(camera).insert(before);
-                }
-                None => {
-                    commands.entity(camera).remove::<DistanceFog>();
-                }
-            }
+    // The day writes the zone's fog afresh each frame: what the camera wears
+    // is the zone's unless it is still the haze.
+    let zone = match (worn, fog) {
+        (Some(haze), Some(fog)) if same_fog(fog, &haze.fog) => haze.zone.clone(),
+        (_, fog) => fog.cloned(),
+    };
+    let Some(liquid) = drawn.at(at).filter(|_| better(&options)) else {
+        if worn.is_some() {
+            let mut camera = commands.entity(camera);
+            camera.remove::<(UnderwaterView, Haze)>();
+            match zone {
+                Some(zone) => camera.insert(zone),
+                None => camera.remove::<DistanceFog>(),
+            };
         }
         return;
     };
-    if saved.is_none() {
-        *saved = Some(Before(fog.as_deref().cloned()));
-    }
     let lava = liquid == eq_client_core::movement::Liquid::Lava;
     let depth = world
         .and_then(|world| depth_below_surface(world, at, 400.0))
@@ -949,12 +974,9 @@ fn underwater(
             },
         }
     };
-    match fog {
-        Some(mut fog) => *fog = haze,
-        None => {
-            commands.entity(camera).insert(haze);
-        }
-    }
+    commands
+        .entity(camera)
+        .insert((haze.clone(), Haze { fog: haze, zone }));
     // Sunlight bends toward straight down as it enters the water; a zone
     // that isn't outdoors has its sun in its vertex colours alone.
     let outdoors = online
@@ -1505,6 +1527,18 @@ pub(crate) mod tests {
     /// The zone's fog in [`diver`]'s scene.
     const PALE: [u8; 3] = [204, 204, 230];
 
+    fn pale_fog(end: f32) -> DistanceFog {
+        DistanceFog {
+            color: Color::srgb_u8(PALE[0], PALE[1], PALE[2]),
+            falloff: FogFalloff::Linear { start: 50.0, end },
+            ..default()
+        }
+    }
+
+    /// How far the zone's fog lets the view reach at this hour.
+    #[derive(Resource)]
+    struct Reach(f32);
+
     /// An outdoor zone in pale fog with a sheet of water at height 0, a sky
     /// over it, and the camera 20 under it.
     fn diver() -> (App, Entity) {
@@ -1555,15 +1589,16 @@ pub(crate) mod tests {
             .insert_resource(Assets::<WaterMaterial>::default())
             .init_resource::<Assets<Image>>()
             .init_resource::<Assets<Mesh>>()
+            .insert_resource(Reach(600.0))
             .init_resource::<Time>();
         crate::sky::install(&mut app);
         systems(&mut app);
         app.add_systems(
             Update,
             // As the day's light does each frame.
-            (move |mut fogs: Query<&mut DistanceFog>| {
+            (|mut fogs: Query<&mut DistanceFog>, reach: Res<Reach>| {
                 for mut fog in &mut fogs {
-                    fog.color = pale;
+                    *fog = pale_fog(reach.0);
                 }
             })
             .before(crate::sky::refresh_sky)
@@ -1589,8 +1624,8 @@ pub(crate) mod tests {
                     view: default(),
                     look: 0.0,
                 },
-                GlobalTransform::from_xyz(0.0, -20.0, 0.0),
-                DistanceFog::default(),
+                Transform::from_xyz(0.0, -20.0, 0.0),
+                pale_fog(600.0),
                 Projection::default(),
             ))
             .id();
@@ -1599,10 +1634,7 @@ pub(crate) mod tests {
 
     /// The colours of what a far view fades to: the camera's fog, the
     /// water's surface, the sky's horizon and the reflection's.
-    fn far_colours(app: &mut App, camera: Entity) -> [(&'static str, [u8; 3]); 4] {
-        for _ in 0..3 {
-            app.update();
-        }
+    fn far_colours(app: &App, camera: Entity) -> [(&'static str, [u8; 3]); 4] {
         let world = app.world();
         // Straight down, below any cloud, a sky is its horizon's colour.
         let horizon = |sky: Option<&Handle<Image>>| {
@@ -1629,18 +1661,91 @@ pub(crate) mod tests {
     /// From below everything far off fades to the haze, though the day
     /// writes the zone's pale fog afresh each frame: a part in the zone's
     /// colour stands out as a pale band. Above, all take the zone's again.
+    /// The frame that takes the camera across has every part right: one frame
+    /// late, a flash of the other side's light shows at each crossing.
     #[test]
     fn the_sky_and_the_surface_take_the_haze_from_below_and_the_zones_fog_from_above() {
         let (mut app, camera) = diver();
-        let below = far_colours(&mut app, camera);
-        let haze = below[0].1;
-        assert_ne!(haze, PALE);
-        assert_eq!(below.map(|(part, _)| (part, haze)), below);
-        app.world_mut()
-            .entity_mut(camera)
-            .insert(GlobalTransform::from_xyz(0.0, 20.0, 0.0));
-        let above = far_colours(&mut app, camera);
-        assert_eq!(above.map(|(part, _)| (part, PALE)), above);
+        let move_to = |app: &mut App, height: f32| {
+            // The camera's own move, which the scene for it follows.
+            app.world_mut()
+                .get_mut::<Transform>(camera)
+                .unwrap()
+                .translation
+                .y = height;
+            app.update();
+        };
+        for _ in 0..3 {
+            app.update();
+        }
+        for height in [-20.0, 0.01, -0.01, 20.0, -20.0] {
+            move_to(&mut app, height);
+            let parts = far_colours(&app, camera);
+            let expected = if height > 0.0 { PALE } else { parts[0].1 };
+            assert_eq!(parts.map(|(part, _)| (part, expected)), parts, "{height}");
+            assert_eq!(parts[0].1 == PALE, height > 0.0, "{height}");
+        }
+        // The hour changed the zone's fog under water: it isn't put back as
+        // it was at the dive.
+        app.insert_resource(Reach(300.0));
+        move_to(&mut app, -20.0);
+        move_to(&mut app, 0.01);
+        let fog = app.world().get::<DistanceFog>(camera).unwrap();
+        assert!(same_fog(fog, &pale_fog(300.0)), "{:?}", fog.falloff);
+        assert!(!app.world().entity(camera).contains::<Haze>());
+    }
+
+    /// At night the ground and the surface fade to the haze and are then
+    /// graded down with the hour. The sky behind the far end of the ground
+    /// is drawn as graded, or it stands out there as a bright band. Where
+    /// the whole picture is graded afterwards, the sky is too.
+    #[test]
+    fn the_sky_behind_the_haze_is_as_dark_as_the_hour_makes_the_haze() {
+        use bevy::render::view::ColorGrading;
+        let (mut app, camera) = diver();
+        let mut night = ColorGrading::default();
+        night.global.exposure = -2.0;
+        night.global.post_saturation = 0.6;
+        app.world_mut().entity_mut(camera).insert(night.clone());
+        for _ in 0..3 {
+            app.update();
+        }
+        let parts = far_colours(&app, camera);
+        let haze = parts[0].1;
+        let dark = crate::sky::graded(
+            Vec3::from_array(haze.map(|channel| f32::from(channel) / 255.0)),
+            &night,
+        );
+        let dark = Color::srgb(dark.x, dark.y, dark.z)
+            .to_srgba()
+            .to_u8_array_no_alpha();
+        assert!(dark[2] < haze[2] / 2, "{dark:?} {haze:?}");
+        assert_eq!(
+            parts.map(|(_, colour)| colour),
+            [haze, haze, dark, haze],
+            "{parts:?}"
+        );
+        app.world_mut().entity_mut(camera).insert(bevy::camera::Hdr);
+        app.update();
+        let parts = far_colours(&app, camera);
+        assert_eq!(parts.map(|(_, colour)| colour), [haze; 4], "{parts:?}");
+    }
+
+    /// A camera at rest under water keeps its own haze apart from the zone's
+    /// fog when nothing writes the zone's afresh, as offline.
+    #[test]
+    fn the_haze_is_never_taken_for_the_zones_fog() {
+        let (mut app, camera) = diver();
+        for _ in 0..3 {
+            app.update();
+        }
+        let haze = app.world().get::<Haze>(camera).expect("the haze");
+        assert!(
+            haze.zone
+                .as_ref()
+                .is_some_and(|zone| same_fog(zone, &pale_fog(600.0)))
+        );
+        assert!(!same_fog(&haze.fog, &pale_fog(600.0)));
     }
 
     #[test]

@@ -177,10 +177,12 @@ fn capture() {
         .insert_resource(crate::ViewerSettings(crate::ViewerConfig::default()))
         .init_resource::<NearbyEntities>()
         .init_resource::<crate::weather::Field>()
-        .insert_resource(crate::Collision(None))
         .insert_resource(ClearColor(Color::BLACK));
     let zone = eq_client_assets::load_zone(&install, &name).unwrap();
-    app.insert_resource(crate::weather::Cover::of(&zone));
+    app.insert_resource(crate::weather::Cover::of(&zone))
+        .insert_resource(crate::Collision(
+            eq_client_world::scene_collision::build_collision(&zone),
+        ));
     if std::env::var("EQ_PROBE_DUMP").is_ok() {
         for light in &zone.point_lights {
             let at = eq_client_core::world_position(light.position, 0.0);
@@ -261,6 +263,24 @@ fn capture() {
         )
             .chain()
             .before(crate::Stage::Present),
+    );
+    // The client's own near plane, at the surface of water above all.
+    app.add_systems(
+        Update,
+        (|mut cameras: Query<(&OrbitCamera, &Transform, &mut Projection)>,
+          liquids: crate::water::DrawnLiquids| {
+            for (camera, view, mut projection) in &mut cameras {
+                crate::camera::fit_view_projection(
+                    &mut projection,
+                    camera.radius,
+                    None,
+                    false,
+                    view,
+                    |eye, reach| liquids.clear(eye, reach),
+                );
+            }
+        })
+        .in_set(eq_client_state::Slot::Camera),
     );
     for _ in 0..frames {
         app.update();

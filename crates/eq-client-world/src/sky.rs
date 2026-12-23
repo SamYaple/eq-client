@@ -4,13 +4,16 @@
 use crate::{camera::OrbitCamera, online::OnlineState};
 use bevy::{
     asset::RenderAssetUsages,
-    camera::Exposure,
+    camera::{Exposure, Hdr},
     image::ImageSampler,
     light::Skybox,
     pbr::DistanceFog,
     prelude::*,
-    render::render_resource::{
-        Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+    render::{
+        render_resource::{
+            Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+        },
+        view::ColorGrading,
     },
 };
 use eq_client_core::options::DisplayChoice;
@@ -75,13 +78,23 @@ struct Frame {
     under: bool,
 }
 
-/// Registers the sky and its refresh after the day's light is set.
+/// What the scene shows for where the camera is, once it has moved: the haze
+/// of a liquid over it, the sky and what the water mirrors.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Seen;
+
+/// Registers the sky and its refresh, once the day's light is set and the
+/// camera has moved.
 pub fn install(app: &mut App) {
-    app.init_resource::<Sky>().add_systems(
+    app.configure_sets(
         Update,
-        refresh_sky
-            .after(crate::daylight::update)
-            .in_set(eq_client_state::Slot::Ahead),
+        Seen.in_set(eq_client_state::Stage::Present)
+            .after(eq_client_state::Slot::Camera),
+    )
+    .init_resource::<Sky>()
+    .add_systems(
+        Update,
+        refresh_sky.after(crate::daylight::update).in_set(Seen),
     );
 }
 
@@ -101,12 +114,15 @@ pub fn refresh_sky(
             Option<&Skybox>,
             Option<&Exposure>,
             Has<crate::underwater::UnderwaterView>,
+            (Option<&ColorGrading>, Has<Hdr>),
         ),
         With<OrbitCamera>,
     >,
     (mut state, mut images): (ResMut<Sky>, ResMut<Assets<Image>>),
 ) {
-    let Ok((camera, projection, fog, current, exposure, under)) = view.single() else {
+    let Ok((camera, projection, fog, current, exposure, under, (grading, graded_after))) =
+        view.single()
+    else {
         state.active = false;
         return;
     };
@@ -145,7 +161,18 @@ pub fn refresh_sky(
         cloud_phase: (mode == 2).then(|| (clock.elapsed_secs_wrapped() * 4.0).floor() / 88.0),
         under,
     };
-    let background = state.background.update(DISPLAY_SIZE, frame, &mut images);
+    // Whatever the haze has closed over is drawn in it and then graded, but
+    // the sky's shader grades nothing. Behind the far end of the ground the
+    // haze goes on in the sky, so it takes the grading here: at night it
+    // would stand out as a bright band.
+    let behind = match grading.filter(|_| under && !graded_after) {
+        Some(grading) => Frame {
+            horizon: graded(frame.horizon, grading),
+            ..frame
+        },
+        None => frame,
+    };
+    let background = state.background.update(DISPLAY_SIZE, behind, &mut images);
     // Bevy's sky shader multiplies the cubemap by physical camera exposure.
     // These texels already encode the intended scene color, like ClearColor.
     let brightness = exposure
@@ -174,6 +201,18 @@ pub fn refresh_sky(
     } else {
         state.reflection.frame = None;
     }
+}
+
+/// A colour as the scene's shaders draw it under the view's exposure and
+/// saturation, the parts of the grading the day sets for a view with no
+/// tone curve.
+pub(crate) fn graded(color: Vec3, grading: &ColorGrading) -> Vec3 {
+    let linear = Color::srgb(color.x, color.y, color.z).to_linear();
+    let lit = linear.to_vec3() * grading.global.exposure.exp2();
+    let grey = lit.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let shown = Vec3::splat(grey).lerp(lit, grading.global.post_saturation);
+    let shown = Color::linear_rgb(shown.x, shown.y, shown.z).to_srgba();
+    Vec3::new(shown.red, shown.green, shown.blue)
 }
 
 impl Cube {
