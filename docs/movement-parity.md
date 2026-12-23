@@ -45,7 +45,7 @@ be. The session takes a rise only by the walk's reach in 50 ms, so the client
 climbs the rest in the frames after (`VerticalPhysics::most_rise`). It is the
 same wherever a floor is that far up, a server's placement included.
 
-Kept departure: where something overhead leaves no room for that rise, the body
+Kept departure: where a door overhead leaves no room for that rise, the body
 would hang between the two. The program's ceiling probe skips doors (`0x42d123`,
 `0x42cf5c`), and its sweep doesn't, so by the read it takes such a step. [I]
 Nobody has tried it in the original. Ours came to rest there under the lift
@@ -53,6 +53,10 @@ platforms that a server hangs over Greater Faydark's orc tents, and neither the
 way on nor the way back had room. Such a floor doesn't lift the body: it goes on
 over the floor at its feet. Where there is none, the step is refused, as one
 without headroom is.
+
+Only doors count there, with lifts and platforms. The edge of one of the zone's
+upright walls over a stair is in the sphere's way up too, and the program's
+ceiling probe finds no ceiling in it: the body rises past it.
 
 A zone file gives the space inside its solids no region. A step up a stair cuts
 through the corner of the tread, so a point in no region says nothing against

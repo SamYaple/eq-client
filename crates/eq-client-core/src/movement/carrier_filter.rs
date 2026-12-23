@@ -7,6 +7,8 @@ pub(super) enum SweepPurpose {
     Body,
     Walking,
     Descending,
+    /// Doors alone, lifts and hung platforms with them.
+    Doors,
 }
 
 impl CollisionWorld {

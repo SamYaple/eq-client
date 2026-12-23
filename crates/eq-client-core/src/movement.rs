@@ -723,6 +723,9 @@ impl CollisionWorld {
                     .filter(move |(_, instance)| self.carrier_blocks(purpose, instance))
                     .map(|(id, instance)| (Obstacle::Carrier(*id), instance.surface())),
             )
+            .filter(move |(obstacle, _)| {
+                !matches!(purpose, SweepPurpose::Doors) || matches!(obstacle, Obstacle::Door(_))
+            })
     }
 
     /// What the body would touch first sweeping `delta` from `feet`, and the

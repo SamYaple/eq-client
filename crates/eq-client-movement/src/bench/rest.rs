@@ -557,3 +557,57 @@ fn a_seated_player_asks_only_where_the_client_lets_them_stand_by_moving() {
         );
     }
 }
+
+#[test]
+fn a_step_under_the_edge_of_a_wall_is_climbed() {
+    // The wall stands beside the way and begins over the walker's head, so the
+    // body meets its edge as it rises onto the step. The original looks for
+    // ceilings alone there, and an upright wall is none.
+    let flat = |corners: [Vec3; 4]| {
+        let [a, b, c, d] = corners.map(|corner| corner.to_array());
+        [[a, b, c], [a, c, d]]
+    };
+    for rise in [1.0_f32, 2.0, 3.0] {
+        for (edge, side) in [(6.0_f32, 1.0_f32), (7.0, 0.3), (7.0, 1.0), (7.6, 0.3)] {
+            let mut ground = slope(0.0, 0.0);
+            let near = |y: f32, z: f32| Vec3::new(8.0, y, z);
+            let far = |y: f32, z: f32| Vec3::new(60.0, y, z);
+            ground.extend(flat([
+                near(rise, -30.0),
+                near(rise, 30.0),
+                far(rise, 30.0),
+                far(rise, -30.0),
+            ]));
+            ground.extend(flat([
+                near(0.0, -30.0),
+                near(0.0, 30.0),
+                near(rise, 30.0),
+                near(rise, -30.0),
+            ]));
+            let wall = flat([
+                near(edge, side),
+                far(edge, side),
+                far(edge + 30.0, side),
+                near(edge + 30.0, side),
+            ]);
+            ground.extend(wall);
+            ground.extend(wall.map(|[a, b, c]| [a, c, b]));
+            let mut bench = Bench::new(
+                with_body(CollisionWorld::new(ground).unwrap()),
+                Vec3::Y * 3.0,
+                eq_client_core::world_heading(90.0_f32.to_radians()),
+            );
+            bench.controls.vertical.airborne = Some(AirborneController::default());
+            bench.controls.granted.speed = Some(28.0);
+            bench.hold(&[Act::Forward]);
+            for _ in 0..60 {
+                for request in bench.frame(FRAME).into_iter().filter_map(super::moved) {
+                    bench.accept(&request);
+                }
+            }
+            let feet = bench.origin() - Vec3::Y * 3.0;
+            let note = format!("{rise} up, an edge at {edge}, {side} to the side: {feet}");
+            assert!(feet.x > 20.0 && (feet.y - rise).abs() < 0.01, "{note}");
+        }
+    }
+}

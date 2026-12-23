@@ -1074,3 +1074,67 @@ fn a_body_held_over_a_floor_gathers_no_speed_and_never_lands_on_it() {
     assert!(feet.y > 1.5, "{feet}");
     assert!(controller.velocity().abs() < f32::EPSILON);
 }
+
+/// Ground at 0 with a shelf 2 over it, and a door over both that leaves the
+/// body no room on the shelf.
+fn shelf_under_a_door() -> CollisionWorld {
+    let shelf = plane_at(2.0, 10.0);
+    let mut world = body_world(plane_at(0.0, -20.0).into_iter().chain(shelf).collect());
+    let under = plane_at(8.0, -20.0).into_iter().map(|[a, b, c]| [a, c, b]);
+    let door = super::super::CollisionMesh::new(under.collect::<Vec<_>>()).unwrap();
+    world.set_door_obstacles(vec![(1, std::sync::Arc::new(door))]);
+    world
+}
+
+#[test]
+fn under_a_door_the_floor_is_the_one_at_the_feet() {
+    let world = shelf_under_a_door();
+    let floor = |y: f32| world.floor_with_room(Vec3::new(14.0, y, 0.0), 2.0).unwrap();
+    let step = |y: f32| {
+        world
+            .body_move(
+                Vec3::new(14.0, y, 0.0),
+                Vec3::X * 0.5,
+                6.0,
+                Support::Optional {
+                    climb: 100.0,
+                    drop: 0.0,
+                },
+                LiquidGuard::Lava,
+                false,
+            )
+            .unwrap_or_else(|_| panic!("dry fixture"))
+    };
+    for y in [0.002, 0.3] {
+        assert!(floor(y).unwrap() < 0.01, "{y}");
+        assert!(!step(y).refused, "{y}");
+    }
+    // The ground a body has left is none at its feet. It stays where it is.
+    assert!(floor(1.0).unwrap() > 1.9);
+    let held = step(1.0);
+    assert!(held.refused);
+    assert!((held.position - Vec3::new(14.0, 1.0, 0.0)).length() < 1e-6);
+}
+
+#[test]
+fn a_body_put_under_a_door_walks_on_over_the_floor_at_its_feet() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = shelf_under_a_door();
+    let mut controller = AirborneController::default();
+    let mut feet = Vec3::new(14.0, 0.002, 0.0);
+    for _ in 0..10 {
+        feet = controller.step_into_water(
+            &world,
+            feet,
+            PROVISIONAL_PHYSICS,
+            MotionStep {
+                horizontal: Vec3::X * 0.5,
+                jump: false,
+                seconds: 0.05,
+                height: 6.0,
+            },
+        );
+        assert!(feet.y < 0.01, "{feet}");
+    }
+    assert!(feet.x > 18.5, "{feet}");
+}

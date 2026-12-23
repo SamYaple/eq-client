@@ -351,11 +351,11 @@ impl CollisionWorld {
     }
 
     /// The floor that the next step stands the body on: the one under its
-    /// origin raised by `lift`. Where something overhead leaves no room for the
-    /// rise to it, that is the floor at its feet, if there is one: the body
-    /// would jam between the two, and no step from there gets it out. Labelled
-    /// departure `no-jam-under-doors`: the program's ceiling probe skips doors
-    /// (eqgame.exe 0x42d123, 0x42cf5c), so by the read it rises into them.
+    /// origin raised by `lift`. Where a door leaves no room for the rise to
+    /// it, that is the floor at its feet, if there is one: the body would jam
+    /// between the two, and no step from there gets it out. Labelled departure
+    /// `no-jam-under-doors`: the program's ceiling probe skips doors (eqgame.exe
+    /// 0x42d123, 0x42cf5c), so by the read it rises into them.
     pub(super) fn floor_with_room(
         &self,
         feet: Vec3,
@@ -373,14 +373,21 @@ impl CollisionWorld {
         Ok(low.filter(|low| feet.y - low <= room.margin).or(floor))
     }
 
-    /// Whether something overhead keeps these feet from this floor over them.
+    /// Whether a door overhead, a lift or a hung platform with them, keeps
+    /// these feet from this floor over them. The zone's own ceilings are the
+    /// room check's: it lets the body rise past a stair that leans over it.
     fn jams(&self, feet: Vec3, floor: Option<f32>, margin: f32) -> bool {
         let rise = floor.map_or(0.0, |floor| floor - feet.y);
+        let up = Vec3::Y * rise;
         // The body is its sphere here, whatever height it has.
         rise > margin
             && self
-                .body_stop(feet, Vec3::Y * rise, 1.0)
-                .is_none_or(|end| end.y + margin < feet.y + rise)
+                .sweep_for(feet, up, 1.0, SweepPurpose::Doors)
+                .is_ok_and(|hit| {
+                    hit.is_some_and(|hit| {
+                        reached(feet, up, hit.time_of_impact).y + margin < feet.y + rise
+                    })
+                })
     }
 
     /// Feet raised to the floor under the body's origin where they are below
