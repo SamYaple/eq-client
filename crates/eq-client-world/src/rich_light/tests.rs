@@ -16,8 +16,8 @@ fn the_base_gives_back_a_little_of_the_ambient_a_vertex_goes_without() {
     // A palace vertex with its own light and no ambient, and one in the open.
     for (alpha, fill) in [(0, tuning.fill), (255, 0.0)] {
         let baked = [200, 100, 0, alpha];
-        let engine = zone_light::base_light(baked, inputs, None);
-        let rich = base((Effect::Region, baked), inputs, None, &[], &tuning);
+        let engine = Effect::Classic.base_light(baked, inputs, None);
+        let rich = base((Effect::Classic, baked), inputs, None, &[], &tuning);
         for channel in 0..3 {
             assert!((rich[channel] - engine[channel] - fill * 0.5).abs() < 1e-5);
         }
@@ -61,10 +61,10 @@ fn the_wash_tints_by_the_lights_nearby_and_fades_smoothly_to_nothing() {
         lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None, (0.1, [0.0; 3]));
     let near = near(&[lamp()], ([0.0; 3], [200.0, 0.0, 0.0]), &tuning);
     assert_eq!(near.len(), 1);
-    let alone = base((Effect::Region, [0, 0, 0, 0]), inputs, None, &[], &tuning);
+    let alone = base((Effect::Classic, [0, 0, 0, 0]), inputs, None, &[], &tuning);
     let wash = |x: f32| {
         let lit = base(
-            (Effect::Region, [0, 0, 0, 0]),
+            (Effect::Classic, [0, 0, 0, 0]),
             inputs,
             Some(([x, 10.0, 0.0], [0.0, 1.0, 0.0])),
             &near,
@@ -121,7 +121,7 @@ fn zone_of(sky: u8, time_type: u8) -> (App, Handle<Mesh>, Handle<StandardMateria
     ));
     let positions = vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 0.0, 100.0]];
     scene.meshes.push(lighting::LitMesh {
-        effect: Effect::Region,
+        effect: Effect::Classic,
         faces: Vec::new(),
         offset: 0,
         mesh: mesh.clone(),
@@ -302,12 +302,13 @@ fn rich_lighting_swaps_the_zone_in_and_out_whole() {
         Some(bevy::mesh::VertexAttributeValues::Float32x4(colours)) => colours.clone(),
         other => panic!("no vertex colours: {other:?}"),
     };
+    // No ground lies by the player, which counts as bright: no floor.
     let inputs =
-        lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None, (0.1, [0.0; 3]));
+        lighting::interior_inputs(4, None, lighting::Vision::Ordinary, None, (1.0, [0.0; 3]));
     assert_eq!(
         colours[1],
         zone_light::vertex_colour(base(
-            (Effect::Region, [100, 50, 0, 0]),
+            (Effect::Classic, [100, 50, 0, 0]),
             inputs,
             Some(([100.0, 0.0, 0.0], [0.0, 1.0, 0.0])),
             &near(

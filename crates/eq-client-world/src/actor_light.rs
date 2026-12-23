@@ -8,7 +8,8 @@
 //! which row of one small picture, [`LIGHTS`], holds its light. A character's
 //! material has that picture as its emissive texture, which an unlit material
 //! never shows, and Bevy's shader is edited to add the light up. A part without a
-//! tag is drawn as its texture is.
+//! tag is drawn as its texture is, and the zone's own surfaces by the light in
+//! their vertices ([`takes_vertex_light`]).
 use crate::{
     character::AnimatedCharacter,
     entities::NearbyEntities,
@@ -79,7 +80,7 @@ fn actor_floats(in: VertexOutput, row: u32, vector: u32) -> vec4<f32> {
 fn actor_lit(in: VertexOutput, material: pbr_types::StandardMaterial) -> vec4<f32> {
     let tag = package::render::mesh_bindings::mesh[in.instance_index].tag;
     if tag == 0u || (material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_EMISSIVE_TEXTURE_BIT) == 0u {
-        return material.base_color;
+        return zone_lit(in, material.base_color);
     }
     let row = tag - 1u;
     let normal = normalize(in.world_normal);
@@ -98,11 +99,41 @@ fn actor_lit(in: VertexOutput, material: pbr_types::StandardMaterial) -> vec4<f3
     if ambient.w > 0.0 {
         light.b = max(8.0 * (light.b - light.r), light.b);
     }
-    let linear = material.base_color.rgb;
-    let seen = select(1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055, linear * 12.92,
-        linear <= vec3(0.0031308)) * saturate(light);
-    return vec4<f32>(select(pow((seen + 0.055) / 1.055, vec3(2.4)), seen / 12.92,
-        seen <= vec3(0.04045)), material.base_color.a);
+    return vec4<f32>(
+        display_linear(display_value(material.base_color.rgb) * saturate(light)),
+        material.base_color.a);
+}
+
+fn display_value(linear: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055, linear * 12.92,
+        linear <= vec3(0.0031308));
+}
+
+fn display_linear(seen: vec3<f32>) -> vec3<f32> {
+    return select(pow((seen + 0.055) / 1.055, vec3(2.4)), seen / 12.92,
+        seen <= vec3(0.04045));
+}
+
+// A zone surface: its vertices hold light in the display's own values, which
+// the engine multiplies the texture by. Bevy has multiplied the linear texture
+// by them.
+fn zone_lit(in: VertexOutput, color: vec4<f32>) -> vec4<f32> {
+@if(VERTEX_COLORS) {
+@if(BINDLESS) {
+    let slot = package::render::mesh_bindings::mesh[in.instance_index]
+        .material_and_lightmap_bind_group_slot & 0xffffu;
+    let marked = package::render::pbr_bindings::material_array[
+        package::render::pbr_bindings::material_indices[slot].material].emissive.a;
+} @else {
+    let marked = package::render::pbr_bindings::material.emissive.a;
+}
+    if marked > 0.5 {
+        let light = in.color.rgb;
+        let surface = saturate(color.rgb / max(light, vec3(0.000001)));
+        return vec4<f32>(display_linear(display_value(surface) * light), color.a);
+    }
+}
+    return color;
 }
 }
 
@@ -114,6 +145,15 @@ fn fragment(",
 /// Has a material draw the light of the character that wears it.
 pub fn takes_light(material: &mut StandardMaterial) {
     material.emissive_texture = Some(LIGHTS);
+}
+
+/// Has an unlit material take its vertices' colour as the display's own values
+/// and multiply its texture by it there, as the engine does, where Bevy
+/// multiplies linear ones.
+/// The mark is the weight of an emissive colour, which such a material has none
+/// of.
+pub const fn takes_vertex_light(material: &mut StandardMaterial) {
+    material.emissive_exposure_weight = 1.0;
 }
 
 /// Has every one of a model's materials draw its character's light.

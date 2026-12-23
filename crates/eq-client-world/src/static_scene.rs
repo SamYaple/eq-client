@@ -126,10 +126,10 @@ impl StaticScene {
                     placed_at: (normals.len() == positions.len())
                         .then(|| (positions.clone(), normals.clone())),
                     faces: primitive.indices.clone(),
-                    effect: match primitive.material_mode {
-                        _ if eqg && ground.is_some() => Effect::Ground,
-                        MaterialMode::Blended(_) if !eqg => Effect::SeeThrough,
-                        _ => Effect::Region,
+                    effect: match (eqg, &ground) {
+                        (false, _) => Effect::Classic,
+                        (true, Some(_)) => Effect::Ground,
+                        (true, None) => Effect::Region,
                     },
                     additive: eqg && material.is_some_and(|material| material.glows)
                         || primitive.material_mode == MaterialMode::Additive,

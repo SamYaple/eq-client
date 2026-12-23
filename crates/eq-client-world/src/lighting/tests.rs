@@ -78,7 +78,7 @@ fn the_scene_colours_vertices_by_baked_and_carried_light() {
     // A palace vertex: light of its own, no ambient weight.
     let baked = [100, 50, 0, 0];
     scene.meshes.push(LitMesh {
-        effect: Effect::Region,
+        effect: Effect::Classic,
         faces: vec![0, 1, 2],
         offset: 0,
         mesh: mesh.clone(),
@@ -121,7 +121,7 @@ fn the_scene_colours_vertices_by_baked_and_carried_light() {
         .qol
         .set(eq_client_core::qol::Fix::RichLighting, false);
     let inputs = interior_inputs(4, None, Vision::Ordinary, None, (0.1, [0.0; 3]));
-    let base = zone_light::base_light(baked, inputs, None);
+    let base = Effect::Classic.base_light(baked, inputs, None);
     let expect = |lights: &[PassLight], index: usize| {
         let mut light = base;
         for pass in lights {
@@ -498,7 +498,7 @@ fn a_model_takes_the_strongest_lights_where_it_stands_however_far() {
     // Terrain takes the three strongest carried by the player, wherever it is,
     // and none of the zone's.
     let carried = Carried::new(lights.to_vec(), Vec3::X * 400.0);
-    for effect in [Effect::Region, Effect::SeeThrough, Effect::Ground] {
+    for effect in [Effect::Region, Effect::Classic, Effect::Ground] {
         assert_eq!(
             taken(effect, bounds, &[lights[1]], &carried),
             [lights[3], lights[4], lights[1]]
@@ -601,16 +601,13 @@ fn a_carried_light_writes_only_what_shows_it_move() {
             else {
                 panic!("no colours");
             };
-            all[lit.offset..lit.offset + 100]
-                .iter()
-                .map(|&[red, green, blue, _]| Color::linear_rgb(red, green, blue).to_srgba())
-                .collect::<Vec<_>>()
+            all[lit.offset..lit.offset + 100].to_vec()
         };
         for (kept, new) in colours(&meshes, kept)
             .iter()
             .zip(colours(&fresh_meshes, new))
         {
-            for (kept, new) in kept.to_f32_array().into_iter().zip(new.to_f32_array()) {
+            for (kept, new) in kept.iter().zip(new) {
                 assert!((kept - new).abs() <= UNSEEN + 1e-4, "{kept} for {new}");
             }
         }
@@ -634,7 +631,7 @@ fn floor_at(height: f32, alpha: u8) -> LitMesh {
             ],
             vec![[0.0, 1.0, 0.0]; 4],
         )),
-        effect: Effect::Region,
+        effect: Effect::Classic,
         additive: false,
     }
 }

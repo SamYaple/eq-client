@@ -69,13 +69,12 @@ impl BaseInputs {
 }
 
 /// The light a vertex with baked light `baked` (RGB, and the alpha that
-/// weights the ambient) sums before point lights: the ambient by its
-/// weight plus the special ambient, past the 0.12 offset and scaled by
-/// 1.111, plus the baked light at full weight, plus the sun past its 0.01
-/// offset by how squarely it falls and by the same weight (the `RegionC1`
-/// vertex shader). The weight keeps the sun out of a dungeon's halls. A
-/// vertex whose facing isn't known takes no sun.
-pub fn base_light(baked: [u8; 4], inputs: BaseInputs, normal: Option<[f32; 3]>) -> [f32; 3] {
+/// weights the ambient) sums before point lights in an EQG's own effect, the
+/// `RegionC1` vertex shader: the ambient by its weight plus the special
+/// ambient, past the 0.12 offset and scaled by 1.111, plus the baked light at
+/// full weight, plus the sun past its 0.01 offset by how squarely it falls and
+/// by the same weight. A vertex whose facing isn't known takes no sun.
+fn offset_light(baked: [u8; 4], inputs: BaseInputs, normal: Option<[f32; 3]>) -> [f32; 3] {
     let weight = f32::from(baked[3]) / 255.0;
     let sun = inputs.sun.zip(normal).map_or([0.0; 3], |(sun, normal)| {
         let facing: f32 = sun.toward.iter().zip(normal).map(|(a, b)| a * b).sum();
@@ -152,11 +151,14 @@ impl PassLight {
 /// lit (`docs/zone-lighting.md`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Effect {
-    /// `RegionC1`, terrain that isn't see-through: the sum of [`base_light`].
+    /// `RegionC1`, an EQG's terrain that isn't blended from two pictures. It
+    /// alone offsets and scales the ambient and the sun.
     #[default]
     Region,
-    /// `RegionOldA`, a classic zone's see-through terrain.
-    SeeThrough,
+    /// A classic zone's terrain: the sum of `RegionOldA`, which the program
+    /// draws the see-through kind with. Pictures of the original show the solid
+    /// kind lit by it too, though the program's tables name `RegionC1` for it.
+    Classic,
     /// `RegionTerrain`, the ground blended from two pictures: its baked
     /// colour multiplies the light besides adding a little to it.
     Ground,
@@ -166,8 +168,8 @@ pub enum Effect {
 }
 
 impl Effect {
-    /// The light a vertex sums before point lights. Only `RegionC1` offsets and
-    /// scales the ambient and the sun.
+    /// The light a vertex sums before point lights. The weight of its baked
+    /// colour keeps the ambient and the sun out of a dungeon's halls.
     #[must_use]
     pub fn base_light(
         self,
@@ -178,9 +180,9 @@ impl Effect {
         // How much of the baked colour is light of its own, and how strongly
         // the ambient counts.
         let (own, ambient) = match self {
-            Self::Region => return base_light(baked, inputs, normal),
+            Self::Region => return offset_light(baked, inputs, normal),
             Self::Ground => (0.2, 2.0),
-            Self::SeeThrough | Self::Model(_) => (1.0, 1.0),
+            Self::Classic | Self::Model(_) => (1.0, 1.0),
         };
         let weight = f32::from(baked[3]) / 255.0;
         let sun = inputs.sun.zip(normal).map_or([0.0; 3], |(sun, normal)| {
@@ -210,7 +212,7 @@ impl Effect {
             return vertex_colour(light);
         }
         let [red, green, blue] = std::array::from_fn(|channel| {
-            linear(light[channel].clamp(0.0, 1.0) * f32::from(baked[channel]) / GROUND_GREY)
+            light[channel].clamp(0.0, 1.0) * f32::from(baked[channel]) / GROUND_GREY
         });
         [red, green, blue, 1.0]
     }
@@ -243,32 +245,14 @@ pub fn point_light(light: &PassLight, at: [f32; 3], normal: [f32; 3]) -> [f32; 3
 }
 
 /// The colour the texture is multiplied by: the vertex's sum, saturated to
-/// 0-1 by the colour interpolator, as a linear vertex colour (alpha 1).
+/// 0-1 by the colour interpolator, as a vertex colour (alpha 1).
 ///
-/// The engine multiplies in gamma space and interpolates the saturated
-/// colour across a triangle in gamma space; this renderer multiplies and
-/// interpolates linear values. Converting the vertex colour by the sRGB
-/// curve keeps a vertex's own product within 0.06 (on the 0-1 display
-/// scale) of the engine's; between vertices the blend differs slightly. A WGSL material
-/// that multiplies in gamma space would close both.
+/// It holds the display's own values, which the engine interpolates across a
+/// triangle and multiplies. The shaders that draw a zone's surfaces do the same
+/// ([`crate::actor_light::takes_vertex_light`]).
 pub fn vertex_colour(light: [f32; 3]) -> [f32; 4] {
-    let [red, green, blue] = light.map(|channel| linear(channel.clamp(0.0, 1.0)));
+    let [red, green, blue] = light.map(|channel| channel.clamp(0.0, 1.0));
     [red, green, blue, 1.0]
-}
-
-/// The largest difference, on the 0-1 display scale, between the engine's
-/// gamma-space texture × colour and this renderer's linear product of the
-/// two, over every pair of 8-bit values (checked by a test).
-#[cfg(test)]
-const GAMMA_ERROR: f32 = 0.06;
-
-/// The sRGB curve from gamma to linear.
-fn linear(channel: f32) -> f32 {
-    if channel <= 0.040_45 {
-        channel / 12.92
-    } else {
-        ((channel + 0.055) / 1.055).powf(2.4)
-    }
 }
 
 #[cfg(test)]
@@ -280,12 +264,12 @@ mod tests {
     }
 
     #[test]
-    fn a_palace_vertex_is_lit_by_its_own_light_alone() {
+    fn an_eqg_s_wall_without_weight_is_lit_by_its_own_light_alone() {
         // A 0.5 ambient at no weight and the 0.08 floor stay under the 0.12
         // offset, so the vertex draws its texture times its colour.
         let inputs = BaseInputs::new([0.5; 3], [0.08; 3], [0.0; 3], None);
         assert!(close(
-            base_light([200, 100, 0, 0], inputs, None),
+            offset_light([200, 100, 0, 0], inputs, None),
             [200.0 / 255.0, 100.0 / 255.0, 0.0]
         ));
     }
@@ -295,16 +279,16 @@ mod tests {
         let inputs = BaseInputs::new([0.5; 3], [0.08; 3], [0.0; 3], None);
         // Full weight: (0.5 + 0.08 - 0.12) × 1.111.
         assert!(close(
-            base_light([0, 0, 0, 255], inputs, None),
+            offset_light([0, 0, 0, 255], inputs, None),
             [0.46 * 1.111; 3]
         ));
         // A 0.1 zone's ambient and floor all but stay under the offset.
         let dim = BaseInputs::new([0.1; 3], [0.08; 3], [0.0; 3], None);
         assert!(close(
-            base_light([0, 0, 0, 255], dim, None),
+            offset_light([0, 0, 0, 255], dim, None),
             [0.06 * 1.111; 3]
         ));
-        assert!(close(base_light([0, 0, 0, 0], dim, None), [0.0; 3]));
+        assert!(close(offset_light([0, 0, 0, 0], dim, None), [0.0; 3]));
         // Ultravision's floor clears it at no weight, blue most, and the
         // zone's own ambient adds to that.
         let ultra = [80.0 / 255.0, 80.0 / 255.0, 120.0 / 255.0];
@@ -312,7 +296,7 @@ mod tests {
         for own in [0.0, 0.2] {
             let inputs = BaseInputs::new([0.1; 3], ultra, [own; 3], None);
             assert!(close(
-                base_light([0, 0, 0, 0], inputs, None),
+                offset_light([0, 0, 0, 0], inputs, None),
                 ultra.map(|floor| past(floor + own))
             ));
         }
@@ -330,7 +314,7 @@ mod tests {
         // An open field takes it whole, a dungeon's hall (no weight), a
         // ceiling and a vertex of unknown facing none.
         assert!(close(
-            base_light([0, 0, 0, 255], inputs, Some(up)),
+            offset_light([0, 0, 0, 255], inputs, Some(up)),
             [full; 3]
         ));
         for (baked, facing) in [
@@ -338,11 +322,11 @@ mod tests {
             ([0, 0, 0, 255], Some([0.0, -1.0, 0.0])),
             ([0, 0, 0, 255], None),
         ] {
-            assert!(close(base_light(baked, inputs, facing), [0.0; 3]));
+            assert!(close(offset_light(baked, inputs, facing), [0.0; 3]));
         }
         let slanted = Some([0.8, 0.6, 0.0]);
         assert!(close(
-            base_light([0, 0, 0, 255], inputs, slanted),
+            offset_light([0, 0, 0, 255], inputs, slanted),
             [full * 0.6; 3]
         ));
     }
@@ -381,45 +365,11 @@ mod tests {
     #[test]
     fn the_sum_saturates_before_it_multiplies_the_texture() {
         let inputs = BaseInputs::new([1.0; 3], [1.0; 3], [0.0; 3], None);
-        let light = base_light([255, 255, 255, 255], inputs, None);
+        let light = offset_light([255, 255, 255, 255], inputs, None);
         assert!(light[0] > 1.0);
         assert_eq!(vertex_colour(light), [1.0; 4]);
         assert_eq!(vertex_colour([0.0; 3]), [0.0, 0.0, 0.0, 1.0]);
-        assert!((vertex_colour([0.5; 3])[0] - 0.214_041).abs() < 1e-5);
-    }
-
-    #[test]
-    fn the_linear_product_stays_near_the_gamma_product() {
-        let mut worst = 0.0_f32;
-        for texture in 0..=255_u8 {
-            for colour in 0..=255_u8 {
-                let (texture, colour) = (f32::from(texture) / 255.0, f32::from(colour) / 255.0);
-                let ours = linear(texture) * linear(colour);
-                let engine = linear(texture * colour);
-                // Compared on the display scale, where the engine works.
-                let display = |value: f32| {
-                    if value <= 0.003_130_8 {
-                        value * 12.92
-                    } else {
-                        1.055 * value.powf(1.0 / 2.4) - 0.055
-                    }
-                };
-                worst = worst.max((display(ours) - display(engine)).abs());
-            }
-        }
-        assert!(worst <= GAMMA_ERROR, "worst {worst}");
-    }
-
-    /// On the display's 0-255 scale, as the engine writes it.
-    fn shown(texture: [f32; 3], colour: [f32; 4]) -> [f32; 3] {
-        let gamma = |linear: f32| {
-            if linear <= 0.003_130_8 {
-                linear * 12.92
-            } else {
-                1.055 * linear.powf(1.0 / 2.4) - 0.055
-            }
-        };
-        std::array::from_fn(|channel| texture[channel] * gamma(colour[channel]))
+        assert_eq!(vertex_colour([0.5; 3]), [0.5, 0.5, 0.5, 1.0]);
     }
 
     #[test]
@@ -431,7 +381,8 @@ mod tests {
         let lit = |ambient| {
             let inputs = BaseInputs::new(ambient, [0.08; 3], [0.0; 3], None);
             let light = Effect::Ground.base_light(baked, inputs, None);
-            shown(rock, Effect::Ground.vertex_colour(light, baked))
+            let colour = Effect::Ground.vertex_colour(light, baked);
+            std::array::from_fn(|channel| rock[channel] * colour[channel])
         };
         let near = |shown: [f32; 3], seen: [f32; 3]| {
             shown.iter().zip(seen).all(|(a, b)| (a - b).abs() < 5.0)
@@ -458,31 +409,43 @@ mod tests {
         let colour = Effect::Ground.vertex_colour(light, baked);
         assert!(close(
             [colour[0], colour[1], colour[2]],
-            [
-                linear(0.48 * 255.0 / 128.0),
-                linear(0.32 * 51.0 / 128.0),
-                0.0
-            ]
+            [0.48 * 255.0 / 128.0, 0.32 * 51.0 / 128.0, 0.0]
         ));
         // Past full light only the baked colour is left, up to twice over.
         let colour = Effect::Ground.vertex_colour([3.0; 3], baked);
         assert!(close(
             [colour[0], colour[1], colour[2]],
-            [linear(255.0 / 128.0), linear(51.0 / 128.0), 0.0]
+            [255.0 / 128.0, 51.0 / 128.0, 0.0]
         ));
     }
 
     #[test]
-    fn models_and_see_through_terrain_take_the_light_as_it_is() {
+    fn models_and_classic_terrain_take_the_light_as_it_is() {
         let up = [0.0, 1.0, 0.0];
         let sun = Sunlight {
             rgb: [1.0; 3],
             toward: up,
         };
         let inputs = BaseInputs::new([0.5; 3], [0.08; 3], [0.0; 3], Some(sun));
-        for effect in [Effect::Model([0.0; 3]), Effect::SeeThrough] {
+        for effect in [Effect::Model([0.0; 3]), Effect::Classic] {
             let light = effect.base_light([51, 0, 0, 51], inputs, Some(up));
             assert!(close(light, [0.58, 0.38, 0.38]), "{light:?}");
+        }
+    }
+
+    #[test]
+    fn classic_halls_are_as_bright_as_in_the_original_s_pictures() {
+        // An unlit Human's floor of 0.08, less the tenth that a hall's own
+        // brightness takes, and what the zone's file adds: 0.2 in North
+        // Kaladim, nothing in Befallen. The pictures' walls show this much
+        // light beside their baked colours, by channel in North Kaladim.
+        let floor = 0.08 * 0.9;
+        for (own, seen) in [(0.2, [0.257, 0.263, 0.255]), (0.0, [0.072; 3])] {
+            let inputs = BaseInputs::new([0.1; 3], [floor; 3], [own; 3], None);
+            let light = Effect::Classic.base_light([40, 40, 40, 0], inputs, None);
+            for (light, seen) in light.iter().zip(seen) {
+                assert!((light - 40.0 / 255.0 - seen).abs() < 0.02, "{light}");
+            }
         }
     }
 

@@ -972,7 +972,7 @@ pub fn create_material(
         }
         MaterialMode::Additive => (Color::WHITE, AlphaMode::Add),
     };
-    materials.add(StandardMaterial {
+    let mut material = StandardMaterial {
         base_color: color,
         base_color_texture: image,
         alpha_mode,
@@ -981,7 +981,9 @@ pub fn create_material(
         double_sided: true,
         cull_mode: None,
         ..default()
-    })
+    };
+    crate::actor_light::takes_vertex_light(&mut material);
+    materials.add(material)
 }
 
 /// Registers the animated terrain and object textures' frames.

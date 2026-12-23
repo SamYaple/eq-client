@@ -202,9 +202,11 @@ fn a_zone_s_characters_and_what_they_hold_carry_its_light_and_a_figure_does_not(
 
 #[test]
 #[ignore = "requires a GPU adapter, but no desktop window or game session"]
-fn a_character_is_drawn_by_its_own_light_and_others_by_their_texture() {
-    draw(bevy::render::settings::WgpuSettings::default());
-    draw(testing::direct3d());
+fn characters_zone_surfaces_and_others_are_each_drawn_by_their_light() {
+    for draw in [draw, draw_zone_surface] {
+        draw(bevy::render::settings::WgpuSettings::default());
+        draw(testing::direct3d());
+    }
 }
 
 fn draw(settings: bevy::render::settings::WgpuSettings) {
@@ -275,6 +277,66 @@ fn draw(settings: bevy::render::settings::WgpuSettings) {
             assert!(
                 (f32::from(drawn[channel]) - wanted).abs() <= 2.0,
                 "{} for {wanted}",
+                drawn[channel]
+            );
+        }
+    }
+}
+
+/// A zone surface multiplies its light in the display's values.
+fn draw_zone_surface(settings: bevy::render::settings::WgpuSettings) {
+    let mut app = testing::gpu_app_with(settings, crate::shader_edits::install);
+    app.insert_resource(ClearColor(Color::BLACK));
+    let target = testing::target(&mut app);
+    app.world_mut().spawn((
+        Camera3d::default(),
+        Transform::from_xyz(0.0, 0.0, 10.0),
+        bevy::camera::RenderTarget::from(target.clone()),
+        Tonemapping::None,
+        Msaa::Off,
+    ));
+    let wall = app.world_mut().spawn_empty().id();
+    // A dark texture in a hall's light, one light for each channel, and light
+    // that grows from the wall's left edge to its right: halfway it is half of
+    // the right's.
+    for (texture, sides) in [
+        ([40, 60, 200], [[0.2; 3]; 2]),
+        ([200, 120, 80], [[1.0, 0.5, 0.0]; 2]),
+        ([200, 200, 40], [[0.0; 3], [0.8; 3]]),
+    ] {
+        let mut mesh = Mesh::from(Rectangle::new(40.0, 40.0));
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(corners)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("no corners");
+        };
+        let colours: Vec<_> = corners
+            .iter()
+            .map(|at| crate::zone_light::vertex_colour(sides[usize::from(at[0] > 0.0)]))
+            .collect();
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+        let mut material = StandardMaterial {
+            base_color: Color::srgb_u8(texture[0], texture[1], texture[2]),
+            unlit: true,
+            ..default()
+        };
+        takes_vertex_light(&mut material);
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+        let material = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(material);
+        app.world_mut()
+            .entity_mut(wall)
+            .insert((Mesh3d(mesh), MeshMaterial3d(material)));
+        let drawn = testing::pixel(&mut app, &target);
+        println!("{texture:?} by {sides:?}: {drawn:?}");
+        for channel in 0..3 {
+            let light = f32::midpoint(sides[0][channel], sides[1][channel]);
+            let engine = f32::from(texture[channel]) * light;
+            assert!(
+                (f32::from(drawn[channel]) - engine).abs() <= 2.0,
+                "{} for {engine}",
                 drawn[channel]
             );
         }

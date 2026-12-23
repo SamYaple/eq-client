@@ -118,10 +118,7 @@ fn a_ground_is_drawn_from_both_pictures_by_its_shares_under_either_light() {
             .set_active(active);
         let mesh = Mesh::from(Rectangle::new(8.0, 8.0))
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![shares; 4])
-            .with_inserted_attribute(
-                Mesh::ATTRIBUTE_COLOR,
-                vec![Color::srgb(light, light, light).to_linear().to_f32_array(); 4],
-            );
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[light, light, light, 1.0]; 4]);
         let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
         let plain = StandardMaterial {
             unlit: true,

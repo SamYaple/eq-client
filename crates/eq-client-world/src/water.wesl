@@ -181,6 +181,11 @@ fn rich_light(input: PbrInput, base: vec3<f32>) -> vec3<f32> {
     return lit / (1.0 + brightness / max(cap, 0.0001));
 }
 
+fn to_linear(gamma: vec3<f32>) -> vec3<f32> {
+    return select(pow((gamma + 0.055) / 1.055, vec3(2.4)), gamma / 12.92,
+        gamma <= vec3(0.04045));
+}
+
 fn luminance(c: vec3<f32>) -> f32 {
     return dot(c, vec3(0.299, 0.587, 0.114));
 }
@@ -216,7 +221,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let magnified = 1.0 - smoothstep(0.5, 1.5, footprint);
     var light = vec3(1.0);
 @if(VERTEX_COLORS) {
-    light = in.color.rgb;
+    // The zone's light in the display's values (zone_light.rs).
+    light = to_linear(in.color.rgb);
 }
     if water.rich.x > 0.5 && !lava {
         light += rich_light(pbr_input, light);

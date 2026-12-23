@@ -115,8 +115,8 @@ colours is white with full alpha (0x1004d6f0).
 
 | Drawn | Effect | Its sum |
 | --- | --- | --- |
-| Terrain, solid or cut out | RegionC1 | max(0, (Amb × A + Spec − 0.12) × 1.111) + V + max(0, (Dir − 0.01) × 1.087) × max(0, N·L) × A |
-| Classic see-through terrain | RegionOldA | V + Spec + Amb × A + Dir × max(0, N·L) × A |
+| An EQG's terrain | RegionC1 | max(0, (Amb × A + Spec − 0.12) × 1.111) + V + max(0, (Dir − 0.01) × 1.087) × max(0, N·L) × A |
+| Classic terrain | RegionOldA where see-through; the rest by pictures, below | V + Spec + Amb × A + Dir × max(0, N·L) × A |
 | Placed models | SModelC1 | the same, plus up to three point lights |
 | Additive terrain | RegionC1 | none: its texture alone |
 
@@ -126,16 +126,26 @@ its radius and d its distance (0x100756e0).
 The sum is saturated to 0-1 once. The texture is then multiplied by it
 (texture stage 0 MODULATE), with no doubling.
 
-In a zone the day doesn't light the ambient term is small: a 0.1 zone's
-0.1 + 0.07 is 0.05 past the offset at full alpha and nothing at none. In a type-4
-zone like the Erudin palace, a vertex's alpha is what lets the 0.5 ambient in, and
-the palace's vertices have none. So indoor walls are lit by their own baked light and
-the file's ambient.
+In a zone the day doesn't light, most of what a vertex takes besides its own colour is
+Spec, which its alpha doesn't hold back: an unlit corner of such a zone still shows
+0.07 of its texture. In a type-4 zone like the Erudin palace, a vertex's alpha is what
+lets the 0.5 ambient in, and the palace's vertices have none. So indoor walls are lit by
+their own baked light, the floor and the file's ambient.
 
-**Checked against a picture** of the original's North Kaladim: its light, solved at 13
-vertices of four surfaces by dividing the picture by the bare textures, fits this
-sum with one carried light to 0.045 of 1. Without the carried light it is 0.47 off,
-and with the zone's lamps on the terrain too, 0.096.
+**Checked against pictures** of the original with an unlit Human, by dividing each by the
+bare textures drawn from the same spot. [R] The program's tables name RegionC1 for solid
+classic terrain too, and there are two builds of that effect. The one on the original
+CDs has the plain sum. The newer one, which current installations hold, takes the 0.12
+off, and by it Befallen's floors would be black. The pictures show those floors, though
+the installation they come from holds the newer build, so this client draws classic
+terrain by the plain sum. Why that installation doesn't follow its own file isn't known;
+the inputs are the same as for the character in those pictures, whose dark side is black
+as the newer effect for characters gives. The light beside the baked colour:
+
+| Zone | The original's pictures | The plain sum | RegionC1's |
+| --- | --- | --- | --- |
+| North Kaladim, R, G and B | 0.257, 0.263, 0.255 | 0.272 | 0.169 |
+| Befallen | 0.065 to 0.08 | 0.072 | 0 |
 
 ## The sun (eqgame.exe 0x4437e5)
 
@@ -313,11 +323,11 @@ sky it draws, with the original's distances.
 - The engine's sum is worked out per vertex on the CPU, as the engine's
   vertex shader does it. The result goes into the mesh's vertex colours on
   unlit materials, which keep the zone's distance fog.
-- The engine multiplies in gamma space. This renderer multiplies linear
-  values, so each colour is converted by the sRGB curve first. A vertex's
-  own product stays within 0.06 of the engine's on the 0-1 display scale.
-  Between vertices the blend differs slightly. A material that multiplies
-  in gamma space would close both.
+- The engine multiplies the texture by the light in gamma space, where Bevy multiplies
+  linear values, which leaves next to nothing of a dark texture in a dark hall: 8 of 255
+  come out as 2. So the vertex colours of a zone hold the light in the display's
+  values, blended between vertices as the engine blends it, and an edit to Bevy's shader
+  multiplies the texture by them as the engine does (`actor_light::takes_vertex_light`).
 - The scene camera has no tone curve, as the original has none. Colour
   grading, such as the night's exposure outdoors, still applies.
 
