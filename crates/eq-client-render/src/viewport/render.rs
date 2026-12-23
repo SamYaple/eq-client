@@ -34,15 +34,12 @@ fn hud(mut commands: Commands) {
             HudCamera,
             Camera2d,
             IsDefaultUiCamera,
+            super::blend::Over,
             Camera {
                 order: 1,
-                // The world can switch between LDR and HDR. Clear this view's
-                // intermediate to transparent and blend its premultiplied UI
-                // onto the completed output; loading an LDR intermediate can
-                // otherwise overwrite the current HDR world with stale pixels.
-                clear_color: ClearColorConfig::Custom(Color::NONE),
+                // The picture is whole: it began with the finished world.
                 output_mode: CameraOutputMode::Write {
-                    blend_state: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    blend_state: Some(BlendState::REPLACE),
                     clear_color: ClearColorConfig::None,
                 },
                 ..default()
@@ -65,6 +62,27 @@ fn hud(mut commands: Commands) {
             Pickable::IGNORE,
         ));
     }
+    commands.spawn((
+        OverlayRoot,
+        UiTargetCamera(camera),
+        Node {
+            position_type: PositionType::Absolute,
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        FocusPolicy::Pass,
+        Pickable::IGNORE,
+        Visibility::Hidden,
+    ));
+}
+
+/// Gives a node this physical rectangle of the window.
+fn place(node: &mut Mut<Node>, rect: URect, factor: f32) {
+    let (origin, size) = (rect.min.as_vec2() / factor, rect.size().as_vec2() / factor);
+    node.set_field(|node| &mut node.left, px(origin.x));
+    node.set_field(|node| &mut node.top, px(origin.y));
+    node.set_field(|node| &mut node.width, px(size.x));
+    node.set_field(|node| &mut node.height, px(size.y));
 }
 
 fn set_view(camera: &mut Camera, rect: ViewRect, size: UVec2) -> bool {
@@ -173,8 +191,8 @@ fn layout(
     mut commands: Commands,
     (windows, scale): (Query<&Window, With<PrimaryWindow>>, Option<Res<UiScale>>),
     state: Res<State>,
-    main: Query<(Entity, &Camera), With<crate::OrbitCamera>>,
-    mut roots: Query<(Entity, &mut UiTargetCamera, &mut Visibility), With<OverlayRoot>>,
+    main: Query<&Camera, With<crate::OrbitCamera>>,
+    mut roots: Query<(Entity, &mut Node, &mut Visibility), With<OverlayRoot>>,
     overlays: Query<(Entity, Option<&ChildOf>), With<WorldOverlay>>,
     mut panels: Query<(&Border, &mut Node, &mut Visibility), Without<OverlayRoot>>,
 ) {
@@ -185,53 +203,25 @@ fn layout(
     let view = state.at(size);
     let factor = window.scale_factor() * scale.as_ref().map_or(1.0, |scale| scale.0);
     let sides = borders(size, view);
-    for (side, mut node, mut visibility) in &mut panels {
-        let rect = sides[side.0];
-        let origin = rect.min.as_vec2() / factor;
-        let size = rect.size().as_vec2() / factor;
-        node.set_field(|node| &mut node.left, px(origin.x));
-        node.set_field(|node| &mut node.top, px(origin.y));
-        node.set_field(|node| &mut node.width, px(size.x));
-        node.set_field(|node| &mut node.height, px(size.y));
-        visibility.set_if_neq(if size.x > 0.0 && size.y > 0.0 {
+    let shown = |shown| {
+        if shown {
             Visibility::Inherited
         } else {
             Visibility::Hidden
-        });
-    }
-    let Ok((main, camera)) = main.single() else {
-        for (_, _, mut visibility) in &mut roots {
-            visibility.set_if_neq(Visibility::Hidden);
         }
+    };
+    for (side, mut node, mut visibility) in &mut panels {
+        let rect = sides[side.0];
+        place(&mut node, rect, factor);
+        visibility.set_if_neq(shown(!rect.is_empty()));
+    }
+    let Ok((root, mut node, mut visibility)) = roots.single_mut() else {
         return;
     };
-    let visible = if camera.is_active {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    };
-    let root = if let Ok((root, mut target, mut visibility)) = roots.single_mut() {
-        target.set_if_neq(UiTargetCamera(main));
-        visibility.set_if_neq(visible);
-        root
-    } else {
-        commands
-            .spawn((
-                OverlayRoot,
-                UiTargetCamera(main),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100),
-                    height: percent(100),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-                FocusPolicy::Pass,
-                Pickable::IGNORE,
-                visible,
-            ))
-            .id()
-    };
+    let corner = UVec2::new(view.x, view.y);
+    let world = URect::from_corners(corner, corner + UVec2::new(view.width, view.height));
+    place(&mut node, world, factor);
+    visibility.set_if_neq(shown(main.single().is_ok_and(|camera| camera.is_active)));
     for (entity, parent) in &overlays {
         if parent.is_none_or(|parent| parent.parent() != root) {
             commands.entity(root).add_child(entity);
@@ -240,6 +230,7 @@ fn layout(
 }
 
 pub(super) fn register(app: &mut App) {
+    super::blend::install(app);
     app.add_systems(Startup, hud)
         .add_systems(Update, prepare.in_set(crate::Slot::Ahead))
         .add_systems(
@@ -258,6 +249,50 @@ pub(super) fn register(app: &mut App) {
                 .after(crate::combat_text::update)
                 .before(UiSystems::Prepare),
         );
+}
+
+/// The interface's view for tests that draw.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+    use bevy::camera::RenderTarget;
+
+    /// Draws the interface as the client does, over the world's view if there
+    /// is one, and over the clear colour otherwise.
+    pub(crate) fn interface(app: &mut App) {
+        super::super::blend::install(app);
+        app.init_resource::<State>()
+            .add_systems(Startup, hud)
+            .add_systems(Update, prepare)
+            .add_systems(
+                PostUpdate,
+                (finish, layout)
+                    .chain()
+                    .after(CameraUpdateSystems)
+                    .before(UiSystems::Prepare),
+            );
+    }
+
+    /// Draws it into this picture, for an app without a window. The window
+    /// this adds only tells its size.
+    pub(crate) fn offscreen(app: &mut App, picture: &Handle<Image>, size: UVec2) {
+        app.world_mut().spawn((
+            Window {
+                resolution: size.into(),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        let target = RenderTarget::from(picture.clone());
+        app.add_systems(
+            PreUpdate,
+            move |mut commands: Commands, new: Query<Entity, Added<HudCamera>>| {
+                for hud in &new {
+                    commands.entity(hud).insert(target.clone());
+                }
+            },
+        );
+    }
 }
 
 #[cfg(test)]

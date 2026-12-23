@@ -1,0 +1,3 @@
+fixes:
+  - "See-through windows, icons and soft text edges now mix with the world the way the original mixes them. Before, a dark see-through window, such as the Velious skin's menus over bright ground, looked much paler than it should."
+  - "The Target window's box and the Player window's attack box no longer cover the names and health. The target's box shows only while you have a target, in its consider colour, the attack box pulses while you attack, and the health's **%** sign goes with the target."

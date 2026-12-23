@@ -3901,3 +3901,175 @@ fn self_target_skin_reserve_clears_on_other_unknown_unavailable_and_real_death()
     view.app.update();
     check_skin_hp(&view, 0.0, normal, "");
 }
+
+/// A Target window whose sign, target box and attack box the skin lists in
+/// that order.
+struct Boxes {
+    app: App,
+    start: std::time::Instant,
+    target: Entity,
+    attack: Entity,
+    sign: Entity,
+}
+
+impl Boxes {
+    /// The colour a box is drawn in; none while it hides.
+    fn drawn(&self, picture: Entity) -> Option<Color> {
+        let world = self.app.world();
+        (world.get::<Visibility>(picture) == Some(&Visibility::Inherited))
+            .then(|| world.get::<ImageNode>(picture).unwrap().color)
+    }
+
+    /// The target box's colour and the sign's words with this target.
+    fn choose(&mut self, id: Option<u16>) -> (Option<Color>, String) {
+        self.app
+            .world_mut()
+            .resource_mut::<OnlineState>()
+            .select_target(id);
+        self.app.update();
+        let words = self.app.world().get::<Text>(self.sign).unwrap().0.clone();
+        (self.drawn(self.target), words)
+    }
+}
+
+fn boxes() -> Boxes {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut app = crate::testing::app();
+    app.world_mut()
+        .resource_mut::<crate::ViewerSettings>()
+        .0
+        .eq_directory = Some("synthetic-boxes".into());
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, testing::player(7));
+    let mut creature = testing::pet(8, 0);
+    creature.level = 3;
+    testing::spawn_entry(&mut online, 8, creature);
+    let mut corpse = testing::pet(9, 0);
+    corpse.kind = eq_client_core::SpawnKind::NpcCorpse;
+    testing::spawn_entry(&mut online, 9, corpse);
+    let start = std::time::Instant::now();
+    app.insert_resource(online)
+        .insert_resource(crate::real_clock::TestNow(start))
+        .add_systems(Update, (show, crate::readouts::tint_boxes));
+    crate::sheets::testing::sheet(
+        &mut app,
+        "box.tga",
+        image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 255, 255, 128])),
+    );
+    let picture = |name: &str| {
+        format!(
+            "<StaticAnimation item=\"{name}\"><ScreenID>{name}</ScreenID>\
+             <Location><X>-1</X><Y>-1</Y></Location><Size><CX>1</CX><CY>1</CY></Size>\
+             <Animation>A_Box</Animation></StaticAnimation>"
+        )
+    };
+    let xml = format!(
+        "<XML><TextureInfo item=\"box.tga\"><Size><CX>32</CX><CY>32</CY></Size></TextureInfo>\
+         <Ui2DAnimation item=\"A_Box\"><Frames><Texture>box.tga</Texture>\
+         <Size><CX>32</CX><CY>32</CY></Size></Frames></Ui2DAnimation>{}{}\
+         <Label item=\"Target_HPPercLabel\"><Size><CX>10</CX><CY>10</CY></Size>\
+         <Text>%</Text></Label>\
+         <Screen item=\"Example\"><Size><CX>32</CX><CY>32</CY></Size>\
+         <Pieces>Target_HPPercLabel</Pieces><Pieces>A_TargetBoxStaticAnim</Pieces>\
+         <Pieces>A_AttackIndicatorAnim</Pieces></Screen></XML>",
+        picture("A_TargetBoxStaticAnim"),
+        picture("A_AttackIndicatorAnim"),
+    );
+    let screen = eq_client_assets::sidl::Library::parse(&xml, "<XML/>")
+        .unwrap()
+        .screen(&xml, "Example")
+        .unwrap();
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, mut art: crate::sheets::Art| {
+            commands.spawn(Node::default()).with_children(|parent| {
+                tree::draw(
+                    parent,
+                    &screen,
+                    &mut art,
+                    &Context {
+                        owner: crate::window_skins::owner(WindowId::Target),
+                        depth: 0,
+                        tab_frame: None,
+                    },
+                );
+            });
+        })
+        .unwrap();
+    let world = app.world_mut();
+    let mut find = |wanted: fn(&Shows) -> bool| {
+        let mut query = world.query::<(Entity, &Shows)>();
+        let mut found = query.iter(world).filter(|(_, shows)| wanted(shows));
+        let (Some((entity, _)), None) = (found.next(), found.next()) else {
+            panic!("not one");
+        };
+        entity
+    };
+    let target = find(|shows| matches!(shows, Shows::Targeting));
+    let attack = find(|shows| matches!(shows, Shows::Attacking));
+    let sign = find(|shows| matches!(shows, Shows::TargetPercent));
+    Boxes {
+        app,
+        start,
+        target,
+        attack,
+        sign,
+    }
+}
+
+#[test]
+fn a_windows_pictures_lie_under_its_controls_wherever_the_skin_lists_them() {
+    let Boxes {
+        app,
+        target,
+        attack,
+        sign,
+        ..
+    } = boxes();
+    let world = app.world();
+    let line = world.get::<ChildOf>(sign).unwrap().parent();
+    let window = world.get::<ChildOf>(target).unwrap().parent();
+    let pieces: Vec<_> = world.get::<Children>(window).unwrap().to_vec();
+    assert_eq!(pieces, [target, attack, line]);
+    // Each at the corner at its picture's own size, whatever the skin says.
+    for picture in [target, attack] {
+        let node = world.get::<Node>(picture).unwrap();
+        assert_eq!(
+            [node.left, node.top, node.width, node.height],
+            [px(0), px(0), px(32), px(32)]
+        );
+    }
+}
+
+#[test]
+fn the_target_box_shows_a_targets_consider_colour_and_nothing_without_one() {
+    let mut boxes = boxes();
+    assert_eq!(boxes.choose(None), (None, String::new()));
+    let yellow = Color::srgb_u8(240, 240, 0);
+    assert_eq!(boxes.choose(Some(8)), (Some(yellow), "%".into()));
+    // The player is at their own level. A corpse has no consider colour.
+    let white = Color::srgb_u8(224, 224, 224);
+    assert_eq!(boxes.choose(Some(7)), (Some(white), "%".into()));
+    assert_eq!(boxes.choose(Some(9)), (None, "%".into()));
+}
+
+#[test]
+fn the_attack_box_goes_from_red_to_white_each_quarter_second_of_an_attack() {
+    let mut boxes = boxes();
+    boxes.app.update();
+    assert_eq!(boxes.drawn(boxes.attack), None);
+    boxes
+        .app
+        .world_mut()
+        .resource_mut::<OnlineState>()
+        .world
+        .attack_sent(true);
+    for (milliseconds, pulse) in [(0, 0.0), (125, 0.5), (250, 0.0), (1200, 0.8)] {
+        let now = boxes.start + std::time::Duration::from_millis(milliseconds);
+        boxes.app.insert_resource(crate::real_clock::TestNow(now));
+        boxes.app.update();
+        let color = boxes.drawn(boxes.attack).unwrap().to_srgba();
+        for (value, wanted) in [(color.red, 1.0), (color.green, pulse), (color.blue, pulse)] {
+            assert!((value - wanted).abs() < 0.01, "{color:?}");
+        }
+    }
+}

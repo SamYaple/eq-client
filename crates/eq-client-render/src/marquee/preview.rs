@@ -69,7 +69,6 @@ fn capture() {
         .init_resource::<crate::ViewerSettings>()
         .insert_resource(ClearColor(crate::theme::COVER))
         .add_systems(Update, (online::receive, present, verify).chain());
-    app.world_mut().spawn(Camera2d);
     assert_eq!(app.run(), AppExit::Success);
     assert!(path.is_file(), "the screenshot must actually be saved");
 }

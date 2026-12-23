@@ -212,14 +212,14 @@ fn markers_and_travel_indicators_refresh_from_events_and_search_without_node_rep
     );
     app.update();
     assert_ne!(app.world().get::<Node>(marker).unwrap().left, before);
-    assert!(app.world().get::<BackgroundColor>(dot).unwrap().0.alpha() < 0.3);
+    assert!(app.world().get::<BackgroundColor>(dot).unwrap().0.alpha() < 0.5);
     assert!(
         app.world()
             .get::<BackgroundColor>(indicator)
             .unwrap()
             .0
             .alpha()
-            < 0.3
+            < 0.5
     );
     app.world_mut()
         .resource_mut::<super::super::WatchState>()

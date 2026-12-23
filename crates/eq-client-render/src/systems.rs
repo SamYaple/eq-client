@@ -542,7 +542,11 @@ pub(super) fn schedule(app: &mut App) {
                     skinned::looks::dress,
                 )
                     .chain(),
-                (crate::breath::fallback, crate::readouts::show).chain(),
+                (
+                    crate::breath::fallback,
+                    (crate::readouts::show, crate::readouts::tint_boxes),
+                )
+                    .chain(),
                 (
                     crate::actions_window::show,
                     skinned::stand.after(hud::hotbar::scripts::presentation),

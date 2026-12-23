@@ -60,6 +60,7 @@ fn a_tracked_model_is_outlined() {
     .insert_resource(ClearColor(Color::BLACK))
     .add_systems(Update, (sync_layers, composite).chain());
     install_shader(&mut app);
+    crate::viewport::testing::interface(&mut app);
     let deadline = Instant::now() + Duration::from_secs(20);
     while app.plugins_state() == PluginsState::Adding {
         assert!(Instant::now() < deadline, "GPU plugin did not initialize");
@@ -82,6 +83,7 @@ fn a_tracked_model_is_outlined() {
             unlit: true,
             ..default()
         });
+    crate::viewport::testing::offscreen(&mut app, &target, UVec2::new(128, 64));
     app.world_mut().spawn((
         Camera3d::default(),
         RenderTarget::from(target.clone()),

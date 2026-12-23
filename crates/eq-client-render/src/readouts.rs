@@ -26,6 +26,7 @@ pub(crate) fn shown_now(
 ) -> Option<bool> {
     Some(match shows {
         Shows::Attacking => world.attack().on(),
+        Shows::Targeting => target_tint(world).is_some(),
         Shows::WhilePetSits(sits) => {
             let pet_sits = world
                 .pet()
@@ -141,6 +142,63 @@ pub(crate) fn show(
     show_labels(&mut texts, &mut numbers, &labels, &trade, &book);
 }
 
+/// Tints the pictures the Player and Target windows draw themselves. The
+/// attack box goes from red to white four times a second, starting again at
+/// red each time (0x544f69). The target box has its target's consider colour
+/// (0x55b8df).
+pub(crate) fn tint_boxes(
+    online: Res<crate::online::OnlineState>,
+    real: crate::real_clock::RealClock,
+    mut started: Local<Option<std::time::Instant>>,
+    mut boxes: Query<(&Shows, &mut ImageNode)>,
+) {
+    let world = online.world();
+    let now = real.now();
+    let since = now.saturating_duration_since(*started.get_or_insert(now));
+    for (shows, mut image) in &mut boxes {
+        let color = match shows {
+            Shows::Attacking if world.attack().on() => {
+                let pulse = (since.as_secs_f32() * 4.0).fract();
+                Color::srgb(1.0, pulse, pulse)
+            }
+            Shows::Targeting => match target_tint(world) {
+                Some(color) => color,
+                None => continue,
+            },
+            _ => continue,
+        };
+        if image.color != color {
+            image.color = color;
+        }
+    }
+}
+
+/// The target's consider colour: the one the server's reply gave, else the one
+/// its level gives, which for the player themselves is their own level's.
+/// None without a target, and for a corpse or an object, which have none
+/// (0x4bc20b).
+fn target_tint(world: &eq_client_core::world::ClientWorld) -> Option<Color> {
+    use eq_client_core::{SpawnKind, combat::ConColor, maps::level_con};
+    /// The class of a creature that stands for an object.
+    const OBJECT: u8 = 62;
+    let id = world.target().selected?;
+    let con = if world.is_player(id) {
+        Some(ConColor::White)
+    } else {
+        let target = &world.spawn(id)?.state;
+        if !matches!(target.kind, SpawnKind::Player | SpawnKind::Npc)
+            || target.class == Some(OBJECT)
+        {
+            return None;
+        }
+        world
+            .consider_color(id)
+            .or_else(|| level_con(world.player()?.level, target.level, false))
+    };
+    con.and_then(crate::combat::consider_rgb)
+        .map(crate::skinned::rgb)
+}
+
 fn show_labels(
     texts: &mut Query<(&Shows, &mut Text, &mut TextColor)>,
     numbers: &mut Numbers<'_>,
@@ -192,6 +250,14 @@ fn show_labels(
                 (book.displayed_spread() * 2 + 1 + usize::from(right)).to_string(),
                 None,
             ),
+            Shows::TargetPercent => (
+                if world.target().selected.is_some() {
+                    "%".to_owned()
+                } else {
+                    String::new()
+                },
+                None,
+            ),
             // The sign shows with the number before it.
             Shows::MemberPercent(place) => (
                 if world.group_health(place).is_some() {
@@ -216,6 +282,7 @@ fn show_labels(
             | Shows::SongTime
             | Shows::LinesFill(_)
             | Shows::Attacking
+            | Shows::Targeting
             | Shows::WhilePetSits(_)
             | Shows::WhilePlayerSits(_)
             | Shows::PetBuff(_)

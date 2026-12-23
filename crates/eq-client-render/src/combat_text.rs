@@ -116,7 +116,7 @@ fn ink_color(
     alpha: f32,
 ) -> Color {
     if outline {
-        Color::srgba(0.0, 0.0, 0.0, 0.55 * alpha)
+        Color::srgba(0.0, 0.0, 0.0, 0.3 * alpha)
     } else {
         let channels = if incoming {
             options.combat_text_incoming

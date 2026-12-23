@@ -1,10 +1,13 @@
 //! Local world-view rectangle, with a full-window HUD and our own presets.
+mod blend;
 mod model;
 mod render;
 
 use crate::profile_files::{CharacterProfile, FileKind, Profile, Store};
 use bevy::prelude::*;
 use model::{Presets, Request, ViewRect};
+#[cfg(test)]
+pub(crate) use render::testing;
 pub(crate) use render::{Ready, WorldOverlay, local, prepare};
 use std::time::Instant;
 

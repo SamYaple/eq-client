@@ -196,7 +196,7 @@ pub(crate) fn show_amount(
 }
 
 /// The highlight behind the quantity window's selected number.
-const SELECTED_AMOUNT: Color = Color::srgba(0.2, 0.4, 0.85, 0.85);
+const SELECTED_AMOUNT: Color = Color::srgba(0.2, 0.4, 0.85, 0.93);
 
 /// How the quantity window binds its Accept button.
 pub(crate) struct Skin;

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 // Surfaces, from the back.
 
 /// A window's body.
-pub(crate) const PANEL: Color = Color::srgba(0.025, 0.032, 0.04, 0.94);
+pub(crate) const PANEL: Color = Color::srgba(0.025, 0.032, 0.04, 0.73);
 /// What covers the world entirely, such as character selection.
 pub(crate) const COVER: Color = Color::srgb(0.025, 0.032, 0.04);
 /// A window's title bar, or a panel standing on a cover.
@@ -32,9 +32,9 @@ pub(crate) const INSET: Color = Color::srgb(0.08, 0.10, 0.13);
 pub(crate) const WELL: Color = Color::srgb(0.04, 0.05, 0.06);
 /// Small surfaces over the world or other windows: tooltips, the item on
 /// the cursor, notices, counts on icons.
-pub(crate) const SCRIM: Color = Color::srgba(0.02, 0.03, 0.04, 0.9);
+pub(crate) const SCRIM: Color = Color::srgba(0.02, 0.03, 0.04, 0.65);
 /// What lies over a control the server cannot do.
-pub(crate) const VEIL: Color = Color::srgba(0.03, 0.035, 0.04, 0.82);
+pub(crate) const VEIL: Color = Color::srgba(0.03, 0.035, 0.04, 0.54);
 
 /// A window's or panel's surface and edge; its node gives the edge a width.
 pub(crate) fn surface() -> (BackgroundColor, BorderColor) {

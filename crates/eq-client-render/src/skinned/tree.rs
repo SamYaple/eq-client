@@ -136,7 +136,10 @@ pub(super) fn draw(
     title_bottom
 }
 
-/// Pieces of a window or page, inside this area, in drawing order.
+/// Pieces of a window or page, inside this area, in drawing order: first its
+/// pictures, then its controls. So a picture lies under every bar, word and
+/// button, wherever the skin lists it, as the program draws them (0x5a3230,
+/// then the target and attack boxes and the controls in 0x5a1070).
 pub(super) fn pieces(
     window: &mut ChildSpawnerCommands,
     art: &mut crate::sheets::Art,
@@ -146,10 +149,15 @@ pub(super) fn pieces(
 ) {
     let inside = *inside;
     let skin = context.owner.skin;
-    for (name, element) in pieces {
-        if skin.leaves_out_piece(name, element) {
-            continue;
-        }
+    let drawn = || {
+        pieces
+            .iter()
+            .filter(|(name, element)| !skin.leaves_out_piece(name, element))
+    };
+    for (_, element) in drawn() {
+        own_picture(window, art, element, &inside, context.owner);
+    }
+    for (name, element) in drawn() {
         match element {
             Element::Gauge(gauge) if let Some(shows) = skin.gauge(name) => {
                 super::gauge_showing(
@@ -165,21 +173,6 @@ pub(super) fn pieces(
             Element::Gauge(gauge) => self::gauge(window, art, gauge, &inside),
             Element::Label(label) if skin.draws_label(window, label, &inside) => {}
             Element::Label(label) => self::label(window, name, label, &inside, context.owner),
-            Element::Image { id, area, piece } => {
-                let node = at(
-                    inside.x + area.x,
-                    inside.y + area.y,
-                    area.width,
-                    area.height,
-                );
-                // A grid's place has no picture until the window picks a
-                // cell (R29 (d) for the cursor attachment; inferred for any
-                // other, checklist 6.464).
-                if let Some(image) = piece.as_ref().and_then(|piece| art.cut(piece)) {
-                    let mut picture = window.spawn((image, node));
-                    tag_picture(&mut picture, context.owner, id.as_deref());
-                }
-            }
             Element::SpellGem(gem) => skin.spell_gem(window, art, gem, &inside),
             Element::Button(button) => {
                 self::button(window, art, button, &inside, context.owner, pieces);
@@ -225,8 +218,55 @@ pub(super) fn pieces(
             Element::View(view) if !view.pieces.is_empty() => {
                 self::view(window, art, view, &inside, context);
             }
-            Element::View(_) | Element::Other(_) => (),
+            Element::Image { .. } | Element::View(_) | Element::Other(_) => (),
         }
+    }
+}
+
+/// A picture of the window's. A grid's place has no picture until the
+/// window picks a cell (R29 (d) for the cursor attachment; inferred for any
+/// other, checklist 6.464).
+fn own_picture(
+    window: &mut ChildSpawnerCommands,
+    art: &mut crate::sheets::Art,
+    element: &Element,
+    inside: &Area,
+    owner: Owner,
+) {
+    let Element::Image { id, area, piece } = element else {
+        return;
+    };
+    let Some(piece) = piece else {
+        return;
+    };
+    let Some(image) = art.cut(piece) else {
+        return;
+    };
+    let own_size = Area {
+        x: 0.0,
+        y: 0.0,
+        width: to_f32(piece.width),
+        height: to_f32(piece.height),
+    };
+    // These two lie at the corner at their picture's own size. The program
+    // doesn't read the place and size the skin gives them (0x544ea0, 0x55b98c).
+    let (area, shows) = match id.as_deref() {
+        Some("A_AttackIndicatorAnim") => (own_size, Some(Shows::Attacking)),
+        Some("A_TargetBoxStaticAnim") => (own_size, Some(Shows::Targeting)),
+        _ => (*area, None),
+    };
+    let mut picture = window.spawn((
+        image,
+        at(
+            inside.x + area.x,
+            inside.y + area.y,
+            area.width,
+            area.height,
+        ),
+    ));
+    owner.skin.picture(id.as_deref(), &mut picture);
+    if let Some(shows) = shows {
+        picture.insert((shows, Visibility::Hidden));
     }
 }
 
@@ -266,13 +306,6 @@ fn canvas(
         },
     ));
     owner.skin.canvas(&mut canvas);
-}
-
-fn tag_picture(picture: &mut EntityCommands, owner: Owner, id: Option<&str>) {
-    owner.skin.picture(id, picture);
-    if id == Some("A_AttackIndicatorAnim") {
-        picture.insert((Shows::Attacking, Visibility::Hidden));
-    }
 }
 
 /// A text box paints its own template inside the border, beneath the words.

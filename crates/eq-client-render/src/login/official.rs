@@ -105,7 +105,7 @@ const WORLDS_STATUS: Area = Area {
 };
 
 /// The highlighted world's row. Ours: the skin gives a list no highlight.
-const HIGHLIGHT: Color = Color::srgba(1.0, 0.86, 0.38, 0.28);
+const HIGHLIGHT: Color = Color::srgba(1.0, 0.86, 0.38, 0.55);
 
 mod beside;
 mod panel;

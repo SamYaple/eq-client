@@ -169,7 +169,7 @@ fn npc_circles_and_stationary_player_arrows_keep_heading_and_search_opacity() {
     assert_eq!(markers(&mut app), drawn);
     let facing = app.world().get::<UiTransform>(player).unwrap().rotation * Vec2::NEG_Y;
     assert!((facing - Vec2::Y).length() < 0.001);
-    assert!(app.world().get::<ImageNode>(player).unwrap().color.alpha() < 0.3);
+    assert!(app.world().get::<ImageNode>(player).unwrap().color.alpha() < 0.5);
 }
 
 #[test]
@@ -355,7 +355,7 @@ fn search_dims_nonmatches_but_watch_and_selection_keep_their_emphasis() {
     };
     let mut watches = eq_client_core::maps::Watches::default();
     let dim = look(npc, world, &view, &watches, false, false);
-    assert!(dim.fill.alpha() < 0.3);
+    assert!(dim.fill.alpha() < 0.5);
     view.query = "GUARD".into();
     let matched = look(npc, world, &view, &watches, false, false);
     assert!(matched.fill.alpha() > 0.9 && matched.diameter > dim.diameter);

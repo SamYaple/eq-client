@@ -205,7 +205,7 @@ fn engine_dpi_rescale_is_corrected_before_projection_consumers() {
 }
 
 #[test]
-fn full_window_hud_and_clipped_world_overlay_have_separate_camera_owners() {
+fn full_window_hud_and_clipped_world_overlay_share_the_interface_view() {
     let mut app = App::new();
     app.init_resource::<State>()
         .insert_resource(UiScale(1.5))
@@ -241,7 +241,8 @@ fn full_window_hud_and_clipped_world_overlay_have_separate_camera_owners() {
         RenderLayers::none()
     );
     let root = world.get::<ChildOf>(label).unwrap().parent();
-    assert_eq!(world.get::<UiTargetCamera>(root).unwrap().0, main);
+    // The interface's own view draws every node: see `viewport::blend`.
+    assert_eq!(world.get::<UiTargetCamera>(root).unwrap().0, hud);
     assert_eq!(world.get::<Node>(root).unwrap().overflow, Overflow::clip());
     for (_, focus, pickable) in world
         .query_filtered::<(&Border, &FocusPolicy, &Pickable), With<Border>>()
@@ -263,20 +264,14 @@ fn full_window_hud_and_clipped_world_overlay_have_separate_camera_owners() {
         Visibility::Hidden
     );
     app.world_mut().entity_mut(main).despawn();
-    let replacement = app
-        .world_mut()
-        .spawn((camera(UVec2::new(1600, 1200), 1.0), orbit()))
-        .id();
+    app.world_mut()
+        .spawn((camera(UVec2::new(1600, 1200), 1.0), orbit()));
     app.world_mut().resource_mut::<State>().command(
         "reset",
         UVec2::new(1600, 1200),
         std::time::Instant::now(),
     );
     app.update();
-    assert_eq!(
-        app.world().get::<UiTargetCamera>(root).unwrap().0,
-        replacement
-    );
     assert_eq!(
         *app.world().get::<Visibility>(root).unwrap(),
         Visibility::Inherited
@@ -415,7 +410,7 @@ fn hud_layout_and_button_focus_survive_a_smaller_world_at_all_scales() {
                     .get::<ComputedUiTargetCamera>(world_root)
                     .unwrap()
                     .get(),
-                Some(main)
+                Some(hud)
             );
             assert_eq!(
                 app.world().get::<ComputedNode>(world_root).unwrap().size(),

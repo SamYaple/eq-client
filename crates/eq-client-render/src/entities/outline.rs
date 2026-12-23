@@ -19,7 +19,7 @@ use bevy::{
     prelude::*,
     render::render_resource::{AsBindGroup, TextureFormat},
     shader::ShaderRef,
-    ui::{FocusPolicy, UiTargetCamera},
+    ui::FocusPolicy,
     ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin},
     window::PrimaryWindow,
 };
@@ -238,12 +238,7 @@ fn texture_size(size: UVec2) -> Option<UVec2> {
 type GameplayCamera<'w, 's> = Query<
     'w,
     's,
-    (
-        Entity,
-        &'static Camera,
-        &'static Transform,
-        &'static Projection,
-    ),
+    (&'static Camera, &'static Transform, &'static Projection),
     (With<OrbitCamera>, Without<MaskCamera>),
 >;
 type OutlineCamera<'w, 's> = Query<
@@ -266,20 +261,14 @@ fn composite(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut mask: ResMut<Mask>,
     mut cameras: OutlineCamera,
-    mut nodes: Query<
-        (
-            &mut Visibility,
-            &mut UiTargetCamera,
-            &mut MaterialNode<EdgeMaterial>,
-        ),
-        With<Composite>,
-    >,
+    mut nodes: Query<(&mut Visibility, &mut MaterialNode<EdgeMaterial>), With<Composite>>,
     (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<EdgeMaterial>>),
 ) {
-    let view = main.single().ok().filter(|(_, camera, ..)| {
-        camera.is_active && (!mask.selected.is_empty() || mask.reach > 0.0)
-    });
-    let active = view.and_then(|(entity, camera, pose, projection)| {
+    let view = main
+        .single()
+        .ok()
+        .filter(|(camera, ..)| camera.is_active && (!mask.selected.is_empty() || mask.reach > 0.0));
+    let active = view.and_then(|(camera, pose, projection)| {
         let size = camera
             .viewport
             .as_ref()
@@ -292,13 +281,12 @@ fn composite(
             })
             .or_else(|| camera.physical_viewport_size())?;
         Some((
-            entity,
             pose,
             distant::projection(projection, mask.reach),
             texture_size(size)?,
         ))
     });
-    let Some((main, pose, projection, size)) = active else {
+    let Some((pose, projection, size)) = active else {
         for (mut camera, ..) in &mut cameras {
             camera.is_active = false;
         }
@@ -308,7 +296,7 @@ fn composite(
         return;
     };
     if let Ok((mut camera, mut mask_pose, mut mask_projection, mut target)) = cameras.single_mut()
-        && let Ok((mut visibility, mut ui_camera, mut material)) = nodes.single_mut()
+        && let Ok((mut visibility, mut material)) = nodes.single_mut()
     {
         if mask.size != size {
             let (image, edge) = target_for(size, &mut images, &mut materials);
@@ -319,7 +307,6 @@ fn composite(
         camera.is_active = true;
         mask_pose.set_if_neq(*pose);
         *mask_projection = projection;
-        ui_camera.0 = main;
         visibility.set_if_neq(Visibility::Inherited);
         return;
     }
@@ -344,7 +331,7 @@ fn composite(
     ));
     commands.spawn((
         Composite,
-        UiTargetCamera(main),
+        crate::viewport::WorldOverlay,
         MaterialNode(edge),
         Node {
             position_type: PositionType::Absolute,
@@ -366,10 +353,11 @@ fn target_for(
     let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     image.sampler = ImageSampler::linear();
     let mask = images.add(image);
-    let color = TRACKED_INK.to_linear();
+    // The interface's view takes the display's own values.
+    let color = TRACKED_INK.to_srgba();
     let material = materials.add(EdgeMaterial {
         mask: mask.clone(),
-        color: Vec4::new(color.red, color.green, color.blue, 0.82),
+        color: Vec4::new(color.red, color.green, color.blue, 0.9),
     });
     (mask, material)
 }

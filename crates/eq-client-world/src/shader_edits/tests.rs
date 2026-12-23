@@ -18,7 +18,7 @@ fn bevy_s_shaders_still_hold_the_lines_this_client_edits() {
         app.update();
     }
     let shaders = app.world().resource::<Assets<Shader>>();
-    for edit in edits() {
+    for edit in &app.world().resource::<Edits>().0 {
         let found = shaders
             .iter()
             .filter(|(_, shader)| shader.source.as_str().contains(edit.ours));

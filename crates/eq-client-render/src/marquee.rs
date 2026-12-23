@@ -219,7 +219,7 @@ pub(super) fn present(
         .and_then(|chat| chat.message_color(banner.message_type))
         .map_or(theme::INK_WARM, |[r, g, b]| Color::srgb_u8(r, g, b));
     let ink = color.with_alpha(alpha);
-    let ground = theme::SCRIM.with_alpha(alpha * 0.83);
+    let ground = theme::SCRIM.with_alpha(alpha * 0.55);
     if let Ok((_, mut text, mut color, mut background)) = nodes.single_mut() {
         if text.0 != banner.text {
             text.0.clone_from(&banner.text);

@@ -431,6 +431,26 @@ pub(super) fn target_color(
     }
 }
 
+/// The phrase that sums up a consider colour, and the chat type whose colour
+/// it has.
+const fn assessment(color: ConColor) -> Option<(u32, u16)> {
+    Some(match color {
+        ConColor::Gray => (12236, 6),
+        ConColor::Green => (12236, 2),
+        ConColor::LightBlue => (12232, 18),
+        ConColor::Blue => (12227, 4),
+        ConColor::White => (12229, 10),
+        ConColor::Yellow => (12231, 15),
+        ConColor::Red => (12225, 13),
+        ConColor::Other(_) => return None,
+    })
+}
+
+/// A consider colour as the program's fixed palette has it.
+pub(crate) fn consider_rgb(color: ConColor) -> Option<[u8; 3]> {
+    assessment(color).and_then(|(_, kind)| super::chat::consider_rgb(kind))
+}
+
 /// The consider line: the target, its faction standing, and the level
 /// assessment.
 pub(super) fn consideration_text(
@@ -446,26 +466,17 @@ pub(super) fn consideration_text(
     // Titanium picks phrases by own level, level difference and a reply field
     // (0x49bbe8–0x49be16). Here each color has one representative summary.
     // Gray reuses green wording. See ARCHITECTURE.md for the native branches.
-    let assessment = match color {
-        Some(ConColor::Gray) => Some((12236, 6)),
-        Some(ConColor::Green) => Some((12236, 2)),
-        Some(ConColor::LightBlue) => Some((12232, 18)),
-        Some(ConColor::Blue) => Some((12227, 4)),
-        Some(ConColor::White) => Some((12229, 10)),
-        Some(ConColor::Yellow) => Some((12231, 15)),
-        Some(ConColor::Red) => Some((12225, 13)),
-        None | Some(ConColor::Other(_)) => None,
-    };
+    let assessment = color.and_then(assessment);
     let name = capitalized(name);
     match (standing, assessment) {
         (Some(standing), Some((id, kind))) => messages
             .said(12239, &[name, standing, messages.format(id, &[])])
-            .typed(kind),
+            .typed(u32::from(kind)),
         (None, Some((id, kind))) => Said::own(format!(
             "{name} — faction standing unknown (code {faction}) — {}",
             messages.format(id, &[])
         ))
-        .typed(kind),
+        .typed(u32::from(kind)),
         (Some(standing), None) => {
             Said::own(format!("{name} {standing} — level assessment unknown."))
         }

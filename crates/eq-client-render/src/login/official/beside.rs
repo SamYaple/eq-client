@@ -191,16 +191,14 @@ fn whole(screen: &Screen) -> Area {
 }
 
 /// The scene's darkening behind the form: from nothing, evenly at both ends,
-/// to [`DARK`]. The window mixes light, not the numbers of a picture, so a
-/// shade must cover more there to look as dark.
+/// to [`DARK`].
 fn darkness() -> Vec<ColorStop> {
     const STEPS: u8 = 12;
     (0..=STEPS)
         .map(|step| {
             let along = f32::from(step) / f32::from(STEPS);
             let share = DARK * along * along * (3.0 - 2.0 * along);
-            let covers = super::panel::covering(share);
-            ColorStop::auto(NIGHT.with_alpha(covers))
+            ColorStop::auto(NIGHT.with_alpha(share))
         })
         .collect()
 }
@@ -237,7 +235,7 @@ pub(super) fn draw(
                     height: percent(100),
                     ..default()
                 },
-                BackgroundColor(NIGHT.with_alpha(super::panel::covering(DARK)).into()),
+                BackgroundColor(NIGHT.with_alpha(DARK).into()),
             ));
             let said = screen
                 .pieces

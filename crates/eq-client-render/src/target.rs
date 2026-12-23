@@ -1347,6 +1347,15 @@ impl crate::skinned::SkinWindow for Skin {
     fn centers(&self, kind: Option<u32>) -> bool {
         kind == Some(28)
     }
+
+    fn label(
+        &self,
+        name: &str,
+        _owner: crate::windows::WindowId,
+    ) -> Option<crate::skinned::Labelled> {
+        name.ends_with("HPPercLabel")
+            .then(|| crate::skinned::Labelled::carries(crate::skinned::Shows::TargetPercent))
+    }
 }
 
 /// A target asked for by name, waiting for the selection to find it.

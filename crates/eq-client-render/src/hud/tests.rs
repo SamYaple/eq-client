@@ -73,7 +73,7 @@ fn fallback_hp_fill_uses_the_signed_purple_scale_and_restores_normal_tint() {
     );
     assert_eq!(
         app.world().get::<BackgroundColor>(fill).unwrap().0,
-        theme::HP.with_alpha(0.3)
+        theme::HP.with_alpha(0.58)
     );
 }
 

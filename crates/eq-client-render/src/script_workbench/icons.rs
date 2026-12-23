@@ -179,7 +179,7 @@ impl Icon {
     /// The tint while the control can't be pressed: faint, so it reads as
     /// off on its greyed button.
     pub(super) fn dimmed(self) -> Color {
-        self.tint().with_alpha(0.3)
+        self.tint().with_alpha(0.5)
     }
 
     /// White coverage in alpha; the node's colour tints it.

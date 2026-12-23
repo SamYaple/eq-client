@@ -289,7 +289,7 @@ fn marker(width: f32, height: f32, left: f32) -> impl Bundle {
             ..at(0.0, 0.0, width, height)
         },
         BorderColor::all(Color::WHITE),
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
     )
 }
 

@@ -603,6 +603,7 @@ pub(crate) mod testing {
                 .disable::<bevy::audio::AudioPlugin>(),
         )
         .insert_resource(bevy::winit::WinitSettings::continuous());
+        crate::viewport::testing::interface(&mut app);
         let deadline = std::time::Instant::now()
             + std::time::Duration::from_secs(
                 std::env::var("EQ_PROBE_DEADLINE")

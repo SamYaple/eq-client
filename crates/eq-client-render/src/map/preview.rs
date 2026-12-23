@@ -41,7 +41,6 @@ fn capture() {
     watches.add("Watchful traveler");
     watches.add("Rare guardian");
     app.insert_resource(watches).insert_resource(view);
-    app.world_mut().spawn(Camera2d);
     app.world_mut().spawn((
         crate::theme::text(
             "OFFLINE MAP PREVIEW  /  synthetic entities",

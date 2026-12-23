@@ -229,9 +229,9 @@ pub(super) fn update(
     }
     for (mut node, HudFill(stat), mut color) in &mut fills {
         color.set_if_neq(BackgroundColor(if matches!(stat, Stat::Hp) {
-            crate::unconscious::hp_tint(world).unwrap_or_else(|| stat.tint().with_alpha(0.3))
+            crate::unconscious::hp_tint(world).unwrap_or_else(|| stat.tint().with_alpha(0.58))
         } else {
-            stat.tint().with_alpha(0.3)
+            stat.tint().with_alpha(0.58)
         }));
         let ratio = stat
             .ratio(world, state.resource_estimate)
@@ -1020,7 +1020,7 @@ fn stat_bar(commands: &mut Commands, parent: Entity, stat: Stat) {
                 width: px(0),
                 ..default()
             },
-            BackgroundColor(tint.with_alpha(0.3)),
+            BackgroundColor(tint.with_alpha(0.58)),
         ))
         .id();
     commands.entity(entity).add_child(fill);

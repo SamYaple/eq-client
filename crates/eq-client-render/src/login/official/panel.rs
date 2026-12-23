@@ -59,12 +59,6 @@ impl Logo {
     }
 }
 
-/// How much of what lies behind it a shade covers in the window to look this
-/// dark: a picture's numbers follow the eye, and the window mixes light.
-pub(super) fn covering(share: f32) -> f32 {
-    1.0 - (1.0 - share.clamp(0.0, 1.0)).powf(2.2)
-}
-
 /// A picture flattened on black, with the pixels it has to each unit.
 pub(super) struct Picture {
     pixels: RgbaImage,
@@ -181,7 +175,7 @@ impl Picture {
         let image = RgbaImage::from_fn(width, height, |x, y| {
             let share = f32::from(mask.get_pixel(x, y)[0]) / 255.0;
             let dark = (f32::from(shadow.get_pixel(x, y)[0]) / 255.0 * SHADOW.1).min(1.0);
-            let all = share + covering(dark) * (1.0 - share);
+            let all = share + dark * (1.0 - share);
             let Some((x, y)) = inside(x, y).filter(|_| share > 0.0) else {
                 return Rgba([0, 0, 0, byte(all * 255.0)]);
             };

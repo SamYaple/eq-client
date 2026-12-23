@@ -795,7 +795,7 @@ fn draw_labels(
             // The selected label is backed so the player sees which one the
             // toolbar's buttons act on; how the program marks it is unread.
             let backing = if selected == Some(index) {
-                Color::srgba(1.0, 0.85, 0.3, 0.45)
+                Color::srgba(1.0, 0.85, 0.3, 0.7)
             } else {
                 Color::NONE
             };

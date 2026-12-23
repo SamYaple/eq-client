@@ -170,9 +170,9 @@ fn look(
         Color::BLACK
     };
     Look {
-        fill: if dimmed { fill.with_alpha(0.2) } else { fill },
+        fill: if dimmed { fill.with_alpha(0.45) } else { fill },
         border: if dimmed {
-            border.with_alpha(0.2)
+            border.with_alpha(0.45)
         } else {
             border
         },

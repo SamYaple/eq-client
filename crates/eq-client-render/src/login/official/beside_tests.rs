@@ -102,5 +102,5 @@ fn the_darkening_begins_from_nothing_and_never_lightens() {
     let covers: Vec<f32> = darkness().iter().map(|stop| stop.color.alpha()).collect();
     assert!(covers[0].abs() < f32::EPSILON);
     assert!(covers.windows(2).all(|pair| pair[0] <= pair[1]));
-    assert!(covers.last().is_some_and(|last| (0.9..1.0).contains(last)));
+    assert!(covers.last().is_some_and(|last| (0.7..0.8).contains(last)));
 }

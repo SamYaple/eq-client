@@ -193,6 +193,10 @@ pub(crate) enum Shows {
     ExperiencePercent,
     /// The box that shows the player is attacking.
     Attacking,
+    /// The box around the target, in its consider colour.
+    Targeting,
+    /// The sign after the target's health, said only while there is a target.
+    TargetPercent,
     /// The coins of one kind in a place: the purse, the bank or the give
     /// or trade window.
     Coins(CoinPlace, Coin),

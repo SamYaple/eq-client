@@ -982,7 +982,7 @@ pub(super) fn sync_tabs(
 /// The colour of the line the client draws between the chat's lines and the
 /// input box where the skin's layout has no edge there.
 pub(crate) fn divider() -> Color {
-    theme::EDGE_LIGHT.with_alpha(0.6)
+    theme::EDGE_LIGHT.with_alpha(0.8)
 }
 
 /// The skin's input box. Its top row is left for the divider, which the
@@ -1540,7 +1540,7 @@ pub(crate) fn user_color_fallback(kind: u16) -> [u8; 3] {
 /// Titanium's fixed chat colors for the types used by consider summaries.
 /// `eqgame.exe` 0x491e30 converts native NPC categories to chat types.
 /// The fixed palette at 0x4f2bbe resolves those types and the gray extension.
-const fn consider_rgb(kind: u16) -> Option<[u8; 3]> {
+pub(crate) const fn consider_rgb(kind: u16) -> Option<[u8; 3]> {
     match kind {
         2 => Some([0, 128, 0]),
         4 => Some([0, 64, 255]),
