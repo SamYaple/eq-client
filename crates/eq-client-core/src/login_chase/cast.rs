@@ -46,6 +46,22 @@ pub const CREATURES: &[Creature] = &[
     beast(41, "gorilla"),
 ];
 
+/// The black snake can't be told from Lavastorm's black ground.
+const SNAKE: u32 = 37;
+/// The giant spider hides a dwarf, halfling or gnome who runs behind it.
+const SPIDER: u32 = 38;
+const SMALL: [u32; 3] = [8, 11, 12];
+
+/// Whether a creature shows well in this zone and beside a hunter of this race.
+#[must_use]
+pub fn shows(creature: &Creature, zone: &str, hunter: u32) -> bool {
+    match creature.race {
+        SNAKE => zone != "lavastorm",
+        SPIDER => !SMALL.contains(&hunter),
+        _ => true,
+    }
+}
+
 /// The place in [`CREATURES`] of the next to run down, never the `last` one.
 #[must_use]
 pub fn creature(seed: u64, last: Option<usize>) -> usize {

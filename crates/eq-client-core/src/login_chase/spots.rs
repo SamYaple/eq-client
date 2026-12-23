@@ -196,8 +196,29 @@ pub const SPOTS: &[Spot] = &[
     ),
     // The bridge in East Karana.
     spot("eastkarana", [0.2, -28.2, -754.6], (2.9442, 0.2), KARANA),
-    // The Sleeper's Tomb ruins in the Eastern Wastes.
-    spot("eastwastes", [-7162.0, 142.9, -237.0], (5.589, 0.2), WASTES),
+    // The stone dragon by the Sleeper's Tomb.
+    spot(
+        "eastwastes",
+        [-7331.0, 142.9, -562.0],
+        (0.1206, 0.02),
+        WASTES,
+    ),
+    // Outside the main gate of North Qeynos.
+    spot(
+        "qeynos2",
+        [520.0, 4.0, -125.0],
+        (4.7124, 0.0),
+        looks((1, 2), [200, 200, 220], (10.0, 450.0), 450.0),
+    ),
+    // The wizard spires in North Karana.
+    spot("northkarana", [-3250.0, 0.0, -350.0], (3.8264, 0.0), KARANA),
+    // Before the Splitpaw mound in South Karana.
+    spot(
+        "southkarana",
+        [-3021.4, 10.0, -140.3],
+        (3.2942, 0.05),
+        KARANA,
+    ),
 ];
 
 /// Every spot once, in an order `seed` gives.

@@ -32,6 +32,8 @@ const UNEVEN: f32 = 16.0;
 const OVER: f32 = 2.0;
 /// The height of a body the camera must see.
 const CHEST: f32 = 3.5;
+/// How near the camera nobody in sight comes.
+const NEAR: f32 = 10.0;
 
 /// What a camera sees: where in the picture a place is drawn, right and up
 /// from the middle for each unit ahead.
@@ -108,7 +110,7 @@ impl Stage {
         stage.rim = (0..12_u8)
             .map(|step| {
                 let (up, along) = (f32::from(step) * TAU / 12.0).sin_cos();
-                let place = stage.place(Vec2::new(along, up));
+                let place = stage.place(Vec2::new(along, up), 0.0);
                 let floor = ground.ground(place, UNEVEN, UNEVEN).unwrap_or(middle.y);
                 place.with_y(floor)
             })
@@ -118,8 +120,15 @@ impl Stage {
     }
 
     /// A place on it, from its middle to its edge at 1, at its middle's height.
-    pub(super) fn place(&self, at: Vec2) -> Vec3 {
-        self.middle + self.across * at.x * self.half.x + self.deep * at.y * self.half.y
+    /// The edge is nearer for a body reaching `beyond` a person's reach.
+    pub(super) fn place(&self, at: Vec2, beyond: f32) -> Vec3 {
+        let at = at * self.room(beyond);
+        self.middle + self.across * at.x + self.deep * at.y
+    }
+
+    /// How far such a body has room to go to each side of the middle.
+    fn room(&self, beyond: f32) -> Vec2 {
+        (self.half - beyond).max(Vec2::splat(4.0))
     }
 
     /// Places the camera so that all of it is drawn in this part of the
@@ -188,7 +197,7 @@ impl Stage {
         for (rings, places) in [(0.0, 1_u8), (0.35, 6), (0.7, 10), (1.0, 14)] {
             for step in 0..places {
                 let (up, along) = (f32::from(step) * TAU / f32::from(places)).sin_cos();
-                let place = self.place(Vec2::new(along, up) * rings);
+                let place = self.place(Vec2::new(along, up) * rings, 0.0);
                 all += 1;
                 let floor = ground.ground(place, UNEVEN, UNEVEN);
                 open += u8::from(floor.is_some_and(|floor| {
@@ -217,8 +226,7 @@ impl Stage {
     /// person's reach.
     pub(super) fn holds(&self, feet: Vec3, beyond: f32) -> bool {
         let from = feet - self.middle;
-        let half = (self.half - beyond).max(Vec2::splat(4.0));
-        let at = Vec2::new(from.dot(self.across), from.dot(self.deep)) / half;
+        let at = Vec2::new(from.dot(self.across), from.dot(self.deep)) / self.room(beyond);
         at.length_squared() <= 1.0 && from.y.abs() <= UNEVEN
     }
 
@@ -247,9 +255,16 @@ impl Stage {
         self.clear
     }
 
-    /// To the picture's right along the ground.
-    pub(super) const fn across(&self) -> Vec3 {
-        self.across
+    /// Whether a body reaching `reach` to any side stands so near the camera at
+    /// `feet` that it would fill the picture.
+    pub(super) fn looms(&self, feet: Vec3, reach: f32) -> bool {
+        let deep = (feet - self.eye).with_y(0.0).dot(self.deep);
+        deep < NEAR + reach
+    }
+
+    /// A way along the ground: across the picture and away from the camera.
+    pub(super) fn way(&self, along: Vec2) -> Vec3 {
+        self.across * along.x + self.deep * along.y
     }
 
     /// Where the camera is and what it looks at.

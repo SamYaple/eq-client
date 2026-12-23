@@ -27,7 +27,7 @@ use eq_client_assets::{
 };
 use eq_client_core::{
     login_chase::{
-        Act, Actor, CREATURES, Chase, Clear, SPOTS, Size, Spot, Stranger, creature, spots,
+        Act, Actor, CREATURES, Chase, Clear, SPOTS, Size, Spot, Stranger, creature, shows, spots,
         stranger, weapons_from,
     },
     movement::CollisionWorld,
@@ -164,12 +164,15 @@ struct Stage {
     /// How far under each one's root its soles hang.
     feet: [f32; 2],
     hunter_height: f32,
+    hunter_race: u32,
     /// The creature running, in [`CREATURES`].
     creature: usize,
     zone: String,
     looks: StagedZone,
     /// The creature has lain long enough.
     over: bool,
+    /// How many creatures in a row found no way in.
+    refused: usize,
     /// The next creature, read while this one runs.
     next: Background<Option<Cast>>,
     /// The next was asked for already: a read that fails isn't tried again.
@@ -422,7 +425,7 @@ impl Source {
         }
         let mut staged = self.stages.stage();
         let mut cast = self
-            .cast(zone, seed, None, &mut staged)
+            .cast((zone, race), seed, None, &mut staged)
             .ok_or("no creature to run down")?;
         cast.staged = None;
         let height = entry.body.height * entry.scale;
@@ -452,11 +455,12 @@ impl Source {
         })
     }
 
-    /// Reads a creature other than `last`, past those the installation has no
-    /// model, run or fall for.
+    /// Reads a creature other than `last` that shows well in this zone beside a
+    /// hunter of this race, past those the installation has no model, run or
+    /// fall for.
     fn cast(
         &self,
-        zone: &str,
+        (zone, hunter): (&str, u32),
         seed: u64,
         last: Option<usize>,
         staged: &mut Staged,
@@ -464,7 +468,7 @@ impl Source {
         let first = creature(seed, last);
         (0..CREATURES.len())
             .map(|step| (first + step) % CREATURES.len())
-            .filter(|index| Some(*index) != last)
+            .filter(|index| Some(*index) != last && shows(&CREATURES[*index], zone, hunter))
             .find_map(|index| {
                 if self.stopped() {
                     return None;
@@ -625,7 +629,7 @@ pub(crate) fn run(
         Phase::Shown(_) => {
             if let Some(ground) = ground.as_ref().and_then(|ground| ground.0.as_ref())
                 && !next_creature(&mut commands, live, (&wanting.settings, ground), &mut scene)
-                && live.give_up("no other creature could be read")
+                && live.give_up("no other creature could come")
             {
                 leave(&mut commands, &front, &mut online, &mut scene);
             }
@@ -688,6 +692,7 @@ fn raise(
     } = loaded;
     let hunter_feet = entry.body.feet_offset;
     let hunter_height = entry.body.height * entry.scale;
+    let hunter_race = look.race;
     let placed = entry.placed;
     scene.leave(commands, &mut online.regions);
     let hunter = scene.enter(commands, entry, &mut online.regions);
@@ -699,10 +704,12 @@ fn raise(
         quarry,
         feet: [hunter_feet, quarry_feet],
         hunter_height,
+        hunter_race,
         creature: cast.creature,
         zone,
         looks,
         over: false,
+        refused: 0,
         next: Background::default(),
         asked: false,
         ready: None,
@@ -731,7 +738,7 @@ fn spawn(commands: &mut Commands, cast: &Cast, placed: Transform) -> (Entity, f3
 
 /// Reads the next creature while this one runs, and brings it in once this
 /// one has lain long enough. Until it is read the character stands. Gives
-/// false where none could be read.
+/// false where none could be read or none finds a way in.
 fn next_creature(
     commands: &mut Commands,
     live: &mut LoginScene,
@@ -754,14 +761,15 @@ fn next_creature(
         } else if let Some(source) = source {
             stage.asked = true;
             let (zone, last, seed) = (stage.zone.clone(), stage.creature, seed());
+            let race = stage.hunter_race;
             stage.next.start(job, move || {
                 let mut staged = source.stages.stage();
                 let mut cast = source
-                    .cast(&zone, seed, Some(last), &mut staged)
+                    .cast((&zone, race), seed, Some(last), &mut staged)
                     // Only this one can be drawn, so it comes again.
                     .or_else(|| {
                         staged = source.stages.stage();
-                        source.cast(&zone, seed, None, &mut staged)
+                        source.cast((&zone, race), seed, None, &mut staged)
                     })?;
                 cast.staged = Some(staged);
                 Some(cast)
@@ -775,9 +783,15 @@ fn next_creature(
         return stage.next.pending(Some(job));
     };
     stage.asked = false;
-    stage
-        .chase
-        .next(ground, seed(), cast.chased_by(stage.hunter_height));
+    let size = cast.chased_by(stage.hunter_height);
+    if !stage.chase.next(ground, seed(), size) {
+        // The last one lies on while another is read.
+        debug!(zone = %stage.zone, creature = CREATURES[cast.creature].name, "No way in");
+        stage.creature = cast.creature;
+        stage.refused += 1;
+        return stage.refused < CREATURES.len();
+    }
+    stage.refused = 0;
     if let Some(staged) = cast.staged.take() {
         scene.install(staged);
     }

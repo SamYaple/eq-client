@@ -36,6 +36,10 @@ pub(super) const STANDS: f32 = 3.0;
 const SHARED: f32 = 4.0;
 /// The farthest off the stage a creature comes from.
 const OUTSIDE: u8 = 100;
+/// The ways it may come by, turned from straight across toward the camera, and
+/// where each meets the stage, turned from that way.
+const WAYS_IN: [f32; 3] = [0.0, 0.6, 1.0];
+const GATES: [f32; 5] = [0.0, 0.52, -0.52, 0.93, -0.93];
 
 /// The way `yaw` faces.
 pub(super) fn direction(yaw: f32) -> Vec3 {
@@ -136,7 +140,7 @@ impl Bounds<'_> {
 
     /// A place on the stage's floor.
     fn floor(&self, at: Vec2) -> Option<Vec3> {
-        let place = self.stage.place(at);
+        let place = self.stage.place(at, self.beyond);
         let place = place.with_y(self.ground.ground(place, 16.0, 16.0)?);
         let dry = self.ground.liquid_at(place + Vec3::Y * 0.5).is_none();
         (dry && self.stage.holds(place, self.beyond) && self.stage.sees(self.ground, place))
@@ -300,17 +304,17 @@ impl Track {
         let stands = self.feet(at);
         let hunter = stands.with_y(bounds.ground.ground(stands, STAIR, STAIR)?);
         let side = if self.dice.below(2) == 0 { 1.0 } else { -1.0 };
-        let gates = [side, -side].into_iter().flat_map(|side| {
-            [0.0, 0.5, -0.5, 0.8, -0.8].map(|deep: f32| {
-                let across = side * (1.0 - deep * deep).sqrt() * 0.93;
-                (side, Vec2::new(across, deep * 0.93))
+        let gates = WAYS_IN.into_iter().flat_map(|turned| {
+            [side, -side].into_iter().flat_map(move |side| {
+                let out = move |turned: f32| Vec2::new(side * turned.cos(), -turned.sin());
+                GATES.map(|gate| (out(turned), out(turned + gate) * 0.93))
             })
         });
-        for (side, gate) in gates {
+        for (outward, gate) in gates {
             let Some(gate) = bounds.floor(gate) else {
                 continue;
             };
-            let outward = bounds.stage.across() * side;
+            let outward = bounds.stage.way(outward);
             let Some(mut points) = outside(bounds, gate, outward, reach) else {
                 continue;
             };
@@ -420,6 +424,9 @@ fn outside(bounds: &Bounds, gate: Vec3, outward: Vec3, reach: f32) -> Option<Vec
         points.push(at);
         if bounds.stage.out_of_sight(at, reach) {
             return Some(points);
+        }
+        if bounds.stage.looms(at, reach) {
+            return None;
         }
     }
     None
