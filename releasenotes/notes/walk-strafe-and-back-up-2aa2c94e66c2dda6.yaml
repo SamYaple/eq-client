@@ -1,0 +1,5 @@
+fixes:
+  - "Walking, backing up, strafing and moving diagonally are now as precise as running: you start on the frame you press the key, a tap moves you a small step, and you slide to a stop as in Titanium."
+  - "With both strafe keys held you go right, and with **Forward** and **Back** held you back up, as in Titanium. They used to cancel each other out."
+  - "Turning while you run or back up with a strafe key held drops the strafe until the turn ends, by mouse as well as by key, as in Titanium."
+  - "Running downhill is now as precise as running on level ground. Movement used to change back to the older, coarser steps for a second or two on most slopes."

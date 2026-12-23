@@ -71,9 +71,7 @@ fn a_ground_frame_runs_unless_one_of_these_holds() {
             Swimming,
             Shoreline,
             GroundUnread,
-            OtherSpeed,
-            NotForward,
-            Diagonal
+            OtherSpeed
         ]
     );
 }

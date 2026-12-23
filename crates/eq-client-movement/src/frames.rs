@@ -6,8 +6,8 @@ use super::enter::Entered;
 use super::ready::Ready;
 use super::steer::Steered;
 use super::{
-    Act, Controls, Duration, InputReads, InputWrites, Keyboard, MotionInput, MovementMode, Vec3,
-    Viewing, carrier_walking_world, frame, frame_swim, ground, melee, physics, raised_walk, stride,
+    Act, Controls, Duration, InputReads, InputWrites, Keyboard, MotionInput, Vec3, Viewing,
+    carrier_walking_world, frame, frame_swim, ground, melee, physics, raised_walk, stride,
     stroke_pitch, walking,
 };
 use eq_client_core::movement::physics::{Physics, State, States};
@@ -401,9 +401,7 @@ fn ground(
         online.world().player(),
     ) {
         let intent = ground_intent(reads, controls, settled, steered, player, camera);
-        let states = on_foot(reads, controls, entered, settled, steered)
-            .with(State::NotForward, intent.mode != MovementMode::Forward)
-            .with(State::Diagonal, intent.diagonal.is_some());
+        let states = on_foot(reads, controls, entered, settled, steered);
         let against = states.against(Physics::Ground);
         let strides = states.against(Physics::Stride).is_none();
         let first_span = delta

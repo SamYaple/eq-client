@@ -173,7 +173,10 @@ fn melee_orbit_ten_second_accepted_arc_matches_authored_and_native_and_bounds_tu
         let authored = measured_path(true, KeyCode::F8, true, delay);
         let turn = measured_path(true, KeyCode::F7, false, delay);
         let authored_turn = measured_path(true, KeyCode::F7, true, delay);
-        assert!(native > 20. && native <= manual + 0.02);
+        // Ten seconds of the granted 3 units a second. The orbit's own steps
+        // go at that from the first; the manual strafe builds up to it.
+        assert!(manual > 29.5 && manual < 30.);
+        assert!(native > 20. && native <= 30.02);
         assert!(turn > 20. && turn <= native + 0.02);
         assert!((native - authored).abs() < 0.002);
         assert!((turn - authored_turn).abs() < 0.002);
@@ -628,7 +631,7 @@ fn melee_orbit_jump_suspends_through_supported_landing_without_deliberate_releas
 }
 
 #[test]
-fn melee_orbit_opposing_keys_and_released_taps_cannot_invent_a_held_interval() {
+fn melee_orbit_opposing_keys_go_right_and_released_taps_cannot_invent_a_held_interval() {
     let mut scene = scene(true, 0);
     crate::keys::testing::bind(
         &mut scene.app,
@@ -641,10 +644,18 @@ fn melee_orbit_opposing_keys_and_released_taps_cannot_invent_a_held_interval() {
     for _ in 0..60 {
         scene.step(false);
     }
-    assert!((scene.owner.position().x - start.x).hypot(scene.owner.position().y - start.y) < 0.001);
+    // Facing north, so the right strafe key goes toward the east, -x.
+    assert!(
+        scene.owner.position().x < start.x - 1.,
+        "{:?}",
+        scene.owner.position()
+    );
     latency_tests::key(&mut scene.app, KeyCode::F8, false);
     latency_tests::key(&mut scene.app, KeyCode::F5, false);
-    scene.step(false);
+    for _ in 0..30 {
+        scene.step(false);
+    }
+    let start = scene.owner.position();
     latency_tests::key(&mut scene.app, KeyCode::F8, true);
     latency_tests::key(&mut scene.app, KeyCode::F8, false);
     for _ in 0..60 {

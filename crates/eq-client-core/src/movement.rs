@@ -16,7 +16,7 @@ mod falls;
 mod flight;
 pub mod frame;
 mod ground;
-pub use ground::GroundMotion;
+pub use ground::{GroundMotion, Push};
 mod headroom;
 pub use headroom::{HeadroomBounds, HeadroomHit, HeadroomProbe};
 mod instances;

@@ -2,9 +2,9 @@
 use super::choice::Why;
 use super::stride::{Basis, Stride};
 use super::{
-    Controls, Drawn, Held, LiquidBasis, MOVE_RESULT_WAIT, MotionInput, PendingKind, PlayerBody,
-    START_CYCLE_DURATION, TURN_RATE, TapBuffer, VisualMotion, arc, boats, headroom, pose,
-    stop_at_zone_line, turn_cap, turn_toward,
+    Controls, DiagonalAlong, Drawn, Held, LiquidBasis, MOVE_RESULT_WAIT, MotionInput, PendingKind,
+    PlayerBody, START_CYCLE_DURATION, StrafeSide, TURN_RATE, TapBuffer, VisualMotion, arc, boats,
+    headroom, pose, stop_at_zone_line, turn_cap, turn_toward,
 };
 use eq_client_assets::ui::InstalledClient;
 use eq_client_core::movement::MotionCommand;
@@ -13,7 +13,7 @@ use eq_client_core::{
     ClientCommand, GroundState, HeadingUpdate, MovementMode, MovementRequest, StepCommand,
     WorldPosition,
     movement::{
-        CollisionWorld, GroundMotion, MAX_GROUNDED_STEP, VerticalPhysics, climb_reach,
+        CollisionWorld, GroundMotion, MAX_GROUNDED_STEP, Push, VerticalPhysics, climb_reach,
         program_steps,
     },
     stamp::{Stamp, Stamped},
@@ -50,6 +50,8 @@ pub struct Frame {
     feet_offset: f32,
     /// The body's world position and heading.
     pub position: WorldPosition,
+    /// The movement whose keys are held, or a run where none are.
+    mode: MovementMode,
     /// The ground state sent with the frame.
     pub state: GroundState,
     /// Where the body is drawn.
@@ -81,7 +83,7 @@ impl Frame {
             GroundMotion::new(origin - Vec3::Y * feet_offset)?,
             feet_offset,
             (0.0, 0.0),
-            false,
+            None,
             HeadingUpdate::Rate,
             false,
         )
@@ -92,18 +94,19 @@ impl Frame {
         motion: GroundMotion,
         feet_offset: f32,
         (heading, facing): (f32, f32),
-        forward: bool,
+        held: Option<MovementMode>,
         update: HeadingUpdate,
         follows: bool,
     ) -> Option<Self> {
         let origin = motion.feet() + Vec3::Y * feet_offset;
         let velocity = world_position(motion.velocity().to_array(), 0.);
-        let state = GroundState::new([velocity.x, velocity.y], forward).ok()?;
+        let state = GroundState::new([velocity.x, velocity.y], held.is_some()).ok()?;
         Some(Self {
             at,
             motion,
             feet_offset,
             position: world_position(origin.to_array(), heading),
+            mode: held.unwrap_or(MovementMode::Forward),
             state,
             drawn: Drawn::from_translation(origin).with_rotation(Quat::from_rotation_y(
                 eq_client_core::render_heading(facing),
@@ -158,6 +161,7 @@ impl Frame {
         let owner =
             |sample: eq_client_core::movement::CarrierSample| (sample.spawn_id, sample.incarnation);
         self.position == other.position
+            && self.mode == other.mode
             && self.state == other.state
             && self.support.map(owner) == other.support.map(owner)
             && self.carrier.map(|ride| owner(ride.sample))
@@ -193,7 +197,7 @@ impl Frame {
         }
     }
     fn request(self, session: u64) -> Stamped<MovementRequest> {
-        let mut request = MovementRequest::new(MovementMode::Forward, self.position);
+        let mut request = MovementRequest::new(self.mode, self.position);
         request.heading = self.heading;
         request.support = self.support.map(eq_client_core::Support::Spawn);
         request.asked = self.state.held();
@@ -224,7 +228,8 @@ pub struct Control {
     /// The position a refused or changed result gives back, until the
     /// controller takes it.
     pub restore: Option<WorldPosition>,
-    /// Set by such a result: the next pass does nothing but clear it.
+    /// Set by such a result: the player stands until the frames sent before it
+    /// are answered too. Their answers would put back a new start each time.
     pub blocked: bool,
     admitted: Option<Instant>,
     epoch: Option<Instant>,
@@ -235,6 +240,8 @@ pub struct Control {
     /// frame is still to be settled.
     pub cold_handback: bool,
     ordinary: bool,
+    /// The last frame the mouse gave its heading.
+    snapped: Option<Instant>,
 }
 
 impl Control {
@@ -364,7 +371,7 @@ impl Control {
         // The session takes a frame unless it took one less than its shortest
         // interval before, so nothing older than that is still its last.
         let last = self.last_posted.or(self.accepted.map(|frame| frame.at))?;
-        let bases = self
+        let bases: Vec<Basis> = self
             .accepted
             .into_iter()
             .chain(
@@ -386,9 +393,11 @@ impl Control {
             })
             .collect();
         let retired = self.retired.unwrap_or(epoch);
+        let mut stride = Stride::new(current.position, bases);
+        stride.snapped = self.snapped;
         self.retire();
         self.retired = Some(retired);
-        Some(Stride::new(current.position, bases))
+        Some(stride)
     }
 
     /// The liquid basis while this control runs the session's movement; `None`
@@ -487,6 +496,32 @@ impl Control {
                         .is_none_or(|accepted| !sent.frame.same_state(accepted))
             })
             .is_some_and(|sent| now.saturating_duration_since(sent.frame.at) >= MOVE_RESULT_WAIT)
+    }
+
+    /// How this frame tells its heading. One the mouse gave is no turn at a
+    /// rate, so it is told as it is until the session has a later frame, also
+    /// where the mouse has let go since.
+    fn heading_update(&mut self, mouse: Option<f32>, now: Instant) -> HeadingUpdate {
+        if mouse.is_some() {
+            self.snapped = Some(now);
+        }
+        let told = self.accepted.map(|frame| frame.at);
+        if self
+            .snapped
+            .is_some_and(|at| told.is_none_or(|told| told <= at))
+        {
+            HeadingUpdate::Snapshot
+        } else {
+            HeadingUpdate::Rate
+        }
+    }
+
+    /// Whether the session still owes this one's frames an answer that may come.
+    fn awaits(&self, now: Instant) -> bool {
+        self.sent.iter().any(|sent| {
+            Some(sent.session) == self.session
+                && now.saturating_duration_since(sent.frame.at) < MOVE_RESULT_WAIT
+        })
     }
 
     /// Whether the oldest unanswered observation has waited past the result
@@ -611,9 +646,52 @@ pub(crate) struct Context<'a> {
 /// still being drawn.
 pub(crate) const STILL_DRAWN: Why = Why::Declined("the last step is still drawn");
 
+/// The movement the held keys make of a frame that faces this way, and where
+/// they push the player. None where they ask for none.
+///
+/// The program takes no sidestep in a frame that turns the player as they go
+/// forward or back; a sidestep alone it does (0x4bfe0f).
+fn asked(intent: &MotionInput, facing: f32, turned: bool) -> Option<(MovementMode, Push)> {
+    let ahead = if intent.preserve_facing || intent.diagonal.is_some() {
+        let yaw = eq_client_core::render_heading(facing);
+        Vec3::new(yaw.sin(), 0., yaw.cos())
+    } else {
+        intent.direction.normalize_or_zero()
+    };
+    let aside = |side| match side {
+        StrafeSide::Left => -ahead.cross(Vec3::Y),
+        StrafeSide::Right => ahead.cross(Vec3::Y),
+    };
+    if let Some(diagonal) = intent.diagonal {
+        let (mode, along) = match diagonal.request.along {
+            DiagonalAlong::Run => (MovementMode::Forward, ahead),
+            DiagonalAlong::Walk => (MovementMode::Walk, ahead),
+            DiagonalAlong::Backward { .. } => (MovementMode::Backward, -ahead),
+        };
+        let along = along * diagonal.longitudinal;
+        return Some(if turned {
+            (mode, Push::lengthwise(along))
+        } else {
+            (
+                MovementMode::GroundedDiagonal(diagonal.request),
+                Push::lengthwise(along + aside(diagonal.request.side) * diagonal.lateral),
+            )
+        });
+    }
+    if intent.direction == Vec3::ZERO || intent.speed <= 0. {
+        return None;
+    }
+    let push = match (intent.mode, intent.strafing) {
+        (MovementMode::Strafe(_), Some(side)) => Push::sideways(aside(side) * intent.speed),
+        (MovementMode::Backward, _) => Push::lengthwise(-ahead * intent.speed),
+        _ => Push::lengthwise(ahead * intent.speed),
+    };
+    Some((intent.mode, push))
+}
+
 /// Starts the ground frames at the last place the session was told, with the
 /// speed the player has there.
-fn start(controls: &mut Controls, context: &Context<'_>, speed: f32) -> Result<(), Why> {
+fn start(controls: &mut Controls, context: &Context<'_>) -> Result<(), Why> {
     let Context {
         client,
         online,
@@ -661,15 +739,9 @@ fn start(controls: &mut Controls, context: &Context<'_>, speed: f32) -> Result<(
         return Err(Why::Declined("the place is no point to start from"));
     };
     // Establish the same positive geometry evidence even on an idle frame.
-    let Some(motion) = motion.frame_with_physics(
-        world,
-        body.height,
-        Vec3::ZERO,
-        speed,
-        false,
-        Duration::ZERO,
-        physics,
-    ) else {
+    let Some(motion) =
+        motion.frame_with_physics(world, body.height, Push::NONE, Duration::ZERO, physics)
+    else {
         return Err(Why::Declined("no clear ground to start on"));
     };
     // Only a start that nothing else stands in the way of is worth waiting for.
@@ -696,7 +768,7 @@ fn start(controls: &mut Controls, context: &Context<'_>, speed: f32) -> Result<(
             motion,
             body.feet_offset,
             (place.heading, controls.turn.facing.unwrap_or(place.heading)),
-            false,
+            None,
             HeadingUpdate::Rate,
             false,
         )
@@ -740,7 +812,7 @@ pub(crate) fn input(
         ..
     } = context;
     if controls.ground.blocked {
-        controls.ground.blocked = false;
+        controls.ground.blocked = controls.ground.awaits(now);
         return Ok(());
     }
     match controls.ground.report(online.world(), outbox, now) {
@@ -759,7 +831,10 @@ pub(crate) fn input(
         if let Some(state) = against {
             return Err(Why::State(state));
         }
-        start(controls, &context, intent.speed)?;
+        if intent.speed <= 0. {
+            return Err(Why::Declined("the player may not move"));
+        }
+        start(controls, &context)?;
     }
     // Only an established native owner publishes its body reach. A restored
     // grant on unsupported geometry must not manufacture a setup command.
@@ -793,7 +868,7 @@ pub(crate) fn input(
         now.saturating_duration_since(current.at)
     };
     let seconds = seconds.min(eq_client_core::movement::FRAME_CAP);
-    let forward = intent.mode == MovementMode::Forward && intent.direction != Vec3::ZERO;
+    let goes = intent.direction != Vec3::ZERO;
     let mut facing = current.facing;
     if let Some(owned) = controls
         .turn
@@ -804,7 +879,7 @@ pub(crate) fn input(
         facing = owned.heading;
     } else if let Some(mouse) = mouse_heading {
         facing = mouse;
-    } else if intent.preserve_facing || !forward {
+    } else if intent.preserve_facing || !goes {
         let cap = turn_cap(online.world().player().map_or(0, |player| player.race));
         facing =
             controls
@@ -820,42 +895,38 @@ pub(crate) fn input(
             TURN_RATE * seconds.as_secs_f32(),
         )
     });
-    let direction = if intent.preserve_facing {
-        let yaw = eq_client_core::render_heading(facing);
-        Vec3::new(yaw.sin(), 0., yaw.cos()) * f32::from(forward)
-    } else {
-        intent.direction
-    };
+    let turned = arc(current.facing, facing) != 0.;
+    let asked = asked(&intent, facing, turned);
+    let held = asked.map(|(mode, _)| mode);
+    let push = asked.map_or(Push::NONE, |(_, push)| push);
     // The program's keys neither move nor turn a seated player (eqgame.exe
     // 0x4a1e42, 0x4a1e50): a seated body that is asked to go nowhere and
     // has no speed of its own takes no floor step at all, and its frame is
     // a turn. A seated rider keeps the carrier's own path.
     let turns = eligible
-        && direction == Vec3::ZERO
+        && asked.is_none()
         && current.carrier.is_none()
         && current.motion.velocity() == Vec3::ZERO
         && controls.seat_turns()
         && online.world().player().is_some_and(|player| {
             online.world().posture(player.spawn_id) == Some(eq_client_core::PostureState::Sitting)
         });
-    let trial = (eligible && !controls.ground.ordinary && !turns)
+    // A root holds the player at once, so there is no slide to step.
+    let steps = eligible && !turns && intent.speed > 0.;
+    let trial = (steps && !controls.ground.ordinary)
         .then(|| {
-            current.motion.frame_with_physics(
-                world,
-                body.height,
-                direction,
-                intent.speed,
-                forward,
-                seconds,
-                physics,
-            )
+            current
+                .motion
+                .frame_with_physics(world, body.height, push, seconds, physics)
         })
         .flatten();
     // The rejected static proof consumed no part of this actual frame. Use
     // the ordinary body sweep on a copy, retaining its owned velocity and
     // the whole unconsumed span once. A genuine carrier floor is required
-    // to enter this bridge; it never widens GroundFrame's static guard.
-    let ordinary_trial = if trial.is_none() && eligible && !turns {
+    // to enter this bridge; it never widens GroundFrame's static guard. Only
+    // a run goes over it.
+    let bridges = steps && held.is_none_or(|mode| mode == MovementMode::Forward);
+    let ordinary_trial = if trial.is_none() && bridges {
         let carrier_unchanged = current.carrier.is_none_or(|riding| {
             riding
                 .carried(online.world().carriers(), now)
@@ -866,9 +937,7 @@ pub(crate) fn input(
                 current.motion.ordinary_frame_with_physics(
                     world,
                     body.height,
-                    direction,
-                    intent.speed,
-                    forward,
+                    push,
                     seconds,
                     physics,
                 )
@@ -937,12 +1006,8 @@ pub(crate) fn input(
             trial,
             body.feet_offset,
             (heading, facing),
-            forward,
-            if mouse_heading.is_some() {
-                HeadingUpdate::Snapshot
-            } else {
-                HeadingUpdate::Rate
-            },
+            held,
+            controls.ground.heading_update(mouse_heading, now),
             mouse_heading.is_some() || intent.turn != 0.,
         ) else {
             return Ok(());
@@ -982,7 +1047,7 @@ pub(crate) fn input(
         }
         controls.ground.ordinary = ordinary;
         controls.ground.observe(Some(&frame));
-        controls.sample.moving = forward || trial.velocity() != Vec3::ZERO;
+        controls.sample.moving = held.is_some() || trial.velocity() != Vec3::ZERO;
         controls.display.visual = None;
         controls.display.preview = None;
         controls.display.sample_pose = None;
@@ -1039,7 +1104,7 @@ pub(crate) fn input(
         current.motion,
         current.feet_offset,
         (current.position.heading, current.facing),
-        forward,
+        held,
         current.heading,
         current.follows,
     )
@@ -1140,7 +1205,7 @@ mod walk_budget_tests {
             GroundMotion::new(Vec3::Y * height).unwrap(),
             0.,
             (0., 0.),
-            true,
+            Some(MovementMode::Forward),
             HeadingUpdate::Rate,
             false,
         )

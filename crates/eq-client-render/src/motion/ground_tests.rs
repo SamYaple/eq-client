@@ -1123,52 +1123,6 @@ fn native_ground_running_key_turn_retains_owner_and_ordinary_path_distance() {
 }
 
 #[test]
-fn native_ground_granted_strafe_and_diagonal_stay_on_the_ordinary_owner() {
-    for diagonal in [false, true] {
-        let mut scene = Scene::with_rates(0, true, 6., true);
-        crate::keys::testing::bind(
-            &mut scene.app,
-            Act::StrafeRight,
-            crate::keys::Chord::key(KeyCode::KeyL),
-        );
-        latency_tests::key(&mut scene.app, KeyCode::KeyL, true);
-        for _ in 0..90 {
-            scene.step(diagonal);
-        }
-        let before = latency_tests::shown(&mut scene.app).0;
-        for _ in 0..60 {
-            scene.step(diagonal);
-        }
-        let after = latency_tests::shown(&mut scene.app).0;
-        let expected = if diagonal {
-            MovementMode::GroundedDiagonal(GroundedDiagonal {
-                along: DiagonalAlong::Run,
-                side: StrafeSide::Right,
-            })
-        } else {
-            MovementMode::Strafe(Pace::Run)
-        };
-        assert!(scene.ordinary_modes.iter().all(|mode| *mode == expected));
-        assert_ne!(scene.ordinary_modes, Vec::<MovementMode>::new());
-        assert_eq!(
-            scene.observations, 0,
-            "lateral movement was submitted as native Forward"
-        );
-        assert!(!scene.app.world().resource::<Controls>().ground.active());
-        assert_eq!(scene.refusals, 0);
-        // Components keep their independent ordinary rates. No radial
-        // normalisation or Forward-rate substitution is introduced here.
-        assert!(((after.z - before.z).abs() - 3.).abs() < 0.02);
-        assert!(((after.x - before.x).abs() - if diagonal { 6. } else { 0. }).abs() < 0.02);
-        println!(
-            "lateral diagonal={diagonal} displacement={:?} ordinary={}",
-            after - before,
-            scene.ordinary_modes.len()
-        );
-    }
-}
-
-#[test]
 fn native_ground_an_unobserved_press_release_has_no_input_or_forced_stop_report() {
     let mut scene = Scene::new(0, true);
     let before = latency_tests::shown(&mut scene.app).0;
@@ -1601,7 +1555,7 @@ impl Scene {
             ClientCommand::Step(Stamped { stamp, command }) => match command {
                 StepCommand::Ground { request, .. } | StepCommand::Move(request) => Some((
                     *stamp,
-                    request.mode,
+                    request.asked.then_some(request.mode),
                     self.owner.position(),
                     self.owner.sampled(),
                     matches!(command, StepCommand::Move(_))
@@ -1888,7 +1842,8 @@ impl Scene {
 #[derive(Debug)]
 struct SpeedSample {
     stamp: eq_client_core::stamp::Stamp,
-    mode: MovementMode,
+    /// None for the slide after the key is let go.
+    mode: Option<MovementMode>,
     from: eq_client_core::WorldPosition,
     sampled: Instant,
     accepted: eq_client_core::WorldPosition,
@@ -2119,13 +2074,6 @@ fn speed_leg_result(scene: &Scene, origin: SpeedOrigin, walking: bool, last: Row
             (origin, walking, expected)
         );
         assert!(row.rate.is_finite() && row.rate > 0.);
-        if walking {
-            assert_eq!(
-                row.owner,
-                SpeedOwner::Ordinary,
-                "explicit Walk retains its ordinary owner"
-            );
-        }
     }
     let mut travelled = 0.;
     let mut accepted_span = Duration::ZERO;
@@ -2135,7 +2083,7 @@ fn speed_leg_result(scene: &Scene, origin: SpeedOrigin, walking: bool, last: Row
         assert_ne!(sample.outcome, SpeedOutcome::Refused, "{sample:?}");
         let distance = speed_distance(sample.from, sample.accepted);
         if distance > 0.000_1 {
-            assert_eq!(sample.mode, expected);
+            assert!(sample.mode.is_none_or(|mode| mode == expected));
             assert_eq!(sample.accepted_at, sample.stamp.created);
             travelled += distance;
             accepted_span += sample.accepted_at.saturating_duration_since(sample.sampled);
@@ -2156,14 +2104,12 @@ fn speed_leg_result(scene: &Scene, origin: SpeedOrigin, walking: bool, last: Row
         last.accepted,
         last.shown,
     );
-    if !walking {
-        assert!(
-            rows.iter()
-                .any(|row| row.owner == SpeedOwner::CompletedFrame),
-            "Forward must exercise the completed-frame owner, whoever holds it"
-        );
-        assert!(ground_samples > 0);
-    }
+    assert!(
+        rows.iter()
+            .any(|row| row.owner == SpeedOwner::CompletedFrame),
+        "Forward must exercise the completed-frame owner, whoever holds it"
+    );
+    assert!(ground_samples > 0);
     assert!(travelled > 1.);
     assert_eq!(scene.refusals, 0);
     travelled

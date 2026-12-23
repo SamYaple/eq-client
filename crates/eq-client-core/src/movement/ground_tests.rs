@@ -49,11 +49,11 @@ fn ordinary_carrier_handover_uses_the_existing_raised_floor_once() {
     assert_eq!(world.support(motion.feet()), Some(0.));
     assert!(
         motion
-            .frame_with_physics(&world, 6., Vec3::X, 6., true, frame, physics)
+            .frame_with_physics(&world, 6., Push::lengthwise(Vec3::X * 6.), frame, physics)
             .is_none()
     );
     let ordinary = motion
-        .ordinary_frame_with_physics(&world, 6., Vec3::X, 6., true, frame, physics)
+        .ordinary_frame_with_physics(&world, 6., Push::lengthwise(Vec3::X * 6.), frame, physics)
         .expect("ordinary raised-floor recovery uses the same collision owner");
     assert!((ordinary.feet().y - 2.25).abs() < 0.000_01);
     assert!((ordinary.velocity().x - 2.25).abs() < 0.000_01);
@@ -61,7 +61,7 @@ fn ordinary_carrier_handover_uses_the_existing_raised_floor_once() {
     let airborne = GroundMotion::new(Vec3::Y * 10.).unwrap();
     assert!(
         airborne
-            .ordinary_frame_with_physics(&world, 6., Vec3::X, 6., true, frame, physics,)
+            .ordinary_frame_with_physics(&world, 6., Push::lengthwise(Vec3::X * 6.), frame, physics)
             .is_none()
     );
 }
@@ -84,13 +84,23 @@ fn ordinary_carrier_handover_can_begin_at_the_native_lookahead_boundary() {
     let frame = Duration::from_nanos(16_666_667);
     let mut motion = GroundMotion::new(Vec3::ZERO).unwrap();
     for _ in 0..100 {
-        if let Some(next) =
-            motion.frame_with_physics(&world, 6., Vec3::X, 29.866_667, true, frame, physics)
-        {
+        if let Some(next) = motion.frame_with_physics(
+            &world,
+            6.,
+            Push::lengthwise(Vec3::X * 29.866_667),
+            frame,
+            physics,
+        ) {
             motion = next;
         } else {
             let ordinary = motion
-                .ordinary_frame_with_physics(&world, 6., Vec3::X, 29.866_667, true, frame, physics)
+                .ordinary_frame_with_physics(
+                    &world,
+                    6.,
+                    Push::lengthwise(Vec3::X * 29.866_667),
+                    frame,
+                    physics,
+                )
                 .expect("ordinary physics retains the genuinely unconsumed frame");
             assert!(ordinary.feet().x > motion.feet().x);
             assert_eq!(
@@ -150,7 +160,12 @@ fn native_ground_wider_floor_search_cannot_acquire_an_airborne_body() {
         let airborne = GroundMotion::new(Vec3::new(0., height, 0.)).unwrap();
         assert!(
             airborne
-                .frame(&world, 6., Vec3::X, 6., true, Duration::from_millis(17))
+                .frame(
+                    &world,
+                    6.,
+                    Push::lengthwise(Vec3::X * 6.),
+                    Duration::from_millis(17)
+                )
                 .is_none(),
             "broad slope probes snapped an unsupported body to the floor"
         );
@@ -164,8 +179,13 @@ fn next(
     held: bool,
     dt: Duration,
 ) -> GroundMotion {
+    let push = if held {
+        Push::lengthwise(Vec3::X * speed)
+    } else {
+        Push::NONE
+    };
     motion
-        .frame(world, 6., Vec3::X, speed, held, dt)
+        .frame(world, 6., push, dt)
         .expect("qualified static dry frame")
 }
 
@@ -316,27 +336,23 @@ fn native_ground_unknown_liquid_edge_and_invalid_input_decline_without_state_cha
     let unknown = CollisionWorld::new(terrain()).unwrap();
     let initial = GroundMotion::new(Vec3::ZERO).unwrap();
     let dt = Duration::from_secs_f64(1. / 60.);
-    assert!(initial.frame(&unknown, 6., Vec3::X, 6., true, dt).is_none());
-    for speed in [0., -1., f32::NAN, f32::INFINITY] {
-        assert!(
-            initial
-                .frame(&plain, 6., Vec3::X, speed, true, dt)
-                .is_none()
-        );
-    }
     assert!(
         initial
-            .frame(&plain, 6., Vec3::ZERO, 6., true, dt)
+            .frame(&unknown, 6., Push::lengthwise(Vec3::X * 6.), dt)
             .is_none()
     );
+    for speed in [f32::NAN, f32::INFINITY] {
+        for push in [Push::lengthwise, Push::sideways] {
+            let push = push(Vec3::X * speed);
+            assert!(initial.frame(&plain, 6., push, dt).is_none());
+        }
+    }
     let edge = GroundMotion::new(Vec3::new(1999.59, 0., 0.)).unwrap();
     assert!(
         edge.frame(
             &plain,
             6.,
-            Vec3::X,
-            29.866_667,
-            true,
+            Push::lengthwise(Vec3::X * 29.866_667),
             Duration::from_millis(50)
         )
         .is_none()
@@ -383,9 +399,7 @@ fn native_ground_dry_endpoints_do_not_prove_a_dry_path_between_them() {
             .frame(
                 &world,
                 6.,
-                Vec3::X,
-                6.,
-                true,
+                Push::lengthwise(Vec3::X * 6.),
                 Duration::from_secs_f64(1. / 60.)
             )
             .is_none()
@@ -420,9 +434,7 @@ fn an_idle_body_on_a_static_slope_settles_once_and_follows_a_changed_support() {
         body.frame_with_physics(
             scene,
             6.,
-            Vec3::X,
-            8.,
-            false,
+            Push::NONE,
             Duration::from_millis(16),
             PROVISIONAL_PHYSICS,
         )

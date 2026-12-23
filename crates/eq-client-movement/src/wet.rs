@@ -416,6 +416,7 @@ fn native(
         mut direction,
         mut turn,
         mut preserve_facing,
+        strafing,
         diagonal,
     } = led.intent;
     let Entered { session_id, .. } = *before.entered;
@@ -510,6 +511,7 @@ fn native(
             direction,
             turn,
             preserve_facing,
+            strafing,
             diagonal,
         },
     }

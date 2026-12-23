@@ -4,7 +4,7 @@
 //! to write the record again after a change that is meant to move one.
 use super::{
     AirborneController, BodySphere, CollisionWorld, GroundMotion, HeadroomProbe, LiquidGuard,
-    MotionStep, PROVISIONAL_PHYSICS, Support,
+    MotionStep, PROVISIONAL_PHYSICS, Push, Support,
 };
 use glam::Vec3;
 use std::fmt::Write as _;
@@ -174,9 +174,11 @@ fn record(name: &str, world: &CollisionWorld, out: &mut String) {
                             motion.frame_with_physics(
                                 world,
                                 HEIGHT,
-                                if forward { Vec3::X } else { Vec3::ZERO },
-                                10.0,
-                                forward,
+                                if forward {
+                                    Push::lengthwise(Vec3::X * 10.0)
+                                } else {
+                                    Push::NONE
+                                },
                                 Duration::from_millis(50),
                                 PROVISIONAL_PHYSICS,
                             )

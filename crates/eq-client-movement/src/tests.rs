@@ -7,6 +7,7 @@ mod handover;
 mod physics;
 mod surface;
 mod surface_tail;
+mod ways;
 
 use super::*;
 use crate::bench::{
@@ -4563,7 +4564,8 @@ fn strafing_is_perpendicular_to_facing_and_never_borrows_forward_speed() {
             controls
                 .intent(&keys, ActSet::NONE, true, (0.0, heading), None)
                 .direction,
-            Vec3::ZERO
+            right.direction,
+            "the right key wins"
         );
     }
 }
@@ -5601,7 +5603,7 @@ fn a_diagonal_trial_that_leaves_support_uses_the_ordinary_ledge_path() {
 }
 
 #[test]
-fn diagonal_intent_keeps_axis_cancellation_and_mouse_forward_heading() {
+fn the_right_strafe_and_back_win_and_the_mouse_keeps_its_forward_heading() {
     let mut controls = Controls {
         granted: GrantedControls {
             speed: Some(6.0),
@@ -5619,15 +5621,23 @@ fn diagonal_intent_keeps_axis_cancellation_and_mouse_forward_heading() {
     keys.press(ActSet::of(&[Act::Forward]));
     keys.press(ActSet::of(&[Act::StrafeLeft]));
     keys.press(ActSet::of(&[Act::StrafeRight]));
-    let only_forward = controls.intent(&keys, ActSet::NONE, true, (0.0, 0.0), None);
-    assert!(only_forward.diagonal.is_none());
-    assert_eq!(only_forward.mode, MovementMode::Forward);
+    let right = controls.intent(&keys, ActSet::NONE, true, (0.0, 0.0), None);
+    let diagonal = right.diagonal.expect("the right key wins over the left");
+    assert_eq!(diagonal.request.side, StrafeSide::Right);
+    assert_eq!(right.mode, MovementMode::Forward);
     keys.clear();
     keys.release(ActSet::of(&[Act::StrafeLeft]));
     keys.press(ActSet::of(&[Act::Back]));
-    let only_side = controls.intent(&keys, ActSet::NONE, true, (0.0, 0.0), None);
-    assert!(only_side.diagonal.is_none());
-    assert_eq!(only_side.mode, MovementMode::Strafe(Pace::Run));
+    let back = controls.intent(&keys, ActSet::NONE, true, (0.0, 0.0), None);
+    assert_eq!(back.mode, MovementMode::Backward, "Back wins over Forward");
+    keys.reset_all();
+    keys.press(ActSet::of(&[Act::StrafeLeft]));
+    keys.press(ActSet::of(&[Act::StrafeRight]));
+    let side = controls.intent(&keys, ActSet::NONE, true, (0.0, 0.0), None);
+    keys.release(ActSet::of(&[Act::StrafeLeft]));
+    let alone = controls.intent(&keys, ActSet::NONE, true, (0.0, 0.0), None);
+    assert_eq!(side.mode, MovementMode::Strafe(Pace::Run));
+    assert_eq!(side.direction, alone.direction);
 
     keys.reset_all();
     keys.press(ActSet::of(&[Act::StrafeRight]));

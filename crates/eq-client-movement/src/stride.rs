@@ -173,6 +173,8 @@ pub struct Stride {
     arrived: bool,
     /// How fast the last step went across the ground.
     speed: f32,
+    /// The last ground frame the mouse gave its heading.
+    pub(crate) snapped: Option<Instant>,
 }
 
 fn across(from: WorldPosition, to: WorldPosition) -> f32 {
@@ -233,6 +235,7 @@ impl Stride {
             landing: None,
             arrived: false,
             speed: 0.0,
+            snapped: None,
         }
     }
 
@@ -395,10 +398,18 @@ impl Stride {
         self.place = step.to;
         self.speed = (self.scene() - step.from).with_y(0.0).length() / seconds.max(f32::EPSILON);
         self.arrived |= step.entered || step.boat.is_some();
+        // The session may still have the player from before that frame.
+        let snapped = self
+            .snapped
+            .is_some_and(|at| self.bases.iter().any(|basis| basis.at <= at));
         let untold = self.untold.get_or_insert_with(|| Untold {
             names: Vec::new(),
             last: *step,
-            heading: step.heading,
+            heading: if snapped {
+                HeadingUpdate::Snapshot
+            } else {
+                step.heading
+            },
             asked: false,
             moved: false,
             support: None,

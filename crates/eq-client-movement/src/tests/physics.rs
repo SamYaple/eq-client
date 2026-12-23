@@ -331,7 +331,7 @@ const ANYWHERE: [(State, Enter); 10] = [
 ];
 
 /// The states only a player on land can be in.
-const ON_LAND: [(State, Enter); 10] = [
+const ON_LAND: [(State, Enter); 8] = [
     (State::Shoreline, wade),
     (State::BoatPending, |run| {
         run.bench.controls.carrier.boat_pending = Some((run.bench.now, None));
@@ -354,10 +354,6 @@ const ON_LAND: [(State, Enter); 10] = [
     }),
     (State::OtherSpeed, |run| {
         run.bench.qol.run_speed_multiplier = eq_client_core::movement::RunSpeedMultiplier::MAX;
-    }),
-    (State::NotForward, |run| run.bench.hold(&[Act::Back])),
-    (State::Diagonal, |run| {
-        run.bench.hold(&[Act::Forward, Act::StrafeLeft]);
     }),
     (State::LandingUntold, |run| {
         run.bench.controls.vertical.unreported = Some(FallCost::default());
@@ -426,7 +422,7 @@ const AT_THE_SURFACE: [(State, Enter); 5] = [
     }),
     (State::SurfaceIdle, |_| ()),
     (State::NotTravelling, |run| {
-        run.bench.hold(&[Act::Forward, Act::Back]);
+        run.bench.hold(&[Act::CameraLeft, Act::CameraRight]);
     }),
 ];
 

@@ -582,7 +582,7 @@ fn three_frames_a_step_fall_as_the_program_at_60_whatever_the_render_rate() {
         frames_per_step: 3,
         ..PROGRAM
     };
-    let (speed, moved) = frames(0.0, physics, false);
+    let (speed, moved) = frames(0.0, physics, false, super::STEP);
     let third = 160.0 * STEP / 3.0;
     let program = [1, 2, 3].map(|n| (1..=n).fold(0.0_f32, |speed, _| (speed - third) * 0.99));
     assert!((speed - program[2]).abs() < 1e-4, "{speed}");

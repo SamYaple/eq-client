@@ -793,7 +793,7 @@ fn ordinary_ground_owner_keeps_the_refreshed_floor_for_its_next_frame() {
             Some(Box::new(Self))
         }
     }
-    use super::super::{GroundMotion, PROVISIONAL_PHYSICS};
+    use super::super::{GroundMotion, PROVISIONAL_PHYSICS, Push};
     use std::time::Duration;
     let world = body_world(
         plane_at(0.0, -20.0)
@@ -811,9 +811,7 @@ fn ordinary_ground_owner_keeps_the_refreshed_floor_for_its_next_frame() {
         .frame_with_physics(
             &world,
             6.0,
-            Vec3::X,
-            100.0,
-            true,
+            Push::lengthwise(Vec3::X * 100.0),
             Duration::from_millis(150),
             PROVISIONAL_PHYSICS,
         )
@@ -823,9 +821,7 @@ fn ordinary_ground_owner_keeps_the_refreshed_floor_for_its_next_frame() {
         .frame_with_physics(
             &world,
             6.0,
-            Vec3::ZERO,
-            100.0,
-            false,
+            Push::NONE,
             Duration::from_millis(50),
             PROVISIONAL_PHYSICS,
         )
@@ -894,15 +890,17 @@ fn a_still_frame_without_the_body_sphere_rests_on_the_plain_face() {
             Some(Box::new(Self))
         }
     }
-    use super::super::{GroundMotion, PROVISIONAL_PHYSICS};
+    use super::super::{GroundMotion, PROVISIONAL_PHYSICS, Push};
     use std::time::Duration;
     let frame = |motion: GroundMotion, world: &CollisionWorld, forward: bool| {
         motion.frame_with_physics(
             world,
             6.0,
-            if forward { Vec3::X } else { Vec3::ZERO },
-            10.0,
-            forward,
+            if forward {
+                Push::lengthwise(Vec3::X * 10.0)
+            } else {
+                Push::NONE
+            },
             Duration::from_millis(50),
             PROVISIONAL_PHYSICS,
         )

@@ -1188,8 +1188,12 @@ impl Controls {
         // Only physical turn bindings change meaning while looking.
         let sideways = |replace_turn| {
             let strafing = |strafe, turn| held.held(strafe) || (replace_turn && keys.held(turn));
-            f32::from(strafing(Act::StrafeRight, Act::TurnRight))
-                - f32::from(strafing(Act::StrafeLeft, Act::TurnLeft))
+            // The program reads the right key last, and it wins.
+            if strafing(Act::StrafeRight, Act::TurnRight) {
+                1.0
+            } else {
+                -f32::from(strafing(Act::StrafeLeft, Act::TurnLeft))
+            }
         };
         let diagonal_available = granted.diagonals();
         if diagonal_available
@@ -1208,12 +1212,7 @@ impl Controls {
         // Retain the existing cardinal choice as the collision/fall fallback.
         let sideways =
             sideways(looking.is_some() && (!looking_ahead || self.choices.movement_options.fly));
-        let (ahead, behind) = (held.held(Act::Forward), held.held(Act::Back));
-        let longitudinal_key = if diagonal_available {
-            ahead != behind
-        } else {
-            ahead || behind
-        };
+        let longitudinal_key = held.held(Act::Forward) || held.held(Act::Back);
         if focused && sideways != 0.0 {
             let radians = eq_client_core::render_heading(heading);
             let right = Vec3::new(radians.sin(), 0.0, radians.cos()).cross(Vec3::Y) * sideways;
@@ -1231,10 +1230,12 @@ impl Controls {
                 {
                     intent.direction += right * (rate / intent.speed);
                 }
-            } else if !longitudinal_key {
+            } else if !longitudinal_key && (turn == 0.0 || intent.direction == Vec3::ZERO) {
+                // A turn leaves the way ahead and drops the sidestep.
                 intent.preserve_facing = true;
                 if let Some(rate) = strafe {
                     intent.mode = MovementMode::Strafe(self.choices.pace());
+                    intent.strafing = Some(side(sideways));
                     intent.speed = rate;
                     intent.direction = right;
                 } else {
@@ -1289,12 +1290,10 @@ impl Controls {
             },
             _ => return None,
         };
-        let side = if sideways < 0.0 {
-            StrafeSide::Left
-        } else {
-            StrafeSide::Right
+        let request = GroundedDiagonal {
+            along,
+            side: side(sideways),
         };
-        let request = GroundedDiagonal { along, side };
         let lateral = granted.diagonal_rates.for_mode(request)?;
         let longitudinal = if along == DiagonalAlong::Run {
             intent.speed * self.choices.movement_options.run_speed_multiplier.factor()
@@ -2567,7 +2566,8 @@ fn stroke_pitch(
     let camera_forward = held.held(Act::CameraForward);
     let camera_back = held.held(Act::CameraBack);
     let longitudinal = mode == MovementMode::Backward
-        || held.held(Act::Forward) != held.held(Act::Back)
+        || held.held(Act::Forward)
+        || held.held(Act::Back)
         || autorun
         || camera_forward != camera_back
         || look.is_some_and(|look| look.held && look.left);
@@ -3968,6 +3968,8 @@ pub struct MotionInput {
     pub turn: f32,
     /// Whether the facing stays while the body moves another way.
     pub preserve_facing: bool,
+    /// The side a sidestep alone goes to.
+    pub strafing: Option<StrafeSide>,
     /// The diagonal, when the input is one.
     pub diagonal: Option<DiagonalIntent>,
 }
@@ -3984,6 +3986,15 @@ pub struct DiagonalIntent {
     velocity: Vec3,
 }
 
+/// The side these keys strafe to: below zero is left.
+const fn side(sideways: f32) -> StrafeSide {
+    if sideways < 0.0 {
+        StrafeSide::Left
+    } else {
+        StrafeSide::Right
+    }
+}
+
 /// Resolves character-relative arrows and camera-relative actions without mixing
 /// modes. `looking_ahead` is the left button held
 /// while the right one looks around, which runs the way the camera faces as
@@ -3998,10 +4009,11 @@ fn movement_input(
     backward_speed: Option<f32>,
     turn: f32,
 ) -> MotionInput {
-    let (ahead, behind) = (held.held(Act::Forward), held.held(Act::Back));
-    let backing = focused && behind && !ahead;
+    // The program reads Back after Forward, and it wins over the key and
+    // over autorun.
+    let backing = focused && held.held(Act::Back);
     // Autorun runs on whatever has the keyboard, as held forward does.
-    let forward = (focused && ahead && !behind) || (autorun && !backing);
+    let forward = !backing && (focused && held.held(Act::Forward) || autorun);
     let heading_radians = eq_client_core::render_heading(current_heading);
     let facing = Vec3::new(heading_radians.sin(), 0.0, heading_radians.cos());
     let (mode, speed, direction) = if backing {
@@ -4039,6 +4051,7 @@ fn movement_input(
         direction,
         turn,
         preserve_facing: backing || forward,
+        strafing: None,
         diagonal: None,
     }
 }

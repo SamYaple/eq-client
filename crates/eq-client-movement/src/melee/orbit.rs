@@ -241,6 +241,7 @@ pub(crate) fn plan(
             direction: delta.normalize_or_zero(),
             turn: 0.,
             preserve_facing: true,
+            strafing: None,
             diagonal: None,
         },
     })

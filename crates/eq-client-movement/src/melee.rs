@@ -23,7 +23,8 @@ pub(crate) fn side(
     let right = [Act::StrafeRight, Act::CameraRight, Act::TurnRight]
         .into_iter()
         .any(|act| held.held(act));
-    f32::from(right) - f32::from(left)
+    // The right one wins, as in a strafe.
+    if right { 1.0 } else { -f32::from(left) }
 }
 
 pub(crate) fn breaks(

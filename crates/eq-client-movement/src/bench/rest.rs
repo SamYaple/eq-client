@@ -493,7 +493,14 @@ fn every_way_to_travel_asks_for_its_steps_and_a_turn_does_not() {
         bench.hold(&[Act::Forward]);
         assert_eq!(asked(&mut bench, 60), Some(true), "marked {marked}");
         bench.release();
-        assert_eq!(asked(&mut bench, 120), Some(false), "marked {marked}");
+        // The last frame the key was down for may go out after the release.
+        let sent = steps(&mut bench, 120);
+        let held = usize::from(sent[0].asked());
+        assert!(sent.len() > held, "marked {marked}: {sent:?}");
+        assert!(
+            sent[held..].iter().all(|step| !step.asked()),
+            "marked {marked}: {sent:?}"
+        );
     }
 }
 
@@ -518,9 +525,11 @@ fn a_walk_into_a_wall_still_asks_for_its_steps() {
         assert_eq!(asked(&mut bench, 180), Some(true), "marked {marked}");
         let held = bench.origin();
         assert!(held.with_y(0.0).length() < 5.0, "marked {marked}: {held}");
+        // The ground frames, for a zone that marks its water, have told the
+        // session of the held key already and say nothing twice.
         assert_eq!(
             asked(&mut bench, 60),
-            Some(true),
+            (!marked).then_some(true),
             "marked {marked}: at the wall"
         );
         assert!(

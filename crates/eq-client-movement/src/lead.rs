@@ -160,6 +160,7 @@ fn follow(
                     direction: if step.forward { ahead } else { Vec3::ZERO },
                     turn: 0.0,
                     preserve_facing: true,
+                    strafing: None,
                     diagonal: None,
                 };
                 if heading_snapshots {
@@ -458,6 +459,7 @@ fn apply(
             },
             turn: 0.,
             preserve_facing: true,
+            strafing: None,
             diagonal: None,
         };
         if heading_snapshots {
@@ -471,6 +473,7 @@ fn apply(
             direction: orbit.motion.direction,
             turn: 0.,
             preserve_facing: true,
+            strafing: None,
             diagonal: None,
         };
     }

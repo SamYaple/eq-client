@@ -12,7 +12,7 @@ fn rest(at: Instant, height: f32) -> Frame {
         GroundMotion::new(Vec3::Y * height).unwrap(),
         0.,
         (0., 0.),
-        false,
+        None,
         HeadingUpdate::Rate,
         false,
     )
@@ -224,7 +224,7 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
             GroundMotion::new(Vec3::ZERO).unwrap(),
             3.0,
             (0.0, 0.0),
-            false,
+            None,
             HeadingUpdate::Rate,
             false,
         )
@@ -269,6 +269,7 @@ fn changed_body_basis_pauses_completed_ground_observation_until_normal_handover(
                     direction: Vec3::X,
                     turn: 0.0,
                     preserve_facing: false,
+                    strafing: None,
                     diagonal: None
                 }
             )
@@ -331,7 +332,7 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
             GroundMotion::new(rest).unwrap(),
             3.0,
             (0.0, 0.0),
-            false,
+            None,
             HeadingUpdate::Rate,
             false,
         )
@@ -375,6 +376,7 @@ fn a_seated_turn_keeps_the_point_the_standing_body_rested_at() {
                     direction: Vec3::ZERO,
                     turn: 1.0,
                     preserve_facing: false,
+                    strafing: None,
                     diagonal: None
                 }
             )

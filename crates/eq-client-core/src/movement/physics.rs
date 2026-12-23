@@ -141,10 +141,6 @@ states! {
     DuckHeld: [Swim],
     /// The frame's input is one the swim frames do not follow.
     StrokeUnread: [Swim],
-    /// The frame's move is not straight ahead at a run.
-    NotForward: [Ground],
-    /// The frame's move is a diagonal.
-    Diagonal: [Ground],
     /// No held input that the surface trial follows.
     SurfaceIdle: [Surface, SurfaceRun],
     /// The frame's move is no walk, run, backpedal or strafe, or has no

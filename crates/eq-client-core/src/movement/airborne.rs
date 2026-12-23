@@ -61,7 +61,7 @@ impl VerticalPhysics {
         const STEPS: usize = 200;
         let (mut velocity, mut fallen) = (0.0_f32, 0.0_f32);
         for _ in 0..STEPS {
-            let (speed, travel) = frames(velocity, self, false);
+            let (speed, travel) = frames(velocity, self, false, STEP);
             velocity = speed.max(-self.terminal_speed);
             if !harmless(-velocity) {
                 return fallen;
@@ -84,19 +84,21 @@ impl VerticalPhysics {
     }
 }
 
-/// One step's frames in the air from `velocity`, in units a second: each
+/// The frames in the air from `velocity` that `span` seconds stand for, a
+/// step's or one drawn frame's, in units a second: each
 /// frame adds its share of the step's gravity and keeps the air's share of
 /// the speed (R49-24 b). A body still `swimming` out of the water loses a
 /// small rise each frame ([`super::water::surface_rise`]). Gives the speed at
-/// the step's end and the mean speed it moved at, which the step's move goes
-/// by.
-fn frames(velocity: f32, physics: VerticalPhysics, swimming: bool) -> (f32, f32) {
+/// the span's end and the mean speed it moved at, which the move goes by.
+fn frames(velocity: f32, physics: VerticalPhysics, swimming: bool, span: f32) -> (f32, f32) {
     let count = physics.frames_per_step.max(1);
     #[allow(clippy::cast_precision_loss)] // A handful of frames.
     let share = 1.0 / count as f32;
+    // A span that is no whole step takes its part of a step's slowing.
+    let kept = physics.air_factor.powf(span / STEP);
     let (mut speed, mut moved) = (velocity, 0.0);
     for _ in 0..count {
-        speed = (speed - physics.gravity * STEP * share) * physics.air_factor;
+        speed = (speed - physics.gravity * span * share) * kept;
         if swimming {
             speed = super::water::surface_rise(speed * STEP) / STEP;
         }
@@ -242,6 +244,10 @@ pub struct AirborneController {
     drift: Vec3,
     /// Seconds since the last step, under one step.
     clock: f32,
+    /// Whether every call is a frame of its own, as the programs' are, and
+    /// moves the body down by what that frame takes. A call otherwise only
+    /// adds to the clock until a whole step has passed.
+    by_frame: bool,
     /// How far the step the last call completed moved the feet up, in world
     /// units; None when that call completed no step.
     rise: Option<f32>,
@@ -257,11 +263,53 @@ pub struct AirborneController {
 }
 
 impl AirborneController {
-    pub(super) fn using_body_floor(body_floor: Option<BodyFloor>) -> Self {
+    /// The body of a player on the ground, falling at `velocity` behind a
+    /// floor that goes down, for one frame of its own length.
+    pub(super) fn on_ground(body_floor: Option<BodyFloor>, velocity: f32) -> Self {
         Self {
             body_floor,
+            velocity,
+            by_frame: true,
             ..Self::default()
         }
+    }
+
+    /// The programs' on-ground test (0x48a2f4): the body does not rise, and
+    /// its feet, moved by the speed it falls at, are within the tolerance of
+    /// the floor under it.
+    pub(super) fn stands(
+        &self,
+        world: &CollisionWorld,
+        feet: Vec3,
+        physics: VerticalPhysics,
+    ) -> bool {
+        let floor = if world.body.coupled().is_some() {
+            self.body_floor_at(world, feet).ok().flatten()
+        } else {
+            let fall = -self.velocity * STEP;
+            world.support_height(feet, 0.01, fall + physics.ground_tolerance)
+        };
+        floor.is_some_and(|floor| self.near(feet, floor, physics))
+    }
+
+    fn near(&self, feet: Vec3, floor: f32, physics: VerticalPhysics) -> bool {
+        self.velocity <= 0.0 && feet.y + self.velocity * STEP <= floor + physics.ground_tolerance
+    }
+
+    /// Adds a call's seconds to the clock. Gives the seconds the body's
+    /// height moves by in this call, if it does.
+    fn tick(&mut self, seconds: f32) -> Option<f32> {
+        if self.by_frame {
+            return Some(seconds);
+        }
+        let dt = seconds.min(STEP);
+        let stepped = (self.clock + dt + 1e-6) / STEP >= 1.0;
+        self.clock = if stepped {
+            (self.clock + dt - STEP).max(0.0)
+        } else {
+            self.clock + dt
+        };
+        stepped.then_some(STEP)
     }
 
     /// A body the server has just placed inside the zone: its first floor
@@ -337,7 +385,7 @@ impl AirborneController {
         if self.velocity > 0.0 {
             return None;
         }
-        let (speed, travel) = frames(self.velocity, physics, false);
+        let (speed, travel) = frames(self.velocity, physics, false, STEP);
         let reach =
             (physics.ground_tolerance - (travel + speed) * STEP).min(super::MAX_GROUNDED_STEP);
         let floor = if world.body.coupled().is_some() {
@@ -365,7 +413,7 @@ impl AirborneController {
             // The speed this step would have landed at: the coupled body
             // takes the step's gravity first, the other lands without it.
             let speed = if world.body.coupled().is_some() {
-                frames(self.velocity, physics, false).0
+                frames(self.velocity, physics, false, STEP).0
             } else {
                 self.velocity
             };
@@ -623,20 +671,10 @@ impl AirborneController {
         // A body in the air whose feet this step's speed would carry to
         // within the tolerance of a floor counts as on the ground: it takes
         // no gravity, and the walk moves it.
-        let fall = -self.velocity * STEP;
-        let alighting = !grounded
-            && self.velocity <= 0.0
-            && world
-                .support_height(feet, 0.01, fall + physics.ground_tolerance)
-                .is_some_and(|floor| feet.y - fall <= floor + physics.ground_tolerance);
+        let alighting = !grounded && self.stands(world, feet, physics);
         let on_ground = grounded || alighting || launches;
-        let steps = (self.clock + dt + 1e-6) / STEP;
-        let stepped = steps >= 1.0;
-        self.clock = if stepped {
-            (self.clock + dt - STEP).max(0.0)
-        } else {
-            self.clock + dt
-        };
+        let span = self.tick(input.seconds);
+        let stepped = span.is_some();
         // This body probes from its origin, so a placement asks only for
         // its first whole step.
         if stepped {
@@ -686,13 +724,13 @@ impl AirborneController {
             self.velocity = self.velocity.min(0.0);
         }
         self.peak = Some(self.peak.unwrap_or(feet.y).max(position.y));
-        if !stepped {
+        let Some(span) = span else {
             return position;
-        }
+        };
         let end = self.vertical(
             world,
             position,
-            physics,
+            (physics, span),
             &input,
             liquids,
             (on_ground && !launches, alighting),
@@ -746,18 +784,10 @@ impl AirborneController {
         let stood = floor.filter(|_| grounded);
         let launches = input.jump && self.launch(world, feet, stood, physics);
         // eqgame.exe 0x48a2f4-0x48a323. Existing installed tolerance/units.
-        let alighting = !grounded
-            && self.velocity <= 0.0
-            && floor.is_some_and(|floor| {
-                feet.y + self.velocity * STEP <= floor + physics.ground_tolerance
-            });
+        let alighting = !grounded && floor.is_some_and(|floor| self.near(feet, floor, physics));
         let on_ground = grounded || alighting || launches;
-        let stepped = (self.clock + dt + 1e-6) / STEP >= 1.0;
-        self.clock = if stepped {
-            (self.clock + dt - STEP).max(0.0)
-        } else {
-            self.clock + dt
-        };
+        let span = self.tick(input.seconds);
+        let stepped = span.is_some();
         let horizontal = if on_ground || physics.steers_in_air {
             self.drift = input.horizontal / dt;
             input.horizontal
@@ -773,14 +803,14 @@ impl AirborneController {
             return feet;
         }
         let mut vertical = 0.0;
-        if stepped {
+        if let Some(span) = span {
             // eqgame.exe 0x4c0391-0x4c03a1 applies gravity independently of
             // the near-floor classification at 0x4c0464. Keep this host's
             // support/steering predicates, but do not let them cancel gravity
             // before the cached-floor clamp actually owns a landing.
-            let (velocity, travel) = frames(self.velocity, physics, self.swimming);
+            let (velocity, travel) = frames(self.velocity, physics, self.swimming, span);
             self.velocity = velocity.max(-physics.terminal_speed);
-            vertical = travel.max(-physics.terminal_speed) * STEP;
+            vertical = travel.max(-physics.terminal_speed) * span;
         }
         let impact = (-self.velocity).max(0.0);
         let mut proposal = feet + horizontal + Vec3::Y * vertical;
@@ -860,19 +890,19 @@ impl AirborneController {
         &mut self,
         world: &CollisionWorld,
         position: Vec3,
-        physics: VerticalPhysics,
+        (physics, span): (VerticalPhysics, f32),
         input: &MotionStep,
         liquids: LiquidGuard,
         (on_ground, alighting): (bool, bool),
     ) -> Vec3 {
         let mut moved = self.velocity;
         if !on_ground {
-            let (velocity, travel) = frames(self.velocity, physics, self.swimming);
+            let (velocity, travel) = frames(self.velocity, physics, self.swimming, span);
             self.velocity = velocity.max(-physics.terminal_speed);
             moved = travel.max(-physics.terminal_speed);
         }
         let speed = self.velocity;
-        let distance = moved * STEP;
+        let distance = moved * span;
         let mut target = position + Vec3::Y * distance;
         let mut landed = false;
         // A step on the ground stands the feet on the floor it found; the
