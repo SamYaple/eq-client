@@ -1,0 +1,2 @@
+fixes:
+  - "Camping to character select no longer repeats the warning about an unreadable `options.txt`. Each new character still gets a warning."

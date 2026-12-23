@@ -561,7 +561,10 @@ impl Store {
         // The startup warning covers the first character using that same
         // unreadable file. Each later character still needs their own warning.
         let kept_from = self.protected.insert(name.to_owned());
-        let news = self.unread.insert(unread.to_owned()) || (kept_from && self.followed_character);
+        // Returning to character select protects the shared file itself, but
+        // there is no new character to warn there.
+        let new_character = kept_from && self.followed_character && self.profile.is_some();
+        let news = self.unread.insert(unread.to_owned()) || new_character;
         // A reader can still reject the contents after a successful disk read.
         // Cancel that recovery without repeating the original warning.
         if news && !self.recovered.remove(unread) {

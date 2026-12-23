@@ -823,3 +823,29 @@ fn a_write_that_fails_off_the_frame_thread_is_tried_again() {
         "second"
     );
 }
+
+#[test]
+fn returning_to_the_character_list_does_not_repeat_a_shared_file_warning() {
+    let scratch = Scratch::new();
+    let shared = scratch.0.join("options.txt");
+    std::fs::write(&shared, UNREADABLE).unwrap();
+    let (mut store, now) = (Store::default(), Instant::now());
+    let (me, other) = (someone("Me"), someone("Other"));
+    // A direct login can be the first read, before the list ever owns the shared file.
+    for (profile, told) in [
+        (Some(&me), true),
+        (None, false),
+        (Some(&other), true),
+        (None, false),
+        (Some(&me), false),
+    ] {
+        assert_eq!(
+            frame(&mut store, &scratch, profile, now, "defaults"),
+            Some(Found::Unreadable)
+        );
+        assert!(store.protected(&KIND.file(profile).unwrap()));
+        assert_eq!(store.take_notice().is_some(), told, "{profile:?}");
+        assert!(store.take_notice().is_none());
+    }
+    assert_eq!(std::fs::read(shared).unwrap(), UNREADABLE);
+}
