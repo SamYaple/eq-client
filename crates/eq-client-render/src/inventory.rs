@@ -2,6 +2,7 @@
 use crate::changes::Show;
 use crate::controls_base::Interaction;
 pub(crate) use crate::windows::SlotButton;
+pub(crate) mod alongside;
 pub(crate) mod auto;
 pub(crate) mod colors;
 pub(super) mod cursor;

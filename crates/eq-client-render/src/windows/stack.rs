@@ -276,6 +276,7 @@ type ChangedFrames<'w, 's> =
 /// newest window is the one Escape closes first.
 pub(crate) fn raise_opened(
     frames: ChangedFrames,
+    drawn: Query<&WindowId, With<super::Frame>>,
     shown: Res<Shown>,
     mut open: Local<BTreeSet<WindowId>>,
     mut stack: ResMut<Stack>,
@@ -296,6 +297,10 @@ pub(crate) fn raise_opened(
             }
         }
     }
+    // A window whose frame is gone closed with it, so its next one is new.
+    open.retain(|id| {
+        id.describe().toggle == Toggle::Opens || drawn.iter().any(|other| other == id)
+    });
     for (id, node) in &frames {
         let description = id.describe();
         // Inspectors raise when their contents are presented, including

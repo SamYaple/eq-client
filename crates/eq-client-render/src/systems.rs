@@ -496,6 +496,7 @@ pub(super) fn schedule(app: &mut App) {
                     (translocate::decline_unasked, confirm::window).chain(),
                 )
                     .in_set(Slot::Opening),
+                inventory::alongside::follow,
             )
                 .chain(),
             (
@@ -764,7 +765,7 @@ pub(super) fn configure_stages(app: &mut App) {
             Slot::Opening
                 .in_set(Stage::Present)
                 .after(status_box::update_hud)
-                .before(resources::update),
+                .before(inventory::alongside::follow),
             Slot::Frames
                 .in_set(Stage::Present)
                 .after(hud::action_bar::cast_window)

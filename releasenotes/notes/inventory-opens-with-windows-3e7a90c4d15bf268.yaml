@@ -1,0 +1,6 @@
+features:
+  - |-
+    The inventory now opens with a merchant, the bank, a give or trade window and a corpse you loot, as in Titanium. It closes with that window if it was closed before, and stays if you had it open.
+fixes:
+  - |-
+    A merchant or corpse window now comes to the front every time it opens. Before, only the first of a session did, so Escape could close another window first.

@@ -522,6 +522,11 @@ contents share a tinted group; the small **+** control opens its color palette.
 Colors belong to storage slots and last for the application session. They are
 presentation only, not item data sent to the server.
 
+The inventory opens with a merchant, the bank, a give or trade window and a
+corpse you loot, as in the original, and closes with it if it was closed
+before. If one of those opens while another is still open, the inventory stays
+until the last one closes. You can still close or open it yourself meanwhile.
+
 - Left-click an item to pick it up onto the real EQ cursor, then click a slot to
   place, swap or merge it. Escape does not discard the cursor item.
 - With an empty cursor, click a stack or its count to choose a quantity.

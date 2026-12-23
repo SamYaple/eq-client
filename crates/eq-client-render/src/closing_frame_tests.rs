@@ -11,13 +11,14 @@ use crate::{
     keys::Act,
     online::{OnlineState, testing},
     outbox::Outbox,
-    windows::WindowId,
+    windows::{Shown, WindowId},
 };
 use bevy::prelude::*;
 use eq_client_core::{
     CampStatus, Capability, ClientCommand, SpawnKind, SpawnState, WorldEvent, WorldPosition,
     WorldUpdate,
     combat::CombatCommand,
+    exchange::ExchangeUpdate,
     inventory::{InventoryCommand, InventoryItem, InventorySlot, InventoryUpdate},
     loot::{LootCommand, LootResponse, LootUpdate},
     merchant::{MerchantCommand, MerchantItem, MerchantUpdate},
@@ -37,6 +38,8 @@ struct Host {
     app: App,
     news: Sender<WorldUpdate>,
     sent: Receiver<ClientCommand>,
+    /// The player opened the inventory themselves.
+    had_inventory: bool,
 }
 
 fn npc(spawn_id: u16, name: &str, class: u8, kind: SpawnKind) -> SpawnState {
@@ -96,19 +99,22 @@ impl Host {
                 Update,
                 (
                     crate::online::receive,
+                    crate::windows::raise_opened,
                     crate::inventory::input,
                     crate::combat::input,
                     crate::trade::loot_range::input,
                     crate::trade::input,
                     crate::trade::no_drop::confirm,
                     crate::trade::present,
+                    crate::give::window,
+                    crate::inventory::alongside::follow,
+                    crate::item_slots::frames,
                 )
                     .chain(),
             );
-        app.world_mut()
-            .resource_mut::<crate::ViewerSettings>()
-            .0
-            .installed_client = eq_client_assets::ui::InstalledClient::Titanium;
+        let settings = &mut app.world_mut().resource_mut::<crate::ViewerSettings>().0;
+        settings.installed_client = eq_client_assets::ui::InstalledClient::Titanium;
+        settings.eq_directory = Some("synthetic-install".into());
         crate::keys::testing::install(&mut app);
         for (act, key) in [
             (Act::Loot, KeyCode::KeyL),
@@ -118,7 +124,12 @@ impl Host {
             crate::keys::testing::bind(&mut app, act, crate::keys::Chord::key(key));
         }
         app.update();
-        Self { app, news, sent }
+        Self {
+            app,
+            news,
+            sent,
+            had_inventory: false,
+        }
     }
 
     /// Queues news the next frame receives.
@@ -180,7 +191,53 @@ impl Host {
         frames.iter(world).any(|id| *id == window)
     }
 
-    /// The windows drawn are the ones the world has open, and only those.
+    fn shows_inventory(&self) -> bool {
+        self.app
+            .world()
+            .resource::<Shown>()
+            .is_open(WindowId::Inventory)
+    }
+
+    /// The player opens or closes the inventory with its key.
+    fn set_inventory(&mut self, open: bool) {
+        self.had_inventory = open;
+        self.app
+            .world_mut()
+            .resource_mut::<Shown>()
+            .choose(WindowId::Inventory, open);
+    }
+
+    /// The player opens the bank of a banker beside them.
+    fn bank(&mut self) {
+        self.tell(WorldEvent::Spawns(vec![npc(
+            BANKER,
+            "Synthetic_banker000",
+            40,
+            SpawnKind::Npc,
+        )]));
+        self.frame(None);
+        self.select(BANKER);
+        self.frame(Some(KeyCode::KeyU));
+        let shown = self.app.world().resource::<Shown>();
+        assert!(shown.is_open(WindowId::Bank));
+    }
+
+    /// Another character, or an NPC, answers a trade.
+    fn exchange(&mut self, with: u16) {
+        self.app
+            .world_mut()
+            .resource_mut::<OnlineState>()
+            .offer_trade(with);
+        self.frame(None);
+        assert_eq!(self.shows_inventory(), self.had_inventory, "no answer yet");
+        self.tell(WorldEvent::Exchange(ExchangeUpdate::Opened {
+            with: with.into(),
+        }));
+        self.frame(None);
+    }
+
+    /// The windows drawn are the ones the world has open, and only those,
+    /// with the inventory beside them.
     fn agrees(&mut self, when: &str) {
         let world = self.app.world().resource::<OnlineState>().world();
         let loot = world.loot().is_some_and(|loot| loot.granted);
@@ -190,6 +247,11 @@ impl Host {
             self.drawn(WindowId::Merchant),
             shop,
             "merchant window {when}"
+        );
+        assert_eq!(
+            self.shows_inventory(),
+            loot || shop || self.had_inventory,
+            "inventory {when}"
         );
     }
 
@@ -351,6 +413,165 @@ fn every_way_the_world_ends_a_loot_or_a_shop_takes_its_window_away_in_that_frame
         host.agrees(when);
         assert!(host.sent().is_empty(), "nothing is sent {when}");
     }
+}
+
+const PLAYER_ASKED: u16 = 50;
+
+/// Each window the inventory opens with, how the player gets it open, and
+/// what ends it.
+type Beside = (&'static str, fn(&mut Host), WorldEvent);
+
+fn beside_the_inventory() -> [Beside; 6] {
+    let walked_off = || {
+        testing::motion_sent(
+            1,
+            std::time::Instant::now(),
+            WorldPosition {
+                x: 400.0,
+                ..WorldPosition::default()
+            },
+            None,
+        )
+    };
+    [
+        ("a corpse", Host::loot, WorldEvent::Loot(LootUpdate::Closed)),
+        (
+            "a merchant",
+            Host::shop,
+            WorldEvent::Merchant(MerchantUpdate::Closed),
+        ),
+        ("the bank", Host::bank, walked_off()),
+        (
+            "the bank whose banker goes",
+            Host::bank,
+            WorldEvent::Despawn(BANKER),
+        ),
+        (
+            "a give to an NPC",
+            |host| host.exchange(MERCHANT),
+            WorldEvent::Exchange(ExchangeUpdate::Finished),
+        ),
+        (
+            "a trade another player asked for",
+            |host| {
+                host.tell(WorldEvent::Exchange(ExchangeUpdate::Taken {
+                    from: PLAYER_ASKED.into(),
+                }));
+                host.frame(None);
+            },
+            WorldEvent::Exchange(ExchangeUpdate::Finished),
+        ),
+    ]
+}
+
+#[test]
+fn the_inventory_opens_and_closes_with_the_windows_items_move_through() {
+    for (what, open, end) in beside_the_inventory() {
+        // Closed before, it closes with them, unless the player already has.
+        for closes_it in [false, true] {
+            let mut host = Host::new();
+            assert!(!host.shows_inventory());
+            open(&mut host);
+            assert!(host.shows_inventory(), "{what}");
+            if closes_it {
+                host.set_inventory(false);
+                host.frame(None);
+                assert!(!host.shows_inventory(), "{what}: it stays closed");
+            }
+            host.tell(end.clone());
+            host.frame(None);
+            assert!(!host.shows_inventory(), "{what}");
+            // The next one opens it afresh.
+            host.loot();
+        }
+    }
+    for (what, open, end) in beside_the_inventory() {
+        // Open before, it stays.
+        let mut host = Host::new();
+        host.set_inventory(true);
+        open(&mut host);
+        assert!(host.shows_inventory(), "{what}");
+        host.tell(end);
+        host.frame(None);
+        assert!(host.shows_inventory(), "{what}");
+    }
+}
+
+/// With one of those windows opening before another is gone, the inventory
+/// stays for the second and goes with it.
+#[test]
+fn the_inventory_stays_while_one_window_gives_way_to_another() {
+    for had_it_open in [false, true] {
+        let mut host = Host::new();
+        host.set_inventory(had_it_open);
+        host.loot();
+        host.shop();
+        host.tell(WorldEvent::Loot(LootUpdate::Closed));
+        host.frame(None);
+        assert!(host.shows_inventory());
+        // In one frame the shop closes and a player's trade opens.
+        host.tell(WorldEvent::Merchant(MerchantUpdate::Closed));
+        host.tell(WorldEvent::Exchange(ExchangeUpdate::Taken {
+            from: PLAYER_ASKED.into(),
+        }));
+        host.frame(None);
+        assert!(host.shows_inventory());
+        host.tell(WorldEvent::Exchange(ExchangeUpdate::Finished));
+        host.frame(None);
+        assert_eq!(host.shows_inventory(), had_it_open);
+    }
+}
+
+/// Escape closes the front window first, so each of those windows goes before
+/// the inventory it brought, however often it opens.
+#[test]
+fn a_window_opens_in_front_of_the_inventory_it_brings() {
+    for (what, open, end) in beside_the_inventory() {
+        let mut host = Host::new();
+        for time in 1..=3 {
+            open(&mut host);
+            host.frame(None);
+            let stack = host.app.world().resource::<crate::windows::Stack>();
+            let front = stack.front_to_back().next().unwrap();
+            assert!(front != WindowId::Inventory, "{what}, time {time}");
+            host.tell(end.clone());
+            host.tell(testing::motion_sent(
+                1,
+                std::time::Instant::now(),
+                WorldPosition {
+                    x: 400.0,
+                    ..WorldPosition::default()
+                },
+                None,
+            ));
+            host.frame(None);
+            host.frame(None);
+            assert!(!host.shows_inventory(), "{what}, time {time}");
+            host.tell(testing::motion_sent(
+                1,
+                std::time::Instant::now(),
+                WorldPosition::default(),
+                None,
+            ));
+            host.frame(None);
+        }
+    }
+}
+
+/// A corpse the server doesn't let the player loot brings nothing.
+#[test]
+fn the_inventory_waits_until_the_server_lets_the_player_loot() {
+    let mut host = Host::new();
+    host.select(CORPSE);
+    host.frame(Some(KeyCode::KeyL));
+    host.frame(None);
+    assert!(!host.shows_inventory(), "asked for");
+    host.tell(WorldEvent::Loot(LootUpdate::Opened {
+        response: LootResponse::SomeoneElse,
+        coins: eq_client_core::Coins::default(),
+    }));
+    host.frame(None);
+    assert!(!host.shows_inventory(), "refused");
 }
 
 #[test]
