@@ -113,6 +113,7 @@ fn key_facts(keys: &crate::keys::Keys, navigation: &crate::navigation::Navigatio
         script_orbit_keys: keys.script_orbit_keys(),
         scripted_facing: keys.scripted_facing(),
         scripted_guidance: keys.scripted_guidance(),
+        script_stride: keys.script_stride(),
         script_drop_policy: keys
             .script_drop_policy()
             .map(|(run, allowed)| (run.clone(), allowed)),

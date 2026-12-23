@@ -14,7 +14,7 @@
 use crate::body_model::{Identity, NativeBody, Observation};
 use crate::{
     Attack, Controls, Drawn, FollowAsked, InputReads, KeyFacts, Look, PlayerBody, Pointer,
-    StepOutput, StepState, Viewing, melee, step,
+    RouteStride, StepOutput, StepState, Viewing, melee, step,
 };
 use eq_client_assets::{regions::RegionKind, ui::InstalledClient};
 use eq_client_core::{
@@ -39,6 +39,7 @@ use std::{
 };
 
 pub(crate) mod boat;
+mod corners;
 mod duck;
 mod edge;
 pub(crate) mod follow;
@@ -186,8 +187,12 @@ pub(crate) struct BenchScript {
     pub walk: ScriptWalk,
     /// The heading its `face` step turns the player to.
     pub faces: Option<f32>,
+    /// The heading its walk along a route turns the player toward.
+    pub guides: Option<f32>,
     /// Which run it is.
     pub run: std::sync::Arc<()>,
+    /// How its walk along a route strides.
+    pub stride: RouteStride,
     /// Its choice on damaging drops, with its run's token.
     pub drops: Option<(std::sync::Arc<()>, bool)>,
 }
@@ -456,8 +461,10 @@ impl Bench {
                 scripted_facing: self.script.faces,
                 scripted_guidance: self
                     .script
-                    .faces
+                    .guides
+                    .or(self.script.faces)
                     .map(|heading| (heading, self.script.run.clone())),
+                script_stride: self.script.stride,
                 script_drop_policy: self.script.drops.clone(),
             },
             delta,

@@ -149,6 +149,8 @@ pub struct Script {
     facing: Option<f32>,
     /// A route's desired bearing, consumed by the normal turn owner.
     guidance: Option<f32>,
+    /// How the walk's next stride goes, while it heads somewhere.
+    stride: eq_client_movement::RouteStride,
     /// How a route's swimmer looks up or down, in radians.
     stroke: Option<f32>,
     /// The mouse button a scripted click holds down until the next frame.
@@ -350,6 +352,7 @@ impl Script {
             acts: Vec::new(),
             facing: None,
             guidance: None,
+            stride: eq_client_movement::RouteStride::default(),
             stroke: None,
             clicked: None,
             world_gesture: None,
@@ -715,6 +718,11 @@ impl Script {
         self.stroke
     }
 
+    /// How the walk along a route strides.
+    pub(crate) const fn stride(&self) -> eq_client_movement::RouteStride {
+        self.stride
+    }
+
     pub(crate) fn guidance(&self) -> Option<f32> {
         self.guidance.or(self.facing)
     }
@@ -766,6 +774,12 @@ impl Script {
     #[cfg(test)]
     pub(crate) fn guide_for_test(&mut self, heading: f32) {
         self.guidance = Some(heading);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stride_for_test(mut self, stride: eq_client_movement::RouteStride) -> Self {
+        self.stride = stride;
+        self
     }
 
     #[cfg(test)]
@@ -924,6 +938,7 @@ impl Script {
         self.acts.clear();
         self.facing = None;
         self.guidance = None;
+        self.stride = eq_client_movement::RouteStride::default();
         self.stroke = None;
         // The scene reads the real pointer again from the next frame
         // (`lease_scene`).

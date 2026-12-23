@@ -1297,12 +1297,13 @@ fn headroom_is_tested_only_on_the_ordinary_path() {
 
 #[test]
 fn the_mouse_and_an_unguided_follow_snap_the_heading() {
-    assert!(!heading_snaps(false, false, false));
-    assert!(heading_snaps(true, false, false));
-    assert!(heading_snaps(true, false, true));
-    assert!(heading_snaps(false, true, false));
-    assert!(!heading_snaps(false, true, true));
-    assert!(!heading_snaps(false, false, true));
+    assert!(!heading_snaps(false, false, Guided::Not));
+    assert!(heading_snaps(true, false, Guided::Not));
+    assert!(heading_snaps(true, false, Guided::Turning));
+    assert!(heading_snaps(false, true, Guided::Not));
+    assert!(!heading_snaps(false, true, Guided::Turning));
+    assert!(!heading_snaps(false, false, Guided::Turning));
+    assert!(heading_snaps(false, false, Guided::Snapping));
 }
 
 #[test]

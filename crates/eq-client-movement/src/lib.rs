@@ -1705,6 +1705,21 @@ impl Controls {
         self.span(self.next_elapsed(now))
     }
 
+    /// How far forward the next sample goes at most, were it sent `now`.
+    pub fn next_stride(&self, now: Instant) -> f32 {
+        let walks = self.granted.walk_speed.filter(|_| self.choices.walking);
+        walks.or(self.granted.speed).unwrap_or(0.0)
+            * self.choices.movement_options.run_speed_multiplier.factor()
+            * self.next_span(now)
+    }
+
+    /// The heading a script's guidance has turned the player to so far, which
+    /// is the way the next sample goes.
+    pub fn guided_heading(&self) -> Option<f32> {
+        let facing = self.turn.key_facing.as_ref()?;
+        matches!(facing.source, Some(key_turn::Source::Script(_))).then_some(facing.heading)
+    }
+
     /// Keeps the part of a key turn that ended before the next sample.
     pub fn observe_turn(&mut self, turning: f32, now: Instant, cap: f32, owned: bool) {
         if !owned {
@@ -2703,8 +2718,30 @@ pub struct KeyFacts {
     pub scripted_facing: Option<f32>,
     /// The heading a running script guides toward, with its run's token.
     pub scripted_guidance: Option<(f32, std::sync::Arc<()>)>,
+    /// How a running script's walk along a route strides.
+    pub script_stride: RouteStride,
     /// A running script's choice on damaging drops, with its run's token.
     pub script_drop_policy: Option<(std::sync::Arc<()>, bool)>,
+}
+
+/// How a script's walk along a route takes its next stride.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RouteStride {
+    /// Where the stride ends at the latest, in render space
+    /// ([`eq_client_core::movement::Route::stride_end`]).
+    pub end: Option<Vec3>,
+    /// The walk faces each new way at once ([`snaps_to_route`]).
+    pub snaps: bool,
+}
+
+/// Whether a walk along a route faces each new way at once and takes corners
+/// without stopping: [`Fix::EfficientPathing`] is on, the session allows
+/// departures, and its wire takes absolute headings.
+#[must_use]
+pub fn snaps_to_route(qol: &Settings, world: &ClientWorld) -> bool {
+    qol.on(Fix::EfficientPathing)
+        && world.can(Capability::GameplayDepartures)
+        && world.generation().supports_heading_snapshots()
 }
 
 impl KeyFacts {

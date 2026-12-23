@@ -468,11 +468,14 @@ fn face(
     } else {
         eq_client_core::world_heading(direction.x.atan2(direction.z))
     };
-    let guided = controls
-        .turn
-        .key_facing
-        .as_ref()
-        .is_some_and(|facing| facing.source.is_some());
+    let held = controls.turn.key_facing.as_ref();
+    let guided = match held.and_then(|facing| facing.source.as_ref()) {
+        None => frame::Guided::Not,
+        Some(crate::key_turn::Source::Script(_)) if before.settled.route_snaps => {
+            frame::Guided::Snapping
+        }
+        Some(_) => frame::Guided::Turning,
+    };
     let heading = if frame::heading_snaps(mouse_steering, follow_heading.is_some(), guided) {
         facing
     } else {

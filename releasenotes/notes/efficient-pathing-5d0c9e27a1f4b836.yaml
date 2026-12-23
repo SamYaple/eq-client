@@ -1,0 +1,5 @@
+features:
+  - |-
+    When your character walks by itself, from the map or a script, it can now turn to each new direction at once and run round corners without stopping, for when something is chasing you. Turn it on with **Options → QoL → Dangerous → Efficient Pathing**. It starts off, and other players see the sudden turns.
+fixes:
+  - "A walk your character takes by itself no longer runs past a corner, turns too far and has to turn back."

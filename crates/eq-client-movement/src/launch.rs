@@ -75,7 +75,16 @@ pub(crate) fn launch(
         ..
     } = *before.aimed;
     let Swum { wet_travel, .. } = *swum;
-    let mut delta = wet_travel.unwrap_or(direction * speed * span);
+    let mut delta = wet_travel.unwrap_or_else(|| {
+        let stride = direction * speed * span;
+        // A route's corner is where its walker turns, not somewhere past it.
+        match reads.keys.script_stride.end.filter(|_| !airborne) {
+            Some(end) => {
+                stride.clamp_length_max((end - before.placed.carry.origin).with_y(0.0).length())
+            }
+            None => stride,
+        }
+    });
     // A jump leaves the ground at the end of the sample that takes it, so
     // the sample reports the take-off: the program launches on the frame
     // it takes the press and its update goes the next (0x4ac9f3..0x4acb3d,

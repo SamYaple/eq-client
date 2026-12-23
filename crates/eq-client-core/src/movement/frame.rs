@@ -884,12 +884,27 @@ pub const fn probes_headroom(flying: bool, swimming: bool, placement_blocked: bo
     !flying && !swimming && !placement_blocked
 }
 
+/// How a guide, such as a script's route, holds the player's facing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Guided {
+    /// None does.
+    Not,
+    /// It turns the facing at the turn keys' rate.
+    Turning,
+    /// It faces each new way at once.
+    Snapping,
+}
+
 /// Whether the sent heading takes the facing at once and not at the turn
-/// keys' rate: where the mouse steers, and under a follow unless a guide
-/// holds the facing.
+/// keys' rate: where the mouse steers, under a follow unless a guide holds
+/// the facing, and where the guide itself faces its way at once.
 #[must_use]
-pub const fn heading_snaps(mouse_steering: bool, following: bool, guided: bool) -> bool {
-    mouse_steering || following && !guided
+pub const fn heading_snaps(mouse_steering: bool, following: bool, guided: Guided) -> bool {
+    match guided {
+        Guided::Not => mouse_steering || following,
+        Guided::Turning => mouse_steering,
+        Guided::Snapping => true,
+    }
 }
 
 /// How the player moves when a frame builds the sample it sends.

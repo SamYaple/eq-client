@@ -35,6 +35,8 @@ pub(crate) struct Ready {
     pub scripted_facing: Option<f32>,
     /// The heading a script's guidance asks for, with its run.
     pub script_guidance: Option<(f32, std::sync::Arc<()>)>,
+    /// A script's walk faces its route's ways at once.
+    pub route_snaps: bool,
     /// The generation sends the mouse's heading as snapshots.
     pub heading_snapshots: bool,
     /// The mouse's turn this frame, where the mouse may steer.
@@ -100,6 +102,7 @@ pub(crate) fn ready(
         moves_ducked,
         scripted_facing,
         script_guidance,
+        route_snaps: reads.keys.script_stride.snaps && heading_snapshots,
         heading_snapshots,
         mouse_aim,
         now,

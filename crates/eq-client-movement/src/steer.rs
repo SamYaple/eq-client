@@ -121,6 +121,8 @@ struct Yielded {
 struct Turning<'a> {
     now: Instant,
     cap: f32,
+    /// A route's guidance is faced at once.
+    snaps: bool,
     player: &'a eq_client_core::PlayerState,
     drawn: &'a Drawn,
 }
@@ -582,6 +584,7 @@ fn face(
         let turning = Turning {
             now,
             cap,
+            snaps: settled.route_snaps,
             player,
             drawn,
         };
@@ -614,6 +617,7 @@ fn guide(
     let Turning {
         now,
         cap,
+        snaps,
         player,
         drawn,
     } = *turning;
@@ -660,16 +664,20 @@ fn guide(
         .expect("guidance facing owner");
     facing.source = Some(source.clone());
     facing.carry(carrier);
-    facing.guide(
-        now,
-        if restoring {
-            Duration::ZERO
-        } else {
-            delta.unwrap_or(Duration::ZERO)
-        },
-        *goal,
-        cap,
-    );
+    if snaps && matches!(source, key_turn::Source::Script(_)) {
+        facing.snap(now, *goal);
+    } else {
+        facing.guide(
+            now,
+            if restoring {
+                Duration::ZERO
+            } else {
+                delta.unwrap_or(Duration::ZERO)
+            },
+            *goal,
+            cap,
+        );
+    }
     controls.turn.facing = None;
     controls.turn.released_turn = 0.;
 }
@@ -687,6 +695,7 @@ fn turn_by_keys(
         cap,
         player,
         drawn,
+        ..
     } = *turning;
     let InputReads { delta, online, .. } = reads;
     let InputWrites { controls, .. } = writes;

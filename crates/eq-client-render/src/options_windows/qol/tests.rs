@@ -291,6 +291,7 @@ fn dangerous_section_groups_the_existing_choices_and_run_speed() {
         Fix::MeleePositioning,
         Fix::WalkThroughObjects,
         Fix::WalkFromMap,
+        Fix::EfficientPathing,
         Fix::MemorizeWhileStanding,
         Fix::IgnoreEnvironmentalDamage,
         Fix::GillsForDays,

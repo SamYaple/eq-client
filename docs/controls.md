@@ -395,6 +395,11 @@ standing to begin, and a running script must end first. A script can walk from
 the map too; see [Map controls](scripts/targets.md#map-controls). Nothing fights, casts
 or avoids enemies for you.
 
+Your character turns at the pace of the turn keys on the way. If something is
+chasing you, turn on **Options > QoL > Dangerous > Efficient Pathing**: the walk
+then faces each new direction at once and doesn't stop at corners. You can turn
+it on or off in the middle of a walk, or give it a key.
+
 ## Chat and links
 
 Chat has All/channel tabs, unread counts and independent scrolling, retaining up

@@ -525,11 +525,33 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                             info!(id = wait.id, waited, "Script walk door opened");
                         }
                     }
-                    let to = next - feet;
-                    script.guidance = Some(eq_client_core::world_heading(to.x.atan2(to.z)));
+                    let controls = &observed.3;
+                    let snaps = observed.8.as_deref().is_some_and(|options| {
+                        eq_client_movement::snaps_to_route(&options.options.qol, online.world())
+                    });
+                    let end = (!falling && stroke.is_none())
+                        .then(|| {
+                            let reach = snaps.then(|| controls.next_stride(real.now()));
+                            route.stride_end(world, feet, next, reach)
+                        })
+                        .flatten();
+                    script.stride = eq_client_movement::RouteStride { end, snaps };
+                    // Snapped, the stride heads for its own end, past the corner.
+                    let to = end.filter(|_| snaps).unwrap_or(next) - feet;
+                    let heading = eq_client_core::world_heading(to.x.atan2(to.z));
+                    script.guidance = Some(heading);
                     script.stroke = stroke;
                     let advance = falling
+                        || snaps && end.is_some()
                         || online.world().player().is_some_and(|player| {
+                            // The way the next sample goes: the way there, or
+                            // as far as the turn has come.
+                            let turned = controls.guided_heading().filter(|_| stroke.is_none());
+                            let facing = if snaps {
+                                heading
+                            } else {
+                                turned.unwrap_or(player.position.heading)
+                            };
                             route.can_advance_facing(
                                 &crate::scene_collision::player_view(
                                     world,
@@ -539,7 +561,7 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                                 ),
                                 feet,
                                 next,
-                                eq_client_core::render_heading(player.position.heading),
+                                eq_client_core::render_heading(facing),
                             )
                         });
                     if advance && script.acts.is_empty() {

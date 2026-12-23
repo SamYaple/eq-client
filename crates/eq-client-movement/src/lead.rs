@@ -49,7 +49,18 @@ pub(crate) fn lead(
         intent,
         heading_update,
     } = apply(reads, writes, settled, steering.as_ref(), followed);
-    let intent = hold(reads, writes, settled, placed.placement_blocked, intent);
+    let mut intent = hold(reads, writes, settled, placed.placement_blocked, intent);
+    let mut heading_update = heading_update;
+    if settled.route_snaps {
+        if writes.controls.guided_heading().is_some() {
+            heading_update = HeadingUpdate::Snapshot;
+        } else {
+            // The route's Forward is for the way it faces, not for the one
+            // the mouse has turned the player to.
+            intent.direction = Vec3::ZERO;
+            intent.diagonal = None;
+        }
+    }
     Led {
         steering,
         melee_step,

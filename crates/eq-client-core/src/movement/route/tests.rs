@@ -1542,6 +1542,111 @@ fn solid(low: [f32; 3], high: [f32; 3]) -> Vec<[[f32; 3]; 3]> {
     .collect()
 }
 
+/// A finished route over these waypoints, each reached by its passage.
+fn planned(goal: Vec3, waypoints: &[(Vec3, Option<Passage>)]) -> Route {
+    let mut route = Route::new(Vec3::ZERO, goal, 1.0, 6.0);
+    route.search = None;
+    route.waypoints = waypoints.iter().map(|&(at, _)| at).collect();
+    route.crossings = waypoints.iter().map(|&(_, passage)| passage).collect();
+    route
+}
+
+#[test]
+fn a_stride_ends_at_the_corner_a_walker_turns_at() {
+    let world = open_field();
+    let (corner, goal) = (Vec3::X * 3.0, Vec3::new(3.0, 0.0, 20.0));
+    let end = |crossings: [Option<Passage>; 2]| {
+        planned(goal, &[(corner, crossings[0]), (goal, crossings[1])]).stride_end(
+            &world,
+            Vec3::ZERO,
+            corner,
+            None,
+        )
+    };
+    assert_eq!(end([None, None]), Some(corner));
+    assert_eq!(end([None, Some(Passage::Door(7))]), Some(corner));
+    // These ways are taken by rules of their own.
+    for passage in [Passage::Pad, Passage::Swim, Passage::Climb] {
+        assert_eq!(end([None, Some(passage)]), None, "{passage:?}");
+        assert_eq!(end([Some(passage), None]), None, "{passage:?}");
+    }
+    // The goal ends the last stride, but not one that leads on past it.
+    let mut last = planned(goal, &[(goal, None)]);
+    let end = |route: &Route| route.stride_end(&world, Vec3::ZERO, goal, None);
+    assert_eq!(end(&last), Some(goal));
+    last.done_within = None;
+    assert_eq!(end(&last), None);
+    // Nor does the end of a way that only comes near the goal.
+    let mut partial = planned(goal, &[(goal, None)]);
+    partial.partial = true;
+    assert_eq!(end(&partial), None);
+    // Under a corner that is still the route's, a stride goes on.
+    let above = planned(goal, &[(Vec3::Y * 9.0, None), (goal, None)]);
+    assert_eq!(
+        above.stride_end(&world, Vec3::ZERO, Vec3::Y * 9.0, None),
+        None
+    );
+}
+
+/// `Route::next` looks a stride ahead for a drawbridge about to rise, toward
+/// the corner. A stride goes nowhere it didn't look.
+#[test]
+fn no_stride_ends_on_a_drawbridge_about_to_rise_that_was_not_looked_for() {
+    let world = drawbridge(&[21, 22]);
+    let goal = Vec3::new(-10.0, 0.0, 1.0);
+    let end = |feet, corner, rising| {
+        let mut route = planned(goal, &[(corner, None), (goal, None)]);
+        route.bridges_rising(rising);
+        assert_eq!(route.bridge_rising(&world, feet, corner), None);
+        route.stride_end(&world, feet, corner, Some(5.0)).unwrap()
+    };
+    let soon = || vec![(21, 5.0), (22, 5.0)];
+    let late = || vec![(21, 500.0), (22, 500.0)];
+    // Round a bend onto it.
+    let (feet, corner) = (Vec3::new(-23.0, 0.0, -4.0), Vec3::new(-22.0, 0.0, -2.2));
+    for stays in [Vec::new(), late()] {
+        let end = end(feet, corner, stays);
+        assert!(end.x > -20.0, "{end}");
+    }
+    assert_eq!(end(feet, corner, soon()), corner);
+    // Straight on to a corner on it, further off than the look.
+    let (feet, corner) = (Vec3::new(-25.0, 0.0, 0.0), Vec3::new(-19.0, 0.0, 0.0));
+    assert_eq!(end(feet, corner, Vec::new()), corner);
+    assert_eq!(end(feet, corner, soon()), Vec3::new(-21.0, 0.0, 0.0));
+}
+
+#[test]
+fn a_stride_that_faces_any_way_at_once_goes_on_past_a_corner_it_stays_by() {
+    let world = open_field();
+    let end = |world: &CollisionWorld, waypoints: &[Vec3], reach| {
+        let plain: Vec<_> = waypoints.iter().map(|&at| (at, None)).collect();
+        planned(*waypoints.last().unwrap(), &plain)
+            .stride_end(world, Vec3::ZERO, waypoints[0], Some(reach))
+            .unwrap()
+    };
+    // A slight bend: on along the next way for what is left of the stride.
+    let bend = [Vec3::X * 2.0, Vec3::new(8.0, 0.0, 1.0)];
+    let past = end(&world, &bend, 4.0);
+    assert!((flat(past - bend[0]) - 2.0).abs() < 0.001, "{past}");
+    assert!(flat_to_segment(past, bend[0], bend[1]) < 0.001, "{past}");
+    // Out of reach, or round a sharp one, the corner ends it.
+    assert_eq!(end(&world, &bend, 1.5), bend[0]);
+    let sharp = [Vec3::X * 3.0, Vec3::new(0.5, 0.0, 4.0)];
+    assert_eq!(end(&world, &sharp, 6.0), sharp[0]);
+    // So does a wall across the straight line there.
+    let wall = solid([2.0, 0.0, 0.05], [3.5, 9.0, 0.3]);
+    let mut ground = quad(
+        [-20.0, 0.0, -20.0],
+        [-20.0, 0.0, 20.0],
+        [20.0, 0.0, 20.0],
+        [20.0, 0.0, -20.0],
+    )
+    .to_vec();
+    ground.extend(wall);
+    let walled = CollisionWorld::new(ground).unwrap();
+    assert_eq!(end(&walled, &bend, 4.0), bend[0]);
+}
+
 #[test]
 fn a_follower_climbs_the_stairs_the_route_takes_instead_of_walking_beside_them() {
     let mut triangles = quad(

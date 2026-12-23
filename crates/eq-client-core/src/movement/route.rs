@@ -1522,6 +1522,68 @@ impl Route {
             })
     }
 
+    /// Where the stride toward `toward` ends at the latest, for a walker who
+    /// turns there: the corner itself, since a sample can be longer than the
+    /// way to it, and one that ends beyond has the walker turn too far and
+    /// come back. None where the way doesn't turn on foot there, as at a pad,
+    /// in the water, up an edge or in mid-air, or leads on past the goal.
+    ///
+    /// With `reach`, how far the stride can go, a walker who faces any way at
+    /// once goes on past the corner in the same stride. It then ends that far
+    /// along the way, where the straight line there stays by the corner, holds,
+    /// and leads onto no drawbridge about to rise.
+    #[must_use]
+    pub fn stride_end(
+        &self,
+        world: &CollisionWorld,
+        feet: Vec3,
+        toward: Vec3,
+        reach: Option<f32>,
+    ) -> Option<Vec3> {
+        /// How far a stride may pass a corner by: half the room the way
+        /// keeps from walls.
+        const PAST: f32 = path::CLEARANCE / 2.0;
+        /// Closer than this the walker stands at the corner already, and one
+        /// the route still holds to is above or below them.
+        const AT: f32 = 0.25;
+        let on_foot = |passage: &Option<Passage>| passage.is_none();
+        let turns = match self.crossings.get(1) {
+            Some(next) => next.is_none() || matches!(next, Some(Passage::Door(_))),
+            None => self.done_within.is_some() && !self.partial,
+        };
+        if self.waypoints.front() != Some(&toward)
+            || !self.crossings.front().is_some_and(on_foot)
+            || !turns
+            || flat(toward - feet) <= AT
+        {
+            return None;
+        }
+        let mut left = reach.map_or(0.0, |reach| reach - flat(toward - feet));
+        let (mut at, mut passed, mut end) = (toward, Vec::new(), None);
+        for (&next, passage) in self.waypoints.iter().zip(&self.crossings).skip(1) {
+            if left <= 0.0 || !on_foot(passage) {
+                break;
+            }
+            passed.push(at);
+            let leg = flat(next - at);
+            end = Some(at.lerp(next, (left / leg.max(f32::EPSILON)).min(1.0)));
+            left -= leg;
+            at = next;
+        }
+        let end = end.filter(|&end| {
+            passed
+                .iter()
+                .all(|&corner| flat_to_segment(corner, feet, end) <= PAST)
+                && path::walk(world, feet, end.xz(), self.low_height()).is_some()
+                && self.bridge_rising(world, feet, end).is_none()
+        });
+        let end = end.unwrap_or(toward);
+        // Where a drawbridge may rise, no stride goes on past where it was
+        // looked for.
+        let looks = !self.rising.is_empty() && flat(end - feet) > STRIDE_PROBE;
+        Some(if looks { ahead(feet, end) } else { end })
+    }
+
     /// Whether a swimmer's own way through the water carries them past the
     /// end of `leg`, near by. Strokes toward it then only bend that way into a
     /// circle round it, so they wait until the water has slowed them.

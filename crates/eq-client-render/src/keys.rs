@@ -1402,6 +1402,14 @@ impl Keys<'_> {
         self.script.as_ref()?.stroke()
     }
 
+    /// How a running script's walk along a route strides.
+    pub(crate) fn script_stride(&self) -> eq_client_movement::RouteStride {
+        self.script
+            .as_ref()
+            .map(|script| script.stride())
+            .unwrap_or_default()
+    }
+
     /// Desired guidance is distinct from a mouse/camera orientation write.
     pub(crate) fn scripted_guidance(&self) -> Option<(f32, std::sync::Arc<()>)> {
         let script = self.script.as_ref()?;

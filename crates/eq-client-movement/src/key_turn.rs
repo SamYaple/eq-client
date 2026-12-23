@@ -117,6 +117,17 @@ impl Facing {
         }
     }
 
+    /// Guidance that faces its goal at once.
+    pub fn snap(&mut self, now: Instant, goal: f32) {
+        self.guidance = None;
+        self.observed = now;
+        self.consumed = true;
+        if goal.is_finite() {
+            self.follow = arc(self.heading, goal).abs() > 0.0001;
+            self.heading = wrapped_heading(goal);
+        }
+    }
+
     fn advance(&mut self, now: Instant, first: Duration, turn: Option<(f32, Instant)>, cap: f32) {
         self.follow = turn.is_some();
         if self.consumed && self.observed == now {
