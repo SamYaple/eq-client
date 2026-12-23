@@ -547,6 +547,38 @@ impl NavMesh {
             .min_by(|a, b| (a - at.y).abs().total_cmp(&(b - at.y).abs()))
     }
 
+    /// The place nearest across to `at`, no more than `within` from it, on the
+    /// polygons that `keep` takes. Of floors about as near across, such as the
+    /// ground at a tree's foot and a platform round its trunk, it takes the one
+    /// nearest `at`'s height.
+    #[must_use]
+    pub fn nearest_among(&self, at: Vec3, within: f32, keep: impl Fn(u32) -> bool) -> Option<Vec3> {
+        /// How much further across still counts as about as near.
+        const ABOUT: f32 = 4.0;
+        let point = Vec2::new(at.x, at.z);
+        let (low, high) = (
+            cell_of(point - Vec2::splat(within)),
+            cell_of(point + Vec2::splat(within)),
+        );
+        let mut near: Vec<(f32, Vec3)> = (low.0..=high.0)
+            .flat_map(|x| (low.1..=high.1).filter_map(move |z| self.index.get(&(x, z))))
+            .flatten()
+            .filter(|&&i| keep(i))
+            .filter_map(|&i| nearest_in(&self.polygons[i as usize].vertices, at))
+            .map(|place| (place.with_y(0.0).distance(at.with_y(0.0)), place))
+            .filter(|(across, _)| *across <= within)
+            .collect();
+        let least = near
+            .iter()
+            .map(|(across, _)| *across)
+            .min_by(f32::total_cmp)?;
+        near.retain(|(across, _)| *across <= least + ABOUT);
+        let off = |(across, place): &(f32, Vec3)| across + (place.y - at.y).abs();
+        near.into_iter()
+            .min_by(|a, b| off(a).total_cmp(&off(b)))
+            .map(|(_, place)| place)
+    }
+
     /// How far across `at` lies from the mesh's outline, where the walkable
     /// floor ends, up to `reach`; an outline a step or more above or below
     /// `at` is another floor's and doesn't count.
@@ -1211,6 +1243,28 @@ fn height_in(vertices: &[Vec3], at: Vec3) -> Option<f32> {
         let v = (flat(third) - point).perp_dot(flat(first) - point) / area;
         let w = 1.0 - u - v;
         (u >= EDGE && v >= EDGE && w >= EDGE).then_some(u * first.y + v * second.y + w * third.y)
+    })
+}
+
+/// The place of the polygon with these corners that lies nearest across to
+/// `at`: there, or a hair inside its nearest edge.
+fn nearest_in(vertices: &[Vec3], at: Vec3) -> Option<Vec3> {
+    const HAIR: f32 = 0.01;
+    if let Some(height) = height_in(vertices, at) {
+        return Some(at.with_y(height));
+    }
+    let middle = vertices.iter().sum::<Vec3>() / f32::from(u16::try_from(vertices.len()).ok()?);
+    let point = at.with_y(0.0);
+    let ends = vertices.iter().zip(vertices.iter().cycle().skip(1));
+    ends.map(|(&a, &b)| {
+        let along = (b - a).with_y(0.0);
+        let share = (point - a).with_y(0.0).dot(along) / along.length_squared().max(1e-6);
+        let edge = a.lerp(b, share.clamp(0.0, 1.0));
+        edge.move_towards(middle, HAIR)
+    })
+    .min_by(|a, b| {
+        let across = |place: &Vec3| place.with_y(0.0).distance_squared(point);
+        across(a).total_cmp(&across(b))
     })
 }
 

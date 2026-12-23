@@ -1,0 +1,4 @@
+---
+fixes:
+  - "Picking a tree, a wall or another spot nobody can stand on for a walk on the map takes you to the nearest place beside it, instead of refusing."
+  - "/find says in chat when its route is on the map, so you also notice a short one."

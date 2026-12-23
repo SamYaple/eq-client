@@ -31,6 +31,8 @@ use carried::Ways;
 pub(crate) use carried::find as zone_pads;
 pub(super) use carried::{Carried, Moves};
 #[cfg(test)]
+mod beside_tests;
+#[cfg(test)]
 mod journey_tests;
 #[cfg(test)]
 mod lifts_tests;
@@ -40,6 +42,13 @@ mod pads_tests;
 pub(super) mod tests;
 #[cfg(test)]
 mod water_tests;
+
+/// How far across from a place nobody can stand on, such as the middle of a
+/// trunk or a house's wall, a walk to it still ends.
+const BESIDE: f32 = 20.0;
+/// The least range that a walk is given to end in.
+const ARRIVAL: f32 = 1.0;
+const NO_FLOOR: &str = "no floor there can be reached from where you stand";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Scope {
@@ -71,8 +80,17 @@ impl Scope {
 pub(super) struct PlaceGoal {
     scope: Scope,
     pub feet: Vec3,
+    /// How far across this lies from the place a script asked for, where nobody
+    /// can stand on that one.
+    aside: f32,
 }
 impl PlaceGoal {
+    /// How near the walk has to end to this place to end within `range` of the
+    /// one asked for.
+    pub(super) const fn within(&self, range: f32) -> f32 {
+        range - self.aside
+    }
+
     pub(super) fn current(&self, online: &OnlineState) -> Option<Vec3> {
         (Scope::capture(online).ok().as_ref() == Some(&self.scope)).then_some(self.feet)
     }
@@ -291,7 +309,8 @@ pub(super) fn prepare(
             Step::WalkPlace {
                 destination: PlaceDestination::ExitReference(_)
                     | PlaceDestination::ExitZone(_)
-                    | PlaceDestination::SameFloor(_),
+                    | PlaceDestination::SameFloor(_)
+                    | PlaceDestination::Picked(_),
                 ..
             }
         ) {
@@ -347,6 +366,7 @@ pub(super) fn prepare(
     if let Step::WalkPlace { destination, .. } = step
         && script.place.is_none()
     {
+        let mut aside = 0.0;
         let feet = match *destination {
             PlaceDestination::Coordinates([x, y, z]) => {
                 Vec3::from_array(eq_client_core::render_position(WorldPosition {
@@ -356,7 +376,7 @@ pub(super) fn prepare(
                     heading: 0.0,
                 }))
             }
-            PlaceDestination::SameFloor([x, y]) => {
+            PlaceDestination::SameFloor([x, y]) | PlaceDestination::Picked([x, y]) => {
                 let mesh = mesh
                     .as_deref()
                     .ok_or("walk_to without height needs the current zone navigation mesh")?;
@@ -375,7 +395,20 @@ pub(super) fn prepare(
                     body.height,
                 );
                 let water = swims.map(|_| (world, body.height));
-                same_floor(mesh, from, goal, &ways, water)?
+                let found = same_floor(mesh, from, goal, &ways, water)?;
+                let off = (found - goal).with_y(0.0).length();
+                if off > 0.0 {
+                    script.progress.event(format!(
+                        "Nobody can stand there; the nearest place is {off:.0} away"
+                    ));
+                }
+                if matches!(destination, PlaceDestination::SameFloor(_)) {
+                    aside = off;
+                    if off > range - ARRIVAL {
+                        return Err(NO_FLOOR.into());
+                    }
+                }
+                found
             }
             exit => {
                 if script.place_lookup.is_none() {
@@ -436,8 +469,13 @@ pub(super) fn prepare(
         script.place = Some(PlaceGoal {
             scope: scope.clone(),
             feet,
+            aside,
         });
     }
+    let range = script
+        .place
+        .as_ref()
+        .map_or(range, |place| place.within(range));
     let (feet, goal) = walk_ends(
         online,
         client,
@@ -456,7 +494,9 @@ pub(super) fn prepare(
     if matches!(
         step,
         Step::WalkPlace {
-            destination: PlaceDestination::Coordinates(_) | PlaceDestination::SameFloor(_),
+            destination: PlaceDestination::Coordinates(_)
+                | PlaceDestination::SameFloor(_)
+                | PlaceDestination::Picked(_),
             ..
         }
     ) {
@@ -533,7 +573,8 @@ pub(super) fn prepare(
 /// At the requested XY, prefer the floor closest in elevation to the player
 /// among the polygons connected to their standing surface, or else among
 /// those the zone's pads and lifts lead to from there. Where neither has one,
-/// a swimmer takes the nearest floor or water there.
+/// a swimmer takes the nearest floor or water there. Where nobody can stand,
+/// inside a trunk or a wall, it is the nearest such floor beside it.
 fn same_floor(
     mesh: &eq_client_core::movement::navmesh::NavMesh,
     from: Vec3,
@@ -547,16 +588,18 @@ fn same_floor(
     }
     let level = source.map_or(from.y, |(_, height)| height);
     let endpoint = Vec3::new(goal.x, level, goal.z);
+    let carried = source.map(|(source, _)| mesh.islands_carried(source, &ways.pads, &ways.lifts));
+    let leads = |polygon| {
+        let on = mesh.island_of(polygon);
+        carried
+            .as_ref()
+            .is_some_and(|islands| islands.contains(&on))
+    };
     let dry = source.and_then(|(source, _)| {
         mesh.floor_among(endpoint, |polygon| mesh.connected(source, polygon))
-            .or_else(|| {
-                let islands = mesh.islands_carried(source, &ways.pads, &ways.lifts);
-                mesh.floor_among(endpoint, |polygon| {
-                    islands.contains(&mesh.island_of(polygon))
-                })
-            })
+            .or_else(|| mesh.floor_among(endpoint, leads))
     });
-    let y = dry
+    let there = dry
         .or_else(|| {
             let (world, height) = water?;
             let floor = mesh.floor_among(endpoint, |_| true);
@@ -566,8 +609,14 @@ fn same_floor(
                 .chain(afloat)
                 .min_by(|a, b| (a - level).abs().total_cmp(&(b - level).abs()))
         })
-        .ok_or("no floor there can be reached from where you stand")?;
-    Ok(Vec3::new(goal.x, y, goal.z))
+        .map(|y| goal.with_y(y));
+    there
+        .or_else(|| {
+            let connected = |polygon| source.is_some_and(|(on, _)| mesh.connected(on, polygon));
+            mesh.nearest_among(endpoint, BESIDE, connected)
+                .or_else(|| mesh.nearest_among(endpoint, BESIDE, leads))
+        })
+        .ok_or(NO_FLOOR)
 }
 
 fn matches_exit(

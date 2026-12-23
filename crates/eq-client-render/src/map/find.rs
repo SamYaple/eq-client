@@ -313,6 +313,9 @@ pub(super) fn update(
                 guide.points = points;
                 guide.revision += 1;
                 shown.open(WindowId::Map);
+                let name = eq_client_core::entities::display_name(&spawn.state.name);
+                chat.history
+                    .push(system_line(format!("The map shows the route to {name}.")));
             }
             Some(_) => {
                 guide.clear();

@@ -33,6 +33,28 @@ fn block(low: [f32; 3], high: [f32; 3]) -> Vec<[[f32; 3]; 3]> {
     .concat()
 }
 
+#[test]
+fn the_place_nearest_a_spot_nobody_can_stand_on_is_beside_it_on_a_floor_near_its_height() {
+    // A trunk eight wide, and round it a platform 30 up, a unit nearer to it.
+    let mut triangles = floor(0.0, -30.0, 30.0);
+    triangles.extend(block([-4.0, 0.0, -4.0], [4.0, 60.0, 4.0]));
+    triangles.extend(block([3.0, 29.0, -12.0], [24.0, 30.0, 12.0]));
+    let (mesh, _) = build(&triangles);
+    let at = Vec3::new(2.0, 0.0, 1.0);
+    // The floor in the trunk is one of its own.
+    let outside = [Vec3::new(-20.0, 0.0, 20.0), Vec3::new(20.0, 30.0, 0.0)]
+        .map(|at| mesh.island_of(mesh.locate(at).unwrap().0));
+    let keep = |polygon| outside.contains(&mesh.island_of(polygon));
+    for (height, floor) in [(3.0, 0.0), (27.0, 30.0)] {
+        let place = mesh.nearest_among(at.with_y(height), 20.0, keep).unwrap();
+        assert!((place.y - floor).abs() < 0.3, "{height}: {place}");
+        assert!((4.0..6.5).contains(&place.x) && (place.z - 1.0).abs() < 0.1);
+        assert!(mesh.locate(place).is_some(), "{place}");
+    }
+    assert_eq!(mesh.nearest_among(at, 1.0, keep), None);
+    assert_eq!(mesh.nearest_among(at, 20.0, |_| false), None);
+}
+
 /// The walker's settings at a coarser cell and smaller tile, so a test
 /// builds in milliseconds and still spans several tiles. The tile is a whole
 /// number of cells, so tiles start every 16 units.

@@ -219,6 +219,10 @@ fn typed_find_opens_the_map_and_the_actions_end_button_clears_its_route() {
         std::thread::yield_now();
     }
     assert!(app.world().resource::<Shown>().displayed(WindowId::Map));
+    let chat = &app.world().resource::<ChatState>().history;
+    let told = chat.lines(eq_client_core::chat::ChatTab::All);
+    let last = told.last().unwrap().1.message.text.as_str();
+    assert!(last.starts_with("The map shows the route to"), "{last}");
     crate::clicks::testing::click(&mut app, end);
     assert!(!app.world().resource::<Guide>().active());
     assert_eq!(app.world().resource::<Guide>().points(), []);

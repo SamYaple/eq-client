@@ -40,6 +40,9 @@ pub enum PlaceDestination {
     Coordinates([f32; 3]),
     /// EQ x/y at the same navigable floor as the player.
     SameFloor([f32; 2]),
+    /// The same for a spot picked on the map, which can be off by a tree's or a
+    /// house's width: where nobody can stand there, the nearest place to it.
+    Picked([f32; 2]),
     /// An authored source-region reference in the server's zone-point table.
     ExitReference(u32),
     /// Source regions with this embedded destination zone; arrival XYZ is ignored.

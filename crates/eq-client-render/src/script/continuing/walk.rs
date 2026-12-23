@@ -163,6 +163,10 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                     return false;
                 }
             }
+            let place_range = place_range.map(|range| {
+                let place = script.place.as_ref();
+                place.map_or(range, |place| place.within(range))
+            });
             let Some((feet, goal)) = walk_ends(
                 &*online,
                 client,

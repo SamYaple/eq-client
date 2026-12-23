@@ -419,7 +419,8 @@ The walk takes the same way a script's `walk_to` does: around walls, through
 doors, and by lifts and teleporter pads. Where no dry way leads there your
 character swims, no longer under water than their breath lasts. The map draws it as a yellow line. A
 right-click on a place with several floors picks one you can walk to, nearest
-your own height. A character is walked up to where they stood as the walk
+your own height. On a spot where nobody can stand, such as a tree or a wall, the
+walk ends at the nearest place beside it, up to 20 units away. A character is walked up to where they stood as the walk
 began; it does not follow them.
 
 Any movement key ends the walk, and so do **Stop Walking** on the map and

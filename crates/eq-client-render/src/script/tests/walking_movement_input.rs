@@ -315,6 +315,7 @@ fn script_walk_6721_detached_camera_releases_input_keeps_route_and_replans_on_re
         script.place = Some(PlaceGoal {
             scope,
             feet: Vec3::new(0., 0., 20.),
+            aside: 0.,
         });
         script.route = Some(Route::new(
             Vec3::ZERO,

@@ -180,7 +180,7 @@ fn place(floors: Option<&CollisionWorld>, soles: Vec3, height: f32) -> PlaceDest
     if held {
         PlaceDestination::Coordinates([at.x, at.y, at.z])
     } else {
-        PlaceDestination::SameFloor([at.x, at.y])
+        PlaceDestination::Picked([at.x, at.y])
     }
 }
 
@@ -199,7 +199,7 @@ fn destination(
 ) -> Result<Destination, &'static str> {
     match goal {
         Goal::Spot(at) => Ok(Destination {
-            place: PlaceDestination::SameFloor([-at.x, -at.y]),
+            place: PlaceDestination::Picked([-at.x, -at.y]),
             range: REACH,
             name: "the spot you picked".into(),
         }),
