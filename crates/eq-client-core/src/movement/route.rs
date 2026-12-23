@@ -31,6 +31,10 @@ const PROGRESS: f32 = 1.0;
 /// ...over this much steering time has stalled, whatever stopped it: geometry
 /// the search misjudged, a refused movement sample, or something in the way.
 const STALL: Duration = Duration::from_secs(3);
+/// The same for a swimmer hopping out at a bank. A hop up a high one doesn't
+/// always carry, by where in the water's swell it starts: they try for up to
+/// five seconds before one does, twice that is no luck any more.
+const HOPS: Duration = Duration::from_secs(10);
 /// The most steering time one call can add, so a pause or a long frame between
 /// calls is never mistaken for a stall.
 const MAX_TICK: Duration = Duration::from_millis(250);
@@ -1011,7 +1015,12 @@ impl Route {
         let left = self.left(feet, goal);
         match self.best {
             Some((best, since)) if left > best - PROGRESS => {
-                if self.steering.saturating_sub(since) < STALL {
+                let patience = if self.hops_out(world, feet, toward) {
+                    HOPS
+                } else {
+                    STALL
+                };
+                if self.steering.saturating_sub(since) < patience {
                     step
                 } else if !falling && let Some(door) = self.stalled_passage(world, feet, toward) {
                     RouteStep::OpenDoor(door)
@@ -1040,7 +1049,9 @@ impl Route {
     /// How steeply a swimmer at `feet` looks up or down for the stretch of
     /// water they are on, in radians; None on foot. A stroke rises by the sine
     /// of the look at about twice the speed it goes across. Toward ground over
-    /// the water it keeps going across, since the hop out is made at a bank.
+    /// the water it keeps going across, since the hop out is made at a bank,
+    /// and it doesn't rise at all while something is over them: pressed up
+    /// under a pier and against the bank at once, they would hang there.
     #[must_use]
     pub fn stroke(&self, world: &CollisionWorld, feet: Vec3, goal: Vec3) -> Option<f32> {
         const RISE: f32 = 2.0;
@@ -1057,9 +1068,21 @@ impl Route {
         let look = (steep / RISE).clamp(-1.0, 1.0).asin();
         Some(if world.in_swimmable_water(to, self.height) {
             look
+        } else if self.covered(world, feet, to) {
+            look.min(0.0)
         } else {
             look.min(BANK)
         })
+    }
+
+    /// Whether something over a swimmer at `feet` keeps them from coming up
+    /// as high as `bank`, to climb out where they are.
+    fn covered(&self, world: &CollisionWorld, feet: Vec3, bank: Vec3) -> bool {
+        let up = Vec3::Y * (bank.y - feet.y).max(0.0);
+        up != Vec3::ZERO
+            && world
+                .swim_sweep(feet, up, self.height)
+                .is_none_or(|(_, hit)| hit.is_some())
     }
 
     /// Whether the walker is on their way up onto an edge.
@@ -1206,7 +1229,9 @@ impl Route {
             {
                 return RouteStep::Lift(*end);
             }
-            (Some(next), _) => self.bank_ahead(world, feet, *next).unwrap_or(*next),
+            (Some(next), _) => self
+                .bank_ahead(world, (feet, falling), *next)
+                .unwrap_or(*next),
             // A target may move after the route ends, or the final sample
             // may overshoot. A new tail is still an edge to validate; it
             // cannot turn an empty path into permission to leave a platform.
@@ -1296,13 +1321,20 @@ impl Route {
     }
 
     /// Where a swimmer about to climb out at `bank` does so from where the
-    /// water carried them: as far along it, if it is level that far. One who
-    /// turned to the place meant would face along the bank and never hop.
-    fn bank_ahead(&self, world: &CollisionWorld, feet: Vec3, bank: Vec3) -> Option<Vec3> {
+    /// water carried them: as far along it, if it is level that far and nothing
+    /// is over them. One who turned to the place meant would face along the
+    /// bank and never hop. Once they stand on something, the way says where on.
+    fn bank_ahead(
+        &self,
+        world: &CollisionWorld,
+        (feet, falling): (Vec3, bool),
+        bank: Vec3,
+    ) -> Option<Vec3> {
         let from = self.swum?;
         if self.crossings.front() != Some(&Some(Passage::Swim))
             || world.in_swimmable_water(bank, self.height)
-            || world.support(feet).is_some()
+            || !falling && !world.in_swimmable_water(feet, self.height)
+            || self.covered(world, feet, bank)
         {
             return None;
         }
@@ -1315,6 +1347,13 @@ impl Route {
             .ground(ahead, self.height, self.height)
             .filter(|floor| (floor - bank.y).abs() <= MAX_GROUNDED_STEP)
             .map(|floor| (ahead + across * over).with_y(floor))
+    }
+
+    /// Whether they are at the bank the way leaves the water by.
+    fn hops_out(&self, world: &CollisionWorld, feet: Vec3, toward: Vec3) -> bool {
+        self.crossings.front() == Some(&Some(Passage::Swim))
+            && !world.in_swimmable_water(toward, self.height)
+            && flat(toward - feet) <= 2.0 * STRIDE_PROBE
     }
 
     fn advance_waypoints(&mut self, world: &CollisionWorld, feet: Vec3, falling: bool) {
@@ -1369,7 +1408,7 @@ impl Route {
                 flat_to_segment(waypoint, from, feet) <= FINAL_REACH
                     && (waypoint.y - feet.y).abs() <= FINAL_REACH
                     || self.swum_by(world, feet, waypoint)
-                    || !falling && self.ashore(world, feet, waypoint)
+                    || !falling && self.ashore(world, feet)
             } else if matches!(passage, Some(Passage::Ride(_))) {
                 // They have arrived wherever on it they stand.
                 (waypoint.y - feet.y).abs() <= MAX_GROUNDED_STEP
@@ -1381,7 +1420,7 @@ impl Route {
                     near(FINAL_REACH) || crossed()
                 };
                 at && self.boarded(world, feet)
-                    || !falling && self.swum.is_some() && self.ashore(world, feet, waypoint)
+                    || !falling && self.swum.is_some() && self.ashore(world, feet)
             };
             if !passed {
                 break;
@@ -1393,12 +1432,17 @@ impl Route {
         }
     }
 
-    /// Whether a swimmer is by `waypoint`, or as good as, with the straight way
-    /// to the one after it open: they swim on from where they are, and don't
-    /// turn aside for a place the water carried them past. Not where they were
+    /// Whether a swimmer is by `waypoint`, or as good as, or has it all but on
+    /// the line to the one after it, with the straight way to that one open:
+    /// they swim on from where they are, and don't turn aside for a place the
+    /// water carried them past or a little beside. Not where they were
     /// to come up for air, unless they have it or are as high as counts for
     /// being there.
     fn swum_by(&self, world: &CollisionWorld, feet: Vec3, waypoint: Vec3) -> bool {
+        // A place in line is left for the next one only from here on. Both
+        // may be where they come up, and toward a far one they rise, or stay
+        // up, too gently.
+        const NEAR: f32 = 2.0 * STRIDE_PROBE;
         let (Some(&next), Some(Some(Passage::Swim))) =
             (self.waypoints.get(1), self.crossings.get(1))
         else {
@@ -1406,25 +1450,34 @@ impl Route {
         };
         let under = |at: Vec3| world.liquid_at(at + Vec3::Y * self.height) == Some(Liquid::Water);
         let air = !under(feet) || under(waypoint) || waypoint.y - feet.y <= FINAL_REACH;
-        feet.distance(next) <= waypoint.distance(next) + STRIDE_PROBE
-            && air
+        let on = (next - feet).normalize_or_zero();
+        let along = (waypoint - feet).dot(on).clamp(0.0, feet.distance(next));
+        let in_line =
+            feet.distance(waypoint) <= NEAR && waypoint.distance(feet + on * along) <= FINAL_REACH;
+        (in_line || air && feet.distance(next) <= waypoint.distance(next) + STRIDE_PROBE)
             && world.swims_straight(feet, next, self.height)
     }
 
-    /// Whether a swimmer stands on firm ground beside the `bank` they were to
-    /// climb out at, or by the first place from there, and the way goes on from
-    /// where they are as well: the water and the hop carry them past either,
-    /// and they don't turn back for it.
-    fn ashore(&self, world: &CollisionWorld, feet: Vec3, bank: Vec3) -> bool {
-        let on = match (self.waypoints.get(1), self.crossings.get(1)) {
-            (Some(next), Some(None)) => *next,
-            _ => return false,
+    /// Whether a swimmer stands on firm ground, from where the way holds to a
+    /// dry place farther on: to the bank they were to climb out at, or to the
+    /// first place after it, or once they are past the bank to the second. The
+    /// water and the hop carry them past what lies before that, and they don't
+    /// turn back for it. Not on the bed of a lake, which may well lead there on
+    /// foot but far from any air.
+    fn ashore(&self, world: &CollisionWorld, feet: Vec3) -> bool {
+        let swims = |passage: &&Option<Passage>| **passage == Some(Passage::Swim);
+        let wet = self.crossings.iter().take_while(swims).count();
+        let holds = |at: usize| {
+            self.waypoints.get(at).is_some_and(|to| {
+                !world.in_swimmable_water(*to, self.height)
+                    && path::walk(world, feet, to.xz(), self.low_height())
+                        .is_some_and(|end| (end.y - to.y).abs() <= MAX_GROUNDED_STEP)
+            })
         };
+        let plain = |at: usize| self.crossings.get(at) == Some(&None);
         world.support(feet).is_some()
-            && (feet.y - bank.y).abs() <= MAX_GROUNDED_STEP
-            && !world.in_swimmable_water(bank, self.height)
-            && path::walk(world, feet, on.xz(), self.low_height())
-                .is_some_and(|end| (end.y - on.y).abs() <= MAX_GROUNDED_STEP)
+            && !world.in_swimmable_water(feet, self.height)
+            && (plain(wet.max(1)) && holds(wet.max(1)) || wet > 1 && holds(wet - 1))
     }
 
     /// Whether the feet stand on the lift, where the next waypoint is the

@@ -1,0 +1,3 @@
+---
+fixes:
+  - "Scripted walks and the way to a place on the map no longer hang under a pier or turn back into the water beside a bank."
