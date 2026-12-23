@@ -65,6 +65,12 @@
     "account_file": "C:/path/to/nightly-eqemu-account.private.json",
     "login_seconds": 180
   },
+  "visual_checks": {
+    "enabled": false,
+    "baselines": "C:/path/to/approved-pictures",
+    "eq_dir": "C:/path/to/EverQuest",
+    "limit_minutes": 20
+  },
   "report_copy_dir": "C:/path/for/latest-report",
   "busy_wait_minutes": 60
 }

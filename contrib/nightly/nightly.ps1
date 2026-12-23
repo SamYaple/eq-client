@@ -11,8 +11,9 @@
 #      and only a confirmed slowdown is reported, with the commits it can have come from.
 #   5. A smoke login on a local EQEmu test server (config smoke_login, off by default): log in with the
 #      release client in the background, enter the world, camp out, time it.
-#
-#   6. Check what a release depends on besides our own code (supply-checks.ps1): the locked packages'
+#   6. Compare the client's offline scenes with the pictures a person approved (visual-checks.ps1; config
+#      visual_checks, off by default). A changed scene is reported; no approved picture is ever changed.
+#   7. Check what a release depends on besides our own code (supply-checks.ps1): the locked packages'
 #      advisories and licenses, the files the Linux package downloads, and whether the client builds
 #      against the newest eq-network main.
 #
@@ -26,8 +27,8 @@
 #   nightly.ps1                 full run
 #   nightly.ps1 -SkipTests      build + bench only (quick check of the bench part)
 #   nightly.ps1 -SkipBench      checks and smoke login only
-#   nightly.ps1 -SkipTests -SkipBench   smoke login and supply checks (still builds the release client)
-#   nightly.ps1 -SkipTests -SkipBench -SkipSmoke   supply checks only
+#   nightly.ps1 -SkipTests -SkipBench   smoke login, screenshots and supply checks (still builds the release client)
+#   nightly.ps1 -SkipTests -SkipBench -SkipSmoke -SkipVisual   supply checks only
 #   nightly.ps1 -Head origin/<branch>   the same run on a branch
 param(
     # What to check out; a branch here tries the run on work before it reaches main.
@@ -36,6 +37,7 @@ param(
     [switch]$SkipBench,
     [switch]$SkipSupply,
     [switch]$SkipSmoke,
+    [switch]$SkipVisual,
     [switch]$NoFetch,
     # Take this scene's present speed as its new level, after a slowdown worth its price: writes one
     # line to history.jsonl and runs nothing.
@@ -92,6 +94,7 @@ $Results = [ordered]@{
     steps = @()
     bench = @()
     smoke = $null
+    visual_lines = @()
     supply_lines = @()
     busy_waited_minutes = 0
     busy_notes = @()
@@ -132,12 +135,13 @@ try {
         $m.tests = Read-TestLog (Join-Path $RunDir 'test-movement.log')
     }
 
-    # 3. Release build (for the bench and the smoke login) and the bench scenes.
+    # 3. Release build (for the bench, the smoke login and the screenshots) and the bench scenes.
     $smoke = Get-Field $Config 'smoke_login'
     $smokeOn = [bool](Get-Field $smoke 'enabled' $false) -and -not $SkipSmoke
     $exe = Join-Path $Target 'release\eq-client.exe'
     $built = $false
-    if (-not $SkipBench -or $smokeOn) {
+    $visualOn = [bool](Get-Field (Get-Field $Config 'visual_checks') 'enabled' $false) -and -not $SkipVisual
+    if (-not $SkipBench -or $smokeOn -or $visualOn) {
         $env:CARGO_INCREMENTAL = $null
         $b = Invoke-Step 'build-release' 'cargo' @($Toolchain, 'build', '--release', '-p', 'eq-client', '--locked') $Slot
         $built = $b.ok
@@ -202,7 +206,21 @@ try {
         if (-not $Results.smoke_login.ok) { Add-Problem ('smoke login failed: {0}' -f $Results.smoke_login.message) }
     }
 
-    # 6. Last, so that nothing here can disturb the bench or the login.
+    # 6. The approved screenshots, after everything that measures time.
+    if ($visualOn) {
+        if (-not $built) {
+            $Results.visual_lines += 'Screenshots: not checked, the release build failed.'
+        } else {
+            try {
+                . (Join-Path $Here 'visual-checks.ps1')
+                Test-Visual $exe
+            } catch {
+                Add-Problem ('the screenshot checks stopped: {0} {1}' -f $_.Exception.Message, $_.InvocationInfo.PositionMessage)
+            }
+        }
+    }
+
+    # 7. Last, so that nothing here can disturb the bench or the login.
     if (-not $SkipSupply) {
         try {
             . (Join-Path $Here 'supply-checks.ps1')

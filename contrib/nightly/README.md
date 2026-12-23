@@ -39,6 +39,14 @@ Each run:
   JSON object with `user` and `pass` (git-ignored, kept outside this folder);
   its values only ever go into the client's environment. Use an account no one
   else plays, since a login there ends another session on it;
+- with `visual_checks.enabled`, draws the offline scenes of `visual-checks/scenes.json`
+  with the night's client and compares them with the pictures a person approved, in
+  `visual_checks.baselines` ([docs/visual-checks.md](../../docs/visual-checks.md)).
+  A scene that differs is drawn once more and reported only when it differs again,
+  with how much changed. The approved pictures are only read. The new ones stay on
+  the PC, in `runs\<date>\visual\changed\review.html`, and only for a night on
+  which a scene changed. `visual_checks.eq_dir` is the installation the approved
+  pictures were drawn from, when the bench uses another;
 - checks what a release depends on besides our own code (`supply-checks.ps1`), so
   that it isn't first found on a release tag: the packages in `Cargo.lock` against
   `deny.toml` (needs `cargo install cargo-deny --locked --version 0.22.1`), the files
@@ -50,7 +58,7 @@ Each run:
   night before. The newest 30 runs are kept.
 
 `nightly.ps1 -SkipTests` leaves out CI's checks, `-SkipBench` the bench,
-`-SkipSmoke` the smoke login and `-SkipSupply` the supply checks. Before each bench run it waits, up to `busy_wait_minutes` (60) in all, for any other game client or build (cargo, rustc, linker) to end; runs measured anyway are noted in the report.
+`-SkipSmoke` the smoke login, `-SkipVisual` the screenshots and `-SkipSupply` the supply checks. Before each bench run it waits, up to `busy_wait_minutes` (60) in all, for any other game client or build (cargo, rustc, linker) to end; runs measured anyway are noted in the report.
 
 ## Slowdowns
 

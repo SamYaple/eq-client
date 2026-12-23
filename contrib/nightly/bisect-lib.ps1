@@ -241,6 +241,8 @@ function Test-Revision([string]$sha, [int]$times) {
     New-Answer 'noisy' ('its runs disagree: ' + (($answers | ForEach-Object { $_.verdict }) -join ', '))
 }
 
+function Format-Runs($runs) { @($runs | ForEach-Object { [math]::Round([double]$_, 3) }) -join ', ' }
+
 # Are the two ends what they were said to be, every time? Nothing when they are, else an answer that
 # says why not.
 function Test-Ends {
@@ -263,11 +265,11 @@ function Test-Ends {
     if ($figures.control -le 0) { return New-Answer 'skip' "the good end has no $metric to measure a slowdown against" }
     $grown = $figures.mine - $figures.control
     if ($grown -lt $limits[$metric].least -or $grown -lt $figures.control * $limits[$metric].share) {
-        return New-Answer 'good' "$metric is $($figures.mine) at the bad end and $($figures.control) at the good one: no slowdown to look for"
+        return New-Answer 'good' "$metric is $($figures.mine) at the bad end and $($figures.control) at the good one: no slowdown to look for (runs: good $(Format-Runs $figures.control_runs); bad $(Format-Runs $figures.mine_runs))"
     }
     # Stable: every run of the bad end is slower than every run of the good one.
     if (($figures.mine_runs | Measure-Object -Minimum).Minimum -le ($figures.control_runs | Measure-Object -Maximum).Maximum) {
-        return New-Answer 'noisy' "the runs of the two ends overlap: good $($figures.control_runs -join ', '); bad $($figures.mine_runs -join ', ')"
+        return New-Answer 'noisy' "the runs of the two ends overlap: good $(Format-Runs $figures.control_runs); bad $(Format-Runs $figures.mine_runs)"
     }
     $State.controls = [ordered]@{ gap = $figures.mine / $figures.control - 1; good = $figures.control; bad = $figures.mine
         good_runs = $figures.control_runs; bad_runs = $figures.mine_runs }
@@ -370,7 +372,7 @@ function Format-BisectReport {
     $lines.Add("Reproducer: $asked$(if ($what.patch) { ', with a patch' }). $(@($State.line).Count) commits in $($State.good.Substring(0, 8))..$($State.bad.Substring(0, 8)), on $($State.machine).")
     if ($State.why) { $lines.Add("Why: $($State.why).") }
     if ($State.controls) {
-        $lines.Add(('Ends: good {0} (runs {1}), bad {2} (runs {3}).' -f $State.controls.good, ($State.controls.good_runs -join ', '), $State.controls.bad, ($State.controls.bad_runs -join ', ')))
+        $lines.Add(('Ends: good {0} (runs {1}), bad {2} (runs {3}).' -f $State.controls.good, (Format-Runs $State.controls.good_runs), $State.controls.bad, (Format-Runs $State.controls.bad_runs)))
     }
     if ($State.range) {
         $pins = @((Get-Pin $State.range.good), (Get-Pin $State.range.bad))

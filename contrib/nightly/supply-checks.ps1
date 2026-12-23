@@ -14,34 +14,6 @@ $DenyVersion = '0.22.1'
 
 function Add-Supply([string]$text) { $script:Results.supply_lines += $text }
 
-# Runs one command line through cmd, its output to <name>.log, and ends its whole process tree after
-# $minutes. Returns the exit code, whether it ran out of time, and the log's lines.
-function Invoke-Limited([string]$name, [string[]]$command, [string]$dir, [double]$minutes) {
-    $log = Join-Path $RunDir "$name.log"
-    $line = ($command | ForEach-Object { ConvertTo-Arg $_ }) -join ' '
-    $info = New-Object Diagnostics.ProcessStartInfo
-    $info.FileName = 'cmd.exe'
-    $info.Arguments = "/d /s /c `"$line > `"$log`" 2>&1`""
-    $info.WorkingDirectory = $dir
-    $info.UseShellExecute = $false
-    $info.CreateNoWindow = $true
-    $process = [Diagnostics.Process]::Start($info)
-    $late = -not $process.WaitForExit([int]($minutes * 60000))
-    if ($late) {
-        cmd.exe /d /c "taskkill /T /F /PID $($process.Id) >nul 2>&1"
-        $process.WaitForExit(10000) | Out-Null
-    }
-    $lines = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)
-    @{ exit = $(if ($late) { -1 } else { $process.ExitCode }); late = $late; lines = $lines; log = "$name.log" }
-}
-
-# Why a command gave no answer: out of time, or its last words.
-function Format-NoAnswer($run) {
-    if ($run.late) { return "ran out of time; see $($run.log)" }
-    $last = @($run.lines | Where-Object { $_.Trim() } | Select-Object -Last 1)
-    if ($last.Count) { "$($last[0].Trim()); see $($run.log)" } else { "exit $($run.exit)" }
-}
-
 function Test-LockedPackages {
     if (-not (Test-Path -LiteralPath (Join-Path $Slot 'deny.toml'))) {
         Add-Supply 'Locked packages: not checked, this revision has no deny.toml.'
