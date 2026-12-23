@@ -582,9 +582,10 @@ until the last one closes. You can still close or open it yourself meanwhile.
   primary, secondary, range and ammo slots. See [Bandolier](#bandolier).
 - Right-click a note or book to request its text where reading is offered;
   the reading window opens when the server replies. A right-button tap on a
-  worn or top-level carried item uses its click effect where available, on the
-  selected target or yourself. Hold the right button over an item for more
-  than 750 ms to inspect it. Releasing over that slot closes the inspection.
+  worn or top-level carried item uses its click effect where available, by the
+  same target rules as a [cast](#whom-a-cast-is-aimed-at). Hold the right
+  button over an item for more than 750 ms to inspect it. Releasing over that
+  slot closes the inspection.
 - Filled bags carry their contents. Equipment eligibility, bag capacity/size,
   quivers, dual-wield requirements and two-handed conflicts are checked.
 
@@ -723,8 +724,7 @@ updates govern the result.
 Select a spell and destination gem to memorize. Left-click a populated gem or
 use its binding to cast, and right-click the gem to forget it (a press and
 release over the same gem, as the official client is seen to do; its source is
-unread, inferred, recording checklist 6.405). Casts use the
-selected target or self when none is selected. Movement and posture changes can
+unread, inferred, recording checklist 6.405). Movement and posture changes can
 interrupt a cast. The cast timer estimates progress while the server reports
 the result. On P99 and Titanium EQEmu, Bards can type `/stopsong` during a
 song's cast or while the song is pulsing. The next gem or item can go at once,
@@ -752,6 +752,30 @@ that can't be sung again then, such as one still on its timer, says why as any
 gem press does. The option leaves the refusal in place while you sit and for a
 song that an item started, since no gem can bring it back.
 
+### Whom a cast is aimed at
+
+On P99 and Titanium EQEmu, gems, songs and clicked items follow the original's
+target rules (its cast start, 0x411f3d):
+
+- With nothing targeted, a spell that needs a target is refused with the
+  original's line and nothing is sent. It never falls back to you.
+- Self, group and caster-centred spells need no target.
+- A spell for your pet goes to your pet, whatever you have targeted. Without a
+  pet it is refused.
+- With yourself targeted, a spell the original won't cast on its caster is
+  refused with its line. The spell file marks most of them (field 150); the
+  others call temporary pets (effect 152).
+- A clicked potion whose spell needs a target goes to you, whatever you have
+  targeted.
+- Both leave your target where it was. The original moves it to the pet or to
+  you (labelled departure `cast-keeps-target`).
+- A few rare area spells, most of which EQEmu centres on the caster but refuses
+  without a target, still name you when nothing is targeted (labelled departure
+  `area-spell-names-caster`).
+
+The Mac-era program's rules are unread, so on TAKP and Quarm a cast with nothing
+targeted still goes at you.
+
 On P99 and Titanium EQEmu, a bash from a player, or a kick from a Warrior above
 level 54, can also stun you or interrupt your cast or song on your side alone,
 as the official client rolls it (read R49-50). Ogres and Oggok citizens are
@@ -767,9 +791,10 @@ such as `/melody 1 3 2`, to play those songs in turn, as the official client
 does. The first gem is pressed at once. Each time your own gem refreshes after
 a song, the client stops the song and presses the next gem, going back to the
 first after the last. Every press goes through the same checks as a click, so
-a gem on its timer or short of mana says why and the melody moves on at the
-next refresh. Nothing else moves it, so a melody whose press was refused with
-no later refresh stops there. `/melody` with no numbers clears the list, and
+a gem on its timer, short of mana or without the target its song needs says why
+and the melody moves on at the next refresh. Nothing else moves it, so a melody
+whose press was refused with no later refresh stops there, as in the official
+client. `/melody` with no numbers clears the list, and
 while a song plays it only stops the song. Clicking a gem while singing also
 clears the list. Gems 1 to 8 are taken; the official client also takes 9,
 which this client has no gem for, so a 9 is passed over. Elsewhere, and for

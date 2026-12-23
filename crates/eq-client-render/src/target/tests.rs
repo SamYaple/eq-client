@@ -3577,7 +3577,7 @@ fn submitted_gem_for(
             eq_client_core::CastCommand::Spell {
                 gem: 0,
                 spell_id: 14,
-                target_id: 7,
+                target_id: 0,
                 request_id,
             },
     }) = sent
@@ -4145,7 +4145,7 @@ mod producer_pending {
                 }),
             ) => {
                 assert_eq!(request.slot, InventorySlot(23));
-                assert_eq!(request.target_id, 7);
+                assert_eq!(request.target_id, 0);
                 assert_eq!(
                     request.revision,
                     app.world()

@@ -3,6 +3,7 @@
 use eq_client_core::CastCommand;
 use eq_client_core::PostureCommand;
 use eq_client_core::SpellbookCommand;
+use eq_client_core::world::TargetRefusal;
 use eq_client_core::{ClientCommand, PlayerState};
 use std::time::Instant;
 
@@ -10,8 +11,13 @@ use std::time::Instant;
 #[derive(Clone, Copy)]
 pub(super) struct Request {
     pub gem: u8,
-    pub target_id: u16,
+    /// Whom the cast names, or why the program refuses it for its target
+    /// ([`eq_client_core::world::ClientWorld::cast_target`]).
+    pub target: Result<u16, TargetRefusal>,
     pub forgetting: bool,
+    /// Whether a song stop went just before it, so that it casts even while
+    /// the song still shows as sung.
+    pub stopped: bool,
     pub linked_timer: Option<u32>,
     /// What the program's cast start tests of the spell and the options.
     pub checks: CastChecks,
@@ -73,6 +79,8 @@ impl From<crate::chat::Said> for Feedback {
 pub(super) struct Checked {
     pub spell_id: u32,
     pub stand_first: bool,
+    /// Whom the cast names, or its refusal, which comes last (0x412b54).
+    pub target: Result<u16, TargetRefusal>,
 }
 
 /// Why a cast can't start now because one is under way: casting, or a
@@ -132,14 +140,16 @@ pub(super) fn check(
     let Request {
         gem,
         forgetting,
+        stopped,
         linked_timer,
         checks,
-        ..
+        target,
     } = *request;
     let line = |id, ours: &str| messages.said_text(id, ours).typed(CAST_COLOUR);
-    let pass = |spell_id| Checked {
+    let pass = |spell_id, target| Checked {
         spell_id,
         stand_first: false,
+        target,
     };
     let spell_id = player
         .memorized_spells
@@ -154,16 +164,19 @@ pub(super) fn check(
         if world.casting().pending.is_some() || world.book_request_pending() {
             return Err(None);
         }
-        return Ok(pass(spell_id));
+        return Ok(pass(spell_id, Ok(0)));
     }
     if world.casting().pending.is_some() || world.book_request_pending() {
         return Err(None);
     }
     // While a Bard sings and no other cast is under way, a gem press stops
     // the song whatever its timers, and casts nothing (0x4ecb56, read
-    // R49-21c). The session decides it.
+    // R49-21c), so its target refuses nothing. The session decides it. After
+    // a stop of its own the press casts, as the program lets go of the song
+    // at once (0x40f223), and its target is checked.
     if world.casting().gem_stops_song() {
-        return Ok(pass(spell_id));
+        let target = target.or_else(|refusal| if stopped { Err(refusal) } else { Ok(0) });
+        return Ok(pass(spell_id, target));
     }
     // The gem click (0x4ecb56, read R49-34 h): while a cast is under way or
     // the gem's refresh or shared recovery runs, its line and nothing sent.
@@ -218,6 +231,7 @@ pub(super) fn check(
     Ok(Checked {
         spell_id,
         stand_first,
+        target,
     })
 }
 
@@ -262,10 +276,7 @@ pub(super) fn spell_at(
     now: Instant,
 ) -> bool {
     let Request {
-        gem,
-        target_id,
-        forgetting,
-        ..
+        gem, forgetting, ..
     } = *request;
     if world.ability_reply_pending() {
         return false;
@@ -295,6 +306,7 @@ pub(super) fn spell_at(
         Ok(Checked {
             spell_id,
             stand_first,
+            target,
         }) => {
             if stand_first {
                 let _ = outbox.post(world, |stamp| {
@@ -313,6 +325,15 @@ pub(super) fn spell_at(
                     })
                     .is_ok();
             }
+            let target_id = match target {
+                Ok(target_id) => target_id,
+                Err(refusal) => {
+                    let (id, ours) = refusal.line();
+                    let line = wording.0.said_text(id, ours);
+                    chat.refuse(line.typed(TargetRefusal::COLOUR));
+                    return false;
+                }
+            };
             let Some(request_id) = world.reserve_cast_producer_id() else {
                 return false;
             };

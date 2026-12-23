@@ -63,6 +63,10 @@ pub struct Definition {
     pub buff_band: Option<(bool, bool)>,
     /// Titanium field 98, the target type (program spell +0x180, R20 (a)).
     pub target_type: Option<u32>,
+    /// Whether Titanium field 150 is set (program spell +0x194, which its
+    /// parser keeps whole, 0x44e08c): the program refuses such a spell cast
+    /// on the caster (0x4132d5). `EQEmu` names the field a recourse.
+    pub never_on_caster: Option<bool>,
     /// Installed database string of type 6 for the spell description.
     pub description_id: Option<u32>,
     /// Installed spellcasting skill number.
@@ -231,6 +235,11 @@ impl Definitions {
                     flag(short).zip(flag(last))
                 }),
                 target_type: layout.target_type.and_then(number),
+                never_on_caster: layout
+                    .never_on_caster
+                    .and_then(|column| fields.get(column))
+                    .and_then(|field| field.trim().parse::<i32>().ok())
+                    .map(|value| value != 0),
                 description_id: layout
                     .information
                     .and_then(|(col, _, _)| number(col))
@@ -501,6 +510,29 @@ mod tests {
         let spells = Definitions::parse(&fields.join("^"), &Layout::EQMAC);
         assert_eq!(spells.get(42).unwrap().buff_band, None);
         assert_eq!(spells.get(42).unwrap().target_type, None);
+    }
+
+    #[test]
+    fn titanium_reads_which_spells_stay_off_their_caster() {
+        // Field 150, any whole number but 0 (0x44e08c, 0x4132d7).
+        for (value, expected) in [
+            ("0", Some(false)),
+            ("1234", Some(true)),
+            ("-1", Some(true)),
+            ("bad", None),
+        ] {
+            let mut fields = vec!["0"; 183];
+            fields[0] = "42";
+            fields[150] = value;
+            let read = |layout| {
+                Definitions::parse(&fields.join("^"), layout)
+                    .get(42)
+                    .unwrap()
+                    .never_on_caster
+            };
+            assert_eq!(read(&Layout::TITANIUM), expected, "{value}");
+            assert_eq!(read(&Layout::EQMAC), None);
+        }
     }
 
     #[test]

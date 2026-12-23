@@ -1,0 +1,5 @@
+fixes:
+  - A spell, song or clicked item that needs a target is now refused with the original message when nothing is targeted. Before, it was cast on you, so a harmful spell hurt you.
+  - Spells the original does not let you cast on yourself are now refused with its message, and spells for your pet always go to your pet, whatever you have targeted.
+  - A clicked potion now goes to you even with someone else targeted. Before, it went to your target.
+  - A melody that reaches a song without the target it needs says so and stops there, as in the original. Before, the song was sung on you.

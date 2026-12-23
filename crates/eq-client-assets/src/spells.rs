@@ -39,6 +39,8 @@ pub struct Layout {
     buff_band: Option<(usize, usize)>,
     /// The target type (program spell +0x180, R20 (a)).
     target_type: Option<usize>,
+    /// The field that keeps a spell off its caster (program spell +0x194).
+    never_on_caster: Option<usize>,
     /// A discipline's reuse timer slot, 0 or more (program spell +0x1c0,
     /// read R48b c).
     discipline_timer: Option<usize>,
@@ -74,6 +76,7 @@ impl Layout {
         // the target type, +0x180, from 98 (R20 (a)).
         buff_band: Some((154, 168)),
         target_type: Some(98),
+        never_on_caster: Some(150),
         discipline_timer: Some(167),
         information: Some((155, 100, 85)),
     };
@@ -110,6 +113,7 @@ impl Layout {
         linked_timer: None,
         buff_band: None,
         target_type: None,
+        never_on_caster: None,
         discipline_timer: None,
         information: None,
     };

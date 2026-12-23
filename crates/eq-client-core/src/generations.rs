@@ -40,6 +40,9 @@ pub(crate) struct Dialect {
     pub(crate) seeds_character_hotbar: bool,
     /// Manual meal submissions print the original local food or drink lines.
     pub(crate) manual_meal_chat: bool,
+    /// Gems, songs and clicked items follow the program's own target rules
+    /// (0x411f3d); elsewhere they are unread.
+    pub(crate) cast_target_rules_read: bool,
     /// The read-only Bazaar search presentation exists.
     pub(crate) bazaar_search_window: bool,
     /// An item-shaped object click may solicit a supported SDK-authorized container answer.
@@ -134,6 +137,7 @@ pub(crate) struct Dialect {
 const DIALECT_TITANIUM: Dialect = Dialect {
     seeds_character_hotbar: true,
     manual_meal_chat: true,
+    cast_target_rules_read: true,
     bazaar_search_window: true,
     solicits_item_container_answers: true,
     builds_track_list: false,
@@ -177,6 +181,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
 const DIALECT_EQMAC: Dialect = Dialect {
     seeds_character_hotbar: false,
     manual_meal_chat: false,
+    cast_target_rules_read: false,
     bazaar_search_window: false,
     solicits_item_container_answers: false,
     builds_track_list: true,
@@ -220,6 +225,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
 const DIALECT_ROF2: Dialect = Dialect {
     seeds_character_hotbar: false,
     manual_meal_chat: false,
+    cast_target_rules_read: false,
     bazaar_search_window: false,
     solicits_item_container_answers: false,
     builds_track_list: false,

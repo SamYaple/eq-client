@@ -174,6 +174,99 @@ fn an_item_use_carries_the_song_test_for_its_spell_and_the_players_class() {
     }
 }
 
+/// Clicks an item of this class and type whose effect is a spell of this
+/// target type and field 150: whom the use names, if one goes, and the
+/// program's line refused with.
+fn aimed_click(
+    (class, item_type): (u8, u8),
+    charges: i32,
+    (target_type, off_caster): (&str, &str),
+    chosen: Option<u16>,
+) -> (Option<u16>, Option<u32>) {
+    use eq_client_core::inventory::{ClickEffect, ClickKind, ItemActivation};
+    let mut fields = vec!["0"; 183];
+    fields[0] = "73";
+    fields[98] = target_type;
+    fields[150] = off_caster;
+    let spells = crate::spellbook::SpellNames::parse(&fields.join("^"));
+    let mut bench = Bench::demo(9);
+    let mut item = bench.data().items().values().next().unwrap().clone();
+    item.slot = InventorySlot(13);
+    item.rules.titanium_item_class = Some(class);
+    item.rules.item_type = item_type;
+    item.charges = charges;
+    item.activation = ItemActivation {
+        effect: Some(ClickEffect {
+            spell_id: 73,
+            kind: ClickKind::Click,
+            required_level: 1,
+            effect_level: 1,
+            cast_time_ms: 3000,
+            recast_delay_seconds: 0,
+            recast_type: 0,
+        }),
+        maximum_charges: 5,
+        ..ItemActivation::default()
+    };
+    bench.tell(InventoryUpdate::Snapshot(vec![item]));
+    let Bench { state, online } = &mut bench;
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    state.use_slot(
+        InventorySlot(13),
+        (online, &spells, &eq_client_core::qol::Settings::default()),
+        &crate::outbox::Outbox::new(Some(sender)),
+        chosen,
+        Vec::new,
+    );
+    let named = receiver.try_iter().find_map(|command| match command {
+        ClientCommand::Inventory(Stamped {
+            command: InventoryCommand::Use(request),
+            ..
+        }) => Some(request.target_id),
+        _ => None,
+    });
+    (named, state.refused_line.take().map(|line| line.string_id))
+}
+
+#[test]
+fn a_clicked_item_is_aimed_by_the_same_target_rules_as_a_gem() {
+    let own = test_player().spawn_id;
+    let (plain, off_caster) = ("0", "1234");
+    let foe = Some(65500);
+    // Its spell needs a target: refused with the program's line, not cast at
+    // the player.
+    assert_eq!(
+        aimed_click((0, 0), 5, ("5", plain), None),
+        (None, Some(214))
+    );
+    // One the program keeps off the caster, on the caster.
+    assert_eq!(
+        aimed_click((0, 0), 5, ("5", off_caster), Some(own)),
+        (None, Some(210))
+    );
+    // A self spell needs no target.
+    assert_eq!(aimed_click((0, 0), 5, ("6", plain), None), (Some(0), None));
+    // A potion goes to its drinker, whatever is chosen, and is refused where
+    // the program keeps its spell off them.
+    for chosen in [None, foe, Some(own)] {
+        assert_eq!(
+            aimed_click((0, 21), 5, ("5", plain), chosen),
+            (Some(own), None)
+        );
+        assert_eq!(
+            aimed_click((0, 21), 5, ("5", off_caster), chosen),
+            (None, Some(210))
+        );
+    }
+    // Type 21 is a potion among common items alone.
+    assert_eq!(
+        aimed_click((1, 21), 5, ("5", plain), None),
+        (None, Some(214))
+    );
+    // The item's own checks speak first, as in the program.
+    assert_eq!(aimed_click((0, 0), 0, ("5", plain), None), (None, None));
+}
+
 /// The session settles a refused item use's own hold.
 fn use_settled(online: &mut OnlineState, request_id: u64) {
     use eq_client_core::{CastAnswer, CastProducerKey, CastProducerOutcome, WorldEvent};
@@ -213,7 +306,6 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     bench.tell(InventoryUpdate::Snapshot(vec![item]));
     let before = bench.data().clone();
     let Bench { state, online } = &mut bench;
-    let own_id = online.world().player().unwrap().spawn_id;
     let (sender, receiver) = std::sync::mpsc::sync_channel(2);
     let sender = crate::outbox::Outbox::new(Some(sender));
     let spells = crate::spellbook::SpellNames::default();
@@ -246,7 +338,7 @@ fn item_use_queues_current_instance_without_consuming_it_and_rejects_duplicate_o
     assert_eq!(request.command.slot, InventorySlot(13));
     assert_eq!(request.stamp.session_id, 9);
     assert_eq!(request.command.revision, before.revision());
-    assert_eq!(request.command.target_id, own_id);
+    assert_eq!(request.command.target_id, 0);
     assert_eq!(online.world().inventory(), &before);
     used(state, online, None);
     assert!(receiver.try_recv().is_err());

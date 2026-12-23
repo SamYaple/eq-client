@@ -18,8 +18,9 @@ const BARD: u32 = 8;
 /// then the next gem, cycling. A song broken off for an item
 /// (`crate::inventory::song_break`) comes back as such a step, with or
 /// without a list. A refused press says its line and the next
-/// refresh plays on; with no refresh the melody stalls, as it has no timer
-/// or retry after a missed note.
+/// refresh plays on; with no refresh the melody stalls, as in the program,
+/// which moves its index before the press and never looks at the result
+/// (0x4590f7, 0x4828de). There is no timer or retry after a missed note.
 pub(crate) fn melody(
     map: Res<crate::keys::KeyMap>,
     (mut chat, mut asks): (ResMut<crate::chat::ChatState>, ResMut<Asks>),
@@ -48,7 +49,7 @@ pub(crate) fn melody(
     if let Some(step) = online.take_melody_step(real.now()) {
         stop_song(&online, &outbox);
         let (press, again) = match step {
-            MelodyStep::Next(gem) => (super::GemIntent::Cast(gem), false),
+            MelodyStep::Next(gem) => (super::GemIntent::Step(gem), false),
             MelodyStep::Again(song) => (super::GemIntent::Again(song), true),
         };
         let pressed = super::press_gem(
@@ -315,6 +316,60 @@ mod tests {
         app.update();
         assert_eq!(sent(&rx), "");
         assert_eq!(gems(&app), [0, 2, 1]);
+    }
+
+    #[test]
+    fn a_song_that_lacks_its_target_says_so_and_the_next_refresh_plays_on() {
+        // Song 75 needs a target; the last song still shows as sung as the
+        // step comes, as the session has yet to answer the stop.
+        let song = |id: &str, target_type| {
+            let mut fields = vec!["0"; 183];
+            fields[0] = id;
+            fields[98] = target_type;
+            fields[104..120].fill("255");
+            fields[111] = "1"; // Bard's class-level column.
+            fields.join("^")
+        };
+        let table = [song("73", "41"), song("75", "5")].join("\n");
+        let refused = |app: &App| {
+            let chat = app.world().resource::<crate::chat::ChatState>();
+            chat.newest().contains("That spell needs a target.")
+        };
+        for (chosen, out) in [(None, "s"), (Some(12), "s 3")] {
+            let (mut app, rx) = bard_app(BARD, true);
+            app.insert_resource(crate::spellbook::SpellNames::parse(&table));
+            app.world_mut()
+                .resource_mut::<OnlineState>()
+                .select_target(chosen);
+            typed(&mut app, "1 3");
+            assert_eq!(sent(&rx), "1");
+            news(
+                &mut app,
+                WorldEvent::CastAnswer(Admitted {
+                    session_id: 7,
+                    event: CastAnswer::Singing { spell_id: Some(73) },
+                }),
+            );
+            refreshed(&mut app, 0, 73);
+            assert_eq!(sent(&rx), out);
+            assert_eq!(refused(&app), chosen.is_none());
+            // Nothing presses again by itself. The list stands, already past
+            // the refused song.
+            app.update();
+            assert_eq!(sent(&rx), "");
+            assert_eq!(gems(&app), [0, 2]);
+            refreshed(&mut app, 0, 73);
+            assert_eq!(sent(&rx), "s 1");
+        }
+        // The first press is no different.
+        let (mut app, rx) = bard_app(BARD, true);
+        app.insert_resource(crate::spellbook::SpellNames::parse(&table));
+        typed(&mut app, "3 1");
+        assert!(refused(&app));
+        assert_eq!(sent(&rx), "");
+        assert_eq!(gems(&app), [2, 0]);
+        refreshed(&mut app, 0, 73);
+        assert_eq!(sent(&rx), "s 1");
     }
 
     #[test]

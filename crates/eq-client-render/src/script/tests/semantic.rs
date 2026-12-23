@@ -104,7 +104,7 @@ fn normal_script_slash_cast_and_loot_share_the_ordinary_action_paths() {
                     command: CastCommand::Spell {
                         gem: 7,
                         spell_id: 14,
-                        target_id: 7,
+                        target_id: 0,
                         ..
                     }
                 })

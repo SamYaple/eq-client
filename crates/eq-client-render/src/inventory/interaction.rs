@@ -11,7 +11,7 @@ use eq_client_core::{
     inventory::{Inventory, InventoryActor, InventoryCommand, InventoryMove, MoveQuantity},
     money::{Coin, CoinPlace, CoinTransfer},
     qol::Fix,
-    world::{ClientWorld, ItemChoice, SongBreakItem},
+    world::{ClientWorld, ItemChoice, SongBreakItem, TargetRefusal},
 };
 use std::{num::NonZeroU32, time::Instant};
 
@@ -76,6 +76,56 @@ pub(crate) enum SplitAction {
 /// The most of one coin kind `/autoinventory` puts in the purse: a move
 /// that would pass it says nothing and sends nothing (0x475ce4, read R49-8 c).
 const PURSE_LIMIT: u64 = 1_000_000_000;
+
+/// Whether the program's cast start takes the item for a potion (0x412e0b):
+/// a common item (class 0) of type 21 whose click spell is 2 or above. That
+/// 21 means a potion is inferred.
+fn is_potion(item: &eq_client_core::inventory::InventoryItem) -> bool {
+    const POTION: u8 = 21;
+    item.rules.titanium_item_class == Some(0)
+        && item.rules.item_type == POTION
+        && item
+            .activation
+            .effect
+            .as_ref()
+            .is_some_and(|effect| effect.spell_id >= 2)
+}
+
+/// Whom the item in this slot is cast at, by the rules a gem's cast follows.
+fn item_target(
+    world: &ClientWorld,
+    spells: &crate::spellbook::SpellNames,
+    slot: InventorySlot,
+    chosen: Option<u16>,
+) -> Result<u16, TargetRefusal> {
+    let item = world.inventory().items().get(&slot);
+    let aim = item
+        .and_then(|item| item.activation.effect.as_ref())
+        .and_then(|effect| spells.aim(effect.spell_id));
+    let potion = item.is_some_and(is_potion);
+    world.cast_target(aim, chosen, potion)
+}
+
+/// Whether a click may name this target: none, the player, or a spawn they
+/// can see.
+fn target_available(world: &ClientWorld, own: u16, target_id: u16) -> bool {
+    target_id == 0
+        || target_id == own
+        || world
+            .spawn(target_id)
+            .is_some_and(|spawn| world.can_see(&spawn.state))
+}
+
+impl From<TargetRefusal> for super::ProgramLine {
+    fn from(refusal: TargetRefusal) -> Self {
+        let (string_id, words) = refusal.line();
+        Self {
+            string_id,
+            words,
+            colour: TargetRefusal::COLOUR,
+        }
+    }
+}
 
 enum StoreFailure {
     Actor(anyhow::Error),
@@ -254,12 +304,9 @@ impl InventoryState {
                 .player()
                 .context("Character data is unavailable")?;
             let session_id = stamp.session_id;
-            let target_id = target.unwrap_or(player.spawn_id);
-            let request = Stamp {
-                session_id,
-                created: now,
-            }
-            .on(eq_client_core::inventory::ItemUse {
+            let aimed = item_target(online.world(), spells, slot, target);
+            let target_id = aimed.unwrap_or(0);
+            let request = stamp.on(eq_client_core::inventory::ItemUse {
                 request_id: self
                     .next_use_id
                     .checked_add(1)
@@ -278,12 +325,7 @@ impl InventoryState {
                         spells.installed_class_spell(effect.spell_id, class)
                     }),
             });
-            let available = target_id == player.spawn_id
-                || online
-                    .world()
-                    .spawn(target_id)
-                    .map(|spawn| &spawn.state)
-                    .is_some_and(|spawn| online.world().can_see(spawn));
+            let available = target_available(online.world(), player.spawn_id, target_id);
             // The Mac-era program drops invisibility before the item's own
             // checks, as for a gem's cast. A song is broken off only for an
             // item that passes them, which then comes back here.
@@ -291,6 +333,11 @@ impl InventoryState {
                 self.said.extend(before());
             }
             inventory.prepare_item_cast(&request.command, player.level, available)?;
+            // The cast start checks the item before its target.
+            if let Err(refusal) = aimed {
+                self.refused_line = Some(refusal.into());
+                return Ok(());
+            }
             if held {
                 self.actions.song_break = inventory.items().get(&slot).map(|item| SongBreakItem {
                     slot,

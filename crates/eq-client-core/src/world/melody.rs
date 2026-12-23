@@ -46,8 +46,8 @@ pub struct PressedGem {
     pub gem: u8,
     /// The spell it held.
     pub spell: u32,
-    /// The spawn it was cast at.
-    pub target: u16,
+    /// The target chosen as it was pressed.
+    pub target: Option<u16>,
 }
 
 /// A press the melody owes.
@@ -381,7 +381,7 @@ mod tests {
         PressedGem {
             gem,
             spell: 73 + u32::from(gem),
-            target,
+            target: Some(target),
         }
     }
 

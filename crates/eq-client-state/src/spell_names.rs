@@ -285,6 +285,24 @@ impl SpellNames {
         })
     }
 
+    /// What the cast start's target rules read of the spell; None where its
+    /// table gives no target type. A field the table leaves out counts as
+    /// clear, so it refuses nothing.
+    pub fn aim(&self, id: u32) -> Option<eq_client_core::world::SpellAim> {
+        /// `EQEmu`'s name for it is temporary pets.
+        const CALLS_PETS: u32 = 152;
+        let spell = self.spell(id)?;
+        Some(eq_client_core::world::SpellAim {
+            target_type: spell.target_type?,
+            discipline: spell.discipline().unwrap_or(false),
+            never_on_caster: spell.never_on_caster.unwrap_or(false),
+            calls_pets: spell
+                .mechanics
+                .as_ref()
+                .is_some_and(|data| data.effects.iter().any(|effect| effect.id == CALLS_PETS)),
+        })
+    }
+
     /// The spell's recovery and recast times.
     pub fn timing(&self, id: u32) -> Option<SpellTiming> {
         self.spell(id)?.timing.map(|timing| SpellTiming {
@@ -401,5 +419,54 @@ impl SpellNames {
                 .range
                 .map_or_else(|| "--".into(), |value| format!("{value:.0}"))
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SpellNames;
+    use eq_client_core::world::SpellAim;
+
+    /// Spell 73's line of the installed table, with these fields set.
+    fn spells(fields: &[(usize, &str)]) -> SpellNames {
+        let mut line = vec!["0"; 183];
+        line[0] = "73";
+        line[1] = "Synthetic spell";
+        for (field, value) in fields {
+            line[*field] = value;
+        }
+        SpellNames::parse(&line.join("^"))
+    }
+
+    #[test]
+    fn the_aim_reads_the_target_type_both_flags_and_the_pet_call() {
+        let plain = SpellAim {
+            target_type: 13,
+            ..SpellAim::default()
+        };
+        assert_eq!(spells(&[(98, "13")]).aim(73), Some(plain));
+        // Field 150 whatever its sign, field 168, and effect 152 in any slot.
+        let kept_off = SpellAim {
+            never_on_caster: true,
+            ..plain
+        };
+        assert_eq!(spells(&[(98, "13"), (150, "-1")]).aim(73), Some(kept_off));
+        let discipline = SpellAim {
+            discipline: true,
+            ..plain
+        };
+        assert_eq!(spells(&[(98, "13"), (168, "1")]).aim(73), Some(discipline));
+        let pets = SpellAim {
+            calls_pets: true,
+            ..plain
+        };
+        for slot in [86, 91, 97] {
+            let names = spells(&[(98, "13"), (slot, "152")]);
+            assert_eq!(names.aim(73), Some(pets), "slot {slot}");
+        }
+        // Its neighbour is not it, and a spell the table lacks has no aim.
+        assert_eq!(spells(&[(98, "13"), (86, "153")]).aim(73), Some(plain));
+        assert_eq!(spells(&[(98, "13")]).aim(74), None);
+        assert_eq!(SpellNames::default().aim(73), None);
     }
 }

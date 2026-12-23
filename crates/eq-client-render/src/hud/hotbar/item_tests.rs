@@ -134,7 +134,7 @@ fn item_binding_uses_current_inventory_and_never_activates_replacement_items() {
             request.stamp.session_id,
             request.command.target_id
         ),
-        (InventorySlot(13), 9, 1)
+        (InventorySlot(13), 9, 0)
     );
     assert_eq!(
         app.world()
