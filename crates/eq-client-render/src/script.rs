@@ -1458,6 +1458,7 @@ type Observed<'w, 's> = (
         >,
         Option<Res<'w, super::doors::Models>>,
         Option<ResMut<'w, crate::zone_ways::ZoneWays>>,
+        Query<'w, 's, &'static crate::motion::body_model::Selected, With<super::Player>>,
     ),
 );
 

@@ -1,0 +1,4 @@
+---
+fixes:
+  - "Scripted walks and the way to a place on the map open a door right behind a turn at once, instead of stopping at it."
+  - "Beside an open half of a double door they open the other half too when your character is too wide for the gap."

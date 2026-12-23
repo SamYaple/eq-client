@@ -2660,12 +2660,17 @@ impl<'a> Online<'a> {
         self.world
     }
 
-    /// Titanium refuses an endpoint beyond the region tree. For a body placed
-    /// outside it, allow movement to resume so gravity can reach the underworld.
-    fn permits_region_step(&self, from: Vec3, to: Vec3) -> bool {
+    /// Titanium refuses an endpoint in no region: beyond the region tree, or
+    /// inside a solid. It asks about the point the body was swept to, raised
+    /// by the step's `lift`, and takes the lift off afterwards (eqgame.exe
+    /// 0x48b1a5-0x48b1b7, 0x48b390-0x48b3b8), so a body on an edge can rest
+    /// with its origin a little inside the solid. For a body placed outside
+    /// the tree, allow movement to resume so gravity can reach the underworld.
+    fn permits_region_step(&self, from: Vec3, to: Vec3, lift: f32) -> bool {
+        let inside = |origin: Vec3| self.regions.inside((origin + Vec3::Y * lift).to_array());
         !crate::generations::dialect(self.world.generation()).region_tree_bounds_steps
-            || (self.regions.inside(to.to_array())
-                || (from.is_finite() && to.is_finite() && !self.regions.inside(from.to_array())))
+            || inside(to)
+            || (from.is_finite() && to.is_finite() && !inside(from))
     }
 
     /// The server's last placement for this admission, while connected.

@@ -325,15 +325,6 @@ impl AirborneController {
         }
     }
 
-    /// How far above the origin a placed body still looks for its floor:
-    /// from the server's placement until the body stands on that floor.
-    /// The body's own region is read there too when the origin, left under
-    /// the floor, is in none.
-    #[must_use]
-    pub fn placement_probe(&self) -> Option<f32> {
-        self.placed.or(self.settling)
-    }
-
     /// The last actual body's room refusal, cleared by every new step or reset.
     /// It grants no displacement and does not publish a floor cache.
     #[must_use]

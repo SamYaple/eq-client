@@ -151,7 +151,11 @@ fn ordinary_route_approaches_waits_and_crosses_only_after_the_door_is_passable()
                 }
                 RouteStep::OpenDoor(7) => {
                     assert!(!opened);
-                    assert!(feet.x.abs() < 4.0 && feet.x * direction < 0.0, "{feet:?}");
+                    // No more than a full stride before the leaf's near face.
+                    assert!(
+                        feet.x.abs() < 4.0 + 0.05 && feet.x * direction < 0.0,
+                        "{feet:?}"
+                    );
                     // A request alone does not open it or authorize a crossing.
                     for wait in 1..=3 {
                         assert_eq!(

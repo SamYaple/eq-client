@@ -3,6 +3,7 @@
 
 use super::{Bench, ScriptWalk, moved, rest::with_body};
 use crate::{Act, InstalledClient, Vec3};
+use eq_client_assets::regions::ZoneRegions;
 use eq_client_core::movement::{
     AirborneController, CollisionWorld, Ledges, Route, RouteStep,
     navmesh::{MeshNavigator, NavMesh, Settings},
@@ -12,14 +13,16 @@ use std::time::Duration;
 
 const FRAME: Duration = Duration::from_micros(16_667);
 
+/// A floor 40 wide at `y`, from `a` to `b` along `x`.
+fn floor(y: f32, a: f32, b: f32) -> [[[f32; 3]; 3]; 2] {
+    [
+        [[a, y, -20.0], [a, y, 20.0], [b, y, 20.0]],
+        [[a, y, -20.0], [b, y, 20.0], [b, y, -20.0]],
+    ]
+}
+
 /// Two floors 40 wide that meet at `x` 0 in a face `height` tall.
 fn ledge(height: f32) -> Vec<[[f32; 3]; 3]> {
-    let floor = |y: f32, a: f32, b: f32| {
-        [
-            [[a, y, -20.0], [a, y, 20.0], [b, y, 20.0]],
-            [[a, y, -20.0], [b, y, 20.0], [b, y, -20.0]],
-        ]
-    };
     let mut ground = floor(0.0, -40.0, 0.0).to_vec();
     ground.extend(floor(height, 0.0, 40.0));
     ground.extend([
@@ -108,6 +111,30 @@ fn a_routed_walk_strides_up_an_edge_no_higher_than_the_body_takes() {
     }
     let (start, goal) = ways[0];
     walk(&ledge(5.0), start, goal.with_y(5.0)).unwrap_err();
+}
+
+#[test]
+fn a_runner_lands_on_an_edge_across_a_gap_with_the_origin_inside_it() {
+    // The inside of the far side is in no region, as a zone file has it.
+    let top = 12.0;
+    for step in 0..40_u8 {
+        let brink = -6.0 - f32::from(step) * 0.05;
+        let ground = [ledge(top), floor(top + 2.0, -60.0, brink).to_vec()].concat();
+        let start = Vec3::new(brink - 12.0, top + 5.0, 1.0);
+        let east = eq_client_core::world_heading(std::f32::consts::FRAC_PI_2);
+        let mut bench = Bench::new(with_body(CollisionWorld::new(ground).unwrap()), start, east);
+        bench.online.regions = ZoneRegions::test_ledge(top);
+        bench.controls.vertical.airborne = Some(AirborneController::default());
+        bench.controls.granted.speed = Some(29.6);
+        bench.hold(&[Act::Forward]);
+        for _ in 0..60 {
+            for request in bench.frame(FRAME).into_iter().filter_map(moved) {
+                bench.accept(&request);
+            }
+        }
+        let feet = bench.origin() - Vec3::Y * 3.0;
+        assert!(feet.x > 0.0 && feet.y > top - 0.1, "{brink}: {feet}");
+    }
 }
 
 /// [`ledge`] with a ladder five wide leaning on it, a rung for each 1.4 up and

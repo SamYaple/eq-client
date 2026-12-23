@@ -997,7 +997,7 @@ pub(crate) fn input(
             .ground
             .within_walk_budget(now, origin, physics.reach());
         (within_height
-            && online.permits_region_step(before, origin)
+            && online.permits_region_step(before, origin, headroom.lift)
             && stop_at_zone_line(online.regions, before, origin) == origin
             && headroom.allows(
                 client,

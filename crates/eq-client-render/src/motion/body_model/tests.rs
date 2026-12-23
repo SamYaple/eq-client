@@ -105,6 +105,9 @@ fn selected_model_requires_current_header_region_posture_and_admission() {
     state.regions = ZoneRegions::test_kind_surface(100.0, RegionKind::WATER);
     let wet = query(source, &state).unwrap().sphere;
     assert_same_body(body.sphere, wet);
+    state.regions = ZoneRegions::test_region_above(100.0);
+    let within_a_solid = query(source, &state).unwrap().sphere;
+    assert_eq!(within_a_solid, body.sphere);
     state.regions = ZoneRegions::test_region_above(-100.0);
     testing::news(&mut state, [header(None)]);
     assert!(query(source, &state).is_none());
@@ -371,7 +374,7 @@ fn frame_uses_only_current_admission_owned_origin_before_region_selection() {
         &mut state,
         eq_client_core::world_position([0.0, 3.75, 0.0], 0.0),
     );
-    state.regions = ZoneRegions::test_region_above(0.0);
+    state.regions = ZoneRegions::test_kind_surface(0.0, RegionKind::WATER);
     let source = selected(&state);
     let mut controls = eq_client_movement::Controls::default();
     let frame =
@@ -383,15 +386,14 @@ fn frame_uses_only_current_admission_owned_origin_before_region_selection() {
         Some(MovementOptions::default()),
         Some(false),
     );
+    let dry = source.frame(online(&state), &controls, current).unwrap();
     assert!(
-        source.frame(online(&state), &controls, current).is_some(),
+        dry.sphere.lift() > 0.0,
         "old admission's frame must not replace the current known origin"
     );
     controls.ground.start(11, &frame);
-    assert!(
-        source.frame(online(&state), &controls, current).is_none(),
-        "the current frame's own origin has no known region"
-    );
+    let wet = source.frame(online(&state), &controls, current).unwrap();
+    assert_same_body(dry.sphere, wet.sphere);
 }
 #[test]
 fn a_lift_declines_the_body_and_water_and_a_boat_keep_it() {
@@ -512,33 +514,32 @@ fn missing_mount_proxy_and_non_titanium_client_never_establish_supported_geometr
 }
 
 #[test]
-fn a_body_placed_just_under_the_floor_reads_its_region_where_its_probe_starts() {
-    use eq_client_core::movement::{AirborneController, MovementOptions};
+fn a_body_with_its_origin_in_no_region_is_the_dry_body() {
+    use eq_client_core::movement::MovementOptions;
     let mut state = state(Some(0));
-    // The zone's regions start at height 0; the origin is half a unit under.
+    // The zone's regions start at height 0. The server can place a body with
+    // its origin under a floor, and one on an edge has it inside the solid.
     state.regions = ZoneRegions::test_region_above(0.0);
-    testing::place(
-        &mut state,
-        eq_client_core::world_position([0.0, -0.5, 0.0], 0.0),
-    );
+    let controls = eq_client_movement::Controls::default();
     let source = selected(&state);
-    let current = (
-        InstalledClient::Titanium,
-        Some(MovementOptions::default()),
-        Some(false),
-    );
-    let mut controls = eq_client_movement::Controls::default();
-    controls.vertical.airborne = Some(AirborneController::default());
-    assert!(
-        source.frame(online(&state), &controls, current).is_none(),
-        "a body at rest in no region has no dry body"
-    );
-    controls.vertical.airborne = Some(AirborneController::placed(1.0));
-    assert!(source.frame(online(&state), &controls, current).is_some());
-    // Deeper than the probe reaches, there is still none.
-    testing::place(
-        &mut state,
-        eq_client_core::world_position([0.0, -1.5, 0.0], 0.0),
-    );
-    assert!(source.frame(online(&state), &controls, current).is_none());
+    let mut spheres = [0.5, -0.5, -1.5]
+        .map(|height| {
+            testing::place(
+                &mut state,
+                eq_client_core::world_position([0.0, height, 0.0], 0.0),
+            );
+            let current = (
+                InstalledClient::Titanium,
+                Some(MovementOptions::default()),
+                Some(false),
+            );
+            source
+                .frame(online(&state), &controls, current)
+                .unwrap()
+                .sphere
+        })
+        .into_iter();
+    let over = spheres.next().unwrap();
+    assert!(over.lift() > 0.0);
+    assert!(spheres.all(|sphere| sphere == over));
 }

@@ -96,6 +96,35 @@ fn a_zone_line_that_leads_nowhere_is_kept_for_the_log() {
     assert_eq!(regions.dead_zone_lines(), ["DRNTP_ZONE"]);
 }
 
+/// A quay standing in water, whose inside the file gives no region: water at
+/// x below 0 and the quay past it.
+#[test]
+fn the_space_inside_a_solid_is_dry_for_a_body_and_still_no_region() {
+    let plane = |back| Node {
+        normal: [-1.0, 0.0, 0.0],
+        distance: 0.0,
+        region: None,
+        front: Some(1),
+        back,
+    };
+    let quay = |back| ZoneRegions {
+        nodes: vec![plane(back), leaf(0)],
+        kinds: BTreeMap::from([(0, RegionKind::WATER)]),
+        ..ZoneRegions::default()
+    };
+    let (water, solid) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    let regions = quay(None);
+    assert_eq!(regions.body_kind_at(water), Some(RegionKind::WATER));
+    assert_eq!(regions.body_kind_at(solid), Some(RegionKind::DRY));
+    assert_eq!(regions.kind_at(solid), None);
+    assert!(!regions.inside(solid));
+    // Nothing is known without a tree, or from one that leads nowhere.
+    assert_eq!(ZoneRegions::default().body_kind_at(solid), None);
+    assert_eq!(quay(Some(0)).body_kind_at(solid), None, "a cycle");
+    assert_eq!(quay(Some(9)).body_kind_at(solid), None, "a broken tree");
+    assert_eq!(regions.body_kind_at([f32::NAN, 0.0, 0.0]), None);
+}
+
 fn leaf(region: usize) -> Node {
     Node {
         normal: [0.0; 3],

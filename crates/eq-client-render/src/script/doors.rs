@@ -266,6 +266,29 @@ pub(super) fn leaving_lifts(online: &crate::online::OnlineState) -> Vec<LiftEnd>
         .collect()
 }
 
+/// The doors that stand shut now.
+pub(super) fn shut_doors(online: &crate::online::OnlineState) -> Vec<u8> {
+    let generation = online.world().generation();
+    let doors = online.world().doors().entries().values();
+    doors
+        .filter(|door| crate::doors::endpoint(door, generation) == Some(false))
+        .map(|door| door.id)
+        .collect()
+}
+
+/// The player's own body as it moves now, where the installed program's is
+/// read.
+pub(super) fn body_sphere(
+    body: crate::motion::body_model::Selected,
+    client: eq_client_assets::ui::InstalledClient,
+    online: &crate::online::OnlineState,
+) -> Option<eq_client_core::movement::BodySphere> {
+    let world = online.world();
+    let origin = eq_client_core::render_position(world.player()?.position);
+    body.query(client, world, &online.regions, origin.into())
+        .map(|query| query.sphere)
+}
+
 /// The drawbridges that are up or go up by themselves, each with how far a
 /// walker of this `speed` gets before that.
 pub(super) fn rising_bridges(

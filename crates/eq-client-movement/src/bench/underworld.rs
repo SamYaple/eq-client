@@ -196,10 +196,12 @@ fn an_underworld_return_drops_the_old_fall_speed_drift_and_carrier_link() {
 #[test]
 fn a_fall_cannot_leave_a_region_but_can_continue_after_an_outside_placement() {
     let start = Vec3::Y * 8.;
+    // The point asked about is the step's lift over the origin.
+    let raised = start.y + 1.9;
     for (regions, falls) in [
-        (ZoneRegions::test_region_above(8.), false),
-        (ZoneRegions::test_region_above(8_f32.next_up()), true),
-        (ZoneRegions::test_region_above(9.), true),
+        (ZoneRegions::test_region_above(raised), false),
+        (ZoneRegions::test_region_above(raised.next_up()), true),
+        (ZoneRegions::test_region_above(raised + 1.), true),
         (ZoneRegions::test_region_above(-100.), true),
         (ZoneRegions::default(), true),
     ] {

@@ -240,6 +240,15 @@ pub(super) fn carried(frame: Frame<'_, '_, '_>, step: &Step, elapsed: Duration) 
                 route.refresh_passages(world, feet, goal, |id| route_door(&*online, id));
             }
             route.lifts_leaving(leaving_lifts(&*online));
+            route.walks_as(
+                observed
+                    .14
+                    .9
+                    .single()
+                    .ok()
+                    .and_then(|body| body_sphere(*body, client, &*online)),
+                shut_doors(&*online),
+            );
             let speed = observed.3.speeds().units_per_second;
             route.bridges_rising(rising_bridges(world, &*online, speed, real.now()));
             let searching = route.is_searching();

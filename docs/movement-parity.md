@@ -41,6 +41,11 @@ through the corner of the tread, so a point in no region says nothing against
 the ground frame; only water or lava on the way does. A zone that marks none is
 dry throughout.
 
+A step that ends in no region is refused. The program asks about the point the
+body was swept to, with the step's lift still on, and takes the lift off after
+that (`0x48b1a5`, `0x48b390`). So a body can lean on an edge with its origin a
+little inside the solid, and there it is dry (`0x43a292`).
+
 A player who rests stays where they are, by the same test the ordinary path
 rests by: their own next step would leave them there. Where faces meet on a
 slope, the floor found from one frame to the next differs by a hair.

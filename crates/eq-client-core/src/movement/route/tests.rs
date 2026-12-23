@@ -1680,6 +1680,50 @@ fn a_follower_climbs_the_stairs_the_route_takes_instead_of_walking_beside_them()
 }
 
 #[test]
+fn a_shut_leaf_is_opened_where_the_gap_beside_the_open_one_is_too_narrow() {
+    let ground = |half: f32| {
+        quad(
+            [-half, 0., -half],
+            [-half, 0., half],
+            [half, 0., half],
+            [half, 0., -half],
+        )
+    };
+    let leaf = |from: [f32; 2], to: [f32; 2]| {
+        let [(x, z), (to_x, to_z)] = [from, to].map(|[x, z]| (x, z));
+        let mesh = quad([x, 0., z], [to_x, 0., to_z], [to_x, 10., to_z], [x, 10., z]);
+        let back = mesh.iter().map(|[a, b, c]| [*c, *b, *a]);
+        let both: Vec<_> = mesh.iter().copied().chain(back).collect();
+        Arc::new(crate::movement::CollisionMesh::new(both).unwrap())
+    };
+    // Leaf 1 stands open, back along the way; leaf 2 is shut across half of it.
+    let mut world = CollisionWorld::new(ground(20.)).unwrap();
+    let open = leaf([-2., 0.], [-2., -5.]);
+    world.set_door_obstacles(vec![(1, Arc::clone(&open)), (2, leaf([2., 0.], [6., 0.]))]);
+    let mut opened = CollisionWorld::new(ground(20.)).unwrap();
+    opened.set_door_obstacles(vec![(1, open)]);
+    let (feet, goal) = (Vec3::new(0., 0., -3.), Vec3::Z * 12.);
+    let asks = |world: &CollisionWorld, radius: f32, shut: Vec<u8>, usable: Vec<u8>| {
+        let mut route = Route::new(feet, goal, 1., 6.).with_doors(usable);
+        route.waypoints.push_back(goal);
+        route.crossings.push_back(None);
+        route.search = None;
+        route.walks_as(crate::movement::BodySphere::new(radius, 4.4, 1.9), shut);
+        route.next(world, feet, goal, 100, Duration::ZERO)
+    };
+    let on = RouteStep::Toward(goal);
+    // The gap is 4 wide.
+    assert_eq!(
+        asks(&world, 2.1, vec![2], vec![1, 2]),
+        RouteStep::OpenDoor(2)
+    );
+    assert_eq!(asks(&world, 1.8, vec![2], vec![1, 2]), on);
+    assert_eq!(asks(&opened, 2.1, Vec::new(), vec![1, 2]), on);
+    // One that was refused is not asked for again.
+    assert_eq!(asks(&world, 2.1, vec![2], vec![1]), on);
+}
+
+#[test]
 fn a_short_approach_waypoint_does_not_hide_the_door_on_the_next_stride() {
     let mut world = CollisionWorld::new(quad(
         [-20., 0., -20.],
@@ -1707,32 +1751,41 @@ fn a_short_approach_waypoint_does_not_hide_the_door_on_the_next_stride() {
     assert!(!route.can_advance_facing(&world, feet, corner, 0.));
     route.search = None;
     route.crossings.extend([None, None]);
-    for tick in 0..12 {
+    // It is asked for at once, for as long as it stands shut, and none of
+    // that wait counts as a stall.
+    for second in 0..12 {
         assert_eq!(
-            route.next(&world, feet, beyond, 100, Duration::from_millis(250 * tick)),
-            RouteStep::Toward(corner)
+            route.next(&world, feet, beyond, 100, Duration::from_secs(second)),
+            RouteStep::OpenDoor(26)
         );
     }
+    let open = CollisionWorld::new(quad(
+        [-20., 0., -20.],
+        [-20., 0., 20.],
+        [20., 0., 20.],
+        [20., 0., -20.],
+    ))
+    .unwrap();
     assert_eq!(
-        route.next(&world, feet, beyond, 100, Duration::from_secs(3)),
-        RouteStep::OpenDoor(26)
+        route.next(&open, feet, beyond, 100, Duration::from_secs(12)),
+        RouteStep::Toward(corner)
     );
     // Do not reach sideways for a door when the next leg turns away.
     route.waypoints[1] = corner + Vec3::X * 8.;
-    assert_eq!(route.stalled_passage(&world, feet, corner), None);
+    assert_eq!(route.door_beyond(&world, feet, corner), None);
     // A walk ending at the corner asks for no door behind its goal.
     route.waypoints.pop_back();
-    assert_eq!(route.stalled_passage(&world, feet, corner), None);
+    assert_eq!(route.door_beyond(&world, feet, corner), None);
     // An ineligible or already clear passage requires no opening.
     route.waypoints.push_back(beyond);
     route.doors.clear();
-    assert_eq!(route.stalled_passage(&world, feet, corner), None);
+    assert_eq!(route.door_beyond(&world, feet, corner), None);
     route.doors.push(26);
     // A coincident solid from a different object still blocks the leg.
     world.set_door_obstacles(vec![(26, Arc::clone(&panel)), (91, panel)]);
-    assert_eq!(route.stalled_passage(&world, feet, corner), None);
+    assert_eq!(route.door_beyond(&world, feet, corner), None);
     world.set_door_obstacles(Vec::new());
-    assert_eq!(route.stalled_passage(&world, feet, corner), None);
+    assert_eq!(route.door_beyond(&world, feet, corner), None);
 }
 
 #[test]

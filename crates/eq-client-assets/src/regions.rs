@@ -22,6 +22,14 @@ struct Node {
     back: Option<usize>,
 }
 
+/// Where the tree ends for a position.
+enum Leaf {
+    Region(usize),
+    /// A side the file gives no region: the space inside a solid, or outside
+    /// the zone.
+    Nothing,
+}
+
 /// Clips a floor polygon at actor-origin height to one side of a BSP plane.
 fn clip_boundary(polygon: &[Vec3], node: &Node, front: bool, inclusive: bool) -> Vec<Vec3> {
     let normal = Vec3::from_array(node.normal);
@@ -276,6 +284,26 @@ impl ZoneRegions {
             routes: BTreeMap::from([(0, route)]),
             ..Self::default()
         }
+    }
+
+    /// One region but for the inside of a ledge, which has none: past x 0 and
+    /// below `top`.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn test_ledge(top: f32) -> Self {
+        let mut regions = Self::test_region_above(top);
+        let side = Node {
+            normal: [-1., 0., 0.],
+            distance: 0.,
+            region: None,
+            front: Some(2),
+            back: Some(1),
+        };
+        for node in &mut regions.nodes {
+            node.front = node.front.map(|next| next + 1);
+        }
+        regions.nodes.insert(0, side);
+        regions
     }
 
     /// A region above the given height, with no leaf below it, for movement tests.
@@ -610,6 +638,18 @@ impl ZoneRegions {
         Some(self.kinds.get(&region).copied().unwrap_or(RegionKind::DRY))
     }
 
+    /// The kind that sets the lift of a player's body with its origin at a
+    /// point. The space inside a solid has no region of its own and counts as
+    /// dry: a body resting on an edge can have its origin in there. None only
+    /// without a tree that can be read.
+    #[must_use]
+    pub fn body_kind_at(&self, position: [f32; 3]) -> Option<RegionKind> {
+        match self.leaf_at(position)? {
+            Leaf::Region(_) => self.kind_at(position),
+            Leaf::Nothing => Some(RegionKind::DRY),
+        }
+    }
+
     /// Reads Titanium's classic WLD classification for a resolved leaf.
     /// Missing geometry supplies no medium.
     #[must_use]
@@ -928,6 +968,15 @@ impl ZoneRegions {
 
     /// The leaf region holding a position in the renderer's frame.
     fn region_at(&self, position: [f32; 3]) -> Option<usize> {
+        match self.leaf_at(position)? {
+            Leaf::Region(region) => Some(region),
+            Leaf::Nothing => None,
+        }
+    }
+
+    /// Where the tree ends for a position in the renderer's frame. None
+    /// without a tree, or with a broken one or a cycle.
+    fn leaf_at(&self, position: [f32; 3]) -> Option<Leaf> {
         if !position.iter().all(|v| v.is_finite()) {
             return None;
         }
@@ -935,7 +984,7 @@ impl ZoneRegions {
         for _ in 0..self.nodes.len() {
             let node = self.nodes.get(cursor)?;
             if let Some(region) = node.region {
-                return Some(region);
+                return Some(Leaf::Region(region));
             }
             let distance = position
                 .iter()
@@ -944,11 +993,15 @@ impl ZoneRegions {
             if !distance.is_finite() {
                 return None;
             }
-            cursor = if distance >= 0.0 {
+            let side = if distance >= 0.0 {
                 node.front
             } else {
                 node.back
-            }?;
+            };
+            let Some(next) = side else {
+                return Some(Leaf::Nothing);
+            };
+            cursor = next;
         }
         None
     }
