@@ -204,7 +204,7 @@ fn stale_mouse_display_cannot_erase_the_transported_orbit() {
     // Test-only negative control reproduces the old presenter's stale follow
     // after the yaw transport; the positive row retires that old basis.
     fn forget_placement(mut controls: ResMut<Controls>) {
-        controls.display.server_chase_placed = false;
+        controls.display.view_carried = false;
     }
     for negative in [true, false] {
         let mut rig = Rig::new(0., 128., 0.);
@@ -324,31 +324,116 @@ fn detached_view_stays_put_and_returns_to_the_transported_chase_orbit() {
     rig.assert_chase(0., 0.9);
 }
 
-#[test]
-fn first_person_and_orthographic_placements_keep_their_existing_yaw_policy() {
-    for first_person in [true, false] {
-        let mut rig = Rig::new(128., 128., 0.4);
-        if first_person {
-            let mut orbit = rig
-                .app
-                .world_mut()
-                .get_mut::<OrbitCamera>(rig.camera)
-                .unwrap();
-            orbit.look_first_person_for_test();
-            orbit.look = 0.27;
-        } else {
-            rig.app
-                .world_mut()
-                .entity_mut(rig.camera)
-                .insert(Projection::Orthographic(
-                    OrthographicProjection::default_3d(),
-                ));
+/// Every way the player lands elsewhere in the zone without zoning.
+#[derive(Clone, Copy, Debug)]
+enum Moved {
+    Placed,
+    Relocated,
+    Pad,
+    SafePoint,
+}
+
+impl Rig {
+    fn relocate(&self, moved: Moved, heading: f32) {
+        let entry = self
+            .app
+            .world()
+            .resource::<online::OnlineState>()
+            .world
+            .player()
+            .unwrap()
+            .position;
+        let landing = world_position([20., 3., -40.], heading);
+        match moved {
+            Moved::Placed => self.placement(heading, false),
+            Moved::Relocated => self.placement(heading, true),
+            Moved::Pad => self.tell(WorldEvent::LocalPadCrossed(
+                eq_client_core::LocalPadCrossing {
+                    session_id: 11,
+                    spawn_id: 7,
+                    revision: 1,
+                    entry,
+                    landing,
+                },
+            )),
+            Moved::SafePoint => self.tell(WorldEvent::ZoningAnswer(Admitted {
+                session_id: 11,
+                event: eq_client_core::ZoningAnswer::UnderworldReturn {
+                    spawn_id: 7,
+                    from: entry,
+                    landing,
+                },
+            })),
         }
-        rig.tick();
-        let before = rig.orbit().yaw;
-        rig.placement(0., true);
-        rig.tick();
-        assert!(angle(rig.orbit().yaw - before).abs() < 0.000_01);
-        assert_eq!(rig.orbit().is_first_person(), first_person);
     }
+}
+
+const MOVED: [Moved; 4] = [
+    Moved::Placed,
+    Moved::Relocated,
+    Moved::Pad,
+    Moved::SafePoint,
+];
+
+#[test]
+fn first_person_looks_the_way_a_relocated_player_faces() {
+    for moved in MOVED {
+        for free_camera in [true, false] {
+            // An earlier look aside goes too: the walk follows the heading.
+            for offset in [0., 0.4] {
+                let mut rig = Rig::new(200., 200., offset);
+                rig.app
+                    .world_mut()
+                    .resource_mut::<crate::options::OptionsState>()
+                    .options
+                    .qol
+                    .set(eq_client_core::qol::Fix::FreeCamera, free_camera);
+                rig.app
+                    .world_mut()
+                    .get_mut::<OrbitCamera>(rig.camera)
+                    .unwrap()
+                    .look_first_person_for_test();
+                rig.tick();
+                rig.relocate(moved, 0.);
+                for _ in 0..3 {
+                    rig.tick();
+                    let facing =
+                        Quat::from_rotation_y(eq_client_core::render_heading(0.)) * Vec3::Z;
+                    assert!((rig.root().rotation * Vec3::Z).dot(facing) > 1. - 0.000_01);
+                    assert!(
+                        rig.view().forward().dot(facing) > 1. - 0.000_01,
+                        "{moved:?} from {offset}: the picture looks {:?}",
+                        rig.view().forward()
+                    );
+                    assert!(rig.orbit().is_first_person());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pad_and_the_safe_point_carry_the_chase_orbit_too() {
+    for moved in [Moved::Pad, Moved::SafePoint] {
+        let mut rig = Rig::new(200., 200., 0.7);
+        rig.relocate(moved, 0.);
+        rig.tick();
+        rig.assert_chase(0., 0.7);
+    }
+}
+
+#[test]
+fn an_orthographic_view_keeps_its_yaw_when_the_player_is_relocated() {
+    let mut rig = Rig::new(128., 128., 0.4);
+    rig.app
+        .world_mut()
+        .entity_mut(rig.camera)
+        .insert(Projection::Orthographic(
+            OrthographicProjection::default_3d(),
+        ));
+    rig.tick();
+    let before = rig.orbit().yaw;
+    rig.placement(0., true);
+    rig.tick();
+    assert!(angle(rig.orbit().yaw - before).abs() < 0.000_01);
 }

@@ -774,8 +774,8 @@ pub(super) fn receive(
                 if let Some(sets) = panels.spell_sets.as_mut() {
                     sets.interrupt("The server moved the character.");
                 }
-                panels.motion.display.server_chase_placed |=
-                    scene.place_server(&mut commands, super::zone::placement(position));
+                panels.motion.display.view_carried |=
+                    scene.relocate(&mut commands, super::zone::placement(position));
             }
             if (changes.entered || changes.placed.is_some())
                 && let (Some(session), Some(player)) =
@@ -792,7 +792,8 @@ pub(super) fn receive(
             }
             if let Some(landing) = changes.underworld_return {
                 panels.motion.underworld_landed(landing);
-                scene.place(&mut commands, super::zone::placement(landing), None);
+                panels.motion.display.view_carried |=
+                    scene.relocate(&mut commands, super::zone::placement(landing));
             }
             if let Some(pad) = changes.local_pad {
                 info!(entry = ?pad.entry, landing = ?pad.landing, "Crossed a local WLD pad");
@@ -800,13 +801,15 @@ pub(super) fn receive(
                 if let Some(sets) = panels.spell_sets.as_mut() {
                     sets.interrupt("The character crossed a pad.");
                 }
-                scene.place(&mut commands, super::zone::placement(pad.landing), None);
+                panels.motion.display.view_carried |=
+                    scene.relocate(&mut commands, super::zone::placement(pad.landing));
             }
             if let Some((revision, reason)) = changes.local_pad_refused.as_ref() {
                 panels.motion.pad_refused(*revision, reason);
             }
             if let Some(completed) = changes.local_pad_completed {
                 panels.motion.complete_pad(completed);
+                // The crossing turned them; this only settles their height.
                 scene.place(
                     &mut commands,
                     super::zone::placement(completed.position),

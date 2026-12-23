@@ -1,0 +1,2 @@
+fixes:
+  - "The view turns with you when a gate, summons, teleporter pad or anything else moves you within a zone. In first person it used to keep looking the old way while the compass and your walk went by the new one, until you turned."

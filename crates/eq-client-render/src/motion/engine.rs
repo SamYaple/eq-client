@@ -375,7 +375,7 @@ pub(crate) fn interpolate(
     real: crate::real_clock::RealClock,
 ) {
     let looks_round = look.is_some_and(|look| look.round());
-    if std::mem::take(&mut controls.display.server_chase_placed) {
+    if std::mem::take(&mut controls.display.view_carried) {
         *displayed_mouse = None;
     }
     controls.restore_observed_preview(online.world());

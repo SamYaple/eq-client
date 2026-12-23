@@ -432,7 +432,7 @@ fn the_camera_starts_behind_the_player_and_turns_behind_them_on_each_zone_entry(
     let (yaw, pitch, radius) = camera(&mut app);
     assert_walks_along(yaw, 400.0);
     assert_eq!((pitch, radius), (-0.9, 60.0));
-    // A server correction mid-zone moves the player, never the camera's turn.
+    // Settling the player in place never turns the camera.
     app.world_mut()
         .run_system_once(|mut commands: Commands, mut scene: zone::Scene| {
             scene.place(&mut commands, placed_facing(256.0), None);

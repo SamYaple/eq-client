@@ -226,9 +226,12 @@ impl Scene<'_, '_> {
         player
     }
 
-    /// Carries a chase orbit with server-set facing, preserving its offset
-    /// from the last drawn actor rather than the older accepted heading.
-    pub(super) fn place_server(&mut self, commands: &mut Commands, placed: Transform) -> bool {
+    /// Puts the player down somewhere else in the zone, facing as `placed`
+    /// says, and turns the view with them: whoever moved them, the server, a
+    /// pad or the zone's safe point. First person looks the way they now
+    /// face. A chase orbit keeps the offset it had from the last drawn actor,
+    /// rather than from the older accepted heading. Whether a view turned.
+    pub(super) fn relocate(&mut self, commands: &mut Commands, placed: Transform) -> bool {
         let mut carried = false;
         if let Some(previous) = self.player() {
             let from = previous.rotation.to_euler(EulerRot::YXZ).0;
@@ -242,8 +245,12 @@ impl Scene<'_, '_> {
                 let perspective = self.projections.get(entity).map_or(true, |projection| {
                     matches!(projection, Projection::Perspective(_))
                 });
-                if perspective && !camera.is_first_person() {
-                    camera.yaw += turn;
+                if perspective {
+                    if camera.is_first_person() {
+                        super::start_behind(&mut camera, &placed);
+                    } else {
+                        camera.yaw += turn;
+                    }
                     carried = true;
                 }
             }

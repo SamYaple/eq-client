@@ -470,8 +470,9 @@ pub struct DisplayControls {
     pub preview: Option<Preview>,
     /// A withdrawn preview must return to the current observed placement.
     pub restore_preview: bool,
-    /// A transported server chase frame retires the previous mouse-display basis.
-    pub server_chase_placed: bool,
+    /// A view turned with a relocated player retires the previous
+    /// mouse-display basis.
+    pub view_carried: bool,
     /// Accepted catch-up restores translation alone on interruption. Rotation
     /// keeps the existing playback and authority rules.
     pub restore_translation: bool,
@@ -1385,7 +1386,7 @@ impl Controls {
             },
             display: DisplayControls {
                 restore_preview,
-                server_chase_placed: self.display.server_chase_placed,
+                view_carried: self.display.view_carried,
                 restore_translation,
                 ..DisplayControls::default()
             },
