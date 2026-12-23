@@ -26,7 +26,15 @@ pub(crate) struct Picker<'w, 's> {
     >,
     meshes: Option<Res<'w, Assets<Mesh>>>,
     bindposes: Option<Res<'w, Assets<SkinnedMeshInverseBindposes>>>,
+    #[cfg(test)]
+    counted: Option<Res<'w, Counted>>,
 }
+
+/// How many spawns' models were posed for a ray, for the tests that hold the
+/// frames without a click to none.
+#[cfg(test)]
+#[derive(Resource, Default)]
+pub(super) struct Counted(pub std::sync::atomic::AtomicUsize);
 
 /// What a click's ray meets of one spawn as drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -91,6 +99,10 @@ impl Picker<'_, '_> {
     /// span. Uses local hierarchy transforms so interpolation does not wait
     /// for propagation.
     pub(super) fn pick(&self, root: Entity, ray: Ray3d) -> Pick {
+        #[cfg(test)]
+        if let Some(counted) = &self.counted {
+            counted.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         if self.meshes.is_none() {
             return Pick::default();
         }

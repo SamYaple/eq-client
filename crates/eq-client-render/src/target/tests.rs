@@ -1382,6 +1382,61 @@ fn a_spawn_takes_no_click_from_an_unsettled_cursor() {
 }
 
 #[test]
+fn a_pointer_resting_on_the_world_poses_no_model_until_a_click_ends() {
+    use crate::online::testing as session;
+    use eq_client_core::inventory::InventoryUpdate;
+    for held in [false, true] {
+        let (mut app, _commands) = drop_scene(eq_client_core::options::NoSafeDrop::Ask);
+        if !held {
+            session::inventory(
+                &mut app.world_mut().resource_mut::<OnlineState>(),
+                InventoryUpdate::Snapshot(Vec::new()),
+            );
+        }
+        app.init_resource::<picking::Counted>();
+        body_at_origin(&mut app, 42, SpawnKind::Npc);
+        let window = app
+            .world_mut()
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_physical_cursor_position(Some(bevy::math::DVec2::new(400.0, 300.0)));
+        let posed = |app: &App| {
+            app.world()
+                .resource::<picking::Counted>()
+                .0
+                .load(std::sync::atomic::Ordering::Relaxed)
+        };
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(posed(&app), 0, "resting, item on the cursor: {held}");
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        let pressed = posed(&app);
+        app.update();
+        assert_eq!(
+            posed(&app),
+            pressed,
+            "held down, item on the cursor: {held}"
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        app.update();
+        assert!(posed(&app) > 0, "clicked, item on the cursor: {held}");
+    }
+}
+
+#[test]
 fn a_native_world_press_asks_only_after_release() {
     let (mut app, commands) = drop_scene(eq_client_core::options::NoSafeDrop::Ask);
     let window = app

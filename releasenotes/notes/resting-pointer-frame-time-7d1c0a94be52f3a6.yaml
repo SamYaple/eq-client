@@ -1,0 +1,2 @@
+fixes:
+  - "Resting the mouse on the game world no longer slows the game down where many characters stand, such as in a town."

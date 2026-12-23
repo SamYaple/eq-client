@@ -229,9 +229,6 @@ pub(super) fn input(
             && look.as_ref().is_none_or(|look| !look.held && !look.left)
             && !asked.busy()
     });
-    let native_spawn = world_cursor
-        .and_then(|cursor| scene.pick(&online, cursor, false))
-        .map(|picked| choose(scene.client().spawn_pick(), &picked.spawns, None, None));
     // The program looks at the item's type before its droppability, so a
     // no-drop key still clicks a door. Keep the ordinary door press alive
     // until release chooses a spawn or the world.
@@ -279,8 +276,17 @@ pub(super) fn input(
             return;
         }
         // Spawn priority is evaluated only after validating the captured
-        // cursor identity, and before its ground-drop eligibility.
-        if release && !plain_world && !matches!(native_spawn, Some(Choice::Spawn(..))) {
+        // cursor identity, and before its ground-drop eligibility. A pick
+        // poses every drawn spawn's whole model, milliseconds in a town, so
+        // only the release makes one, never a frame the pointer just rests.
+        let on_spawn = release
+            && world_cursor
+                .and_then(|cursor| scene.pick(&online, cursor, false))
+                .is_some_and(|picked| {
+                    let rule = scene.client().spawn_pick();
+                    matches!(choose(rule, &picked.spawns, None, None), Choice::Spawn(..))
+                });
+        if release && !plain_world && !on_spawn {
             match online.world().prepare_cursor_drop() {
                 Ok(drop) => {
                     // A named script scene target must not authorize a
@@ -299,7 +305,7 @@ pub(super) fn input(
                 scripted.acted = true;
             }
             return;
-        } else if release && matches!(native_spawn, Some(Choice::Spawn(..))) {
+        } else if on_spawn {
             door_clicks.cancel();
         }
     }
