@@ -295,15 +295,15 @@
     },
     {
       "name": "zone-erudsxing-underwater",
-      "guards": "The water's surface seen from below with Better Water: it fades into the haze, with no pale, hard-edged band in the distance.",
+      "guards": "Under the sea with Better Water: light shafts over the sea floor, and water that fades into the haze, with no pale, hard-edged band in the distance.",
       "zone": "erudsxing",
       "start": [
         765.0,
         -1950.0,
-        -60.0
+        -18.0
       ],
       "heading": 256,
-      "camera_distance": 30,
+      "camera_distance": 60,
       "demo": [
         "player"
       ],
@@ -321,12 +321,7 @@
         ]
       },
       "masks": [
-        [
-          725,
-          440,
-          180,
-          225
-        ]
+        [765, 415, 70, 160]
       ]
     },
     {

@@ -146,6 +146,12 @@ impl Preview {
             || self.weather.is_some()
     }
 
+    /// Whether the preview shows the inventory window, which needs a player
+    /// with every number known.
+    const fn shows_inventory(&self) -> bool {
+        self.inventory || self.trade.is_some()
+    }
+
     const fn any(&self) -> bool {
         self.admits()
             || self.character_select
@@ -309,9 +315,9 @@ pub(crate) fn player(
     }
 }
 
-/// The inventory preview's player: a Human Warrior with the attributes a
-/// server's profile gives, so the inventory window adds them up as it does a
-/// real character's.
+/// The player of the inventory and trade previews: a Human Warrior with the
+/// attributes a server's profile gives, so the inventory window adds them up
+/// as it does a real character's.
 pub(crate) fn character(position: WorldPosition) -> eq_client_core::PlayerState {
     eq_client_core::PlayerState {
         level: 12,
@@ -444,7 +450,7 @@ fn admit(
         choices: Vec::new(),
         session_id: SESSION,
         zone: scene.zone_name.clone(),
-        player: Box::new(if switches.0.inventory {
+        player: Box::new(if switches.0.shows_inventory() {
             character(origin)
         } else {
             player(origin, [None; 8])
@@ -654,12 +660,12 @@ fn trade(
         online.open_loot(CORPSE);
         tell(&mut online, WorldEvent::Despawn(CORPSE));
     }
-    news.game(WorldEvent::Coins(Coins {
-        platinum: 3,
-        gold: 1,
-        silver: 4,
-        copper: 7,
-    }));
+    // The inventory opens with each of the windows.
+    if !switches.0.inventory {
+        for event in standing(SESSION, !switches.0.spellbook) {
+            news.game(event);
+        }
+    }
     let items = items();
     if preview.opens(TradePreview::Loot) {
         loot(&news, &items);
