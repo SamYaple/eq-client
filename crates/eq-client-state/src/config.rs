@@ -14,15 +14,6 @@ pub enum ProjectionStyle {
     Orthographic,
 }
 
-/// Explicit one-shot validation using the normal typed command path.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ValidationAction {
-    /// Select the nearest visible rendered player.
-    TargetNearestPlayer,
-    /// Inspect the first genuine item link received in chat.
-    InspectFirstItem,
-}
-
 /// Microsoft's newer shader compiler (`dxcompiler.dll`), gzipped, as a released
 /// Windows client carries it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,8 +66,6 @@ pub struct ViewerConfig {
     /// How far spawns are drawn at most, in EQ units, where nearer than the
     /// scene's far plane; None draws them to the far plane.
     pub entity_distance: Option<f32>,
-    /// Optional read-only live validation action.
-    pub validation: Option<ValidationAction>,
     /// Optional key script driven through the normal input paths.
     pub script: Option<eq_client_script::Program>,
     /// Open the script workbench at launch without starting a scenario.

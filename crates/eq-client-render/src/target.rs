@@ -106,7 +106,7 @@ pub(super) fn spawn(commands: &mut Commands) {
 pub(super) fn input(
     scene: Scene,
     mut scripted: ResMut<ScenePointer>,
-    (mut attempted, mut native_keys): (Local<bool>, Local<keyboard::TargetKeys>),
+    mut native_keys: Local<keyboard::TargetKeys>,
     mut door_clicks: Local<DoorClicks>,
     mut world_drop: Local<world_drop::WorldDrop>,
     keys: super::keys::Keys,
@@ -183,30 +183,6 @@ pub(super) fn input(
     let invalid = online.world().target_stale() && !online.world().target().server_selected;
     let current = online.world().target().selected;
     let mut proposal = invalid.then_some(None);
-    if !*attempted
-        && settings
-            .is_some_and(|s| s.0.validation == Some(super::ValidationAction::TargetNearestPlayer))
-        && let Some(player) = online.world().player()
-    {
-        let origin = Vec3::from_array(eq_client_core::render_position(player.position));
-        let nearest = ids
-            .iter()
-            .filter_map(|id| {
-                let spawn = &online.world().spawns()[id].state;
-                if spawn.kind != SpawnKind::Player || *id == player.spawn_id {
-                    return None;
-                }
-                let position = Vec3::from_array(eq_client_core::render_position(spawn.position));
-                Some((*id, position.distance_squared(origin)))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, _)| id);
-        if let Some(id) = nearest {
-            *attempted = true;
-            proposal = Some(Some(id));
-            info!("One-shot target: selecting nearby player spawn {id}");
-        }
-    }
     // A script's scene click points with the script's pointer, never the
     // real one; the gates are the same (checklist 6.587).
     let request = scripted.request;

@@ -241,7 +241,7 @@ use eq_client_assets::characters::CharacterAsset;
 use eq_client_core::world_position;
 
 use eq_client_state::ViewerSettings;
-pub use eq_client_state::{PackedCompiler, ProjectionStyle, ValidationAction, ViewerConfig};
+pub use eq_client_state::{PackedCompiler, ProjectionStyle, ViewerConfig};
 pub use login::{Availability, Connection, LoginServer, Logins, Session, Worker};
 pub use preview::{Preview, SelectionCapture, SelectionPreview, TradePreview, WeatherPreview};
 
@@ -547,6 +547,9 @@ fn assemble(
     // The crash watchdog counts the window stuck when frames stop.
     .add_systems(Last, eq_client_crash::frame_drawn);
     schedule(&mut app);
+    if let Err(error) = eq_client_world::transforms::install(&mut app) {
+        warn!(%error, "Bevy's own transform system stays");
+    }
     features(&mut app);
     scene(&mut app);
     navigation::install(&mut app);

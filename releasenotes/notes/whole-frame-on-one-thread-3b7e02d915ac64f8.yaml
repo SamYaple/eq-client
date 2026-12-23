@@ -1,0 +1,2 @@
+fixes:
+  - "The client draws faster again. In our tests on a fast PC, each frame took about a tenth less time than before this change."

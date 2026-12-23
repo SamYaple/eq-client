@@ -30,7 +30,7 @@ use eq_client_core::{
     machine::DisplaySnapshot,
 };
 use eq_client_render::{
-    Preview, ProjectionStyle, Source, TradePreview, ValidationAction, ViewerConfig, WeatherPreview,
+    Preview, ProjectionStyle, Source, TradePreview, ViewerConfig, WeatherPreview,
     script::{Program, Step},
 };
 use eq_network::client::ServerProtocol;
@@ -192,18 +192,6 @@ struct Arguments {
         conflicts_with = "online"
     )]
     demo_weather: Option<DemoWeather>,
-
-    /// Select the nearest rendered player once, without moving or attacking.
-    #[arg(long)]
-    target_nearest_player_once: bool,
-
-    /// Inspect the first genuine item link received in chat once, for live validation.
-    #[arg(
-        long,
-        requires = "online",
-        conflicts_with = "target_nearest_player_once"
-    )]
-    inspect_first_chat_item_once: bool,
 
     /// Classic character model code for the offline preview (for example HUM or HUF).
     #[arg(long, default_value = "HUM")]
@@ -1143,13 +1131,6 @@ fn viewer_config(
         max_fps: arguments
             .max_fps
             .map(|cap| u16::try_from(cap.min(1000)).unwrap_or(1000)),
-        validation: if arguments.target_nearest_player_once {
-            Some(ValidationAction::TargetNearestPlayer)
-        } else if arguments.inspect_first_chat_item_once {
-            Some(ValidationAction::InspectFirstItem)
-        } else {
-            None
-        },
         script,
         script_follow,
         script_start_unfocused: arguments.script_background,

@@ -284,11 +284,9 @@ pub(super) fn spawn(commands: &mut Commands) {
 /// through the cache or the ordinary request for the active session.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn input(
-    settings: Res<super::ViewerSettings>,
     mut chat: ResMut<super::chat::ChatState>,
     mut typing: Option<ResMut<super::keys::Typing>>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
-    mut attempted: Local<bool>,
     (buttons, close): (
         crate::clicks::Clicks<ItemButton>,
         crate::clicks::Clicks<CloseItem>,
@@ -313,22 +311,6 @@ pub(super) fn input(
         state.spell = None;
     }
     state.observe(online.world(), real.now());
-    let automatic = if !*attempted
-        && settings.0.validation == Some(super::ValidationAction::InspectFirstItem)
-        && online.world().connected()
-    {
-        chat.history
-            .lines(eq_client_core::chat::ChatTab::All)
-            .into_iter()
-            .flat_map(|(_, line)| &line.message.item_links)
-            .find(|link| link.item_id != 0 && link.item_id != 0xfffff)
-            .cloned()
-    } else {
-        None
-    };
-    if automatic.is_some() {
-        *attempted = true;
-    }
     let shift =
         keys.is_some_and(|keys| keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]));
     for button in buttons.iter() {
@@ -347,11 +329,6 @@ pub(super) fn input(
         } else if let Err(reason) = state.inspect_link(&button.link, &online, &sender, real.now()) {
             chat.refuse(reason);
         }
-    }
-    if let Some(link) = automatic.as_ref()
-        && let Err(reason) = state.inspect_link(link, &online, &sender, real.now())
-    {
-        chat.refuse(reason);
     }
 }
 
