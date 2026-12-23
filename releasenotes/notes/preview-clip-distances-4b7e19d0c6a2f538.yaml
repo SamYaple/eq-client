@@ -1,0 +1,2 @@
+other:
+  - "`--demo-sky` now takes both of a zone's clip distances, `MIN_CLIP,MAX_CLIP`, after the fog, in place of the single `CLIP`. With only the greatest one, the fog of an offline preview came closer than in play at a Far Clip Plane setting below 100%."

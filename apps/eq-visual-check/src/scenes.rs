@@ -132,9 +132,10 @@ pub struct Sky {
     fog: [u8; 3],
     /// Where the fog begins and where it hides everything.
     fog_range: [f32; 2],
-    /// How far the zone's view reaches, where the original's fog ends.
+    /// The zone's least and greatest clip distance. The original's fog ends
+    /// between them, by the Far Clip Plane setting.
     #[serde(default)]
-    clip: Option<f32>,
+    clip: Option<[f32; 2]>,
 }
 
 impl Sky {
@@ -146,7 +147,7 @@ impl Sky {
             fog_range: [near, far],
             clip,
         } = self;
-        let clip = clip.map_or_else(String::new, |clip| format!(",{clip}"));
+        let clip = clip.map_or_else(String::new, |[min, max]| format!(",{min},{max}"));
         format!("{kind},{time_type},{red},{green},{blue},{near},{far}{clip}")
     }
 }
@@ -415,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_scene_lights_its_player_by_the_zones_sky() {
-        let sky = r#""sky": {"kind": 0, "time_type": 4, "fog": [0, 0, 30], "fog_range": [10, 800], "clip": 900}"#;
+        let sky = r#""sky": {"kind": 0, "time_type": 4, "fog": [0, 0, 30], "fog_range": [10, 800], "clip": [50, 900]}"#;
         let scene = |demo: &str| {
             file(&format!(
                 r#"{{"name": "a", "guards": "", "zone": "z", "demo": [{demo}], {sky}}}"#
@@ -426,7 +427,7 @@ mod tests {
             scenes
                 .arguments(&scenes.scenes[0])
                 .join(" ")
-                .ends_with(" --demo-player --demo-sky 0,4,0,0,30,10,800,900")
+                .ends_with(" --demo-player --demo-sky 0,4,0,0,30,10,800,50,900")
         );
         assert!(scene("").is_err());
     }
