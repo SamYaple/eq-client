@@ -42,6 +42,7 @@ use std::{
 
 mod questions;
 mod rest;
+mod still_pointer;
 
 /// The recordings and the small skin, made for these tests, beside the
 /// scenarios.

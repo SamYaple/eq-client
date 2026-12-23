@@ -1,11 +1,11 @@
 //! Shared world-input blocking using the renderer's visible UI geometry, and the
 //! one reader of the mouse wheel.
 use bevy::{
-    ecs::system::SystemParam,
+    ecs::{message::MessageCursor, system::SystemParam},
     input::mouse::{MouseScrollUnit, MouseWheel},
     prelude::*,
     ui::ComputedStackIndex,
-    window::PrimaryWindow,
+    window::{CursorMoved, PrimaryWindow, WindowEvent},
 };
 
 /// Pixels one wheel line scrolls.
@@ -72,6 +72,53 @@ impl Pointer<'_, '_> {
         };
         Some(Point { at, scripted })
     }
+}
+
+/// Gives the pointer its place back when it is over the window again without
+/// having moved.
+///
+/// Another window that opens over a resting pointer takes it from ours. Once
+/// that window is gone, winit tells that the pointer entered, but not where,
+/// because it is where it last was, and Bevy knows no place for it until it
+/// moves. Until then the wheel, hovering and tooltips would do nothing.
+fn come_back(
+    mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
+    mut events: ResMut<Messages<WindowEvent>>,
+    mut moves: MessageWriter<CursorMoved>,
+    mut read: Local<MessageCursor<WindowEvent>>,
+    mut last: Local<Option<Vec2>>,
+) {
+    let Ok((entity, mut window)) = windows.single_mut() else {
+        return;
+    };
+    let mut entered = false;
+    for event in read.read(&events) {
+        match event {
+            WindowEvent::CursorMoved(to) if to.window == entity => {
+                *last = Some(to.position);
+                entered = false;
+            }
+            WindowEvent::CursorEntered(at) if at.window == entity => entered = true,
+            WindowEvent::CursorLeft(left) if left.window == entity => entered = false,
+            _ => (),
+        }
+    }
+    let Some(position) = last.filter(|_| entered && window.physical_cursor_position().is_none())
+    else {
+        return;
+    };
+    let at = (position * window.scale_factor()).as_dvec2();
+    // Unmarked, because Bevy moves the player's mouse to a place written here.
+    window
+        .bypass_change_detection()
+        .set_physical_cursor_position(Some(at));
+    let back = CursorMoved {
+        window: entity,
+        position,
+        delta: None,
+    };
+    events.write(back.clone().into());
+    moves.write(back);
 }
 
 /// This frame's wheel turn and the one surface it belongs to.
@@ -151,13 +198,21 @@ pub(crate) fn wheel(
 /// Scrolls after everything that turns the wheel or takes the turn away: the
 /// wheel itself and a scrollbar's press.
 pub(crate) fn register(app: &mut App) {
-    app.add_systems(
-        Update,
-        scroll
-            .after(wheel)
-            .after(crate::skinned::scrollbar::scroll)
-            .in_set(crate::Stage::Typing),
-    );
+    app.add_message::<WindowEvent>()
+        .add_message::<CursorMoved>()
+        .add_systems(
+            PreUpdate,
+            come_back
+                .in_set(crate::InputPhase::Devices)
+                .before(crate::script::pointer::remember_pointer),
+        )
+        .add_systems(
+            Update,
+            scroll
+                .after(wheel)
+                .after(crate::skinned::scrollbar::scroll)
+                .in_set(crate::Stage::Typing),
+        );
 }
 
 /// Scrolls the surface the wheel turns, for every surface whose content

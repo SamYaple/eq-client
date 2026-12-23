@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    The mouse wheel, hovering and tooltips work right away after another
+    window, such as a notification, covered the resting mouse for a moment.
+    They did nothing until the mouse moved.
