@@ -1,0 +1,2 @@
+features:
+  - 'Set `enabled` to `true` in `Logs/eqlog.json` to write a second character log for tools that read JSON Lines. It starts with chat only, and you can add loot, combat, spell messages and more.'

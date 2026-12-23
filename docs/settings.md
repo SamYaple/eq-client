@@ -96,6 +96,76 @@ Map background opacity, plain/skin style and position lock use
 the [map's controls](controls.md#map); window coordinates remain in the normal
 window-layout file.
 
+## Structured character logs
+
+To keep a second log for tools, create `Logs/eqlog.json` in your EverQuest
+directory and restart the client. A file containing just `{"enabled":true}`
+turns on ordinary chat, including private tells. This example also records
+NPC speech, loot and combat and leaves private tells out of the JSON log.
+
+```json
+{
+  "enabled": true,
+  "tell": false,
+  "tell_echo": false,
+  "npc": true,
+  "loot": true,
+  "combat": true
+}
+```
+
+The [complete settings file](../crates/eq-client-render/src/logs/eqlog.json)
+shows all defaults. Each switch is independent. Omit a switch to keep its
+default. A missing file or `enabled: false` leaves JSON logging off. Invalid
+JSON, unknown keys or non-boolean values disable it with a warning.
+
+| Messages | Switches | Default when enabled |
+| --- | --- | --- |
+| Chat | `say`, `tell`, `tell_echo` (sent), `group`, `guild`, `raid`, `shout`, `auction`, `ooc`, `emote`, `channels` (named channels) | On |
+| Announcements and NPCs | `gm_say`, `broadcast`, `motd`, `guild_motd`, `npc` | Off |
+| Fighting | `combat`, `pet_combat`, `nearby_combat`, `deaths` | Off |
+| Spells | `casting`, `other_casting`, `healing` | Off |
+| Items and progress | `loot`, `trade`, `skills`, `faction`, `rewards`, `rolls` | Off |
+| Remaining messages | `system`, `unknown` (unrecognized channels) | Off |
+
+The character's `/log` switch controls both files. The JSON switches leave
+the normal text file alone. Each matching chat line appends one UTF-8 JSON
+object to `Logs/eqlog_<character>_<server>.jsonl` beside the `.txt` file.
+The client applies chat filters first. Messages that never reach chat, such
+as a status banner alone, have no record. A line has one category. For
+example, turning on `system` won't bring back a disabled loot message.
+
+### Reading the JSON lines
+
+Schema 1 has `type` set to `chat`. Use `category` for the switch that matched,
+`channel_name` for the chat channel and `event` for a more specific action
+when known. Each row has `character`, `server`, `zone`, `source`, `text`,
+a UTC write `timestamp` and a `message_id` in arrival order. Treat
+`session_id` as an opaque string when present. Several messages written
+together can have the same timestamp.
+
+* Speech can include `sender`, `target`, numeric `channel`, `language` and
+  `language_skill`. Named channels have `chat_channel` and `slot`. Item links
+  carry their own `item_id` and `text` in `item_links`.
+* Formatted server messages keep `string_id` and ordered `arguments`, each
+  with its own text and links. For `npc_say`, read `sender` and `speech.text`
+  directly, even if the translated sentence puts the speaker last.
+* A `loot_item` can have `item_name` without `item_id`. Only a link covering
+  the whole item supplies that ID. Use `self_loot` and `looter` to tell who
+  looted it.
+* A `damage` record can include `attacker`, `target`, `source_id`, `target_id`,
+  `damage_kind`, `outcome`, `amount` and `spell_id`. A dodge has no amount.
+  A spell description and a numeric damage line can describe the same hit.
+  Count damage from one source to avoid counting the hit twice.
+
+Fields that the game didn't supply can be absent or null. Plain text stays
+plain text. To list looted items without matching any English words, run
+this command on a log with `loot` enabled.
+
+```sh
+jq -c 'select(.event == "loot_item") | {character, self_loot, looter, item_id, item_name}' Logs/eqlog_Example_Blue.jsonl
+```
+
 ## Options layouts
 
 General uses the existing autosplit and presence commands and displays the received state. Allow Auto-Duck controls automatic crouching for low passages. Fast Item Destroy starts off. Enabling it skips the cursor **item** question and keeps the current item and session checks. Coins still require confirmation. Item Dropping uses the same saved choice as `/fastdrop`.

@@ -149,6 +149,7 @@ pub(super) fn poll_memorization(
 /// to reset itself.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Panels<'w> {
+    log: Option<ResMut<'w, crate::logs::ChatLog>>,
     lines: ResMut<'w, super::notices::Lines>,
     find_pc: Option<ResMut<'w, crate::raid::find_pc::Inbox>>,
     motion: ResMut<'w, super::motion::Controls>,
@@ -383,7 +384,7 @@ impl Panels<'_> {
                     eq_client_core::chat_filters::hidden_locally(&filters, generation, notice)
                 })
         }) {
-            self.tell(notice, messages, chat, now);
+            self.tell(notice, messages, chat, now, &changes.damage);
         }
     }
 
@@ -396,6 +397,7 @@ impl Panels<'_> {
         messages: Option<&hud::messages::Messages>,
         chat: &mut super::chat::ChatState,
         now: std::time::Instant,
+        damage: &[eq_client_core::combat::Damage],
     ) {
         use super::notices::Place;
         // A running script whose chat the pace held fails (6.523).
@@ -412,7 +414,13 @@ impl Panels<'_> {
                     // it, else the one its own words take.
                     let mut line = super::chat::system_line(said);
                     line.message_type = notice.message_type().or(line.message_type);
+                    let before = chat.history.revision();
                     chat.history.push(line);
+                    if chat.history.revision() != before
+                        && let Some(log) = self.log.as_deref_mut()
+                    {
+                        log.remember(&chat.history, notice, damage);
+                    }
                 }
                 Place::Status => self.lines.status.set(said.words.text),
             }
