@@ -7,6 +7,9 @@ use glam::{Vec2, Vec3};
 use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
 
+#[cfg(test)]
+mod tests;
+
 /// The most the floor may rise or fall over one unit: a stair.
 const STAIR: f32 = 2.5;
 /// How far a look along a way goes, and in what strides.
@@ -27,8 +30,9 @@ const SHOULDER: f32 = 1.5;
 /// The heights over the ground the way must be clear at.
 const KNEE: f32 = 2.2;
 const CHEST: f32 = 3.2;
-/// How much of the track stays behind the hunter, for smoothing.
-const BEHIND: usize = 8;
+/// How much of the track stays behind the hunter, for smoothing and to go back
+/// by.
+const BEHIND: usize = 40;
 /// Where on the track the hunter stands as it is laid anew.
 pub(super) const STANDS: f32 = 3.0;
 /// How far the creature keeps to its own way in once that is the track's, so
@@ -40,6 +44,10 @@ const OUTSIDE: u8 = 100;
 /// where each meets the stage, turned from that way.
 const WAYS_IN: [f32; 3] = [0.0, 0.6, 1.0];
 const GATES: [f32; 5] = [0.0, 0.52, -0.52, 0.93, -0.93];
+/// The strides in which a way round is looked for, and the most places it is
+/// looked for from: all of the largest stage is fewer.
+const ASIDE: f32 = 1.0;
+const SOUGHT: usize = 4000;
 
 /// The way `yaw` faces.
 pub(super) fn direction(yaw: f32) -> Vec3 {
@@ -109,6 +117,27 @@ impl Bounds<'_> {
     fn walk(&self, from: Vec3, to: Vec3, steep: f32) -> Option<Vec3> {
         walk(self.ground, from, to, steep)
             .filter(|to| self.stage.holds(*to, self.beyond) && self.stage.sees(self.ground, *to))
+    }
+
+    /// A straight walk in the camera's sight.
+    fn straight(&self, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
+        straight(self.ground, from, to)
+            .filter(|way| way.iter().all(|at| self.stage.sees(self.ground, *at)))
+    }
+
+    /// The way by these stops, from the last to the first, cut short wherever
+    /// a straight one leads on.
+    fn shortest(&self, stops: &[Vec3]) -> Vec<Vec3> {
+        let mut way = Vec::new();
+        let mut at = stops.len() - 1;
+        while at > 0 {
+            let on = (0..at).find_map(|to| Some((to, self.straight(stops[at], stops[to])?)));
+            // Points of a track are a step apart, whatever that step is.
+            let (to, on) = on.unwrap_or_else(|| (at - 1, vec![stops[at - 1]]));
+            way.extend(on);
+            at = to;
+        }
+        way
     }
 
     /// How far the way is clear from `from`, up to [`LOOK`].
@@ -310,61 +339,136 @@ impl Track {
                 GATES.map(|gate| (out(turned), out(turned + gate) * 0.93))
             })
         });
-        for (outward, gate) in gates {
-            let Some(gate) = bounds.floor(gate) else {
-                continue;
-            };
+        let ways = gates.filter_map(|(outward, gate)| {
+            let gate = bounds.floor(gate)?;
             let outward = bounds.stage.way(outward);
-            let Some(mut points) = outside(bounds, gate, outward, reach) else {
-                continue;
-            };
+            let mut points = outside(bounds, gate, outward, reach)?;
             points.reverse();
-            let meets = points.len();
             let mut on = Self::from(gate, wrapped(outward.x.atan2(outward.z) + PI), self.dice);
             on.pick_goal(bounds, gate);
             on.extend(bounds, 40.0);
-            // The hunter goes straight to where it passes nearest.
-            let mut passes: Vec<_> = (on.points.iter().copied().enumerate())
-                .take(30)
-                .map(|(index, point)| (point.distance_squared(hunter), index, point))
-                .collect();
-            passes.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let joined = passes.into_iter().step_by(3).find_map(|(_, index, point)| {
-                straight(bounds.ground, hunter, point)
-                    .filter(|way| way.iter().all(|at| bounds.stage.sees(bounds.ground, *at)))
-                    .map(|way| (index, way))
+            Some((points, on))
+        });
+        let mut closed = Vec::new();
+        let mut open = None;
+        for (points, on) in ways {
+            if let Some((index, way)) = on.joined(bounds, hunter) {
+                open = Some((points, on, index, way));
+                break;
+            }
+            closed.push((points, on));
+        }
+        let (mut points, mut on, index, mut way) = open.or_else(|| {
+            let (kept, index, way) = self.round(bounds, at, hunter, &closed)?;
+            let (points, on) = closed.swap_remove(kept);
+            Some((points, on, index, way))
+        })?;
+        // Its last point is where the ways meet.
+        way.pop();
+        let meets = points.len() + index;
+        points.extend(
+            on.points
+                .iter()
+                .take(index + 2 * usize::from(count(SHARED))),
+        );
+        on.points.drain(..index);
+        // Enough of where they stand to be worn to that place.
+        let stand = std::iter::repeat_n(stands, 2 * usize::from(count(STANDS)) + 1);
+        for point in way.into_iter().rev().chain(stand) {
+            on.points.push_front(point);
+        }
+        let at = length(
+            on.points
+                .iter()
+                .take_while(|at| **at != points[meets])
+                .count(),
+        );
+        on.entrance = Some(Entrance { points, meets, at });
+        *self = on;
+        Some(at - length(meets))
+    }
+
+    /// A way round for the hunter, who stands at `at`, to one of these tracks,
+    /// looked for ever farther from where they stand: which of them, which of
+    /// its points, and the way there. They may also go back by this track,
+    /// which leads out of wherever it led in.
+    fn round(
+        &self,
+        bounds: &Bounds,
+        at: f32,
+        hunter: Vec3,
+        tracks: &[(Vec<Vec3>, Self)],
+    ) -> Option<(usize, usize, Vec<Vec3>)> {
+        let mut trodden = self.points.iter().take(usize::from(count(at)) + 1).rev();
+        // Each place that can be come to, and which one from. The last they
+        // come to by going back is `back`.
+        let mut places = vec![(hunter, 0)];
+        let mut back = 0;
+        let known = |places: &[(Vec3, usize)], to: Vec3| {
+            (places.iter()).any(|(at, _)| at.distance_squared(to) < 0.5 * ASIDE * ASIDE)
+        };
+        let mut place = 0;
+        while place < SOUGHT
+            && let Some(&(from, _)) = places.get(place)
+        {
+            let met = tracks.iter().enumerate().find_map(|(kept, (_, on))| {
+                let points = on.points.iter().take(on.meetable()).enumerate();
+                let (index, point) = { points }.find(|(_, at)| at.distance(from) < ASIDE)?;
+                bounds.straight(from, *point)?;
+                Some((kept, index, *point))
             });
-            let Some((index, mut way)) = joined else {
-                continue;
-            };
-            // Its last point is where the ways meet.
-            way.pop();
-            if index + 12 > on.points.len() {
-                continue;
+            if let Some((kept, index, point)) = met {
+                let mut stops = vec![point, from];
+                while place != 0 {
+                    place = places[place].1;
+                    stops.push(places[place].0);
+                }
+                return Some((kept, index, bounds.shortest(&stops)));
             }
-            points.extend(
-                on.points
-                    .iter()
-                    .take(index + 2 * usize::from(count(SHARED))),
-            );
-            let meets = meets + index;
-            on.points.drain(..index);
-            // Enough of where they stand to be worn to that place.
-            let stand = std::iter::repeat_n(stands, 2 * usize::from(count(STANDS)) + 1);
-            for point in way.into_iter().rev().chain(stand) {
-                on.points.push_front(point);
+            if place == back
+                && let Some(at) = trodden.next()
+            {
+                back = places.len();
+                places.push((*at, place));
             }
-            let at = length(
-                on.points
-                    .iter()
-                    .take_while(|at| **at != points[meets])
-                    .count(),
-            );
-            on.entrance = Some(Entrance { points, meets, at });
-            *self = on;
-            return Some(at - length(meets));
+            for turn in 0..8_u8 {
+                let to = from + direction(f32::from(turn) * TAU / 8.0) * ASIDE;
+                if known(&places, to) {
+                    continue;
+                }
+                let way = bounds.straight(from, to);
+                if let Some(to) = way.and_then(|way| way.last().copied())
+                    && bounds.stage.holds(to, 0.0)
+                    // On a slope this may be a place they know, at its height.
+                    && !known(&places, to)
+                {
+                    places.push((to, place));
+                }
+            }
+            place += 1;
         }
         None
+    }
+
+    /// How many of its first points the hunter may come to it at, leaving
+    /// enough of it to run on.
+    fn meetable(&self) -> usize {
+        self.points.len().saturating_sub(11).min(30)
+    }
+
+    /// The straight way from `from` to where this track passes nearest, and
+    /// which of its points that is; None where none can be walked in sight, or
+    /// too little of the track is left there.
+    fn joined(&self, bounds: &Bounds, from: Vec3) -> Option<(usize, Vec<Vec3>)> {
+        let mut passes: Vec<_> = (self.points.iter().copied().enumerate())
+            .take(self.meetable())
+            .map(|(index, point)| (point.distance_squared(from), index, point))
+            .collect();
+        passes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        passes
+            .into_iter()
+            .step_by(3)
+            .find_map(|(_, index, point)| bounds.straight(from, point).map(|way| (index, way)))
     }
 
     /// Drops the track beyond `at`, to lay it on some other way.

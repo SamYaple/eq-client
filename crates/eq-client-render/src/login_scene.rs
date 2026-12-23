@@ -63,7 +63,8 @@ const BUILT_FRAMES: u8 = 6;
 /// The most frames the picture waits for the graphics programs, about ten
 /// seconds. One no surface here needs may never come.
 const BUILDING_FRAMES: u16 = 600;
-/// How many spots are tried before the picture stays.
+/// How many spots are tried before the picture stays, for a load, and for a
+/// next creature.
 const TRIES: usize = 4;
 
 /// The frames a second the scene is held to once it has shown it can keep
@@ -91,6 +92,8 @@ pub(crate) struct LoginScene {
     /// The scene could not be shown or kept up with, so this run doesn't
     /// try again.
     given_up: bool,
+    /// How many places were left because no other creature could come.
+    spent: usize,
     /// The latest load's number; an older load's result is dropped.
     job: u64,
     loading: Background<Result<Loaded, String>>,
@@ -247,6 +250,17 @@ impl LoginScene {
         self.stop = Arc::default();
         self.pace = Pace::default();
         placed
+    }
+
+    /// Leaves a place no other creature can come to for another, with the
+    /// picture between them; for the picture alone after a few.
+    fn move_on(&mut self) -> bool {
+        self.spent += 1;
+        if self.spent >= TRIES {
+            return self.give_up("no other creature could come");
+        }
+        info!("No other creature could come: the login scene moves on");
+        self.strike(Phase::Opening(FIRST_FRAMES))
     }
 
     /// Leaves the picture for the rest of the run.
@@ -629,7 +643,7 @@ pub(crate) fn run(
         Phase::Shown(_) => {
             if let Some(ground) = ground.as_ref().and_then(|ground| ground.0.as_ref())
                 && !next_creature(&mut commands, live, (&wanting.settings, ground), &mut scene)
-                && live.give_up("no other creature could come")
+                && live.move_on()
             {
                 leave(&mut commands, &front, &mut online, &mut scene);
             }

@@ -32,10 +32,10 @@ fn views(at: Vec3) -> impl Iterator<Item = Spot> {
     })
 }
 
-type Triangle = [[f32; 3]; 3];
+pub(super) type Triangle = [[f32; 3]; 3];
 
 /// A square of floor, `half` each way, at `height(x, z)` on its corners.
-fn floor(half: f32, height: impl Fn(f32, f32) -> f32) -> Vec<Triangle> {
+pub(super) fn floor(half: f32, height: impl Fn(f32, f32) -> f32) -> Vec<Triangle> {
     let corner = |x: f32, z: f32| [x, height(x, z), z];
     let (a, b, c, d) = (
         corner(-half, -half),
@@ -47,7 +47,7 @@ fn floor(half: f32, height: impl Fn(f32, f32) -> f32) -> Vec<Triangle> {
 }
 
 /// A wall between two corners, both faces solid.
-fn wall(from: [f32; 2], to: [f32; 2], top: f32) -> Vec<Triangle> {
+pub(super) fn wall(from: [f32; 2], to: [f32; 2], top: f32) -> Vec<Triangle> {
     let low = |[x, z]: [f32; 2]| [x, -5.0, z];
     let high = |[x, z]: [f32; 2]| [x, top, z];
     vec![
@@ -58,7 +58,7 @@ fn wall(from: [f32; 2], to: [f32; 2], top: f32) -> Vec<Triangle> {
     ]
 }
 
-fn world(triangles: Vec<Triangle>) -> CollisionWorld {
+pub(super) fn world(triangles: Vec<Triangle>) -> CollisionWorld {
     CollisionWorld::new(triangles).unwrap()
 }
 
@@ -308,9 +308,10 @@ fn both_run_about_whole_left_of_the_form_in_every_window() {
     // Each window's shape, and the share of it the form leaves clear.
     for (wide, free) in [(4.0 / 3.0, 0.58), (16.0 / 9.0, 0.65), (21.0 / 9.0, 0.83)] {
         let clear = Clear::left_of(free, wide, std::f32::consts::FRAC_PI_4);
-        for ground in [&plain, &slope] {
+        // With the ground in the middle of the picture, and at its foot.
+        for (ground, low) in [(&plain, 0.0), (&slope, 0.0), (&plain, 1.0), (&slope, 1.0)] {
             let mut chase = (views(Vec3::ZERO)
-                .find_map(|spot| Chase::new(ground, &spot, 2, PEOPLE, clear)))
+                .find_map(|spot| Chase::new(ground, &Spot { low, ..spot }, 2, PEOPLE, clear)))
             .unwrap();
             let (mut comes, mut least, mut most) = (false, Vec3::INFINITY, Vec3::NEG_INFINITY);
             for turn in 0..4500 {
@@ -333,6 +334,53 @@ fn both_run_about_whole_left_of_the_form_in_every_window() {
             }
             // They run all about it, not on one spot.
             assert!((most - least).x > free, "{least} to {most}");
+        }
+    }
+}
+
+#[test]
+fn a_camera_aimed_up_shows_the_same_ground_lower() {
+    let ground = world(floor(300.0, |_, _| 0.0));
+    for (wide, free) in [(4.0 / 3.0, 0.58), (16.0 / 9.0, 0.65), (21.0 / 9.0, 0.83)] {
+        let clear = Clear::left_of(free, wide, std::f32::consts::FRAC_PI_4);
+        let feet = [0.0, 0.5, 1.0].map(|low| {
+            let spot = Spot {
+                at: [0.0; 3],
+                pitch: 0.05,
+                low,
+                ..SPOTS[0]
+            };
+            let mut chase = Chase::new(&ground, &spot, 2, PEOPLE, clear).unwrap();
+            drawn(&chase.step(0.0, &ground), wide)[0].y
+        });
+        assert!(feet[1] < feet[0] - 0.1, "{feet:?}");
+        assert!(feet[2] < feet[1] - 0.1, "{feet:?}");
+    }
+}
+
+#[test]
+fn from_farther_off_creatures_still_come_in_from_outside() {
+    let ground = world(floor(300.0, |_, _| 0.0));
+    let spot = Spot {
+        at: [0.0; 3],
+        pitch: 0.05,
+        low: 1.0,
+        off: 100.0,
+        ..SPOTS[0]
+    };
+    for (wide, free) in [(4.0 / 3.0, 0.58), (16.0 / 9.0, 0.65), (21.0 / 9.0, 0.83)] {
+        let clear = Clear::left_of(free, wide, std::f32::consts::FRAC_PI_4);
+        let mut chase = Chase::new(&ground, &spot, 2, PEOPLE, clear).unwrap();
+        let mut frame = chase.step(0.0, &ground);
+        assert!(frame.eye.distance(Vec3::ZERO) > 95.0, "{}", frame.eye);
+        for _ in 0..3 {
+            while !frame.over {
+                frame = chase.step(FRAME, &ground);
+            }
+            assert!(chase.next(&ground, 3, PEOPLE));
+            frame = chase.step(0.0, &ground);
+            let feet = drawn(&frame, wide)[2];
+            assert!(feet.x.abs() > 1.0, "seen at {feet}");
         }
     }
 }
@@ -518,6 +566,51 @@ fn between_hedges_every_creature_still_comes_from_outside() {
                 }
             }
             assert!(fell > 5, "{wide} {half}: {fell}");
+        }
+    }
+}
+
+#[test]
+fn a_hunter_shut_in_by_fences_goes_round_them_to_the_next_creature() {
+    // A pen the camera sees over, with a gap in a corner of its right side.
+    let mut fenced = floor(300.0, |_, _| 0.0);
+    for (from, to) in [
+        ([-22.0, -2.0], [6.0, -2.0]),
+        ([-22.0, 10.0], [6.0, 10.0]),
+        ([-22.0, -2.0], [-22.0, 10.0]),
+        ([6.0, -2.0], [6.0, 5.0]),
+    ] {
+        fenced.extend(wall(from, to, 3.4));
+    }
+    let spot = Spot {
+        at: [0.0; 3],
+        bearing: 0.0,
+        pitch: 0.4,
+        ..SPOTS[0]
+    };
+    // On a plain, and on a hill that climbs steeply away from the camera.
+    for steep in [0.0, 0.8] {
+        let sheared = |corners: &Triangle| corners.map(|[x, y, z]| [x, y + steep * z, z]);
+        let ground = world(fenced.iter().map(sheared).collect());
+        for (wide, free) in [(16.0 / 9.0, 0.65), (21.0 / 9.0, 0.83)] {
+            let clear = Clear::left_of(free, wide, std::f32::consts::FRAC_PI_4);
+            for seed in 0..4 {
+                let mut chase = Chase::new(&ground, &spot, seed, PEOPLE, clear).unwrap();
+                let mut last = chase.step(0.0, &ground).hunter.feet;
+                let mut fell = 0;
+                for turn in 0..9000 {
+                    let frame = chase.step(FRAME, &ground);
+                    let moved = (frame.hunter.feet - last).with_y(0.0);
+                    assert!(moved.length() <= 34.0 * FRAME, "{turn}: moved {moved}");
+                    last = frame.hunter.feet;
+                    if frame.over {
+                        fell += 1;
+                        let came = chase.next(&ground, turn, PEOPLE);
+                        assert!(came, "{steep} {wide} {seed}: {turn}");
+                    }
+                }
+                assert!(fell > 7, "{steep} {wide} {seed}: {fell}");
+            }
         }
     }
 }

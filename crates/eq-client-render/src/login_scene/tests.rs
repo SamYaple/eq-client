@@ -624,10 +624,42 @@ fn a_creature_that_finds_no_way_in_leaves_its_turn_to_another() {
     assert!(quarry != last && (refused, creature) == (0, 2));
 }
 
+#[test]
+fn a_place_no_creature_can_come_to_is_left_for_another_a_few_times() {
+    for (spent, gives_up) in [(0, false), (TRIES - 1, true)] {
+        let mut app = shown();
+        app.world_mut()
+            .resource_mut::<ViewerSettings>()
+            .0
+            .eq_directory = Some(PathBuf::from("/nowhere"));
+        // Ground far from where the scene plays, so nothing leads into it.
+        let away = [[[9e3, 0.0, 9e3], [9e3, 0.0, 9.1e3], [9.1e3, 0.0, 9e3]]];
+        app.insert_resource(crate::Collision(CollisionWorld::new(away).ok()));
+        let last = cast(&mut app, 1);
+        let mut live = app.world_mut().resource_mut::<LoginScene>();
+        live.spent = spent;
+        let job = live.job;
+        let stage = live.stage().unwrap();
+        stage.ready = Some(last);
+        stage.refused = CREATURES.len() - 1;
+        stage.over = true;
+        frame(&mut app, 0.01);
+        assert_eq!(count::<Acting>(&mut app), 0);
+        let live = app.world().resource::<LoginScene>();
+        assert!(!live.shown());
+        assert_eq!((live.given_up, live.settled()), (gives_up, gives_up));
+        // Another place is read.
+        frame(&mut app, 0.01);
+        let live = app.world().resource::<LoginScene>();
+        assert_eq!(live.job, job + u64::from(!gives_up));
+    }
+}
+
 /// Plays every spot of the list on its own ground in three shapes of window.
-/// One that has no room there is passed over; at the others creatures of
-/// a person's width must always come in after the first. How often a giant
-/// spider does is printed.
+/// One that has no room there is passed over. At the others creatures of a
+/// person's width must keep coming in after the first: one that finds no way
+/// in leaves its turn to another, as in the scene, but the scene must never
+/// run out of them. How often one comes in is printed, a giant spider too.
 #[test]
 #[ignore = "requires EQ_PROBE_INSTALL with the zones of the login scene"]
 fn a_next_creature_can_come_from_outside_at_every_spot() {
@@ -645,18 +677,25 @@ fn a_next_creature_can_come_from_outside_at_every_spot() {
                     quarry,
                     across,
                 };
-                let (mut came, mut all) = (0, 0);
+                let (mut came, mut all, mut ran_out) = (0, 0, false);
                 for seed in 0..4 {
                     let Some(mut chase) = Chase::new(&ground, spot, seed, size, clear) else {
                         continue;
                     };
+                    let mut refused = 0;
                     for turn in 0..20_000 {
                         if chase.step(1.0 / 30.0, &ground).over {
                             all += 1;
-                            if !chase.next(&ground, seed + turn, size) {
+                            if chase.next(&ground, seed + turn, size) {
+                                came += 1;
+                                refused = 0;
+                                continue;
+                            }
+                            refused += 1;
+                            if refused == CREATURES.len() {
+                                ran_out = true;
                                 break;
                             }
-                            came += 1;
                         }
                     }
                 }
@@ -665,7 +704,7 @@ fn a_next_creature_can_come_from_outside_at_every_spot() {
                     number + 1,
                     spot.zone
                 );
-                if came < all && across < 5.0 {
+                if ran_out && across < 5.0 {
                     stuck.push((number + 1, spot.zone));
                 }
             }

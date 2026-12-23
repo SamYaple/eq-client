@@ -78,6 +78,8 @@ pub(super) struct Stage {
     /// How far it reaches along each, as an ellipse.
     half: Vec2,
     pitch: f32,
+    low: f32,
+    off: f32,
     /// Places round its edge, on the ground.
     rim: Vec<Vec3>,
     clear: Clear,
@@ -102,6 +104,8 @@ impl Stage {
             deep: away,
             half: Vec2::new(wide, wide * DEEP),
             pitch: spot.pitch,
+            low: spot.low.clamp(0.0, 1.0),
+            off: spot.off.clamp(NEAREST, FARTHEST),
             rim: Vec::new(),
             clear,
             eye: middle,
@@ -132,10 +136,10 @@ impl Stage {
     }
 
     /// Places the camera so that all of it is drawn in this part of the
-    /// window, no farther off than that takes.
+    /// window, no farther off than that and the spot take.
     pub(super) fn draw_in(&mut self, clear: Clear) {
         self.clear = clear;
-        let mut off = NEAREST;
+        let mut off = self.off;
         loop {
             let fits = self.stand(off);
             if fits || off >= FARTHEST {
@@ -146,7 +150,7 @@ impl Stage {
     }
 
     /// Stands the camera this far off, the stage in the middle of the clear
-    /// part. Gives whether all of it is in there.
+    /// part or `low` in it. Gives whether all of it is in there.
     fn stand(&mut self, off: f32) -> bool {
         let focus = self.middle + Vec3::Y * CHEST;
         let toward = self.deep * self.pitch.cos() - Vec3::Y * self.pitch.sin();
@@ -162,6 +166,8 @@ impl Stage {
                 return false;
             };
             aim += (low + high - least - most) / 2.0;
+            let spare = (high.y - low.y) - (most.y - least.y);
+            aim.y -= self.low * spare.max(0.0) / 2.0;
         }
         self.drawn().is_some_and(|(least, most)| {
             least.cmpge(low - 0.01).all() && most.cmple(high + 0.01).all()
