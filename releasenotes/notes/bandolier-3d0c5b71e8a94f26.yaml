@@ -1,0 +1,4 @@
+features:
+  - "On EQEmu servers you can keep four bandolier sets of weapons, shield, bow and ammunition, and swap between them. Press B, or choose Bandolier under Actions in the EQ menu, to save, use and delete sets, and to make a hotbutton for one. `/bandolier add`, `/bandolier delete` and `/bandolier activate` with a set's name do the same. Project 1999, Quarm and TAKP have no bandolier."
+fixes:
+  - "`/hotbutton` takes a name with punctuation in it, such as `/hotbutton Hi! /say hello`."

@@ -19,7 +19,7 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
             mouse,
             online,
             chat,
-            front,
+            front: _,
             menu,
             shown,
             observed,
@@ -128,11 +128,7 @@ pub(super) fn next(mut frame: Frame<'_, '_, '_>) {
         // opened, so a failed entry never leaves the menu open behind it.
         if !menu.open
             && let Some((ClickTarget::Toggle(key), id)) = entry_target(&step)
-            && !crate::windows::menu::lists(
-                id,
-                front.screen(&*online) == crate::login::Screen::World,
-                &*shown,
-            )
+            && !crate::windows::menu::lists(id, online, shown)
         {
             let reason = format!("the EQ menu does not list the {key} window");
             script.stop(&mut *keys, &mut *mouse, &reason);

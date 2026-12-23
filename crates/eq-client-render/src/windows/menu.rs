@@ -13,6 +13,7 @@ use eq_client_assets::{
 };
 
 use super::{Shown, Toggle, WindowId, pointer::TakesWheel};
+use crate::online::OnlineState;
 use crate::script::control::Bridge;
 use crate::theme::{self, Size};
 use rows::{Group, ROWS};
@@ -437,13 +438,16 @@ fn input(
 
 /// Whether the EQ menu shows an entry for this window now: what a script's
 /// `click window` can reach through it.
-pub(crate) fn lists(id: WindowId, in_world: bool, shown: &Shown) -> bool {
-    id.describe().toggle != Toggle::Never && available(id, in_world, shown)
+pub(crate) fn lists(id: WindowId, online: &OnlineState, shown: &Shown) -> bool {
+    id.describe().toggle != Toggle::Never && available(id, online, shown)
 }
 
-/// Windows are listed only in-world.
-fn available(id: WindowId, in_world: bool, shown: &Shown) -> bool {
-    in_world && (id.describe().toggle != Toggle::Hides || shown.is_open(id))
+/// Windows are listed only in-world, and the Bandolier only where the server
+/// has one, as the original's menu leaves it out elsewhere.
+fn available(id: WindowId, online: &OnlineState, shown: &Shown) -> bool {
+    online.shows_world()
+        && (id != WindowId::Bandolier || super::selector::has(id, online.world()))
+        && (id.describe().toggle != Toggle::Hides || shown.is_open(id))
 }
 
 /// Below movable HUD windows.
@@ -482,7 +486,7 @@ fn present(
     mut marks: Query<(&Mark, &mut Visibility)>,
 ) {
     let in_world = online.shows_world();
-    let listed = |id| available(id, in_world, &shown);
+    let listed = |id| available(id, &online, &shown);
     for (mut node, part) in &mut parts {
         node.show(match part {
             (Some(_), ..) | (_, Some(_), ..) => menu.open,

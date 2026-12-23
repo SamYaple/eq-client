@@ -771,6 +771,65 @@ fn perimeter_zero_size_caps_preserve_the_corner_anchor_without_drawing() {
 /// A long step's words lay over the next columns: they are cut where their
 /// own column ends.
 #[test]
+fn a_buttons_words_stand_in_the_middle_of_its_height() {
+    let (_, pixels) = fixture();
+    let mut app = app(1.0, pixels);
+    // Tall enough for its words to wrap, and one line high.
+    for (width, height) in [(40.0, 30.0), (50.0, 50.0), (90.0, 20.0)] {
+        let area = Area {
+            x: 7.0,
+            y: 11.0,
+            width,
+            height,
+        };
+        let button = eq_client_assets::sidl::Button {
+            id: None,
+            area,
+            placed: true,
+            anchors: None,
+            look: ButtonLook::default(),
+            checkbox: false,
+            text: Some("Add".into()),
+            text_color: None,
+            font: None,
+            decal: None,
+            decal_grid: None,
+            decal_area: None,
+            tooltip: None,
+        };
+        let drawn = app
+            .world_mut()
+            .run_system_once(move |mut commands: Commands| {
+                let site = Site {
+                    button: &button,
+                    area,
+                    owner: WindowId::Bandolier,
+                };
+                commands
+                    .spawn(at(area.x, area.y, width, height))
+                    .with_children(|inner| words_with(inner, &site, Color::WHITE, Name::new("w")))
+                    .id()
+            })
+            .unwrap();
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let words = world
+            .query_filtered::<Entity, With<Name>>()
+            .single(world)
+            .unwrap();
+        // No font is loaded, so the words have no size of their own; where
+        // their box puts them still shows.
+        let (button, words) = (bounds(world, drawn), bounds(world, words));
+        assert!(
+            (button.center().y - words.center().y).abs() <= 1.0,
+            "{width} by {height}: {words:?} in {button:?}"
+        );
+        world.entity_mut(drawn).despawn();
+    }
+}
+
+#[test]
 fn a_lists_words_are_cut_at_their_column() {
     let mut app = app(1.0, fixture().1);
     let row = app

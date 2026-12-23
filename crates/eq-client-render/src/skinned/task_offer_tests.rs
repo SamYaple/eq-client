@@ -101,6 +101,16 @@ pub(super) fn fixture(
     xml: &str,
     answers: bool,
 ) -> (App, mpsc::Receiver<ClientCommand>) {
+    drawn_fixture(window, xml, "<XML/>", answers)
+}
+
+/// As [`fixture`], with these pieces of artwork for the screen to name.
+pub(super) fn drawn_fixture(
+    window: &'static str,
+    xml: &str,
+    animations: &str,
+    answers: bool,
+) -> (App, mpsc::Receiver<ClientCommand>) {
     let mut app = crate::testing::app();
     let (sender, received) = mpsc::sync_channel(8);
     let directory = PathBuf::from("synthetic");
@@ -110,7 +120,7 @@ pub(super) fn fixture(
         .resource_mut::<crate::ViewerSettings>()
         .0
         .eq_directory = Some(directory.clone());
-    let library = Library::parse("<XML/>", "<XML/>").unwrap();
+    let library = Library::parse(animations, "<XML/>").unwrap();
     let mut screens = Screens::default();
     let key = (directory, "synthetic".to_owned());
     screens.libraries.insert(key.clone(), None);

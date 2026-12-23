@@ -118,6 +118,7 @@ impl Group {
                 (WindowId::CombatAbilities, "Combat Abilities"),
                 (WindowId::Target, "Target"),
                 (WindowId::Actions, "Hotbar"),
+                (WindowId::Bandolier, "Bandolier"),
                 (WindowId::ActionsWindow, "Actions Window"),
             ],
             Self::Character => &[

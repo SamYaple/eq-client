@@ -3,7 +3,7 @@
 //! ([`crate::chat::commands`]).
 use crate::chat::commands::SlashCommands;
 use crate::{
-    abilities, bazaar, cast_loot, chat_channels, combat, commands, contacts, corpses,
+    abilities, bandolier, bazaar, cast_loot, chat_channels, combat, commands, contacts, corpses,
     device_pixels, disciplines, emotes, face_pick, fastdrop, game_commands, guild, hud, inventory,
     languages, load_skin, local_settings, login, logs, map, motd, motion, music_player, names,
     net_stats, options_windows, output_file, pet, piloting, player_notes, raid, reports, safe_lock,
@@ -38,6 +38,7 @@ pub(crate) const fn all() -> SlashCommands {
             raid::details::command_line,
             guild::command_line,
             surname::command_line,
+            bandolier::command_line,
             languages::command_line,
             fastdrop::command_line,
             motd::command_line,

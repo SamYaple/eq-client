@@ -48,6 +48,15 @@ pub(crate) struct Queued {
 
 ask!(Queued, Replaces, WorldResets, AnyWorld);
 
+/// Asks for a hotbutton of this name that runs this line, as `/hotbutton`
+/// makes one: it goes on the cursor, and the chat says so.
+pub(crate) fn ask_button(asks: &mut Asks, name: &str, line: &str) {
+    asks.ask(Queued {
+        request: Request::HotButton(Some(HotButton::new(name, line))),
+        owner: None,
+    });
+}
+
 /// Stops the social that runs, and one asked for: the player departs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stop;

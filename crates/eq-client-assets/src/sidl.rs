@@ -266,9 +266,10 @@ pub struct Button {
     /// The official client's font number for its words, from 1 for the
     /// smallest, where the skin gives one.
     pub font: Option<u8>,
-    /// A picture on the button, such as a coin on a money button. None
-    /// where the skin names a grid animation ([`Self::decal_grid`]).
-    pub decal: Option<Piece>,
+    /// The pictures on the button, over its look, in each state: a coin on a
+    /// money button, or the box and the tick of some checkboxes. None where
+    /// the skin names none, or a grid animation ([`Self::decal_grid`]).
+    pub decal: Option<ButtonLook>,
     /// The grid animation the skin names as the button's picture, such as
     /// `A_DragItem` for a bag's icon or `BuffIcons` for a buff's: its sheets
     /// hold many pictures and the window picks one cell, so the sheet is
@@ -1149,7 +1150,22 @@ impl Library {
     /// A button's pictures in each state, from a `ButtonDrawTemplate` or a
     /// slider's `Thumb`.
     fn button_look(&self, look: Option<roxmltree::Node<'_, '_>>) -> ButtonLook {
-        let state = |name: &str| self.piece(look.and_then(|look| text_of(look, name)));
+        Self::states(|state| self.piece(look.and_then(|look| text_of(look, state))))
+    }
+
+    /// The still pictures over a button in each state (`NormalDecal` and the
+    /// rest), if it has any. A grid is no picture of its own.
+    fn decal_look(&self, look: roxmltree::Node<'_, '_>) -> Option<ButtonLook> {
+        let decals = Self::states(|state| {
+            let name = text_of(look, &format!("{state}Decal"))?;
+            (!self.grids.contains_key(name))
+                .then(|| self.piece(Some(name)))
+                .flatten()
+        });
+        (decals != ButtonLook::default()).then_some(decals)
+    }
+
+    fn states(state: impl Fn(&str) -> Option<Piece>) -> ButtonLook {
         ButtonLook {
             normal: state("Normal"),
             pressed: state("Pressed"),
@@ -1179,7 +1195,6 @@ impl Library {
             })
         };
         let look = child(node, "ButtonDrawTemplate");
-        let decal = look.and_then(|look| text_of(look, "NormalDecal"));
         Element::Button(Button {
             id: text_of(node, "ScreenID").map(str::to_owned),
             area: at(),
@@ -1190,10 +1205,9 @@ impl Library {
             text: text_of(node, "Text").map(str::to_owned),
             text_color: color(node, "TextColor"),
             font: number(node, "Font"),
-            decal: decal
-                .filter(|name| !self.grids.contains_key(*name))
-                .and_then(|name| self.piece(Some(name))),
-            decal_grid: decal
+            decal: look.and_then(|look| self.decal_look(look)),
+            decal_grid: look
+                .and_then(|look| text_of(look, "NormalDecal"))
                 .filter(|name| self.grids.contains_key(*name))
                 .map(str::to_owned),
             decal_area: child(node, "DecalSize").and_then(|size| {

@@ -124,7 +124,8 @@ pub(super) fn init_presentation(app: &mut App) {
 
 /// The state of every feature that registers itself as a plugin. The tests
 /// of the windows start from this state without the features' systems.
-const FEATURE_STATE: [fn(&mut App); 14] = [
+const FEATURE_STATE: [fn(&mut App); 16] = [
+    crate::bandolier::state,
     clicks::state,
     contacts::state,
     crate::corpses::state,
@@ -138,6 +139,7 @@ const FEATURE_STATE: [fn(&mut App); 14] = [
     surname::state,
     crate::task_journal::state,
     crate::task_offer::state,
+    crate::text_entry::state,
     training::state,
 ];
 
@@ -188,6 +190,8 @@ pub(super) fn features(app: &mut App) {
     app.add_plugins((
         crate::task_journal::TaskJournalPlugin,
         crate::task_offer::TaskOfferPlugin,
+        crate::bandolier::BandolierPlugin,
+        crate::text_entry::TextEntryPlugin,
     ));
     crate::alarm::install(app);
     crate::bazaar::install(app);

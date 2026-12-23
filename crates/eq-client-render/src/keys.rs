@@ -133,12 +133,16 @@ impl Act {
         self,
         messages: Option<&eq_client_state::messages::Messages>,
     ) -> String {
-        if self == Self::Toggle(WindowId::Compass)
-            && let Some(messages) = messages
-        {
-            return messages.text(3144, "Toggle Compass");
+        let official = match self {
+            Self::Toggle(WindowId::Compass) => Some(3144),
+            Self::Toggle(WindowId::Bandolier) => Some(9353),
+            _ => None,
+        };
+        let own = self.command();
+        match official.zip(messages) {
+            Some((id, messages)) => messages.text(id, &own),
+            None => own,
         }
-        self.command()
     }
 
     /// What the Options window's key list calls it.
@@ -495,6 +499,7 @@ const fn act_for(command: eq_client_assets::keys::Command) -> Option<Act> {
         Command::HotbarPage(page) if page < 10 => Act::HotbarPage(page),
         Command::ActionsWindow => Act::Toggle(WindowId::ActionsWindow),
         Command::AlternateAdvancement => Act::Toggle(WindowId::AlternateAdvancement),
+        Command::Bandolier => Act::Toggle(WindowId::Bandolier),
         Command::Who => Act::Line(KeyLine::Who),
         Command::InviteFollow => Act::Line(KeyLine::InviteFollow),
         Command::Disband => Act::Line(KeyLine::Disband),
@@ -832,6 +837,8 @@ pub(crate) enum Holder {
     FileName,
     /// The Friends window.
     Contacts,
+    /// The text entry window's box.
+    TextEntry,
     /// A read-only Bazaar search field.
     Bazaar,
     /// The spellbook's local search.
@@ -868,12 +875,13 @@ pub(crate) enum Keyboard {
 
 impl Keyboard {
     /// The boxes in the order they claim the keyboard.
-    const CLAIMS: [Holder; 17] = [
+    const CLAIMS: [Holder; 18] = [
         Holder::Raid,
         Holder::Alarm,
         Holder::Bazaar,
         Holder::Notes,
         Holder::FileName,
+        Holder::TextEntry,
         Holder::Social,
         Holder::Inspect,
         Holder::Script,
@@ -892,11 +900,12 @@ impl Keyboard {
     /// The boxes in the order they read their keys. Those of `CLAIMS` that
     /// are not here read them as they claim. The quantity window and the
     /// reports claim here, once the chat line has read its keys.
-    const READS: [Holder; 12] = [
+    const READS: [Holder; 13] = [
         Holder::MapLabel,
         Holder::Alarm,
         Holder::Notes,
         Holder::FileName,
+        Holder::TextEntry,
         Holder::Social,
         Holder::Script,
         Holder::SpellSearch,
@@ -949,6 +958,7 @@ impl Holders {
         Holder::Notes,
         Holder::FileName,
         Holder::Contacts,
+        Holder::TextEntry,
         Holder::Bazaar,
         Holder::SpellSearch,
         Holder::SpellSetName,
@@ -976,6 +986,7 @@ impl Holders {
         Holder::Alarm,
         Holder::Notes,
         Holder::Contacts,
+        Holder::TextEntry,
         Holder::Bazaar,
     ]);
 
@@ -993,6 +1004,7 @@ impl Holders {
         Holder::Alarm,
         Holder::Notes,
         Holder::Contacts,
+        Holder::TextEntry,
         Holder::SpellSearch,
         Holder::SpellSetName,
         Holder::Rebinding,

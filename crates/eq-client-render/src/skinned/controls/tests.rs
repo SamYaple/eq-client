@@ -327,7 +327,7 @@ fn only_the_controls_the_client_keeps_something_for_are_wired() {
 }
 
 /// Every list the client fills, by the window and the name the skin gives it.
-const LISTS: [(WindowId, &str); 29] = [
+const LISTS: [(WindowId, &str); 30] = [
     (WindowId::BazaarSearch, "BZR_ItemList"),
     (WindowId::Options, "OFP_FilterList"),
     (WindowId::Options, "OCP_ColorChooseList"),
@@ -351,6 +351,7 @@ const LISTS: [(WindowId, &str); 29] = [
     (WindowId::Story, "StoryList"),
     (WindowId::FileSelection, "FileList"),
     (WindowId::TaskOffer, "TaskList"),
+    (WindowId::Bandolier, "WeaponSetList"),
     (WindowId::TaskJournal, "TASK_TaskList"),
     (WindowId::TaskJournal, "TASK_TaskElementList"),
     (WindowId::TaskJournal, "QUEST_TaskList"),

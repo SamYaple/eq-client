@@ -57,6 +57,7 @@ mod attention;
 pub(crate) use eq_client_state::background;
 #[cfg(test)]
 mod assembly_tests;
+mod bandolier;
 mod bazaar;
 pub mod bench;
 mod book_delete;
@@ -210,6 +211,7 @@ mod targeted;
 mod task_journal;
 mod task_offer;
 mod task_words;
+mod text_entry;
 mod theme;
 mod tooltip;
 mod tracking;

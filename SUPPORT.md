@@ -267,8 +267,8 @@ cast requests, item/gem casts, strikes, ranged actions, independent inventory/bo
 work and existing Bard song rules keep their holds. Automatic looting, book-opening
 posture and saved spell-set automation keep their original behavior. Ordinary
 spellbook-slot Swap/Delete do not acquire a cast hold, independently of the
-option; gem Forget retains its pending-request checks. Bandolier has no client
-command/UI implementation here. Worker admission and local UI activity do not
+option; gem Forget retains its pending-request checks. A bandolier save or swap
+waits for no cast, as in the original. Worker admission and local UI activity do not
 establish server acceptance or that an ongoing cast survives an action; the
 attended P99 checks remain separate.
 

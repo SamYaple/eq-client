@@ -26,6 +26,8 @@ fn skin(id: WindowId) -> &'static dyn SkinWindow {
         WindowId::Tips => &crate::tips::Skin,
         WindowId::MusicPlayer => &crate::music_player::Skin,
         WindowId::FileSelection => &crate::file_window::Skin,
+        WindowId::TextEntry => &crate::text_entry::Skin,
+        WindowId::Bandolier => &crate::bandolier::Skin,
         WindowId::Friends => &crate::contacts::window::Skin,
         WindowId::BugReport | WindowId::Feedback => &crate::report_windows::Skin,
         WindowId::SocialEdit => &crate::socials::editor::Skin,

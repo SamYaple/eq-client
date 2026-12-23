@@ -210,6 +210,13 @@ Save and Apply are independent.
   Its key is `quest-journal`: `button quest-journal TASK_AbandonButton` asks
   before it removes the chosen entry, which `answer yes` or `answer no` settles,
   and `tab number` turns its pages.
+- `window bandolier` toggles the Bandolier window, and `button bandolier ScreenID`
+  presses its controls: `AddButton`, `UseButton`, `DeleteButton`, `MkHotButton`
+  and `AutoSwapButton`, and `WeaponSet_1` to `WeaponSet_4` for the rows of its
+  list. Add opens the text entry window, whose box has the keyboard: type the
+  name with `press(...)`, then press Enter or `button text-entry OK`.
+  `button text-entry Cancel` closes it. `slash("bandolier activate NAME")` needs
+  no window.
 - `training row`: a training row counted from 1; ordinary skills and languages
   share the installed trainer list.
 - `training_skill id` or `training_skill "name"`: the currently offered ordinary

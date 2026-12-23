@@ -45,6 +45,7 @@ defaults:
 | Spell gems / hotbuttons | Alt+1…8 / 1…0 | Alt+1…8 / 1…0 |
 | Map / Options | Backspace or M / Alt+O | Backspace or M (map fallback) / Alt+O |
 | Quest Journal | Alt+Q | Unbound |
+| Bandolier, where the server has one | B | Unbound |
 | Detached free camera / up / down | Unbound | Unbound |
 | Keyboard hotbar bind / clear | Unbound | Unbound |
 

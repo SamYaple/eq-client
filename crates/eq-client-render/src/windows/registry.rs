@@ -154,6 +154,11 @@ pub(crate) enum WindowId {
     MusicPlayer,
     /// The skin's file window, which the Music Player's Add and Save open.
     FileSelection,
+    /// The skin's text entry window: one line another window asks for, such
+    /// as a bandolier set's name.
+    TextEntry,
+    /// The skin's Bandolier window: the four saved sets of weapons.
+    Bandolier,
     /// The compass showing the player’s current heading.
     Compass,
     /// The corner EQ menu that opens the other windows.
@@ -457,7 +462,7 @@ impl WindowId {
     /// Every singleton window, in the order the selector lists the toggled ones.
     /// Bags are left out: there is one for each slot that can hold a bag
     /// (see [`WindowId::bags`]), and none of them is toggled.
-    pub(crate) const ALL: [Self; 66] = [
+    pub(crate) const ALL: [Self; 68] = [
         Self::Status,
         Self::Target,
         Self::Player,
@@ -518,6 +523,8 @@ impl WindowId {
         Self::PlayerNotes,
         Self::MusicPlayer,
         Self::FileSelection,
+        Self::TextEntry,
+        Self::Bandolier,
         Self::Compass,
         Self::Selector,
         Self::CharacterSelect,
@@ -574,6 +581,8 @@ impl WindowId {
                 | Self::PlayerNotes
                 | Self::MusicPlayer
                 | Self::FileSelection
+                | Self::TextEntry
+                | Self::Bandolier
                 | Self::WorldContainer
                 | Self::Compass
                 | Self::Map
@@ -655,6 +664,8 @@ impl WindowId {
             Self::PlayerNotes => Some("PlayerNotesWindow"),
             Self::MusicPlayer => Some("MusicPlayerWnd"),
             Self::FileSelection => Some("FileSelectionWnd"),
+            Self::TextEntry => Some("TextEntryWnd"),
+            Self::Bandolier => Some("BandolierWnd"),
             Self::Selector => Some("SelectorWindow"),
             Self::CharacterSelect => Some("CharacterSelectWindow"),
             Self::Status
@@ -761,6 +772,8 @@ impl WindowId {
             Self::PlayerNotes => "player-notes",
             Self::MusicPlayer => "music-player",
             Self::FileSelection => "file-selection",
+            Self::TextEntry => "text-entry",
+            Self::Bandolier => "bandolier",
             Self::Selector => "selector",
             Self::CharacterSelect => "character-select",
             Self::Scripts => "scripts",
@@ -1162,6 +1175,9 @@ impl WindowId {
             // Where the skin places it (EQUI_FileSelectionWnd.xml); the
             // Music Player's Add and Save open it, so its Show is not kept.
             Self::FileSelection => floating("", Placement::TopLeft(300.0, 120.0), false, &[]),
+            // Where the skin places them.
+            Self::TextEntry => floating("", Placement::TopLeft(260.0, 180.0), false, &[]),
+            Self::Bandolier => floating("BANDOLIER", Placement::TopLeft(196.0, 50.0), true, &[]),
             // Where the skin places it (EQUI_TipWnd.xml); the program
             // offers it, so its Show is not kept (mask 0xfffffeff, read
             // eq-1dl).

@@ -9,6 +9,7 @@ use super::{
 };
 use eq_network_game::abilities::AbilityAnswer;
 use eq_network_game::alternate_advancement::AdvancementAnswer;
+use eq_network_game::bandolier::BandolierAnswer;
 use eq_network_game::boats::BoatAnswer;
 use eq_network_game::books::ReadAnswer;
 use eq_network_game::chat::ChatAnswer;
@@ -299,6 +300,32 @@ impl ClientWorld {
                 news.notices.push(Notice::ReadRefused(reason.clone()));
             }
         }
+    }
+
+    /// The bandolier sets, whole, as the session has them now. It first tells
+    /// them with the zone entry, before the connection.
+    pub(super) fn bandolier_told(&mut self, told: crate::bandolier::Bandolier, news: &mut Changes) {
+        if let Some(why) = self.out_of_zone_entry() {
+            news.ignore(why);
+        } else {
+            self.bandolier = told;
+        }
+    }
+
+    /// A save, clear or swap of a bandolier set the session refused.
+    pub(super) fn bandolier_answer(
+        &mut self,
+        answer: &Admitted<BandolierAnswer>,
+        news: &mut Changes,
+    ) {
+        let Some(BandolierAnswer::Refused { reason, string_id }) = self.admitted(answer, news)
+        else {
+            return;
+        };
+        news.notices.push(Notice::BandolierRefused {
+            reason: reason.clone(),
+            string_id: *string_id,
+        });
     }
 
     /// The tasks an NPC offers, the journal, and a task request the session
@@ -1132,15 +1159,15 @@ impl ClientWorld {
                 }
             }
             ZoningAnswer::LineZones { zones, pads } => {
-                if self.accepts_zone_entry_news() {
+                if let Some(why) = self.out_of_zone_entry() {
+                    news.ignore(why);
+                } else {
                     let lines = &mut self.zone.line_zones;
                     if lines.destinations != *zones || lines.pads != *pads {
                         lines.destinations.clone_from(zones);
                         lines.pads.clone_from(pads);
                         lines.revision = lines.revision.wrapping_add(1);
                     }
-                } else {
-                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
                 }
             }
         }

@@ -21,6 +21,7 @@ Toggle(TaskJournal)
 Toggle(Map)
 Toggle(Story)
 Toggle(MusicPlayer)
+Toggle(Bandolier)
 Toggle(Compass)
 Toggle(Selector)
 Fullscreen

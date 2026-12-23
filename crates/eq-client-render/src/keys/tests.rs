@@ -460,7 +460,7 @@ fn a_safe_lock_holds_only_the_keys_that_need_the_player_able_to_act() {
 
 /// Every box, with its place in the set. The match has no wildcard, so a
 /// new [`Holder`] cannot be left out of these tests.
-const HOLDERS: [Holder; 20] = [
+const HOLDERS: [Holder; 21] = [
     Holder::Quantity,
     Holder::Login,
     Holder::MapSearch,
@@ -472,6 +472,7 @@ const HOLDERS: [Holder; 20] = [
     Holder::Notes,
     Holder::FileName,
     Holder::Contacts,
+    Holder::TextEntry,
     Holder::Bazaar,
     Holder::SpellSearch,
     Holder::SpellSetName,
@@ -496,15 +497,16 @@ const fn place(field: Holder) -> usize {
         Holder::Notes => 8,
         Holder::FileName => 9,
         Holder::Contacts => 10,
-        Holder::Bazaar => 11,
-        Holder::SpellSearch => 12,
-        Holder::SpellSetName => 13,
-        Holder::GuildNote => 14,
-        Holder::Rebinding => 15,
-        Holder::Script => 16,
-        Holder::Inspect => 17,
-        Holder::Raid => 18,
-        Holder::CharacterCreate => 19,
+        Holder::TextEntry => 11,
+        Holder::Bazaar => 12,
+        Holder::SpellSearch => 13,
+        Holder::SpellSetName => 14,
+        Holder::GuildNote => 15,
+        Holder::Rebinding => 16,
+        Holder::Script => 17,
+        Holder::Inspect => 18,
+        Holder::Raid => 19,
+        Holder::CharacterCreate => 20,
     }
 }
 
@@ -538,7 +540,7 @@ fn every_box_takes_the_keyboard_from_the_game_and_from_the_chat_line_alone() {
 }
 
 #[test]
-fn the_chat_drops_the_keys_of_the_same_ten_boxes() {
+fn the_chat_drops_the_keys_of_the_same_boxes() {
     let kept: Vec<_> = HOLDERS
         .into_iter()
         .filter(|field| holding(*field).any(Holders::KEEP_KEYS_FROM_CHAT))
@@ -555,6 +557,7 @@ fn the_chat_drops_the_keys_of_the_same_ten_boxes() {
             Holder::Alarm,
             Holder::Notes,
             Holder::Contacts,
+            Holder::TextEntry,
             Holder::Bazaar,
         ]
     );

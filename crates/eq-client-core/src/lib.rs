@@ -5,6 +5,7 @@ pub use eq_client_axes as axes;
 pub mod alternate_advancement;
 pub mod atlas;
 pub mod atomic_file;
+pub mod bandolier;
 pub mod breath;
 pub mod buffs;
 pub mod camp;

@@ -526,11 +526,44 @@ fn a_decal_naming_a_grid_animation_draws_none_of_its_sheet() {
         panic!("a button")
     };
     assert_eq!(
-        money.decal.as_ref().map(|piece| piece.texture.as_str()),
+        money
+            .decal
+            .as_ref()
+            .and_then(|look| look.normal.as_ref())
+            .map(|piece| piece.texture.as_str()),
         Some("coin.tga"),
         "a still picture stays the button's decal"
     );
     assert_eq!(money.decal_grid, None);
+}
+
+#[test]
+fn a_button_has_a_decal_for_each_state_the_skin_names() {
+    // The bandolier window's Auto Swap box: no look of its own, a box and a
+    // tick as decals.
+    let window = r#"<XML><Button item="Auto"><Style_Checkbox>true</Style_Checkbox>
+            <ButtonDrawTemplate><NormalDecal>A_Back</NormalDecal>
+                <PressedDecal>A_Fill</PressedDecal>
+                <PressedFlybyDecal>A_Missing</PressedFlybyDecal></ButtonDrawTemplate>
+        </Button><Button item="Plain"/>
+        <Screen item="Box"><Pieces>Auto</Pieces><Pieces>Plain</Pieces></Screen></XML>"#;
+    let library = Library::parse(ANIMATIONS, "<XML/>").unwrap();
+    let screen = library.screen(window, "Box").unwrap();
+    let Element::Button(auto) = &screen.pieces[0].1 else {
+        panic!("a button")
+    };
+    assert_eq!(auto.look, ButtonLook::default());
+    let decal = auto.decal.as_ref().unwrap();
+    let top = |piece: &Option<Piece>| piece.as_ref().map(|piece| piece.y);
+    assert_eq!(
+        (top(&decal.normal), top(&decal.pressed)),
+        (Some(7), Some(18))
+    );
+    assert!(decal.flyby.is_none() && decal.disabled.is_none() && decal.pressed_flyby.is_none());
+    let Element::Button(plain) = &screen.pieces[1].1 else {
+        panic!("a button")
+    };
+    assert_eq!(plain.decal, None);
 }
 
 #[test]
@@ -987,7 +1020,8 @@ fn pages_hold_slots_and_windows_within_windows() {
     let Element::Button(money) = &screen.pieces[1].1 else {
         panic!("a button")
     };
-    assert_eq!(money.decal.as_ref().unwrap().texture, "frame.tga");
+    let coin = money.decal.as_ref().unwrap().normal.as_ref().unwrap();
+    assert_eq!(coin.texture, "frame.tga");
     assert_eq!(
         money.decal_area,
         Some(Area {

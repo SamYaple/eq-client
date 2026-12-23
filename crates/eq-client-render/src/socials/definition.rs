@@ -222,9 +222,14 @@ impl Catalog {
     /// Writes `/hotbutton`'s social: into the one of the same name, letter
     /// case aside, its first line only, as the program writes only line 1
     /// there; or else into a new one. Gives the social's ID.
+    ///
+    /// A name `/social` can't say, such as one with spaces, is kept as the
+    /// social editor keeps it.
     pub(super) fn hot_button(&mut self, asked: &HotButton) -> Result<u32, HotButtonRefusal> {
         let invalid = HotButtonRefusal::Invalid;
-        validate_name(&asked.name).map_err(invalid)?;
+        if asked.name.is_empty() || asked.name.chars().any(char::is_control) {
+            return Err(invalid("A hotbutton needs a name".into()));
+        }
         Line::parse(&asked.text).map_err(invalid)?;
         if let Some(id) = self.named(&asked.name) {
             let entry = self.entries.get_mut(&id).expect("named gives a held ID");
@@ -235,9 +240,24 @@ impl Catalog {
         if self.entries.len() >= MAX_SOCIALS {
             return Err(HotButtonRefusal::Full);
         }
-        let mut social =
-            Definition::new(&asked.name, std::iter::once(asked.text.clone())).map_err(invalid)?;
-        social.color = Some(asked.color);
+        let social = if validate_name(&asked.name).is_ok() {
+            let line = std::iter::once(asked.text.clone());
+            Definition {
+                color: Some(asked.color),
+                ..Definition::new(&asked.name, line).map_err(invalid)?
+            }
+        } else {
+            let mut lines = vec![String::new(); MAX_LINES];
+            lines[0].clone_from(&asked.text);
+            Definition {
+                slot: None,
+                name: asked.name.clone(),
+                lines,
+                imported: false,
+                edited: true,
+                color: Some(asked.color),
+            }
+        };
         self.set(social).map_err(invalid)?;
         Ok(self.named(&asked.name).expect("the social was just set"))
     }
@@ -385,6 +405,16 @@ const HOT_BUTTON_NAME: usize = 15;
 const HOT_BUTTON_TEXT: usize = 255;
 
 impl HotButton {
+    /// A button of this name whose one line is `text`, each cut to what the
+    /// program keeps, in the first colour.
+    pub(crate) fn new(name: &str, text: &str) -> Self {
+        Self {
+            name: name.chars().take(HOT_BUTTON_NAME).collect(),
+            text: cut(text, HOT_BUTTON_TEXT).to_owned(),
+            color: 0,
+        }
+    }
+
     /// None when no name is given, for the help lines.
     fn parse(words: &str) -> Option<Self> {
         let words = words.trim();
@@ -561,6 +591,16 @@ mod tests {
         let new = catalog.hot_button(&asked("Rest", "/sit")).unwrap();
         assert_ne!(new, id);
         assert_eq!(catalog.entries[&new].lines, ["/sit"]);
+        // A name with spaces is kept, through its file too.
+        let line = "/bandolier Activate \"Sword and board\"";
+        let spaced = HotButton::new("Sword and board", line);
+        let id = catalog.hot_button(&spaced).unwrap();
+        let read = Catalog::read(&catalog.text()).unwrap();
+        assert_eq!(read.entries[&id].name, "Sword and board");
+        let program = read.entries[&id].program().unwrap();
+        assert_eq!(program.len(), 1);
+        assert_eq!(program[0].command.as_deref(), Some(line));
+        assert_eq!(catalog.hot_button(&spaced), Ok(id));
         assert!(matches!(
             catalog.hot_button(&asked("Bad", "say hi")),
             Err(HotButtonRefusal::Invalid(_))

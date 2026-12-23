@@ -722,6 +722,12 @@ impl ClientWorld {
         &self.task_journal
     }
 
+    /// The player's bandolier sets, as the session last told them.
+    #[must_use]
+    pub const fn bandolier(&self) -> &crate::bandolier::Bandolier {
+        &self.bandolier
+    }
+
     /// The supported window for the current reading text.
     #[must_use]
     pub fn reading_window(&self) -> Option<crate::books::ReadingWindow> {

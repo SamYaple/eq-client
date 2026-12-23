@@ -523,6 +523,32 @@ The original Titanium client keeps spells and items on hold after a beg or a
 pick pocket until the answer comes, however long that takes. This client ends
 that hold after 10 seconds.
 
+## Bandolier
+
+A bandolier set is a name and what you wore in your primary, secondary, range
+and ammo slots when you saved it. An EQEmu server keeps four for each
+character. P99, Quarm and TAKP have no bandolier: there the key does nothing,
+the EQ menu doesn't list the window, and `/bandolier` says so.
+
+- B, or Bandolier under Actions in the EQ menu, opens the window. Add asks for
+  a name and saves what you wear now into the highlighted row, over what was
+  there, unless another set already has exactly that name. Use swaps to the
+  highlighted set, and Delete empties it without asking.
+- While Auto Swap is checked, picking a row swaps to it at once. The choice is
+  kept for each character.
+- The four pictures are the highlighted set's items: green for one you carry,
+  red for one you don't, white for an empty place. Point at one for its name.
+- The last button puts a hotbutton for the set on your cursor.
+- `/bandolier add NAME`, `/bandolier delete NAME` and `/bandolier activate NAME`
+  do the same without the window. Put a name with spaces in quotes, as in
+  `/bandolier activate "Sword and board"`. `add` saves over the set of exactly
+  that name, or into the first empty one.
+
+A swap waits for no cast, trade or merchant. What it takes off goes back to
+your packs, and to your cursor when they are full. With no room at all, nothing
+moves and the chat says so. An item of the set that you no longer have leaves
+its slot empty.
+
 ## Inventory and banking
 
 Inventory shows equipment, carried slots and bags together. A bag and its
@@ -552,6 +578,8 @@ until the last one closes. You can still close or open it yourself meanwhile.
   Remove asks before it drops one, and its progress is lost. Every finished
   one is marked Q, as in the Titanium program: the server's list of them does
   not say which were tasks.
+- On an EQEmu server, the bandolier keeps four sets of what you hold in your
+  primary, secondary, range and ammo slots. See [Bandolier](#bandolier).
 - Right-click a note or book to request its text where reading is offered;
   the reading window opens when the server replies. A right-button tap on a
   worn or top-level carried item uses its click effect where available, on the

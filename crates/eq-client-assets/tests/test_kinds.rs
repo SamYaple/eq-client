@@ -11,7 +11,7 @@ struct Counts {
 }
 
 const CEILINGS: Counts = Counts {
-    apps: 267,
+    apps: 268,
     sleeps: 16,
     ignored: 122,
     deep: 0,

@@ -47,12 +47,19 @@ impl Gate {
     }
 }
 
+/// Whether the world has what the window is for. No button, key or command
+/// opens one it lacks.
+pub(super) fn has(target: WindowId, world: &ClientWorld) -> bool {
+    match target {
+        WindowId::AlternateAdvancement => crate::outbox::aa_window_available(world),
+        WindowId::Bandolier => world.can(eq_client_core::Capability::Bandoliers),
+        _ => true,
+    }
+}
+
 /// Other selector entries keep their ordinary availability.
 pub(super) fn allowed(target: WindowId, world: &ClientWorld) -> bool {
-    if target == WindowId::AlternateAdvancement {
-        return crate::outbox::aa_window_available(world);
-    }
-    Gate::for_target(target).is_none_or(|gate| gate.offered(world))
+    has(target, world) && Gate::for_target(target).is_none_or(|gate| gate.offered(world))
 }
 
 /// The window a selector button opens and closes.

@@ -372,8 +372,7 @@ pub(crate) fn toggle(
     let typed = asks.take::<Toggled>().map(|Toggled(id)| id);
     let pressed = WindowId::ALL.into_iter().filter(|id| {
         id.describe().toggle != Toggle::Never
-            && (*id != WindowId::AlternateAdvancement
-                || crate::outbox::aa_window_available(online.world()))
+            && super::selector::has(*id, online.world())
             && (keys.pressed(crate::keys::Act::Toggle(*id))
                 || typed == Some(*id)
                 || buttons

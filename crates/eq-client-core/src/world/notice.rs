@@ -563,6 +563,13 @@ pub enum Notice {
     ReadRefused(String),
     /// A task request was not sent, and why, in the session's words.
     TaskRefused(String),
+    /// A bandolier set was not saved, cleared or swapped to.
+    BandolierRefused {
+        /// Why, in the session's words.
+        reason: String,
+        /// The program's string for it, where it has one.
+        string_id: Option<u32>,
+    },
     /// A step of a task the player holds ended, or the task did.
     TaskEnded {
         /// The task's title.

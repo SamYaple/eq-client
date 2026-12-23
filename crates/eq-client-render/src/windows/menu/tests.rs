@@ -269,15 +269,47 @@ fn the_button_and_its_menu_show_only_in_a_world() {
 #[test]
 fn windows_are_listed_only_in_a_world() {
     let shown = Shown::default();
+    let outside = OnlineState::new(true);
+    let mut inside = OnlineState::new(true);
+    crate::online::testing::admit(&mut inside, 1, crate::online::testing::player(7));
     assert!(!shown.displayed(WindowId::Scripts));
-    assert!(!available(WindowId::Scripts, false, &shown));
-    assert!(available(WindowId::Scripts, true, &shown));
-    assert!(!available(WindowId::Map, false, &shown));
-    assert!(available(WindowId::Map, true, &shown));
+    assert!(!available(WindowId::Scripts, &outside, &shown));
+    assert!(available(WindowId::Scripts, &inside, &shown));
+    assert!(!available(WindowId::Map, &outside, &shown));
+    assert!(available(WindowId::Map, &inside, &shown));
     // The pet window is listed with no pet; one something else opens
     // is listed only while it is open.
-    assert!(available(WindowId::PetInfo, true, &shown));
-    assert!(!available(WindowId::ShortEffects, true, &shown));
+    assert!(available(WindowId::PetInfo, &inside, &shown));
+    assert!(!available(WindowId::ShortEffects, &inside, &shown));
+}
+
+#[test]
+fn the_bandolier_is_listed_and_opened_only_where_the_server_has_one() {
+    let mut app = crate::testing::app();
+    app.add_systems(Update, super::super::stack::toggle);
+    let id = WindowId::Bandolier;
+    let press = |app: &mut App| {
+        aa_key(app, KeyCode::KeyB);
+        app.world().resource::<Shown>().displayed(id)
+    };
+    let listed = |app: &App| {
+        lists(
+            id,
+            app.world().resource::<OnlineState>(),
+            app.world().resource::<Shown>(),
+        )
+    };
+    aa_enter(&mut app, 7, None, None, false);
+    app.update();
+    assert!(!listed(&app) && !press(&mut app));
+    crate::online::testing::admit(
+        &mut app.world_mut().resource_mut::<OnlineState>(),
+        8,
+        crate::online::testing::player(7),
+    );
+    app.update();
+    assert!(listed(&app) && press(&mut app));
+    assert!(!press(&mut app), "the key closes it again");
 }
 
 /// Minimal laid-out controls using the real driver, release click rule,
@@ -800,8 +832,19 @@ fn advanced_display_is_listed_and_toggles_from_menu_keys_and_typed_requests() {
     aa_enter(&mut app, 7, None, None, false);
     app.update();
     let id = WindowId::AdvancedDisplay;
-    assert!(lists(id, true, app.world().resource::<Shown>()));
-    assert!(!lists(id, false, app.world().resource::<Shown>()));
+    let listed = |app: &App, id| {
+        lists(
+            id,
+            app.world().resource::<OnlineState>(),
+            app.world().resource::<Shown>(),
+        )
+    };
+    assert!(listed(&app, id));
+    assert!(!lists(
+        id,
+        &OnlineState::new(true),
+        app.world().resource::<Shown>()
+    ));
     let entries: Vec<_> = app
         .world_mut()
         .query::<(Entity, &Entry)>()
@@ -835,7 +878,7 @@ fn advanced_display_is_listed_and_toggles_from_menu_keys_and_typed_requests() {
     app.update();
     assert!(!app.world().resource::<Shown>().displayed(id));
     for never in [WindowId::Training, WindowId::CastBar] {
-        assert!(!lists(never, true, app.world().resource::<Shown>()));
+        assert!(!listed(&app, never));
         assert!(!entries.iter().any(|(_, id)| *id == never));
         app.world_mut()
             .resource_mut::<eq_client_state::asks::Asks>()

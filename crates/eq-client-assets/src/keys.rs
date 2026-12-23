@@ -139,6 +139,8 @@ pub enum Command {
     ActionsWindow,
     /// Opens or closes Alternate Advancement (164).
     AlternateAdvancement,
+    /// Opens or closes the Bandolier window (225, `TOGGLE_BANDOLIER`).
+    Bandolier,
     /// `/rtarget`: targets whoever last sent a tell (166).
     ReplyTarget,
     /// `/stopcast` (217, the handler 0x46a75a).
@@ -478,7 +480,7 @@ pub const TITANIUM: &[DefaultKey] = &[
     reserved(218, false, 0x2f, 1),
     reserved(219, false, 0x14, 2),
     reserved(224, false, 0x19, 2),
-    reserved(225, false, 0x30, 0),
+    primary(Command::Bandolier, 0x30), // 225: B
     reserved(232, false, 0x21, 0),
     reserved(233, false, 0x2c, 0),
     reserved(234, false, 0x22, 0),

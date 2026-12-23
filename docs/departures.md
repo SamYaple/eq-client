@@ -25,6 +25,9 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | `target-name-skips` | Stricter | `/target` by name skips spawns that cannot be targeted |
 | `no-machine-details` | Stricter | A bug report never names the machine's processor, video card or driver, and a chat line says so |
 | `one-report-question` | Stricter | A second Send while a bug report's question is up does nothing |
+| `bandolier-unknown-set` | Stricter | `/bandolier delete` and `activate` refuse a name that no set has; the original takes it for the first set, and deletes that |
+| `bandolier-needs-name` | Stricter | `/bandolier add` without a name shows the usage line; the original saves a set it then shows as empty |
+| `bandolier-no-menu` | Stricter | The Bandolier window's list has no right-click menu, whose four entries its buttons repeat, and a click on an item's picture does nothing |
 | `aa-points-spent` | Cosmetic | "Points Spent" in the Alternate Advancement window shows the points spent; the original prints the character's level there |
 | `card-list-names-driver` | Cosmetic | The card list in the Advanced Display window gives the graphics library and the driver's version; the original gives the versions of the card's vertex and pixel shaders, which today's libraries do not report |
 | `chat-link-down-said` | Cosmetic | A chat channel command says so when there is no chat server link; the original drops it silently |

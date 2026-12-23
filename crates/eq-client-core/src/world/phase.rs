@@ -1,7 +1,7 @@
 //! Why the world can't take a piece of news now, and what it leaves of an
 //! update for the session's gap file. A gate that turns news away says why
 //! with these, at the gate ([`Changes::ignore`]).
-use super::{Changes, ClientWorld, Ignored};
+use super::{Changes, ClientWorld, Ignored, zone::EntryStage};
 use crate::{WorldUpdate, gaps::Kind};
 
 impl ClientWorld {
@@ -30,6 +30,22 @@ impl ClientWorld {
             Some(Ignored::Dead)
         } else {
             None
+        }
+    }
+
+    /// Why news the session may tell with the zone entry can't be taken now.
+    /// The session tells an admission's first state after the entry and
+    /// before the connection, so none from the entry on, until the link or
+    /// the zone is left; a dead player's world still takes it.
+    pub(super) fn out_of_zone_entry(&self) -> Option<Ignored> {
+        if self.transfers.pending() {
+            Some(Ignored::ZoneChange)
+        } else if self.zone.entry_stage == EntryStage::Receiving {
+            None
+        } else if let Some(why) = self.unlinked() {
+            Some(why)
+        } else {
+            self.session_id.is_none().then_some(Ignored::NotAdmitted)
         }
     }
 

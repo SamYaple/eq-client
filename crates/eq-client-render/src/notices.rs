@@ -807,6 +807,9 @@ pub(super) fn wording(notice: &Notice, messages: Option<&Messages>) -> Vec<(Plac
         | Notice::ReadRefused(reason)
         | Notice::TaskRefused(reason)
         | Notice::AlternateAdvancementRefused { reason, .. } => chat(reason.as_str().into()),
+        Notice::BandolierRefused { reason, string_id } => {
+            chat(crate::bandolier::refusal(reason, *string_id, messages))
+        }
         Notice::TrainingRefused {
             reason,
             string_id,

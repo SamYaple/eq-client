@@ -29,6 +29,53 @@ impl Standing {
     }
 }
 
+/// The skin's own picture over a button, such as a checkbox's box, with its
+/// piece for each of the button's states (program read R29 (a)).
+#[derive(Component)]
+pub(crate) struct SkinDecal {
+    look: ButtonLook,
+    skin: Option<String>,
+}
+
+impl SkinDecal {
+    /// Draws a decal at rest on a button being built; [`buttons`] draws its
+    /// other states.
+    pub(super) fn spawn(
+        look: &ButtonLook,
+        node: Node,
+        button: &mut ChildSpawnerCommands,
+        art: &mut crate::sheets::Art,
+    ) {
+        let rest = look.normal.as_ref().and_then(|piece| art.cut(piece));
+        let decal = Self {
+            look: look.clone(),
+            skin: art.drawing_skin(),
+        };
+        let unseen = || ImageNode::default().with_color(Color::WHITE.with_alpha(0.0));
+        button.spawn((
+            decal,
+            rest.unwrap_or_else(unseen),
+            node,
+            bevy::ui::FocusPolicy::Pass,
+        ));
+    }
+}
+
+/// The piece that shows a button as it stands, falling back to the one at
+/// rest.
+fn piece(look: &ButtonLook, greyed: bool, on: bool, interaction: Interaction) -> Option<&Piece> {
+    let hovered = interaction != Interaction::None;
+    let down = on || interaction == Interaction::Pressed;
+    match (greyed, down, hovered) {
+        (true, _, _) => look.disabled.as_ref(),
+        (false, true, true) => look.pressed_flyby.as_ref().or(look.pressed.as_ref()),
+        (false, true, false) => look.pressed.as_ref(),
+        (false, false, true) => look.flyby.as_ref(),
+        (false, false, false) => None,
+    }
+    .or(look.normal.as_ref())
+}
+
 /// Says how a button stands: what the button carries requires this, or its
 /// window puts it on the button. It is asked every frame, just before the
 /// button is drawn ([`stand`]).
@@ -114,7 +161,9 @@ type Drawing = (
 /// the pointer, and in its disabled look while greyed.
 pub(crate) fn buttons(
     mut art: crate::sheets::Art,
-    mut buttons: Query<Drawing, Without<DrawsItself>>,
+    mut buttons: Query<Drawing, (Without<DrawsItself>, Without<SkinDecal>)>,
+    mut decals: Query<(&SkinDecal, &ChildOf, &mut ImageNode)>,
+    stood: Query<(&Standing, Has<Greyed>, &Interaction), With<SkinButton>>,
     mut trace: Option<ResMut<crate::button_trace::Drawn>>,
 ) {
     for (entity, SkinButton(look), standing, greyed, empty_face, interaction, mut image) in
@@ -122,16 +171,7 @@ pub(crate) fn buttons(
     {
         let on = standing.on;
         let greyed = greyed || standing.greyed;
-        let hovered = *interaction != Interaction::None;
-        let down = on || *interaction == Interaction::Pressed;
-        let piece = match (greyed, down, hovered) {
-            (true, _, _) => look.disabled.as_ref(),
-            (false, true, true) => look.pressed_flyby.as_ref().or(look.pressed.as_ref()),
-            (false, true, false) => look.pressed.as_ref(),
-            (false, false, true) => look.flyby.as_ref(),
-            (false, false, false) => None,
-        }
-        .or(look.normal.as_ref());
+        let piece = piece(look, greyed, on, *interaction);
         if let Some(trace) = &mut trace {
             trace.piece(entity, look, piece, on, greyed);
         }
@@ -141,6 +181,17 @@ pub(crate) fn buttons(
             piece.and_then(|piece| art.cut(piece))
         };
         paint(&mut image, wanted, empty_face.is_some());
+    }
+    for (decal, button, mut image) in &mut decals {
+        let Ok((standing, greyed, interaction)) = stood.get(button.parent()) else {
+            continue;
+        };
+        let greyed = greyed || standing.greyed;
+        art.draw_in(decal.skin.clone());
+        let wanted =
+            piece(&decal.look, greyed, standing.on, *interaction).and_then(|piece| art.cut(piece));
+        art.draw_in(None);
+        paint(&mut image, wanted, true);
     }
 }
 

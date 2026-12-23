@@ -355,6 +355,8 @@ pub struct ClientWorld {
     task_offer: Option<crate::tasks::TaskOffer>,
     /// The tasks and quests the player holds and has finished.
     task_journal: crate::tasks::TaskJournal,
+    /// The player's bandolier sets.
+    bandolier: crate::bandolier::Bandolier,
     /// The tradeskill container whose combine waits for the server.
     combining: Option<crate::inventory::InventorySlot>,
     /// How the requests stand that the session waits for an answer to.
@@ -813,10 +815,6 @@ impl ClientWorld {
         self.zone.trade.exchange = None;
     }
 
-    fn accepts_zone_entry_news(&self) -> bool {
-        self.connected || self.zone.entry_stage == zone::EntryStage::Receiving
-    }
-
     fn connection(&mut self, connected: bool, ended: bool) -> Changes {
         let transferring = self.transfers.pending();
         self.connected = connected;
@@ -988,10 +986,10 @@ impl ClientWorld {
             WorldEvent::Effect(effect @ (crate::effects::Effect::Nimbus { .. } | crate::effects::Effect::Particles { .. })) => {
                 if !crate::generations::dialect(self.generation).shows_spawn_effects {
                     news.unshown = crate::gaps::variant_name(event);
-                } else if self.session_id.is_some() && self.accepts_zone_entry_news() && !self.transfers.pending() {
-                    news.spawn_effect = Some(effect.clone());
+                } else if let Some(why) = self.out_of_zone_entry() {
+                    news.ignore(why);
                 } else {
-                    news.ignore(self.out_of_phase().unwrap_or(Ignored::Unexpected));
+                    news.spawn_effect = Some(effect.clone());
                 }
             }
 
@@ -1069,12 +1067,8 @@ impl ClientWorld {
             | WorldEvent::BuffIcons(_)
             | WorldEvent::ResourcePercent { .. }
             | WorldEvent::ResourcePool { .. }
-            // The bandolier sets and potion belt, unknown sets and the
-            // session's refusals: their windows' slice (6.559, 6.573).
-            | WorldEvent::Bandoliers(_)
+            // The potion belt waits for its window.
             | WorldEvent::PotionBelt(_)
-            | WorldEvent::BandoliersUnknown
-            | WorldEvent::BandolierAnswer(_)
             // The guild bank as EQEmu tells it: the gap log thread's guild
             // bank slices (6.563).
             | WorldEvent::GuildBank(_)
@@ -1123,6 +1117,13 @@ impl ClientWorld {
             }
             WorldEvent::LootAnswer(answer) => self.loot_answer(answer, now, news),
             WorldEvent::TaskAnswer(answer) => self.task_answer(answer, news),
+            WorldEvent::Bandoliers(sets) => {
+                self.bandolier_told(crate::bandolier::Bandolier::Told(sets.clone()), news);
+            }
+            WorldEvent::BandoliersUnknown => {
+                self.bandolier_told(crate::bandolier::Bandolier::Unknown, news);
+            }
+            WorldEvent::BandolierAnswer(answer) => self.bandolier_answer(answer, news),
             WorldEvent::CombatAnswer(answer) => self.combat_answer(answer, news),
             WorldEvent::Damage(damage) => self.damage(damage, now, spells, news),
             WorldEvent::Animation(animation) => self.motion_news(*animation, news),
@@ -1967,6 +1968,7 @@ impl ClientWorld {
         if ended {
             self.alternate_advancement = crate::alternate_advancement::State::default();
             self.point_purchases = crate::purchases::State::default();
+            self.bandolier = crate::bandolier::Bandolier::default();
             self.spellbook.forget_book();
             self.login.forget_lists();
             self.transfers.withdraw_offer();
@@ -2000,6 +2002,7 @@ impl ClientWorld {
         self.displayed_level = None;
         self.alternate_advancement = crate::alternate_advancement::State::default();
         self.point_purchases = crate::purchases::State::default();
+        self.bandolier = crate::bandolier::Bandolier::default();
         self.liquid_hazards = LiquidHazardInputs::default();
         self.login.forget_characters();
         self.consents.forget_refusal();
