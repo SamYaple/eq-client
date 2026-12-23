@@ -15,6 +15,15 @@ cargo build -p eq-client --release --locked
 cargo run -p eq-client --locked -- --help
 ```
 
+A released Windows client also carries Microsoft's shader compiler, so that the
+world shows sooner where Direct3D 12 draws. Without it a build uses the compiler
+Windows brings. To build one with it, in PowerShell:
+
+```powershell
+$env:EQ_CLIENT_SHADER_COMPILER = ./contrib/fetch-shader-compiler.ps1 -Folder target/shader-compiler
+cargo build -p eq-client --release --locked
+```
+
 `Cargo.toml` pins the reviewed `eq-network` integration by Git revision;
 `Cargo.lock` resolves the same commit. [Support](../SUPPORT.md) identifies that
 dependency’s server policies and their validation coverage.

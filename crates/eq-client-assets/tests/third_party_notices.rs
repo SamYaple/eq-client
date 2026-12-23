@@ -144,3 +144,20 @@ fn the_notices_name_the_locked_versions() {
         );
     }
 }
+
+#[test]
+fn the_notices_name_the_shader_compiler_a_release_carries() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |name: &str| fs::read_to_string(root.join(name)).expect("a file");
+    let script = read("contrib/fetch-shader-compiler.ps1");
+    let version = script
+        .lines()
+        .find_map(|line| line.strip_prefix("$Version = '")?.strip_suffix('\''))
+        .expect("the script pins a version");
+    let notices = read("THIRD-PARTY-NOTICES.md").replace("\r\n", "\n");
+    assert!(
+        notices.contains(&format!("Microsoft.Direct3D.DXC/{version})\n{version},")),
+        "THIRD-PARTY-NOTICES.md does not name version {version} of the shader compiler: compare \
+         that version's licenses with its section, then update it"
+    );
+}

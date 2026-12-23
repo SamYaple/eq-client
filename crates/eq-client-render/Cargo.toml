@@ -21,6 +21,7 @@ eq-client-movement = { workspace = true, features = ["bevy"] }
 eq-client-script.workspace = true
 eq-client-state.workspace = true
 eq-client-world.workspace = true
+flate2.workspace = true
 image.workspace = true
 rodio.workspace = true
 rustysynth.workspace = true
@@ -28,6 +29,8 @@ zeroize.workspace = true
 linkify = "0.11.0"
 webbrowser = { version = "1.2.6", features = ["hardened"] }
 url = "2.5.8"
+# To see which graphics cards the engine will find; the engine brings the features.
+wgpu = { version = "30", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # A safe call to stop the taskbar button's flashing after a tell.

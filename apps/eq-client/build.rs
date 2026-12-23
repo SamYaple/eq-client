@@ -3,7 +3,7 @@ mod build_identity;
 #[cfg(windows)]
 mod windows_version;
 
-use std::{env, path::Path};
+use std::{env, fs, io, path::Path};
 
 fn main() {
     println!("cargo:rerun-if-env-changed=EQ_CLIENT_BUILD_SHA");
@@ -31,6 +31,29 @@ fn main() {
         "cargo:rustc-env=EQ_CLIENT_BUILD_IDENTITY={}",
         identity.version(&version)
     );
+    pack_shader_compiler();
+}
+
+/// Packs the file `EQ_CLIENT_SHADER_COMPILER` names into the client. A release
+/// sets it to Microsoft's `dxcompiler.dll`; a build without it starts slower
+/// where Direct3D 12 draws.
+fn pack_shader_compiler() {
+    println!("cargo:rerun-if-env-changed=EQ_CLIENT_SHADER_COMPILER");
+    let out = env::var_os("OUT_DIR").expect("Cargo sets the output directory");
+    let out = Path::new(&out);
+    let source = if let Some(file) = env::var_os("EQ_CLIENT_SHADER_COMPILER") {
+        println!("cargo:rerun-if-changed={}", file.display());
+        let mut from =
+            fs::File::open(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        let to = fs::File::create(out.join("dxcompiler.dll.gz")).expect("a writable folder");
+        let mut packer = flate2::write::GzEncoder::new(to, flate2::Compression::best());
+        io::copy(&mut from, &mut packer).expect("the shader compiler packs");
+        packer.finish().expect("the shader compiler packs");
+        r#"Some(include_bytes!("dxcompiler.dll.gz"))"#
+    } else {
+        "None"
+    };
+    fs::write(out.join("shader_compiler.rs"), source).expect("a writable folder");
 }
 
 fn watch(path: &str) {

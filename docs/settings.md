@@ -338,6 +338,17 @@ A model that neither line names is chosen in this order:
 
 A Luclin model is drawn in its base look with the items it holds. Worn armor doesn't show on it yet.
 
+### Direct3D 12 on Windows
+
+The client draws with Vulkan, or with Direct3D 12 where the best graphics card
+has no Vulkan driver. For Direct3D 12 a released client unpacks Microsoft's
+shader compiler (`dxcompiler.dll`, about 22 MB) into `shader-compiler` in this
+client's settings folder. You can delete that folder: the client writes it again
+when it needs it. A graphics card without shader model 6 uses the compiler that
+comes with Windows, and the world then appears several seconds later. The log
+names the compiler in use. Set `WGPU_DX12_COMPILER` to `fxc` to always use the one
+from Windows.
+
 ## Inspect Others
 
 **Inspect Others** (`inspect_others`, on) is the original client's

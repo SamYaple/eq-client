@@ -63,6 +63,7 @@ eq-client-world = { path = "crates/eq-client-world" }
 anyhow = "1"
 eq-network = { git = "https://github.com/eq-p99-tools/eq-network", rev = "1280dcac34ec9e409dfda1ce6c7c17067e074ae8" }
 eq-network-game = { git = "https://github.com/eq-p99-tools/eq-network", rev = "1280dcac34ec9e409dfda1ce6c7c17067e074ae8" }
+flate2 = "1"
 glam = "0.33"
 texpresso = "2.0.2"
 parry3d = "0.30.2"

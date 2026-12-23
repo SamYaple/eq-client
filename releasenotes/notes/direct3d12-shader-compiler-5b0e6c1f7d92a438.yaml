@@ -1,0 +1,2 @@
+features:
+  - "On Windows PCs that draw with Direct3D 12, the world appears several seconds sooner after the client starts. The client now carries Microsoft’s newer shader compiler for them. Very old graphics cards keep using the one that comes with Windows."

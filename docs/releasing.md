@@ -48,6 +48,8 @@ probes and their installation or display requirements separately.
 
 The Windows build waits for the Windows checks. It verifies the file and
 product versions on the staged executable before recording its digest.
+The build carries Microsoft's shader compiler, which
+`contrib/fetch-shader-compiler.ps1` fetches from NuGet by version and SHA-256.
 An isolated runner signs that build. A fresh runner verifies the signature,
 tests help and version output outside the checkout, and hashes the signed
 bytes. Collection waits for this check, all four Linux smoke tests and,

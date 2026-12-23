@@ -2710,6 +2710,7 @@ dependencies = [
  "eq-client-render",
  "eq-network",
  "find-msvc-tools",
+ "flate2",
  "jiff",
  "serde",
  "serde_json",
@@ -2795,6 +2796,7 @@ dependencies = [
  "eq-client-state",
  "eq-client-world",
  "eq-network-game",
+ "flate2",
  "image",
  "jiff",
  "libeq",
@@ -2805,6 +2807,7 @@ dependencies = [
  "texpresso",
  "url",
  "webbrowser",
+ "wgpu",
  "winsafe",
  "zeroize",
 ]

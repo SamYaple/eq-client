@@ -23,12 +23,26 @@ pub enum ValidationAction {
     InspectFirstItem,
 }
 
+/// Microsoft's newer shader compiler (`dxcompiler.dll`), gzipped, as a released
+/// Windows client carries it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PackedCompiler(pub &'static [u8]);
+
+impl std::fmt::Debug for PackedCompiler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PackedCompiler({} bytes)", self.0.len())
+    }
+}
+
 /// Settings for a viewer window.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[allow(clippy::struct_excessive_bools)] // Independent display switches.
 pub struct ViewerConfig {
     /// Application-supplied compile-time provenance for the startup log.
     pub build_identity: Option<&'static str>,
+    /// The shader compiler for Direct3D 12 this build carries; None in a build
+    /// made without one.
+    pub shader_compiler: Option<PackedCompiler>,
     /// Permit explicitly labeled pre-SoF resource estimates for the Titanium session.
     pub estimate_titanium_resources: bool,
     /// Initial camera projection.

@@ -28,6 +28,9 @@ zeroize.workspace = true
 stdio-override.workspace = true
 winsafe.workspace = true
 
+[build-dependencies]
+flate2.workspace = true
+
 [target.'cfg(windows)'.build-dependencies]
 find-msvc-tools.workspace = true
 

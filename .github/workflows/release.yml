@@ -73,6 +73,7 @@ jobs:
           rustc -vV
           cargo -V
           Get-FileHash Cargo.lock
+          $env:EQ_CLIENT_SHADER_COMPILER = ./contrib/fetch-shader-compiler.ps1 -Folder "$env:RUNNER_TEMP/shader-compiler"
           cargo build --locked --release -p eq-client --bin eq-client --target x86_64-pc-windows-msvc
           if (git status --porcelain --untracked-files=no) { throw 'Tracked source changed' }
       - name: Stage unsigned Windows executable

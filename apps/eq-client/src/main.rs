@@ -10,6 +10,9 @@ mod session;
 mod start_failure;
 
 const BUILD_IDENTITY: &str = env!("EQ_CLIENT_BUILD_IDENTITY");
+/// Microsoft's shader compiler, gzipped, when the build was given one
+/// (contrib/fetch-shader-compiler.ps1).
+const SHADER_COMPILER: Option<&[u8]> = include!(concat!(env!("OUT_DIR"), "/shader_compiler.rs"));
 
 #[cfg(test)]
 #[path = "../build_identity.rs"]
@@ -1095,6 +1098,7 @@ fn viewer_config(
 ) -> ViewerConfig {
     ViewerConfig {
         build_identity: Some(BUILD_IDENTITY),
+        shader_compiler: SHADER_COMPILER.map(eq_client_render::PackedCompiler),
         estimate_titanium_resources: client
             .is_some_and(|client| crate::generations::installed(client).estimates_resources),
         projection: match arguments.camera {
