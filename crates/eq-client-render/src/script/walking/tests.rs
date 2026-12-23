@@ -915,11 +915,24 @@ fn a_walk_that_begins_in_the_air_starts_from_the_floor_below() {
     let world = CollisionWorld::new(floor()).unwrap();
     let ways = Ways::default();
     let hung = Vec3::new(2.0, 31.0, 3.0);
-    let feet = landing(&world, &ways, hung, 6.0);
+    let body = PlayerBody {
+        feet_offset: 3.75,
+        height: 6.0,
+        size: 6.0,
+    };
+    let feet = landing(&world, &ways, hung, body);
     assert!(feet.abs_diff_eq(Vec3::new(2.0, 0.0, 3.0), 0.01), "{feet}");
-    assert_eq!(landing(&world, &ways, feet, 6.0), feet);
+    assert_eq!(landing(&world, &ways, feet, body), feet);
     let nowhere = Vec3::new(500.0, 31.0, 0.0);
-    assert_eq!(landing(&world, &ways, nowhere, 6.0), nowhere);
+    assert_eq!(landing(&world, &ways, nowhere, body), nowhere);
+    // A pad that puts the origin at the height of a platform, over lower ground.
+    let lower = floor()
+        .into_iter()
+        .map(|face| face.map(|[x, y, z]| [x, y - 6.75, z]));
+    let world = CollisionWorld::new(floor().into_iter().chain(lower)).unwrap();
+    let under = Vec3::new(2.0, -3.75, 3.0);
+    let feet = landing(&world, &ways, under, body);
+    assert!(feet.abs_diff_eq(Vec3::new(2.0, 0.0, 3.0), 0.01), "{feet}");
 }
 
 #[test]

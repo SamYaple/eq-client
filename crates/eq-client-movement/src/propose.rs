@@ -552,3 +552,34 @@ fn crossing(
     }
     Some(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Vec3, ducks_on};
+    use eq_client_core::movement::{
+        AirborneController, CollisionWorld, MotionStep, PROVISIONAL_PHYSICS,
+    };
+
+    #[test]
+    fn a_body_that_falls_is_asked_for_no_duck_where_its_way_along_is_shut() {
+        let ground = [[-50.0, 0.0, -50.0], [0.0, 0.0, 90.0], [50.0, 0.0, -50.0]];
+        let world = CollisionWorld::new([ground]).unwrap();
+        let feet = Vec3::Y * 40.0;
+        let along = Vec3::X * 0.5;
+        // A way that only a ducked body has.
+        let asks = |body: Option<&AirborneController>| {
+            ducks_on(&world, 6.0, body, [feet, feet, along], || Some(along))
+        };
+        let mut body = AirborneController::default();
+        assert!(asks(None) && asks(Some(&body)));
+        let step = MotionStep {
+            horizontal: Vec3::ZERO,
+            jump: false,
+            seconds: 0.05,
+            height: 6.0,
+        };
+        body.step(&world, feet, PROVISIONAL_PHYSICS, step);
+        assert!(body.peak().is_some());
+        assert!(!asks(Some(&body)));
+    }
+}

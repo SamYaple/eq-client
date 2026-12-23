@@ -1595,8 +1595,11 @@ impl Route {
         if stride.distance(along * STRIDE_PROBE) > path::LANDING {
             return false;
         }
-        // The stride to a ladder's foot ends there.
-        let reach = if self.crossings.get(1) == Some(&Some(Passage::Ladder)) {
+        // One that ends at the leg's own end, as at the edge the way drops off
+        // or at a ladder's foot, needs no room past it.
+        let ends = self.crossings.get(1) == Some(&Some(Passage::Ladder))
+            || self.stride_end(world, feet, toward, None).is_some();
+        let reach = if ends {
             flat(leg).min(STRIDE_PROBE)
         } else {
             STRIDE_PROBE
@@ -1874,7 +1877,7 @@ fn flat(v: Vec3) -> f32 {
 }
 
 /// Flat distance from a point to the segment between two others.
-fn flat_to_segment(point: Vec3, from: Vec3, to: Vec3) -> f32 {
+pub(super) fn flat_to_segment(point: Vec3, from: Vec3, to: Vec3) -> f32 {
     let (point, from, to) = (
         Vec2::new(point.x, point.z),
         Vec2::new(from.x, from.z),

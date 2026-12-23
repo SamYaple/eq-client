@@ -112,6 +112,18 @@ impl Shores {
     }
 }
 
+/// Whether a swimmer `height` tall gets out of the water somewhere along this
+/// stretch of the mesh's outline.
+pub(super) fn comes_out(
+    mesh: &NavMesh,
+    world: &CollisionWorld,
+    height: f32,
+    outline: &Outline,
+) -> bool {
+    let shores = along(mesh, world, height, outline);
+    shores.iter().any(|(_, shore)| shore.back)
+}
+
 /// The shores along one stretch of the mesh's outline, one for each cell, and
 /// the cells.
 fn along(

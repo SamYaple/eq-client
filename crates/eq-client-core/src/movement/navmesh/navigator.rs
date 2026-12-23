@@ -3,11 +3,11 @@
 //! as it stands, and a leg they refuse is repaired by a short grid search, or
 //! the whole way handed to the grid.
 
-use super::NavMesh;
 use super::route::{
     Areas, Corridor, Crossing, PolygonSearch, entry, funnel, passage_cost, straight,
 };
 use super::water::{STROKE_TOLL, Shores, Water};
+use super::{LedgeLink, NavMesh};
 use crate::movement::BODY_REACH;
 use crate::movement::lift::{Onto, WayOff};
 use crate::movement::navigator::LOCAL_EXPANSIONS;
@@ -128,6 +128,8 @@ struct MeshSearch {
     /// How a walker who starts on a lift gets off it, first of all, and where
     /// they stand on it.
     off: Option<(WayOff, Vec3)>,
+    /// The ladder a walker who starts on one goes on up, first of all.
+    hung: Option<LedgeLink>,
     /// How they get onto the lift the goal lies on, last of all, and the goal.
     /// Until then the request's own goal is beside the lift.
     onto: Option<(Onto, Vec3)>,
@@ -467,6 +469,7 @@ impl MeshSearch {
             stage: Stage::Start,
             walked: Walked::default(),
             off: None,
+            hung: None,
             onto: None,
             beyond: None,
             corridor: HashSet::new(),
@@ -491,10 +494,15 @@ impl MeshSearch {
         }
     }
 
-    /// What is walked before the first leg: the way off the lift a walker
-    /// starts on.
+    /// What is walked before the first leg: the way off the lift or up the
+    /// ladder a walker starts on.
     fn unwalked(&self) -> Walked {
         let mut walked = Walked::default();
+        if let Some(ladder) = self.hung {
+            for to in ladder.rungs.into_iter().chain([ladder.end]) {
+                walked.push(to, Some(Passage::Ladder));
+            }
+        }
         match self.off {
             Some((WayOff::Ride(ride), _)) => {
                 let end = Some(Passage::Alight(ride.to()));
@@ -626,6 +634,20 @@ impl MeshSearch {
             self.walked = self.unwalked();
             self.body_at = self.request.start;
             self.beyond = self.request.lifts.gone(world, None).map(Arc::new);
+        }
+        // One who hangs on a ladder, over the floor at its foot, goes on up it.
+        let start = self.request.start;
+        if self.off.is_none()
+            && self.request.ledges.ladders
+            && self.mesh.hangs(start)
+            && let Some(ladder) = self
+                .mesh
+                .ladder_at(start, self.request.goal, self.request.ledges)
+        {
+            self.hung = Some(ladder);
+            self.request.start = ladder.end;
+            self.walked = self.unwalked();
+            self.body_at = self.request.start;
         }
         // One who bobs out of the water, or falls to it, sets out afloat.
         let start = self.request.start;

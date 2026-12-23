@@ -610,10 +610,11 @@ impl NavMesh {
         let mut near: Vec<(f32, Vec3)> = (low.0..=high.0)
             .flat_map(|x| (low.1..=high.1).filter_map(move |z| self.index.get(&(x, z))))
             .flatten()
-            .filter(|&&i| keep(i))
-            .filter_map(|&i| nearest_in(&self.polygons[i as usize].vertices, at))
-            .map(|place| (place.with_y(0.0).distance(at.with_y(0.0)), place))
-            .filter(|(across, _)| *across <= within)
+            .filter_map(|&i| Some((i, nearest_in(&self.polygons[i as usize].vertices, at)?)))
+            .map(|(i, place)| (i, place.with_y(0.0).distance(at.with_y(0.0)), place))
+            // `keep` may be slow, so it is asked for the near ones alone.
+            .filter(|&(i, across, _)| across <= within && keep(i))
+            .map(|(_, across, place)| (across, place))
             .collect();
         let least = near
             .iter()

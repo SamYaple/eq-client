@@ -391,7 +391,12 @@ doors or lifts.
 body gets no gravity and keeps 0.625 of its speed (0x4bfe0f, 0x4c032c). Nothing
 else lifts it: a walk into a ladder that leans away slides up its face, so a run
 climbs by the sine of the lean, and a body whose keys are let go hangs there.
-One that backs off falls, and so does every way down.
+One that backs off falls, and so does every way down: a step back leaves the
+face, and nothing else that reads or writes the mark moves a body down.
+
+**[R]** A click on a ladder takes the player to it, facing it, at rest and with
+the mark; from too far away it prints string 12008 instead (0x48c285). Ours
+doesn't do that yet.
 
 The program slides once in a step, off the first face it meets, which stops a
 body at a rung, between two rails, or between a rail and the wall of a shaft.
@@ -497,6 +502,8 @@ Dry surface frames also require the same authored water-region identity directly
 The body is one sphere in and out of the water, as in the program: its radius, its origin height over the soles, and a lift that is there with the origin dry and gone with the origin in a liquid (0x489a32). Swimming uses the move that walking and falling use (0x48acef) and the floor clamp after it (0x48b6c5), so a swimmer that leaves the water beside a bank is already the body's width off it and its rise clears the edge. A narrower swimmer's body let the origin come closer to the bank than the dry sphere can stand, and the bank then pushed the hop back into the water.
 
 The run meets solids itself, once a frame, and goes on along them. The program answers a touch at the start of a move with a push off the solid as long as the rest of that move (EQGraphicsDX9.dll 0x1018f80d). That is meant for one frame's travel: a whole sample resolved as one move pushes the swimmer several frames back. The ordinary wet stroke therefore resolves its sample in the same 1/60 second parts (`CollisionWorld::wet_sample`). A sample can still end up to one frame's whole travel behind the heading, its rise included; the request says the step was turned (`MovementRequest::deflected`), and the movement guard allows exactly that much. The run ends when the body is out of the water and on its feet, and a hop toward dry ground belongs to the ordinary path.
+
+A frame moves by the region its origin began in, whatever the one it ends in (0x445243, 0x48ba76). A swimmer's frame therefore also takes them out of the water by its side, as through an opening in a pool's wall into a dry shaft, or over a dry gap into more water, and they fall from where it ends. It never ends in lava.
 
 A hop's first frame keeps its whole travel. Only a stroke that spans several frames stops just past the surface, because Titanium's next frame would already find the origin dry. Cutting the hop's single frame there as well left the body with too little rise to clear a bank, so it took two or three hops to get out. A swimmer looking up tries for a hop on the first frame that starts with the origin wet, and again 1.5 seconds after each try, also one that found no dry ground (0x4a2a7e to 0x4a2ac4, 0x48a793). At the surface the origin is dry on most frames, so the surface run looks on each wet one. Where it finds ground it stops there, and the hop starts the next sample.
 

@@ -210,6 +210,29 @@ fn typed_find_opens_the_map_and_the_actions_end_button_clears_its_route() {
             Interaction::None,
         ))
         .id();
+    let lines = |app: &App| -> Vec<String> {
+        let chat = &app.world().resource::<ChatState>().history;
+        let told = chat.lines(eq_client_core::chat::ChatTab::All);
+        told.iter()
+            .map(|line| line.1.message.text.clone())
+            .collect()
+    };
+    let mut meshes = App::new();
+    crate::zone_navmesh::install(&mut meshes, true);
+    let held = meshes
+        .world_mut()
+        .remove_resource::<crate::zone_navmesh::ZoneNavMesh>();
+    let mut mesh = held.unwrap();
+    mesh.hold_for_test("qeytoqrg", Vec::new());
+    app.insert_resource(mesh);
+    for _ in 0..3 {
+        app.update();
+    }
+    let told = lines(&app);
+    let waits = |line: &&String| line.contains("still being built");
+    assert_eq!(told.iter().filter(waits).count(), 1, "{told:?}");
+    app.world_mut()
+        .remove_resource::<crate::zone_navmesh::ZoneNavMesh>();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while app.world().resource::<Guide>().points().len() < 2 {
         assert!(
@@ -220,9 +243,8 @@ fn typed_find_opens_the_map_and_the_actions_end_button_clears_its_route() {
         std::thread::yield_now();
     }
     assert!(app.world().resource::<Shown>().displayed(WindowId::Map));
-    let chat = &app.world().resource::<ChatState>().history;
-    let told = chat.lines(eq_client_core::chat::ChatTab::All);
-    let last = told.last().unwrap().1.message.text.as_str();
+    let told = lines(&app);
+    let last = told.last().unwrap();
     assert!(last.starts_with("The map shows the route to"), "{last}");
     crate::clicks::testing::click(&mut app, end);
     assert!(!app.world().resource::<Guide>().active());

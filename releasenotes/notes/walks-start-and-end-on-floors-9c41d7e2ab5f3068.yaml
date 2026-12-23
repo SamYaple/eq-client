@@ -1,0 +1,4 @@
+---
+fixes:
+  - "Automatic walks go on after a teleporter pad sets you down in the air, or from partway up a ladder."
+  - "A walk to a spot inside a hollow tree ends beside the tree, also for characters who can swim."

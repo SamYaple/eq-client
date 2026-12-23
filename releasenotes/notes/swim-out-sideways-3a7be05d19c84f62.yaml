@@ -1,0 +1,4 @@
+---
+fixes:
+  - "You can swim out of the water through an opening in its side, such as the one under water in Lower Guk, instead of stopping there."
+  - "Automatic walks no longer stop just short of an edge they have to drop off."

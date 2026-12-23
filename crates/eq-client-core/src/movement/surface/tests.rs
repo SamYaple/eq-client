@@ -326,6 +326,10 @@ fn a_spawn_or_door_moving_nearby_keeps_the_clock_and_one_reaching_the_body_decli
 /// The pool with a wall across +x at `at`, for a swimmer with the program's
 /// body.
 fn walled(at: f32) -> CollisionWorld {
+    walled_with(at, Pool)
+}
+
+fn walled_with(at: f32, liquids: impl Liquids + 'static) -> CollisionWorld {
     use super::super::{BodySphere, HeadroomProbe};
     let radius = 1.78;
     CollisionWorld::new([
@@ -338,7 +342,7 @@ fn walled(at: f32) -> CollisionWorld {
         ],
     ])
     .unwrap()
-    .with_liquids(Pool)
+    .with_liquids(liquids)
     .with_swim_origin(3.75)
     .with_body_sphere(BodySphere::new(radius, 3.75, 1.9))
     .with_body_room(
@@ -423,6 +427,51 @@ fn a_hops_frame_keeps_its_whole_rise() {
     let feet = world.swim_probe(height) * -1. - Vec3::Y * 0.02;
     let end = world.wet_sample(feet, hop, frame, height);
     assert!((end - feet).distance(hop) < 0.002, "{end}");
+}
+
+#[test]
+fn a_swimmers_frame_leaves_the_water_by_its_side() {
+    use crate::movement::liquids::Boxes;
+    let height = 6.677_319_5;
+    let side = |from: f32, to: f32, liquid| {
+        let (low, high) = (Vec3::new(from, -60., -60.), Vec3::new(to, 0., 60.));
+        (low, high, liquid)
+    };
+    let feet = Vec3::new(-0.1, -20., 0.);
+    let end = |beyond: Option<_>| {
+        let pools = [side(-60., 0., Liquid::Water)].into_iter().chain(beyond);
+        let world = walled_with(50., Boxes(pools.collect()));
+        let end = world.wet_sample(feet, Vec3::X * 3., 0.1, height);
+        (end.x, world.in_swimmable_water(end, height))
+    };
+    // Into a dry shaft: one frame out, to fall from there.
+    let (out, wet) = end(None);
+    assert!((0.3..0.6).contains(&out) && !wet, "{out}");
+    // Over a dry gap into more water: the sample goes on.
+    let (out, wet) = end(Some(side(0.2, 60., Liquid::Water)));
+    assert!((out - 2.9).abs() < 0.01 && wet, "{out}");
+    // Never into lava.
+    let (out, wet) = end(Some(side(0.2, 60., Liquid::Lava)));
+    assert!(out <= 0. && wet, "{out}");
+    // Nor with only the middle of the body through it, nor only the soles.
+    for (low, high) in [(-18., 0.), (-60., -19.5)] {
+        let lava = (
+            Vec3::new(0.2, low, -60.),
+            Vec3::new(60., high, 60.),
+            Liquid::Lava,
+        );
+        let (out, wet) = end(Some(lava));
+        assert!(out <= 0. && wet, "{low} to {high}: {out}");
+    }
+    // Nor out of the world, where nothing is known.
+    let edge = Boxes::KNOWN;
+    let (low, high) = (Vec3::new(-60., -60., edge - 60.), Vec3::new(60., 0., edge));
+    let world = walled_with(90., Boxes(vec![(low, high, Liquid::Water)]));
+    let end = world.wet_sample(Vec3::new(0., -20., edge - 0.1), Vec3::Z * 3., 0.1, height);
+    assert!(
+        end.z <= edge && world.in_swimmable_water(end, height),
+        "{end}"
+    );
 }
 
 #[test]

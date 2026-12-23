@@ -387,11 +387,9 @@ pub(super) fn prepare(
                     z: from.y,
                     heading: 0.0,
                 }));
-                let from = ways.lifts.standing(
-                    world,
-                    landing(world, &ways, from, body.height),
-                    body.height,
-                );
+                let from =
+                    ways.lifts
+                        .standing(world, landing(world, &ways, from, body), body.height);
                 let water = swims.map(|_| (world, body.height));
                 let found = same_floor(mesh, from, goal, &ways, water)?;
                 let off = (found - goal).with_y(0.0).length();
@@ -413,7 +411,7 @@ pub(super) fn prepare(
                     let player = online.world().player().ok_or("walk needs a player")?;
                     let from = Vec3::from_array(eq_client_core::render_position(player.position))
                         - Vec3::Y * body.feet_offset;
-                    let from = landing(world, &ways, from, body.height);
+                    let from = landing(world, &ways, from, body);
                     let floors = meshes
                         .and_then(|mesh| mesh.floors(&scope.zone))
                         .unwrap_or_else(|| Arc::new(world.terrain_triangles()));
@@ -513,7 +511,15 @@ pub(super) fn prepare(
             return Err("walk destination has no supported floor at the requested height".into());
         }
     }
-    let feet = landing(world, &ways, feet, body.height);
+    // Who hangs on a ladder goes on up it, if it leads there.
+    let hangs = mesh
+        .as_ref()
+        .is_some_and(|mesh| mesh.climbs_from(feet, goal, ledges));
+    let feet = if hangs {
+        feet
+    } else {
+        landing(world, &ways, feet, body)
+    };
     let standing = ways.lifts.standing(world, feet, body.height);
     let mut route = Route::new(feet, goal, range, body.height)
         .with_ledges(ledges)
@@ -571,8 +577,9 @@ pub(super) fn prepare(
 /// At the requested XY, prefer the floor closest in elevation to the player
 /// among the polygons connected to their standing surface, or else among
 /// those the zone's pads and lifts lead to from there. Where neither has one,
-/// a swimmer takes the nearest floor or water there. Where nobody can stand,
-/// inside a trunk or a wall, it is the nearest such floor beside it.
+/// a swimmer takes the nearest floor or water there, but no floor closed to
+/// all, such as one in a hollow trunk. Where nobody can stand, inside a trunk
+/// or a wall, it is the nearest such floor beside it.
 fn same_floor(
     mesh: &eq_client_core::movement::navmesh::NavMesh,
     from: Vec3,
@@ -597,10 +604,24 @@ fn same_floor(
         mesh.floor_among(endpoint, |polygon| mesh.connected(source, polygon))
             .or_else(|| mesh.floor_among(endpoint, leads))
     });
+    // Whether one who swims comes onto the polygon, by its island.
+    let known = std::cell::RefCell::new(std::collections::HashMap::new());
+    let joins = std::cell::OnceCell::<Vec<(u32, u32)>>::new();
+    let swum = |polygon| {
+        water.is_some_and(|(world, height)| {
+            let reached = carried.as_deref().unwrap_or_default();
+            let joins =
+                || &**joins.get_or_init(|| mesh.joins(world, height, &ways.pads, &ways.lifts));
+            let mut known = known.borrow_mut();
+            *known
+                .entry(mesh.island_of(polygon))
+                .or_insert_with(|| mesh.opens_to(polygon, reached, joins, world, height))
+        })
+    };
     let there = dry
         .or_else(|| {
             let (world, height) = water?;
-            let floor = mesh.floor_among(endpoint, |_| true);
+            let floor = mesh.floor_among(endpoint, swum);
             let afloat = world.swimmer_at(endpoint, height).map(|at| at.y);
             floor
                 .into_iter()
@@ -613,6 +634,7 @@ fn same_floor(
             let connected = |polygon| source.is_some_and(|(on, _)| mesh.connected(on, polygon));
             mesh.nearest_among(endpoint, BESIDE, connected)
                 .or_else(|| mesh.nearest_among(endpoint, BESIDE, leads))
+                .or_else(|| mesh.nearest_among(endpoint, BESIDE, swum))
         })
         .ok_or(NO_FLOOR)
 }
@@ -656,20 +678,24 @@ pub(super) fn end(
 }
 
 /// Where a walk by someone at `feet` starts: there, or on the floor under them
-/// if they hang in the air, as they may on entering a zone until they move.
-/// A lift that carries them is no part of `world`, and the way off it is the
-/// route's to find.
-fn landing(world: &CollisionWorld, ways: &Ways, feet: Vec3, height: f32) -> Vec3 {
+/// if they hang in the air, as they may on entering a zone until they move. A
+/// pad may put the origin at a floor's own height, with the feet a stand under
+/// it: the body then stands on that floor with its next step, so it is looked
+/// for from over the origin, as the program does. A lift that carries them is
+/// no part of `world`, and the way off it is the route's to find.
+fn landing(world: &CollisionWorld, ways: &Ways, feet: Vec3, body: PlayerBody) -> Vec3 {
     if world.support(feet).is_some()
-        || world.in_swimmable_water(feet, height)
-        || ways.lifts.standing(world, feet, height) != feet
+        || world.in_swimmable_water(feet, body.height)
+        || ways.lifts.standing(world, feet, body.height) != feet
     {
         return feet;
     }
-    let above = feet + Vec3::Y * eq_client_core::movement::MAX_GROUNDED_STEP;
+    let origin = feet + Vec3::Y * body.feet_offset;
     world
-        .ray_distance(above, Vec3::NEG_Y, FALL)
-        .map_or(feet, |down| above - Vec3::Y * down)
+        .pad_arrival(origin, body.feet_offset)
+        .and_then(|arrival| arrival.floor())
+        .filter(|floor| feet.y - floor <= FALL)
+        .map_or(feet, |floor| feet.with_y(floor))
 }
 
 /// The places of the mesh in the zone lines `keep` takes. A line can lie over

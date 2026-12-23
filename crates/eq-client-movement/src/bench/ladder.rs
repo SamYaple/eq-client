@@ -323,7 +323,7 @@ fn a_routed_walk_goes_up_a_ladder_that_the_map_knows() {
     let (ground, world) = scene(-7.0, false);
     routed(world.clone(), mapped(&ground, &world), low, high).unwrap_err();
     // Nor does the map take one with a gap behind it that nobody crosses at a
-    // walk, though a slower fall would.
+    // walk, though a slower fall would, or a run.
     for lean in [6.9, 7.0, 7.1] {
         let up = |gap: f32| {
             let (ground, world) = scene_under(lean, false, None, gap);
@@ -331,15 +331,39 @@ fn a_routed_walk_goes_up_a_ladder_that_the_map_knows() {
             let [low, high] = [low, high].map(|at| map.locate(at).unwrap().0);
             map.reaches(low, high, ladders)
         };
-        assert!(up(1.0) && !up(4.75), "{lean}");
+        assert!(up(1.0) && !up(3.75) && !up(4.75), "{lean}");
     }
 }
 
 #[test]
-fn a_landing_with_room_for_the_short_alone_leaves_the_tall_one_beside_it() {
+fn a_route_that_starts_partway_up_a_ladder_goes_on_up_it() {
+    for (degrees, shaft) in [(4.0, true), (7.0, false)] {
+        let (ground, world) = scene(degrees, shaft);
+        for height in [3.0, 12.0, 21.0] {
+            let mut bench = climber(&world, 0.0);
+            bench.hold(&[Act::Forward]);
+            assert!(run(&mut bench, 60, |feet| feet.y > height));
+            let feet = bench.origin() - Vec3::Y * bench.body.feet_offset;
+            let map = mapped(&ground, &world);
+            let end = routed(world.clone(), map, feet, Vec3::new(30.0, TOP, -8.0)).unwrap();
+            assert!((end.y - TOP).abs() < 0.1, "{degrees} {height}: {end}");
+        }
+    }
+}
+
+#[test]
+fn a_floor_with_room_for_the_short_alone_leaves_the_tall_the_one_beside_it() {
     let brink = FOOT + TOP * 5.0_f32.to_radians().tan() + 0.5;
-    let at = |x: f32, z: f32| Vec3::new(brink + x, TOP + 4.8, z);
-    let beam = face(at(1.2, -1.2), at(12.0, -1.2), at(12.0, 1.2), at(1.2, 1.2));
+    // A beam over the landing, and one over where the ladder is nearest.
+    for (near, far, floor) in [(brink + 1.2, brink + 12.0, TOP), (2.0, 3.6, 0.0)] {
+        leads_every_size(near, far, floor + 4.8);
+    }
+}
+
+/// Whether the ladder leads each size of walker up past a beam this high.
+fn leads_every_size(near: f32, far: f32, up: f32) {
+    let at = |x: f32, z: f32| Vec3::new(x, up, z);
+    let beam = face(at(near, -1.2), at(far, -1.2), at(far, 1.2), at(near, 1.2));
     let (ground, world) = scene_with(5.0, false, None, 0.5, &beam);
     let settings = Settings {
         steps_over: 1.9,
@@ -357,7 +381,7 @@ fn a_landing_with_room_for_the_short_alone_leaves_the_tall_one_beside_it() {
         let on = |x, y| map.locate(Vec3::new(x, y, 8.0)).unwrap().0;
         assert!(
             map.reaches(on(-30.0, 0.0), on(30.0, TOP), ladders),
-            "{size}"
+            "{up} {size}"
         );
     }
 }

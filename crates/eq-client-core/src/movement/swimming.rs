@@ -501,6 +501,16 @@ impl CollisionWorld {
             if let Some(past) = crossing {
                 return past;
             }
+            // Out by the water's side, as into a dry shaft beside it, or over
+            // a dry gap into more. The program moves by the region its frame
+            // began in, whatever the one it ends in (0x445243, 0x48ba76).
+            if matches!(level, Exit::Frame)
+                && liquids.segment_known(from + probe, to + probe)
+                && !liquids.passes_through(from + probe, to + probe, Liquid::Lava)
+                && !lava(to)
+            {
+                return to;
+            }
             edge
         } else if self.in_swimmable_water(to, height) && !lava(to) {
             return to;

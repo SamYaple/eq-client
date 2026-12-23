@@ -6,9 +6,10 @@
 
 use super::ledges::over;
 use super::{LedgeLink, NavMesh};
+use crate::movement::route::flat_to_segment;
 use crate::movement::{
-    AirborneController, BodySphere, CollisionWorld, HeadroomProbe, MAX_GROUNDED_STEP, MotionStep,
-    PROVISIONAL_PHYSICS, VerticalPhysics,
+    AirborneController, BodySphere, CollisionWorld, HeadroomProbe, Ledges, MAX_GROUNDED_STEP,
+    MotionStep, PROVISIONAL_PHYSICS, VerticalPhysics,
 };
 use glam::{Vec2, Vec3};
 use std::ops::Range;
@@ -145,6 +146,41 @@ fn ways_up(mesh: &NavMesh, world: &CollisionWorld, ladder: &Range<u32>) -> Optio
         }
     }
     Some(ways)
+}
+
+impl NavMesh {
+    /// Whether a walker at `feet` hangs on a ladder that a walk over `ledges`
+    /// to `goal` goes on up.
+    #[must_use]
+    pub fn climbs_from(&self, feet: Vec3, goal: Vec3, ledges: Ledges) -> bool {
+        self.hangs(feet) && self.ladder_at(feet, goal, ledges).is_some()
+    }
+
+    /// Whether `feet` are more than a step over the floor of the mesh.
+    pub(super) fn hangs(&self, feet: Vec3) -> bool {
+        self.locate(feet)
+            .is_none_or(|(_, floor)| feet.y - floor > MAX_GROUNDED_STEP)
+    }
+
+    /// The way up the ladder that a walker at `feet` hangs on, if one goes on
+    /// from it over `ledges` to `goal`: the lowest, where it leads to several
+    /// floors.
+    pub(super) fn ladder_at(&self, feet: Vec3, goal: Vec3, ledges: Ledges) -> Option<LedgeLink> {
+        /// How far to the side of the climbers' line a body still holds on to
+        /// the ladder. The line runs from `BACK` before it to `INTO` in it.
+        const BESIDE: f32 = 3.0;
+        let (goal, _) = self.locate(goal)?;
+        self.ledges
+            .iter()
+            .filter(|link| {
+                link.rungs.is_some_and(|rungs| {
+                    (link.start.y..rungs.y).contains(&feet.y)
+                        && flat_to_segment(feet, link.start, rungs) <= BESIDE
+                }) && self.reaches(link.to, goal, ledges)
+            })
+            .min_by(|a, b| a.end.y.total_cmp(&b.end.y))
+            .copied()
+    }
 }
 
 /// Whether polygon `a` has room for every size that `b` has room for: a way

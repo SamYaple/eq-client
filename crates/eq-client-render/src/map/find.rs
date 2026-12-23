@@ -58,6 +58,8 @@ pub(crate) struct Guide {
     cancel: Option<Arc<AtomicBool>>,
     generation: Option<u64>,
     planned: Option<Vec3>,
+    /// Whether the player was told that the zone's map is still being built.
+    waits: bool,
     points: Vec<Vec2>,
     revision: u64,
 }
@@ -81,6 +83,7 @@ impl Guide {
         self.target = None;
         self.planned = None;
         self.generation = None;
+        self.waits = false;
         if !self.points.is_empty() {
             self.points.clear();
             self.revision += 1;
@@ -333,18 +336,27 @@ pub(super) fn update(
     if guide.planned.is_some() {
         return;
     }
-    if let Err(reason) = start(
+    let started = start(
         &mut guide,
         world,
         (spawn, reported),
         (transform, body),
         (floors, meshes.as_deref()),
         client,
-    ) {
-        fail(&mut guide, &mut chat, reason);
+    );
+    match started {
+        Err(reason) => fail(&mut guide, &mut chat, reason),
+        Ok(false) if !std::mem::replace(&mut guide.waits, true) => {
+            chat.history.push(system_line(
+                "This zone's map for routes is still being built. Your route comes after that.",
+            ));
+        }
+        Ok(_) => {}
     }
 }
 
+/// Starts the search. Not yet, says a false, while the zone's map is being
+/// built.
 fn start(
     guide: &mut Guide,
     world: &ClientWorld,
@@ -352,7 +364,7 @@ fn start(
     (transform, body): (&Transform, &PlayerBody),
     (floors, meshes): (&CollisionWorld, Option<&ZoneNavMesh>),
     client: InstalledClient,
-) -> Result<(), &'static str> {
+) -> Result<bool, &'static str> {
     let admission = world
         .session_id()
         .ok_or("Find needs a character in the world.")?;
@@ -360,7 +372,7 @@ fn start(
         .map(|meshes| meshes.for_zone_walker(world.zone(), meshes.walker_size(*body, client)))
     {
         Some(Ok(mesh)) => Box::new(MeshNavigator::new(mesh)),
-        Some(Err(GridReason::Building)) => return Ok(()),
+        Some(Err(GridReason::Building)) => return Ok(false),
         Some(Err(GridReason::Disabled)) | None => Box::new(GridNavigator),
         Some(Err(reason)) => return Err(reason.describe()),
     };
@@ -403,7 +415,7 @@ fn start(
             &cancel,
         )
     });
-    Ok(())
+    Ok(true)
 }
 
 /// The cancel action appears on the map only while a guide exists.

@@ -109,6 +109,8 @@ fn a_stride_past_a_leg_goes_up_the_edge_the_way_climbs_next_and_off_no_drop() {
     for (next, beyond, goes) in [
         (Some(Passage::Climb), 3.5, true),
         (Some(Passage::Climb), -6., false),
+        // One to a ladder's foot ends there.
+        (Some(Passage::Ladder), 3.5, true),
         (None, 3.5, false),
         (None, -6., false),
         (None, 0., true),
@@ -116,6 +118,15 @@ fn a_stride_past_a_leg_goes_up_the_edge_the_way_climbs_next_and_off_no_drop() {
         route.crossings = [None, next].into();
         let advances = route.can_advance_facing(&world(beyond), feet, toward, 0.);
         assert_eq!(advances, goes, "{next:?}, {beyond}");
+    }
+    // Where the way turns at the leg's end the stride ends there too, whatever
+    // lies past it: a drop the way goes down, or a wall.
+    let route = planned(Vec3::Z * 10., &[(toward, None), (Vec3::Z * 10., None)]);
+    for beyond in [-6., 3.5] {
+        assert!(
+            route.can_advance_facing(&world(beyond), feet, toward, 0.),
+            "{beyond}"
+        );
     }
 }
 
@@ -156,6 +167,41 @@ fn a_grounded_route_reaches_the_corner_before_taking_the_next_leg() {
     // A long movement sample can legitimately cross the corner between ticks.
     route.advance_waypoints(&world, Vec3::Z * 5., false);
     assert_eq!(route.waypoints.front(), Some(&goal));
+}
+
+#[test]
+fn a_walker_leaves_the_place_beside_a_ladder_once_the_way_on_from_it_holds() {
+    let floor = quad(
+        [-20., 0., -20.],
+        [-20., 0., 20.],
+        [20., 0., 20.],
+        [20., 0., -20.],
+    );
+    // The ladder's side stands between the way on and who comes along it.
+    let mut shut = floor.to_vec();
+    for [a, b, c] in quad([0.6, 0., -8.], [0.6, 0., 8.], [0.6, 9., 8.], [0.6, 9., -8.]) {
+        shut.extend([[a, b, c], [a, c, b]]);
+    }
+    let [open, shut] = [floor.to_vec(), shut].map(|ground| CollisionWorld::new(ground).unwrap());
+    let (off, next) = (Vec3::Z * 2., Vec3::new(8., 0., 2.));
+    // How far short of the place to get off to they are. By it they leave it
+    // in any case: there is no better one.
+    for (world, short, leaves) in [
+        (&open, 0.5, true),
+        (&open, 2.4, true),
+        (&shut, 0.1, true),
+        (&shut, 0.5, false),
+        (&shut, 2.4, false),
+    ] {
+        let mut route = Route::new(off, next, 1., 6.);
+        route.waypoints.extend([off, next]);
+        route.crossings.extend([Some(Passage::Ladder), None]);
+        let feet = off - Vec3::Z * short;
+        // The sample went by the place, and the body slid back.
+        route.path = Some((off, feet));
+        route.advance_waypoints(world, feet, false);
+        assert_eq!(route.waypoints.len(), if leaves { 1 } else { 2 }, "{short}");
+    }
 }
 
 /// What plans a test's routes: every route test runs once with each of
@@ -1461,6 +1507,31 @@ fn a_follower_that_stops_moving_searches_again_once_then_stalls() {
             .count();
         assert_eq!(searches, 1);
     }
+}
+
+/// The grid, which notes for what body each search is.
+struct Noted(Arc<std::sync::Mutex<Vec<Option<crate::movement::BodySphere>>>>);
+
+impl Navigator for Noted {
+    fn search(&self, request: SearchRequest) -> Box<dyn RouteSearch> {
+        self.0.lock().unwrap().push(request.body);
+        GridNavigator.search(request)
+    }
+}
+
+#[test]
+fn who_stood_still_on_a_way_gets_the_next_one_for_their_own_body() {
+    let world = open_field();
+    let goal = Vec3::X * 20.0;
+    let own = crate::movement::BodySphere::new(2.0, 3.0, 2.0);
+    let asked = Arc::default();
+    let mut route =
+        Route::new(Vec3::ZERO, goal, 2.0, 6.0).with_navigator(Box::new(Noted(Arc::clone(&asked))));
+    route.walks_as(own, Vec::new());
+    let steps = ticks(&mut route, &world, goal, 100, |_| Vec3::ZERO);
+    assert!(steps.contains(&RouteStep::Stalled));
+    let asked = asked.lock().unwrap();
+    assert!(own.is_some() && asked.ends_with(&[None, own]), "{asked:?}");
 }
 
 #[test]
