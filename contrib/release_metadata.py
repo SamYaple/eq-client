@@ -17,16 +17,21 @@ LINUX = "x86_64-unknown-linux-gnu"
 MAC = "universal-apple-darwin"
 MAC_EXE = "Marginal Advantage.app/Contents/MacOS/eq-client"
 SUFFIX = {WINDOWS: "exe", LINUX: "AppImage", MAC: "dmg"}
+NUMBER = r"(?:0|[1-9][0-9]*)"
+VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-rc\.{NUMBER})?"
 
 
-def identity(root):
+def client_version(root):
     package = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     client = tomllib.loads((root / "apps/eq-client/Cargo.toml").read_text(encoding="utf-8"))
     version = package["workspace"]["package"]["version"]
-    if client["package"]["version"] != {"workspace": True} or not re.fullmatch(
-        r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version
-    ):
-        raise ValueError("expected an inherited numeric client version")
+    if client["package"]["version"] != {"workspace": True} or not re.fullmatch(VERSION, version):
+        raise ValueError("expected an inherited X.Y.Z or X.Y.Z-rc.N client version")
+    return version
+
+
+def identity(root):
+    version = client_version(root)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("expected a full source commit")

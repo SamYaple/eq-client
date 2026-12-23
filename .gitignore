@@ -3,6 +3,7 @@
 /offline-demo.png
 /.cache/
 /.env
+__pycache__/
 *.log
 *.pcap
 *.pcapng

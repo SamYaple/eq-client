@@ -2,6 +2,10 @@
 
 import hashlib
 import json
+import os
+import plistlib
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -167,7 +171,7 @@ class ReleaseMetadata(unittest.TestCase):
             "--linux",
             str(self.app),
             "--tag",
-            "v2.3.4",
+            f"v{self.version}",
             "--source",
             self.commit,
             "--run-id",
@@ -304,7 +308,24 @@ class ReleaseMetadata(unittest.TestCase):
             self.stage()
         self.assertFalse(self.output.exists())
 
-    def test_checkout_version_must_be_inherited_and_numeric(self):
+    def test_rc_metadata_preserves_the_candidate_number_across_all_packages(self):
+        original = self.dist / self.windows
+        self.version = "2.3.4-rc.12"
+        self.windows = "eq-client-v2.3.4-rc.12-x86_64-pc-windows-msvc.exe"
+        self.linux = "eq-client-v2.3.4-rc.12-x86_64-unknown-linux-gnu.AppImage"
+        self.mac = "eq-client-v2.3.4-rc.12-universal-apple-darwin.dmg"
+        original.rename(self.dist / self.windows)
+        self.mac_inputs()
+        for wrong in ("v2.3.4", "v2.3.4-rc.1"):
+            with self.subTest(tag=wrong), self.assertRaisesRegex(ValueError, "tag"):
+                self.collect(version=self.version, tag=wrong)
+        self.stage()
+        doc = json.loads((self.output / "eq-client-release.json").read_bytes())
+        self.assertEqual(doc["version"], "2.3.4-rc.12")
+        self.assertEqual(doc["tag"], "v2.3.4-rc.12")
+        self.assertEqual([a["name"] for a in doc["assets"]], [self.windows, self.linux, self.mac])
+
+    def test_checkout_version_must_be_inherited_and_canonical(self):
         manifest = self.dist / "Cargo.toml"
         client = self.dist / "apps/eq-client/Cargo.toml"
         client.parent.mkdir(parents=True)
@@ -312,10 +333,32 @@ class ReleaseMetadata(unittest.TestCase):
         client.write_text("[package]\nversion.workspace = true\n")
         with patch("subprocess.check_output", return_value=self.commit):
             self.assertEqual(metadata.identity(self.dist), (self.version, self.commit))
-            manifest.write_text('[workspace.package]\nversion = "2.3.4-rc.1"\n')
-            with self.assertRaises(ValueError):
-                metadata.identity(self.dist)
+            for version in ("2.3.4-rc.1", "0.1.2-rc.10"):
+                manifest.write_text(f'[workspace.package]\nversion = "{version}"\n')
+                self.assertEqual(metadata.identity(self.dist), (version, self.commit))
+            for version in ("02.3.4", "2.3.4-rc.01", "2.3.4-rc1", "2.3.4-rc.",
+                            "2.3.4-RC.1", "2.3.4-beta.1", "2.3.4-rc.1+build"):
+                manifest.write_text(f'[workspace.package]\nversion = "{version}"\n')
+                with self.subTest(version=version), self.assertRaises(ValueError):
+                    metadata.identity(self.dist)
             manifest.write_text('[workspace.package]\nversion = "2.3.4"\n')
             client.write_text('[package]\nversion = "2.3.4"\n')
             with self.assertRaises(ValueError):
                 metadata.identity(self.dist)
+
+    def test_mac_bundle_uses_numeric_fields_and_keeps_full_release_identity(self):
+        app = self.dist / "apps/eq-client"
+        app.mkdir(parents=True)
+        (app / "Cargo.toml").write_text("[package]\nversion.workspace = true\n")
+        env = dict(os.environ, PYTHONPATH=str(metadata.ROOT), MACOSX_DEPLOYMENT_TARGET="13.0")
+        for version in ("2.3.4", "2.3.4-rc.12"):
+            (self.dist / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{version}"\n')
+            result = subprocess.check_output(
+                [sys.executable, "-B", "-m", "contrib.macos.info", "Info.plist"],
+                cwd=self.dist, env=env, text=True,
+            )
+            self.assertEqual(result.strip(), version)
+            info = plistlib.loads((self.dist / "Info.plist").read_bytes())
+            self.assertEqual(info["CFBundleShortVersionString"], "2.3.4")
+            self.assertEqual(info["CFBundleVersion"], "2.3.4")
+            self.assertEqual(info["MAClientVersion"], version)

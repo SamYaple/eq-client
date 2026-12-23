@@ -6,7 +6,7 @@ receipt=${3:-}
 test "$(uname -m)" = "$2"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-version=$(python3 contrib/macos/info.py "$work/expected.plist")
+version=$(python3 -B -m contrib.macos.info "$work/expected.plist")
 archive="eq-client-v$version-universal-apple-darwin.dmg"
 (cd "$dist" && shasum -a 256 -c SHA256SUMS)
 if [[ -n "$receipt" ]]; then

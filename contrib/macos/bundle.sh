@@ -15,7 +15,7 @@ chmod 755 "$bin"
 cp LICENSE THIRD-PARTY-NOTICES.md "$contents/Resources/"
 git rev-parse HEAD > "$contents/Resources/SOURCE_COMMIT"
 
-version=$(python3 contrib/macos/info.py "$contents/Info.plist")
+version=$(python3 -B -m contrib.macos.info "$contents/Info.plist")
 plutil -lint "$contents/Info.plist"
 case ${3:-development} in
     release)

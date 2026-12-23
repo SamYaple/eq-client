@@ -2,14 +2,13 @@
 
 import os
 import plistlib
-import re
 import sys
-import tomllib
 from pathlib import Path
 
-version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
-if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-    raise SystemExit("Expected a three-part numeric version")
+from contrib.release_metadata import client_version
+
+version = client_version(Path.cwd())
+numeric = version.partition("-")[0]
 
 info = {
     "CFBundleDisplayName": "Marginal Advantage",
@@ -18,8 +17,9 @@ info = {
     "CFBundleInfoDictionaryVersion": "6.0",
     "CFBundleName": "Marginal Advantage",
     "CFBundlePackageType": "APPL",
-    "CFBundleShortVersionString": version,
-    "CFBundleVersion": version,
+    "CFBundleShortVersionString": numeric,
+    "CFBundleVersion": numeric,
+    "MAClientVersion": version,
     "LSMinimumSystemVersion": os.environ["MACOSX_DEPLOYMENT_TARGET"],
     "NSHighResolutionCapable": True,
 }

@@ -25,13 +25,19 @@ the read-only pull request preview follow the shared `v1` tag.
 ## Build a candidate
 
 Review the intended commit on `main` and record its full revision. Confirm
-that `apps/eq-client` inherits the workspace version. Push a new stable
-`vX.Y.Z` tag on that commit matching the workspace version. The tag push
+that `apps/eq-client` inherits the workspace version and that `Cargo.lock`
+is current. Use `X.Y.Z` for a stable build or `X.Y.Z-rc.N` for a release
+candidate. Use decimal numbers without leading zeros. For example, set
+the workspace version to `0.1.2-rc.1` before review, then, once authorized,
+push the matching protected tag `v0.1.2-rc.1` on the reviewed commit.
+A tag alone cannot change the version in the executable. The tag push
 starts **Release candidate**. Record the run URL and confirm the tag and
 run resolve to the reviewed commit.
 
-The shared release workflow uses Reno to assemble changes since the
-previous stable release from [release notes](../releasenotes/README.md).
+The shared workflow assembles [release notes](../releasenotes/README.md)
+with Reno. Each candidate lists changes since the previous candidate in
+the series, or since the last stable release for the first candidate.
+The stable release covers the whole series.
 It includes both pending and archived entries, so the release can run before
 or after a changelog fold. Review the draft's changes, platform information
 and links to the source, build and full changelog before publishing.
@@ -55,7 +61,9 @@ tests help and version output outside the checkout, and hashes the signed
 bytes. Collection waits for this check, all four Linux smoke tests and,
 when enabled, both Mac receipts. It checks each package digest against its
 producing job and [stages the release metadata](../contrib/release-metadata.md)
-without running the downloads. Only the shared draft job can write a
+without running the downloads. The `draft` job in
+[release.yml](../.github/workflows/release.yml) lists the exact files and the
+title. Only the shared workflow it calls can write a
 release. It checks the artifact, attests every file and creates a draft
 for review.
 The workflow does not publish it.
@@ -71,7 +79,7 @@ release and keep it as long as anyone may run that version.
 ## Windows signing
 
 Restrict the `windows-signing` environment to protected release tags.
-Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/80630d9fb29ef6dbd5e07671381d6750ca4bf915/actions/sign-windows)
+Configure its six [Azure signing variables](https://github.com/eq-p99-tools/release-workflows/tree/7ddbaf6f8aadb267da510fa65cca2803bafb9a9c/actions/sign-windows)
 and bind a dedicated GitHub OIDC identity to this environment. Limit Azure
 signing rights to the intended Public Trust profile.
 
@@ -83,7 +91,7 @@ as the executable's publisher and timestamp before running it.
 ## Mac signing
 
 Restrict `macos-signing` to the protected release tags. Configure the
-[Apple credentials](https://github.com/eq-p99-tools/release-workflows/tree/80630d9fb29ef6dbd5e07671381d6750ca4bf915/actions/sign-macos)
+[Apple credentials](https://github.com/eq-p99-tools/release-workflows/tree/7ddbaf6f8aadb267da510fa65cca2803bafb9a9c/actions/sign-macos)
 in that environment. Review the source and unsigned archive digest before
 approval. A fresh runner verifies the archive, signs both the app and DMG
 with Developer ID, notarizes the image and staples its ticket. Each native
@@ -94,7 +102,7 @@ and intermediate unsigned files out of the public draft.
 ## Verify the candidate
 
 Download the `ma-release` artifact into an empty directory. Expect
-exactly seven files, or eight with macOS enabled. For tag `vX.Y.Z` these are
+exactly seven files, or eight with macOS enabled. Substitute the full tag, including any RC suffix, for `vX.Y.Z` below. The files are
 
 - `eq-client-vX.Y.Z-x86_64-pc-windows-msvc.exe`
 - `eq-client-vX.Y.Z-x86_64-unknown-linux-gnu.AppImage`
@@ -140,11 +148,14 @@ checkout. The player supplies game data separately.
 
 ## Promote the same bytes
 
-Use `Marginal Advantage vX.Y.Z` for the release title. Mark Linux and any
-included Mac download **unsupported**. Adapt this notice to list only
-the platforms included in the release.
+Use the full tag in the title, such as `Marginal Advantage v0.1.2-rc.1`.
+For an RC, verify **Set as a pre-release** stays checked. Share its pins
+only with the opt-in Launcher preview index. A stable release requires
+a new reviewed version and its own tag and build. Never relabel an RC.
 
-> macOS and Linux builds are unsupported while development continues.
+Every draft ends with [the release footer](../.github/RELEASE_FOOTER.md),
+which marks the Linux and Mac downloads **unsupported**. Update that file
+when platform support changes.
 
 1. Recheck tag resolution and main ancestry. Review the draft notes.
    Include the source, workflow and run links, target, size, digest and

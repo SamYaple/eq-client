@@ -6,8 +6,7 @@ cd "$(git rev-parse --show-toplevel)"
 test -z "$(git status --porcelain)"
 root=$PWD
 source_sha=$(git rev-parse HEAD)
-version=$(python3 -c 'import tomllib;print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+version=$(python3 -B -c 'from contrib.release_metadata import ROOT, client_version; print(client_version(ROOT))')
 export ARCH=x86_64
 name="eq-client-v$version-x86_64-unknown-linux-gnu.AppImage"
 out=$(realpath -m "$1")
