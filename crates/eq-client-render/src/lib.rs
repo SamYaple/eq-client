@@ -215,6 +215,7 @@ pub(crate) use eq_client_world::water;
 mod weather;
 mod whereabouts;
 mod who;
+mod window_icon;
 mod window_mode;
 mod window_size;
 mod window_title;
@@ -541,6 +542,7 @@ fn assemble(
     display_options::install(&mut app);
     app.add_systems(Last, display_report::update);
     attention::install(&mut app);
+    window_icon::install(&mut app);
     if let Some(size) = window_size {
         window_size::install(&mut app, size);
     }

@@ -50,7 +50,7 @@ app=AppDir
 mkdir -p "$app/usr/bin" "$app/usr/share/doc/eq-client"
 install -m755 "$exe" "$app/usr/bin/eq-client"
 ln -s usr/bin/eq-client "$app/AppRun"
-cp "$root"/contrib/appimage/eq-client.{desktop,svg} "$app/"
+cp "$root"/contrib/{appimage/eq-client.desktop,icon/eq-client.svg} "$app/"
 ln -s eq-client.svg "$app/.DirIcon"
 cp "$root"/{LICENSE,THIRD-PARTY-NOTICES.md} runtime-license "$app/usr/share/doc/eq-client/"
 echo "$source_sha" > "$app/usr/share/doc/eq-client/SOURCE_COMMIT"

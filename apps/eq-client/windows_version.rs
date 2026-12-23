@@ -1,4 +1,4 @@
-//! File properties and the application manifest for native Windows MSVC
+//! File properties, the icon and the application manifest for native Windows MSVC
 //! builds of the client.
 use std::{env, fs, path::PathBuf, process::Command};
 
@@ -50,11 +50,19 @@ pub(super) fn stamp(version: &str) {
         .map(|line| format!("    \"{line}\\n\""))
         .collect::<Vec<_>>()
         .join("\n");
+    let icon = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets it"))
+        .join("icon.ico")
+        .display()
+        .to_string()
+        .replace('\\', "\\\\");
+    // Icon 1 is the program's own, which the renderer also gives its window.
     let text = format!(
         r#"1 24
 BEGIN
 {manifest}
 END
+
+1 ICON "{icon}"
 
 1 VERSIONINFO
 FILEVERSION {numbers}

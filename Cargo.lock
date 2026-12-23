@@ -2808,6 +2808,7 @@ dependencies = [
  "url",
  "webbrowser",
  "wgpu",
+ "winit",
  "winsafe",
  "zeroize",
 ]

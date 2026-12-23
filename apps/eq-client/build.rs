@@ -11,6 +11,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_identity.rs");
     println!("cargo:rerun-if-changed=windows_version.rs");
+    println!("cargo:rerun-if-changed=icon.ico");
     let manifest = env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets the manifest directory");
     let root = Path::new(&manifest).join("../..");
     let sha = env::var("EQ_CLIENT_BUILD_SHA").ok();
