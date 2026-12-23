@@ -49,7 +49,9 @@ A step ends where it meets a zone line, on either path, and the player waits
 there until the session has the place. The crossing is asked for from it: the
 session refuses one from a place the player has gone on from. The line is
 looked at once a frame, before anything moves the player, so it does not
-matter which path does. A teleport pad is a zone line too.
+matter which path does. A teleport pad is a zone line too. A line in the water
+may mark no water of its own. A stroke ends at the water's edge, but goes on
+into such a line, as the program swims from any region into the next.
 
 The renderer's debug log says what moves the player and why, whenever that
 changes and at most once a second: `RUST_LOG=eq_client_render::motion::physics=debug`.

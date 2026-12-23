@@ -12,6 +12,7 @@ use crate::bench::{
 };
 use eq_client_assets::regions::ZoneRegions;
 use eq_client_core::movement::physics::Physics;
+use eq_client_core::movement::{Liquid, Liquids, SurfaceRegion};
 use eq_client_core::world::MotionGrant;
 use eq_client_core::{
     StepCommand, WorldEvent, WorldPosition, ZoningCommand,
@@ -1299,4 +1300,140 @@ fn a_zone_line_is_crossed_at_every_first_touch() {
         }
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// The lake with a zone line in it that marks water of its own, or none, as
+/// the way from Dagnor's Cauldron to Kedge Keep.
+#[derive(Clone, Copy)]
+struct Lined {
+    low: f32,
+    high: f32,
+    wet: bool,
+}
+
+impl Lined {
+    fn holds(self, point: Vec3) -> bool {
+        (self.low..self.high).contains(&point.x)
+    }
+
+    fn regions(self) -> ZoneRegions {
+        ZoneRegions::test_zone_line_slab(self.low, self.high, ZoneLine::Reference(7))
+    }
+}
+
+impl Liquids for Lined {
+    fn surface_water_identity(&self, point: Vec3) -> Option<usize> {
+        Water
+            .surface_water_identity(point)
+            .filter(|_| !self.holds(point))
+    }
+    fn surface_water_below(
+        &self,
+        origin: Vec3,
+        bottom: f32,
+        water: SurfaceRegion,
+        region: usize,
+    ) -> Option<f32> {
+        Water
+            .surface_water_below(origin, bottom, water, region)
+            .filter(|_| !self.holds(origin))
+    }
+    fn surface_region(&self, point: Vec3) -> Option<SurfaceRegion> {
+        Water.surface_region(point).filter(|_| !self.holds(point))
+    }
+    fn surface_segment(&self, from: Vec3, to: Vec3, water: SurfaceRegion) -> bool {
+        Water.surface_segment(from, to, water)
+            && !self.holds(from)
+            && self.line_entry(from, to).is_none()
+    }
+    fn liquid_at(&self, point: Vec3) -> Option<Liquid> {
+        Water
+            .liquid_at(point)
+            .filter(|_| self.wet || !self.holds(point))
+    }
+    fn passes_through(&self, from: Vec3, to: Vec3, liquid: Liquid) -> bool {
+        liquid == Liquid::Water && (self.liquid_at(from).is_some() || self.liquid_at(to).is_some())
+    }
+    fn region_known(&self, point: Vec3) -> bool {
+        point.is_finite()
+    }
+    fn segment_known(&self, from: Vec3, to: Vec3) -> bool {
+        from.is_finite() && to.is_finite()
+    }
+    fn first_outside(&self, from: Vec3, to: Vec3, liquid: Liquid) -> Option<std::ops::Range<f64>> {
+        if self.wet {
+            return Water.first_outside(from, to, liquid);
+        }
+        if self.liquid_at(from).is_none() {
+            return Some(0.0..1.0);
+        }
+        let at = |edge: f32| f64::from((edge - from.x) / (to.x - from.x));
+        let (near, far) = if to.x > from.x {
+            (at(self.low), at(self.high))
+        } else {
+            (at(self.high), at(self.low))
+        };
+        let above = Water.first_outside(from, to, liquid);
+        if (0.0..1.0).contains(&near) && above.as_ref().is_none_or(|above| near < above.start) {
+            return Some(near..far.min(1.0));
+        }
+        above
+    }
+    fn line_entry(&self, from: Vec3, to: Vec3) -> Option<Vec3> {
+        self.regions()
+            .zone_line_entry(from.to_array(), to.to_array())
+            .map(Vec3::from_array)
+    }
+    fn water_surface_exit(&self, from: Vec3, to: Vec3) -> bool {
+        Water.water_surface_exit(from, to) && !self.holds(from) && !self.holds(to)
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn Liquids>> {
+        None
+    }
+}
+
+/// On the bottom, clear of it and at the surface.
+#[test]
+fn a_swimmer_crosses_a_zone_line_that_marks_water_or_none() {
+    let mut failed = Vec::new();
+    for wet in [true, false] {
+        for up in [3.0, 5.0, 12.0, 58.0, 59.5, 62.0] {
+            for (heading, acts) in [
+                (0.0, &[Act::Forward][..]),
+                (0.0, &[Act::Forward, Act::StrafeLeft]),
+                (32.0, &[Act::Forward]),
+            ] {
+                for (frame, delay) in ground_pacings() {
+                    for near in [6.3, 17.9] {
+                        let line = Lined {
+                            low: near,
+                            high: near + 6.0,
+                            wet,
+                        };
+                        let world = CollisionWorld::new(floor(-60.0))
+                            .unwrap()
+                            .with_liquids(line)
+                            .with_swim_origin(3.0);
+                        let mut play = Play::facing(heading, world, up - 60.0, (frame, delay));
+                        play.bench.online.regions = line.regions();
+                        play.hold(acts);
+                        for _ in 0..lasting(&play, 8000) {
+                            if !play.crossed.is_empty() {
+                                break;
+                            }
+                            play.frames(1);
+                        }
+                        if play.crossed.len() != 1 || !play.refused.is_empty() {
+                            failed.push(format!(
+                                "wet {wet}, {up} up, {heading}, {acts:?}, line at {near}, {frame} ms frames, answers {delay} ms late: {:?} at {}",
+                                play.refused,
+                                play.shown.last().unwrap().at
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{} {failed:#?}", failed.len());
 }

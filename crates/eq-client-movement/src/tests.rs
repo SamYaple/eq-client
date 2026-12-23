@@ -7162,6 +7162,43 @@ fn a_landings_damage_the_full_queue_refused_goes_before_the_next_sample() {
     assert_eq!(bench.controls.vertical.unreported, None);
 }
 
+/// The session ends what it takes of this zone with the crossing.
+#[test]
+fn a_landings_damage_still_untold_goes_before_a_zone_line_is_crossed() {
+    let (mut bench, _) = landing(None, eq_client_core::Capability::ALL.to_vec());
+    let _full = bench.queue(1);
+    // The landing sample takes the queue's only place.
+    bench.update();
+    assert!(bench.controls.vertical.unreported.is_some());
+    let receiver = bench.queue(3);
+    bench.controls.finish();
+    bench.online.regions = eq_client_assets::regions::ZoneRegions::test_zone_line_slab(
+        -1000.0,
+        1000.0,
+        ZoneLine::Reference(7),
+    );
+    bench.update();
+    assert!(matches!(
+        receiver.try_recv().ok().map(damage),
+        Some((
+            _,
+            HazardCommand::Environmental {
+                hazard: Hazard::Falling,
+                amount: 89,
+                ..
+            }
+        ))
+    ));
+    assert!(matches!(
+        receiver.try_recv(),
+        Ok(ClientCommand::Zoning(Stamped {
+            command: ZoningCommand::CrossLine { .. },
+            ..
+        }))
+    ));
+    assert_eq!(bench.controls.vertical.unreported, None);
+}
+
 #[test]
 fn a_session_that_takes_no_damage_from_the_client_is_sent_none() {
     let without = eq_client_core::Capability::ALL

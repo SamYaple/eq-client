@@ -176,6 +176,12 @@ impl eq_client_core::movement::Liquids for ZoneLiquids {
             .first_outside(from.to_array(), to.to_array(), asset_liquid(liquid))
     }
 
+    fn line_entry(&self, from: Vec3, to: Vec3) -> Option<Vec3> {
+        self.0
+            .zone_line_entry(from.to_array(), to.to_array())
+            .map(Vec3::from_array)
+    }
+
     fn water_surface_exit(&self, from: Vec3, to: Vec3) -> bool {
         self.0.water_surface_exit(from.to_array(), to.to_array())
     }

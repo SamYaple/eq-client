@@ -3,6 +3,7 @@ use glam::{Vec2, Vec3};
 
 /// How far past the surface a rising wet stroke may carry the origin in
 /// one sample, in world units: inside one program frame at the fastest rise.
+/// A stroke into a zone line goes as far past the water's edge.
 const SURFACE_CROSSING: f64 = 0.05;
 
 /// Which strokes may cross the water's surface into known air.
@@ -480,6 +481,15 @@ impl CollisionWorld {
                 return from;
             }
             let edge = at(gap.start);
+            // A zone line may mark no water of its own. The program swims
+            // into any region (0x445243), so the stroke goes into the line,
+            // from where the crossing is asked for.
+            let past = at((gap.start + SURFACE_CROSSING / f64::from(from.distance(to))).min(1.0));
+            if let Some(line) = liquids.line_entry(from + probe, past + probe)
+                && !lava(line - probe)
+            {
+                return line - probe;
+            }
             let horizontal = (to.x - from.x).hypot(to.z - from.z);
             if horizontal > 1e-5
                 && self.ground(edge, 0.01, 0.15).is_some()

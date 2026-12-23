@@ -113,6 +113,12 @@ pub trait Liquids: Send + Sync {
         Some(0.0..0.0)
     }
 
+    /// The first point in a zone line on a straight path that starts outside
+    /// one.
+    fn line_entry(&self, _from: Vec3, _to: Vec3) -> Option<Vec3> {
+        None
+    }
+
     /// The segment starts in known water, ends in known air, and its whole
     /// segment contains only resolved air or water. This does not establish
     /// water under the swimmer; the collision caller checks that separately.
