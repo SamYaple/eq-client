@@ -1,0 +1,2 @@
+fixes:
+  - "Opening or closing a bag no longer makes other windows jump. A window on screen stays where it is until you move it or the size of the game window, the interface scale or the skin changes. One that opens looks for room between the others."

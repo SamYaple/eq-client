@@ -65,6 +65,11 @@ impl Layouts {
     }
 }
 
+/// Whether the loading screen hides every window, so that they may still be
+/// arranged together: the player has seen none of them in its place yet.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Covered(pub(crate) bool);
+
 /// The windows stand inside the screen, at the place this frame draws them.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Constrained;

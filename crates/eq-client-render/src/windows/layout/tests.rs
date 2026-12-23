@@ -666,6 +666,8 @@ mod apart {
         };
         let viewport = Vec2::new(800., 600.);
         let mut world = scene(800, 600);
+        world.insert_resource(crate::windows::Covered(true));
+        let constrain = world.register_system(constrain);
         let effects = frame(
             &mut world,
             WindowId::Effects,
@@ -696,7 +698,7 @@ mod apart {
         fixed.push(launcher);
         let settle = |world: &mut World, entities: &[Entity]| {
             for _ in 0..5 {
-                world.run_system_once(constrain).unwrap();
+                world.run_system(constrain).unwrap();
                 for &entity in entities {
                     let result = projected(world, entity, viewport);
                     *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
@@ -717,9 +719,11 @@ mod apart {
         settle(&mut world, &[effects, compass, actions]);
         let first = [effects, compass, actions].map(|entity| projected(&world, entity, viewport));
         clear(&first);
+        world.insert_resource(crate::windows::Covered(false));
+        settle(&mut world, &[effects, compass, actions]);
         for hide_effects in [false, true, false] {
-            // Whatever moved while Actions was closed, the same windows open
-            // give the same layout, and nothing is saved as the player's.
+            // Nothing moves while Actions is closed, it opens again in its own
+            // place, and nothing is saved as the player's.
             world.despawn(actions);
             if hide_effects {
                 world.entity_mut(effects).insert(Visibility::Hidden);
@@ -758,7 +762,8 @@ mod apart {
     /// Velious at 800 by 600, with the official first-run places. They put the
     /// chat over the hotbar and target windows, and no gap holds the chat until
     /// the target moves. The skin can also finish a window after others have
-    /// settled in the gap it needs. They then make room.
+    /// settled in the gap it needs. They then make room, while the loading
+    /// screen still hides them all.
     #[test]
     fn automatic_windows_take_the_same_clear_places_in_whatever_order_they_open() {
         let viewport = Vec2::new(800., 600.);
@@ -782,6 +787,7 @@ mod apart {
         let mut first = None;
         for order in orders {
             let mut world = scene(800, 600);
+            world.insert_resource(crate::windows::Covered(true));
             for (id, rect) in fixed {
                 frame(&mut world, id, rect, 1.);
             }
@@ -821,25 +827,20 @@ mod apart {
         assert!(first.is_some());
     }
 
-    /// A window moves into a gap another one left by closing. When that one
-    /// opens again, both take the places they had when it first opened.
+    /// A window stands in a gap another one could open in. It stays there, and
+    /// the one that opens looks for room.
     #[test]
-    fn a_window_moved_into_a_gap_leaves_it_when_the_gap_s_window_reopens() {
-        for (effects, id, reopened, room) in [
-            // Actions is arranged first. It opens clear and stays, and leaves
-            // no room for Effects.
+    fn a_window_that_opens_leaves_the_one_in_its_gap_alone() {
+        for (effects, id, opening) in [
             (
                 Rect::new(500., 100., 610., 448.),
                 WindowId::ActionsWindow,
                 Rect::new(100., 100., 224., 500.),
-                false,
             ),
-            // The compass is arranged after Effects, and makes room for it.
             (
                 Rect::new(500., 100., 709., 476.),
                 WindowId::Compass,
                 Rect::new(150., 290., 255., 321.),
-                true,
             ),
         ] {
             let viewport = Vec2::new(800., 600.);
@@ -849,10 +850,11 @@ mod apart {
             world.get_mut::<Frame>(entity).unwrap().placed = true;
             let launcher = Rect::new(746., 546., 788., 588.);
             world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
-            let moved = frame(&mut world, WindowId::Effects, effects, 1.);
+            let first = frame(&mut world, WindowId::Effects, effects, 1.);
+            let constrain = world.register_system(constrain);
             let settle = |world: &mut World, entities: &[Entity]| {
                 for _ in 0..5 {
-                    world.run_system_once(constrain).unwrap();
+                    world.run_system(constrain).unwrap();
                     for &entity in entities {
                         let result = projected(world, entity, viewport);
                         *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
@@ -860,22 +862,112 @@ mod apart {
                     }
                 }
             };
-            let mut first = None;
+            settle(&mut world, &[first]);
+            let gap = projected(&world, first, viewport);
+            assert!(!overlaps(gap, chat) && overlaps(gap, opening), "{gap:?}");
             for _ in 0..3 {
-                let other = frame(&mut world, id, reopened, 1.);
-                settle(&mut world, &[moved, other]);
-                let places = [moved, other].map(|entity| projected(&world, entity, viewport));
-                assert_eq!(*first.get_or_insert(places), places, "{id:?}");
-                if room {
-                    assert!(!overlaps(places[0], chat) && !overlaps(places[0], places[1]));
-                } else {
-                    assert_eq!(places, [effects, reopened]);
-                }
+                let other = frame(&mut world, id, opening, 1.);
+                settle(&mut world, &[first, other]);
+                let [stays, opened] =
+                    [first, other].map(|entity| projected(&world, entity, viewport));
+                assert_eq!(stays, gap, "{id:?}");
+                assert!(on_screen(opened, viewport), "{opened:?}");
+                assert!(
+                    !overlaps(opened, chat) && !overlaps(opened, gap),
+                    "{opened:?}"
+                );
                 world.despawn(other);
-                settle(&mut world, &[moved]);
-                let gap = projected(&world, moved, viewport);
-                assert!(!overlaps(gap, chat) && overlaps(gap, reopened), "{gap:?}");
+                settle(&mut world, &[first]);
+                assert_eq!(projected(&world, first, viewport), gap);
             }
+        }
+    }
+
+    /// The default skin at 1280 by 720. A bag that opens over an arranged
+    /// window used to send that one and others looking for new places.
+    #[test]
+    fn windows_on_screen_stay_where_they_are_as_others_open_and_close() {
+        let viewport = Vec2::new(1280., 720.);
+        let mut world = scene(1280, 720);
+        world.insert_resource(crate::windows::Covered(true));
+        let launcher = Rect::new(1226., 666., 1268., 708.);
+        world.spawn((Launcher, Node::default(), measured(launcher, 1.)));
+        let constrain = world.register_system(constrain);
+        let settle = |world: &mut World, open: &[Entity]| {
+            for _ in 0..12 {
+                world.run_system(constrain).unwrap();
+                for &entity in open {
+                    let result = projected(world, entity, viewport);
+                    *world.get_mut::<UiGlobalTransform>(entity).unwrap() =
+                        UiGlobalTransform::from_translation(result.center());
+                }
+            }
+            open.iter()
+                .map(|&entity| projected(world, entity, viewport))
+                .collect::<Vec<_>>()
+        };
+        let sized =
+            |x: f32, y: f32, width: f32, height: f32| Rect::new(x, y, x + width, y + height);
+        let group = sized(1155., 554., 147., 204.);
+        let windows = [
+            (WindowId::Player, sized(1133., 479., 147., 92.)),
+            (WindowId::Actions, sized(0., 430., 96., 260.)),
+            (WindowId::Target, sized(1133., 429., 147., 50.)),
+            (WindowId::Group, group),
+            (WindowId::ActionsWindow, sized(94., 525., 124., 187.)),
+            (WindowId::Spells, sized(3., 2., 48., 290.)),
+            (WindowId::Chat, sized(363., 494., 421., 200.)),
+            (WindowId::Compass, sized(571., 2., 98., 24.)),
+            (WindowId::Effects, sized(1147., 260., 133., 395.)),
+        ];
+        let mut open = windows
+            .map(|(id, rect)| frame(&mut world, id, rect, 1.))
+            .to_vec();
+        settle(&mut world, &open);
+        world.insert_resource(crate::windows::Covered(false));
+        let seen = settle(&mut world, &open);
+        assert_ne!(seen[3], group, "the group window made room");
+
+        // The inventory, and a backpack that opens over its bag slots.
+        let inventory = frame(
+            &mut world,
+            WindowId::Inventory,
+            sized(300., 0., 420., 480.),
+            1.,
+        );
+        world.spawn((
+            crate::inventory::SlotButton(eq_client_core::inventory::InventorySlot(22)),
+            Node::default(),
+            measured(Rect::new(320., 200., 360., 240.), 1.),
+            ChildOf(inventory),
+        ));
+        for over in seen.clone() {
+            let opens = Rect::from_corners(over.min, over.min + Vec2::new(140., 200.));
+            let bag = frame(&mut world, WindowId::Bag(22), opens, 1.);
+            open.extend([inventory, bag]);
+            let places = settle(&mut world, &open);
+            assert_eq!(places[..9], seen, "the bag opened over {over:?}");
+            open.truncate(9);
+            world.despawn(bag);
+            assert_eq!(settle(&mut world, &open), seen, "the bag closed");
+        }
+
+        // One the player closes and opens again takes its own place back, and
+        // so do all of them where a new zone builds them again.
+        for again in [vec![3], (0..9).collect::<Vec<_>>()] {
+            for &index in &again {
+                world.despawn(open[index]);
+            }
+            let left: Vec<_> = (0..9)
+                .filter(|index| !again.contains(index))
+                .map(|index| open[index])
+                .collect();
+            settle(&mut world, &left);
+            for index in again {
+                let (id, rect) = windows[index];
+                open[index] = frame(&mut world, id, rect, 1.);
+            }
+            assert_eq!(settle(&mut world, &open), seen);
         }
     }
 

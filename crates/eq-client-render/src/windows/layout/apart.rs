@@ -1,7 +1,13 @@
 //! Keep untouched windows apart using their measured physical rectangles.
+//!
+//! The windows of a login are arranged together while the loading screen
+//! hides them. From then on each keeps its place ([`Kept`]) until the player
+//! moves it or the screen, its scale or the skin changes: a window that opens
+//! looks for room between the others, and moves none of them.
 use super::super::{Layer, WindowId, menu::Launcher};
 use super::{Frames, position::Position};
 use bevy::{ecs::system::SystemParam, prelude::*};
+use std::collections::BTreeMap;
 
 type Launchers<'w, 's> = Query<
     'w,
@@ -40,7 +46,25 @@ pub(crate) struct Around<'w, 's> {
     /// The last measurements that moved nothing: the same ones again would
     /// only repeat the search.
     settled: Local<'s, Option<Measured>>,
-    viewport: Local<'s, Vec2>,
+    kept: Local<'s, BTreeMap<WindowId, Kept>>,
+    /// The screen and the skin the layout is made for.
+    made_for: Local<'s, (Vec2, String)>,
+    skin: Option<Res<'w, crate::skin::UiSkin>>,
+    covered: Option<Res<'w, super::Covered>>,
+}
+
+/// Where an untouched window stays once the player has seen it there, also
+/// for when it opens again or a new zone builds it again.
+struct Kept {
+    /// The frame that shows there; `None` while the window is closed.
+    entity: Option<Entity>,
+    /// Where it opened, and the scale it did at. Another place or scale asks
+    /// for a new arrangement.
+    opening: Position,
+    inverse: f32,
+    corner: Vec2,
+    /// Whether that is another place than where it opened.
+    moved: bool,
 }
 
 /// One window the pass may move while the player has not placed it.
@@ -137,18 +161,16 @@ const MOVERS: [Mover; 8] = [
     leaves_all(WindowId::Compass, false),
 ];
 
-fn movers(protect_packs: bool) -> impl Iterator<Item = Mover> {
-    MOVERS
-        .into_iter()
-        .chain((22..=29).filter(move |_| protect_packs).map(|slot| Mover {
-            id: WindowId::Bag(slot),
-            anchor: Anchor::LeftTop,
-            off: &[Avoid::PackSlots],
-            obstacles: Obstacles::EveryWindow,
-            gap: 1.0,
-            while_minimized: false,
-            remember_scale_origin: false,
-        }))
+fn movers() -> impl Iterator<Item = Mover> {
+    MOVERS.into_iter().chain((22..=29).map(|slot| Mover {
+        id: WindowId::Bag(slot),
+        anchor: Anchor::LeftTop,
+        off: &[Avoid::PackSlots],
+        obstacles: Obstacles::EveryWindow,
+        gap: 1.0,
+        while_minimized: false,
+        remember_scale_origin: false,
+    }))
 }
 
 /// Who placed a window.
@@ -174,6 +196,8 @@ struct Seen {
     opening: Option<Rect>,
     /// Whether the pass moved it from there.
     moved: bool,
+    /// That opening as the frame's own edges.
+    intent: Option<Position>,
 }
 
 /// What the pass measured. A search tries other places for the windows.
@@ -183,6 +207,8 @@ struct Measured {
     seen: Vec<Seen>,
     launcher: Option<Rect>,
     packs: Vec<Rect>,
+    /// The loading screen hides the windows.
+    covered: bool,
 }
 
 /// A mover and the frame it moves, by its place in [`Measured::seen`].
@@ -545,15 +571,94 @@ fn take_turn(turns: &[Turn], turn: usize, measured: &Measured, frames: &mut Fram
             return true;
         }
     }
-    if remember
+    remember_place(mover, frame, measured, frames);
+    false
+}
+
+/// Note a place a window stays at, for the scale it was arranged at. Wait for
+/// fresh measurements before committing a new trigger's settled projection.
+/// Canonical intent and Saved stay untouched.
+fn remember_place(mover: &Mover, frame: &Seen, measured: &Measured, frames: &mut Frames) {
+    if mover.remember_scale_origin
+        && measured.launcher.is_some()
         && let Ok((_, node, _, mut state, ..)) = frames.get_mut(frame.entity)
         && let Some(fit) = &mut state.position_fit
     {
-        // Wait for fresh measurements before committing a new trigger's
-        // settled projection. Canonical intent and Saved stay untouched.
+        let triggers = mover.trigger_rects(&measured.seen, measured.launcher);
         fit.remember_triggered_arrangement(&node, &triggers);
     }
-    false
+}
+
+impl Kept {
+    /// Where the window's frame lies there, on this screen.
+    fn rect(&self, size: Vec2, viewport: Vec2) -> Rect {
+        let corner = self
+            .corner
+            .clamp(Vec2::ZERO, (viewport - size).max(Vec2::ZERO));
+        Rect::from_corners(corner, corner + size)
+    }
+}
+
+/// Leave the windows on screen in their places, and put one that opened or was
+/// built again back in its own. The turns left over have no place yet; whether
+/// any window moved.
+fn keep_places<'a>(
+    turns: Vec<Turn<'a>>,
+    kept: &mut BTreeMap<WindowId, Kept>,
+    measured: &Measured,
+    frames: &mut Frames,
+) -> (Vec<Turn<'a>>, bool) {
+    kept.retain(|id, kept| {
+        // One not drawn yet does not lie where it will open.
+        let drawn = |frame: &&Seen| frame.id == *id && frame.anchor.is_some();
+        let Some(frame) = measured.seen.iter().rfind(drawn) else {
+            kept.entity = None;
+            return true;
+        };
+        frame.place == Placed::ByLayout
+            && frame.intent == Some(kept.opening)
+            && frame.inverse.to_bits() == kept.inverse.to_bits()
+    });
+    // One without a place is no reason for another to leave its own.
+    let nowhere = Rect {
+        min: Vec2::NEG_INFINITY,
+        max: Vec2::NEG_INFINITY,
+    };
+    let mut at: Vec<_> = measured.seen.iter().map(|frame| frame.rect).collect();
+    for &(mover, own) in &turns {
+        at[own] = kept.get(&mover.id).map_or(nowhere, |kept| {
+            kept.rect(measured.seen[own].rect.size(), measured.viewport)
+        });
+    }
+    let mut left = Vec::new();
+    let mut moved = false;
+    for (mover, own) in turns {
+        let frame = &measured.seen[own];
+        let Some(place) = kept.get_mut(&mover.id) else {
+            left.push((mover, own));
+            continue;
+        };
+        let reopened = place.entity != Some(frame.entity);
+        if reopened && mover.needed(own, &at, measured, Why::Change) == Some(true) {
+            // Something else took its place meanwhile.
+            kept.remove(&mover.id);
+            at[own] = nowhere;
+            left.push((mover, own));
+            continue;
+        }
+        place.entity = Some(frame.entity);
+        // A frame drawn again is back where it opened.
+        if place.moved
+            && !frame.moved
+            && let Ok((_, mut node, ..)) = frames.get_mut(frame.entity)
+            && mover.put(&mut node, measured.viewport, at[own], frame.inverse)
+        {
+            moved = true;
+            continue;
+        }
+        remember_place(mover, frame, measured, frames);
+    }
+    (left, moved)
 }
 
 /// Put the first of these turns' windows where it belongs, starting from its
@@ -616,6 +721,29 @@ fn pack_rects(seen: &[Seen], slots: &PackSlots, parents: &Query<&ChildOf>) -> Ve
         .collect()
 }
 
+/// Forget the places kept for another screen, skin or login.
+fn start_afresh(viewport: Vec2, around: &mut Around, frames: &mut Frames) {
+    let skin = around.skin.as_ref().map_or("", |skin| skin.0.as_str());
+    if around.made_for.1 != skin {
+        around.made_for.1 = skin.to_owned();
+        around.kept.clear();
+    }
+    // The button shows in a world only: the next one is a login of its own.
+    if around
+        .launchers
+        .iter()
+        .all(|(node, ..)| node.display == Display::None)
+    {
+        around.kept.clear();
+    }
+    if std::mem::replace(&mut around.made_for.0, viewport) != viewport {
+        around.kept.clear();
+        for (_, _, _, mut state, ..) in frames.iter_mut() {
+            state.dropped = false;
+        }
+    }
+}
+
 /// Moves the windows of one turn at most, and waits for them to be measured.
 pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) {
     let launcher = around.launchers.single().ok().and_then(
@@ -623,11 +751,7 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
             visible_rect(node, measured, transform, inherited, visibility)
         },
     );
-    if std::mem::replace(&mut *around.viewport, viewport) != viewport {
-        for (_, _, _, mut state, ..) in frames.iter_mut() {
-            state.dropped = false;
-        }
-    }
+    start_afresh(viewport, around, frames);
     let mut seen = Vec::new();
     for (entity, node, measured, state, id, transform, inherited, visibility, drawn) in
         frames.iter()
@@ -658,6 +782,7 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
                 .and_then(|fit| fit.opening(node))
                 .map(|corner| Rect::from_corners(corner, corner + rect.size())),
             moved: fit.is_some_and(|fit| fit.moved(node)),
+            intent: fit.map(|fit| fit.intent(node)),
         });
     }
 
@@ -667,12 +792,13 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
         seen,
         launcher,
         packs,
+        covered: around.covered.as_ref().is_some_and(|covered| covered.0),
     };
     if around.settled.as_ref() == Some(&measured) {
         return;
     }
     let seen = &measured.seen;
-    let movers: Vec<_> = movers(!measured.packs.is_empty()).collect();
+    let movers: Vec<_> = movers().collect();
     let turns: Vec<Turn> = movers
         .iter()
         .filter_map(|mover| {
@@ -685,8 +811,29 @@ pub(super) fn arrange(viewport: Vec2, around: &mut Around, frames: &mut Frames) 
             (seen[own].inverse.is_finite() && seen[own].inverse > 0.0).then_some((mover, own))
         })
         .collect();
+    let (turns, returned) = keep_places(turns, &mut around.kept, &measured, frames);
     // Wait for the next measurement before choosing another gap.
-    let moved = (0..turns.len()).any(|turn| take_turn(&turns, turn, &measured, frames));
+    let moved = returned || (0..turns.len()).any(|turn| take_turn(&turns, turn, &measured, frames));
+    // The player sees them there from now on. Without the EQ button's place,
+    // the arrangement is not done.
+    if !moved && !measured.covered && measured.launcher.is_some() {
+        for (mover, own) in turns {
+            let frame = &seen[own];
+            let Some(opening) = frame.intent else {
+                continue;
+            };
+            around.kept.insert(
+                mover.id,
+                Kept {
+                    entity: Some(frame.entity),
+                    opening,
+                    inverse: frame.inverse,
+                    corner: frame.rect.min,
+                    moved: frame.moved,
+                },
+            );
+        }
+    }
     *around.settled = (!moved).then_some(measured);
 }
 

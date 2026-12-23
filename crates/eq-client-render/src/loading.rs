@@ -584,6 +584,7 @@ fn track(
     online: Res<crate::online::OnlineState>,
     nearby: Option<Res<crate::entities::NearbyEntities>>,
     mut loading: ResMut<Loading>,
+    windows: Option<ResMut<crate::windows::Covered>>,
 ) {
     let world = online.world();
     let now = time.elapsed_secs();
@@ -631,6 +632,9 @@ fn track(
         loading.phase = phase;
         loading.admission = admission;
         loading.settled = settled;
+    }
+    if let Some(mut windows) = windows {
+        windows.set_if_neq(crate::windows::Covered(loading.covered()));
     }
 }
 

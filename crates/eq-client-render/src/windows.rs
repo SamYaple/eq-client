@@ -24,8 +24,8 @@ mod skin_tests;
 mod stack;
 pub(crate) use groups::{Groups, HoldsGroups};
 mod store;
-pub(crate) use layout::Constrained;
 pub(super) use layout::Layouts;
+pub(crate) use layout::{Constrained, Covered};
 pub(crate) use registry::{Layer, Opening, Placement, Toggle, WindowId};
 pub(crate) use show::ShownFiles;
 pub(crate) use stack::{SelectorButton, Shown, Stack, Toggled, restack_popups};
@@ -62,7 +62,8 @@ where
     Chat: HoldsGroups + Component<Mutability = bevy::ecs::component::Mutable>,
 {
     app.init_resource::<ShownFiles>()
-        .init_resource::<LayoutFiles>();
+        .init_resource::<LayoutFiles>()
+        .init_resource::<Covered>();
     latency::install(app);
     menu::install(app);
     context::install(app);

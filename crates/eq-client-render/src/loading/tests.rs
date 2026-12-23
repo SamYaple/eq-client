@@ -9,6 +9,7 @@ fn app(online: bool) -> App {
     app.insert_resource(OnlineState::new(online))
         .init_resource::<Time>()
         .init_resource::<Loading>()
+        .init_resource::<crate::windows::Covered>()
         .add_systems(Update, track);
     app
 }
@@ -20,7 +21,11 @@ fn after(app: &mut App, seconds: f32) -> bool {
         .resource_mut::<Time>()
         .advance_by(Duration::from_secs_f32(seconds));
     app.update();
-    app.world().resource::<Loading>().covered()
+    let covered = app.world().resource::<Loading>().covered();
+    // The windows are arranged for as long.
+    let windows = *app.world().resource::<crate::windows::Covered>();
+    assert_eq!(windows, crate::windows::Covered(covered));
+    covered
 }
 
 fn online(app: &mut App) -> Mut<'_, OnlineState> {

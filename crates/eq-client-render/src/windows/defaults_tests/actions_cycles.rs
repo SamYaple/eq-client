@@ -296,9 +296,16 @@ pub(super) fn saved_player_cycle(directory: &std::path::Path, skin: &str, moves:
 }
 
 /// The player's place for a window as a login finds it saved. One dropped
-/// there with the layout showing would push nothing away.
+/// there with the layout showing would push nothing away. The EQ button is
+/// away between two worlds.
 fn saved_obstacle_place(scene: &mut Scene, player: Entity, position: Vec2) {
     let canvas = scene.screen.as_vec2();
+    let button = |scene: &mut Scene, display| {
+        let mut world = scene.app.world_mut().entity_mut(scene.launcher);
+        world.get_mut::<Node>().unwrap().display = display;
+        scene.settle();
+    };
+    button(scene, Display::None);
     scene
         .app
         .world_mut()
@@ -311,7 +318,7 @@ fn saved_obstacle_place(scene: &mut Scene, player: Entity, position: Vec2) {
             },
         )
         .unwrap();
-    scene.settle();
+    button(scene, Display::Flex);
 }
 
 fn player_frame(scene: &mut Scene) -> Entity {
