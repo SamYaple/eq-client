@@ -231,8 +231,35 @@ fn installed_precipitation_definitions_decode_without_copying_assets() {
         .unwrap()
         .expect("precipitation directory");
     assert_eq!(result.diagnostics, Vec::<String>::new());
+    // An installation needn't define all seven types, but every variant its file
+    // selects is read, rain and snow among them.
+    let text = String::from_utf8_lossy(&std::fs::read(&result.source).unwrap()).to_lowercase();
+    let selected = text
+        .split("[settings]")
+        .nth(1)
+        .expect("settings")
+        .lines()
+        .map(str::trim)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.starts_with(['#', ';']))
+        .filter_map(|line| line.split_once('='))
+        .filter(|(key, value)| {
+            (key.contains("falling") || key.contains("splashing")) && value.trim() != "-1"
+        })
+        .count();
+    let read: Vec<_> = KINDS
+        .into_iter()
+        .zip(&result.kinds)
+        .map(|(name, kind)| (name, kind.falling.len(), kind.splashing.len()))
+        .collect();
+    println!("{read:?}");
+    let total: usize = read
+        .iter()
+        .map(|(_, falling, splash)| falling + splash)
+        .sum();
+    assert_eq!(total, selected);
+    assert!(read[..2].iter().all(|(_, falling, _)| *falling > 0));
     for kind in &result.kinds {
-        assert_ne!(kind.falling, Vec::<Falling>::new());
         assert!(
             kind.falling
                 .iter()
