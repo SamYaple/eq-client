@@ -38,7 +38,18 @@ ordinary path. The ordinary path moves the body down once in 50 ms.
 
 A zone file gives the space inside its solids no region. A step up a stair cuts
 through the corner of the tread, so a point in no region says nothing against
-the ground frame; only water or lava on the way does.
+the ground frame; only water or lava on the way does. A zone that marks none is
+dry throughout.
+
+A player who rests stays where they are, by the same test the ordinary path
+rests by: their own next step would leave them there. Where faces meet on a
+slope, the floor found from one frame to the next differs by a hair.
+
+A step ends where it meets a zone line, on either path, and the player waits
+there until the session has the place. The crossing is asked for from it: the
+session refuses one from a place the player has gone on from. The line is
+looked at once a frame, before anything moves the player, so it does not
+matter which path does. A teleport pad is a zone line too.
 
 The renderer's debug log says what moves the player and why, whenever that
 changes and at most once a second: `RUST_LOG=eq_client_render::motion::physics=debug`.
@@ -137,7 +148,7 @@ existing Titanium walking body physics and body-specific reach.
 
 Per-sample rise/drop budgets are checked against both the received basis and
 every posted observation that could already have been admitted, without assuming
-acceptance. Unsupported edges, a zone that marks no water, moving support, water,
+acceptance. Unsupported edges, moving support, water,
 flight, a jump and its crouch, boosted run, routes, follow and melee
 positioning's own steps retain their existing paths. Only a run goes over the bridge onto a deck
 below; the other ways hand over there. Slippery-region friction is not

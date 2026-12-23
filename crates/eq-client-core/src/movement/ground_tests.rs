@@ -331,16 +331,10 @@ fn native_ground_collision_uses_the_existing_sweep_and_never_crosses_the_wall() 
 }
 
 #[test]
-fn native_ground_unknown_liquid_edge_and_invalid_input_decline_without_state_change() {
+fn native_ground_edge_and_invalid_input_decline_without_state_change() {
     let plain = world();
-    let unknown = CollisionWorld::new(terrain()).unwrap();
     let initial = GroundMotion::new(Vec3::ZERO).unwrap();
     let dt = Duration::from_secs_f64(1. / 60.);
-    assert!(
-        initial
-            .frame(&unknown, 6., Push::lengthwise(Vec3::X * 6.), dt)
-            .is_none()
-    );
     for speed in [f32::NAN, f32::INFINITY] {
         for push in [Push::lengthwise, Push::sideways] {
             let push = push(Vec3::X * speed);
@@ -405,6 +399,68 @@ fn native_ground_dry_endpoints_do_not_prove_a_dry_path_between_them() {
             .is_none()
     );
     assert_eq!(initial.feet(), Vec3::ZERO);
+}
+
+/// Water or lava between two heights, everywhere or only in a curtain the
+/// first step passes through.
+#[derive(Clone, Copy, Debug)]
+struct Band {
+    from: f32,
+    to: f32,
+    liquid: Liquid,
+    curtain: bool,
+}
+impl Liquids for Band {
+    fn liquid_at(&self, point: Vec3) -> Option<Liquid> {
+        ((self.from..self.to).contains(&point.y)
+            && (!self.curtain || (0.02..0.03).contains(&point.x)))
+        .then_some(self.liquid)
+    }
+    fn passes_through(&self, from: Vec3, to: Vec3, liquid: Liquid) -> bool {
+        liquid == self.liquid
+            && from.y.min(to.y) < self.to
+            && from.y.max(to.y) >= self.from
+            && (!self.curtain || from.x.min(to.x) < 0.03 && from.x.max(to.x) > 0.02)
+    }
+    fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+        true
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn Liquids>> {
+        Some(Box::new(*self))
+    }
+}
+
+/// A body steps on the ground only where all of it is dry. Its soles alone
+/// say too little: they may stand in the corner of a step, in no region, with
+/// the water higher up.
+#[test]
+fn water_or_lava_at_the_soles_the_middle_or_the_head_keeps_a_ground_frame_out() {
+    let initial = GroundMotion::new(Vec3::ZERO).unwrap();
+    for (part, from, dry) in [
+        ("soles", 0., false),
+        ("middle", 2.9, false),
+        ("head", 5.9, false),
+        ("above the head", 6.1, true),
+    ] {
+        for liquid in [Liquid::Water, Liquid::Lava] {
+            for curtain in [false, true] {
+                let band = Band {
+                    from,
+                    to: from + 0.2,
+                    liquid,
+                    curtain,
+                };
+                let world = CollisionWorld::new(terrain()).unwrap().with_liquids(band);
+                let stepped = initial.frame(
+                    &world,
+                    6.,
+                    Push::lengthwise(Vec3::X * 6.),
+                    Duration::from_secs_f64(1. / 60.),
+                );
+                assert_eq!(stepped.is_some(), dry, "{part}: {band:?}");
+            }
+        }
+    }
 }
 
 #[test]

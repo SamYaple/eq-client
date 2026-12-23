@@ -10,10 +10,11 @@ use crate::bench::{
     boat::{BOAT, boat},
     floor,
 };
+use eq_client_assets::regions::ZoneRegions;
 use eq_client_core::movement::physics::Physics;
 use eq_client_core::world::MotionGrant;
 use eq_client_core::{
-    StepCommand, WorldEvent, WorldPosition,
+    StepCommand, WorldEvent, WorldPosition, ZoningCommand,
     movement::{CarrierSample, MotionCommand, SwimBasis},
 };
 use eq_network_game::movement::{GroundSampleResult, MotionSession};
@@ -55,6 +56,8 @@ pub(super) struct Play {
     pub(super) asked: Vec<Posture>,
     pub(super) jumps: usize,
     falls: usize,
+    /// The places the player asked to cross a zone line from.
+    crossed: Vec<WorldPosition>,
     /// The swim samples told.
     swims: usize,
     /// What the scene does before each frame.
@@ -85,9 +88,19 @@ impl Play {
     /// A level 50 player at rest, their origin at this height, facing the
     /// way [`stretch`] goes.
     pub(super) fn new(collision: CollisionWorld, height: f32, frame: u64, delay: u64) -> Self {
+        Self::facing(384.0, collision, height, (frame, delay))
+    }
+
+    /// The same, facing this way: 0 is toward greater x.
+    fn facing(
+        heading: f32,
+        collision: CollisionWorld,
+        height: f32,
+        (frame, delay): (u64, u64),
+    ) -> Self {
         let origin = Vec3::Y * height;
-        let mut bench = Bench::new(collision, origin, 384.0);
-        let position = world_position(origin.to_array(), 384.0);
+        let mut bench = Bench::new(collision, origin, heading);
+        let position = world_position(origin.to_array(), heading);
         let start = bench.now.checked_sub(Duration::from_secs(2)).unwrap();
         let grant = swimmer_grant();
         let mut session = MotionSession::new(SESSION, PLAYER, position, start)
@@ -117,6 +130,7 @@ impl Play {
             asked: Vec::new(),
             jumps: 0,
             falls: 0,
+            crossed: Vec::new(),
             swims: 0,
             scene: |_| {},
             ship: None,
@@ -208,6 +222,10 @@ impl Play {
                 self.falls += 1;
                 return;
             }
+            ClientCommand::Zoning(Stamped {
+                command: ZoningCommand::CrossLine { position, .. },
+                stamp,
+            }) => return self.cross(position, stamp.created),
             ClientCommand::Step(Stamped { stamp, command }) => (stamp, command),
             other => panic!("not a movement command: {other:?}"),
         };
@@ -273,6 +291,16 @@ impl Play {
                 },
             }),
         });
+    }
+
+    /// The session crosses a zone line only from where it has the player, and
+    /// a teleport pad only where their last step entered it.
+    fn cross(&mut self, position: WorldPosition, created: Instant) {
+        assert_eq!(position, self.session.position());
+        let from = self.session.pad_approach(created).unwrap();
+        let from = eq_client_core::render_position(from);
+        assert!(self.bench.online.regions.zone_line_at(from).is_none());
+        self.crossed.push(position);
     }
 
     /// Changes the player's speeds by this factor at the session now, and at
@@ -1206,4 +1234,69 @@ fn a_jump_goes_on_a_slope_whenever_it_is_pressed() {
             }
         }
     }
+}
+
+/// The player asks to cross a zone line each time they enter it, on whatever
+/// frames they came and whichever way they go. A server that refuses lets
+/// them walk on through.
+#[test]
+fn a_zone_line_is_crossed_at_every_first_touch() {
+    let mut failed = Vec::new();
+    for wet in [true, false] {
+        for thick in [0.1, 0.5, 7.0, 30.0] {
+            for (heading, acts, back) in [
+                (0.0, &[Act::Forward][..], &[Act::Back][..]),
+                (0.0, &[Act::Back], &[Act::Forward]),
+                (384.0, &[Act::StrafeLeft], &[Act::StrafeRight]),
+                (
+                    0.0,
+                    &[Act::Forward, Act::StrafeLeft],
+                    &[Act::Back, Act::StrafeRight],
+                ),
+            ] {
+                for (frame, delay) in ground_pacings() {
+                    let ground = floor(10.0);
+                    let world = if wet {
+                        over_water(ground.to_vec())
+                    } else {
+                        CollisionWorld::new(ground).unwrap()
+                    };
+                    let mut play = Play::facing(heading, world, 13.0, (frame, delay));
+                    play.hold(acts).lasting(400);
+                    let at = play.shown.last().unwrap().at.x;
+                    assert_eq!(play.physics(), Some(Physics::Ground));
+                    let near = at + at.signum() * 8.0;
+                    let far = near + at.signum() * thick;
+                    play.bench.online.regions = ZoneRegions::test_zone_line_slab(
+                        near.min(far),
+                        near.max(far),
+                        ZoneLine::Reference(7),
+                    );
+                    let mut asked = Vec::new();
+                    for way in [acts, back, acts] {
+                        play.hold(way).lasting(1000);
+                        play.bench.controls.crossing_resolved();
+                        let past = |play: &Play| {
+                            let from_middle =
+                                play.shown.last().unwrap().at.x - f32::midpoint(near, far);
+                            from_middle.abs() > thick / 2.0 + 5.0
+                        };
+                        for _ in 0..lasting(&play, 5000) {
+                            if past(&play) {
+                                break;
+                            }
+                            play.frames(1);
+                        }
+                        asked.push(play.crossed.len());
+                    }
+                    if asked != [1, 2, 3] {
+                        failed.push(format!(
+                            "wet {wet}, {thick} thick, {acts:?}, {frame} ms frames, answers {delay} ms late: {asked:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
 }

@@ -570,12 +570,15 @@ fn stairs_are_climbed_whichever_way_the_player_goes() {
         let step = f32::from(step);
         stairs.extend(stretch(5.0 + 2.0 * step, 200.0, 10.0 + step));
     }
-    // Over a lake, and with regions that know nothing of the inside of a step,
-    // which the way up cuts through.
-    let hollow = CollisionWorld::new(stairs.clone())
-        .unwrap()
-        .with_liquids(Hollow);
-    for (zone, world) in [("lake", over_water(stairs)), ("hollow", hollow)] {
+    // Over a lake, in a zone that marks no water, and with regions that know
+    // nothing of the inside of a step, which the way up cuts through.
+    let dry = CollisionWorld::new(stairs.clone()).unwrap();
+    let hollow = dry.clone().with_liquids(Hollow);
+    for (zone, world) in [
+        ("lake", over_water(stairs)),
+        ("dry", dry),
+        ("hollow", hollow),
+    ] {
         for (body, world) in [
             ("bare", world.clone()),
             ("whole", crate::bench::rest::with_body(world)),

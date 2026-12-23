@@ -471,6 +471,8 @@ fn swim_frames_end_at_a_zone_line() {
     assert!(run.bench.controls.water.floor_swim.active());
     run.bench.online.regions =
         ZoneRegions::test_zone_line_slab(-1000.0, 1000.0, ZoneLine::Reference(7));
+    // The first frame asks to cross.
+    run.bench.frame(FRAME);
     run.bench.frame(FRAME);
     assert!(!run.bench.controls.water.floor_swim.active());
 }

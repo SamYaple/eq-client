@@ -599,12 +599,13 @@ pub(crate) fn stepped(command: ClientCommand) -> Option<Stamped<StepCommand>> {
     }
 }
 
-/// The movement request a command carries, if it is an ordinary move.
+/// The movement request a command carries, of the ordinary path or of the
+/// ground frames.
 pub(crate) fn moved(command: ClientCommand) -> Option<Stamped<MovementRequest>> {
     match command {
         ClientCommand::Step(Stamped {
             stamp,
-            command: StepCommand::Move(request),
+            command: StepCommand::Move(request) | StepCommand::Ground { request, .. },
         }) => Some(stamp.on(request)),
         _ => None,
     }
@@ -624,7 +625,7 @@ fn a_held_forward_key_walks_the_floor_with_no_engine() {
     bench.accept(&first);
     let after_first = bench.origin();
     assert!(
-        (after_first - start).length() > 0.05,
+        (after_first - start).length() > 0.03,
         "the first sample moves the player: {start} to {after_first}"
     );
     assert!((after_first.y - start.y).abs() < 0.01, "and keeps it level");

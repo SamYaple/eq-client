@@ -4759,6 +4759,7 @@ fn attempt_sends(
         }
     }
     bench.update();
+    bench.update();
     receiver.try_iter().collect()
 }
 

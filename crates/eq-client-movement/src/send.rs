@@ -883,6 +883,12 @@ fn stride(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Sen
     {
         controls.turn.mouse_heading = None;
     }
+    // A step ends where it meets a zone line, and the crossing is asked for
+    // from the place the session has: the player waits there, or a thin line
+    // would be behind them before the session heard of it.
+    let in_line = |at| reads.online.regions.zone_line_at(at).is_some();
+    let met_line =
+        !in_line(origin.to_array()) && in_line(eq_client_core::render_position(position_sent));
     super::stride::take(
         controls,
         *drawn,
@@ -903,7 +909,7 @@ fn stride(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Sen
             }),
             vertical_speed,
             jumped,
-            entered: entering,
+            entered: entering || met_line,
         },
     );
 }

@@ -13,6 +13,43 @@ use eq_client_core::{
     options::Level,
 };
 
+/// Ankle-deep water over the ground at height zero: too shallow to swim in,
+/// and enough to keep a walker off the ground frames, whose steps are not
+/// read for water. Tests of the ordinary samples stand their player in it.
+struct AnkleDeep;
+
+impl Liquids for AnkleDeep {
+    fn liquid_at(&self, point: Vec3) -> Option<Liquid> {
+        (point.y < 0.5).then_some(Liquid::Water)
+    }
+    fn passes_through(&self, from: Vec3, to: Vec3, liquid: Liquid) -> bool {
+        liquid == Liquid::Water && from.y.min(to.y) < 0.5
+    }
+    fn segment_known(&self, _: Vec3, _: Vec3) -> bool {
+        true
+    }
+    fn within(&self, _: Vec3, _: Vec3) -> Option<Box<dyn Liquids>> {
+        Some(Box::new(Self))
+    }
+}
+
+/// `world` with [`AnkleDeep`] water over it.
+pub(crate) fn ankle_deep(
+    world: eq_client_core::movement::CollisionWorld,
+) -> eq_client_core::movement::CollisionWorld {
+    world.with_liquids(AnkleDeep)
+}
+
+/// Keeps `app`'s player on the ordinary samples over dry ground, where an
+/// installed `RoF2` client leaves them. The ground frames have tests of their
+/// own in `ground_tests`.
+pub(crate) fn ordinary_samples(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<Controls>()
+        .test
+        .suppress_ground = true;
+}
+
 /// Whether a still Titanium body stays where it is with no key held.
 fn rests(
     body: &eq_client_core::movement::AirborneController,
@@ -2329,6 +2366,9 @@ fn physical_turn_keys_strafe_only_while_the_world_owns_mouse_look() {
 
 fn mouse_look_app() -> (App, mpsc::Receiver<ClientCommand>, Entity, Entity) {
     let (mut app, receiver) = fixture();
+    app.insert_resource(Collision(Some(ankle_deep(
+        eq_client_core::movement::CollisionWorld::new(flat_surface(0.0)).unwrap(),
+    ))));
     crate::systems::configure_stages(&mut app);
     crate::camera::testing::install_look(&mut app);
     let mut time = Time::<()>::default();
@@ -3137,8 +3177,8 @@ fn carried_diagonal_app() -> (
         &mut app.world_mut().resource_mut::<online::OnlineState>(),
         [WorldEvent::Carriers(spawned), WorldEvent::Carriers(moved)],
     );
-    // Plain ground under the endpoint means this sample leaves the boat.
-    app.insert_resource(Collision(Some(
+    // Ground under the endpoint, not a deck, means this sample leaves the boat.
+    app.insert_resource(Collision(Some(ankle_deep(
         CollisionWorld::new([
             [
                 [-1000.0, 0.0, -1000.0],
@@ -3152,7 +3192,7 @@ fn carried_diagonal_app() -> (
             ],
         ])
         .unwrap(),
-    )));
+    ))));
     let mut controls = app.world_mut().resource_mut::<Controls>();
     controls.carrier.boat = Some(riding);
     controls.sample.last_sent = Some(start);

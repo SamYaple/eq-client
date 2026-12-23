@@ -2943,6 +2943,9 @@ fn travel(
         return;
     }
     let steered = steer::steer(reads, writes, entered, settled);
+    if place::cross(reads, writes, entered, settled).is_none() {
+        return;
+    }
     let Some(passed) = frames::frames(reads, writes, entered, settled, &steered) else {
         return;
     };

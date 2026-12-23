@@ -141,7 +141,7 @@ pub(crate) struct Taken {
     pub vertical_speed: Option<f32>,
     /// The step started a jump.
     pub jumped: bool,
-    /// The step ended in water.
+    /// The step ended in water or in a zone line it met.
     pub entered: bool,
 }
 
@@ -531,8 +531,8 @@ impl Controls {
             self.stride = None;
             self.stand_at(position);
         } else if stride.arrived && stride.untold.is_none() {
-            // The body waits where another owner takes it on, a boat's deck
-            // or water, and the session has it there now.
+            // The body waits where another owner takes it on, a boat's deck,
+            // water or a zone line, and the session has it there now.
             self.stride = None;
             return self.carrier.boat.is_none();
         }

@@ -1,0 +1,3 @@
+fixes:
+  - "Walking, running and strafing are now as precise in zones without any water, such as many dungeons, as everywhere else."
+  - "Running into a thin zone line no longer carries you past it without zoning."

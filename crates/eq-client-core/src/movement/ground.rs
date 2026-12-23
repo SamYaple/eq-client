@@ -108,9 +108,8 @@ impl GroundMotion {
     /// a position; it is not rebuilt from interval travel. No native
     /// stationary-delta inference is added.
     ///
-    /// None changes nothing. Liquid, a zone that marks none, moving support,
-    /// an unsupported edge or an invalid body/control keeps the existing
-    /// ordinary movement path.
+    /// None changes nothing. Liquid, moving support, an unsupported edge or
+    /// an invalid body/control keeps the existing ordinary movement path.
     #[must_use]
     pub fn frame(
         self,
@@ -202,7 +201,6 @@ impl GroundMotion {
                 || world.support(feet).is_some(),
                 |physics| self.airborne().stands(world, feet, physics),
             )
-            || world.liquids.is_none()
             || world.liquid_support
             || world.meets_liquid(feet, height)
             || static_ground && !world.plain_ground(feet, height, climb)
@@ -220,6 +218,23 @@ impl GroundMotion {
                     *component = 0.0;
                 }
             }
+        }
+        // A body with nothing to do stays where it is, by the ordinary path's
+        // own test. Where faces meet on a slope the floor found from one frame
+        // to the next differs by a hair, and each change was told to the server.
+        if push == Push::NONE
+            && velocity == Vec3::ZERO
+            && self.fall == 0.0
+            && world.body_probe().is_some()
+            && physics.is_some_and(|physics| {
+                AirborneController::default().at_rest(world, feet, physics, height, false)
+            })
+        {
+            return Some(Self {
+                velocity,
+                body_floor: None,
+                ..self
+            });
         }
         let seconds = elapsed.min(super::FRAME_CAP).as_secs_f32();
         let proposed = self.position + (velocity * seconds).as_dvec3();
@@ -346,9 +361,9 @@ impl CollisionWorld {
     }
 
     /// Whether a body with its feet here has water or lava at its soles, its
-    /// middle or its head. A point in no region is dry: the space inside a
-    /// solid has none, and a step up a stair passes through the corner of the
-    /// tread.
+    /// middle or its head. A zone that marks none is dry. So is a point in no
+    /// region: the space inside a solid has none, and a step up a stair passes
+    /// through the corner of the tread.
     fn meets_liquid(&self, feet: Vec3, height: f32) -> bool {
         self.body_heights(height)
             .into_iter()

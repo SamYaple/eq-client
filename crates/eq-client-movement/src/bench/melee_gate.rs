@@ -111,21 +111,15 @@ fn melee_positioning_never_walks_into_a_zone_line() {
 #[test]
 fn a_held_key_still_walks_into_the_line_and_the_crossing_is_asked_for() {
     let mut bench = attacking_across_a_line();
+    bench.controls.test.sampling.span = None;
     bench.hold(&[Act::Forward]);
-    let sent = bench.frame(Duration::ZERO);
-    let moving = sent
-        .into_iter()
-        .find_map(moved)
-        .expect("a held key still enters the line");
-    assert!(
-        bench
-            .online
-            .regions
-            .zone_line_at(render_position(moving.command.position))
-            .is_some(),
-        "the step lands in the line: {moving:?}"
-    );
-    bench.accept(&moving);
+    let enters = (0..60).any(|_| {
+        let moving = bench.frames_to_move(Duration::from_millis(16), 30);
+        bench.accept(&moving);
+        let at = render_position(moving.command.position);
+        bench.online.regions.zone_line_at(at).is_some()
+    });
+    assert!(enters, "a held key still enters the line");
     // The crossing is asked for once the step's result is in and the
     // ordinary 100 ms between samples has passed.
     let mut after = bench.frame(Duration::from_millis(200));

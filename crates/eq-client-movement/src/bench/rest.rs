@@ -329,8 +329,6 @@ fn steps(bench: &mut Bench, frames: usize) -> Vec<StepCommand> {
 
 #[test]
 fn a_change_of_posture_moves_nobody() {
-    // Ground frames run only in a zone that marks its water, which most do;
-    // in the others the ordinary step moves a standing player too.
     let mut physics = BTreeSet::new();
     for (shape, marked) in [Shape::Human, Shape::DarkElf, Shape::Bare]
         .into_iter()
@@ -388,7 +386,7 @@ fn a_change_of_posture_moves_nobody() {
         }
     }
     let run = |standing, name: &str| physics.contains(&(standing, name.to_owned()));
-    assert!(run(true, "Ground") && run(true, "Ordinary") && run(false, "Ordinary"));
+    assert!(run(true, "Ground") && run(false, "Ordinary"));
 }
 
 /// This ground in a zone that marks its water, or in one that has none.
@@ -525,13 +523,9 @@ fn a_walk_into_a_wall_still_asks_for_its_steps() {
         assert_eq!(asked(&mut bench, 180), Some(true), "marked {marked}");
         let held = bench.origin();
         assert!(held.with_y(0.0).length() < 5.0, "marked {marked}: {held}");
-        // The ground frames, for a zone that marks its water, have told the
-        // session of the held key already and say nothing twice.
-        assert_eq!(
-            asked(&mut bench, 60),
-            (!marked).then_some(true),
-            "marked {marked}: at the wall"
-        );
+        // The ground frames have told the session of the held key already and
+        // say nothing twice.
+        assert_eq!(asked(&mut bench, 60), None, "marked {marked}: at the wall");
         assert!(
             bench.origin().distance(held) < 0.01,
             "marked {marked}: the wall holds the body"

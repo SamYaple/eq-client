@@ -32,6 +32,7 @@ pub(super) fn timing_app() -> (
     mpsc::Sender<eq_client_core::WorldUpdate>,
 ) {
     let (mut app, requests) = super::tests::fixture();
+    super::tests::ordinary_samples(&mut app);
     app.add_plugins(bevy::input::InputPlugin).add_systems(
         PreUpdate,
         crate::keys::presses::capture.after(bevy::input::InputSystems),

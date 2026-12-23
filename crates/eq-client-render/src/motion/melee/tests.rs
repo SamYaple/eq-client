@@ -88,6 +88,7 @@ fn body(online: &OnlineState) -> Body {
 
 fn runtime() -> (App, std::sync::mpsc::Receiver<ClientCommand>) {
     let (mut app, rx) = motion::tests::fixture();
+    motion::tests::ordinary_samples(&mut app);
     app.insert_resource(world(30.))
         .init_resource::<crate::hud::hotbar::Bindings>()
         .init_resource::<Time>()

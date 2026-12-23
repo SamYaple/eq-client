@@ -168,7 +168,7 @@ fn swim(
     settled: &Ready,
     steered: &Steered,
 ) -> Option<Why> {
-    let Ready { now, swimming, .. } = *settled;
+    let Ready { now, .. } = *settled;
     let Ready { own_world, .. } = settled;
     let InputReads {
         keys,
@@ -219,9 +219,6 @@ fn swim(
             .regions
             .zone_line_at(eq_client_core::render_position(player.position))
             .is_some();
-        if swimming && !at_line {
-            controls.sample.boundary.observe(None);
-        }
         let against = swim_states(
             reads,
             controls,

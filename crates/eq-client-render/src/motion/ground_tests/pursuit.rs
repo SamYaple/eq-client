@@ -7,12 +7,15 @@ use eq_client_core::{stamp::Admitted, targets::TargetAnswer};
 #[path = "pursuit_background.rs"]
 mod background;
 
-fn pursuit(known: bool, bridge: bool) -> Scene {
-    pursuit_with_speed(known, bridge, 6.)
+fn pursuit(native: bool, bridge: bool) -> Scene {
+    pursuit_with_speed(native, bridge, 6.)
 }
 
-fn pursuit_with_speed(known: bool, bridge: bool, speed: f32) -> Scene {
-    let mut scene = Scene::with_speed(0, known, speed);
+fn pursuit_with_speed(native: bool, bridge: bool, speed: f32) -> Scene {
+    let mut scene = Scene::with_speed(0, true, speed);
+    if !native {
+        super::super::tests::ordinary_samples(&mut scene.app);
+    }
     scene
         .app
         .add_message::<bevy::window::WindowFocused>()
@@ -142,7 +145,7 @@ fn pursuit_6716_known_dry_floor_with_idle_bridge_reaches_the_assist() {
 }
 
 #[test]
-fn pursuit_6716_unknown_floor_with_and_without_idle_bridge_controls() {
+fn pursuit_6716_ordinary_samples_with_and_without_idle_bridge_controls() {
     for bridge in [false, true] {
         let mut scene = pursuit(false, bridge);
         let (decisions, proposals, travel) = observe(&mut scene, 300);
@@ -158,9 +161,9 @@ fn pursuit_6716_unknown_floor_with_and_without_idle_bridge_controls() {
 
 #[test]
 fn pursuit_6716_real_script_and_manual_look_yield_then_release() {
-    for known in [false, true] {
+    for native in [false, true] {
         for script in [false, true] {
-            let mut scene = pursuit(known, true);
+            let mut scene = pursuit(native, true);
             if script {
                 // A script that steers, here by holding the player's facing,
                 // owns the move as the player's own input does.
@@ -204,8 +207,8 @@ fn pursuit_6716_real_script_and_manual_look_yield_then_release() {
 fn pursuit_6716_a_script_that_only_runs_keeps_pursuing() {
     // A run that holds no key, facing, route or look leaves positioning be,
     // as a player who holds nothing does (review doc issue 16).
-    for known in [false, true] {
-        let mut scene = pursuit(known, true);
+    for native in [false, true] {
+        let mut scene = pursuit(native, true);
         scene
             .app
             .insert_resource(crate::script::Script::new(Vec::new()).paused());
@@ -216,8 +219,8 @@ fn pursuit_6716_a_script_that_only_runs_keeps_pursuing() {
 
 #[test]
 fn pursuit_6716_manual_movement_yields_and_focus_loss_keeps_pursuing() {
-    for known in [false, true] {
-        let mut scene = pursuit(known, true);
+    for native in [false, true] {
+        let mut scene = pursuit(native, true);
         let before = scene
             .app
             .world()

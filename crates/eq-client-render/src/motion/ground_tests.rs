@@ -1,4 +1,5 @@
 //! Actual input/receive/present with the unchanged ordinary session guard.
+use super::tests::ankle_deep;
 use super::*;
 use crate::keys::Act;
 use eq_client_core::movement::{Liquid, Liquids};
@@ -1325,6 +1326,10 @@ impl Scene {
         fixture: Option<CarrierFixture>,
     ) -> Self {
         let (mut app, commands, news) = latency_tests::timing_app();
+        app.world_mut()
+            .resource_mut::<Controls>()
+            .test
+            .suppress_ground = false;
         app.world_mut().resource_mut::<Controls>().granted.speed = Some(speed);
         let diagonal = if lateral {
             DiagonalRates {
@@ -1357,7 +1362,7 @@ impl Scene {
         let collision = if known {
             collision.with_liquids(Dry)
         } else {
-            collision
+            ankle_deep(collision)
         };
         let base = fixture
             .as_ref()
@@ -1822,8 +1827,9 @@ impl Scene {
         );
     }
 
-    fn forget_contact(&mut self) {
-        self.app.insert_resource(Collision(Some(
+    /// Puts ankle-deep water over the ground, which no ground frame enters.
+    fn flood(&mut self) {
+        self.app.insert_resource(Collision(Some(ankle_deep(
             CollisionWorld::new([
                 [
                     [-2000., 0., -2000.],
@@ -1833,7 +1839,7 @@ impl Scene {
                 [[2000., 0., -2000.], [-2000., 0., 2000.], [2000., 0., 2000.]],
             ])
             .unwrap(),
-        )));
+        ))));
     }
 }
 
@@ -2646,7 +2652,7 @@ fn native_ground_ten_seconds_keeps_held_travel_and_ordinary_report_cadence() {
 }
 
 #[test]
-fn unknown_geometry_negative_control_retains_the_old_projected_tap_tail() {
+fn shallow_water_negative_control_retains_the_old_projected_tap_tail() {
     let mut scene = Scene::new(0, false);
     let before = latency_tests::shown(&mut scene.app).0;
     let release = scene.step(true).shown;
@@ -2811,24 +2817,14 @@ fn native_ground_guard_and_pre_admission_refusals_restore_observed_state() {
 }
 
 #[test]
-fn native_ground_unknown_contact_hands_back_only_after_the_observed_prefix_is_admitted() {
+fn native_ground_shallow_water_hands_back_only_after_the_observed_prefix_is_admitted() {
     for delay in [0, 6] {
         let mut scene = Scene::new(delay, true);
         for _ in 0..8 {
             scene.step(true);
         }
         let held_pose = latency_tests::shown(&mut scene.app).0;
-        scene.app.insert_resource(Collision(Some(
-            CollisionWorld::new([
-                [
-                    [-2000., 0., -2000.],
-                    [-2000., 0., 2000.],
-                    [2000., 0., -2000.],
-                ],
-                [[2000., 0., -2000.], [-2000., 0., 2000.], [2000., 0., 2000.]],
-            ])
-            .unwrap(),
-        )));
+        scene.flood();
         let mut handed_back = None;
         for frame in 1..=30 {
             let row = scene.step(true);
@@ -2842,7 +2838,7 @@ fn native_ground_unknown_contact_hands_back_only_after_the_observed_prefix_is_ad
             {
                 assert_eq!(
                     row.shown, held_pose,
-                    "unknown contact advanced native simulation"
+                    "shallow water advanced native simulation"
                 );
             } else if row.shown.distance(held_pose) > 0.001 {
                 handed_back = Some(frame);
@@ -2866,20 +2862,20 @@ fn native_ground_unknown_contact_hands_back_only_after_the_observed_prefix_is_ad
         }
         assert_eq!(scene.refusals, 0);
         println!(
-            "unknown-contact delay={delay} handback_frames={frames} pause_ms={}",
+            "shallow-water delay={delay} handback_frames={frames} pause_ms={}",
             f64::from(frames) * 1000. / 60.
         );
     }
 }
 
 #[test]
-fn native_ground_unknown_contact_hands_idle_momentum_to_the_existing_stop_path() {
+fn native_ground_shallow_water_hands_idle_momentum_to_the_existing_stop_path() {
     for delay in [0, 6] {
         let mut scene = Scene::new(delay, true);
         for _ in 0..8 {
             scene.step(true);
         }
-        scene.forget_contact();
+        scene.flood();
         let before = latency_tests::shown(&mut scene.app).0;
         for _ in 0..40 {
             scene.step(false);

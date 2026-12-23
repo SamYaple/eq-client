@@ -53,9 +53,8 @@ pub(crate) struct Carry {
 
 /// Finds the body and its world in the order the system always had it: the
 /// body and collision gate, a ducked body's world, the placement hold, the
-/// carriers, liquid that bears a walker, doors that let the body out, and
-/// a zone line crossed. None means the frame ends here, with
-/// `Controls::sample.held` saying why.
+/// carriers, liquid that bears a walker, and doors that let the body out.
+/// None means the frame ends here, with `Controls::sample.held` saying why.
 pub(crate) fn place<'a>(
     reads: &'a InputReads,
     writes: &mut InputWrites,
@@ -132,7 +131,6 @@ pub(crate) fn place<'a>(
     } else {
         None
     };
-    cross(reads, writes, entered, settled, placement_blocked)?;
     Some(Placed {
         body,
         drawn,
@@ -337,45 +335,62 @@ fn carry(
     }
 }
 
-/// Asks to cross a zone line the player has reached. None where it asked,
-/// or the ask was refused: the frame ends there.
-fn cross(
+/// Watches the zone lines for every frame, whatever moves the player on it,
+/// and asks to cross one they have entered. None where it asked, or the ask
+/// was refused: the frame ends there.
+pub(crate) fn cross(
     reads: &InputReads,
     writes: &mut InputWrites,
     entered: &Entered,
     settled: &Ready,
-    placement_blocked: bool,
 ) -> Option<()> {
     let Entered { session_id, .. } = *entered;
     let Ready { now, .. } = *settled;
-    let InputReads { online, .. } = reads;
+    let InputReads {
+        online,
+        collision,
+        spawned,
+        ..
+    } = reads;
+    // Without the zone's own ground its lines are not in yet either.
+    let (Some((body, _)), Some(base), Some(player)) = (
+        spawned.as_ref(),
+        settled.own_world.as_ref().or(*collision),
+        online.world().player(),
+    ) else {
+        return Some(());
+    };
+    // A step may wait for an answer here; the line waits for it too.
+    if writes.controls.sample.pending.is_some()
+        || held_in_place(reads, writes, entered, settled, base, body, player)
+    {
+        return Some(());
+    }
+    let position = player.position;
+    let line = online
+        .regions
+        .zone_line_at(eq_client_core::render_position(position));
+    // A landing's cost goes first, as before any sample.
+    if line.is_some() && !super::gate::settle_fall(reads, writes) {
+        return None;
+    }
+    let Some(destination) = writes.controls.sample.boundary.observe(line) else {
+        return Some(());
+    };
     let InputWrites {
         outbox, controls, ..
     } = writes;
-    // A stride may wait for an answer here; the line waits for it too.
-    if !placement_blocked
-        && controls.sample.pending.is_none()
-        && let Some(player) = online.world().player()
-    {
-        let position = player.position;
-        let boundary = online
-            .regions
-            .zone_line_at(eq_client_core::render_position(position));
-        if let Some(destination) = controls.sample.boundary.observe(boundary) {
-            if let Err(reason) = outbox.post(online.world(), |stamp| {
-                ClientCommand::Zoning(stamp.on(ZoningCommand::CrossLine {
-                    destination,
-                    position,
-                }))
-            }) {
-                controls.send_failed(reason);
-                controls.sample.held = Some(Held::Refused);
-            } else {
-                controls.wait_for(session_id, now, PendingKind::Crossing);
-                controls.sample.held = Some(Held::Gate);
-            }
-            return None;
-        }
+    if let Err(reason) = outbox.post(online.world(), |stamp| {
+        ClientCommand::Zoning(stamp.on(ZoningCommand::CrossLine {
+            destination,
+            position,
+        }))
+    }) {
+        controls.send_failed(reason);
+        controls.sample.held = Some(Held::Refused);
+    } else {
+        controls.wait_for(session_id, now, PendingKind::Crossing);
+        controls.sample.held = Some(Held::Gate);
     }
-    Some(())
+    None
 }
