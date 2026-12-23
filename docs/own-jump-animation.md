@@ -63,3 +63,26 @@ run on the spot. The newer skeleton has not been compared.
 The after-merge visual check is one standing and one running jump on each
 of two races, plus a walk off a dry ledge. Code tests and installed clip
 metadata do not establish that visual result or live server compatibility.
+
+## Swings, casts and hits
+
+These rules hold for every character, the player's own included. They follow
+Titanium's two animation controllers. The older one (`eqgame.exe` `0x450c2f`)
+plays every classic and Luclin model, so every playable race. The newer one
+(`0x48960d`) plays only models with a bone named exactly `ROOT_BONE`.
+
+- A humanoid that swings while it moves swings with its chest, arms and head
+  alone, and its legs walk or run on. Standing still, it swings with its whole
+  body. Which bones go with the swing is decided by their names (`0x44f6fa`,
+  `0x486ecb`). Kicks and other moves take the whole body.
+- Nothing cuts a swing short. The older controller keeps the last swing that
+  came meanwhile, and plays it when the character next stands idle.
+- A blow that does damage makes its target flinch, by the kind of damage
+  (`0x4a56e3`). A spell's own clip needs a target on its feet. A miss does
+  nothing, and neither does a hit on a corpse.
+- A flinch takes the whole body, legs included, except with the newer
+  controller on the move. It never cuts a swing.
+- Each change fades over a tenth of a second.
+
+[I] The program also picks a motion for heat, cold, falls and the like; ours
+gives none where the damage is 0, as for a blow.

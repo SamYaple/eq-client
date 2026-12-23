@@ -219,7 +219,7 @@ fn within(
             to: world_position(position.to_array(), heading),
             run,
             climb: (!rises).then(|| launched.moving.physics.reach()),
-            heading: led.heading_update,
+            heading: launched.heading_update(mode, led),
             jumps: jumped,
         },
         before.settled.now,
@@ -440,6 +440,11 @@ fn face(
         // Use the bearing of the actual bounded chord. The look-ahead can
         // already face beyond it when the held strafe interval was shorter.
         orbit.heading
+    } else if let Some((heading, _)) =
+        diagonal_heading.filter(|_| matches!(mode, MovementMode::GroundedDiagonal(_)))
+    {
+        // The sample goes by this heading, so it ends at it.
+        return (heading, heading);
     } else if let Some(facing) = controls
         .turn
         .key_facing
@@ -456,8 +461,6 @@ fn face(
         .filter(|_| !mouse_steering)
     {
         facing.heading
-    } else if matches!(mode, MovementMode::GroundedDiagonal(_)) {
-        diagonal_heading
     } else if mouse_steering {
         steered_heading
     } else if Vec2::new(direction.x, direction.z) == Vec2::ZERO || preserve_facing {

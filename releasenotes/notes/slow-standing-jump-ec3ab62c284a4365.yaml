@@ -1,0 +1,2 @@
+fixes:
+  - "A jump from standing is no longer refused while the client runs very slowly."

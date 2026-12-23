@@ -5679,7 +5679,17 @@ fn the_right_strafe_and_back_win_and_the_mouse_keeps_its_forward_heading() {
         (yaw, 0.0),
         None,
     );
-    assert!(turn.diagonal.is_none());
+    let turning = turn.diagonal.expect("a strafe goes on through a turn");
+    assert_eq!(turning.request.side, StrafeSide::Right);
+    // A script's strafe goes on through the player's turn too.
+    keys.reset_all();
+    keys.press(ActSet::of(&[Act::TurnRight]));
+    let script = ActSet::of(&[Act::Forward, Act::StrafeLeft]);
+    let scripted = controls.intent(&keys, script, true, (yaw, 0.0), None);
+    let turning = scripted.diagonal.expect("a script's strafe goes on");
+    assert_eq!(turning.request.side, StrafeSide::Left);
+    keys.reset_all();
+    keys.press(ActSet::of(&[Act::StrafeRight]));
     controls.granted.diagonal_rates = DiagonalRates::default();
     let ungranted = controls.intent(&keys, ActSet::of(&[Act::Forward]), true, (yaw, 0.0), None);
     assert!(ungranted.diagonal.is_none());

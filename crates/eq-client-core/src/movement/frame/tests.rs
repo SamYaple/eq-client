@@ -2122,9 +2122,7 @@ const A_DIAGONAL: DiagonalFacts = DiagonalFacts {
     airborne: false,
     swimming: false,
     shore: false,
-    facing_pending: false,
-    key_facing_behind: false,
-    mouse_yaw: false,
+    heading_untold: false,
     supported: true,
 };
 
@@ -2162,15 +2160,7 @@ fn a_diagonal_combines_on_settled_ground_standing_or_ducked_where_ducked_move() 
             ..A_DIAGONAL
         },
         DiagonalFacts {
-            facing_pending: true,
-            ..A_DIAGONAL
-        },
-        DiagonalFacts {
-            key_facing_behind: true,
-            ..A_DIAGONAL
-        },
-        DiagonalFacts {
-            mouse_yaw: true,
+            heading_untold: true,
             ..A_DIAGONAL
         },
         DiagonalFacts {

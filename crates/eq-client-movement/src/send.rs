@@ -383,7 +383,6 @@ fn post(
         swim_controls,
     } = cargo;
     let Ready { now, .. } = *found.before.settled;
-    let Led { heading_update, .. } = *found.led;
     let SurfaceRollback {
         wet: surface_before_wet,
         ..
@@ -430,7 +429,7 @@ fn post(
         .on(MovementRequest {
             mode,
             position: position_sent,
-            heading: heading_update,
+            heading: found.launched.heading_update(mode, found.led),
             support: boat_sample
                 .map(Support::Spawn)
                 .or(support.map(Support::Door)),
@@ -907,7 +906,7 @@ fn stride(reads: &InputReads, controls: &mut Controls, found: &Found, sent: &Sen
             name: super::stride::Name::of(mode, found.launched.speed, found.swum.moved.diagonal),
             from: origin,
             to: position_sent,
-            heading: found.led.heading_update,
+            heading: found.launched.heading_update(mode, found.led),
             asked: found.swum.moved.direction != Vec3::ZERO,
             moved,
             support,

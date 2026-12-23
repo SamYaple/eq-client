@@ -93,7 +93,8 @@ zone geometry can supply a walkable route. It sends no packets and uses no
 server Find window or destination list.
 
 Titanium sessions can combine forward or backward movement with a sidestep
-while grounded and holding a steady body heading. With mouse-look active,
+while grounded. A sidestep goes on while you turn, by key or by mouse, where the
+original client drops it until the turn ends. With mouse-look active,
 the turn keys supply the sidestep. Each component has its own speed budget.
 Collision that exceeds either component's budget and movement at jump or
 fall transitions use the ordinary single-mode path.

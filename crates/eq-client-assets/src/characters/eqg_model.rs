@@ -100,6 +100,11 @@ impl Model {
             origin: None,
             luclin: false,
             root_bone: rig.root_bone,
+            upper: rig
+                .names
+                .iter()
+                .map(|bone| super::is_upper(bone, rig.root_bone))
+                .collect(),
             catalog: HashMap::new(),
             parents: rig.parents.clone(),
             base_pose: Vec::new(),

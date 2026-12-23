@@ -51,6 +51,8 @@ pub(crate) struct Dialect {
     pub(crate) corpse_conversion_clears_flight: bool,
     /// Spell damage is described to the player it lands on or comes from.
     pub(crate) describes_spell_impacts: bool,
+    /// Damage plays a motion on the spawn it hits.
+    pub(crate) flinches: bool,
     /// Discipline commands use the SDK's ordinary cast wait.
     pub(crate) discipline_cast_wait: bool,
     /// The displayed weight is the program's own sum with carried coins; elsewhere it is the
@@ -137,6 +139,7 @@ const DIALECT_TITANIUM: Dialect = Dialect {
     builds_track_list: false,
     corpse_conversion_clears_flight: true,
     describes_spell_impacts: true,
+    flinches: true,
     discipline_cast_wait: true,
     display_weight_read: true,
     displays_stealth: true,
@@ -179,6 +182,7 @@ const DIALECT_EQMAC: Dialect = Dialect {
     builds_track_list: true,
     corpse_conversion_clears_flight: false,
     describes_spell_impacts: false,
+    flinches: false,
     discipline_cast_wait: false,
     display_weight_read: false,
     displays_stealth: false,
@@ -221,6 +225,7 @@ const DIALECT_ROF2: Dialect = Dialect {
     builds_track_list: false,
     corpse_conversion_clears_flight: false,
     describes_spell_impacts: false,
+    flinches: false,
     discipline_cast_wait: false,
     display_weight_read: false,
     displays_stealth: false,

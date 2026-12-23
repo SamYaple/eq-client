@@ -669,9 +669,10 @@ pub(crate) const STILL_DRAWN: Why = Why::Declined("the last step is still drawn"
 /// The movement the held keys make of a frame that faces this way, and where
 /// they push the player. None where they ask for none.
 ///
-/// The program takes no sidestep in a frame that turns the player as they go
-/// forward or back; a sidestep alone it does (0x4bfe0f).
-fn asked(intent: &MotionInput, facing: f32, turned: bool) -> Option<(MovementMode, Push)> {
+/// The program drops the sidestep of a frame that turns the player as they go
+/// forward or back (0x4bfe0f). This client keeps it, so a strafe goes on
+/// through any turn (labelled departure `strafe-through-turns`).
+fn asked(intent: &MotionInput, facing: f32) -> Option<(MovementMode, Push)> {
     let ahead = if intent.preserve_facing || intent.diagonal.is_some() {
         let yaw = eq_client_core::render_heading(facing);
         Vec3::new(yaw.sin(), 0., yaw.cos())
@@ -683,20 +684,15 @@ fn asked(intent: &MotionInput, facing: f32, turned: bool) -> Option<(MovementMod
         StrafeSide::Right => ahead.cross(Vec3::Y),
     };
     if let Some(diagonal) = intent.diagonal {
-        let (mode, along) = match diagonal.request.along {
-            DiagonalAlong::Run => (MovementMode::Forward, ahead),
-            DiagonalAlong::Walk => (MovementMode::Walk, ahead),
-            DiagonalAlong::Backward { .. } => (MovementMode::Backward, -ahead),
+        let along = match diagonal.request.along {
+            DiagonalAlong::Run | DiagonalAlong::Walk => ahead,
+            DiagonalAlong::Backward { .. } => -ahead,
         };
         let along = along * diagonal.longitudinal;
-        return Some(if turned {
-            (mode, Push::lengthwise(along))
-        } else {
-            (
-                MovementMode::GroundedDiagonal(diagonal.request),
-                Push::lengthwise(along + aside(diagonal.request.side) * diagonal.lateral),
-            )
-        });
+        return Some((
+            MovementMode::GroundedDiagonal(diagonal.request),
+            Push::lengthwise(along + aside(diagonal.request.side) * diagonal.lateral),
+        ));
     }
     if intent.direction == Vec3::ZERO || intent.speed <= 0. {
         return None;
@@ -915,8 +911,7 @@ pub(crate) fn input(
             TURN_RATE * seconds.as_secs_f32(),
         )
     });
-    let turned = arc(current.facing, facing) != 0.;
-    let asked = asked(&intent, facing, turned);
+    let asked = asked(&intent, facing);
     let held = asked.map(|(mode, _)| mode);
     let push = asked.map_or(Push::NONE, |(_, push)| push);
     // The program's keys neither move nor turn a seated player (eqgame.exe

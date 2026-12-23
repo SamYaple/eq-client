@@ -3490,7 +3490,7 @@ fn settled_mouse_yaw_and_physical_diagonal_share_the_first_movement_snapshot() {
 }
 
 #[test]
-fn fresh_mouse_yaw_suppresses_new_strafe_only_for_its_frame() {
+fn a_strafe_goes_on_as_the_mouse_turns() {
     let (mut app, receiver, _, _) = mouse_look_app();
     let mut controls = app.world_mut().resource_mut::<Controls>();
     controls.granted.diagonal_rates.run = Some(3.0);
@@ -3507,10 +3507,15 @@ fn fresh_mouse_yaw_suppresses_new_strafe_only_for_its_frame() {
         command: StepCommand::Move(turn),
     }) = receiver.try_recv().unwrap()
     else {
-        panic!("expected a cardinal forward turn");
+        panic!("expected a diagonal that turns");
     };
     let turn = stamp.on(turn);
-    assert_eq!(turn.command.mode, MovementMode::Forward);
+    let diagonal = MovementMode::GroundedDiagonal(GroundedDiagonal {
+        along: DiagonalAlong::Run,
+        side: StrafeSide::Right,
+    });
+    assert_eq!(turn.command.mode, diagonal);
+    assert_eq!(turn.command.heading, HeadingUpdate::Snapshot);
     assert!(arc(0.0, turn.command.position.heading) < -1.0);
     // The next mouse delta arrives during the previous proposal's wait.
     mouse_drag(&mut app, 2.0, 0.0);
@@ -3526,13 +3531,7 @@ fn fresh_mouse_yaw_suppresses_new_strafe_only_for_its_frame() {
     else {
         panic!("expected the held diagonal after the turn");
     };
-    assert_eq!(
-        combined.mode,
-        MovementMode::GroundedDiagonal(GroundedDiagonal {
-            along: DiagonalAlong::Run,
-            side: StrafeSide::Right,
-        })
-    );
+    assert_eq!(combined.mode, diagonal);
     assert_eq!(combined.heading, HeadingUpdate::Snapshot);
     assert!(arc(turn.command.position.heading, combined.position.heading) < -0.5);
 }

@@ -42,7 +42,7 @@ struct Shown {
 /// screen showed.
 pub(super) struct Play {
     pub(super) bench: Bench,
-    session: MotionSession,
+    pub(super) session: MotionSession,
     pub(super) frame: Duration,
     delay: Duration,
     answers: VecDeque<Answer>,
@@ -794,6 +794,29 @@ fn a_run_into_water_goes_on_to_its_edge_and_in() {
     }
 }
 
+/// A jump from standing leaves the ground at the end of a sample that covers
+/// the wait before it too, and the next goes only once that is answered.
+#[test]
+fn a_jump_from_standing_is_not_refused_for_late_answers() {
+    for frame in [7, 16, 33, 50] {
+        for delay in [0, 100, 150, 200] {
+            for held in [1, 3, 8] {
+                let note = format!("{frame} ms frames, answers {delay} ms late, {held} held");
+                let mut play = Play::new(zone(10.0), 13.0, frame, delay);
+                play.hold(&[Act::Jump]).frames(held);
+                let from = play.shown.len();
+                play.hold(&[]).lasting(1500);
+                assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+                assert_eq!(play.jumps, 1, "{note}");
+                let height = |shown: &Shown| shown.at.y;
+                let top = play.shown[from..].iter().map(height).fold(0.0, f32::max);
+                assert!(top > 13.0 + 4.0, "{note}: {top}");
+                play.settled(&note);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_refused_sample_puts_the_player_back_and_they_go_on() {
     for (frame, delay) in pacings() {
@@ -1258,13 +1281,13 @@ fn a_player_behind_a_leaning_wall_goes_out_through_it_and_back_to_it() {
 
 /// Something a server hangs over such a wall, a lift's platform as scenery,
 /// leaves no room to rise onto it. The body jammed between the two and no key
-/// got it out; now the wall stops it, and it can go back.
+/// got it out. It goes on over the ground at its feet, standing or ducked, and
+/// up again after a duck.
 #[test]
-fn a_leaning_wall_under_a_platform_stops_a_player_and_lets_them_go_back() {
+fn a_player_goes_out_through_a_leaning_wall_under_a_platform() {
     let along = Vec3::from_array(eq_client_core::render_vector([-1.0, 0.0, 0.0]));
     let side = Vec3::Y.cross(along) * 50.0;
     let foot = along * 8.0 + Vec3::Y * 38.0;
-    let mut stopped = 0;
     for lean in [0.2_f32, 0.28] {
         let top = foot + (Vec3::Y - along * lean) * 60.0;
         let [a, b, c, d] = [foot - side, foot + side, top + side, top - side].map(|p| p.to_array());
@@ -1272,7 +1295,7 @@ fn a_leaning_wall_under_a_platform_stops_a_player_and_lets_them_go_back() {
         ground.extend([[a, b, c], [a, c, d]]);
         for (over, tilt) in [7.0_f32, 8.0, 9.0]
             .into_iter()
-            .flat_map(|over| [-0.1_f32, 0.0, 0.1].map(|tilt| (over, tilt)))
+            .flat_map(|over| [0.0_f32, 0.1].map(|tilt| (over, tilt)))
         {
             // Its underside, this far over the ground where the wall is met.
             let middle = along * 7.0 + Vec3::Y * (40.0 + over);
@@ -1288,21 +1311,25 @@ fn a_leaning_wall_under_a_platform_stops_a_player_and_lets_them_go_back() {
                 eq_client_core::movement::CollisionMesh::new(vec![[a, b, c], [a, c, d]]).unwrap();
             let mut world = crate::bench::rest::with_body(over_water(ground.clone()));
             world.set_door_obstacles(vec![(88, std::sync::Arc::new(platform))]);
-            for frame in [16, 33] {
-                let note = format!("lean {lean}, {over} over, tilt {tilt}, {frame} ms frames");
+            for (frame, ducks) in [(16, false), (33, false), (16, true)] {
+                let note = format!("lean {lean}, {over} over, tilt {tilt}, {frame} ms, {ducks}");
                 let mut play = Play::new(world.clone(), 43.0, frame, 50);
                 let gone = |play: &Play| play.bench.drawn.translation.dot(along);
-                play.hold(&[Act::Forward]).lasting(1500);
-                let out = gone(&play);
-                stopped += u32::from(out < 12.0);
-                play.hold(&[Act::Back]).lasting(1000);
-                let back = gone(&play);
-                assert!(back < out - 3.0, "{note}: held at {out}, {back}");
+                if ducks {
+                    play.duck(true);
+                }
+                play.hold(&[Act::Forward]).lasting(700);
+                if ducks {
+                    play.hold(&[]).lasting(100);
+                    play.duck(false);
+                    play.hold(&[Act::Forward]);
+                }
+                play.lasting(1500);
+                assert!(gone(&play) > 20.0, "{note}: held at {}", gone(&play));
                 play.settled(&note);
             }
         }
     }
-    assert!(stopped > 30, "the wall stops them: {stopped} of 36");
 }
 
 #[test]

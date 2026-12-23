@@ -3,15 +3,21 @@
 //! latest cast each one completed, the player's own included. The casts
 //! under way are kept only to tell a completion from a stray landing. All
 //! are the zone's, so they go with a spawn that leaves and with the zone.
-use super::{CastNews, Changes, ClientWorld, Ignored};
-use crate::{SpellUpdate, combat::Animation};
+use super::{CastNews, Changes, ClientWorld, Ignored, SpellCatalog};
+use crate::combat::{Animation, Damage, DamageOutcome, SPELL_DAMAGE_KIND};
+use crate::{PostureState, SpawnKind, SpellUpdate};
 use std::time::{Duration, Instant};
 
 /// How long past its duration a cast that nothing ended is still taken to
 /// be under way (inferred): its landing or an interruption ends it sooner.
 const CAST_MARGIN: Duration = Duration::from_secs(1);
 
-/// A spawn's latest one-shot motion, as the server sent it.
+/// How many of a spawn's latest motions are kept: more than come between two
+/// frames.
+const MOTIONS_KEPT: usize = 8;
+
+/// A one-shot motion of a spawn: one the server sent, or one the client
+/// starts itself, such as a flinch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     /// The servers' animation number, such as 5 for a one-handed swing.
@@ -55,14 +61,56 @@ impl ClientWorld {
             return;
         }
         self.motion_count = self.motion_count.wrapping_add(1);
-        self.zone.motions.insert(
-            animation.spawn_id,
-            Motion {
-                action: animation.action,
-                speed: animation.speed,
-                count: self.motion_count,
-            },
-        );
+        let motions = self.zone.motions.entry(animation.spawn_id).or_default();
+        if motions.len() == MOTIONS_KEPT {
+            motions.remove(0);
+        }
+        motions.push(Motion {
+            action: animation.action,
+            speed: animation.speed,
+            count: self.motion_count,
+        });
+    }
+
+    /// The motion damage gives the spawn it hits, the player included, as
+    /// the Titanium program's 0x4a56e3 picks it. A corpse has none.
+    /// Inferred: that the types of 243 and up give none on 0 damage, as a
+    /// blow gives none.
+    pub(super) fn flinch(&mut self, damage: &Damage, spells: &dyn SpellCatalog) {
+        let hits = matches!(damage.outcome, DamageOutcome::Hit(amount) if amount > 0);
+        let corpse = self
+            .zone
+            .spawns
+            .get(&damage.target_id)
+            .is_some_and(|spawn| {
+                matches!(
+                    spawn.state.kind,
+                    SpawnKind::PlayerCorpse | SpawnKind::NpcCorpse
+                )
+            });
+        if !hits || corpse || !crate::generations::dialect(self.generation()).flinches {
+            return;
+        }
+        let action = match damage.kind {
+            0..SPELL_DAMAGE_KIND => Some(13),
+            SPELL_DAMAGE_KIND => damage
+                .spell_id
+                .filter(|_| {
+                    matches!(
+                        self.posture(damage.target_id),
+                        None | Some(PostureState::Standing | PostureState::Frozen)
+                    )
+                })
+                .and_then(|spell| spells.target_animation(u32::from(spell)))
+                .filter(|action| (1..=78).contains(action)),
+            243..=249 => Some(12),
+            250 | 251 => Some(15),
+            252 | 253 => Some(14),
+            _ => None,
+        };
+        if let Some(action) = action {
+            self.play_motion(damage.target_id, action, 1.0);
+        }
     }
 
     /// Plays a one-shot motion the client itself starts, as a received one

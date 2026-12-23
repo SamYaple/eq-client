@@ -16,7 +16,8 @@ other pages here do, and a test keeps the lists the same. What a player can swit
 | `camera-through-no-hit` | Permissive | The camera passes through placed models the player walks through; the original's camera stops at them |
 | `skill-reply-limit` | Permissive | A beg or pick pocket the server never answers holds spells and items for 10 seconds at most; the original holds them until the answer |
 | `chat-keeps-autorun` | Permissive | Opening the chat line with a turn key held keeps autorun going under the turn; in the original the turn takes its place |
-| `no-jam-under-doors` | Stricter | A step that would leave the body jammed under a door or a hung platform, between it and a floor over the feet, isn't taken; by the read the original takes it |
+| `no-jam-under-doors` | Permissive | Where a door or a hung platform leaves the body no room to rise to a floor over its feet, it goes on over the floor at its feet; by the read the original jams it between the two |
+| `strafe-through-turns` | Permissive | A sidestep goes on at its own speed while a key or the mouse turns the player who runs or backs up; the original drops it until the turn ends |
 | `unread-resist-left-out` | Stricter | Lava and cold damage is worked out without a resist change the client cannot read: more damage than the original's where that is a bonus, less where it is a penalty; each time is counted in the gap log |
 | `server-resource-maxima` | Permissive | The maximum mana and endurance are worked out as EQEmu does for Titanium, up to 14 points under the program's own sum at high attributes, so that a full bar reads as full |
 | `rune-absorbs-unmodelled` | Stricter | Cold damage is reported without taking rune absorbs off; the server applies its own |

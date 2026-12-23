@@ -9,14 +9,13 @@ use super::enter::Entered;
 use super::frames::Passed;
 use super::idle::Moving;
 use super::launch::Launched;
-use super::lead::Led;
 use super::place::{Carry, Placed};
 use super::ready::Ready;
 use super::wet::Swum;
 use super::{
     AirborneController, Before, ClientCommand, Controls, DiagonalIntent, GroundedDiagonal, Held,
     InputReads, InputWrites, JumpPosture, MotionInput, MovementMode, PostureCommand,
-    SurfaceRollback, Vec3, arc, fall_step_pressed, fall_step_with_water, frame, headroom,
+    SurfaceRollback, Vec3, fall_step_pressed, fall_step_with_water, frame, headroom,
     jump_endurance, pose, shoreline, stop_at_zone_line, trace, world_position,
 };
 use eq_client_core::movement::SurfacePlan;
@@ -56,7 +55,6 @@ pub(crate) fn land(
     reads: &InputReads,
     writes: &mut InputWrites,
     before: &Before,
-    led: &Led,
     swum: &mut Swum,
     launched: &mut Launched,
 ) -> Option<Landed> {
@@ -71,15 +69,8 @@ pub(crate) fn land(
     let combined = swum
         .moved
         .diagonal
-        .filter(|_| {
-            combines(controls, before, moving, launched)
-                && !controls.counts_jump(moving.physics)
-                && controls
-                    .stride
-                    .as_ref()
-                    .is_none_or(|stride| stride.heads(before.aimed.current_heading))
-        })
-        .and_then(|intent| diagonal(reads, controls, before, led, moving, launched, intent));
+        .filter(|_| combines(before, moving, launched) && !controls.counts_jump(moving.physics))
+        .and_then(|intent| diagonal(reads, controls, before, moving, launched, intent));
     let chosen = choose(controls, before, swum, moving, launched, combined);
     let shore = launched.shore.take();
     let surface_plan = swum.surface_plan.take();
@@ -91,7 +82,7 @@ pub(crate) fn land(
 }
 
 /// Whether a combined input may go as one diagonal sample.
-fn combines(controls: &Controls, before: &Before, moving: Moving, launched: &Launched) -> bool {
+fn combines(before: &Before, moving: Moving, launched: &Launched) -> bool {
     let Moving { airborne, .. } = moving;
     let Launched {
         jump,
@@ -110,11 +101,6 @@ fn combines(controls: &Controls, before: &Before, moving: Moving, launched: &Lau
         carry: Carry { feet, .. },
         ..
     } = *before.placed;
-    let Aim {
-        current_heading,
-        active_mouse_yaw,
-        ..
-    } = *before.aimed;
     frame::combines_diagonal(frame::DiagonalFacts {
         drop_blocked: script_drop_blocked,
         standing,
@@ -123,16 +109,7 @@ fn combines(controls: &Controls, before: &Before, moving: Moving, launched: &Lau
         airborne,
         swimming,
         shore: shore.is_some(),
-        facing_pending: controls.turn.facing.is_some(),
-        // A diagonal's component budgets use the accepted body
-        // heading. Keep the existing cardinal path while that
-        // rate-limited heading catches the stopped keyboard facing.
-        key_facing_behind: controls
-            .turn
-            .key_facing
-            .as_ref()
-            .is_some_and(|facing| arc(current_heading, facing.heading) != 0.),
-        mouse_yaw: active_mouse_yaw,
+        heading_untold: launched.diagonal_heading.is_none(),
         supported: world.support(feet).is_some(),
     })
 }
@@ -154,7 +131,6 @@ fn diagonal(
     reads: &InputReads,
     controls: &Controls,
     before: &Before,
-    led: &Led,
     moving: Moving,
     launched: &Launched,
     intent: DiagonalIntent,
@@ -164,7 +140,7 @@ fn diagonal(
         diagonal_heading, ..
     } = *launched;
     let previous_airborne = &launched.previous_airborne;
-    let Led { heading_update, .. } = *led;
+    let (diagonal_heading, heading_update) = diagonal_heading?;
     let world = launched.world(before.placed);
     let Entered { client, .. } = *before.entered;
     let Ready { water_enabled, .. } = *before.settled;

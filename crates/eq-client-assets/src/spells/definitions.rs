@@ -48,6 +48,9 @@ pub struct Definition {
     /// servers' animation number, such as 42 to 44 for the three casting
     /// gestures.
     pub casting_animation: Option<u16>,
+    /// Field 121 (unread on the Mac-era client): the motion the spell's
+    /// damage gives a standing target, numbered the same.
+    pub target_animation: Option<u16>,
     /// Field 145 (unread on the Mac-era client): the particle effect the installed client draws for the
     /// spell, by its record in the client's effect file.
     pub effect: Option<u32>,
@@ -215,6 +218,10 @@ impl Definitions {
                 }),
                 casting_animation: layout
                     .casting_animation
+                    .and_then(|column| fields.get(column))
+                    .and_then(|field| field.parse().ok()),
+                target_animation: layout
+                    .target_animation
                     .and_then(|column| fields.get(column))
                     .and_then(|field| field.parse().ok()),
                 effect: layout.effect.and_then(number),
@@ -550,6 +557,16 @@ mod tests {
                 assert_eq!(spells.get(42).unwrap().beneficial, expected);
             }
         }
+    }
+
+    #[test]
+    fn the_target_animation_is_field_121() {
+        let mut fields = vec!["0"; 183];
+        fields[0] = "7";
+        fields[120] = "42";
+        fields[121] = "13";
+        let read = Definitions::parse(&fields.join("^"), &Layout::TITANIUM);
+        assert_eq!(read.get(7).unwrap().target_animation, Some(13));
     }
 
     #[test]

@@ -5,14 +5,16 @@
 use super::aim::Aim;
 use super::enter::Entered;
 use super::idle::Moving;
+use super::lead::Led;
 use super::place::{Carry, Placed};
 use super::ready::Ready;
 use super::wet::Swum;
 use super::{
     AirborneController, Before, CollisionWorld, Controls, Crouch, Held, InputReads, InputWrites,
-    JumpPosture, MotionInput, MovementMode, Posture, Vec3, VerticalPhysics, carrier_walking_world,
-    debug, frame, post_posture, shoreline,
+    JumpPosture, MotionInput, MovementMode, Posture, Vec3, VerticalPhysics, arc,
+    carrier_walking_world, debug, frame, post_posture, shoreline,
 };
+use eq_client_core::HeadingUpdate;
 
 /// What a sample proposes to move by, and what it is tried in.
 pub(crate) struct Launched {
@@ -38,14 +40,63 @@ pub(crate) struct Launched {
     pub stepping: Option<CollisionWorld>,
     /// A script's policy refuses the drop this sample would take.
     pub script_drop_blocked: bool,
-    /// The heading a combined input keeps.
-    pub diagonal_heading: f32,
+    /// The heading a combined input goes by, and how its sample tells it.
+    /// None where the session would not take the sample at that heading.
+    pub diagonal_heading: Option<(f32, HeadingUpdate)>,
 }
 
 impl Launched {
     /// The world the step is tried in.
     pub(crate) fn world<'a>(&'a self, placed: &'a Placed) -> &'a CollisionWorld {
         self.stepping.as_ref().unwrap_or(placed.world())
+    }
+
+    /// How a sample of this mode tells its heading.
+    pub(crate) fn heading_update(&self, mode: MovementMode, led: &Led) -> HeadingUpdate {
+        self.diagonal_heading
+            .filter(|_| matches!(mode, MovementMode::GroundedDiagonal(_)))
+            .map_or(led.heading_update, |(_, update)| update)
+    }
+}
+
+/// The heading a combined input goes by: the one the player is shown at, also
+/// while a key or the mouse turns them. The original drops the sidestep of a
+/// frame that turns the player (0x4bfe0f); this client keeps it. The session
+/// measures a diagonal by one heading, so one the player has only just turned
+/// to is told as it is, where the generation takes that.
+fn diagonal_heading(
+    controls: &Controls,
+    before: &Before,
+    turn: f32,
+) -> Option<(f32, HeadingUpdate)> {
+    let Aim {
+        current_heading,
+        mouse_steering,
+        steered_heading,
+        shown,
+        ..
+    } = *before.aimed;
+    let heading = if mouse_steering {
+        steered_heading
+    } else {
+        shown
+    };
+    let told = arc(current_heading, heading) == 0.0
+        && controls
+            .stride
+            .as_ref()
+            .is_none_or(|stride| stride.heads(current_heading));
+    // Without a facing of their own the keys turn the sample itself, at a rate.
+    let turns = turn != 0.0 && !mouse_steering && controls.turn.key_facing.is_none();
+    if turns {
+        None
+    } else if told {
+        Some((current_heading, HeadingUpdate::Rate))
+    } else {
+        before
+            .settled
+            .heading_snapshots
+            .then_some((heading, HeadingUpdate::Snapshot))
     }
 }
 
@@ -68,12 +119,7 @@ pub(crate) fn launch(
         mut direction,
         ..
     } = swum.moved;
-    let Aim {
-        current_heading,
-        span,
-        mouse_snapshot,
-        ..
-    } = *before.aimed;
+    let Aim { span, .. } = *before.aimed;
     let Swum { wet_travel, .. } = *swum;
     let mut delta = wet_travel.unwrap_or_else(|| {
         let stride = direction * speed * span;
@@ -121,7 +167,7 @@ pub(crate) fn launch(
         jump = false;
         shore = None;
     }
-    let diagonal_heading = mouse_snapshot.unwrap_or(current_heading);
+    let diagonal_heading = diagonal_heading(controls, before, swum.moved.turn);
     Some(Launched {
         moving,
         delta,

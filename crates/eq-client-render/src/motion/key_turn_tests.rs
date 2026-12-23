@@ -544,7 +544,7 @@ fn turn_release_a_worker_result_refusal_retires_the_held_facing_on_foot_and_boat
 }
 
 #[test]
-fn turn_release_keeps_the_facing_when_forward_and_strafe_resume_diagonal() {
+fn turn_release_keeps_the_facing_when_forward_and_strafe_go_on() {
     for boat in [false, true] {
         let mut rig = Rig::new(boat, 6, false);
         crate::keys::testing::bind(
@@ -570,6 +570,10 @@ fn turn_release_keeps_the_facing_when_forward_and_strafe_resume_diagonal() {
             controls.granted.diagonal_rates = rates.diagonal;
             controls.granted.strafe_speed = Some(3.);
         }
+        // The first diagonal's budget starts at the grant.
+        for _ in 0..8 {
+            rig.tick();
+        }
         rig.key(KeyCode::ArrowLeft, true);
         rig.key(KeyCode::ArrowUp, true);
         rig.key(KeyCode::KeyL, true);
@@ -577,13 +581,18 @@ fn turn_release_keeps_the_facing_when_forward_and_strafe_resume_diagonal() {
         for _ in 1..32 {
             held = rig.tick();
         }
+        assert!(
+            rig.diagonal_requests > 0,
+            "the strafe stopped as the turn began"
+        );
+        rig.diagonal_requests = 0;
         rig.key(KeyCode::ArrowLeft, false);
         for _ in 0..60 {
             still(held, rig.tick());
         }
         assert!(
             rig.diagonal_requests > 0,
-            "fixture must resume actual diagonal proposals"
+            "the strafe stopped as the turn ended"
         );
         assert!(arc(held.heading, rig.owner.position().heading).abs() < 0.001);
     }

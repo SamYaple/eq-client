@@ -141,8 +141,9 @@ pub(super) struct Zone {
     pub(super) object_clicks: ObjectClicks,
     /// The world container open for the player, such as a forge.
     pub(super) container: Option<crate::ground::ContainerView>,
-    /// Each spawn's latest one-shot motion, the player's own included.
-    pub(super) motions: BTreeMap<u16, super::Motion>,
+    /// Each spawn's latest one-shot motions, oldest first, the player's own
+    /// included.
+    pub(super) motions: BTreeMap<u16, Vec<super::Motion>>,
     /// The cast each spawn is under, the player's own included.
     pub(super) casts: BTreeMap<u16, super::motions::Cast>,
     /// The latest cast each spawn completed, the player's own included.
@@ -434,6 +435,7 @@ impl super::ClientWorld {
         changes: &mut super::Changes,
     ) {
         changes.damage.push(*damage);
+        self.flinch(damage, spells);
         let describes_spell_impacts =
             crate::generations::dialect(self.generation()).describes_spell_impacts;
         if describes_spell_impacts && damage.kind == crate::combat::SPELL_DAMAGE_KIND {

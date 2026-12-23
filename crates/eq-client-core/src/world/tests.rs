@@ -2219,6 +2219,73 @@ fn each_spawns_latest_swing_is_kept_with_a_count_that_never_repeats() {
 }
 
 #[test]
+fn damage_gives_its_target_the_programs_motion() {
+    use crate::combat::{Damage, DamageOutcome, SPELL_DAMAGE_KIND};
+    struct Spells;
+    impl SpellCatalog for Spells {
+        fn target_animation(&self, spell: u32) -> Option<u16> {
+            [None, Some(16), Some(0), Some(79)][usize::try_from(spell).unwrap()]
+        }
+        fn timing(&self, _: u32) -> Option<SpellTiming> {
+            None
+        }
+        fn instant_effect(&self, _: u32) -> bool {
+            true
+        }
+        fn feigns(&self, _: u32) -> bool {
+            false
+        }
+    }
+    let hit = |kind, spell_id| Damage {
+        target_id: 5,
+        source_id: 9,
+        kind,
+        spell_id,
+        outcome: DamageOutcome::Hit(1),
+        push: None,
+    };
+    let given = |damage: Damage| {
+        let mut world = admitted();
+        world.flinch(&damage, &Spells);
+        world
+            .motion_of(damage.target_id)
+            .map(|motion| motion.action)
+    };
+    for (kind, action) in [
+        (0, Some(13)),
+        (30, Some(13)),
+        (230, Some(13)),
+        (232, None),
+        (242, None),
+        (243, Some(12)),
+        (249, Some(12)),
+        (250, Some(15)),
+        (251, Some(15)),
+        (252, Some(14)),
+        (253, Some(14)),
+        (255, None),
+    ] {
+        assert_eq!(given(hit(kind, None)), action, "{kind}");
+    }
+    for (spell, action) in [(0, None), (1, Some(16)), (2, None), (3, None)] {
+        assert_eq!(given(hit(SPELL_DAMAGE_KIND, Some(spell))), action);
+    }
+    // The player's own, and none for a miss or no damage.
+    let own = Damage {
+        target_id: 9,
+        ..hit(1, None)
+    };
+    assert_eq!(given(own), Some(13));
+    for outcome in [
+        DamageOutcome::Miss,
+        DamageOutcome::Hit(0),
+        DamageOutcome::Rune,
+    ] {
+        assert_eq!(given(Damage { outcome, ..own }), None);
+    }
+}
+
+#[test]
 fn a_replaced_spawn_cannot_complete_or_keep_the_previous_actors_cast() {
     let mut world = admitted();
     let began = |spell_id| {

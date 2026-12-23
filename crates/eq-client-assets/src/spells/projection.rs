@@ -16,6 +16,7 @@ pub struct ReplayProjection {
     range: Option<f32>,
     timing: Option<Timing>,
     casting_animation: Option<u16>,
+    target_animation: Option<u16>,
     effect: Option<u32>,
     mechanics: Option<Mechanics>,
     buff_band: Option<(bool, bool)>,
@@ -37,6 +38,7 @@ impl ReplayProjection {
             range: source.range,
             timing: source.timing,
             casting_animation: source.casting_animation,
+            target_animation: source.target_animation,
             effect: source.effect,
             mechanics: source.mechanics.clone(),
             buff_band: source.buff_band,
@@ -57,6 +59,7 @@ impl ReplayProjection {
         destination.range = self.range;
         destination.timing = self.timing;
         destination.casting_animation = self.casting_animation;
+        destination.target_animation = self.target_animation;
         destination.effect = self.effect;
         destination.mechanics.clone_from(&self.mechanics);
         destination.buff_band = self.buff_band;

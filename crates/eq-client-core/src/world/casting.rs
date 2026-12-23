@@ -36,6 +36,12 @@ pub trait SpellCatalog {
         None
     }
 
+    /// The motion its damage gives a standing target, as the servers'
+    /// animation number, when known.
+    fn target_animation(&self, _spell: u32) -> Option<u16> {
+        None
+    }
+
     /// A spell's recovery and recast times, when known.
     fn timing(&self, spell: u32) -> Option<SpellTiming>;
 

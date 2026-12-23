@@ -901,7 +901,14 @@ impl ClientWorld {
     /// included, while it is in view.
     #[must_use]
     pub fn motion_of(&self, id: u16) -> Option<Motion> {
-        self.zone.motions.get(&id).copied()
+        self.motions_of(id).last().copied()
+    }
+
+    /// A spawn's latest one-shot motions, oldest first: more than one can
+    /// come between two frames, such as the swings of a double attack.
+    #[must_use]
+    pub fn motions_of(&self, id: u16) -> &[Motion] {
+        self.zone.motions.get(&id).map_or(&[], Vec::as_slice)
     }
 
     /// When a corpse in view died, for one the player saw die rather than

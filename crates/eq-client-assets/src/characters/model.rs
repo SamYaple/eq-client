@@ -57,6 +57,9 @@ pub struct CharacterAsset {
     luclin: bool,
     /// The native controller flag, determined by an exact `ROOT_BONE` name.
     root_bone: bool,
+    /// Per bone, whether a swing moves it while the legs run on: empty where
+    /// the model's clips are the whole body's.
+    upper: Vec<bool>,
     /// Every material in that archive by name: its texture file and blending.
     catalog: HashMap<String, (Option<String>, MaterialMode)>,
     parents: Vec<Option<usize>>,
@@ -314,6 +317,31 @@ impl CharacterAsset {
     #[must_use]
     pub const fn has_root_bone(&self) -> bool {
         self.root_bone
+    }
+
+    /// Whether a swing can move the upper body alone, over legs that walk or
+    /// run on.
+    #[must_use]
+    pub fn has_upper_body(&self) -> bool {
+        self.upper.contains(&true)
+    }
+
+    /// The pose `legs` with its upper body moved `share` of the way to
+    /// `arms`; `legs` itself for a model without one.
+    #[must_use]
+    pub fn over_legs(&self, legs: &BonePose, arms: &BonePose, share: f32) -> BonePose {
+        let mut pose = legs.clone();
+        for ((bone, moved), upper) in pose
+            .0
+            .iter_mut()
+            .zip(legs.toward(arms, share).0)
+            .zip(&self.upper)
+        {
+            if *upper {
+                *bone = moved;
+            }
+        }
+        pose
     }
 
     /// Applies a material selection to this private model copy, decoding only
@@ -904,6 +932,10 @@ impl CharacterAsset {
             translation: Vec3::new(-3.0, 0.0, 0.0),
             ..still
         };
+        let clip = |to, interval| {
+            let frames = vec![raised, to];
+            vec![None, Some(AnimationTrack { frames, interval })]
+        };
         let positions = vec![[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
         let normals = vec![[0.0, 0.0, 1.0]; 3];
         let mut asset = Self {
@@ -925,40 +957,14 @@ impl CharacterAsset {
             origin: None,
             luclin: false,
             root_bone: false,
+            upper: Vec::new(),
             catalog: HashMap::from([("TSTHE0301_MDF".into(), (None, MaterialMode::Opaque))]),
             parents: vec![None, Some(0)],
             base_pose: vec![still, raised],
             clips: HashMap::from([
-                (
-                    "P01".into(),
-                    vec![
-                        None,
-                        Some(AnimationTrack {
-                            frames: vec![raised, turned],
-                            interval: 1.0,
-                        }),
-                    ],
-                ),
-                (
-                    "C05".into(),
-                    vec![
-                        None,
-                        Some(AnimationTrack {
-                            frames: vec![raised, swung],
-                            interval: 0.25,
-                        }),
-                    ],
-                ),
-                (
-                    "D05".into(),
-                    vec![
-                        None,
-                        Some(AnimationTrack {
-                            frames: vec![raised, lain],
-                            interval: 0.5,
-                        }),
-                    ],
-                ),
+                ("P01".into(), clip(turned, 1.0)),
+                ("C05".into(), clip(swung, 0.25)),
+                ("D05".into(), clip(lain, 0.5)),
             ]),
             skins: vec![Skin {
                 influences: None,
@@ -1003,6 +1009,20 @@ impl CharacterAsset {
     pub fn testing_root_bone(mut self) -> Self {
         self.root_bone = true;
         self
+    }
+
+    /// A synthetic model with an upper body for tests: the child bone every
+    /// clip moves, beside a leg that moves with it.
+    #[must_use]
+    pub fn testing_upper_body(self) -> Self {
+        let mut asset = self;
+        asset.parents.push(Some(0));
+        asset.base_pose.push(asset.base_pose[1]);
+        for clip in asset.clips.values_mut() {
+            clip.push(clip[1].clone());
+        }
+        asset.upper = vec![false, true, false];
+        asset
     }
 
     /// The [`testing`](Self::testing) model with its triangle repeated, once
@@ -1220,6 +1240,15 @@ fn load_one(
         .iter()
         .position(|bone| bone.eq_ignore_ascii_case(&format!("{name}HEHEAD_TRACK")));
     let spell_points = spell_points(&bone_names, &name, &parents);
+    let names: Vec<_> = skeleton
+        .dags
+        .iter()
+        .map(|bone| {
+            doc.get_string(libeq::wld::parser::StringReference(bone.name_reference))
+                .unwrap_or_default()
+        })
+        .collect();
+    let root_bone = has_root_bone(names.iter().copied());
     let mut asset = CharacterAsset {
         name,
         primitives,
@@ -1230,9 +1259,8 @@ fn load_one(
         graphics: None,
         origin: None,
         luclin: false,
-        root_bone: has_root_bone(skeleton.dags.iter().filter_map(|bone| {
-            doc.get_string(libeq::wld::parser::StringReference(bone.name_reference))
-        })),
+        root_bone,
+        upper: names.iter().map(|bone| is_upper(bone, root_bone)).collect(),
         catalog,
         parents,
         base_pose,
@@ -1255,6 +1283,27 @@ fn load_one(
 
 fn has_root_bone<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
     names.into_iter().any(|name| name == "ROOT_BONE")
+}
+
+/// Whether a swing moves the bone of this name while the legs run on: the
+/// neck, the head and its hair, the arms and the chest, as each of the
+/// program's two controllers names them (eqgame.exe 0x486ecb, and 0x44f6fa for
+/// the older one, which skips the race's three letters).
+pub(super) fn is_upper(bone: &str, root_bone: bool) -> bool {
+    let (part, parts, legs) = if root_bone {
+        (
+            bone,
+            ["CHEST", "HEAD", "ARM", "NECK"].as_slice(),
+            "CHEST_CHEST01",
+        )
+    } else {
+        (
+            bone.get(3..).unwrap_or_default(),
+            ["FA", "HE", "FI", "FO", "BI", "NE", "HI", "CH"].as_slice(),
+            "CHCHEST_",
+        )
+    };
+    parts.iter().any(|name| part.starts_with(name)) && !part.starts_with(legs)
 }
 
 /// Reads and parses an archive's WLD, named after the archive.

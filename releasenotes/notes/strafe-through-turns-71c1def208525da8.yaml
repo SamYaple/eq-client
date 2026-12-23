@@ -1,0 +1,2 @@
+fixes:
+  - "Strafing no longer stops while you turn. The original client drops a sidestep from a run or a backpedal for as long as a key or the mouse turns you; this client keeps it."

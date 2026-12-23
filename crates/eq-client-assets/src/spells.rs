@@ -30,6 +30,7 @@ pub struct Layout {
     gem_tint: Option<(usize, &'static [u8])>,
     class_levels: Option<usize>,
     casting_animation: Option<usize>,
+    target_animation: Option<usize>,
     effect: Option<usize>,
     alternate_duration: Option<usize>,
     linked_timer: Option<usize>,
@@ -64,6 +65,7 @@ impl Layout {
         // EQEmu's matching SPDat layout starts with WARRIORMIN at 104.
         class_levels: Some(104),
         casting_animation: Some(120),
+        target_animation: Some(121),
         effect: Some(145),
         alternate_duration: Some(181),
         // EQEmu SPDat TIMER_INDEX for gem casts.
@@ -102,6 +104,7 @@ impl Layout {
         gem_tint: Some((86, definitions::EQMAC_GEM_TINTS)),
         class_levels: None,
         casting_animation: None,
+        target_animation: None,
         effect: None,
         alternate_duration: None,
         linked_timer: None,

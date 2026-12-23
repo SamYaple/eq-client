@@ -1510,19 +1510,15 @@ pub struct DiagonalFacts {
     pub swimming: bool,
     /// The player wades at a shoreline.
     pub shore: bool,
-    /// A facing waits to be reached.
-    pub facing_pending: bool,
-    /// The rate-limited heading has not caught the keys' facing.
-    pub key_facing_behind: bool,
-    /// The mouse turns the heading this frame.
-    pub mouse_yaw: bool,
+    /// The session would not take the heading the player has turned to.
+    pub heading_untold: bool,
     /// Ground is under the feet.
     pub supported: bool,
 }
 
 /// Whether a diagonal goes as one combined step: a player on the ground,
-/// standing or ducked where ducked players move, whose heading is settled
-/// and whom nothing else moves. Otherwise the cardinal path takes it.
+/// standing or ducked where ducked players move, whose heading the session
+/// takes and whom nothing else moves. Otherwise the cardinal path takes it.
 #[must_use]
 pub const fn combines_diagonal(facts: DiagonalFacts) -> bool {
     !facts.drop_blocked
@@ -1531,9 +1527,7 @@ pub const fn combines_diagonal(facts: DiagonalFacts) -> bool {
         && !facts.airborne
         && !facts.swimming
         && !facts.shore
-        && !facts.facing_pending
-        && !facts.key_facing_behind
-        && !facts.mouse_yaw
+        && !facts.heading_untold
         && facts.supported
 }
 

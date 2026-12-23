@@ -178,8 +178,6 @@ fn turn(writes: &mut InputWrites, settled: &Ready, placed: &Placed, elapsed: Dur
         .mouse_heading
         .filter(|heading| arc(current_heading, *heading) != 0.0);
     let mouse_steering = mouse_aim.is_some() || mouse_snapshot.is_some();
-    // The ground integrator suppresses new lateral acceleration during
-    // active yaw. A completed turn may still await its position sample.
     let active_mouse_yaw =
         mouse_step != 0.0 || heading_snapshots && mouse_aim.is_some_and(|yaw| yaw != 0.0);
     let heading_update = if mouse_snapshot.is_some() {

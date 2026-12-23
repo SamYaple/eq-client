@@ -1,0 +1,5 @@
+features:
+  - "Characters now flinch when they take damage, as in the original client."
+fixes:
+  - "Characters no longer glide along with still legs while they swing on the move. Their legs run on under the swing."
+  - "A new swing no longer cuts off the one before it."

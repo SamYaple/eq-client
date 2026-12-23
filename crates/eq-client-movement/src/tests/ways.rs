@@ -6,6 +6,7 @@ use super::*;
 use crate::{Look, Pointer, pose::Forward};
 use eq_client_core::movement::physics::Physics;
 use eq_client_core::movement::{Liquid, Liquids};
+use eq_network_game::movement::MovementOptions;
 use glam::Vec2;
 
 /// The program's base speeds (0x4a2b5b).
@@ -41,11 +42,12 @@ impl Program {
     }
 }
 
-/// What the keys lead to, ahead and to the right. A frame that turns the
-/// player takes no sidestep with the rest.
+/// What the keys lead to, ahead and to the right. The program drops the
+/// sidestep of a frame that turns the player as they go ahead or back; this
+/// client keeps it.
 /// Ducked they go half a walk ahead and back, and half as fast aside alone
 /// (0x4a1d74).
-fn led(acts: &[Act], (walking, ducked): (bool, bool), turned: bool) -> (f64, f64) {
+fn led(acts: &[Act], (walking, ducked): (bool, bool)) -> (f64, f64) {
     let held = |act| acts.contains(&act);
     let speed = if walking { WALK } else { RUN };
     let half = if ducked { 0.5 } else { 1.0 };
@@ -64,10 +66,10 @@ fn led(acts: &[Act], (walking, ducked): (bool, bool), turned: bool) -> (f64, f64
     } else {
         0.0
     };
-    match (ahead == 0.0, turned) {
-        (true, _) => (0.0, right * half),
-        (false, false) => (ahead, right * 0.5),
-        (false, true) => (ahead, 0.0),
+    if ahead == 0.0 {
+        (0.0, right * half)
+    } else {
+        (ahead, right * 0.5)
     }
 }
 
@@ -163,7 +165,7 @@ fn follow(frames: u32, turning: Turning, ducked: bool, walks: impl Fn(usize) -> 
         velocity: [0.0; 2],
         place: [start.drawn.translation.x, start.drawn.translation.z].map(f64::from),
     };
-    let (mut facing, mut walking, mut mouse) = (start.facing, false, start.facing);
+    let (mut walking, mut mouse) = (false, start.facing);
     let mut count = 0;
     for (way, acts) in WAYS.iter().enumerate() {
         for frame in 0..frames.div_ceil(4) {
@@ -195,16 +197,11 @@ fn follow(frames: u32, turning: Turning, ducked: bool, walks: impl Fn(usize) -> 
             );
             assert_eq!(play.physics(), Some(Physics::Ground), "{note}");
             let shown = play.bench.controls.ground.current.unwrap();
-            let turned = crate::arc(facing, shown.facing) != 0.0;
-            facing = shown.facing;
+            let facing = shown.facing;
             if turning == Turning::Mouse {
                 assert!(crate::arc(facing, mouse).abs() < 0.001, "{note}");
             }
-            program.step(
-                facing,
-                led(acts, (walking, ducked), turned || turns),
-                seconds,
-            );
+            program.step(facing, led(acts, (walking, ducked)), seconds);
             let velocity = shown.motion.velocity();
             let place = shown.drawn.translation;
             let off = |ours: [f32; 2], theirs: [f64; 2]| {
@@ -241,26 +238,101 @@ fn every_way_goes_as_the_programs_step_does() {
     }
 }
 
-#[test]
-fn autorun_goes_straight_on_through_a_turn_with_a_strafe_held() {
-    let mut play = Play::new(plain(), 13.0, 16, 0);
-    play.bench.controls.set_autorun(true);
-    for (acts, sideways) in [
-        (&[R][..], true),
-        (&[R, Act::TurnRight], false),
-        (&[R], true),
-    ] {
-        play.hold(acts).frames(40);
-        let frame = play.bench.controls.ground.current.unwrap();
-        let yaw = eq_client_core::render_heading(frame.facing);
-        let ahead = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-        let right = frame.motion.velocity().dot(ahead.cross(Vec3::Y));
-        let along = frame.motion.velocity().dot(ahead);
-        assert!((25.0..30.0).contains(&along), "{acts:?} {along}");
-        assert_eq!(right > 10.0, sideways, "{acts:?} {right}");
+/// How far ahead and to the right the player is drawn going while they turn
+/// this way for 1.2 seconds, by a key or by the mouse, and how far they turn.
+fn turned(play: &mut Play, acts: &[Act], by: Turning, to: Act) -> (Vec2, f32) {
+    let mut keys = acts.to_vec();
+    keys.extend((by == Turning::Keys).then_some(to));
+    play.hold(&keys);
+    let facing = |drawn: Drawn| drawn.rotation * Vec3::Z;
+    let mut shown = play.bench.drawn;
+    let ahead = facing(shown);
+    let mut mouse = eq_client_core::world_heading(ahead.x.atan2(ahead.z));
+    let step = if to == Act::TurnLeft { -1.0 } else { 1.0 } * play.frame.as_secs_f32() * 200.0;
+    let (mut way, mut angle) = (Vec2::ZERO, 0.0);
+    for _ in 0..1200 / play.frame.as_millis() {
+        if by == Turning::Mouse {
+            mouse = (mouse + step).rem_euclid(512.0);
+            play.bench.look = Some(Look {
+                held: true,
+                left: false,
+            });
+            play.bench.aim = Some(Pointer {
+                heading: Some(mouse),
+                ..Pointer::default()
+            });
+        }
+        play.frames(1);
+        let now = play.bench.drawn;
+        let moved = now.translation - shown.translation;
+        way += Vec2::new(
+            moved.dot(facing(now)),
+            moved.dot(facing(now).cross(Vec3::Y)),
+        );
+        angle += facing(shown).angle_between(facing(now));
+        shown = now;
     }
-    play.bench.controls.set_autorun(false);
-    play.settled("autorun");
+    play.bench.look = None;
+    play.bench.aim = None;
+    (way, angle)
+}
+
+/// The original drops the sidestep of a frame that turns a player who goes
+/// ahead or back. This client keeps it, for the keys and the mouse, on the
+/// ground frames and on the ordinary path, which another run speed takes.
+#[test]
+fn a_strafe_goes_on_while_the_player_turns() {
+    for (boosted, (frame, delay), by) in [false, true].into_iter().flat_map(|boosted| {
+        [(7, 0), (16, 50), (33, 100)]
+            .into_iter()
+            .flat_map(move |pace| [Turning::Keys, Turning::Mouse].map(|by| (boosted, pace, by)))
+    }) {
+        for (autorun, acts, ahead) in [
+            (false, &[R][..], 0.0),
+            (false, &[L], 0.0),
+            (false, &[F, R], 1.0),
+            (false, &[F, L], 1.0),
+            (false, &[B, R], -1.0),
+            (true, &[L], 1.0),
+        ] {
+            let note = format!(
+                "boosted {boosted}, {frame} ms frames, {delay} ms late, {by:?}, {acts:?}, \
+                 autorun {autorun}"
+            );
+            // The way lags the facing a little, so each turn trades some of
+            // the way ahead for the way aside, and the two turns even out.
+            let way = [Act::TurnLeft, Act::TurnRight]
+                .map(|to| {
+                    let mut play = Play::new(plain(), 13.0, frame, delay);
+                    if boosted {
+                        let boost = eq_client_core::movement::RunSpeedMultiplier::from_percent(120)
+                            .unwrap();
+                        play.bench.qol.run_speed_multiplier = boost;
+                        let options = MovementOptions {
+                            run_speed_multiplier: boost,
+                            ..MovementOptions::default()
+                        };
+                        let now = play.bench.now;
+                        play.session.set_options(options, now).unwrap();
+                    }
+                    play.bench.controls.set_autorun(autorun);
+                    play.hold(acts)
+                        .frames(usize::try_from(600 / frame).unwrap());
+                    let (way, angle) = turned(&mut play, acts, by, to);
+                    assert!(angle > 2.0, "{note}, {to:?}: turned {angle}");
+                    play.bench.controls.set_autorun(false);
+                    play.settled(&note);
+                    way
+                })
+                .into_iter()
+                .sum::<Vec2>()
+                / 2.0;
+            let aside = if acts.contains(&R) { way.y } else { -way.y };
+            let least = if ahead == 0.0 { 33.0 } else { 16.5 };
+            assert!(aside > least, "{note}: {way}");
+            assert!(ahead == 0.0 || way.x * ahead > 22.0, "{note}: {way}");
+        }
+    }
 }
 
 /// The path between the ground frames, which a jump starts, says it too.
@@ -522,7 +594,7 @@ const DIRECTIONS: [&[Act]; 8] = [&[F], &[F, R], &[R], &[B, R], &[B], &[B, L], &[
 /// [`stretch`]: super::physics::stretch
 fn along(collision: CollisionWorld, acts: &[Act]) -> Play {
     let mut play = Play::new(collision, 13.0, 16, 0);
-    let (ahead, right) = led(acts, (false, false), false);
+    let (ahead, right) = led(acts, (false, false));
     #[allow(clippy::cast_possible_truncation, reason = "an angle under a turn")]
     let sideways = right.atan2(ahead) as f32;
     let facing = eq_client_core::render_heading(384.0) + sideways;
@@ -587,7 +659,7 @@ fn slopes_are_the_same_whichever_way_the_player_goes() {
             let (way, ground) = travel(body, acts, 1000);
             assert!(ground, "{rise} {acts:?}");
             let last = way.last().unwrap();
-            let pace = led(acts, (false, false), false);
+            let pace = led(acts, (false, false));
             let pace = pace.0.hypot(pace.1) * SCALE * 0.8 / 0.375;
             assert!(f64::from(last.x) > 0.85 * pace, "{rise} {acts:?} {last}");
             assert!(

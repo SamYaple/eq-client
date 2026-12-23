@@ -755,10 +755,7 @@ impl AirborneController {
         }
         // eqgame.exe 0x478512-0x478553: cold actor initialization at unlifted P.
         // [I] Other placement offsets/cache-counter optimizations stay separate.
-        let solid = world.body_floor_result(
-            feet + Vec3::Y * (body.origin_height() + self.placed.unwrap_or(0.0)),
-            body.origin_height(),
-        )?;
+        let solid = world.floor_with_room(feet, self.placed.unwrap_or(0.0))?;
         Ok(world.body_support(feet, solid))
     }
 

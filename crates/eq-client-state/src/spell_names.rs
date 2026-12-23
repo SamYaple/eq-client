@@ -22,6 +22,10 @@ impl eq_client_core::world::SpellCatalog for SpellNames {
         })
     }
 
+    fn target_animation(&self, spell: u32) -> Option<u16> {
+        self.spell(spell)?.target_animation
+    }
+
     fn cast_duration(&self, spell: u32) -> Option<std::time::Duration> {
         self.spell(spell)?
             .cast_ms

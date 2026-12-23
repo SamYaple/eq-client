@@ -10,6 +10,28 @@ fn animation_controller_uses_the_exact_authored_root_bone_name() {
 }
 
 #[test]
+fn a_swing_takes_the_bones_the_program_s_two_controllers_name() {
+    for (bone, older, newer) in [
+        ("ABCNE_DAG", true, false),
+        ("ABCBIR_DAG", true, false),
+        ("ABCCH_DAG", true, false),
+        ("ABCCHCHEST1_DAG", true, false),
+        ("ABCCHCHEST_DAG", false, false),
+        ("ABCPE_DAG", false, false),
+        ("ABC_DAG", false, false),
+        ("AB", false, false),
+        ("NECK01", false, true),
+        ("ARMR_WEAP", false, true),
+        ("CHEST01", false, true),
+        ("CHEST_CHEST01", false, false),
+        ("ROOT_BONE", false, false),
+    ] {
+        assert_eq!(is_upper(bone, false), older, "{bone}");
+        assert_eq!(is_upper(bone, true), newer, "{bone}");
+    }
+}
+
+#[test]
 fn models_without_movements_borrow_from_the_listed_model() {
     assert_eq!(animation_source("COM"), Some("DWM"));
     assert_eq!(animation_source("COF"), Some("DWF"));
@@ -91,6 +113,7 @@ fn held_pose_keeps_final_frame_while_locomotion_still_loops() {
         origin: None,
         luclin: false,
         root_bone: false,
+        upper: Vec::new(),
         catalog: HashMap::new(),
         parents: vec![None],
         base_pose: vec![base],
@@ -148,6 +171,7 @@ fn a_clip_lasts_as_long_as_its_longest_track() {
         origin: None,
         luclin: false,
         root_bone: false,
+        upper: Vec::new(),
         catalog: HashMap::new(),
         parents: vec![None, Some(0), Some(0)],
         base_pose: vec![still; 3],
@@ -223,6 +247,7 @@ fn a_clip_moves_the_body_only_with_a_track_below_the_root() {
         origin: None,
         luclin: false,
         root_bone: false,
+        upper: Vec::new(),
         catalog: HashMap::new(),
         parents: vec![None, Some(0), Some(1)],
         base_pose: vec![still; 3],
@@ -306,6 +331,7 @@ fn attachments_come_in_the_poses_frame() {
         origin: None,
         luclin: false,
         root_bone: false,
+        upper: Vec::new(),
         catalog: HashMap::new(),
         parents: vec![None],
         base_pose: vec![base],
@@ -343,6 +369,7 @@ fn the_top_is_the_drawn_heads_else_the_highest_drawn_point() {
         origin: None,
         luclin: false,
         root_bone: false,
+        upper: Vec::new(),
         catalog: HashMap::new(),
         parents: vec![None],
         base_pose: Vec::new(),
@@ -403,6 +430,7 @@ fn a_model_stands_on_the_lowest_point_its_standing_clip_reaches() {
             origin: None,
             luclin: false,
             root_bone: false,
+            upper: Vec::new(),
             catalog: HashMap::new(),
             parents: vec![None, Some(0)],
             base_pose: vec![hip, hip],
@@ -463,6 +491,7 @@ fn joints_place_the_bind_vertices_where_wld_skinning_puts_them() {
         origin: None,
         luclin: false,
         root_bone: false,
+        upper: Vec::new(),
         catalog: HashMap::new(),
         parents: vec![None],
         base_pose: vec![bone],
@@ -556,6 +585,7 @@ fn turning() -> CharacterAsset {
         origin: None,
         luclin: false,
         root_bone: false,
+        upper: Vec::new(),
         catalog: HashMap::new(),
         parents: vec![None, Some(0)],
         base_pose: vec![still, out],

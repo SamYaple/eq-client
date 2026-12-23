@@ -281,13 +281,11 @@ impl CollisionWorld {
         // eqgame.exe 0x48b2b3 ->0x48bb7b ->0x48a6f2 ->0x48a6bf(0).
         // The ordinary cache refresh still sees this resolved RAISED point.
         // Physics consumes it on its next step, not as an immediate floor snap.
-        let Ok(floor) =
-            self.body_floor_result(origin + Vec3::Y * body.lift(), body.origin_height())
-        else {
+        let Ok(floor) = self.floor_with_room(candidate, body.lift()) else {
             return Ok(stopped);
         };
         let under = self.body_support(candidate, floor);
-        if self.jams(candidate, under, height, room.margin) {
+        if self.jams(candidate, floor, room.margin) {
             return Ok(stopped);
         }
         let target = match (support, under) {
@@ -352,16 +350,36 @@ impl CollisionWorld {
         Some(hit.map_or(feet + delta, |hit| reached(feet, delta, hit.time_of_impact)))
     }
 
-    /// Whether something overhead keeps these feet from the floor over them,
-    /// to which the next step would raise them. The body would jam between
-    /// the two, and no step from there gets it out. Labelled departure
-    /// `no-jam-under-doors`: the program's ceiling probe skips doors (eqgame.exe
-    /// 0x42d123, 0x42cf5c), so by the read it takes the step.
-    fn jams(&self, feet: Vec3, floor: Option<f32>, height: f32, margin: f32) -> bool {
+    /// The floor that the next step stands the body on: the one under its
+    /// origin raised by `lift`. Where something overhead leaves no room for the
+    /// rise to it, that is the floor at its feet, if there is one: the body
+    /// would jam between the two, and no step from there gets it out. Labelled
+    /// departure `no-jam-under-doors`: the program's ceiling probe skips doors
+    /// (eqgame.exe 0x42d123, 0x42cf5c), so by the read it rises into them.
+    pub(super) fn floor_with_room(
+        &self,
+        feet: Vec3,
+        lift: f32,
+    ) -> Result<Option<f32>, parry3d::query::Unsupported> {
+        let Some((body, room)) = self.body.coupled() else {
+            return Err(parry3d::query::Unsupported);
+        };
+        let stand = body.origin_height();
+        let floor = self.body_floor_result(feet + Vec3::Y * (stand + lift), stand)?;
+        if !self.jams(feet, floor, room.margin) {
+            return Ok(floor);
+        }
+        let low = self.body_floor_result(feet + Vec3::Y * room.margin, stand)?;
+        Ok(low.filter(|low| feet.y - low <= room.margin).or(floor))
+    }
+
+    /// Whether something overhead keeps these feet from this floor over them.
+    fn jams(&self, feet: Vec3, floor: Option<f32>, margin: f32) -> bool {
         let rise = floor.map_or(0.0, |floor| floor - feet.y);
+        // The body is its sphere here, whatever height it has.
         rise > margin
             && self
-                .body_stop(feet, Vec3::Y * rise, height)
+                .body_stop(feet, Vec3::Y * rise, 1.0)
                 .is_none_or(|end| end.y + margin < feet.y + rise)
     }
 

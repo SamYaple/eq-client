@@ -206,7 +206,9 @@ fn received_swings_sample_at_their_rate_return_to_idle_and_yield_to_death() {
         1,
         session::player(7),
     );
-    let prepared = testing::prepared(app.world_mut());
+    // The newer controller starts a swing over that comes again.
+    let newer = CharacterAsset::testing().testing_root_bone();
+    let prepared = testing::prepared_from(app.world_mut(), newer);
     let root = testing::drawn(app.world_mut(), &prepared);
     app.world_mut()
         .entity_mut(root)
@@ -925,53 +927,104 @@ fn a_new_swing_or_completed_cast_plays_from_its_start_until_its_clip_ends() {
         _ => None,
     };
     let playing = |clip, at| Some(Gesture { clip, at });
-    let motion = |count, action| {
-        Some(Motion {
+    let follow = |swings: &mut Swings, news: &[(u64, u16)], dt| {
+        let news = news.iter().map(|&(count, action)| Motion {
             count,
             action,
             speed: 1.0,
-        })
+        });
+        let older = Controller {
+            newer: false,
+            humanoid: true,
+            moving: false,
+        };
+        swings.follow(news, dt, older, length)
     };
     // The swing already there when the character is first drawn is over.
     let mut swings = Swings::default();
-    swings.follow(motion(3, 5), 0.0);
+    assert!(!follow(&mut swings, &[(3, 5)], 0.0));
     assert_eq!(swings.gesture(length), None);
-    // A new one plays from its start, and a second alike restarts it.
-    swings.follow(motion(4, 5), 0.1);
-    assert_eq!(swings.gesture(length), playing("C05", 0.0));
-    swings.follow(motion(4, 5), 0.5);
-    swings.follow(motion(5, 5), 0.1);
+    // A new one plays from its start.
+    assert!(follow(&mut swings, &[(3, 5), (4, 5)], 0.1));
     assert_eq!(swings.gesture(length), playing("C05", 0.0));
     // It ends with its clip, and the stance shows again.
-    swings.follow(motion(5, 5), 0.5);
-    assert!(matches!(
-        swings.gesture(length),
-        Some(Gesture { at, .. }) if (at - 0.5).abs() < 0.0001
-    ));
-    swings.follow(motion(5, 5), 0.3);
+    assert!(!follow(&mut swings, &[(4, 5)], 0.5));
+    assert_eq!(swings.gesture(length), playing("C05", 0.5));
+    follow(&mut swings, &[(4, 5)], 0.3);
     assert_eq!(swings.gesture(length), None);
     // A completed cast plays its gesture once the same way.
-    swings.follow(motion(6, 43), 0.1);
+    assert!(follow(&mut swings, &[(4, 5), (6, 43)], 0.1));
     assert_eq!(swings.gesture(length), playing("T05", 0.0));
-    swings.follow(motion(6, 43), 1.3);
+    follow(&mut swings, &[(6, 43)], 1.3);
     assert_eq!(swings.gesture(length), None);
     // A model without the clip plays the lowest of its kind it has.
-    swings.follow(motion(7, 8), 0.1);
+    follow(&mut swings, &[(7, 8)], 0.1);
     assert_eq!(swings.gesture(length), playing("C05", 0.0));
-    swings.follow(motion(8, 42), 0.1);
+    follow(&mut swings, &[(7, 8)], 1.0);
+    follow(&mut swings, &[(8, 42)], 0.1);
     assert_eq!(swings.gesture(length), playing("T05", 0.0));
+    follow(&mut swings, &[(8, 42)], 1.3);
     // One with none of its kind plays nothing for it.
-    let bare = |clip: &str| (clip == "P01").then_some(1.0);
-    swings.follow(motion(9, 8), 0.1);
-    assert_eq!(swings.gesture(bare), None);
+    assert!(!follow(&mut swings, &[(9, 13)], 0.1));
+    assert_eq!(swings.gesture(length), None);
     // A character first drawn before any swing or cast plays the first.
     let mut fresh = Swings::default();
-    fresh.follow(None, 0.1);
-    fresh.follow(motion(10, 5), 0.1);
-    assert!(matches!(
-        fresh.gesture(length),
-        Some(Gesture { clip: "C05", .. })
-    ));
+    follow(&mut fresh, &[], 0.1);
+    assert!(follow(&mut fresh, &[(10, 5)], 0.1));
+}
+
+/// 0x4891e9 for the newer controller, 0x450a17 and 0x450c2f for the older.
+#[test]
+fn a_swing_is_never_cut_and_only_the_older_controller_keeps_one_for_after() {
+    let length = |_: &str| Some(1.0);
+    let clip = |swings: &Swings| {
+        swings
+            .gesture(length)
+            .map(|gesture| (gesture.clip, gesture.at))
+    };
+    let motion = |count, action| Motion {
+        count,
+        action,
+        speed: 1.0,
+    };
+    for newer in [false, true] {
+        for moving in [false, true] {
+            let mut swings = Swings::default();
+            let mut follow = |news: &[Motion], dt, moving| {
+                let controller = Controller {
+                    newer,
+                    humanoid: true,
+                    moving,
+                };
+                swings.follow(news.iter().copied(), dt, controller, length);
+                clip(&swings)
+            };
+            follow(&[], 0.0, false);
+            // Three at once, with a hit: the first plays.
+            let news = [motion(1, 5), motion(2, 3), motion(3, 4), motion(4, 13)];
+            assert_eq!(follow(&news, 0.1, false), Some(("C05", 0.0)));
+            assert_eq!(follow(&news, 0.5, moving), Some(("C05", 0.5)));
+            // Then the last swing refused, unless the player went meanwhile.
+            let after = (!newer && !moving).then_some(("C04", 0.0));
+            assert_eq!(follow(&news, 0.5, false), after, "{newer} {moving}");
+        }
+        // An emote gives way, and the same swing starts again on the newer.
+        let mut swings = Swings::default();
+        let controller = Controller {
+            newer,
+            humanoid: true,
+            moving: false,
+        };
+        let mut follow = |news: &[Motion], dt| {
+            swings.follow(news.iter().copied(), dt, controller, length);
+            clip(&swings)
+        };
+        follow(&[], 0.0);
+        assert_eq!(follow(&[motion(1, 27)], 0.1), Some(("S01", 0.0)));
+        assert_eq!(follow(&[motion(2, 5)], 0.1), Some(("C05", 0.0)));
+        let again = if newer { 0.0 } else { 0.5 };
+        assert_eq!(follow(&[motion(3, 5)], 0.5), Some(("C05", again)));
+    }
 }
 
 #[test]

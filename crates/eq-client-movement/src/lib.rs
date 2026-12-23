@@ -1234,7 +1234,6 @@ impl Controls {
         let diagonal_available = granted.diagonals();
         if diagonal_available
             && focused
-            && turn == 0.0
             && !self.choices.movement_options.fly
             && !self.choices.stun_active
         {
@@ -1268,8 +1267,7 @@ impl Controls {
                 {
                     intent.direction += right * (rate / intent.speed);
                 }
-            } else if !longitudinal_key && (turn == 0.0 || intent.direction == Vec3::ZERO) {
-                // A turn leaves the way ahead and drops the sidestep.
+            } else if !longitudinal_key {
                 intent.preserve_facing = true;
                 if let Some(rate) = strafe {
                     intent.mode = MovementMode::Strafe(self.choices.pace());
@@ -3061,7 +3059,7 @@ fn travel(
     let Some(mut launched) = launch::launch(reads, writes, &before, &swum, moving) else {
         return;
     };
-    let Some(landed) = land::land(reads, writes, &before, &led, &mut swum, &mut launched) else {
+    let Some(landed) = land::land(reads, writes, &before, &mut swum, &mut launched) else {
         return;
     };
     let choice = land::choice(writes.controls, settled, &passed, &swum, Some(&landed));

@@ -50,8 +50,9 @@ would hang between the two. The program's ceiling probe skips doors (`0x42d123`,
 `0x42cf5c`), and its sweep doesn't, so by the read it takes such a step. [I]
 Nobody has tried it in the original. Ours came to rest there under the lift
 platforms that a server hangs over Greater Faydark's orc tents, and neither the
-way on nor the way back had room. Such a step is refused, as one without
-headroom is, and the body stays where it can still turn back.
+way on nor the way back had room. Such a floor doesn't lift the body: it goes on
+over the floor at its feet. Where there is none, the step is refused, as one
+without headroom is.
 
 A zone file gives the space inside its solids no region. A step up a stair cuts
 through the corner of the tread, so a point in no region says nothing against
@@ -166,8 +167,15 @@ existing Titanium walking body physics and body-specific reach.
   normalized to one length.
 - [R] Of two keys held against each other the one read last counts: the right
   strafe key over the left, and Back over Forward and autorun (`0x4a1d74`).
-- [R] A frame that turns the player, by key or by mouse, takes no sidestep
-  while they go forward or back. A strafe alone goes on through a turn.
+- [R] In the program a frame that turns the player, by key or by mouse, takes
+  no sidestep while they go forward or back (`0x4bfe0f`). This client departs
+  from that on purpose (labelled departure `strafe-through-turns`): a strafe
+  goes on at its own speed through any turn, alone or with forward, back or
+  autorun, from the player's keys or a script, and on the ordinary path as on
+  the ground frames. A diagonal of the ordinary path tells the heading it has just turned to as it is, as the mouse's
+  headings are told, because the session measures both of its parts by one
+  heading. A generation without such headings goes straight until the turn
+  ends.
 - [R] With no forward or back input, each axis of the velocity is dropped once
   it is under 0.01, after the input is added. That holds for a strafe alone.
 - [R] A ducked player goes by the same step: half the walk ahead and back and half
@@ -182,8 +190,7 @@ existing Titanium walking body physics and body-specific reach.
 - [R] A jump asks only for forward input, so out of a strafe alone it crouches
   first as from rest (`0x4aca17..0x4acbd3`), and backing up cancels it.
 - [I] The program does not turn the player for a mouse move that is almost all
-  up or down (sideways under a fifth of it). Ours turns by the sideways part,
-  so such a frame drops a diagonal's sidestep here and not there.
+  up or down (sideways under a fifth of it). Ours turns by the sideways part.
 
 Per-sample rise/drop budgets are checked against both the received basis and
 every posted observation that could already have been admitted, without assuming

@@ -65,6 +65,11 @@ pub struct AnimatedCharacter {
     rise: Option<f32>,
     /// The swings the server sent for the spawn drawn.
     swings: Swings,
+    /// Whether the latest of them moves the upper body alone, over legs that
+    /// walk or run on.
+    over_legs: bool,
+    /// What its upper body plays over its legs.
+    arms: Arms,
     /// Whether the last sampled pose showed a one-shot gesture.
     showing_gesture: bool,
     /// How far the model hangs above its root, in the root's units: what
@@ -582,6 +587,8 @@ fn hang(
             fade: None,
             rise: None,
             swings: Swings::default(),
+            over_legs: false,
+            arms: Arms::default(),
             showing_gesture: false,
             lift,
             scale,
@@ -704,6 +711,122 @@ impl Fade {
     fn pose(self, asset: &CharacterAsset) -> eq_client_assets::characters::BonePose {
         animation_pose(asset, self.clip, self.at)
     }
+}
+
+/// What the newer controller's upper body plays over the legs, and what it
+/// played before that while the one fades into the other, as [`Fade`] does
+/// for the whole body: a swing's clip and the seconds into it, or none where
+/// it goes with the legs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Arms {
+    now: Option<Gesture>,
+    was: Option<Gesture>,
+    /// The seconds since it changed.
+    since: f32,
+}
+
+impl Arms {
+    /// Plays this from here on; `body` is the clip the whole body showed,
+    /// which the arms go on in where the legs alone leave it.
+    fn play(&mut self, gesture: Option<Gesture>, body: &str) {
+        if gesture.map(|gesture| gesture.clip) != self.now.map(|gesture| gesture.clip) {
+            let goes_on = gesture.is_some_and(|gesture| gesture.clip == body);
+            self.was = self.now;
+            self.since = if goes_on { f32::INFINITY } else { 0.0 };
+        }
+        self.now = gesture;
+    }
+
+    /// The whole pose over these legs.
+    fn over(
+        self,
+        asset: &CharacterAsset,
+        legs: eq_client_assets::characters::BonePose,
+    ) -> eq_client_assets::characters::BonePose {
+        let pose = |gesture: Option<Gesture>| {
+            gesture.map(|Gesture { clip, at }| {
+                asset.over_legs(&legs, &animation_pose(asset, (clip, true), at), 1.0)
+            })
+        };
+        // Neither clip is one of the two standing ones.
+        let share = self.since / blend_seconds("");
+        match (pose(self.was).filter(|_| share < 1.0), pose(self.now)) {
+            (None, None) => legs,
+            (was, now) => was
+                .unwrap_or_else(|| legs.clone())
+                .toward(&now.unwrap_or(legs), share),
+        }
+    }
+}
+
+/// The body type of a humanoid.
+const HUMANOID: u32 = 1;
+
+/// How the program plays one spawn's swings, by its two controllers: the
+/// newer's (0x48960d) and the older's (0x450c2f).
+#[derive(Clone, Copy, Debug)]
+struct Controller {
+    newer: bool,
+    humanoid: bool,
+    /// Whether the spawn moves.
+    moving: bool,
+}
+
+impl Controller {
+    /// Whether a swing's or a blow's clip goes on the arms alone, over legs
+    /// that show `legs`. The newer controller settles it as the clip
+    /// starts, by whether the legs walk or run then, and counts the two hits
+    /// in. The older one lets a humanoid's legs go at any time under a
+    /// swing, but a hit always takes the whole body.
+    fn over_legs(self, clip: &str, legs: &str, starts: bool) -> bool {
+        let swings = matches!(
+            clip,
+            "C02"
+                | "C03"
+                | "C04"
+                | "C05"
+                | "C06"
+                | "C07"
+                | "C08"
+                | "C09"
+                | "T01"
+                | "T02"
+                | "T03"
+                | "T04"
+                | "T05"
+                | "T06"
+        );
+        if self.newer {
+            starts && goes(legs) && (swings || matches!(clip, "D01" | "D02"))
+        } else {
+            swings && self.humanoid && self.moving
+        }
+    }
+
+    /// Whether the legs take this clip under a swing: another walk or run,
+    /// and with the older controller the stance too. A jump waits, and with
+    /// the newer one a stop does (0x488377, 0x488676; table 0x900428).
+    fn legs_take(self, clip: &str) -> bool {
+        goes(clip) || (!self.newer && clip == STANDING_CLIP)
+    }
+
+    /// Whether nothing cuts this motion before its clip ends: the swings,
+    /// the hits, the instruments, the casting gestures and the monk
+    /// attacks. An emote gives way.
+    fn holds(action: u16) -> bool {
+        matches!(action, 1..=16 | 39..=47)
+    }
+
+    /// Whether the older controller keeps this motion, refused while another
+    /// holds, for when the spawn next stands idle.
+    fn keeps(self, action: u16) -> bool {
+        !self.newer && matches!(action, 1..=11 | 45..=47)
+    }
+}
+
+/// Whether the clip walks or runs: its category 2.
+fn goes(clip: &str) -> bool {
+    matches!(clip, "L01" | "L02" | "BWLK")
 }
 
 /// Reverse locomotion wraps a looping track backwards; held clips retain
@@ -853,24 +976,41 @@ pub fn animate(
                 .and_then(eq_client_movement::Controls::wet_speed)
                 .unwrap_or(drawn_horizontal),
         };
-        // The latest of the spawn's swing and its completed cast, which
+        // The spawn's latest swings and blows, and its completed cast, which
         // plays its spell's casting gesture.
-        let latest = id.and_then(|id| {
-            let swing = world.motion_of(id);
-            let cast = world.completed_cast_of(id).and_then(|done| {
-                Some(Motion {
-                    count: done.count,
-                    action: spells.casting_animation(u32::from(done.spell_id))?,
-                    speed: 1.0,
-                })
-            });
-            swing
-                .into_iter()
-                .chain(cast)
-                .max_by_key(|motion| motion.count)
+        let cast = id.filter(|_| acting.is_none()).and_then(|id| {
+            let done = world.completed_cast_of(id)?;
+            Some(Motion {
+                count: done.count,
+                action: spells.casting_animation(u32::from(done.spell_id))?,
+                speed: 1.0,
+            })
         });
-        let latest = acting.map_or(latest, |acting| acting.motion);
-        let new_gesture = character.swings.follow(latest, dt);
+        let motions = match (acting, id) {
+            (Some(acting), _) => acting.motion.as_slice(),
+            (None, Some(id)) => world.motions_of(id),
+            (None, None) => &[],
+        };
+        let news = motions.iter().copied().chain(cast);
+        // The player's own body is a humanoid's, as an actor's is.
+        let humanoid = remote.filter(|_| !own).is_none_or(|remote| {
+            world
+                .spawn(remote.id)
+                .is_some_and(|spawn| spawn.state.body_type == Some(HUMANOID))
+        });
+        let character = &mut *character;
+        let controller = Controller {
+            newer: character.asset.has_root_bone(),
+            humanoid,
+            moving,
+        };
+        let new_gesture = character.swings.follow(news, dt, controller, |clip| {
+            character.asset.clip_seconds(clip)
+        });
+        if new_gesture {
+            character.over_legs = false;
+        }
+        character.arms.since += dt;
         if posture == Some(eq_client_core::PostureState::Frozen)
             && corpse.is_none()
             && !(own && world.is_dead())
@@ -944,7 +1084,14 @@ pub fn animate(
         }
         character.showing_gesture = showing_gesture;
         let step = std::mem::take(&mut character.since_pose);
-        let (selected, pinned) = character.next_clip(lying, posture, gesture, step);
+        // A swing the arms can play over the legs, if these go or stand.
+        let over = gesture.filter(|gesture| {
+            character.asset.has_upper_body()
+                && (character.over_legs
+                    || controller.over_legs(gesture.clip, character.clip.0, new_gesture))
+        });
+        let whole = gesture.filter(|_| over.is_none());
+        let (selected, pinned) = character.next_clip(lying, posture, whole, step);
         // In water the program swims or treads (0x44fa8f; read R43).
         let race = if own {
             world.player().map(|player| player.race)
@@ -1029,6 +1176,17 @@ pub fn animate(
         let selected = ground_motion
             .as_ref()
             .map_or(selected, |motion| motion.clip(selected, &character.asset));
+        let free = over.is_none() || controller.legs_take(selected.0);
+        let kept = !free && character.over_legs;
+        let (selected, pinned, arms) = match over {
+            // What the legs do not take waits for the swing's end.
+            Some(_) if kept => (character.clip, None, over),
+            // Nor does it start over legs that swim or fall.
+            Some(Gesture { clip, at }) if !free => ((clip, true), Some(at), None),
+            _ => (selected, pinned, over),
+        };
+        character.arms.play(arms, character.clip.0);
+        character.over_legs = arms.is_some();
         let changed = selected != character.clip;
         if changed {
             character.fade = character.last_pose.map(|timing| {
@@ -1042,7 +1200,9 @@ pub fn animate(
             character.clip = selected;
             character.elapsed = 0.0;
         }
-        character.rate = if let Some(rate) = ground_motion.as_ref().and_then(|motion| {
+        character.rate = if kept {
+            character.rate
+        } else if let Some(rate) = ground_motion.as_ref().and_then(|motion| {
             motion.rate(
                 selected.0,
                 &character.asset,
@@ -1065,10 +1225,11 @@ pub fn animate(
             Some(fade) => fade.pose(&character.asset).toward(&pose, fade.share()),
             None => pose,
         };
+        let pose = character.arms.over(&character.asset, pose);
         let posed = character.asset.joints_of(&pose);
         if measuring {
             log_soles(
-                &mut character,
+                character,
                 (id, id.and_then(|id| world.spawn(id)), remote),
                 (&posed, &placed),
                 (transform.translation, changed, now),
@@ -1361,33 +1522,82 @@ struct Gesture {
 /// as its animation follows them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Swings {
-    /// Whether the character has followed the world's motions yet.
-    followed: bool,
-    /// The latest cue and the wall-clock seconds since it came.
+    /// The count of the latest cue followed; None before the character has
+    /// followed the world's motions at all.
+    seen: Option<u64>,
+    /// The cue playing, or played last, and the wall-clock seconds since it
+    /// started.
     latest: Option<(Motion, f32)>,
+    /// The last swing refused while another played, which the older
+    /// controller plays when the character next stands idle.
+    kept: Option<Motion>,
 }
 
 impl Swings {
-    /// Follows the world's latest swing or completed cast for the
-    /// character over a frame of `dt` seconds. A new one starts from its
-    /// beginning, two alike in a row included. Returns true for a new cue.
-    /// A cue already retained when the character is first drawn is treated as over.
-    fn follow(&mut self, news: Option<Motion>, dt: f32) -> bool {
-        let latest = self.latest.map(|(motion, since)| (motion, since + dt));
-        let news = news.filter(|motion| latest.is_none_or(|(last, _)| last.count != motion.count));
-        let new = news.is_some() && self.followed;
-        self.latest = if let Some(mut motion) = news {
+    /// Follows the world's swings, blows and completed casts for the
+    /// character over a frame of `dt` seconds. Returns true where one
+    /// starts. Those already there when the character is first drawn are
+    /// treated as over.
+    ///
+    /// Nothing cuts a swing or a blow before its clip ends. The newer
+    /// controller drops what comes meanwhile, but starts the same clip
+    /// again; the older one keeps the last swing for when the character
+    /// next stands idle, unless it moves first, and drops the rest
+    /// (0x4891e9; 0x450a17, 0x450c2f).
+    fn follow(
+        &mut self,
+        news: impl Iterator<Item = Motion>,
+        dt: f32,
+        controller: Controller,
+        length: impl Fn(&str) -> Option<f32>,
+    ) -> bool {
+        if let Some((_, since)) = &mut self.latest {
+            *since += dt;
+        }
+        let seen = self.seen;
+        let mut news: Vec<_> = news
+            .filter(|motion| seen.is_none_or(|seen| motion.count > seen))
+            .collect();
+        news.sort_unstable_by_key(|motion| motion.count);
+        self.seen = news.last().map(|motion| motion.count).or(seen).or(Some(0));
+        if seen.is_none() {
+            return false;
+        }
+        if controller.moving {
+            self.kept = None;
+        }
+        let mut started = false;
+        if self.gesture(&length).is_none()
+            && let Some(kept) = self.kept.take()
+        {
+            self.latest = Some((kept, 0.0));
+            started = true;
+        }
+        for mut motion in news {
             // Use authored timing when the cue has no usable rate.
             if !motion.speed.is_finite() || motion.speed <= 0.0 {
                 motion.speed = 1.0;
             }
-            let since = if new { 0.0 } else { f32::INFINITY };
-            Some((motion, since))
-        } else {
-            latest
-        };
-        self.followed = true;
-        new
+            let Some(clip) = played_clip(motion.action, |clip| length(clip).is_some()) else {
+                continue;
+            };
+            let held = self.gesture(&length).filter(|_| {
+                self.latest
+                    .is_some_and(|(held, _)| Controller::holds(held.action))
+            });
+            match held {
+                Some(held) if !(controller.newer && held.clip == clip) => {
+                    if controller.keeps(motion.action) {
+                        self.kept = Some(motion);
+                    }
+                }
+                _ => {
+                    self.latest = Some((motion, 0.0));
+                    started = true;
+                }
+            }
+        }
+        started
     }
 
     /// What the character plays over its stance: the latest swing or
@@ -2101,6 +2311,8 @@ pub mod testing {
 
 #[cfg(test)]
 mod blend_tests;
+#[cfg(test)]
+mod layer_tests;
 #[cfg(test)]
 mod own_jump_tests;
 #[cfg(test)]
