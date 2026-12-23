@@ -2299,6 +2299,10 @@ fn label(
 fn numbered_label(owner: Owner, kind: u32) -> Shows {
     if let Some(shows) = owner.skin.numbered(kind, owner.id) {
         shows
+    } else if owner.id == WindowId::Player && kind == 1 {
+        // Some skins place the player's name beside their gauge. Give
+        // it the same leader mark without changing inventory labels.
+        Shows::GaugeText(1)
     } else if let Some(gem) = gem_label(kind) {
         Shows::GemName(gem)
     } else {

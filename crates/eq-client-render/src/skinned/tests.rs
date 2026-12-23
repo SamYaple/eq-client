@@ -4239,3 +4239,111 @@ fn the_attack_box_goes_from_red_to_white_each_quarter_second_of_an_attack() {
         }
     }
 }
+
+#[test]
+fn the_leader_mark_follows_the_roster_even_for_a_member_in_another_zone() {
+    use eq_client_core::group::GroupUpdate;
+    let mut app = crate::testing::app();
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, testing::player(7));
+    app.insert_resource(online).add_systems(Update, show);
+    let gauges = [11, 12].map(|kind| Gauge {
+        eq_type: Some(kind),
+        ..test_gauge(eq_client_assets::sidl::GaugeLook::default(), 0.0, 0.0)
+    });
+    draw_gauges(&mut app, WindowId::Group, gauges.into());
+    let labels = draw_labels(&mut app, WindowId::Group, &[30, 31, 35]);
+    let members = |leader: &str| GroupUpdate::Members {
+        leader: leader.into(),
+        members: vec!["Ann".into(), "Anna".into()],
+    };
+    for (update, first, second) in [
+        (members(""), "Ann", "Anna"),
+        (
+            GroupUpdate::Leader {
+                name: "aNnA".into(),
+            },
+            "Ann",
+            "* Anna",
+        ),
+        (GroupUpdate::Leader { name: "Ann".into() }, "* Ann", "Anna"),
+        (
+            GroupUpdate::Left {
+                member: "Ann".into(),
+            },
+            "Anna",
+            "",
+        ),
+        (members("Anna"), "Ann", "* Anna"),
+        (members(""), "Ann", "Anna"),
+        (GroupUpdate::Disbanded, "", ""),
+    ] {
+        testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [WorldEvent::Group(update)],
+        );
+        app.update();
+        for (shows, entity) in &labels {
+            let expected = match shows {
+                Shows::Label(30) | Shows::GaugeText(11) => first,
+                Shows::Label(31) | Shows::GaugeText(12) => second,
+                Shows::Label(35) => "",
+                _ => continue,
+            };
+            assert_eq!(app.world().get::<Text>(*entity).unwrap().0, expected);
+        }
+        let world = app.world().resource::<OnlineState>().world();
+        assert_eq!(
+            world.group_place(0).unwrap_or_default(),
+            first.trim_start_matches("* ")
+        );
+    }
+    for field in [
+        Shows::GaugeText(11),
+        Shows::GaugeText(12),
+        Shows::Label(30),
+        Shows::Label(31),
+    ] {
+        assert!(labels.iter().any(|(shown, _)| *shown == field));
+    }
+}
+
+#[test]
+fn the_player_window_marks_self_as_leader_without_renaming_inventory() {
+    use eq_client_core::group::GroupUpdate;
+    let mut app = crate::testing::app();
+    let mut online = OnlineState::new(true);
+    testing::admit(&mut online, 1, testing::player(7));
+    app.insert_resource(online).add_systems(Update, show);
+    let player = draw_labels(&mut app, WindowId::Player, &[1])[0].1;
+    let inventory = draw_labels(&mut app, WindowId::Inventory, &[1])
+        .into_iter()
+        .find(|(_, id)| *id != player)
+        .unwrap()
+        .1;
+    let gauge = app
+        .world_mut()
+        .spawn((Shows::GaugeText(1), Text::default()))
+        .id();
+    for (leader, expected) in [
+        ("example", "* Example"),
+        ("Other", "Example"),
+        ("", "Example"),
+    ] {
+        testing::news(
+            &mut app.world_mut().resource_mut::<OnlineState>(),
+            [WorldEvent::Group(GroupUpdate::Members {
+                leader: leader.into(),
+                members: vec!["Other".into()],
+            })],
+        );
+        app.update();
+        for entity in [player, gauge] {
+            assert_eq!(app.world().get::<Text>(entity).unwrap().0, expected);
+        }
+        assert_eq!(app.world().get::<Text>(inventory).unwrap().0, "Example");
+        let world = app.world().resource::<OnlineState>().world();
+        assert_eq!(world.group_place(0), Some("Other"));
+        assert_eq!(world.player().unwrap().name, "Example");
+    }
+}

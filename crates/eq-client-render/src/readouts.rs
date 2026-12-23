@@ -218,7 +218,7 @@ fn show_labels(
 ) {
     let world = numbers.world;
     for (shows, mut text, mut color) in texts {
-        let (wanted, tint) = match *shows {
+        let (mut wanted, tint) = match *shows {
             Shows::GaugeText(kind) => gauge_text(world, kind),
             Shows::ExperiencePercent => {
                 (experience_percent(world.vitals().experience_ratio()), None)
@@ -308,6 +308,7 @@ fn show_labels(
                 continue;
             }
         };
+        mark_leader(world, *shows, &mut wanted);
         if text.0 != wanted {
             text.0 = wanted;
         }
@@ -316,6 +317,20 @@ fn show_labels(
         {
             color.0 = tint;
         }
+    }
+}
+
+// Cosmetic, labelled departure `group-leader-mark`. Mark the displayed
+// name only. The roster excludes the player, whose name appears in Player.
+fn mark_leader(world: &eq_client_core::world::ClientWorld, shows: Shows, name: &mut String) {
+    if matches!(shows, Shows::GaugeText(1 | 11..=15) | Shows::Label(30..=34))
+        && !name.is_empty()
+        && world
+            .group()
+            .and_then(|group| group.leader.as_deref())
+            .is_some_and(|leader| leader.eq_ignore_ascii_case(name))
+    {
+        name.insert_str(0, "* ");
     }
 }
 
