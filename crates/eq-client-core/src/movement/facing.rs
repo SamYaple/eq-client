@@ -3,13 +3,25 @@
 //! move, and one the body's middle is behind already (`EQGraphicsDX9.dll`
 //! 0x10192400, 0x1019d160), whatever its material. So a wall with one side
 //! stops a body from that side alone.
+//!
+//! Nor does the body's sphere, on its way straight down or up, meet a face
+//! that it goes along and is in already, as one put too close to a wall is:
+//! only the rounding of its numbers would tell a hit from a miss there. The
+//! program does meet it (0x1019d160) and pushes the body off, unless a ceiling
+//! is in the way: then the body hangs. Ours falls (our choice). A body that
+//! also moves across is pushed off as the program's is.
 use parry3d::{
     math::{Pose, Vector},
     partitioning::Bvh,
-    query::details::NormalConstraints,
+    query::{PointQuery, details::NormalConstraints},
     shape::{CompositeShape, Shape, TriMesh},
 };
 use std::cmp::Ordering;
+
+/// How far off a face's plane a move may point and still go along it, as a
+/// share of its length: more than its numbers' rounding, and far less than a
+/// body feels.
+const ALONG: f32 = 1e-4;
 
 /// `mesh` as a body whose middle is at `from` meets it on its way along
 /// `along`, both in the mesh's own frame.
@@ -17,6 +29,9 @@ pub(super) struct Facing<'a> {
     pub mesh: &'a TriMesh,
     pub from: Vector,
     pub along: Vector,
+    /// The radius about the body's middle within which it is in a face it goes
+    /// along, and so doesn't meet it; 0 where it meets every such face.
+    pub radius: f32,
 }
 
 impl CompositeShape for Facing<'_> {
@@ -34,7 +49,8 @@ impl CompositeShape for Facing<'_> {
             Some(Ordering::Equal) => true,
             _ => false,
         };
-        if met {
+        let goes_along = -normal.dot(self.along) <= ALONG * normal.length() * self.along.length();
+        if met && !(goes_along && face.distance_to_local_point(self.from, false) < self.radius) {
             f(None, &face, None);
         }
     }

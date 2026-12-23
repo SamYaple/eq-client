@@ -53,10 +53,12 @@ impl BodySphere {
     ) -> Option<ShapeCastHit> {
         let relative = surface.pose.inv_mul(pose);
         let local_velocity = surface.pose.rotation.inverse() * velocity;
+        let straight = velocity.x == 0.0 && velocity.z == 0.0;
         let facing = Facing {
             mesh: surface.mesh,
             from: relative.translation,
             along: local_velocity,
+            radius: if straight { self.radius } else { 0.0 },
         };
         let (index, hit) = CompositeShapeRef(&facing as &dyn CompositeShape).cast_shape(
             &DefaultQueryDispatcher,

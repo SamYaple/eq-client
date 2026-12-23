@@ -973,3 +973,103 @@ fn a_zone_without_liquids_still_reads_the_body_region_and_moves() {
     // With no regions at all the read is unknown and the body stays.
     assert_eq!(walk(&dry), start);
 }
+
+/// A wall across x near 10 with its front to the body, a ceiling at 12 and a
+/// floor at 0. The wall's odd corners give a sweep along it some rounding.
+fn corner() -> CollisionWorld {
+    let mut roof = plane_at(12.0, -20.0);
+    for face in &mut roof {
+        face.swap(1, 2);
+    }
+    let wall = [
+        [[9.97, 0.0, -8.03], [9.97, 12.0, 14.97], [9.97, 12.0, -8.03]],
+        [[9.97, 0.0, -8.03], [9.97, 0.0, 14.97], [9.97, 12.0, 14.97]],
+    ];
+    body_world(
+        plane_at(0.0, -20.0)
+            .into_iter()
+            .chain(roof)
+            .chain(wall)
+            .collect(),
+    )
+}
+
+#[test]
+fn a_body_put_into_a_wall_under_a_ceiling_falls_to_the_floor() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    let world = corner();
+    // Its sphere starts up to one deep in the wall and in the ceiling.
+    for across in (0..20_u8).map(f32::from) {
+        for along in (0..10_u8).map(f32::from) {
+            let start = Vec3::new(8.05 + 0.05 * across, 5.05 + 0.03 * across, 0.37 * along);
+            let mut controller = AirborneController::default();
+            let mut feet = start;
+            for _ in 0..100 {
+                feet = controller.step_into_water(
+                    &world,
+                    feet,
+                    PROVISIONAL_PHYSICS,
+                    MotionStep {
+                        horizontal: Vec3::ZERO,
+                        jump: false,
+                        seconds: 0.05,
+                        height: 6.0,
+                    },
+                );
+            }
+            assert!(feet.y.abs() < 0.01, "{start} -> {feet}");
+        }
+    }
+}
+
+#[test]
+fn a_body_held_over_a_floor_gathers_no_speed_and_never_lands_on_it() {
+    use super::super::{AirborneController, MotionStep, PROVISIONAL_PHYSICS};
+    // A gap too narrow for the body, over a floor its middle finds.
+    let slope = |side: f32| {
+        let (top, low) = ([side * 5.0, 10.0], [side, 5.0]);
+        let mut faces = [
+            [
+                [top[0], top[1], -20.0],
+                [low[0], low[1], -20.0],
+                [low[0], low[1], 20.0],
+            ],
+            [
+                [top[0], top[1], -20.0],
+                [low[0], low[1], 20.0],
+                [top[0], top[1], 20.0],
+            ],
+        ];
+        if side < 0.0 {
+            for face in &mut faces {
+                face.swap(1, 2);
+            }
+        }
+        faces
+    };
+    let world = body_world(
+        plane_at(0.0, -20.0)
+            .into_iter()
+            .chain(slope(-1.0))
+            .chain(slope(1.0))
+            .collect(),
+    );
+    let mut controller = AirborneController::default();
+    let mut feet = Vec3::Y * 6.0;
+    for step in 0..200 {
+        feet = controller.step_into_water(
+            &world,
+            feet,
+            PROVISIONAL_PHYSICS,
+            MotionStep {
+                horizontal: Vec3::ZERO,
+                jump: false,
+                seconds: 0.05,
+                height: 6.0,
+            },
+        );
+        assert!(controller.take_landing().is_none(), "step {step}: {feet}");
+    }
+    assert!(feet.y > 1.5, "{feet}");
+    assert!(controller.velocity().abs() < f32::EPSILON);
+}

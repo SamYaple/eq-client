@@ -209,6 +209,7 @@ impl<'a> Surface<'a> {
             mesh: self.mesh,
             from: relative.translation,
             along,
+            radius: 0.0,
         };
         CompositeShapeRef(&facing as &dyn CompositeShape)
             .cast_shape(&DefaultQueryDispatcher, &relative, along, shape, options)

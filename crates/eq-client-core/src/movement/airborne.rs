@@ -130,7 +130,8 @@ const STEP: f32 = super::PROGRAM_STEP_SECONDS;
 
 /// Whether the program puts back a move that asked for `delta` and went
 /// from `from` to `to`: one that went nowhere (eqgame.exe 0x48b1fe-0x48b235,
-/// 0x48b3cd; [0x6485d8]), which stops the body's rise. A move that slides
+/// 0x48b3cd; [0x6485d8]), which stops the body's rise or fall, so one held
+/// off its floor gathers no speed to land there with. A move that slides
 /// along what it met keeps it, so a wall or the underside of a rim never ends
 /// a hop or a jump by its touch alone.
 pub(super) fn put_back(from: Vec3, to: Vec3, delta: Vec3) -> bool {
@@ -870,7 +871,7 @@ impl AirborneController {
         }
         // A part of a step carries no rise yet, so standing still against a
         // wall says nothing about it.
-        if stepped && self.velocity > 0.0 && put_back(feet, position, proposal - feet) {
+        if stepped && put_back(feet, position, proposal - feet) {
             self.velocity = 0.0;
         }
         if let Some(floor) = landing.filter(|_| rising.is_none()) {
