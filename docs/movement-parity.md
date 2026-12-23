@@ -36,6 +36,23 @@ little behind the floor and stays on the ground frame. On a slope so steep
 that the feet leave that reach, or over a ledge, the player falls by the
 ordinary path. The ordinary path moves the body down once in 50 ms.
 
+The program stands the feet on a floor over them at once, however far that is
+(`0x48b6c5`), and it looks for the floor from the raised body. A wall that
+leans back, as a tent's does, is met from its front only, so a body goes out
+through it from behind; once the middle has passed it, the wall is a floor up
+to five units over the feet. No read shows a limit on how steep a floor may
+be. The session takes a rise only by the walk's reach in 50 ms, so the client
+climbs the rest in the frames after (`VerticalPhysics::most_rise`). It is the
+same wherever a floor is that far up, a server's placement included.
+
+Kept departure: where something overhead leaves no room for that rise, the body
+would hang between the two. The program's ceiling probe skips doors (`0x42d123`,
+`0x42cf5c`), and its sweep doesn't, so by the read it takes such a step. [I]
+Nobody has tried it in the original. Ours came to rest there under the lift
+platforms that a server hangs over Greater Faydark's orc tents, and neither the
+way on nor the way back had room. Such a step is refused, as one without
+headroom is, and the body stays where it can still turn back.
+
 A zone file gives the space inside its solids no region. A step up a stair cuts
 through the corner of the tread, so a point in no region says nothing against
 the ground frame; only water or lava on the way does. A zone that marks none is

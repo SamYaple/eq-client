@@ -1,0 +1,2 @@
+fixes:
+  - "A character inside a tent, or behind any other wall that leans back, no longer gets stuck where it passes the wall. In Greater Faydark's orc tents it could neither go on nor turn back, also where a lift platform hangs over the tent."

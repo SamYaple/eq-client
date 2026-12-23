@@ -286,7 +286,11 @@ impl CollisionWorld {
         else {
             return Ok(stopped);
         };
-        let target = match (support, self.body_support(candidate, floor)) {
+        let under = self.body_support(candidate, floor);
+        if self.jams(candidate, under, height, room.margin) {
+            return Ok(stopped);
+        }
+        let target = match (support, under) {
             // This host's explicit supported-route query remains a planning
             // policy. Ordinary physics below uses its own previous floor cache.
             (Support::Required, None) => return Ok(stopped),
@@ -346,6 +350,19 @@ impl CollisionWorld {
             .sweep_for(feet, delta, height, SweepPurpose::Walking)
             .ok()?;
         Some(hit.map_or(feet + delta, |hit| reached(feet, delta, hit.time_of_impact)))
+    }
+
+    /// Whether something overhead keeps these feet from the floor over them,
+    /// to which the next step would raise them. The body would jam between
+    /// the two, and no step from there gets it out. Labelled departure
+    /// `no-jam-under-doors`: the program's ceiling probe skips doors (eqgame.exe
+    /// 0x42d123, 0x42cf5c), so by the read it takes the step.
+    fn jams(&self, feet: Vec3, floor: Option<f32>, height: f32, margin: f32) -> bool {
+        let rise = floor.map_or(0.0, |floor| floor - feet.y);
+        rise > margin
+            && self
+                .body_stop(feet, Vec3::Y * rise, height)
+                .is_none_or(|end| end.y + margin < feet.y + rise)
     }
 
     /// Feet raised to the floor under the body's origin where they are below

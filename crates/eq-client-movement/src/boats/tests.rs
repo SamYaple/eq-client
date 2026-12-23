@@ -362,3 +362,55 @@ fn a_footprint_edge_keeps_the_same_carrier_floor_as_grounded_physics() {
     );
     assert!(under(&collision, &carriers, Vec3::new(0.5, 5.0, 0.0), None, now).is_none());
 }
+
+/// A deck sample's path was walked in the world: between the same two places
+/// the rider goes straight over the deck. A refused one is not drawn by.
+#[test]
+fn a_deck_sample_keeps_its_velocities_and_not_its_way() {
+    let now = Instant::now();
+    let mut carriers = Carriers::default();
+    carriers.observe(
+        &WorldEvent::Spawns(vec![carrier(8, WorldPosition::default())]),
+        GameDialect::Titanium,
+        now,
+    );
+    let at = |x| WorldPosition {
+        x,
+        ..WorldPosition::default()
+    };
+    let placed = |x| Vec3::from_array(eq_client_core::render_position(at(x)));
+    let walked = crate::pose::Snapshot {
+        horizontal: glam::Vec2::X * 20.0,
+        forward: crate::pose::Forward::Run,
+        ..Default::default()
+    };
+    for refused in [false, true] {
+        let riding = Riding {
+            sample: carriers.latest(8).unwrap().sample(),
+            pose: WorldPosition::default(),
+            position: at(22.0),
+        };
+        let mut controls = super::super::Controls::default();
+        controls.carrier.boat = Some(riding);
+        controls.sample.sent_span = 0.1;
+        controls.sample.refused = refused.then(|| "refused".to_owned());
+        let mut path = crate::pose::Path::default();
+        path.push(0.0, walked);
+        for (seconds, place) in [
+            (0.0, placed(20.0)),
+            (0.05, placed(21.0) + Vec3::Y * 5.0),
+            (0.1, placed(22.0)),
+        ] {
+            path.position(seconds, place, true);
+        }
+        controls.display.sample_pose = Some(path);
+        let from = crate::Drawn::from_translation(placed(20.0));
+        controls.display_carrier_sample(from, riding.position, &carriers);
+        controls.advance_display(0.0, &mut crate::Drawn::default());
+        assert_eq!(controls.drawn_stride(), (!refused).then_some(walked));
+        let mut shown = crate::Drawn::default();
+        controls.advance_display(0.05, &mut shown);
+        let off = shown.translation.distance(placed(21.0));
+        assert!(off < 0.001, "refused {refused}: {:?}", shown.translation);
+    }
+}

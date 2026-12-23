@@ -291,6 +291,26 @@ fn a_jump_is_drawn_with_the_forward_input_it_goes_by() {
     }
 }
 
+/// So does a stroke under water.
+#[test]
+fn a_stroke_is_drawn_with_the_forward_input_it_goes_by() {
+    for acts in DIRECTIONS {
+        let sea = over_water(stretch(-600.0, 600.0, -60.0));
+        let mut play = Play::new(sea, -30.0, 16, 30);
+        play.hold(acts).frames(30);
+        for frame in 0..60 {
+            play.frames(1);
+            assert_eq!(play.physics(), Some(Physics::Swim), "{acts:?} {frame}");
+            let drawn = play.bench.controls.drawn_stride().unwrap();
+            assert_eq!(drawn.forward, forward(acts, false), "{acts:?} {frame}");
+            // The bench's session grants no speed for the backing stroke.
+            let goes = drawn.horizontal.length() > 1.0;
+            assert_eq!(goes, !acts.contains(&B), "{acts:?} {frame}");
+        }
+        assert!(play.refused.is_empty(), "{acts:?}: {:?}", play.refused);
+    }
+}
+
 /// The program asks a jump only for forward input (0x4aca17), so out of a
 /// strafe alone it winds up as from rest: ducked, and going on at half the
 /// speed until it goes.

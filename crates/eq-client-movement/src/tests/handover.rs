@@ -47,7 +47,7 @@ pub(super) struct Play {
     delay: Duration,
     answers: VecDeque<Answer>,
     shown: Vec<Shown>,
-    refused: Vec<String>,
+    pub(super) refused: Vec<String>,
     /// Leave out the refused steps the older path took from a place the
     /// session had, which this file does not test.
     forgives: bool,
@@ -874,7 +874,17 @@ fn a_jump_onto_a_ships_deck_lands_and_rides() {
             play.frames(1);
         }
         play.hold(&[Act::Forward, Act::Jump]).frames(1);
-        play.hold(&[Act::Forward]).lasting(1000);
+        play.hold(&[Act::Forward]);
+        play.lasting(900);
+        for _ in 0..lasting(&play, 300) {
+            play.frames(1);
+            // On the way down to the deck, with late answers, or over it.
+            let drawn = play.bench.controls.drawn_stride();
+            let runs = drawn.is_some_and(|drawn| {
+                drawn.forward == crate::pose::Forward::Run && drawn.horizontal.length() > 20.0
+            });
+            assert!(runs, "{note}: {drawn:?}");
+        }
         assert_eq!(play.jumps, 1, "{note}");
         play.settled(&note);
         assert!(play.bench.controls.carrier.boat.is_some(), "{note}");
@@ -1206,6 +1216,93 @@ fn a_player_going_downhill_stays_on_the_ground_frames() {
             }
         }
     }
+}
+
+/// A wall that leans back, met from behind, is a floor over the feet of a body
+/// whose middle has just passed it, up to five units over them, and no step
+/// the session takes rises that far. The player was held there, both ways.
+#[test]
+fn a_player_behind_a_leaning_wall_goes_out_through_it_and_back_to_it() {
+    let along = Vec3::from_array(eq_client_core::render_vector([-1.0, 0.0, 0.0]));
+    let side = Vec3::Y.cross(along) * 50.0;
+    for lean in [0.15_f32, 0.2, 0.25, 0.28] {
+        // It goes back by `lean` for each unit up, and faces along the way.
+        let foot = along * 8.0 + Vec3::Y * 38.0;
+        let top = foot + (Vec3::Y - along * lean) * 60.0;
+        let [a, b, c, d] = [foot - side, foot + side, top + side, top - side].map(|p| p.to_array());
+        let mut ground = slope(0.0);
+        ground.extend([[a, b, c], [a, c, d]]);
+        for (frame, delay) in [(4, 50), (7, 0), (7, 150), (16, 50), (33, 50)] {
+            let note = format!("lean {lean}, {frame} ms frames, answers {delay} ms late");
+            let ground = crate::bench::rest::with_body(over_water(ground.clone()));
+            let mut play = Play::new(ground, 43.0, frame, delay);
+            let gone = |play: &Play| play.bench.drawn.translation.dot(along);
+            play.hold(&[Act::Forward]).lasting(1500);
+            let out = gone(&play);
+            assert!(out > 25.0, "{note}: held at {out}");
+            // From its front the same wall stops them, but for one so slanted
+            // that the body runs up it.
+            if lean > 0.2 {
+                play.settled(&note);
+                continue;
+            }
+            play.hold(&[Act::Back]).lasting(4000);
+            let back = gone(&play);
+            assert!((6.0..14.0).contains(&back), "{note}: back at {back}");
+            play.hold(&[Act::Forward]).lasting(700);
+            assert!(gone(&play) > back + 5.0, "{note}: held at {back}");
+            play.settled(&note);
+        }
+    }
+}
+
+/// Something a server hangs over such a wall, a lift's platform as scenery,
+/// leaves no room to rise onto it. The body jammed between the two and no key
+/// got it out; now the wall stops it, and it can go back.
+#[test]
+fn a_leaning_wall_under_a_platform_stops_a_player_and_lets_them_go_back() {
+    let along = Vec3::from_array(eq_client_core::render_vector([-1.0, 0.0, 0.0]));
+    let side = Vec3::Y.cross(along) * 50.0;
+    let foot = along * 8.0 + Vec3::Y * 38.0;
+    let mut stopped = 0;
+    for lean in [0.2_f32, 0.28] {
+        let top = foot + (Vec3::Y - along * lean) * 60.0;
+        let [a, b, c, d] = [foot - side, foot + side, top + side, top - side].map(|p| p.to_array());
+        let mut ground = slope(0.0);
+        ground.extend([[a, b, c], [a, c, d]]);
+        for (over, tilt) in [7.0_f32, 8.0, 9.0]
+            .into_iter()
+            .flat_map(|over| [-0.1_f32, 0.0, 0.1].map(|tilt| (over, tilt)))
+        {
+            // Its underside, this far over the ground where the wall is met.
+            let middle = along * 7.0 + Vec3::Y * (40.0 + over);
+            let ahead = (along + Vec3::Y * tilt) * 30.0;
+            let [a, b, c, d] = [
+                middle - ahead - side,
+                middle - ahead + side,
+                middle + ahead + side,
+                middle + ahead - side,
+            ]
+            .map(|p| p.to_array());
+            let platform =
+                eq_client_core::movement::CollisionMesh::new(vec![[a, b, c], [a, c, d]]).unwrap();
+            let mut world = crate::bench::rest::with_body(over_water(ground.clone()));
+            world.set_door_obstacles(vec![(88, std::sync::Arc::new(platform))]);
+            for frame in [16, 33] {
+                let note = format!("lean {lean}, {over} over, tilt {tilt}, {frame} ms frames");
+                let mut play = Play::new(world.clone(), 43.0, frame, 50);
+                let gone = |play: &Play| play.bench.drawn.translation.dot(along);
+                play.hold(&[Act::Forward]).lasting(1500);
+                let out = gone(&play);
+                stopped += u32::from(out < 12.0);
+                play.hold(&[Act::Back]).lasting(1000);
+                let back = gone(&play);
+                assert!(back < out - 3.0, "{note}: held at {out}, {back}");
+                play.settled(&note);
+            }
+        }
+    }
+    assert!(stopped > 30, "the wall stops them: {stopped} of 36");
 }
 
 #[test]

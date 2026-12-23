@@ -234,6 +234,10 @@ fn own_jump_clip_outlasts_the_rise_and_a_second_jump_does_not_restart_it() {
 }
 
 fn own(asset: CharacterAsset) -> (App, Entity) {
+    own_on(eq_client_core::GameDialect::Titanium, asset)
+}
+
+fn own_on(generation: eq_client_core::GameDialect, asset: CharacterAsset) -> (App, Entity) {
     use crate::online::OnlineState;
     use eq_client_state::online::testing as session;
     let mut app = crate::testing::app();
@@ -241,8 +245,9 @@ fn own(asset: CharacterAsset) -> (App, Entity) {
     app.init_resource::<Controls>().add_systems(Update, animate);
     let mut player = session::player(7);
     (player.walk_speed, player.run_speed) = (0.46, 0.7);
-    session::admit(
+    session::admit_on(
         &mut app.world_mut().resource_mut::<OnlineState>(),
+        eq_client_core::stand_in_server(generation),
         11,
         player,
     );
@@ -327,6 +332,23 @@ fn the_players_own_ground_clip_follows_velocity_and_forward_input() {
             assert_eq!(shown.0, clip, "row {row}");
             assert!((shown.1 - rate).abs() < 0.0001, "row {row}: {shown:?}");
         }
+    }
+}
+
+/// How the other programs pick their own player's clip is unread, so there
+/// the chosen pace still does.
+#[test]
+fn only_titanium_picks_the_players_clip_by_the_drawn_input() {
+    use eq_client_core::GameDialect;
+    for (generation, clip) in [
+        (GameDialect::Titanium, "L01"),
+        (GameDialect::EqMac, "L02"),
+        (GameDialect::Rof2, "L02"),
+    ] {
+        let clips = CharacterAsset::testing_animations(&["L01", "L02"]);
+        let (mut app, root) = own_on(generation, clips);
+        let shown = going(&mut app, root, 30.0, Forward::None);
+        assert_eq!(shown.0, clip, "{generation:?}");
     }
 }
 

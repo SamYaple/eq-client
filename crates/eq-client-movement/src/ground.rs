@@ -330,7 +330,9 @@ impl Control {
         self.admitted
     }
 
-    fn within_walk_budget(&self, at: Instant, origin: Vec3, climb: f32) -> bool {
+    /// How far up and how far down the walk may now take a player whose origin
+    /// is here, by the session's guard. Either may be under nothing.
+    fn walk_budget(&self, at: Instant, origin: Vec3, climb: f32) -> (f32, f32) {
         // A delayed receipt does not tell which newer posted observation the
         // worker has already admitted. Check every possible current basis,
         // without treating any queued frame as an acceptance or reusing its
@@ -342,12 +344,22 @@ impl Control {
                     && self.epoch.is_some_and(|epoch| sent.frame.at >= epoch))
                 .then_some(sent.frame)
             }))
-            .all(|basis| {
+            .map(|basis| {
                 let elapsed = at.saturating_duration_since(basis.at).as_secs_f32();
-                let rise = climb_reach(climb, program_steps(elapsed));
-                let delta = origin.y - basis.drawn.translation.y;
-                delta <= rise && -delta <= MAX_GROUNDED_STEP
+                let risen = origin.y - basis.drawn.translation.y;
+                (
+                    climb_reach(climb, program_steps(elapsed)) - risen,
+                    MAX_GROUNDED_STEP + risen,
+                )
             })
+            .fold((f32::INFINITY, f32::INFINITY), |most, left| {
+                (most.0.min(left.0), most.1.min(left.1))
+            })
+    }
+
+    fn within_walk_budget(&self, at: Instant, origin: Vec3, climb: f32) -> bool {
+        let (up, down) = self.walk_budget(at, origin, climb);
+        up >= 0.0 && down >= 0.0
     }
 
     /// Whether the ordinary controller may take over: every observation is
@@ -921,6 +933,14 @@ pub(crate) fn input(
         });
     // A root holds the player at once, so there is no slide to step.
     let steps = eligible && !turns && intent.speed > 0.;
+    // The feet rise no further than the session's guard takes, which is less
+    // than the body's reach where they have just climbed.
+    let origin = current.motion.feet() + Vec3::Y * body.feet_offset;
+    let (up, _) = controls.ground.walk_budget(now, origin, physics.reach());
+    let physics = VerticalPhysics {
+        most_rise: physics.most_rise.map(|most| most.min(up).max(0.0)),
+        ..physics
+    };
     let trial = (steps && !controls.ground.ordinary)
         .then(|| {
             current

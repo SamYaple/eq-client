@@ -348,8 +348,11 @@ const TITANIUM_UNDERWORLD_RETURN: UnderworldReturn = UnderworldReturn {
 /// 6.338, which also notes that the program announces Safe Fall only on
 /// that reduced path), the character flag that zeroes damage under 200 (6.306), and any
 /// line the client says (none in the damage routine; not traced further).
-/// That +0x48 is the carried weight the Mac-era rule names is inferred
-/// (6.303).
+/// That +0x48 is the carried weight the Mac-era rule names is measured
+/// (6.303): one straight drop of 20 units without Safe Fall cost 81, 34, 7
+/// and nothing with 300, 200, 100 and 12 carried, which is this rule at one
+/// landing speed, 3.85 a step. How much the character can carry plays no
+/// part.
 pub const TITANIUM: ClientFalls = ClientFalls {
     harmless_zones: &[],
     safe_fall_rank_share: 0.0,
@@ -358,8 +361,8 @@ pub const TITANIUM: ClientFalls = ClientFalls {
     sweep_start: 0.0,
     sweep_radius: FloorSweepRadius::ModelOffset(0.1),
     // The rule loads +0x48 as an integer (int(+0x48) × 0.01, R-s Safe Fall
-    // read); that it holds the carried weight cut toward zero is inferred
-    // with the field itself (6.303).
+    // read); that the weight it holds is cut toward zero is inferred, as the
+    // drops measured (6.303) were with whole weights.
     whole_weight: true,
     edge_lift: Some(TITANIUM_EDGE_LIFT),
     underworld_return: TITANIUM_UNDERWORLD_RETURN,
@@ -574,6 +577,15 @@ mod tests {
         // At or under the gate is no fall, however much is carried.
         assert_eq!(EQMAC.landing_cost(landing(2.5, 900.0, 0)).damage, 0);
         assert_eq!(EQMAC.landing_cost(landing(f32::NAN, 0.0, 0)).damage, 0);
+    }
+
+    /// Measured in the original (6.303): one drop, four loads.
+    #[test]
+    fn a_titanium_landing_costs_more_with_each_weight_carried() {
+        for (carried, damage) in [(300.0, 81), (200.0, 34), (100.0, 7), (12.0, 0)] {
+            let cost = TITANIUM.landing_cost(landing(3.85, carried, 0));
+            assert_eq!(cost.damage, damage, "{carried} carried");
+        }
     }
 
     #[test]

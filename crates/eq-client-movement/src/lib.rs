@@ -3423,6 +3423,7 @@ pub fn physics(client: InstalledClient, zone_gravity: Option<f32>) -> VerticalPh
             ground_tolerance: falls.ground_tolerance,
             climb: eq_client_core::movement::MAX_GROUNDED_STEP,
             edge_climb: None,
+            most_rise: None,
             airborne_clear: 0.0,
             steers_in_air: false,
         }
@@ -3469,6 +3470,7 @@ pub fn walking(
         });
         VerticalPhysics {
             edge_climb: Some(edge_climb),
+            most_rise: Some(edge_climb.max(physics.climb)),
             // A raised jump or fall passes over an edge its floor sweep
             // reaches and lands on it (R42, 6.484); where the walk climbs
             // edges at all. A body whose origin has just left the water,

@@ -35,6 +35,13 @@ pub struct VerticalPhysics {
     /// sweep under a falling, alighting or placed body keeps `climb`. None
     /// walks by `climb`.
     pub edge_climb: Option<f32>,
+    /// The most one step may raise the feet onto a floor over them, in world
+    /// units. The programs stand them on it at once, however far that is: a
+    /// slanted wall the middle has just passed is a floor under the raised
+    /// origin, five units up. The session takes a rise only by the walk's
+    /// reach, so its player climbs the rest in the next steps. None rises as
+    /// the programs do.
+    pub most_rise: Option<f32>,
     /// How far above the feet an edge's top may be without stopping a move
     /// in the air, which then lands on it, in world units; 0 stops at every
     /// face, as before. The Titanium program sweeps a jump or fall with the
@@ -120,6 +127,7 @@ pub const PROVISIONAL_PHYSICS: VerticalPhysics = VerticalPhysics {
     ground_tolerance: super::MAX_GROUNDED_STEP,
     climb: super::MAX_GROUNDED_STEP,
     edge_climb: None,
+    most_rise: None,
     airborne_clear: 0.0,
     steers_in_air: true,
 };
@@ -219,6 +227,9 @@ fn valid_step(feet: Vec3, physics: VerticalPhysics, input: &MotionStep) -> bool 
         && physics
             .edge_climb
             .is_none_or(|edge| edge.is_finite() && edge >= 0.0)
+        && physics
+            .most_rise
+            .is_none_or(|most| most.is_finite() && most >= 0.0)
         && physics.airborne_clear.is_finite()
         && physics.airborne_clear >= 0.0
 }
@@ -259,8 +270,6 @@ pub struct AirborneController {
     /// How far above the origin the first floor probe after a server's
     /// same-zone placement starts, until a step has used it.
     placed: Option<f32>,
-    /// The placement's probe while its climb onto its floor is under way.
-    settling: Option<f32>,
 }
 
 impl AirborneController {
@@ -809,20 +818,15 @@ impl AirborneController {
         // eqgame.exe 0x4c0acb ->0x48b6c5. Clamp from the PREVIOUS cache;
         // include that displacement in the body segment from its original start.
         let landing = floor.filter(|floor| proposal.y < *floor);
-        // A placement's floor over the feet by more than a step's reach is
-        // climbed a step's reach at a time: the session's guard counts a
-        // rise by that reach, and the next step's refreshed floor carries
-        // the rest. A floor a move latched keeps the program's one clamp.
-        self.settling = self.settling.or(self.placed);
-        let rising =
-            landing.filter(|floor| self.settling.is_some() && *floor - feet.y > physics.reach());
-        if rising.is_none() {
-            self.settling = None;
-        }
+        // A floor further over the feet than the session lets one step rise is
+        // climbed that far at a time: the next step's refreshed floor carries
+        // the rest.
+        let most = physics.most_rise.unwrap_or(f32::INFINITY);
+        let rising = landing.filter(|floor| *floor - feet.y > most);
         if let Some(floor) = landing {
             proposal.y = if rising.is_some() {
-                // Just inside the reach, so rounding never passes the guard.
-                feet.y + (physics.reach() - 0.001).max(0.0)
+                // Just inside it, so rounding never passes the guard.
+                feet.y + (most - 0.001).max(0.0)
             } else {
                 floor
             };

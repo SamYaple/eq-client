@@ -16,6 +16,7 @@ const TICK: VerticalPhysics = VerticalPhysics {
     ground_tolerance: crate::movement::MAX_GROUNDED_STEP,
     climb: crate::movement::MAX_GROUNDED_STEP,
     edge_climb: None,
+    most_rise: None,
     airborne_clear: 0.0,
     steers_in_air: true,
 };
@@ -130,6 +131,7 @@ fn walking_down_a_steep_face_stands_on_it_each_step_and_never_falls_far() {
         ground_tolerance: crate::movement::MAX_GROUNDED_STEP,
         climb: crate::movement::MAX_GROUNDED_STEP,
         edge_climb: None,
+        most_rise: None,
         airborne_clear: 0.0,
         steers_in_air: true,
     };
@@ -179,6 +181,7 @@ const PROGRAM: VerticalPhysics = VerticalPhysics {
     ground_tolerance: 0.501,
     climb: 3.15,
     edge_climb: None,
+    most_rise: None,
     airborne_clear: 0.0,
     steers_in_air: false,
 };
@@ -443,6 +446,7 @@ fn walking_off_a_ledge_starts_falling_and_stalls_do_not_add_catch_up_time() {
         ground_tolerance: crate::movement::MAX_GROUNDED_STEP,
         climb: crate::movement::MAX_GROUNDED_STEP,
         edge_climb: None,
+        most_rise: None,
         airborne_clear: 0.0,
         steers_in_air: true,
     };

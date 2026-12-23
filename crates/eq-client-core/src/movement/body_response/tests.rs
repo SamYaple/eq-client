@@ -841,6 +841,7 @@ fn placed_body_under_the_floor_finds_it_at_once_and_rises_a_reach_at_a_time() {
     let world = body_world(plane_at(0.0, -20.0));
     let physics = super::super::VerticalPhysics {
         ground_tolerance: 0.501,
+        most_rise: Some(PROVISIONAL_PHYSICS.reach()),
         ..PROVISIONAL_PHYSICS
     };
     let input = MotionStep {
