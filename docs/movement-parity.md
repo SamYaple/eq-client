@@ -122,9 +122,9 @@ stored position left by completed motion, not a projected endpoint. The
 executable instruction bytes were checked independently of the decompile.
 
 The client owns these completed frames separately from local admission. It
-shows each collision-resolved step immediately, publishes the previous
-completed state before advancing the next input, and never replays an admitted
-prefix. Local refusal or server placement retires prediction. A refusal keeps
+shows each collision-resolved step immediately, tells the session of it as soon
+as it is over, so that no frame, however long, is too old by the time it is
+told, and never replays an admitted prefix. Local refusal or server placement retires prediction. A refusal keeps
 the existing mouse heading; a genuine placement retains its existing reset
 semantics. A handback to an owner that starts from the session's place waits
 for a genuinely admitted prefix rather than rewinding accepted movement or

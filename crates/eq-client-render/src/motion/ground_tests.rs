@@ -340,9 +340,11 @@ fn carrier_crossing(installed: bool) {
     );
 }
 
-// Fixed before observing crossing outcomes. Frame93 is an ordinary admission
-// for both7-frame (reply0) and13-frame (reply6) cycles, and a native3-frame
-// admission. The92 held warmup frames follow the initial idle frame.
+// Fixed before observing crossing outcomes. Frame 93 is an ordinary admission
+// for both 7-frame (reply 0) and 13-frame (reply 6) cycles, and a native
+// 3-frame admission's follower: a native frame is told as soon as it is over,
+// one sooner than an ordinary sample. The 92 held warmup frames follow the
+// initial idle frame.
 const MATCHED_WARMUP_FRAMES: u32 = 92;
 const MATCHED_APPROACH_X: f32 = 230.;
 const CARRIER_SPEED: f32 = 29.866_667;
@@ -401,11 +403,16 @@ fn matched_carrier(
             .all(|speed| (*speed - CARRIER_SPEED).abs() < 0.01),
         "unsettled approach velocity: {settled:?}"
     );
-    assert_eq!(scene.frame, 93);
-    let latest = scene.replies.back().expect("matched latest admission");
-    assert_eq!(latest.due, scene.frame + delay + 1);
-    assert!(latest.refused.is_none());
-    assert_eq!(latest.position, scene.owner.position());
+    assert_eq!(scene.frame, MATCHED_WARMUP_FRAMES + 1);
+    // The native reply to a frame told one step ago is already in at no delay.
+    let told = scene.frame - u32::from(native);
+    let latest = scene.replies.back();
+    assert_eq!(latest.is_none(), native && delay == 0);
+    if let Some(latest) = latest {
+        assert_eq!(latest.due, told + delay + 1);
+        assert!(latest.refused.is_none());
+        assert_eq!(latest.position, scene.owner.position());
+    }
     let world = scene.app.world_mut();
     let controls = world.resource::<Controls>();
     assert_eq!(controls.ground.active(), native);
@@ -438,8 +445,9 @@ fn matched_carrier(
             "installed": installed, "native": native, "delay_frames": delay,
             "fixed_target": target, "actual_shown": world_position(shown.to_array(),128.),
             "worker_position": scene.owner.position(), "frame": scene.frame,
-            "latest_reply_due_frame": latest.due,
-            "latest_request_created_ns": latest.created.duration_since(clock).as_nanos(),
+            "latest_reply_due_frame": latest.map(|reply| reply.due),
+            "latest_request_created_ns":
+                latest.map(|reply| reply.created.duration_since(clock).as_nanos()),
             "settled_last8_speeds": settled, "submissions_before": scene.submissions.len(),
             "qualification": "normal held-input warmup; fixed measurement pose and frame; no state transplant",
         })
@@ -815,21 +823,20 @@ fn carrier_display_settlement_distinguishes_new_frames_from_processed_observatio
             ));
             max_lead_3d = max_lead_3d.max(row.shown.distance(accepted));
             max_lead_before_3d = max_lead_before_3d.max(row.shown.distance(before));
+            drawn.insert(scene.now(), row.shown);
             if scene.owner.sampled() != previous_admission
                 && let Some(observation) = drawn.get(&scene.owner.sampled())
             {
                 // Processing settles THAT recorded rendered observation to
-                // zero. Continuing Input/Present has already drawn a newer
-                // frame, which still leads by one actual60Hz frame, not zero.
+                // zero. It is the frame just drawn, told as soon as it was
+                // over, so nothing newer leads it.
                 assert!(observation.distance(accepted) <= coordinate_noise);
                 let residual = row.shown.distance(accepted);
-                assert!(residual > 0.49);
-                assert!(residual <= CARRIER_SPEED / 60. + coordinate_noise);
+                assert!(residual <= coordinate_noise);
                 max_live_after_process = max_live_after_process.max(residual);
                 processed += 1;
             }
             previous_admission = scene.owner.sampled();
-            drawn.insert(scene.now(), row.shown);
         }
         assert!(processed > 10);
         // "Frame cap" is the production150ms maximum physics step, not the
@@ -2779,12 +2786,6 @@ fn native_ground_guard_and_pre_admission_refusals_restore_observed_state() {
     for early in [false, true] {
         let mut scene = Scene::new(0, true);
         let before = latency_tests::shown(&mut scene.app).0;
-        scene
-            .app
-            .world_mut()
-            .resource_mut::<Controls>()
-            .turn
-            .mouse_heading = Some(37.125);
         scene.step(true);
         if early {
             scene.early_refuse = true;
@@ -2796,10 +2797,20 @@ fn native_ground_guard_and_pre_admission_refusals_restore_observed_state() {
                 .independent_owner
                 .set_hold(eq_network_game::movement::Hold::Stunned);
         }
+        scene
+            .app
+            .world_mut()
+            .resource_mut::<Controls>()
+            .turn
+            .mouse_heading = Some(37.125);
+        // The session has the first frame; the refused one puts the player
+        // back there.
+        let had = Vec3::from_array(eq_client_core::render_position(scene.owner.position()));
+        assert_ne!(had, before);
         scene.step(false);
         let row = scene.step(false);
-        assert_eq!(row.shown, before);
-        assert_eq!(row.focus, before);
+        assert_eq!(row.shown, had);
+        assert_eq!(row.focus, had);
         assert!(
             scene
                 .app

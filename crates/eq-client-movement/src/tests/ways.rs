@@ -697,13 +697,19 @@ impl Liquids for Hollow {
     }
 }
 
-#[test]
-fn stairs_are_climbed_whichever_way_the_player_goes() {
+/// The stairs of [`step_height`].
+fn staircase() -> Vec<[[f32; 3]; 3]> {
     let mut stairs = stretch(-20.0, 200.0, 10.0);
     for step in 1..=8_u8 {
         let step = f32::from(step);
         stairs.extend(stretch(5.0 + 2.0 * step, 200.0, 10.0 + step));
     }
+    stairs
+}
+
+#[test]
+fn stairs_are_climbed_whichever_way_the_player_goes() {
+    let stairs = staircase();
     // Over a lake, in a zone that marks no water, and with regions that know
     // nothing of the inside of a step, which the way up cuts through.
     let dry = CollisionWorld::new(stairs.clone()).unwrap();
@@ -758,5 +764,120 @@ fn a_wall_stops_the_player_whichever_way_they_go() {
             (stopped - running).abs() < 0.1,
             "{acts:?} {stopped} {running}"
         );
+    }
+}
+
+/// Below four frames a second a frame told at the next one is too old for
+/// the session. The player still goes on, by what the program makes of so
+/// long a frame, and no frame goes further than that.
+#[test]
+fn a_player_at_two_frames_a_second_walks_on() {
+    use eq_client_core::movement::FRAME_CAP;
+    let run = 30.0;
+    for acts in DIRECTIONS {
+        for frame in [130, 200, 249, 260, 500, 1000, 3000] {
+            for delay in [5, 100] {
+                let note = format!("{acts:?}, {frame} ms frames, {delay} ms late");
+                let mut play = Play::new(plain(), 13.0, frame, delay);
+                play.hold(acts).frames(12);
+                let mut each = |frames| {
+                    let from = play.bench.drawn.translation;
+                    play.frames(frames);
+                    play.bench.drawn.translation.distance(from)
+                };
+                let steady = each(1);
+                let most = run * 1.2 * FRAME_CAP.as_secs_f32();
+                assert!((0.5..most).contains(&steady), "{note}: {steady}");
+                assert!((each(10) - steady * 10.0).abs() < 0.1, "{note}");
+                assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+            }
+        }
+    }
+}
+
+/// A frame may last a second or more among short ones, as where the next
+/// zone or its map is read. The session has had the one before it by then,
+/// and gives no answer to one it had too soon after the last it took.
+#[test]
+fn a_long_frame_neither_holds_a_player_nor_puts_them_back() {
+    for (short, count, long, longs) in [
+        (16, 1, 600, 1),
+        (16, 3, 260, 1),
+        (16, 30, 600, 1),
+        (16, 30, 3000, 1),
+        (16, 31, 500, 3),
+        (16, 32, 500, 3),
+        (100, 1, 260, 1),
+    ] {
+        for delay in [0, 40, 120] {
+            let note = format!("{count} of {short} ms, then {longs} of {long} ms, {delay} ms late");
+            let mut play = Play::new(plain(), 13.0, short, delay);
+            let start = play.bench.drawn.translation;
+            play.hold(&[F]).frames(60);
+            let ahead = (play.bench.drawn.translation - start).normalize();
+            for _ in 0..10 {
+                for (frame, count) in [(long, longs), (short, count)] {
+                    play.frame = Duration::from_millis(frame);
+                    for _ in 0..count {
+                        let from = play.bench.drawn.translation;
+                        play.frames(1);
+                        let gone = (play.bench.drawn.translation - from).dot(ahead);
+                        let whole = u16::try_from(frame.min(150)).unwrap();
+                        let whole = f32::from(whole) * 0.001 * 30.0;
+                        let whole = whole * 0.9..whole * 1.1;
+                        assert!(whole.contains(&gone), "{note}: {gone}");
+                    }
+                }
+            }
+            assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+        }
+    }
+}
+
+/// Where the session's answers are too late the player pauses, which is told
+/// as soon as any other frame. A long frame after it does not put them back.
+#[test]
+fn a_pause_before_a_long_frame_does_not_put_the_player_back() {
+    for delay in [260, 300, 400] {
+        let mut play = Play::new(plain(), 13.0, 16, delay);
+        let start = play.bench.drawn.translation;
+        play.hold(&[F]).frames(60);
+        let ahead = (play.bench.drawn.translation - start).normalize();
+        for turn in 0..40 {
+            for (frame, count) in [(500, 3), (16, 10 + turn)] {
+                play.frame = Duration::from_millis(frame);
+                for _ in 0..count {
+                    let from = play.bench.drawn.translation;
+                    play.frames(1);
+                    let gone = (play.bench.drawn.translation - from).dot(ahead);
+                    assert!(gone > -0.001, "{delay} ms late, turn {turn}: {gone}");
+                }
+            }
+        }
+        assert!(play.refused.is_empty(), "{delay}: {:?}", play.refused);
+    }
+}
+
+/// Frames that turn very long anywhere on a stair do not hold the player there.
+#[test]
+fn a_stair_is_climbed_where_the_frames_turn_long() {
+    let world = crate::bench::rest::with_body(over_water(staircase()));
+    for delay in [0, 120] {
+        for short in 1..=70 {
+            let note = format!("{short} short frames, {delay} ms late");
+            let mut play = Play::new(world.clone(), 13.75, 16, delay);
+            let start = play.bench.drawn.translation;
+            play.hold(&[F]).frames(short);
+            play.frame = Duration::from_millis(500);
+            for _ in 0..8 {
+                let from = play.bench.drawn.translation;
+                play.frames(1);
+                let gone = play.bench.drawn.translation.distance(from);
+                assert!(gone > 2.5, "{note}: {gone}");
+            }
+            let up = play.bench.drawn.translation.y - start.y;
+            assert!((up - 8.0).abs() < 0.01, "{note}: {up}");
+            assert!(play.refused.is_empty(), "{note}: {:?}", play.refused);
+        }
     }
 }

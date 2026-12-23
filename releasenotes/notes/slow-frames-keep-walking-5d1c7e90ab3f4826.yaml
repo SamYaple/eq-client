@@ -1,0 +1,2 @@
+fixes:
+  - Your character keeps walking when the game runs very slowly for a moment, such as right after you restore its window. It used to stand still or be put back until the game was fast again.
